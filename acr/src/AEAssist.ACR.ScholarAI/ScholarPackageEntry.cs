@@ -38,6 +38,7 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Mitigation(ScholarHealing.Mitigation)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.ObserveFrame(frame))
+            .Resolver(ResolverLane.Pull, "scholar-pull", policy.Pull)
             .Resolver(ResolverLane.Gcd, "scholar-gcd", policy.Gcd)
             .Resolver(ResolverLane.Ogcd, "scholar-ogcd", policy.Ogcd);
     }

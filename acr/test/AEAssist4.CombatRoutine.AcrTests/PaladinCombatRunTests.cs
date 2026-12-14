@@ -19,6 +19,38 @@ public sealed class PaladinCombatRunTests
 {
     private const ulong Enemy = 10;
 
+    [Fact]
+    public void MovingProactiveAttackUsesShieldLobInsteadOfHolySpirit()
+    {
+        var world = World(distance: 8f);
+        world.SetPlayer(world.Player with { IsMoving = true });
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null });
+        var entities = world.Entities.ToArray();
+        for (var index = 0; index < entities.Length; index++)
+            if (entities[index].Snapshot.Category == CombatEntityCategory.Hostile)
+                entities[index] = entities[index] with { Snapshot = entities[index].Snapshot with { InCombat = false } };
+        world.SetEntities(entities);
+
+        var attempts = InRotation(world, (host, _) =>
+        {
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsProactiveAttackEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 4_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            return combat.Snapshot.Attempts
+                .Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
+                .ToArray();
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == 24u && a.TargetObjectId == Enemy); // 投盾
+        Assert.DoesNotContain(attempts, a => a.ActualId == 7384u); // 圣灵
+    }
+
     [Theory]
     [InlineData(5, new uint[] { 9, 15, 9 }, new uint[] { 20 })]
     [InlineData(26, new uint[] { 9, 15, 21 }, new uint[] { 20 })]

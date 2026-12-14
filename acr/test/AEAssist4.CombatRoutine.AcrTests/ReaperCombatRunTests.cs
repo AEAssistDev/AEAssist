@@ -21,6 +21,22 @@ public sealed class ReaperCombatRunTests
     private const string PackageFolder = "ReaperAI";
     private const string RotationKey = "AEAssist.ACR.ReaperAI::ai.rpr";
 
+    [Fact]
+    public void ProactiveAttackOpensWithRangedHarpeOutsideMeleeRange()
+    {
+        var world = World(distance: 6f);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null });
+        var entities = world.Entities.ToArray();
+        for (var index = 0; index < entities.Length; index++)
+            if (entities[index].Snapshot.Category == CombatEntityCategory.Hostile)
+                entities[index] = entities[index] with { Snapshot = entities[index].Snapshot with { InCombat = false } };
+        world.SetEntities(entities);
+
+        var run = Run(world, 8_000, proactiveAttack: true);
+
+        Assert.Contains(run, a => a.ActualId == HarpeId && a.TargetObjectId == Enemy);
+    }
+
     private const uint SliceId = 24373;
     private const uint WaxingSliceId = 24374;
     private const uint InfernalSliceId = 24375;
@@ -401,21 +417,24 @@ public sealed class ReaperCombatRunTests
         SimulatedCombatWorld world,
         int durationMs,
         bool aoeEnabled = true,
-        bool countdownPull = true) =>
-        RunWithFrames(world, durationMs, null, aoeEnabled, countdownPull);
+        bool countdownPull = true,
+        bool proactiveAttack = false) =>
+        RunWithFrames(world, durationMs, null, aoeEnabled, countdownPull, proactiveAttack);
 
     private static ActionAttempt[] RunWithFrames(
         SimulatedCombatWorld world,
         int durationMs,
         Action<SimulatedCombatWorld, int>? beforeFrame,
         bool aoeEnabled = true,
-        bool countdownPull = true) =>
+        bool countdownPull = true,
+        bool proactiveAttack = false) =>
         InRotation(world, (host, combat, loaded) =>
         {
             loaded.Ui.SetControl("countdown-pull", SettingValue.FromBool(countdownPull));
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = aoeEnabled;
             combat.IsBurstEnabled = true;
+            combat.IsProactiveAttackEnabled = proactiveAttack;
             combat.IsEnabled = true;
 
             for (var elapsed = 0; elapsed < durationMs; elapsed += 100)

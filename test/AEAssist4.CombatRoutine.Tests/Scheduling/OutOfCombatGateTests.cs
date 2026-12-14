@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
@@ -70,6 +71,82 @@ public sealed class OutOfCombatGateTests
     }
 
     [Fact]
+    public void ProactiveAttackFallsBackToCatalogAttackWithoutPullResolver()
+    {
+        var settings = new CombatRoutineSettings { ProactiveAttackEnabled = true };
+        var scheduler = new CombatScheduler(settings, null);
+        var rotation = new CatalogOnlyRotation();
+        var host = new Host();
+
+        WithHostileTargetFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false));
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(new ActionCatalogKey("action-10"), attempt.ActionKey);
+        Assert.Equal(7ul, attempt.TargetObjectId);
+        Assert.Equal("proactive-attack", attempt.Source);
+        Assert.Equal(1, host.Requests);
+    }
+
+    [Fact]
+    public void ProactiveAttackPrefersReachableRangedGcdOverMeleeGcd()
+    {
+        var settings = new CombatRoutineSettings { ProactiveAttackEnabled = true };
+        var scheduler = new CombatScheduler(settings, null);
+        var rotation = new CatalogOnlyRotation([
+            new(new("action-10"), ActionKind.Gcd, 10, ActionTargetCompatibility.Hostile, false),
+            new(new("action-20"), ActionKind.Gcd, 20, ActionTargetCompatibility.Hostile, false)
+        ]);
+        var host = new Host();
+
+        WithHostileTargetFrame(
+            frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false),
+            playerPosition: Vector3.Zero, targetPosition: new Vector3(6, 0, 0),
+            rangeForId: id => id == 10 ? 3f : 15f,
+            actions: [
+                new(new("action-10"), 10, (byte)ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
+                new(new("action-20"), 20, (byte)ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false)
+            ]);
+
+        Assert.Equal(new ActionCatalogKey("action-20"), Assert.Single(scheduler.Attempts).ActionKey);
+    }
+
+    [Fact]
+    public void ProactiveAttackSkipsCastTimeActionsWhileMoving()
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { ProactiveAttackEnabled = true }, null);
+        var rotation = new CatalogOnlyRotation([
+            new(new("action-10"), ActionKind.Gcd, 10, ActionTargetCompatibility.Hostile, false),
+            new(new("action-20"), ActionKind.Gcd, 20, ActionTargetCompatibility.Hostile, false)
+        ]);
+        var host = new Host();
+
+        WithHostileTargetFrame(
+            frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false),
+            moving: true,
+            rangeForId: id => id == 10 ? 25f : 20f,
+            castTimeForId: id => id == 10 ? 1_500 : 0,
+            actions: [
+                new(new("action-10"), 10, (byte)ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false),
+                new(new("action-20"), 20, (byte)ActionKind.Gcd, (byte)ActionTargetCompatibility.Hostile, false)
+            ]);
+
+        Assert.Equal(new ActionCatalogKey("action-20"), Assert.Single(scheduler.Attempts).ActionKey);
+    }
+
+    [Fact]
+    public void CatalogFallbackStaysOffWhenProactiveAttackDisabled()
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
+        var rotation = new CatalogOnlyRotation();
+        var host = new Host();
+
+        WithHostileTargetFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0), host, rotation, true, false));
+
+        Assert.Empty(scheduler.Attempts);
+        Assert.Equal(0, host.Requests);
+    }
+
+    [Fact]
     public void PreparationThatResolvesToAnOffensiveAoeIsBlockedBeforeSubmission()
     {
         var scheduler = new CombatScheduler(new CombatRoutineSettings(), null);
@@ -133,6 +210,97 @@ public sealed class OutOfCombatGateTests
             ResolverResult.Execute(resolverKey == "attack"
                 ? Intent(10) with { Target = ActionTarget.ForObjectId(8) }
                 : Intent(11) with { Target = ActionTarget.ForObjectId(frame.Player.ObjectId) });
+    }
+
+    private static void WithHostileTargetFrame(Action<CombatFrame> callback, long nowMs = 100,
+        Vector3? playerPosition = null, Vector3? targetPosition = null, bool moving = false,
+        Func<uint, float?>? rangeForId = null, Func<uint, long?>? castTimeForId = null,
+        IReadOnlyList<ActionSamplerEntry>? actions = null)
+    {
+        var publisher = new CombatFramePublisher(
+            new HostileTargetSource(nowMs, playerPosition, targetPosition, moving, rangeForId, castTimeForId),
+            new TargetMemory(), eventCapacity: 16);
+        publisher.ConfigureActions(actions ?? [new ActionSamplerEntry(new("action-10"), 10, (byte)ActionKind.Gcd,
+            (byte)ActionTargetCompatibility.Hostile, false)]);
+        publisher.TryPublish(callback);
+    }
+
+    // 没有 Pull lane、只有敌对 GCD 目录项的 rotation：验证宿主的通用开怪兜底。
+    private sealed class CatalogOnlyRotation(IReadOnlyList<ActionCatalogEntry>? entries = null)
+        : TestRotation(Intent(10, ActionLane.Gcd)), IRotationCallbackHost
+    {
+        public ActionCatalog ActionCatalog { get; } = new(entries ?? [
+            new ActionCatalogEntry(new ActionCatalogKey("action-10"), ActionKind.Gcd, 10, ActionTargetCompatibility.Hostile, false)
+        ]);
+
+        public override IReadOnlyList<ResolverRegistration> ResolverRegistrations => [];
+
+        public override ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
+    }
+
+    // 脱战、选中一个敌对木桩，并让目录里的 GCD 全部可用。
+    private sealed class HostileTargetSource(long nowMs, Vector3? playerPosition = null,
+        Vector3? targetPosition = null, bool moving = false, Func<uint, float?>? rangeForId = null,
+        Func<uint, long?>? castTimeForId = null) : ICombatFrameSnapshotSource
+    {
+        public long MonotonicTimeMs => nowMs;
+
+        public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
+
+        public PlayerSnapshot? ReadPlayer() => new(7, null, null, playerPosition, 0, 100, 100, null, null,
+            IsMoving: moving)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
+
+        public bool TryReadCurrentTarget(out CurrentTargetSnapshot target)
+        {
+            target = new(7);
+            return true;
+        }
+
+        public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
+        {
+            destination[0] = new EntitySnapshot(7, 1, CombatEntityCategory.Hostile, targetPosition, 0.5f, 0,
+                null, null, null, null, true, true, false, false, null, null, null, null, null);
+            count = 1;
+            return true;
+        }
+
+        public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) { count = 0; return true; }
+
+        public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
+
+        public int CopyEvents(long start, long end, Span<CombatEvent> destination, out EventLoss loss)
+        {
+            loss = new(EventLossKind.Complete, null);
+            return 0;
+        }
+
+        public bool TryReadGauge(out JobGaugePayload gauge)
+        {
+            gauge = new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.None, 0, 0, 0, BardCoda.None, BardCoda.None, BardCoda.None));
+            return true;
+        }
+
+        public bool TryReadEncounter(out EncounterSnapshot snapshot)
+        {
+            snapshot = OutOfCombat;
+            return true;
+        }
+
+        public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count)
+        {
+            count = entries.Length;
+            for (var index = 0; index < entries.Length; index++)
+            {
+                var entry = entries[index];
+                destination[index] = new(entry.Key, Availability.Available, entry.CanonicalId, entry.CanonicalId,
+                    true, true, 2_500, 0, 1, 1, 0, castTimeForId?.Invoke(entry.CanonicalId) ?? 0, 600, 0,
+                    rangeForId?.Invoke(entry.CanonicalId) ?? 25f, (ActionTargetCompatibility)entry.TargetCompatibility);
+            }
+            return true;
+        }
     }
 
     // 只注册 Pull lane 的 rotation 替身：用来观察脱战时整条链是否被调用。

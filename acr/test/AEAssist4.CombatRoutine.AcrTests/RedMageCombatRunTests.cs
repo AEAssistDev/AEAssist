@@ -32,6 +32,26 @@ public sealed class RedMageCombatRunTests
     private const uint VerthunderIIIId = 25855;
     private const uint VeraeroIIIId = 25856;
     private const uint JoltIIIId = 37004;
+
+    [Fact]
+    public void ProactiveAttackOpensOnSelectedEnemyWithoutPullResolver()
+    {
+        var attempts = Run(100, 1, 6_000, enableProactiveAttack: true, prepare: world =>
+        {
+            world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null });
+            var entities = world.Entities.ToArray();
+            for (var index = 0; index < entities.Length; index++)
+                if (entities[index].Snapshot.Category == CombatEntityCategory.Hostile)
+                    entities[index] = entities[index] with { Snapshot = entities[index].Snapshot with { InCombat = false } };
+            world.SetEntities(entities);
+        });
+
+        var gcd = attempts.Where(x => x.ActionKind == ActionKind.Gcd).ToArray();
+        Assert.NotEmpty(gcd);
+        Assert.Equal(Dummy, gcd[0].TargetObjectId);
+        Assert.Contains(gcd, x => x.Source == "proactive-attack" && x.ActualId is JoltId or VerthunderId or VeraeroId or JoltIIIId);
+    }
+
     private const uint EnchantedRiposteId = 7527;
     private const uint EnchantedZwerchhauId = 7528;
     private const uint EnchantedRedoublementId = 7529;
@@ -355,7 +375,7 @@ public sealed class RedMageCombatRunTests
         bool dutyTargeting = false,
         Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f, bool expectCompletedOpener = false,
-        Action<IRotationUiSession>? configure = null)
+        Action<IRotationUiSession>? configure = null, bool enableProactiveAttack = false)
     {
         var redMagePack = JobCatalog.For(JobId.RedMage)!;
         var world = new SimulatedCombatWorld();
@@ -432,6 +452,7 @@ public sealed class RedMageCombatRunTests
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = !dutyTargeting;
+            combat.IsProactiveAttackEnabled = enableProactiveAttack;
 
             var confirmed = new Dictionary<AttemptId, ActionAttempt>();
             for (var elapsed = 0; elapsed < duration; elapsed += FrameMs)

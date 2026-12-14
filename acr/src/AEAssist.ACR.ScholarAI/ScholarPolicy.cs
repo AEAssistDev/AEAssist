@@ -89,6 +89,23 @@ internal sealed class ScholarPolicy
         SeraphismActive = HasStatus(frame, frame.Player.ObjectId, SeraphismStatus);
     }
 
+    // 脱战 Pull lane 只负责补召朝日小仙女；攻击由宿主在主动攻击开启后挑选远程/范围合适的 GCD 兜底。
+    public ResolverResult Pull(ICombatFrame frame, IResolverContext context)
+    {
+        ObserveFrame(frame);
+        if (!TryLevel(frame, out var level))
+            return ResolverResult.NoDecision;
+        if (!context.ReadBool(ScholarSettings.AutoFairy)
+            || !IsFairyMissing(frame, level, frame.JobGauge?.Scholar)
+            || !CanCast(frame, SummonEos))
+            return ResolverResult.NoDecision;
+
+        var result = IntentBuild.Gcd(SummonEos.Key, ActionTarget.Self);
+        if (!TraceCapturePaused)
+            Trace.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "sch-pull", result.Intent.ActionKey);
+        return result;
+    }
+
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
     {
         var result = ResolveGcdCore(frame, context);

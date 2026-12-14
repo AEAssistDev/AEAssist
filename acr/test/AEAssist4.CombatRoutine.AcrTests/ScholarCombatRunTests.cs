@@ -21,6 +21,27 @@ public sealed class ScholarCombatRunTests
     private const string PackageFolder = "ScholarAI";
     private const string RotationKey = "AEAssist.ACR.ScholarAI::ai.sch";
 
+    [Fact]
+    public void OutOfCombatSummonsEosWhenFairyMissing()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null });
+        var entities = world.Entities.ToArray();
+        for (var index = 0; index < entities.Length; index++)
+            if (entities[index].Snapshot.Category == CombatEntityCategory.Hostile)
+                entities[index] = entities[index] with { Snapshot = entities[index].Snapshot with { InCombat = false } };
+        world.SetEntities(entities);
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null)
+        {
+            Scholar = new(0, 0, 0, ScholarDismissedFairy.None) { HasPet = false }
+        });
+
+        var run = Run(world, 3_000);
+
+        Assert.Contains(run, a => a.ActualId == 17215u); // 朝日召唤
+        Assert.DoesNotContain(run, a => a.ActualId != 17215u && a.ActionKind == ActionKind.Gcd);
+    }
+
     [Theory]
     [InlineData(1, 17869u, 0u)]
     [InlineData(46, 17869u, 17865u)]

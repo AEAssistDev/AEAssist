@@ -603,8 +603,57 @@ public sealed class CombatScheduler
                 return default;
             return new(intent, pullOnly ? DecisionSource.Pull : DecisionSource.Resolver, null, false);
         }
+        // 职业 Pull lane 只做准备（或干脆没声明）时，开启主动攻击后由宿主从职业动作目录挑一个
+        // 已就绪的单体 GCD 攻击开怪。关闭开关时不走这里，脱战准备语义保持原样。
+        if (pullOnly && _settings?.ProactiveAttackEnabled == true
+            && SelectProactiveAttack(in packageFrame, rotation) is { } proactive)
+            return new(proactive, DecisionSource.Pull, null, false);
         // resolver 链没给出动作：把刚才给 GCD 让位的那一步交出去。这一帧它只是排在 GCD 后面，没有被丢掉。
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;
+    }
+
+    // 通用开怪兜底：只选目录里明确敌对、非爆发、非进攻 AoE 且当前可用的单体 GCD，
+    // 并优先当前距离够得着、射程最远的那条（近战职业有远程起手时不必贴身）。
+    // 有当前敌人是硬前提；目标/射程/动作的最终校验仍交给 Freeze + ValidateLive，这里只负责选候选。
+    private static ActionIntent? SelectProactiveAttack(in CombatFrame frame, IRotationCallbackHost rotation)
+    {
+        if (frame.CurrentTarget.ObjectId is not > 0
+            || !FrameQuery.TryCurrentEntity(frame, out var target)
+            || target.IsHostile != true
+            || target.IsDead == true
+            || target.IsTargetable == false)
+            return null;
+
+        // 射程未知时不臆断距离，只按目录顺序挑一个；已知距离时优先选中敌人够得着、
+        // 且射程最远的单体 GCD——近战职业有飞刀/投掷/魔弹等远程起手时不会被强制贴身开怪。
+        var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
+        var moving = frame.Player.IsMoving == true;
+        ActionCatalogEntry? best = null;
+        float? bestRange = null;
+        foreach (var entry in rotation.ActionCatalog.Entries)
+        {
+            if (entry.Kind != ActionKind.Gcd || entry.TargetCompatibility != ActionTargetCompatibility.Hostile
+                || entry.StartsBurst
+                || FrameQuery.Action(frame, entry.Key) is not { } state
+                || state.Availability != Availability.Available || state.IsUnlocked != true
+                || state.ResolvedId is not > 0 || state.IsUsable != true
+                || entry.HasOffensiveAoe(state.ResolvedId)
+                // 移动中 agents 会被读条打断：骑士等职业有瞬发远程起手时不能选到读条技能。
+                || moving && state.CastTimeMs is > 0)
+                continue;
+            if (state.RangeYalms is { } range && distance is { } actual && range < actual)
+                continue;
+            var better = best is null
+                || (state.RangeYalms ?? 0f) > (bestRange ?? 0f)
+                || (state.RangeYalms == bestRange && entry.CanonicalId < best.Value.CanonicalId);
+            if (!better)
+                continue;
+            best = entry;
+            bestRange = state.RangeYalms;
+        }
+        return best is null ? null : new(
+            best.Value.Key, ActionKind.Gcd, ActionLane.Gcd, ActionTarget.CurrentTarget,
+            Source: "proactive-attack");
     }
 
     private FrameDecision SelectMitigation(in CombatFrame frame, in ExecutionHostState hostState, IRotationCallbackHost? rotation,
