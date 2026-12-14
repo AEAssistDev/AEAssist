@@ -148,7 +148,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
             return CountdownPull(frame, context);
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
         {
             if (TargetQuery.TryAttackTarget(frame, out var preTarget, out var preNative, RangedReach)
                 && preTarget.InCombat == true)

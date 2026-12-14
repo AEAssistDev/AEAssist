@@ -38,6 +38,9 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
             .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, _) =>
             {
                 var result = policy.PickGcd(frame);
+                // Pull 只负责自身准备，攻击由常规 GCD 规则按当前量谱选择。
+                if (result.Outcome == ResolverOutcome.Execute && result.Intent.Target.Kind != ActionTargetKind.Self)
+                    return ResolverResult.NoDecision;
                 policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "pct-pull", in result);
                 return result;
             })

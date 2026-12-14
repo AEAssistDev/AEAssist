@@ -580,18 +580,18 @@ public sealed class CombatScheduler
         if (_plan.ActivePlan is { State: PlanState.Active, AllowResolverFallback: false })
             return deferredPlanIntent is { } pending ? new(pending, DecisionSource.Plan, null, false) : default;
 
-        // 玩家与当前目标均未进战时，只开放主动开怪队列。倒计时期间改由常规队列提交显式声明的预拉动作。
+        // 双方脱战时先做 Pull 准备，主动攻击可继续运行常规队列。倒计时期间改由常规队列提交显式声明的预拉动作。
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
-        var pullOnly = !playable && !countdownRunning;
-        if (rotation is null || pullOnly && _plan.State == PlanState.Active)
+        var outOfCombat = !playable && !countdownRunning;
+        if (rotation is null || outOfCombat && _plan.State == PlanState.Active)
             return default;
         var (intent, stopFrame) = _resolvers.Resolve(
             rotation,
             _callbackFrame,
             _epoch,
             LastWindow,
-            pullOnly: pullOnly,
+            outOfCombat: outOfCombat,
             allowProactiveAttack: _settings?.ProactiveAttackEnabled == true,
             prePullOnly: !playable && countdownRunning,
             castGate: castGate);
@@ -601,7 +601,7 @@ public sealed class CombatScheduler
         {
             if (!playable && countdownRunning && !IsPrePullAllowed(intent.Value, LastWindow))
                 return default;
-            return new(intent, pullOnly ? DecisionSource.Pull : DecisionSource.Resolver, null, false);
+            return new(intent, outOfCombat ? DecisionSource.Pull : DecisionSource.Resolver, null, false);
         }
         // resolver 链没给出动作：把刚才给 GCD 让位的那一步交出去。这一帧它只是排在 GCD 后面，没有被丢掉。
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;

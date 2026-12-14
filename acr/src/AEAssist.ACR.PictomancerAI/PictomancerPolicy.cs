@@ -109,7 +109,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
             return PickPrecombatGcd(frame, level, gauge);
 
         _timeline.Refresh(timelineSource);

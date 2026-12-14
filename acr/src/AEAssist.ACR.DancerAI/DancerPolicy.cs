@@ -146,7 +146,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
             return ResolverResult.NoDecision;
 
         // 1. 起舞状态机优先于一切普通战技：跳舞中绝对禁止插出普通战技。

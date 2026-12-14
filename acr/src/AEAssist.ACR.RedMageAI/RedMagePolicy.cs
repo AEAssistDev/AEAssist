@@ -133,7 +133,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             || !TryAttackTarget(frame, aimedAt, out var target, out var native))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
             return PickPrecombatGcd(frame, level, target, native);
 
         _timeline.Refresh(timelineSource);

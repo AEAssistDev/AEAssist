@@ -139,7 +139,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         var moonFluteEnabled = (context?.ReadBool(BlueMageSettings.MoonFlute) ?? true) && !frame.BurstDisabled;
         var finalStingEnabled = context?.ReadBool(BlueMageSettings.FinalSting) ?? false;
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
             return PickPrecombatGcd(frame, healEnabled, cleanseEnabled);
 
         if (cleanseEnabled && BlueMageHealing.SelectCleanse(frame) is { } cleanse)
