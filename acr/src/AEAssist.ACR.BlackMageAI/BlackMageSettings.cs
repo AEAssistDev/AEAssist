@@ -8,6 +8,8 @@ namespace AEAssist.ACR.BlackMageAI;
 internal static class BlackMageSettings
 {
     public const string AutoPull = BlackMageOpener.AutoPull;
+    public const string AutoUmbralSoul = "auto-umbral-soul";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HotkeyAddle = BlackMageCommands.CommandMitPartyAddle;
     public const string HotkeyManaward = BlackMageCommands.CommandMitSelfManaward;
     public const string HotkeySurecast = BlackMageCommands.CommandUtilAntiKb;
@@ -30,6 +32,22 @@ internal static class BlackMageSettings
                 sectionKey: "ai.blm.section.opener", // 开怪与起手
                 descriptionKey: "ai.blm.countdown_pull_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                AutoUmbralSoul,
+                "ai.blm.auto_umbral_soul", // 脱战自动灵极魂
+                "ai.blm.short.auto_umbral_soul", // 自动灵极魂
+                defaultValue: true,
+                sectionKey: "ai.blm.section.dungeon", // 副本与日随
+                descriptionKey: "ai.blm.auto_umbral_soul_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.blm.dungeon_save_burst", // 副本道中保留爆发
+                "ai.blm.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.blm.section.dungeon", // 副本与日随
+                descriptionKey: "ai.blm.dungeon_save_burst_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeyAddle,
                 "ai.blm.hotkey.addle", // 昏乱
@@ -51,6 +69,13 @@ internal static class BlackMageSettings
                 new Binding(BindingKind.Command, HotkeySurecast),
                 iconActionId: BlackMageActions.Surecast.CanonicalId,
                 includeInOverlay: true)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-14",
+                "ai.blm.changelog.4_2_0.title",
+                "ai.blm.changelog.4_2_0.pull",
+                "ai.blm.changelog.4_2_0.aoe",
+                "ai.blm.changelog.4_2_0.dungeon")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

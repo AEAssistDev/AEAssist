@@ -38,11 +38,12 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Command(BlackMageCommands.CommandUtilAntiKb, BlackMageCommands.UtilAntiKb, BlackMageCommands.SpecUtilAntiKb)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.Observe(frame))
-            .Resolver(ResolverLane.Always, "blackmage-idle-ogcd", (frame, _) =>
+            .Resolver(ResolverLane.Pull, "blackmage-pull", (frame, context) => policy.Pull(frame, context))
+            .Resolver(ResolverLane.Always, "blackmage-idle-ogcd", (frame, context) =>
                 frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Gcd, "blackmage-gcd", (frame, _) => policy.Gcd(frame))
-            .Resolver(ResolverLane.Ogcd, "blackmage-ogcd", (frame, _) => policy.Ogcd(frame));
+                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
+            .Resolver(ResolverLane.Gcd, "blackmage-gcd", (frame, context) => policy.Gcd(frame, context))
+            .Resolver(ResolverLane.Ogcd, "blackmage-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;
