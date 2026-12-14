@@ -10,6 +10,35 @@ namespace AEAssist4.CombatRoutine.Tests.Loader;
 public sealed class UpdateInstallerTests
 {
     [Fact]
+    public async Task ManifestReadsAreBoundedAndReleaseTheTransport()
+    {
+        var payload = Encoding.UTF8.GetBytes("{}");
+        using var handler = new MapHandler(new()
+        {
+            ["manifest.json"] = payload,
+            ["oversize.json"] = new byte[UpdateManifestParser.MaxManifestBytes + 1],
+        });
+        using (var client = new HttpContentClient("AEAssist4.Loader.Tests", handler))
+        {
+            var token = TestContext.Current.CancellationToken;
+            await Assert.ThrowsAsync<HttpRequestException>(() =>
+                client.GetManifestAsync(new Uri("https://updates.test/oversize.json"), null, token));
+            var result = await client.GetManifestAsync(new Uri("https://updates.test/manifest.json"), null, token);
+            Assert.Equal(payload, result.Body);
+            Assert.False(handler.Disposed);
+        }
+        Assert.True(handler.Disposed);
+    }
+
+    [Fact]
+    public void InvalidUserAgentReleasesTheTransport()
+    {
+        using var handler = new MapHandler([]);
+        Assert.Throws<FormatException>(() => new HttpContentClient("bad\r\nheader", handler));
+        Assert.True(handler.Disposed);
+    }
+
+    [Fact]
     public async Task DownloadsVerifiesAndAppliesManifestFiles()
     {
         using var temp = new TemporaryDirectory();
@@ -255,6 +284,14 @@ public sealed class UpdateInstallerTests
     private sealed class MapHandler : HttpMessageHandler
     {
         private readonly Dictionary<string, byte[]> _files;
+
+        public bool Disposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed = true;
+            base.Dispose(disposing);
+        }
 
         public MapHandler(Dictionary<string, byte[]> files)
         {

@@ -45,14 +45,19 @@ internal sealed class HttpContentClient : IDisposable
         _http = new HttpClient(handler ?? CreateDefaultHandler(), disposeHandler: true)
         {
             Timeout = Timeout.InfiniteTimeSpan,
-            DefaultRequestHeaders =
-            {
-                { "User-Agent", userAgent },
-            },
         };
+        try
+        {
+            _http.DefaultRequestHeaders.Add("User-Agent", userAgent);
+        }
+        catch
+        {
+            _http.Dispose();
+            throw;
+        }
     }
 
-    private static HttpMessageHandler CreateDefaultHandler() => new SocketsHttpHandler
+    private static SocketsHttpHandler CreateDefaultHandler() => new()
     {
         AutomaticDecompression = DecompressionMethods.All,
         PooledConnectionLifetime = TimeSpan.FromMinutes(5),
@@ -91,8 +96,9 @@ internal sealed class HttpContentClient : IDisposable
                 $"Manifest request failed with HTTP {(int)response.StatusCode} ({response.ReasonPhrase}). {detail}".Trim());
         }
 
-        await using var stream = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-        var body = UpdateManifestParser.ReadAllBytesBounded(stream, UpdateManifestParser.MaxManifestBytes);
+        // 响应头到达后，清单正文仍受请求超时和大小上限约束。
+        await response.Content.LoadIntoBufferAsync(UpdateManifestParser.MaxManifestBytes, timeout.Token).ConfigureAwait(false);
+        var body = await response.Content.ReadAsByteArrayAsync(timeout.Token).ConfigureAwait(false);
 
         return new ManifestFetchResult
         {
@@ -144,14 +150,16 @@ internal sealed class HttpContentClient : IDisposable
 
         try
         {
-            await using var source = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
-            await using var target = new FileStream(
+            var source = await response.Content.ReadAsStreamAsync(timeout.Token).ConfigureAwait(false);
+            await using var sourceLifetime = source.ConfigureAwait(false);
+            var target = new FileStream(
                 destinationPath,
                 FileMode.Create,
                 FileAccess.Write,
                 FileShare.None,
                 DownloadBufferSize,
                 FileOptions.SequentialScan | FileOptions.Asynchronous);
+            await using var targetLifetime = target.ConfigureAwait(false);
 
             int read;
             while ((read = await source.ReadAsync(buffer.AsMemory(0, DownloadBufferSize), timeout.Token).ConfigureAwait(false)) > 0)

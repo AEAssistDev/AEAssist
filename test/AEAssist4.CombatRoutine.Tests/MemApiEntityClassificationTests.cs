@@ -6,6 +6,7 @@ using Dalamud.Game.ClientState.Buddy;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Party;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -88,6 +89,47 @@ public sealed class MemApiEntityClassificationTests
         Assert.True(source.TryCopyParty(party, out count));
         Assert.Equal(1, count);
         Assert.Equal(player.EntityId, party[0].ObjectId);
+    }
+
+    [Fact]
+    public void UnavailablePartyMembersDoNotDisplaceThePlayerOrOverflowBuddySlots()
+    {
+        var player = DispatchProxyStub.Create<IPlayerCharacter>((method, _) =>
+            method.Name == "get_EntityId" ? 1u : DispatchProxyStub.Default(method.ReturnType));
+        var unavailable = DispatchProxyStub.Create<IPartyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 0xE0000000u : DispatchProxyStub.Default(method.ReturnType));
+        var members = new IPartyMember?[8];
+        members[0] = unavailable;
+        var partyList = DispatchProxyStub.Create<IPartyList>((method, args) => method.Name switch
+        {
+            "get_Length" => members.Length,
+            "get_Item" => members[(int)args![0]!],
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var buddy = DispatchProxyStub.Create<IBuddyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 2u : DispatchProxyStub.Default(method.ReturnType));
+        var buddies = DispatchProxyStub.Create<IBuddyList>((method, _) => method.Name switch
+        {
+            "get_Length" => 1,
+            "get_Item" => buddy,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var unknown = BattleNpc(0xE0000000, 1000, default, StatusFlags.None);
+        var source = Source([player, unknown], localPlayer: player, buddies: buddies, party: partyList);
+        var party = new PartyMemberSnapshot[8];
+        Assert.True(source.TryCopyParty(party, out var count));
+        Assert.Equal(new ulong[] { 1, 2 }, party[..count].Select(m => m.ObjectId));
+        Assert.Equal(new byte[] { 1, 2 }, party[..count].Select(m => m.Slot));
+        Assert.True(source.TryReadLiveEntity(unknown.EntityId, out var entity));
+        Assert.Equal(CombatEntityCategory.Friendly, entity.Category);
+
+        members[0] = DispatchProxyStub.Create<IPartyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 1u : DispatchProxyStub.Default(method.ReturnType));
+        members[7] = DispatchProxyStub.Create<IPartyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 8u : DispatchProxyStub.Default(method.ReturnType));
+        Assert.True(source.TryCopyParty(party, out count));
+        Assert.Equal(new ulong[] { 1, 8, 2 }, party[..count].Select(m => m.ObjectId));
+        Assert.Equal(new byte[] { 1, 8, 2 }, party[..count].Select(m => m.Slot));
     }
 
     [Fact]
@@ -292,7 +334,7 @@ public sealed class MemApiEntityClassificationTests
     }
 
     private static MemApiCombatFrameSnapshotSource Source(IGameObject[] objects, uint? dummyId = null, uint? attackableId = null,
-        IPlayerCharacter? localPlayer = null, IBuddyList? buddies = null)
+        IPlayerCharacter? localPlayer = null, IBuddyList? buddies = null, IPartyList? party = null)
     {
         var table = DispatchProxyStub.Create<IObjectTable>((method, args) => method.Name switch
         {
@@ -302,7 +344,7 @@ public sealed class MemApiEntityClassificationTests
             "SearchById" => objects.FirstOrDefault(obj => obj.GameObjectId == (ulong)args![0]!),
             _ => DispatchProxyStub.Default(method.ReturnType),
         });
-        var party = DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        party ??= DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var combat = DispatchProxyStub.Create<IMemApiCombat>((method, args) => method.Name == "IsDummy"
             ? args?[0] is IBattleChara actor && actor.EntityId == dummyId : DispatchProxyStub.Default(method.ReturnType));
         var target = DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name == nameof(IMemApiTarget.CanAttackBattleNpc)

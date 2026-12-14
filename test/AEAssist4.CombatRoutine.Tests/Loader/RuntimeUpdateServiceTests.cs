@@ -34,24 +34,8 @@ public sealed class RuntimeUpdateServiceTests
             LocalFiles = { ["Core/AEAssist4.dll"] = new LocalFileStamp { Size = size, Sha256 = sha } },
         });
 
-        var plugin = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
-        {
-            "GetPluginConfigDirectory" => temp.Path,
-            "get_AssemblyLocation" => new FileInfo(Path.Combine(temp.Path, "AEAssist4.Loader.dll")),
-            "get_UiLanguage" => "en",
-            _ => DispatchProxyStub.Default(method.ReturnType),
-        });
         var callbacks = Channel.CreateUnbounded<Action>();
-        var framework = DispatchProxyStub.Create<IFramework>((method, args) =>
-        {
-            if (method.Name != nameof(IFramework.RunOnFrameworkThread) || args?[0] is not Action callback)
-                return DispatchProxyStub.Default(method.ReturnType);
-
-            callbacks.Writer.TryWrite(callback);
-            return Task.CompletedTask;
-        });
-        var log = DispatchProxyStub.Create<IPluginLog>((method, _) => DispatchProxyStub.Default(method.ReturnType));
-        using var service = new RuntimeUpdateService(plugin, framework, log);
+        using var service = CreateService(temp.Path, callbacks.Writer);
         UpdateOutcome? outcome = null;
         service.Completed += result => outcome = result;
 
@@ -80,5 +64,54 @@ public sealed class RuntimeUpdateServiceTests
         service.ReportCoreLoadFailure("Core load failed");
         Assert.True(service.Snapshot.IsActive);
         Assert.Equal(UpdateStage.Failed, service.Snapshot.Stage);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QueuedCompletionIsIgnoredAfterRetryOrDispose(bool retry)
+    {
+        using var temp = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(temp.Path, "loader.config.json"), """{"autoUpdate":false}""",
+            TestContext.Current.CancellationToken).ConfigureAwait(true);
+        var callbacks = Channel.CreateUnbounded<Action>();
+        using var service = CreateService(temp.Path, callbacks.Writer);
+        var completions = 0;
+        service.Completed += _ => completions++;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        service.Start();
+        var old = await callbacks.Reader.ReadAsync(timeout.Token);
+        if (retry) service.Retry();
+        else service.Dispose();
+        old();
+        Assert.Equal(0, completions);
+        if (retry)
+        {
+            var current = await callbacks.Reader.ReadAsync(timeout.Token);
+            current();
+            Assert.Equal(1, completions);
+        }
+    }
+
+    private static RuntimeUpdateService CreateService(string directory, ChannelWriter<Action> callbacks)
+    {
+        var plugin = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
+        {
+            "GetPluginConfigDirectory" => directory,
+            "get_AssemblyLocation" => new FileInfo(Path.Combine(directory, "AEAssist4.Loader.dll")),
+            "get_UiLanguage" => "en",
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var framework = DispatchProxyStub.Create<IFramework>((method, args) =>
+        {
+            if (method.Name != nameof(IFramework.RunOnFrameworkThread) || args?[0] is not Action callback)
+                return DispatchProxyStub.Default(method.ReturnType);
+
+            callbacks.TryWrite(callback);
+            return Task.CompletedTask;
+        });
+        var log = DispatchProxyStub.Create<IPluginLog>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        return new RuntimeUpdateService(plugin, framework, log);
     }
 }

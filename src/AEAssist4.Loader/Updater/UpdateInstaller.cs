@@ -258,7 +258,7 @@ internal sealed class UpdateInstaller
         CleanupBackups(keepBackupsDays);
     }
 
-    public void CleanupTemporaryFiles(RuntimeLayoutSnapshot layout)
+    public static void CleanupTemporaryFiles(RuntimeLayoutSnapshot layout)
     {
         foreach (var root in new[]
                  {
@@ -288,7 +288,7 @@ internal sealed class UpdateInstaller
         }
     }
 
-    private PendingApply CreatePendingApply(
+    private static PendingApply CreatePendingApply(
         UpdatePlan plan,
         UpdateState state,
         LoaderConfig config,

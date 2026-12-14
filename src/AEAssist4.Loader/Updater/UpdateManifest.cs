@@ -1,8 +1,6 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
 using System.Text.Json;
 
 namespace AEAssist4.Loader.Updater;
@@ -370,31 +368,6 @@ internal static class UpdateManifestParser
         }
 
         return true;
-    }
-
-    // 供发布工具/诊断复用：从字节流读取并截断到上限。
-    public static byte[] ReadAllBytesBounded(Stream stream, long maxBytes)
-    {
-        using var buffer = new MemoryStream();
-        var rented = ArrayPool<byte>.Shared.Rent(81920);
-        try
-        {
-            long total = 0;
-            int read;
-            while ((read = stream.Read(rented, 0, rented.Length)) > 0)
-            {
-                total += read;
-                if (total > maxBytes)
-                    throw new InvalidDataException($"Stream exceeds the {maxBytes} byte limit.");
-                buffer.Write(rented, 0, read);
-            }
-
-            return buffer.ToArray();
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(rented);
-        }
     }
 
     public static string FormatSize(long bytes)

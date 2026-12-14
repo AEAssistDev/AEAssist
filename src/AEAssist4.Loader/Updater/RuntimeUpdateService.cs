@@ -29,7 +29,6 @@ internal sealed class RuntimeUpdateService : IDisposable
     private readonly HttpContentClient _client;
     private readonly UpdateInstaller _installer;
     private readonly string _configDirectory;
-    private readonly CancellationTokenSource _shutdown = new();
 
     private UpdateSnapshot _snapshot;
     private CancellationTokenSource? _runCts;
@@ -85,14 +84,22 @@ internal sealed class RuntimeUpdateService : IDisposable
         if (_disposed)
             return;
 
-        _runCts?.Cancel();
+        var token = BeginRun();
         _choosing = false;
-        _runCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
         _startedUtc = UpdateClock.UtcNow;
         _userContinued = false;
-        Interlocked.Exchange(ref _completionRaised, 0);
         PublishStage(_config.AutoUpdate ? UpdateStage.Checking : UpdateStage.Idle);
-        _runTask = Task.Run(() => FetchVersionsAsync(_runCts.Token));
+        _runTask = Task.Run(() => FetchVersionsAsync(token), token);
+    }
+
+    // 任务只持有所属轮次的令牌，重试或确认版本后不能再读到下一轮的令牌。
+    private CancellationToken BeginRun()
+    {
+        _runCts?.Cancel();
+        _runCts?.Dispose();
+        _runCts = new CancellationTokenSource();
+        Interlocked.Exchange(ref _completionRaised, 0);
+        return _runCts.Token;
     }
 
     public void Retry()
@@ -118,8 +125,11 @@ internal sealed class RuntimeUpdateService : IDisposable
         PublishChoosing(ResolveLayout());
 
         // 选到还没预取过清单的版本时后台补取，只为拿到可选包体积；失败不影响确认流程。
-        if (!_choiceManifests.ContainsKey(version))
-            _ = Task.Run(() => PrefetchChoiceManifestAsync(version));
+        if (!_choiceManifests.ContainsKey(version) && _runCts is { } run)
+        {
+            var token = run.Token;
+            _ = Task.Run(() => PrefetchChoiceManifestAsync(version, token), token);
+        }
     }
 
     // 用户在版本选择阶段勾选/取消可选内容包；立即持久化，下次启动沿用。
@@ -153,12 +163,10 @@ internal sealed class RuntimeUpdateService : IDisposable
 
         var version = _selectedVersion;
         _choosing = false;
-        _runCts?.Cancel();
-        _runCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
+        var token = BeginRun();
         _startedUtc = UpdateClock.UtcNow;
-        Interlocked.Exchange(ref _completionRaised, 0);
         PublishStage(UpdateStage.Checking, Localization.Get("updater.preparing"));
-        _runTask = Task.Run(() => ApplyVersionAsync(version, _runCts.Token));
+        _runTask = Task.Run(() => ApplyVersionAsync(version, token), token);
     }
 
     public void ContinueWithLocal()
@@ -168,7 +176,7 @@ internal sealed class RuntimeUpdateService : IDisposable
 
         _userContinued = true;
         _choosing = false;
-        _runCts?.Cancel();
+        var token = BeginRun();
 
         var layout = ResolveLayout();
         _ = Task.Run(() =>
@@ -189,7 +197,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 _updateLog.Warn($"Rollback before continuing with local content failed: {ex.Message}");
             }
 
-            Complete(new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.cancelled")));
+            Complete(new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.cancelled")), token);
         });
     }
 
@@ -199,7 +207,7 @@ internal sealed class RuntimeUpdateService : IDisposable
         {
             var state = _stateStore.Load();
             _installer.ConfirmCoreLoaded(state, _config.KeepBackupsDays);
-            _installer.CleanupTemporaryFiles(ResolveLayout());
+            UpdateInstaller.CleanupTemporaryFiles(ResolveLayout());
         }
         catch (Exception ex)
         {
@@ -251,8 +259,8 @@ internal sealed class RuntimeUpdateService : IDisposable
             return;
 
         _disposed = true;
-        _shutdown.Cancel();
         _runCts?.Cancel();
+        _runCts?.Dispose();
         _lockStream?.Dispose();
         _lockStream = null;
         _client.Dispose();
@@ -272,7 +280,7 @@ internal sealed class RuntimeUpdateService : IDisposable
 #else
                 var localVersion = ResolveInstalledVersion(_stateStore.Load(), layout);
 #endif
-                Complete(new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.disabled")));
+                Complete(new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.disabled")), cancellationToken);
                 return;
             }
 
@@ -304,6 +312,7 @@ internal sealed class RuntimeUpdateService : IDisposable
 
                 _installedVersion = state.ReleaseVersion;
                 var fetch = await _client.GetManifestAsync(indexUri, null, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (fetch.Body is null)
                 {
                     Fail(new UpdateException("Version index response did not include a body."), layout);
@@ -325,7 +334,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 if (_selectedVersion is not null)
                 {
                     var preferred = _selectedVersion;
-                    _ = Task.Run(() => PrefetchChoiceManifestAsync(preferred));
+                    _ = Task.Run(() => PrefetchChoiceManifestAsync(preferred, cancellationToken), cancellationToken);
                 }
             }
             finally
@@ -333,7 +342,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 ReleaseLock();
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // 被新的选择/重试或插件卸载取消：由新流程接管。
         }
@@ -387,6 +396,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 _currentReleaseVersion = version;
 
                 var fetch = await _client.GetManifestAsync(manifestUri, null, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 if (fetch.Body is null)
                 {
                     Fail(new UpdateException("Version manifest response did not include a body."), layout);
@@ -434,7 +444,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 if (plan.IsEmpty && string.Equals(state.ReleaseVersion, version, StringComparison.Ordinal) && CoreExists(layout))
                 {
                     _updateLog.Info($"Selected release {version} is already installed.");
-                    Complete(new UpdateOutcome(false, layout.RuntimeRoot, version, null));
+                    Complete(new UpdateOutcome(false, layout.RuntimeRoot, version, null), cancellationToken);
                     return;
                 }
 
@@ -442,7 +452,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 {
                     ApplyNoOpState(plan, state, layout);
                     _updateLog.Info($"Content is current (release {version}).");
-                    Complete(new UpdateOutcome(false, layout.RuntimeRoot, version, null));
+                    Complete(new UpdateOutcome(false, layout.RuntimeRoot, version, null), cancellationToken);
                     return;
                 }
 
@@ -452,7 +462,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                     $"{plan.DownloadBytes} byte(s).");
 
                 var fileBaseUri = new Uri(indexBaseUri, version + "/");
-                var progress = new Progress<UpdateProgress>(OnProgress);
+                var progress = new Progress<UpdateProgress>(value => OnProgress(value, cancellationToken));
                 var result = await _installer
                     .ApplyAsync(plan, state, _config, fileBaseUri, progress, cancellationToken)
                     .ConfigureAwait(false);
@@ -461,14 +471,14 @@ internal sealed class RuntimeUpdateService : IDisposable
                     $"Applied release {version}: " +
                     $"{result.DownloadedFiles} downloaded, {result.DeletedFiles} deleted.");
 
-                Complete(new UpdateOutcome(true, layout.RuntimeRoot, version, null));
+                Complete(new UpdateOutcome(true, layout.RuntimeRoot, version, null), cancellationToken);
             }
             finally
             {
                 ReleaseLock();
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             // 被新的选择/重试或插件卸载取消：已下载的临时文件与 pendingApply 由下一次运行清理或回滚。
         }
@@ -481,7 +491,7 @@ internal sealed class RuntimeUpdateService : IDisposable
     private static string ResolvePreferredVersion(UpdateVersionCatalog catalog) => catalog.Latest;
 
     // 版本选择阶段预取清单，仅用于展示可选内容包的体积与文件数。
-    private async Task PrefetchChoiceManifestAsync(string version)
+    private async Task PrefetchChoiceManifestAsync(string version, CancellationToken cancellationToken)
     {
         try
         {
@@ -489,7 +499,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 return;
 
             var manifestUri = new Uri(new Uri(indexUri, "./"), version + "/manifest.json");
-            var fetch = await _client.GetManifestAsync(manifestUri, null, _shutdown.Token).ConfigureAwait(false);
+            var fetch = await _client.GetManifestAsync(manifestUri, null, cancellationToken).ConfigureAwait(false);
             if (fetch.Body is null)
             {
                 _updateLog.Warn($"Could not prefetch manifest for {version}: empty body");
@@ -505,19 +515,19 @@ internal sealed class RuntimeUpdateService : IDisposable
             if (!string.Equals(manifest.ReleaseVersion, version, StringComparison.Ordinal))
                 return;
 
-            _choiceManifests[version] = manifest;
-
-            if (!_choosing || !string.Equals(_selectedVersion, version, StringComparison.Ordinal))
-                return;
-
             await _framework.RunOnFrameworkThread(() =>
             {
-                PublishChoosing(ResolveLayout());
+                if (cancellationToken.IsCancellationRequested || !_choosing)
+                    return;
+
+                _choiceManifests[version] = manifest;
+                if (string.Equals(_selectedVersion, version, StringComparison.Ordinal))
+                    PublishChoosing(ResolveLayout());
             }).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // 插件卸载/切换版本时放弃预取。
+            // 退出选择阶段后放弃预取。
         }
         catch (Exception ex)
         {
@@ -715,9 +725,10 @@ internal sealed class RuntimeUpdateService : IDisposable
     private static bool CoreExists(RuntimeLayoutSnapshot layout) =>
         RuntimeLayout.HasInstalledCore(layout.RuntimeRoot);
 
-    private void OnProgress(UpdateProgress progress)
+    private void OnProgress(UpdateProgress progress, CancellationToken cancellationToken)
     {
-        if (_disposed || _userContinued)
+        if (_disposed || _userContinued || cancellationToken.IsCancellationRequested
+            || Snapshot.Stage is UpdateStage.Completed or UpdateStage.Failed)
             return;
 
         var now = UpdateClock.UtcDateTime.Ticks;
@@ -802,11 +813,8 @@ internal sealed class RuntimeUpdateService : IDisposable
         });
     }
 
-    private void Complete(UpdateOutcome outcome)
+    private void Complete(UpdateOutcome outcome, CancellationToken cancellationToken)
     {
-        if (Interlocked.Exchange(ref _completionRaised, 1) == 1)
-            return;
-
         var snapshot = new UpdateSnapshot
         {
             Stage = UpdateStage.Completed,
@@ -817,6 +825,9 @@ internal sealed class RuntimeUpdateService : IDisposable
 
         _framework.RunOnFrameworkThread(() =>
         {
+            // 排队期间可能已经重试或卸载，旧回调不能发布结果或占用新一轮的完成标记。
+            if (cancellationToken.IsCancellationRequested || Interlocked.Exchange(ref _completionRaised, 1) == 1)
+                return;
             Publish(snapshot);
             Completed?.Invoke(outcome);
         });

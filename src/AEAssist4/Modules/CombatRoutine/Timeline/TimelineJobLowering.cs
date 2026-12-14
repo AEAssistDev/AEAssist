@@ -211,7 +211,7 @@ public static class TimelineJobLowering
         return windows.ToArray();
     }
 
-    private static TimelineNode? LowerBurstPlan(TimelineBurstWindow[] windows)
+    private static TimelineSequenceNode? LowerBurstPlan(TimelineBurstWindow[] windows)
     {
         if (windows.Length == 0)
             return null;

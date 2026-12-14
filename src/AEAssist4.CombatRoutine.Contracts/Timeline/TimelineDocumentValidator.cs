@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 
 namespace AEAssist4.CombatRoutine.Contracts;
@@ -12,6 +13,8 @@ namespace AEAssist4.CombatRoutine.Contracts;
 /// </summary>
 public static class TimelineDocumentValidator
 {
+    private static readonly SearchValues<char> InvalidPathChars = SearchValues.Create(Path.GetInvalidPathChars());
+
     /// <summary>唯一支持的统一时间轴文档 schema 版本。</summary>
     public const int SupportedSchemaVersion = 4;
 
@@ -421,7 +424,7 @@ public static class TimelineDocumentValidator
         }
 
         var trimmed = rawPath.Trim();
-        if (trimmed.IndexOf('\0') >= 0 || trimmed.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        if (trimmed.Contains('\0') || trimmed.AsSpan().ContainsAny(InvalidPathChars))
         {
             reason = "script path contains invalid characters";
             return false;

@@ -51,9 +51,7 @@ internal sealed class LoaderLocalization
             if (stream is null)
                 return [];
 
-            var table = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(
-                stream,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var table = JsonSerializer.Deserialize<Dictionary<string, Dictionary<string, string>>>(stream);
 
             return table is null
                 ? []

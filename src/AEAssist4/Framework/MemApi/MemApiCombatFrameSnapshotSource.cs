@@ -193,44 +193,62 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             return true;
 
         var localPlayer = objectTable.LocalPlayer;
+        var localPlayerId = localPlayer?.EntityId;
         Span<ulong> partyIds = stackalloc ulong[16];
+        const int maxPartySize = 8;
         var length = partyList.Length;
+        if (length > maxPartySize)
+            return false;
+
+        var occupiedSlots = 0;
         for (var index = 0; index < length; index++)
         {
             var member = partyList[index];
-            if (member == null || member.EntityId == 0)
+            if (member is not { EntityId: > 0 and not 0xE0000000 and var id })
                 continue;
-            if (count < partyIds.Length)
-                partyIds[count] = member.EntityId;
+            occupiedSlots |= 1 << index;
+            partyIds[count] = id;
             if (count < destination.Length)
             {
                 var character = _battleCharasCaptured
-                    ? (_entityIdToBattleChara.TryGetValue(member.EntityId, out var battle) ? battle : null)
+                    ? (_entityIdToBattleChara.TryGetValue(id, out var battle) ? battle : null)
                     : member.GameObject as ICharacter;
-                destination[count] = ToPartyMember((byte)(index + 1), member.EntityId, character, member.EntityId == localPlayer?.EntityId);
+                destination[count] = ToPartyMember((byte)(index + 1), id, character, id == localPlayerId);
             }
             count++;
         }
 
         // 单人时以玩家自身作为 1 号小队成员兜底，保证 PartySlot 目标可用（所以槽位是从 1 数起的）。
-        if (count == 0 && localPlayer is { } player)
+        if (count == 0 && localPlayerId is > 0 and not 0xE0000000 and var selfId)
         {
-            partyIds[0] = player.EntityId;
+            occupiedSlots = 1;
+            partyIds[0] = selfId;
             if (!destination.IsEmpty)
-                destination[0] = ToPartyMember(1, player.EntityId, player, local: true);
+                destination[0] = ToPartyMember(1, selfId, localPlayer, local: true);
             count = 1;
         }
 
         var firstBuddy = count;
-        var nextSlot = (byte)(Math.Max(length, count) + 1);
         count = AppendBattleBuddies(partyIds, count);
-        for (var i = firstBuddy; i < count && i < destination.Length; i++)
+        if (count > destination.Length)
+            return true;
+        if (count > maxPartySize)
+            return false;
+
+        // 保留真人队员的槽位。队尾放不下全部亲信时，按顺序使用空槽。
+        var nextIndex = Math.Max(length, firstBuddy);
+        if (nextIndex + count - firstBuddy > maxPartySize)
+            nextIndex = 0;
+        for (var i = firstBuddy; i < count; i++)
         {
+            while ((occupiedSlots & (1 << nextIndex)) != 0)
+                nextIndex++;
             var id = (uint)partyIds[i];
             var character = _battleCharasCaptured
                 ? (_entityIdToBattleChara.TryGetValue(id, out var battle) ? battle : null)
                 : objectTable.SearchByEntityId(id) as ICharacter;
-            destination[i] = ToPartyMember(nextSlot++, id, character, local: false);
+            destination[i] = ToPartyMember((byte)(nextIndex + 1), id, character, local: false);
+            nextIndex++;
         }
 
         return true;
@@ -240,10 +258,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     {
         // 读条事实在 IBattleChara 上，位置/朝向/hitbox/职业在 ICharacter 上，两边都从同一个对象读。
         var cast = character is IBattleChara battle ? NativeBattleCast.Read(battle.Address) : null;
-        return new PartyMemberSnapshot(slot, id, character == null ? null : ToJobId(character.ClassJob.RowId),
-            character?.Level, character?.CurrentHp, character?.MaxHp, character?.CurrentMp, character?.MaxMp, character?.CurrentHp == 0)
+        var classJob = character?.ClassJob;
+        var currentHp = character?.CurrentHp;
+        return new PartyMemberSnapshot(slot, id, classJob is { } job ? ToJobId(job.RowId) : null,
+            character?.Level, currentHp, character?.MaxHp, character?.CurrentMp, character?.MaxMp, currentHp == 0)
         {
-            Role = character is null ? null : ToJobRole(MemApiCombat.ReadClassJobRole(character.ClassJob)),
+            Role = classJob is { } row ? ToJobRole(MemApiCombat.ReadClassJobRole(row)) : null,
             PositionYalms = character?.Position,
             FacingRadians = character?.Rotation,
             HitboxRadiusYalms = character?.HitboxRadius,
@@ -780,7 +800,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private int CollectPartyIds(uint? localPlayerId, Span<ulong> destination)
     {
         var count = 0;
-        if (localPlayerId is > 0 and var selfId && count < destination.Length)
+        if (localPlayerId is > 0 and not 0xE0000000 and var selfId && count < destination.Length)
             destination[count++] = selfId;
 
         if (partyList is null)
@@ -790,7 +810,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         for (var index = 0; index < length && count < destination.Length; index++)
         {
             var entityId = partyList[index]?.EntityId ?? 0;
-            if (entityId != 0 && entityId != localPlayerId)
+            if (entityId is not (0 or 0xE0000000) && entityId != localPlayerId)
                 destination[count++] = entityId;
         }
         return AppendBattleBuddies(destination, count);

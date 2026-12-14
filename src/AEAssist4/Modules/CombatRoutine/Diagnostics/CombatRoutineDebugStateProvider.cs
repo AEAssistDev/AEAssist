@@ -232,7 +232,7 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["blockedTargets"] = frame.BlockedTargets.Length;
     }
 
-    private bool ProjectVerdicts(CombatRoutineSnapshot snapshot, JsonObject target)
+    private static bool ProjectVerdicts(CombatRoutineSnapshot snapshot, JsonObject target)
     {
         var verdicts = snapshot.Verdicts;
         // 门控关着时寄存器**永久为空**。报一个空对象会被读成"什么都没发生"，所以这里报
@@ -380,6 +380,6 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
     }
 
     // 枚举写成名字。`JobId` 这类是 uint 底层的，不能直接 (int) 转，统一走 Convert。
-    private static JsonNode? Name<T>(T? value) where T : struct, Enum
+    private static JsonValue? Name<T>(T? value) where T : struct, Enum
         => value is { } actual ? JsonValue.Create(actual.ToString()) : null;
 }

@@ -69,6 +69,7 @@ public sealed class TimelineFiveLevelValidationTests
     {
         var acrDir = CapabilitiesCommand.TryResolveAcrDirectory(null);
         Assert.NotNull(acrDir);
+        Assert.Equal(Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR"), acrDir, ignoreCase: true);
 
         var tempDir = CreateTempDir();
         try

@@ -70,6 +70,7 @@ public sealed class TimelineRepositoryTests
         using var temp = new TemporaryDirectory();
         var zip = BuildZip(
             ("MyTimelines-main/timeline-repo.json", Manifest("my-timelines", "1.2.0")),
+            ("archive-info-file-outside.txt", Encoding.UTF8.GetBytes("not part of the repository")),
             ("MyTimelines-main/encounters/arcadion/m9s.encounter.json", Encoding.UTF8.GetBytes("{\"schemaVersion\":4}")),
             ("MyTimelines-main/jobs/arcadion/warrior/m9s.job.json", Encoding.UTF8.GetBytes("{}")));
 
@@ -82,6 +83,7 @@ public sealed class TimelineRepositoryTests
         Assert.Equal("1.2.0", manifest.Version);
         Assert.True(File.Exists(Path.Combine(staged!, "encounters", "arcadion", "m9s.encounter.json")));
         Assert.False(Directory.Exists(Path.Combine(staged!, "MyTimelines-main")));
+        Assert.Equal("timeline-repo.json", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(staged!))));
         Directory.Delete(staged!, recursive: true);
     }
 

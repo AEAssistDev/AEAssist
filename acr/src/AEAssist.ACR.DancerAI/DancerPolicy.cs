@@ -176,16 +176,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
 
         var nextGcdMs = Math.Max(0, forecast ? frame.ExecutionWindow.GcdRemainingMs ?? 0 : 0);
-        var techBuffLeft = Remaining(frame, TechnicalFinishStatus);
-        var devilmentLeft = Remaining(frame, DevilmentStatus);
-        var allyRaidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
-        var inBurst = techBuffLeft > nextGcdMs || devilmentLeft > nextGcdMs || allyRaidBuffLeft > nextGcdMs;
-
-        var rawTechCd = TechnicalCooldown(frame);
-        var techCd = EffectiveTechnicalCooldown(rawTechCd, nowMs, fightRemainingMs);
         var targetInFinishRange = FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > FinishRadius;
-        var selfHits = frame.AoeDisabled ? 1 : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius);
-        var aoeFiller = !frame.AoeDisabled && level >= WindmillLevel && selfHits >= 2;
 
         // 2. 临期高威预备抢救（防止 proc 过期）
         var starfallLeft = Remaining(frame, FlourishingStarfallStatus);
@@ -236,6 +227,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (tillanaLeft > nextGcdMs && targetInFinishRange && PickTillana(frame, forecast) is { } tillanaFallback)
             return SelfGcd(tillanaFallback);
 
+        var inBurst = Remaining(frame, TechnicalFinishStatus) > nextGcdMs
+            || Remaining(frame, DevilmentStatus) > nextGcdMs
+            || RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true) > nextGcdMs;
+        var techCd = EffectiveTechnicalCooldown(TechnicalCooldown(frame), nowMs, fightRemainingMs);
         if (finishingMoveLeft > nextGcdMs && targetInFinishRange
             && (inBurst || fightEnding || downtimeImminent || techCd > StandardHoldBeforeTechMs || frame.BurstDisabled)
             && PickFinishingMove(frame, forecast) is { } finishingMove)
@@ -269,6 +264,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return SelfGcd(StandardStep);
 
         // 8. 临期对称/非对称触发与连击续段
+        var aoeFiller = !frame.AoeDisabled && level >= WindmillLevel
+            && TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius) >= 2;
         var flowLeft = MaxStatusRemaining(frame, SilkenFlowStatus, FlourishingFlowStatus);
         var symmetryLeft = MaxStatusRemaining(frame, SilkenSymmetryStatus, FlourishingSymmetryStatus);
         if (flowLeft > nextGcdMs && flowLeft <= UrgentProcMs)
@@ -380,10 +377,6 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
 
         var techBuffLeft = Remaining(frame, TechnicalFinishStatus);
-        var devilmentLeft = Remaining(frame, DevilmentStatus);
-        var allyRaidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
-        var inBurst = techBuffLeft > 0 || devilmentLeft > 0 || allyRaidBuffLeft > 0;
-
         var rawTechCd = TechnicalCooldown(frame);
         var techCd = EffectiveTechnicalCooldown(rawTechCd, nowMs, fightRemainingMs);
         var techReadySoon = level >= TechnicalStepLevel && !frame.BurstDisabled && !frame.AoeDisabled
@@ -405,6 +398,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return fanDanceReady ? StrikeOgcd(FanDanceIII) : SelfOgcd(Flourish);
 
         // 4. 扇舞·终：高威扇形，在爆发期、临期或下轮技巧舞步还远时直接打出
+        var inBurst = techBuffLeft > 0 || Remaining(frame, DevilmentStatus) > 0
+            || RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true) > 0;
         var fourfoldLeft = Remaining(frame, FourfoldFanDanceStatus);
         if (fourfoldLeft > 0 && !frame.AoeDisabled
             && (inBurst || fightEnding || downtimeImminent || fourfoldLeft <= UrgentProcMs
@@ -449,7 +444,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private ResolverResult PickDanceGcd(ICombatFrame frame, DancerGauge gauge, bool forecast)
+    private static ResolverResult PickDanceGcd(ICombatFrame frame, DancerGauge gauge, bool forecast)
     {
         var isTechnical = HasStatus(frame, TechnicalStepStatus) || gauge.CompletedSteps > StandardStepsRequired;
         if (isTechnical)

@@ -108,7 +108,7 @@ internal sealed class MemApiData : IMemApiData
     // 物品表在游戏运行期内不变，没必要每帧重扫几万行。
     public IReadOnlyList<PotionItemInfo> GetPotionItems() => _potionItems ??= CollectPotionItems();
 
-    private IReadOnlyList<PotionItemInfo> CollectPotionItems()
+    private List<PotionItemInfo> CollectPotionItems()
     {
         var items = new List<PotionItemInfo>();
         var foodSheet = _dataManager.GetExcelSheet<ItemFood>();
@@ -128,7 +128,7 @@ internal sealed class MemApiData : IMemApiData
             if (food.Params[1].BaseParam.RowId != 0)
                 continue;
             var statId = (byte)food.Params[0].BaseParam.RowId;
-            if (!Enum.IsDefined(typeof(PotionStat), statId))
+            if (!Enum.IsDefined((PotionStat)statId))
                 continue;
             items.Add(new PotionItemInfo(item.RowId, item.Name.ToString(), (PotionStat)statId, item.LevelItem.RowId));
         }

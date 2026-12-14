@@ -66,11 +66,15 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
         if (_disposed) return;
         _disposed = true;
         foreach (var command in _commands.Keys.ToArray())
-            UnregisterCommand(command);
+        {
+            try { UnregisterCommand(command); }
+            catch (Exception ex) { CoreLogger.Error($"ACR[{_folderName}] command cleanup failed for {command}: {ex}"); }
+        }
         foreach (var channel in _ipc.Keys.ToArray())
-            Unsubscribe(channel);
-        _commands.Clear();
-        _ipc.Clear();
+        {
+            try { Unsubscribe(channel); }
+            catch (Exception ex) { CoreLogger.Error($"ACR[{_folderName}] IPC cleanup failed for {channel}: {ex}"); }
+        }
     }
 
     private static string NormalizeCommand(string command)
@@ -79,13 +83,14 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
         return command.StartsWith('/') ? command : "/" + command;
     }
 
-    private ChatCommandRegistration RegisterCommand(string command, ChatCommandHandler handler)
+    private ChatCommandRegistrationImpl RegisterCommand(string command, ChatCommandHandler handler)
     {
         ThrowIfDisposed();
         var normalized = NormalizeCommand(command);
         ArgumentNullException.ThrowIfNull(handler);
         UnregisterCommand(normalized);
-        _commandManager.AddHandler(normalized, new CommandInfo(Handle) { HelpMessage = "ACR command", ShowInHelp = false });
+        if (!_commandManager.AddHandler(normalized, new CommandInfo(Handle) { HelpMessage = "ACR command", ShowInHelp = false }))
+            throw new InvalidOperationException($"Cannot register chat command {normalized}.");
         var registration = new ChatCommandRegistrationImpl(normalized, () => UnregisterCommand(normalized));
         _commands[normalized] = new(normalized, handler, registration);
         return registration;
@@ -100,12 +105,12 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
         var normalized = command.StartsWith('/') ? command : "/" + command;
         if (_commands.Remove(normalized, out var entry))
         {
-            _commandManager.RemoveHandler(entry.Command);
             entry.Registration.MarkReleased();
+            _commandManager.RemoveHandler(entry.Command);
         }
     }
 
-    private IpcSubscription Subscribe(string channel, IpcMessageHandler handler)
+    private IpcSubscriptionImpl Subscribe(string channel, IpcMessageHandler handler)
     {
         ThrowIfDisposed();
         ArgumentException.ThrowIfNullOrWhiteSpace(channel);
@@ -123,8 +128,8 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
     {
         if (_ipc.Remove(channel, out var entry))
         {
-            entry.Provider.UnregisterAction();
             entry.Subscription.MarkReleased();
+            entry.Provider.UnregisterAction();
         }
     }
 
@@ -248,7 +253,12 @@ public sealed class CombatRoutineHostAbilitiesFacade : ICombatRoutineHostAbiliti
     private sealed class InterPluginHost(CombatRoutineHostAbilitiesFacade owner) : IInterPluginHost
     {
         public IpcSubscription Subscribe(string channel, IpcMessageHandler handler) => owner.Subscribe(channel, handler);
-        public void Unsubscribe(IpcSubscription subscription) { if (subscription is IpcSubscriptionImpl impl) owner.Unsubscribe(impl.Channel); }
+        public void Unsubscribe(IpcSubscription subscription)
+        {
+            if (subscription is IpcSubscriptionImpl handle && owner._ipc.TryGetValue(handle.Channel, out var entry)
+                && ReferenceEquals(entry.Subscription, handle))
+                owner.Unsubscribe(handle.Channel);
+        }
         public void Send(string channel, string message) => owner.Send(channel, message);
     }
 

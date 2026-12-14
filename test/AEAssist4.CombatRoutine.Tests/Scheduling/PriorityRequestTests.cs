@@ -3,6 +3,7 @@ using AEAssist4.Config;
 using Xunit;
 // 逐类型别名：不引入整个 MemApi 命名空间，否则其 ActionKind 会与契约侧同名枚举打架。
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+using IMemApiAction = AEAssist4.Framework.MemApi.IMemApiAction;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -190,6 +191,26 @@ public sealed class PriorityRequestTests
         Assert.Single(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(), x => x.RequestId == request.RequestId && x.State == PriorityRequestHistoryState.AttemptTerminal && x.AttemptState == ActionAttemptState.Cancelled);
     }
 
+    [Theory]
+    [InlineData(PriorityClass.Forced, false)]
+    [InlineData(PriorityClass.High, false)]
+    [InlineData(PriorityClass.High, true)]
+    public void PriorityRequestWaitsForTheCastBeforeTimingOut(PriorityClass priority, bool instantBuffExpired)
+    {
+        var actions = instantBuffExpired ? DispatchProxyStub.Create<IMemApiAction>((method, _) =>
+            method.Name == nameof(IMemApiAction.GetCastTimeMs) ? 5_000L : DispatchProxyStub.Default(method.ReturnType)) : null;
+        var setup = Setup(idle: true, actions: actions);
+        setup.Host.CastTimeMs = instantBuffExpired ? 0 : 5_000;
+        var request = Submit(setup, Template("one") with { PriorityClass = priority });
+        Execute(setup, 150);
+        Execute(setup, 3_200, casting: true);
+        Execute(setup, 5_150, [new(CombatEventKind.ActionEffect, 7, 1, 5_150, 1, 1)]);
+
+        var terminal = Assert.Single(setup.Scheduler.PriorityRequestHistory.Entries.ToArray(),
+            entry => entry.RequestId == request.RequestId && entry.State == PriorityRequestHistoryState.AttemptTerminal);
+        Assert.Equal(ActionAttemptState.Confirmed, terminal.AttemptState);
+    }
+
     [Fact]
     public void ForeignConfirmedSubmissionDoesNotAdvanceOrFailTheActivePlan()
     {
@@ -205,9 +226,10 @@ public sealed class PriorityRequestTests
         Assert.Equal(PlanState.Active, setup.Scheduler.PlanState);
     }
 
-    private static SetupState Setup(bool plan = false, bool idle = false, CombatRoutineSettings? settings = null, bool burstResolver = false)
+    private static SetupState Setup(bool plan = false, bool idle = false, CombatRoutineSettings? settings = null, bool burstResolver = false,
+        IMemApiAction? actions = null)
     {
-        var scheduler = settings is null ? new CombatScheduler() : new CombatScheduler(settings, aoeActions: null);
+        var scheduler = settings is null && actions is null ? new CombatScheduler() : new CombatScheduler(settings ?? new(), aoeActions: null, actions: actions);
         var rotation = new RequestRotation(plan, idle, burstResolver);
         scheduler.InstallPublication(rotation);
         if (plan) scheduler.RegisterPlans(rotation.Plans);
@@ -254,7 +276,10 @@ public sealed class PriorityRequestTests
         public ContractErrorCode ValidationError { get; set; }
         public int Requests { get; private set; }
         public uint LastActualId { get; private set; }
-        public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame) => FreezeError == ContractErrorCode.None ? new(ContractErrorCode.None, intent.ActionKey.Value == "one" ? 1u : 2u, ResolvedActionTarget.ForObjectId(7)) : new(FreezeError, 0, null);
+        public long CastTimeMs { get; set; }
+        public FrozenSubmission Freeze(ActionIntent intent, CombatFrame frame) => FreezeError == ContractErrorCode.None
+            ? new(ContractErrorCode.None, intent.ActionKey.Value == "one" ? 1u : 2u, ResolvedActionTarget.ForObjectId(7)) { ExpectedCastTimeMs = CastTimeMs }
+            : new(FreezeError, 0, null);
         public ContractErrorCode ValidateLive(ActionIntent intent, uint actualId, ResolvedActionTarget target) => ValidationError;
         public bool Request(ActionIntent intent, uint actualId, ResolvedActionTarget target) { Requests++; LastActualId = actualId; return true; }
     }
