@@ -1,7 +1,9 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Dancer;
+using static AEAssist4.Jobs.Dancer.DancerActions;
 using static AEAssist4.Jobs.Dancer.DancerJobFacts;
 
 namespace AEAssist.ACR.DancerAI;
@@ -20,18 +22,21 @@ internal sealed class DancerTargeting(DancerPolicy policy)
             return default;
         }
 
+        var autoPartner = DancerPolicy.ReadBoolSetting(context, DancerSettings.AutoPartner);
+        var autoImprovisation = DancerPolicy.ReadBoolSetting(context, DancerSettings.AutoImprovisation);
+        var saveBurst = DancerPolicy.ReadBoolSetting(context, DancerSettings.DungeonSaveBurst);
         var actions = DancerActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
-            && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
+            && BestTarget(frame, targets, actions, weave: true, autoPartner, autoImprovisation, saveBurst) is { IsValid: true } ogcd)
         {
             return ogcd;
         }
 
-        return BestTarget(frame, targets, actions, weave: false);
+        return BestTarget(frame, targets, actions, weave: false, autoPartner, autoImprovisation, saveBurst);
     }
 
     private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
-        IReadOnlyList<SimulatedActionSpec> actions, bool weave)
+        IReadOnlyList<SimulatedActionSpec> actions, bool weave, bool autoPartner, bool autoImprovisation, bool saveBurst)
     {
         var best = default(AoeTargetingDecision);
         var priority = double.NegativeInfinity;
@@ -41,8 +46,8 @@ internal sealed class DancerTargeting(DancerPolicy policy)
                 continue;
 
             var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity)
-                : policy.PickGcd(frame, candidate.Entity, forecast: true);
+                ? policy.PickOgcd(frame, candidate.Entity, autoPartner, autoImprovisation, saveBurst: saveBurst)
+                : policy.PickGcd(frame, candidate.Entity, forecast: true, saveBurst: saveBurst);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !TryFindHostileAreaAction(actions, id, out var action))
@@ -105,8 +110,10 @@ internal sealed class DancerTargeting(DancerPolicy policy)
         return false;
     }
 
-    internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key) =>
-        TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && (frame.IsActionTargetReachable(key, candidate.ObjectId)
-            ?? FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is <= AttackRange);
+    internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key)
+    {
+        var maxRange = key == FanDanceIV.Key ? FanDanceIVRange : AttackRange;
+        return TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
+            && TargetQuery.CanReach(frame, key, candidate, maxRange);
+    }
 }

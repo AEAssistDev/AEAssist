@@ -42,7 +42,7 @@ internal static class PictomancerMitigation
         TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
         && TargetSelection.TryFindEntity(frame, caster, out var entity)
         && PictomancerPolicy.Ready(frame, Addle, entity.IsHostile == true ? null : caster)
-        && (frame.IsActionTargetReachable(Addle.Key, caster) ?? FrameQuery.HitboxDistanceYalms(frame.Player, entity) is <= AttackRange);
+        && TargetQuery.CanReach(frame, Addle.Key, entity, AttackRange);
 
     private static bool HasNearbyAlly(ICombatFrame frame)
     {

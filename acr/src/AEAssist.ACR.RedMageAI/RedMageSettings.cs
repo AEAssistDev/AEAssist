@@ -13,6 +13,7 @@ internal static class RedMageSettings
     public const string Displace = "auto-displacement";
     public const string ReserveCorps = "reserve-corps";
     public const string ReserveDisplace = "reserve-displacement";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string OverlayPaneControls = "controls";
 
     /// <summary>赤魔法师声明的完整 UI、更新日志与浮层窗格。</summary>
@@ -42,6 +43,14 @@ internal static class RedMageSettings
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_corps_hint", includeInOverlay: true)
             .AddToggle(ReserveDisplace, "ai.rdm.reserve_displace", "ai.rdm.short.reserve_displace", defaultValue: false,
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_displace_hint", includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.rdm.dungeon_save_burst", // 副本道中保留爆发
+                "ai.rdm.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.rdm.section.dungeon", // 副本与日随
+                descriptionKey: "ai.rdm.dungeon_save_burst_hint",
+                includeInOverlay: true)
             .AddChangelog(
                 "7.58.0",
                 "2026-12-11",

@@ -512,6 +512,303 @@ public sealed class MonkCombatRunTests
         }
     }
 
+    [Fact]
+    public void NativeUnreachableOverridesGeometryAtMeleeRangeAndFallsBack()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new MonkGauge(3, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+        var meleeEntity = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null);
+
+        var replyFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            statuses: [new(1, 3843, 1, 20_000, 1)],
+            entities: [meleeEntity]);
+        var replyWrapped = new ReachabilityFrame(replyFrame, (key, _) => key.Value == "fires-reply" ? true : false);
+        frozen.Update?.Invoke(replyWrapped, lifecycleCtx);
+        var replyDecision = frozen.ResolverHandlers["Gcd:monk-gcd"](replyWrapped, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, replyDecision.Outcome);
+        Assert.Equal("fires-reply", replyDecision.Intent.ActionKey.Value);
+
+        var downtimeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            entities: [meleeEntity]);
+        var downtimeWrapped = new ReachabilityFrame(downtimeFrame, (key, _) =>
+            key.Value is "steeled-meditation" or "form-shift" ? null : false);
+        frozen.Update?.Invoke(downtimeWrapped, lifecycleCtx);
+        var downtimeDecision = frozen.ResolverHandlers["Gcd:monk-gcd"](downtimeWrapped, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, downtimeDecision.Outcome);
+        Assert.Equal("steeled-meditation", downtimeDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PrecombatTeammatePullEngagesImmediatelyWithFullChakra()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var fullChakra = new MonkGauge(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        var singleFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakra, inCombat: false,
+            statuses: [new(1, FormlessFistStatus, 1, 20_000, 1)],
+            targetInCombat: true);
+        frozen.Update?.Invoke(singleFrame, lifecycleCtx);
+        var singleDecision = frozen.ResolverHandlers["Gcd:monk-gcd"](singleFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, singleDecision.Outcome);
+        Assert.Equal("dragon-kick", singleDecision.Intent.ActionKey.Value);
+
+        var packFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakra, inCombat: false,
+            entities: BuildHostilePack(3, inCombat: true));
+        frozen.Update?.Invoke(packFrame, lifecycleCtx);
+        var packDecision = frozen.ResolverHandlers["Gcd:monk-gcd"](packFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, packDecision.Outcome);
+        Assert.Equal("arm-of-the-destroyer", packDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void OutOfCombatPullStopsWhenDutyCompleteAndUsesFormShiftInDungeonAtFullChakra()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var emptyChakra = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+        var fullChakra = new MonkGauge(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        var completeFrame = BuildResolverFrame(frozen.ActionCatalog, emptyChakra, inCombat: false,
+            dutyState: DutyState.Complete, isDungeon: true, entities: []);
+        frozen.Update?.Invoke(completeFrame, lifecycleCtx);
+        var completeDecision = frozen.ResolverHandlers["Pull:monk-pull"](completeFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, completeDecision.Outcome);
+
+        var dungeonRunFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakra, inCombat: false,
+            dutyState: DutyState.InProgress, isDungeon: true, entities: []);
+        frozen.Update?.Invoke(dungeonRunFrame, lifecycleCtx);
+        var formShiftDecision = frozen.ResolverHandlers["Pull:monk-pull"](dungeonRunFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, formShiftDecision.Outcome);
+        Assert.Equal("form-shift", formShiftDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonTrashDyingPackHoldsBurstCooldownsAndReservesSecondPerfectBalanceCharge()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+        var healthyPack = BuildHostilePack(3, inCombat: true, hp: 100_000, maxHp: 100_000);
+
+        static ActionStateSnapshot PbCharges(ActionStateSnapshot state, byte charges, long nextChargeMs = 0, bool burstOnCd = false)
+        {
+            if (state.ActionKey.Value == "perfect-balance")
+                return state with { CurrentCharges = charges, MaximumCharges = 2, NextChargeRemainingMs = nextChargeMs };
+            if (burstOnCd && state.ActionKey.Value is "brotherhood" or "riddle-of-fire" or "riddle-of-wind")
+                return state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 45_000 };
+            return state;
+        }
+
+        var dyingAllReadyFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            actionOverride: s => PbCharges(s, 2));
+        frozen.Update?.Invoke(dyingAllReadyFrame, lifecycleCtx);
+        var dyingAllDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](dyingAllReadyFrame, resolverCtx);
+        if (dyingAllDecision.Outcome == ResolverOutcome.Execute)
+        {
+            Assert.DoesNotContain(dyingAllDecision.Intent.ActionKey.Value,
+                new[] { "brotherhood", "riddle-of-fire", "riddle-of-wind", "perfect-balance" });
+        }
+
+        var dyingPbFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            statuses: [new(1, RiddleOfFireStatus, 1, 15_000, 1)],
+            actionOverride: s => PbCharges(s, 2, burstOnCd: true));
+        frozen.Update?.Invoke(dyingPbFrame, lifecycleCtx);
+        var dyingPbDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](dyingPbFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, dyingPbDecision.Outcome);
+
+        var healthyOneChargeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: healthyPack,
+            statuses: [new(1, RiddleOfFireStatus, 1, 15_000, 1)],
+            actionOverride: s => PbCharges(s, 1, nextChargeMs: 30_000, burstOnCd: true));
+        frozen.Update?.Invoke(healthyOneChargeFrame, lifecycleCtx);
+        var healthyOneDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](healthyOneChargeFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, healthyOneDecision.Outcome);
+
+        var healthyTwoChargeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: healthyPack,
+            statuses: [new(1, RiddleOfFireStatus, 1, 15_000, 1)],
+            actionOverride: s => PbCharges(s, 2, burstOnCd: true));
+        frozen.Update?.Invoke(healthyTwoChargeFrame, lifecycleCtx);
+        var healthyTwoDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](healthyTwoChargeFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, healthyTwoDecision.Outcome);
+        Assert.Equal("perfect-balance", healthyTwoDecision.Intent.ActionKey.Value);
+
+        var bossEntity = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 200_000, 1_000_000, 0, 0, null)
+            { IsBoss = true }
+        };
+        var bossFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: true, entities: bossEntity,
+            statuses: [new(1, RiddleOfFireStatus, 1, 15_000, 1)],
+            actionOverride: s => PbCharges(s, 1, nextChargeMs: 30_000, burstOnCd: true));
+        frozen.Update?.Invoke(bossFrame, lifecycleCtx);
+        var bossDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](bossFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, bossDecision.Outcome);
+        Assert.Equal("perfect-balance", bossDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void EmptyResolverContextFallsBackWithoutThrowing()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var emptyCtx = new ResolverContext(1, default);
+        var gauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        var pullFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false, entities: []);
+        frozen.Update?.Invoke(pullFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Pull:monk-pull"](pullFrame, emptyCtx).Outcome);
+
+        var combatFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: true, canSubmitOgcd: true);
+        frozen.Update?.Invoke(combatFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Gcd:monk-gcd"](combatFrame, emptyCtx).Outcome);
+        Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Ogcd:monk-ogcd"](combatFrame, emptyCtx).Outcome);
+    }
+
+    private static FrozenRotation LoadFrozenRotation()
+    {
+        var assemblyPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, "MonkAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static EntitySnapshot[] BuildHostilePack(int count, bool inCombat, uint hp = 100_000, uint maxHp = 100_000) =>
+        Enumerable.Range(0, count).Select(i => new EntitySnapshot(
+            (ulong)(7 + i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(2f, 0f, i - 1), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
+
+    private static CombatFrame BuildResolverFrame(
+        ActionCatalog catalog,
+        MonkGauge gauge,
+        bool inCombat,
+        long nowMs = 5_000,
+        StatusSnapshot[]? statuses = null,
+        bool canSubmitGcd = true,
+        bool canSubmitOgcd = false,
+        bool targetInCombat = true,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null,
+        DutyState dutyState = DutyState.InProgress,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        EntitySnapshot[]? entities = null,
+        long? combatElapsedMs = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = nowMs };
+        var resolvedEntities = entities ??
+        [
+            new EntitySnapshot(
+                7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, targetInCombat, 100_000, 100_000, 0, 0, null)
+        ];
+        var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Monk, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId);
+        harness.CurrentTarget = targetId is { } tid ? new CurrentTargetSnapshot(tid) : default;
+        harness.Gauge = new(JobGaugeKind.Monk, 1, null) { Monk = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? (combatElapsedMs ?? nowMs) : null, null, 1, 1,
+            dutyState, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.Entities.Clear();
+        harness.Entities.AddRange(resolvedEntities);
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 1_940,
+                GcdRemainingMs: canSubmitGcd ? 0 : 1_200,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: canSubmitOgcd ? 2 : 0,
+                AllowedWeaves: canSubmitOgcd ? 2 : 0,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: canSubmitOgcd ? 2 : 0,
+                CanSubmitGcd: canSubmitGcd,
+                OgcdQueueOpen: canSubmitOgcd,
+                CanSubmitOgcd: canSubmitOgcd,
+                SecondHalfOpen: false,
+                ClosedForCycle: false)
+        };
+    }
+
+    private sealed class ReachabilityFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+    }
+
     private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
     {
         public TimelineSchedule? Current => current;

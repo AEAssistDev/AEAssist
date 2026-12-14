@@ -20,7 +20,8 @@ public readonly ref struct BardContext
         in BardTargetInfo targets,
         bool dotSettingEnabled,
         long ironJawsSafetyMs,
-        byte burstStartGcd)
+        byte burstStartGcd,
+        bool dungeonSaveBurst = true)
     {
         Frame = frame;
         ResolverContext = resolverContext;
@@ -62,6 +63,9 @@ public readonly ref struct BardContext
         AutoPotionEnabled = control.AutoPotionEnabled;
         AutoMitigationEnabled = control.AutoMitigationEnabled;
         HoldApex = control.HoldApex;
+        DungeonSaveBurst = SettingQuery.ReadBoolOrDefault(resolverContext, BardAiSettings.DungeonSaveBurst, dungeonSaveBurst);
+        SaveBurstOnDyingTrash = targets.Pack.IsDungeonTrash && DungeonSaveBurst && targets.Pack.IsDyingPack();
+        SkipDotOnLargeTrashPack = targets.Pack.IsDungeonTrash && DungeonSaveBurst && targets.Pack.AliveCombatEnemies >= 4;
         IronJawsSafetyMs = ironJawsSafetyMs;
         BurstStartGcd = burstStartGcd;
         TimelineBurstAllowed = timeline.BurstAllowanceAt(TimelineNowMs) is not false;
@@ -88,7 +92,7 @@ public readonly ref struct BardContext
         InFullBurst = RagingRemainingMs > 0 && BattleVoiceSettled && RadiantFinaleSettled;
         var ragingOpening = RagingRemainingMs >= 12_000
             || (!BurstBlocked && FrameQuery.RecentlyUsedAction(frame, BardActions.Of(BardAction.RagingStrikes).Key, 1_500));
-        BurstHeadPending = ragingOpening && !(BattleVoiceSettled && RadiantFinaleSettled);
+        BurstHeadPending = !SaveBurstOnDyingTrash && ragingOpening && !(BattleVoiceSettled && RadiantFinaleSettled);
 
         TimeToNextBurstMs = ComputeTimeToNextBurstMs(
             frame,
@@ -98,7 +102,7 @@ public readonly ref struct BardContext
             SampledAtMs,
             TimelineNowMs,
             RagingRemainingMs,
-            BurstBlocked,
+            BurstBlocked || SaveBurstOnDyingTrash,
             TimelineBurstAllowed,
             FightRemainingMs,
             Math.Max(0L, (burstStartGcd - 2) * Math.Max(BardJobFacts.GcdSlotMs, frame.ExecutionWindow.GcdDurationMs ?? BardJobFacts.GcdSlotMs)));
@@ -142,6 +146,9 @@ public readonly ref struct BardContext
     public bool AutoPotionEnabled { get; }
     public bool AutoMitigationEnabled { get; }
     public bool HoldApex { get; }
+    public bool DungeonSaveBurst { get; }
+    public bool SaveBurstOnDyingTrash { get; }
+    public bool SkipDotOnLargeTrashPack { get; }
     public long IronJawsSafetyMs { get; }
     public byte BurstStartGcd { get; }
     public bool TimelineBurstAllowed { get; }

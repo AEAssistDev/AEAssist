@@ -1,5 +1,7 @@
 using AEAssist4.Jobs;
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Jobs.Pictomancer;
@@ -166,6 +168,111 @@ public sealed partial class PictomancerCombatRunTests
                 .Select(damage => damage.TargetObjectId).Order());
         });
         Assert.Equal(17ul, Assert.Single(attempts, a => a.ActualId == 34681).TargetObjectId);
+    }
+
+    private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
+    {
+        if (decision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(unexpectedKey, decision.Intent.ActionKey.Value);
+    }
+
+    private static EntitySnapshot[] BuildHostilePack(int count, bool inCombat, uint hp = 10_000_000, uint maxHp = 10_000_000) =>
+        Enumerable.Range(0, count).Select(i => new EntitySnapshot(
+            (ulong)(Dummy + (ulong)i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(i, 0, 5), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
+
+    private static FrozenRotation LoadFrozenRotation()
+    {
+        var assemblyPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", "PictomancerAI", "PictomancerAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes()
+            .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static CombatFrame BuildResolverFrame(
+        ActionCatalog catalog,
+        PictomancerGauge gauge,
+        bool inCombat,
+        long nowMs = 5_000,
+        StatusSnapshot[]? statuses = null,
+        bool canSubmitGcd = true,
+        bool canSubmitOgcd = false,
+        bool targetInCombat = true,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null,
+        bool moving = false,
+        bool? ogcdQueueOpen = null,
+        bool secondHalfOpen = false,
+        DutyState dutyState = DutyState.InProgress,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        EntitySnapshot[]? entities = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = nowMs };
+        var resolvedEntities = entities ??
+        [
+            new EntitySnapshot(
+                Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, targetInCombat, 10_000_000, 10_000_000, 0, 0, null)
+        ];
+        var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
+        harness.CurrentTarget = targetId is { } id ? new CurrentTargetSnapshot(id) : default;
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Pictomancer, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId);
+        harness.Gauge = new(JobGaugeKind.Pictomancer, 1, null) { Pictomancer = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? nowMs : null, null, 1, 1,
+            dutyState, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.Entities.Clear();
+        harness.Entities.AddRange(resolvedEntities);
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 2_450,
+                GcdRemainingMs: canSubmitGcd ? 0 : 1_200,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: canSubmitOgcd ? 2 : 0,
+                AllowedWeaves: canSubmitOgcd ? 2 : 0,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: canSubmitOgcd ? 2 : 0,
+                CanSubmitGcd: canSubmitGcd,
+                OgcdQueueOpen: ogcdQueueOpen ?? canSubmitOgcd,
+                CanSubmitOgcd: canSubmitOgcd,
+                SecondHalfOpen: secondHalfOpen,
+                ClosedForCycle: false)
+        };
     }
 
     private static ActionAttempt[] Run(byte level, int enemyCount, int duration, int? countdownMs = null,

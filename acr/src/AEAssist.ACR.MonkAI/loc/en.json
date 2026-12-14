@@ -1,6 +1,7 @@
 {
   "ai.mnk.section.opener": "Opener & Prep",
   "ai.mnk.section.combat": "Combat Controls",
+  "ai.mnk.section.dungeon": "Dungeon & Duty",
   "ai.mnk.overlay.controls_title": "AI Controls",
   "ai.mnk.overlay.hotkeys_title": "AI Hotkeys",
   "ai.mnk.auto_meditation": "Auto Meditation out of combat & downtime",
@@ -18,6 +19,9 @@
   "ai.mnk.auto_true_north": "Auto weave True North for positionals",
   "ai.mnk.auto_true_north_hint": "Weave True North before Coeurl positionals when Formless Fist and True North are inactive.",
   "ai.mnk.short.auto_true_north": "True North",
+  "ai.mnk.dungeon_save_burst": "Save burst on dungeon trash",
+  "ai.mnk.dungeon_save_burst_hint": "Hold long-cooldown burst skills (Brotherhood, Riddle of Fire, Riddle of Wind, and second Perfect Balance charge) when a dungeon trash pack is nearly dead.",
+  "ai.mnk.short.dungeon_save_burst": "Save Burst",
   "ai.mnk.hotkey.feint": "Feint (Target Mitigation)",
   "ai.mnk.hotkey.mantra": "Mantra (Party Healing Up)",
   "ai.mnk.hotkey.riddle_of_earth": "Riddle of Earth / Earth's Reply",

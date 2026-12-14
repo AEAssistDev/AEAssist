@@ -7,6 +7,8 @@ namespace AEAssist.ACR.PictomancerAI;
 internal static class PictomancerSettings
 {
     public const string AutoPull = PictomancerOpener.AutoPull;
+    public const string AutoPaint = "auto-paint";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string OverlayPaneControls = "controls";
 
     /// <summary>绘灵法师声明的完整 UI、更新日志与浮层窗格。</summary>
@@ -22,6 +24,22 @@ internal static class PictomancerSettings
                 defaultValue: true,
                 sectionKey: "ai.pct.section.opener", // 开怪与起手
                 descriptionKey: "ai.pct.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                AutoPaint,
+                "ai.pct.auto_paint", // 脱战自动补画布
+                "ai.pct.short.auto_paint", // 自动画画
+                defaultValue: true,
+                sectionKey: "ai.pct.section.dungeon", // 副本与日随
+                descriptionKey: "ai.pct.auto_paint_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.pct.dungeon_save_burst", // 副本道中保留爆发
+                "ai.pct.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.pct.section.dungeon", // 副本与日随
+                descriptionKey: "ai.pct.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddChangelog(
                 "4.1.0",

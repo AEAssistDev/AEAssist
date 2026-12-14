@@ -9,6 +9,7 @@ internal static class DragoonSettings
 {
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
@@ -35,6 +36,14 @@ internal static class DragoonSettings
                 defaultValue: false,
                 sectionKey: "ai.drg.section.combat", // 战斗与爆发
                 descriptionKey: "ai.drg.potion_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.drg.dungeon_save_burst", // 副本道中保留爆发
+                "ai.drg.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.drg.section.dungeon", // 副本与日随
+                descriptionKey: "ai.drg.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 DragoonCommands.CommandMitPartyFeint,

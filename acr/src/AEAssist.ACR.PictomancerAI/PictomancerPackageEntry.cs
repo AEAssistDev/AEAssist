@@ -35,17 +35,20 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
             .Mitigation(PictomancerMitigation.Select)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.Observe(frame))
-            .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, _) =>
+            .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, context) =>
             {
-                var result = policy.PickGcd(frame);
+                var result = policy.PickGcd(frame, context: context);
                 // Pull 只负责自身准备，攻击由常规 GCD 规则按当前量谱选择。
                 if (result.Outcome == ResolverOutcome.Execute && result.Intent.Target.Kind != ActionTargetKind.Self)
                     return ResolverResult.NoDecision;
                 policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "pct-pull", in result);
                 return result;
             })
-            .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, _) => policy.Gcd(frame))
-            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, _) => policy.Ogcd(frame));
+            .Resolver(ResolverLane.Always, "pictomancer-idle-ogcd", (frame, context) =>
+                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
+                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
+            .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, context) => policy.Gcd(frame, context))
+            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

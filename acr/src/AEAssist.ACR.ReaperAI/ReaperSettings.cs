@@ -10,6 +10,7 @@ internal static class ReaperSettings
     public const string CountdownPull = "countdown-pull";
     public const string AutoSoulsow = "auto-soulsow";
     public const string Potion = "potion";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string HotkeyFeint = ReaperCommands.CommandMitPartyFeint;
     public const string HotkeyArcaneCrest = ReaperCommands.CommandMitSelfArcaneCrest;
@@ -49,6 +50,14 @@ internal static class ReaperSettings
                 defaultValue: false,
                 sectionKey: "ai.rpr.section.combat", // 战斗控制
                 descriptionKey: "ai.rpr.potion_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.rpr.dungeon_save_burst", // 副本道中保留爆发
+                "ai.rpr.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.rpr.section.dungeon", // 副本与日随
+                descriptionKey: "ai.rpr.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyFeint,

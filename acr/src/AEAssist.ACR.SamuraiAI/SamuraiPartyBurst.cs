@@ -23,7 +23,9 @@ internal readonly record struct SamuraiPartyBurst(long RemainingMs, long? Expect
         if (remaining > 0)
             return new(remaining, null);
 
-        if (target is not ({ IsBoss: true } or { IsDummy: true }) || !RaidBuffQuery.HasPartyBuffer(frame))
+        var bossLike = target is { IsBoss: true } or { IsDummy: true }
+            || target is { IsBoss: null } && frame.Encounter.IsHighEndDuty == true;
+        if (!bossLike || !RaidBuffQuery.HasPartyBuffer(frame))
             return new(0, null);
 
         var phase = Phase(frame);
@@ -44,10 +46,14 @@ internal readonly record struct SamuraiPartyBurst(long RemainingMs, long? Expect
         if (phase is not { } currentPhase)
             return new(0, null);
 
-        if (inOwnBurst && currentPhase is >= ExpectedBuffStartMs and < ReactiveBurstEndMs)
+        var expectedStart = frame.Encounter.CombatElapsedMs >= CycleMs / 2
+            ? TimelineSettledStartMs
+            : ExpectedBuffStartMs;
+
+        if (inOwnBurst && currentPhase >= expectedStart && currentPhase < ReactiveBurstEndMs)
             return new(ReactiveBurstEndMs - currentPhase, null);
 
-        var until = ExpectedBuffStartMs - currentPhase;
+        var until = expectedStart - currentPhase;
         if (until <= 0)
             until += CycleMs;
         return new(0, until <= CarryHorizonMs ? until : null);

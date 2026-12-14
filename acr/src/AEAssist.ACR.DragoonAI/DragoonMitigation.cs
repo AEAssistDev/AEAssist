@@ -26,8 +26,8 @@ internal static class DragoonMitigation
             || !DragoonPolicy.Ready(frame, Feint, entity.IsHostile == true ? null : request.CasterObjectId))
             return null;
 
-        var reachable = frame.IsActionTargetReachable(Feint.Key, request.CasterObjectId)
-            ?? FrameQuery.HitboxDistanceYalms(frame.Player, entity) is <= FeintRange;
-        return reachable ? new MitigationAction(Feint.Key, ActionTarget.ForObjectId(request.CasterObjectId)) : null;
+        return TargetQuery.CanReach(frame, Feint.Key, entity, FeintRange)
+            ? new MitigationAction(Feint.Key, ActionTarget.ForObjectId(request.CasterObjectId))
+            : null;
     }
 }

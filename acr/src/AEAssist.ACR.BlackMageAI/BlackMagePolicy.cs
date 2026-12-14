@@ -280,8 +280,10 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         var saveBurst = ReadBoolSetting(context, BlackMageSettings.DungeonSaveBurst);
         var isDungeonTrash = IsDungeonTrash(frame, target);
         ComputeDungeonPackMetrics(frame, target, isDungeonTrash, saveBurst,
-            out _, out var packAvgHpPercent, out var targetHpPercent,
+            out var aliveCombatEnemies, out var packAvgHpPercent, out var targetHpPercent,
             out var hasHealthyPack, out var packDying);
+        var canUseManafontNow = CanUseManafont(frame, level, gauge, mp, nextDowntimeInMs, fightRemainingMs,
+            isDungeonTrash, saveBurst, hits, aliveCombatEnemies, packAvgHpPercent);
         var iceReadyToLeave = gauge.UmbralIceStacks >= ElementStackCap
             && (level < BlizzardIVLevel || gauge.UmbralHearts >= UmbralHeartCap)
             && (mp >= 9_000 || iceMpPending);
@@ -331,13 +333,13 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                     return Hit(FireII);
                 if (level >= HighBlizzardIILevel && CanCast(HighBlizzardII, native))
                 {
-                    if (ShouldWaitForManafont(frame, level, gauge, mp, downtimeImminent, fightRemainingMs))
+                    if (ShouldWaitForManafont(frame, level, mp, canUseManafontNow))
                         return ResolverResult.NoDecision;
                     return Hit(HighBlizzardII);
                 }
                 if (level < HighBlizzardIILevel && CanCast(BlizzardII, native))
                 {
-                    if (ShouldWaitForManafont(frame, level, gauge, mp, downtimeImminent, fightRemainingMs))
+                    if (ShouldWaitForManafont(frame, level, mp, canUseManafontNow))
                         return ResolverResult.NoDecision;
                     return Hit(BlizzardII);
                 }
@@ -444,13 +446,13 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
             if (level >= BlizzardIIILevel && CanCast(BlizzardIII, native))
             {
-                if (ShouldWaitForManafont(frame, level, gauge, mp, downtimeImminent, fightRemainingMs))
+                if (ShouldWaitForManafont(frame, level, mp, canUseManafontNow))
                     return ResolverResult.NoDecision;
                 return Hit(BlizzardIII);
             }
             if (level < BlizzardIIILevel && CanCast(Blizzard, native))
             {
-                if (ShouldWaitForManafont(frame, level, gauge, mp, downtimeImminent, fightRemainingMs))
+                if (ShouldWaitForManafont(frame, level, mp, canUseManafontNow))
                     return ResolverResult.NoDecision;
                 return Hit(Blizzard);
             }
@@ -581,6 +583,26 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 && (!moving || instantReady || FrameQuery.Action(frame, Despair.Key)?.CastTimeMs is 0)
                 && Ready(frame, Despair, native))
                 return Hit(Despair);
+            if (level < FireIVLevel && mp >= FireMpCost * 2
+                && (!moving || instantReady) && Ready(frame, Fire, native))
+                return Hit(Fire);
+            if (!moving || instantReady)
+            {
+                if (aoe)
+                {
+                    if (level >= HighBlizzardIILevel && Ready(frame, HighBlizzardII, native))
+                        return Hit(HighBlizzardII);
+                    if (level < HighBlizzardIILevel && Ready(frame, BlizzardII, native))
+                        return Hit(BlizzardII);
+                }
+                if (!aoe || level < BlizzardIILevel)
+                {
+                    if (level >= BlizzardIIILevel && Ready(frame, BlizzardIII, native))
+                        return Hit(BlizzardIII);
+                    if (level < BlizzardIIILevel && Ready(frame, Blizzard, native))
+                        return Hit(Blizzard);
+                }
+            }
             return ResolverResult.NoDecision;
         }
 
@@ -727,11 +749,8 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 || (level < FireIVLevel && mp >= FireMpCost * 2))));
 
         // 1. 魔泉：星极火耗尽魔力且不覆盖 6 层星极魂时立即补满 10000 MP + 3 灵极心 + 悖论 + 云砧；副本残血小怪保留。
-        if (level >= ManafontLevel && gauge.InAstralFire && mp < DespairMinMp
-            && (level < FlareStarLevel || gauge.AstralSoulStacks < AstralSoulCap)
-            && !downtimeImminent && fightRemainingMs > 4_000
-            && !(isDungeonTrash && saveBurst && !(hits >= 3 && packAvgHpPercent >= 40 || aliveCombatEnemies >= 2 && packAvgHpPercent >= 50))
-            && Ready(frame, Manafont))
+        if (CanUseManafont(frame, level, gauge, mp, nextDowntimeInMs, fightRemainingMs,
+                isDungeonTrash, saveBurst, hits, aliveCombatEnemies, packAvgHpPercent))
             return SelfOgcd(Manafont, allowIdle: true);
 
         // 1.5. 群体/2 目标灵极冰 III 就绪时，用星灵移位切入星极火 I 直打核爆 + 耀星（优于火二/炎）。
@@ -856,10 +875,12 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     private long StationaryDurationMs(ICombatFrame frame) =>
         _stationarySinceMs != long.MaxValue ? Math.Max(0, frame.Header.SampledAtMs - _stationarySinceMs) : 0;
 
-    private static bool ReadBoolSetting(IResolverContext? context, string key, bool fallback = true) =>
-        context is not null && context.TryGetSetting(key, out var value) && value.Kind == SettingValueKind.Bool
-            ? value.Bool
-            : fallback;
+    internal static bool ReadBoolSetting(ICallbackContext? context, string key, bool fallback = true) =>
+        context is IResolverContext resolver
+            ? SettingQuery.ReadBoolOrDefault(resolver, key, fallback)
+            : context is not null && context.TryGetSetting(key, out var value) && value.Kind == SettingValueKind.Bool
+                ? value.Bool
+                : fallback;
 
     private static bool IsDungeonTrash(ICombatFrame frame, in EntitySnapshot target) =>
         frame.Encounter.IsDungeon == true
@@ -961,11 +982,21 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     private static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
     {
         if (aimedAt is not { } candidate)
-            return TargetQuery.TryAttackTarget(frame, out target, out native, AttackRange);
+        {
+            if (!TargetQuery.TryAttackTarget(frame, out target, out native, AttackRange)
+                || !TargetQuery.IsReachableOrUnknown(frame, Blizzard.Key, target.ObjectId))
+            {
+                target = default;
+                native = null;
+                return false;
+            }
+
+            return true;
+        }
 
         target = candidate;
         native = candidate.IsHostile == true ? null : candidate.ObjectId;
-        return true;
+        return TargetQuery.IsReachableOrUnknown(frame, Blizzard.Key, target.ObjectId);
     }
 
     private static int CircleHits(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>
@@ -1015,15 +1046,39 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.Action(frame, Manafont.Key) is { CooldownDurationMs: > 0, CooldownRemainingMs: > 0 } mf
         && mf.CooldownDurationMs - mf.CooldownRemainingMs <= ManafontEffectGraceMs;
 
-    private static bool ShouldWaitForManafont(ICombatFrame frame, byte level, in BlackMageGauge gauge,
-        uint? mp, bool downtimeImminent, long fightRemainingMs)
+    private static bool CanUseManafont(
+        ICombatFrame frame,
+        byte level,
+        in BlackMageGauge gauge,
+        uint? mp,
+        long nextDowntimeInMs,
+        long fightRemainingMs,
+        bool isDungeonTrash,
+        bool saveBurst,
+        int hits,
+        int aliveCombatEnemies,
+        int packAvgHpPercent)
+    {
+        var manafontDowntime = nextDowntimeInMs is > 0 and <= 5_000;
+        var trashHold = isDungeonTrash && saveBurst
+            && !(hits >= 3 && packAvgHpPercent >= 40 || aliveCombatEnemies >= 2 && packAvgHpPercent >= 50);
+        return level >= ManafontLevel
+            && gauge.InAstralFire
+            && mp < DespairMinMp
+            && (level < FlareStarLevel || gauge.AstralSoulStacks < AstralSoulCap)
+            && !manafontDowntime
+            && fightRemainingMs > 4_000
+            && !trashHold
+            && Ready(frame, Manafont);
+    }
+
+    private static bool ShouldWaitForManafont(ICombatFrame frame, byte level, uint? mp, bool canUseManafontNow)
     {
         if (level < ManafontLevel || mp >= DespairMinMp)
             return false;
         if (IsManafontEffectPending(frame))
             return true;
-        return (level < FlareStarLevel || gauge.AstralSoulStacks < AstralSoulCap)
-            && !downtimeImminent && fightRemainingMs > 4_000 && Ready(frame, Manafont);
+        return canUseManafontNow;
     }
 
     private static bool HasIceMpRestoreEvent(ICombatFrame frame)

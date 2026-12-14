@@ -346,6 +346,232 @@ public sealed class RedMageCombatRunTests
         Assert.Equal("magick-barrier", barrierFallback.Value.ActionKey.Value);
     }
 
+    [Fact]
+    public void OpenerCompletesWhenManaficationAbsentAndTargetOutOfMeleeRange()
+    {
+        var frozen = LoadFrozenRotation();
+        var opener = Assert.Single(frozen.Plans);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(50, 50, 0),
+            inCombat: true, targetDistance: 15f);
+        var planCtx = new PlanContext(1, default, new ActivationId(1), "burst-8", PlanPreviousOutcome.None, 0);
+
+        var step = opener.Callback!(frame, planCtx);
+        Assert.Equal(PlanStepOutcome.Complete, step.Outcome);
+    }
+
+    [Fact]
+    public void IdleMovementTriggersAccelerationAndSwiftcastViaAlwaysLane()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var accelFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, moving: true, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "engagement" or "displacement" or "corps-a-corps"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(accelFrame, lifecycleCtx);
+
+        var accelDecision = frozen.ResolverHandlers["Always:redmage-idle-ogcd"](accelFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, accelDecision.Outcome);
+        Assert.Equal("acceleration", accelDecision.Intent.ActionKey.Value);
+        Assert.True(accelDecision.Intent.AllowIdleOgcd);
+
+        var swiftFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, moving: true, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "acceleration" or "engagement" or "displacement" or "corps-a-corps"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(swiftFrame, lifecycleCtx);
+
+        var swiftDecision = frozen.ResolverHandlers["Always:redmage-idle-ogcd"](swiftFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, swiftDecision.Outcome);
+        Assert.Equal("swiftcast", swiftDecision.Intent.ActionKey.Value);
+        Assert.True(swiftDecision.Intent.AllowIdleOgcd);
+    }
+
+    [Fact]
+    public void MovementDuringMeleeComboFinisherOrMeleeEntryDoesNotBurnAcceleration()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        static ActionStateSnapshot OnlyMobilityInstantsReady(ActionStateSnapshot state) =>
+            state.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "engagement" or "displacement" or "corps-a-corps"
+                ? state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : state;
+
+        // 1. Mana finisher (3 ManaStacks) while moving
+        var finisherFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(50, 50, 3),
+            inCombat: true, moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: [new(1, EmboldenSelfStatus, 1, 15_000, 1)],
+            actionOverride: OnlyMobilityInstantsReady);
+        frozen.Update?.Invoke(finisherFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:redmage-ogcd"](finisherFrame, resolverCtx), "acceleration");
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:redmage-ogcd"](finisherFrame, resolverCtx), "swiftcast");
+
+        // 2. Ongoing melee combo while moving within melee range
+        var comboFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(40, 40, 1),
+            inCombat: true, moving: true, targetDistance: 2f, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            combo: new ComboSnapshot(EnchantedRiposteId, 20_000),
+            actionOverride: OnlyMobilityInstantsReady);
+        frozen.Update?.Invoke(comboFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Always:redmage-idle-ogcd"](comboFrame, resolverCtx), "acceleration");
+        AssertNotAction(frozen.ResolverHandlers["Always:redmage-idle-ogcd"](comboFrame, resolverCtx), "swiftcast");
+
+        // 3. Ready melee entry in range while moving (Embolden on long CD)
+        var meleeEntryFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(60, 60, 0),
+            inCombat: true, moving: true, targetDistance: 2f, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => s.ActionKey.Value == "embolden"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 60_000 }
+                : OnlyMobilityInstantsReady(s));
+        frozen.Update?.Invoke(meleeEntryFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:redmage-ogcd"](meleeEntryFrame, resolverCtx), "acceleration");
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:redmage-ogcd"](meleeEntryFrame, resolverCtx), "swiftcast");
+    }
+
+    [Fact]
+    public void DungeonTrashDyingPackHoldsEmboldenManaficationMeleeAndAccelerationWithEmptyContext()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(60, 60, 0),
+            inCombat: true, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 20_000 }
+                : s);
+        frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](ogcdFrame, resolverCtx);
+        AssertNotAction(ogcdDecision, "embolden");
+        AssertNotAction(ogcdDecision, "manafication");
+        AssertNotAction(ogcdDecision, "acceleration");
+
+        var gcdFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(60, 60, 0),
+            inCombat: true, canSubmitGcd: true, canSubmitOgcd: false,
+            isDungeon: true, inBossBattle: false, entities: dyingPack);
+        frozen.Update?.Invoke(gcdFrame, lifecycleCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:redmage-gcd"](gcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+        AssertNotAction(gcdDecision, "enchanted-riposte");
+        AssertNotAction(gcdDecision, "enchanted-moulinet");
+    }
+
+    private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
+    {
+        if (decision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(unexpectedKey, decision.Intent.ActionKey.Value);
+    }
+
+    private static EntitySnapshot[] BuildHostilePack(int count, bool inCombat, uint hp = 10_000_000, uint maxHp = 10_000_000) =>
+        Enumerable.Range(0, count).Select(i => new EntitySnapshot(
+            (ulong)(Dummy + (ulong)i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(i, 0, 2f), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
+
+    private static FrozenRotation LoadFrozenRotation()
+    {
+        var assemblyPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, PackageFolder + ".dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes()
+            .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static CombatFrame BuildResolverFrame(
+        ActionCatalog catalog,
+        RedMageGauge gauge,
+        bool inCombat,
+        long nowMs = 5_000,
+        float targetDistance = 5f,
+        StatusSnapshot[]? statuses = null,
+        bool canSubmitGcd = true,
+        bool canSubmitOgcd = false,
+        bool moving = false,
+        bool? ogcdQueueOpen = null,
+        ComboSnapshot? combo = null,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        EntitySnapshot[]? entities = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = nowMs };
+        var resolvedEntities = entities ??
+        [
+            new EntitySnapshot(
+                Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, targetDistance), 0.5f, 0f,
+                false, false, null, null, true, true, false, inCombat, 10_000_000, 10_000_000, 0, 0, null)
+        ];
+        var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
+        harness.CurrentTarget = targetId is { } id ? new CurrentTargetSnapshot(id) : default;
+        harness.Player = new PlayerSnapshot(
+            1, JobId.RedMage, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId)
+        {
+            Combo = combo
+        };
+        harness.Gauge = new(JobGaugeKind.RedMage, 1, null) { RedMage = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? nowMs : null, null, 1, 1,
+            DutyState.InProgress, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.Entities.Clear();
+        harness.Entities.AddRange(resolvedEntities);
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 2_380,
+                GcdRemainingMs: canSubmitGcd ? 0 : 1_200,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: canSubmitOgcd ? 2 : 0,
+                AllowedWeaves: canSubmitOgcd ? 2 : 0,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: canSubmitOgcd ? 2 : 0,
+                CanSubmitGcd: canSubmitGcd,
+                OgcdQueueOpen: ogcdQueueOpen ?? canSubmitOgcd,
+                CanSubmitOgcd: canSubmitOgcd,
+                SecondHalfOpen: false,
+                ClosedForCycle: false)
+        };
+    }
+
     private static ActionAttempt[] Run(
         byte level,
         int enemyCount,

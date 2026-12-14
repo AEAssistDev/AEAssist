@@ -42,6 +42,5 @@ internal static class SamuraiMitigation
         && ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, Feint.Key), Feint, frame.AoeDisabled, out var resolved)
         && Accepts(Feint, resolved)
         && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Feint.Key), entity.IsHostile == true ? null : caster)
-        && (frame.IsActionTargetReachable(Feint.Key, caster)
-            ?? FrameQuery.HitboxDistanceYalms(frame.Player, entity) is <= FeintRange);
+        && TargetQuery.CanReach(frame, Feint.Key, entity, FeintRange);
 }

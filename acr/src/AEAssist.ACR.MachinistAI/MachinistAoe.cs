@@ -40,10 +40,13 @@ internal static class MachinistAoe
     public static MachinistConeCoverage MeasureCone(ICombatFrame frame, in EntitySnapshot target,
         ReadOnlySpan<EntitySnapshot> enemies, in AoeCone cone, bool measureDots)
     {
-        // 当前目标也必须在范围内，不能因近处杂怪而向远处目标提交短射程技能。
-        if (!cone.Contains(target))
+        // 当前目标也必须在 12m 扇形内且未被原生拒绝，不能因近处杂怪而向远处/隔墙目标提交短射程技能。
+        if (!TargetQuery.IsReachableOrUnknown(frame, MachinistActions.Spread.Key, target.ObjectId)
+            || !cone.Contains(target))
             return default;
 
+        var canMeasureDots = measureDots
+            && TargetQuery.IsReachableOrUnknown(frame, MachinistActions.Bioblaster.Key, target.ObjectId);
         var hits = 0;
         var includesTarget = false;
         long missingDotMs = 0;
@@ -52,11 +55,13 @@ internal static class MachinistAoe
         earliest.Fill(long.MaxValue);
         foreach (ref readonly var entity in enemies)
         {
-            if (!TargetQuery.CanBeHitByAoe(entity) || !cone.Contains(entity))
+            if (!TargetQuery.CanBeHitByAoe(entity)
+                || !cone.Contains(entity)
+                || !TargetQuery.IsReachableOrUnknown(frame, MachinistActions.Spread.Key, entity.ObjectId))
                 continue;
             hits++;
             includesTarget |= entity.ObjectId == target.ObjectId;
-            if (!measureDots)
+            if (!canMeasureDots)
                 continue;
             var remaining = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, entity.ObjectId, MachinistJobFacts.BioblasterStatus) ?? 0);
             missingDotMs += Math.Max(0, MachinistJobFacts.BioblasterDurationMs - remaining);

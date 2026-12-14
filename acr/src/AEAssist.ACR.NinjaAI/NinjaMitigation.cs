@@ -24,7 +24,7 @@ internal static class NinjaMitigation
             && NinjaPolicy.Ready(frame, Feint)
             && TargetSelection.Admit(frame, request.CasterObjectId) == TargetAdmission.Admitted
             && TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster)
-            && FrameQuery.HitboxDistanceYalms(frame.Player, caster) is <= FeintRange)
+            && TargetQuery.CanReach(frame, Feint.Key, caster, FeintRange))
         {
             return new(Feint.Key, ActionTarget.ForObjectId(request.CasterObjectId));
         }

@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Reaper;
@@ -105,8 +106,19 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
         return false;
     }
 
+    internal static float MaxRangeFor(byte level, uint actionId)
+    {
+        var actions = ReaperActionTable.ForLevel(level);
+        for (var index = 0; index < actions.Count; index++)
+        {
+            if (actions[index].ActionId == actionId)
+                return actions[index].RangeYalms;
+        }
+
+        return RangedRange;
+    }
+
     internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key, float maxRange = RangedRange) =>
         TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && (frame.IsActionTargetReachable(key, candidate.ObjectId)
-            ?? FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is { } dist && dist <= maxRange);
+        && TargetQuery.CanReach(frame, key, candidate, maxRange);
 }

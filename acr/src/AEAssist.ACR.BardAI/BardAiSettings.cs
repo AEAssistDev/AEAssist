@@ -18,6 +18,7 @@ public static class BardAiSettings
     public const string IronJawsSafety = "iron_jaws_safety";
     public const string Opener = "opener";
     public const string BurstStartGcd = "burst_start_gcd";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string MutDotOn = "dots.on";
     public const string MutDotOff = "dots.off";
@@ -118,6 +119,14 @@ public static class BardAiSettings
                 sectionKey: "ai.bard.section.combat", // 战斗控制
                 descriptionKey: "ai.bard.hold_apex_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.bard.dungeon_save_burst", // 副本道中保留爆发
+                "ai.bard.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.bard.section.combat", // 战斗控制
+                descriptionKey: "ai.bard.dungeon_save_burst_hint",
+                includeInOverlay: false)
             // ── ACR 总览设置页其余控件与参数 ─────────────────────────────
             .AddSelectSetting(
                 Opener,

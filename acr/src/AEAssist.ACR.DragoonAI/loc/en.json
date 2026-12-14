@@ -1,6 +1,7 @@
 {
   "ai.drg.section.opener": "Pull & Opener",
   "ai.drg.section.combat": "Combat & Burst",
+  "ai.drg.section.dungeon": "Dungeon & Duty",
   "ai.drg.overlay.controls_title": "AI Controls",
   "ai.drg.overlay.hotkeys_title": "Hotkeys",
   "ai.drg.countdown_pull": "Pull with True Thrust / Piercing Talon at countdown end",
@@ -9,6 +10,9 @@
   "ai.drg.potion": "Use Strength Potion in even-minute burst",
   "ai.drg.potion_hint": "Automatically consume the configured Strength Potion during Battle Litany windows.",
   "ai.drg.short.potion": "Potion",
+  "ai.drg.dungeon_save_burst": "Save burst on dungeon trash",
+  "ai.drg.dungeon_save_burst_hint": "Hold burst cooldowns (Battle Litany, Dragonfire Dive, Lance Charge, Geirskogul), dying-pack Chaotic Spring DoT, and second Life Surge charge on dungeon trash.",
+  "ai.drg.short.dungeon_save_burst": "Save Burst",
   "ai.drg.hotkey.feint": "Feint",
   "ai.drg.hotkey.true_north": "True North",
   "ai.drg.hotkey.arms_length": "Arm's Length",

@@ -1,6 +1,7 @@
 {
   "ai.mnk.section.opener": "开怪与准备",
   "ai.mnk.section.combat": "战斗控制",
+  "ai.mnk.section.dungeon": "副本与日随",
   "ai.mnk.overlay.controls_title": "AI 控制",
   "ai.mnk.overlay.hotkeys_title": "AI 热键",
   "ai.mnk.auto_meditation": "战前与停手自动积蓄斗气",
@@ -18,6 +19,9 @@
   "ai.mnk.auto_true_north": "自动使用真北补身位",
   "ai.mnk.auto_true_north_hint": "在猛豹身形技能前且未受无相身形或真北覆盖时穿插真北。",
   "ai.mnk.short.auto_true_north": "自动真北",
+  "ai.mnk.dungeon_save_burst": "副本道中保留爆发",
+  "ai.mnk.dungeon_save_burst_hint": "四人本小怪剩余血量较低或临近收尾时，保留义结金兰、红莲极意、疾风极意与双充能震脚留待后续战斗。",
+  "ai.mnk.short.dungeon_save_burst": "道中留爆发",
   "ai.mnk.hotkey.feint": "牵制（目标减伤）",
   "ai.mnk.hotkey.mantra": "真言（团队受疗提高）",
   "ai.mnk.hotkey.riddle_of_earth": "金刚极意 / 金刚周天",

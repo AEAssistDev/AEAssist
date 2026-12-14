@@ -21,6 +21,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     private const long ChargeShotPoolWindowMs = 30_000;
     private const long DrillNearCapMs = 4_000;
     private const long DrillPoolWindowMs = 22_000;
+    private const long ReassembleDungeonNearCapMs = 10_000;
     private const long SupportLeadDeferMs = 5_000;
 
     private readonly AcrTimelineView _timeline = new();
@@ -92,19 +93,21 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         UpdateDebugTelemetry(frame);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame)
+    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null, bool recordTrace = true)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is > 0
             || !frame.ExecutionWindow.CanSubmitGcd)
             return ResolverResult.NoDecision;
 
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, MachinistSettings.DungeonSaveBurst, true);
         var aoe = frame.AoeTargeting;
         if (!frame.AoeDisabled && aoe.IsValid
             && TargetSelection.Admit(frame, aoe.ObjectId) == TargetAdmission.Admitted
-            && IsAoeDecisionReady(frame, aoe))
+            && IsAoeDecisionReady(frame, aoe, saveBurst))
         {
             var aoeResult = IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
-            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-aoe-target", in aoeResult);
+            if (recordTrace)
+                RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-aoe-target", in aoeResult);
             return aoeResult;
         }
 
@@ -114,15 +117,17 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var enemies = frame.Entities.Span;
         var coverage = MeasureCurrentCone(frame, attack, enemies);
         var strategy = CreateStrategyContext(frame, attack);
-        var result = SelectGcd(frame, attack, coverage, enemies, in strategy) is { } action
+        var pack = DungeonTrashQuery.Measure(frame, attack.Target);
+        var result = SelectGcd(frame, attack, coverage, enemies, in strategy, in pack, saveBurst) is { } action
             ? IntentBuild.Gcd(action.Key) : ResolverResult.NoDecision;
-        RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-gcd", in result);
+        if (recordTrace)
+            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-gcd", in result);
         return result;
     }
 
     private ActionCatalogEntry? SelectGcd(ICombatFrame frame, in AttackContext attack,
         in MachinistConeCoverage coverage, ReadOnlySpan<EntitySnapshot> enemies,
-        in MachinistStrategyContext strategy, long? forecastMs = null)
+        in MachinistStrategyContext strategy, in DungeonPackMetrics pack, bool saveBurst, long? forecastMs = null)
     {
         if (frame.JobGauge?.Machinist is { IsOverheated: true }
             && PickOverheatGcd(frame, attack, coverage, enemies, forecastMs) is { } heatGcd)
@@ -150,7 +155,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (!coverage.IsPack && !reassembled && ComboExpiresBy(frame, nextGcdMs + NormalGcdMs(frame)) && fillerReady)
             return filler;
 
-        var tool = PickTool(frame, attack, coverage, in strategy, forecastMs, reassembled);
+        var tool = PickTool(frame, attack, coverage, in strategy, in pack, saveBurst, forecastMs, reassembled);
         if (fullMetal && !holdFullMetalForSupport && (tool is null || (tool == MachinistActions.Drill && !reassembled
             && FrameQuery.Action(frame, MachinistActions.Drill.Key)?.CurrentCharges is not >= 2)))
             return MachinistActions.FullMetal;
@@ -158,6 +163,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             return tool;
 
         if (coverage.IsPack && CanUseSpread(frame, reassembled)
+            && TargetQuery.IsReachableOrUnknown(frame, MachinistActions.Spread.Key, attack.Target.ObjectId)
             && ReadyForGcd(frame, MachinistActions.Spread, attack.NativeTarget, forecastMs))
             return MachinistActions.Spread;
 
@@ -165,7 +171,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var toolDeadlineMs = reassembleRemainingMs - (frame.ExecutionWindow.EstimatedLatencyMs ?? 0)
             - (frame.ExecutionWindow.SafetyMarginMs ?? 0);
         if (fillerReady && frame.Encounter.InCombat == true && toolDeadlineMs > nextGcdMs
-            && PickTool(frame, attack, coverage, in strategy, toolDeadlineMs, reassembled: true) is { } upcomingTool
+            && PickTool(frame, attack, coverage, in strategy, in pack, saveBurst, toolDeadlineMs, reassembled: true) is { } upcomingTool
             && FrameQuery.Action(frame, upcomingTool.Key)?.CooldownRemainingMs is > 0)
             return null;
 
@@ -183,19 +189,25 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             : ReadyForGcd(frame, entry, nativeTarget, forecastMs);
 
         var heatReady = Available(MachinistActions.HeatShot);
-        if (coverage.IsPack && Available(MachinistActions.Crossbow)
+        if (coverage.IsPack
+            && TargetQuery.CanReach(frame, MachinistActions.Crossbow.Key, attack.Target, MachinistJobFacts.AoeRangeYalms)
+            && Available(MachinistActions.Crossbow)
             && (!heatReady || MachinistAoe.PreferCrossbow(frame, attack.Target, enemies, attack.Level, coverage.Hits, nativeTarget)))
             return MachinistActions.Crossbow;
         return heatReady ? MachinistActions.HeatShot : null;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
+    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context = null)
     {
         var window = frame.ExecutionWindow;
         if (window.PrePullOpenMs is > 0 || !TryReadAttackContext(frame, out var attack))
             return ResolverResult.NoDecision;
 
         var strategy = CreateStrategyContext(frame, attack);
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, MachinistSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, attack.Target);
+        var isDungeonTrash = pack.IsDungeonTrash && saveBurst;
+        var saveDyingTrash = isDungeonTrash && pack.IsDyingPack();
         var burst = !frame.BurstDisabled;
         var nativeTarget = attack.NativeTarget;
         var gauge = frame.JobGauge?.Machinist;
@@ -209,9 +221,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var wildfireUp = (_wildfireTarget == target && _wildfireUntilMs > frame.Header.SampledAtMs)
             || FrameQuery.OwnedStatusRemaining(frame, target, MachinistJobFacts.WildfireStatus) > 0;
         var allowWildfire = burst
+            && !saveDyingTrash
             && strategy.TimelineBurstAllowed
             && strategy.EffectiveRemainingMs >= DowntimeWildfireMinMs
-            && (attack.Target.IsBoss == true || !context.ReadBool(MachinistSettings.WildfireBossOnly));
+            && (attack.Target.IsBoss == true || !SettingQuery.ReadBoolOrDefault(context, MachinistSettings.WildfireBossOnly, false));
         var wildfire = FrameQuery.Action(frame, MachinistActions.Wildfire.Key);
         var wildfireReady = allowWildfire && Ready(wildfire, MachinistActions.Wildfire, nativeTarget);
         var wildfireCooldownMs = wildfire?.CooldownRemainingMs ?? 0;
@@ -230,10 +243,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && strategy.EffectiveRemainingMs > DowntimeAbilityDumpMs;
         // 野火一经确认，下一格必须接超荷，不能让刚退场的人偶或其他能力技拆开这对插入；
         // 但爆发关闭时不得借残留野火抢在清层与工具之前，否则会从这条旁路开新一轮过热。
-        if (burst && canHeat && wildfireUp)
+        if (burst && !saveDyingTrash && canHeat && wildfireUp)
             return Self(MachinistActions.Hypercharge);
 
-        if (burst && strategy.TimelineBurstAllowed && strategy.EffectiveRemainingMs >= DowntimeBarrelMinMs
+        if (burst && !saveDyingTrash && strategy.TimelineBurstAllowed && strategy.EffectiveRemainingMs >= DowntimeBarrelMinMs
             && !freeHeat && !fullMetal && Ready(frame, MachinistActions.Barrel))
             return Self(MachinistActions.Barrel);
 
@@ -246,9 +259,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var canSummon = gauge is { IsRobotActive: false }
             && battery >= MachinistJobFacts.RobotMinimumBattery && Ready(frame, MachinistActions.Robot);
         var preventBatteryOvercap = false;
-        if (canSummon)
+        if (canSummon && !saveDyingTrash)
         {
-            var summonBattery = context.ReadOption(MachinistSettings.RobotBattery);
+            var summonBattery = SettingQuery.ReadOptionOrDefault(context, MachinistSettings.RobotBattery, MachinistSettings.AutomaticRobotBattery);
             var threshold = 0;
             var useAutomatic = summonBattery == MachinistSettings.AutomaticRobotBattery
                 || !int.TryParse(summonBattery, CultureInfo.InvariantCulture, out threshold);
@@ -274,9 +287,15 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var holdReassemble = poolForWildfire && reassemble is
             { CurrentCharges: 1, MaximumCharges: > 1, NextChargeRemainingMs: { } nextReassembleMs }
             && nextReassembleMs > wildfireCooldownMs;
+        var holdReassembleForDungeon = isDungeonTrash
+            && (reassemble is { MaximumCharges: >= 2 } reassembleState
+                ? !(reassembleState.CurrentCharges >= 2
+                    || (reassembleState.CurrentCharges == 1
+                        && (reassembleState.NextChargeRemainingMs ?? long.MaxValue) <= ReassembleDungeonNearCapMs))
+                : saveDyingTrash);
         var canReassemble = burst && !overheated && !reassembled && Ready(reassemble, MachinistActions.Reassemble)
-            && frame.Header.SampledAtMs >= _countdownReassembleHoldUntilMs && !holdReassemble;
-        var canStartHeat = canHeat && !fullMetal && !reassembled;
+            && frame.Header.SampledAtMs >= _countdownReassembleHoldUntilMs && !holdReassemble && !holdReassembleForDungeon;
+        var canStartHeat = canHeat && !fullMetal && !reassembled && !saveDyingTrash;
         var pairWithWildfire = canStartHeat && wildfireReady && !wildfireUp
             && (window.RemainingWeaveCapacity >= 2 || window.SecondHalfOpen);
         var standaloneHeat = canStartHeat && !wildfireReady && !reserveHeat;
@@ -285,8 +304,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var coverage = forecastNextGcd || pairWithWildfire
             ? MeasureCurrentCone(frame, attack, enemies) : default;
         var nextGcdMs = window.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
-        var nextGcd = forecastNextGcd ? SelectGcd(frame, attack, coverage, enemies, in strategy, nextGcdMs) : null;
-        if (preventBatteryOvercap && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
+        var nextGcd = forecastNextGcd ? SelectGcd(frame, attack, coverage, enemies, in strategy, in pack, saveBurst, nextGcdMs) : null;
+        if (preventBatteryOvercap && !saveDyingTrash && battery + BatteryGain(nextGcd) > MachinistJobFacts.GaugeMax)
             return Self(MachinistActions.Robot);
 
         // 五发短 GCD 会占满 7.5 秒；从下一发战技开始计算，不能只看当前插槽前的工具状态。
@@ -305,7 +324,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
                 && ((firstReady && ShouldDrainBeforeOverheat(first))
                     || (secondReady && ShouldDrainBeforeOverheat(second)));
             willStandaloneHeat = nextHeatGcd == MachinistActions.HeatShot;
-            if (!needsChargeDrain && (nextHeatGcd is null || PickTool(frame, attack, coverage, in strategy, heatDeadlineMs, reassembled: false) is null))
+            if (!needsChargeDrain && (nextHeatGcd is null || PickTool(frame, attack, coverage, in strategy, in pack, saveBurst, heatDeadlineMs, reassembled: false) is null))
                 return Self(MachinistActions.Hypercharge);
         }
 
@@ -451,18 +470,20 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             : default;
 
     private static ActionCatalogEntry? PickTool(ICombatFrame frame, in AttackContext attack,
-        in MachinistConeCoverage coverage, in MachinistStrategyContext strategy, long? forecastMs, bool reassembled)
+        in MachinistConeCoverage coverage, in MachinistStrategyContext strategy,
+        in DungeonPackMetrics pack, bool saveBurst, long? forecastMs, bool reassembled)
     {
         if (coverage.IsPack)
-            return PickAoeTool(frame, attack, coverage, in strategy, forecastMs, reassembled);
+            return PickAoeTool(frame, attack, coverage, in strategy, in pack, saveBurst, forecastMs, reassembled);
 
         var anchorReady = ReadyForGcd(frame, MachinistActions.Anchor, attack.NativeTarget, forecastMs);
         var drillState = FrameQuery.Action(frame, MachinistActions.Drill.Key);
         var drillReady = ReadyForGcd(frame, MachinistActions.Drill, attack.NativeTarget, forecastMs);
+        var holdDrillForDungeon = IsDrillHeldForDungeon(pack, saveBurst, attack.Level, reassembled, drillState, forecastMs);
         // 空气锚先开启 40 秒复唱并获取电能；未升级的热弹仍排在钻头之后。
         if (anchorReady && attack.Level >= MachinistJobFacts.AirAnchorLevel)
             return MachinistActions.Anchor;
-        if (drillReady && (attack.Level < MachinistJobFacts.AirAnchorLevel
+        if (drillReady && !holdDrillForDungeon && (attack.Level < MachinistJobFacts.AirAnchorLevel
             || drillState?.CurrentCharges >= 2))
             return MachinistActions.Drill;
         if (anchorReady)
@@ -472,7 +493,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             return MachinistActions.Excavator;
         if (ReadyForGcd(frame, MachinistActions.ChainSaw, attack.NativeTarget, forecastMs))
             return MachinistActions.ChainSaw;
-        if (!drillReady)
+        if (!drillReady || holdDrillForDungeon)
             return null;
 
         // 2 层钻头在不触及满层溢出的前提下，将第 1 层顺延进即将到来的 2m 团辅窗。
@@ -492,7 +513,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     }
 
     private static ActionCatalogEntry? PickAoeTool(ICombatFrame frame, in AttackContext attack,
-        in MachinistConeCoverage coverage, in MachinistStrategyContext strategy, long? forecastMs, bool reassembled)
+        in MachinistConeCoverage coverage, in MachinistStrategyContext strategy,
+        in DungeonPackMetrics pack, bool saveBurst, long? forecastMs, bool reassembled)
     {
         var nativeTarget = attack.NativeTarget;
         bool Available(ActionCatalogEntry entry) => ReadyForGcd(frame, entry, nativeTarget, forecastMs);
@@ -502,15 +524,24 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (Available(MachinistActions.ChainSaw))
             return MachinistActions.ChainSaw;
 
+        var saveDyingTrash = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
         var skipBioblaster = strategy.IsDotBlacklisted
-            || strategy.EffectiveRemainingMs <= DowntimeBioblasterSkipMs;
-        if (!reassembled && !skipBioblaster && coverage.NeedsBioblaster(forecastMs ?? 0) && Available(MachinistActions.Bioblaster))
+            || strategy.EffectiveRemainingMs <= DowntimeBioblasterSkipMs
+            || saveDyingTrash;
+        if (!reassembled && !skipBioblaster
+            && TargetQuery.IsReachableOrUnknown(frame, MachinistActions.Bioblaster.Key, attack.Target.ObjectId)
+            && coverage.NeedsBioblaster(forecastMs ?? 0)
+            && Available(MachinistActions.Bioblaster))
             return MachinistActions.Bioblaster;
 
         // 空气锚提供 20 电能并开启下一轮 40 秒复唱，AoE也排在填充之前。
         if (Available(MachinistActions.Anchor)
             && FrameQuery.Action(frame, MachinistActions.Anchor.Key)?.ResolvedId == MachinistJobFacts.AirAnchor)
             return MachinistActions.Anchor;
+
+        var drillState = FrameQuery.Action(frame, MachinistActions.Drill.Key);
+        if (IsDrillHeldForDungeon(pack, saveBurst, attack.Level, reassembled, drillState, forecastMs))
+            return null;
 
         var fillerPotency = coverage.Hits * (attack.Level >= MachinistJobFacts.ScattergunLevel
             ? MachinistJobFacts.ScattergunPotency : MachinistJobFacts.SpreadPotency);
@@ -520,6 +551,15 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && Available(MachinistActions.Drill)
                 ? MachinistActions.Drill : null;
     }
+
+    private static bool IsDrillHeldForDungeon(in DungeonPackMetrics pack, bool saveBurst, byte level,
+        bool reassembled, ActionStateSnapshot? drillState, long? forecastMs) =>
+        pack.IsDungeonTrash
+        && saveBurst
+        && level >= MachinistJobFacts.EnhancedDrillLevel
+        && !reassembled
+        && drillState is { MaximumCharges: >= 2, CurrentCharges: < 2 } drill
+        && (drill.NextChargeRemainingMs ?? long.MaxValue) > (forecastMs ?? 0) + DrillNearCapMs;
 
     private static bool ReassembleTargetReady(ICombatFrame frame, in AttackContext attack,
         in MachinistConeCoverage coverage, ActionCatalogEntry? nextGcd)
@@ -560,10 +600,27 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return !reassembled && !FrameQuery.RecentlyUsedAction(frame, MachinistActions.Reassemble.Key, applicationWindowMs);
     }
 
-    // 提交前按当前帧重查动作，预测窗口不会把复唱或资源状态当成已就绪。
-    private static bool IsAoeDecisionReady(ICombatFrame frame, in AoeTargetingDecision decision)
+    // 提交前按当前帧重查动作，预测窗口不会把复唱或资源状态当成已就绪；12m 扇形技能必须复核射程与原生可达性。
+    private static bool IsAoeDecisionReady(ICombatFrame frame, in AoeTargetingDecision decision, bool saveBurst)
     {
         var key = decision.ActionKey;
+        if (!FrameQuery.TryFindEntity(frame, decision.ObjectId, out var target))
+            return false;
+
+        var isCone = key == MachinistActions.Spread.Key
+            || key == MachinistActions.Bioblaster.Key
+            || key == MachinistActions.Crossbow.Key;
+        var maxRange = isCone ? MachinistJobFacts.AoeRangeYalms : MachinistJobFacts.WeaponRangeYalms;
+        if (!TargetQuery.CanReach(frame, key, in target, maxRange))
+            return false;
+
+        if (key == MachinistActions.Bioblaster.Key && saveBurst)
+        {
+            var pack = DungeonTrashQuery.Measure(frame, in target);
+            if (pack.IsDungeonTrash && pack.IsDyingPack())
+                return false;
+        }
+
         var reassembled = HasSelfStatus(frame, MachinistJobFacts.Reassembled);
         if (key == MachinistActions.Spread.Key && !CanUseSpread(frame, reassembled))
             return false;
@@ -574,16 +631,16 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
             // 选优建议有缓存，整备期间提交低等级散射前重新检查候选方向的覆盖。
             if (key == MachinistActions.Spread.Key
-                && (!FrameQuery.TryFindEntity(frame, decision.ObjectId, out var target)
-                    || !MachinistAoe.TryAim(frame.Player, target, out var cone)
+                && (!MachinistAoe.TryAim(frame.Player, target, out var cone)
                     || !MachinistAoe.MeasureCone(frame, target, frame.Entities.Span, cone, measureDots: false).IsPack))
                 return false;
         }
 
+        var nativeTarget = target.IsHostile == true ? null : (ulong?)target.ObjectId;
         var entries = MachinistActions.Catalog.Entries;
         for (var i = 0; i < entries.Count; i++)
             if (entries[i].Key == key)
-                return entries[i].Kind == ActionKind.Gcd && Ready(frame, entries[i]);
+                return entries[i].Kind == ActionKind.Gcd && Ready(frame, entries[i], nativeTarget);
         return false;
     }
 

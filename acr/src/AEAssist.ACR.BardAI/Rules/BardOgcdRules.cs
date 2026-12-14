@@ -72,6 +72,7 @@ public static class BardOgcdRules
         if (!ctx.AutoPotionEnabled
             || ctx.BurstBlocked
             || !ctx.TimelineBurstAllowed
+            || ctx.SaveBurstOnDyingTrash
             || ctx.Runtime.IsBurstLockedForRecovery(ctx.SampledAtMs))
         {
             return ResolverResult.NoDecision;
@@ -181,6 +182,7 @@ public static class BardOgcdRules
         if (!ctx.Targets.HasPrimary
             || ctx.BurstBlocked
             || !ctx.TimelineBurstAllowed
+            || ctx.SaveBurstOnDyingTrash
             || ctx.Runtime.IsBurstLockedForRecovery(ctx.SampledAtMs))
         {
             return ResolverResult.NoDecision;

@@ -32,7 +32,8 @@ internal static class BlackMageCommands
     {
         if (!RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
+            || !TargetQuery.IsReachableOrUnknown(frame, Addle.Key, target.ObjectId))
             return NamedCommandResult.Rejected;
 
         return NamedCommandResult.Execute(

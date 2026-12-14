@@ -68,6 +68,7 @@ public sealed class ReaperCombatRunTests
     private const uint SoulsowStatus = 2594;
     private const uint CrestOfTimeBorrowedStatus = 2597;
     private const uint ArcaneCircleStatus = 2599;
+    private const uint EnhancedHarpeStatus = 2859;
     private const uint ExecutionerStatus = 3858;
     private const uint FeintStatus = 1195;
 
@@ -360,6 +361,454 @@ public sealed class ReaperCombatRunTests
         var enKeys = en.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(zhKeys, enKeys);
         Assert.NotEmpty(zhKeys);
+    }
+
+    [Fact]
+    public void HarvestMoonAlwaysSubmitsHostileHarvestMoonKeyNeverSelfSoulsow()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 模拟真机播魂种已替换为收获月：HarvestMoon 自身快照未就绪，但 Soulsow 解析为 HarvestMoonId。
+        var frame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 12f,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, 30_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                if (state.CanonicalId == HarvestMoonId)
+                    return state with { IsUsable = false };
+                if (state.CanonicalId == SoulsowId)
+                    return state with { ResolvedId = HarvestMoonId, IsUsable = true };
+                if (state.CanonicalId is PerfectioId or PlentifulHarvestId or CommunioId)
+                    return state with { IsUsable = false };
+                return state;
+            });
+
+        var result = gcd(frame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+        Assert.Equal("harvest-moon", result.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(Enemy), result.Intent.Target);
+
+        // 当收获月与勾刃均被原生判定不可达时，不得回退到 Self 的 soulsow 提交。
+        var blocked = new ReachabilityFrame(frame, (_, _) => false);
+        var blockedResult = gcd(blocked, ctx);
+        Assert.Equal(ResolverOutcome.NoDecision, blockedResult.Outcome);
+    }
+
+    [Fact]
+    public void PullDoesNotTriggerSoulsowWhenDutyCompleteOrBetweenAreas()
+    {
+        var frozen = FreezeReaperRotation();
+        var pull = frozen.ResolverHandlers["Pull:reaper-pull"];
+        var ctx = new ResolverContext(1, default);
+
+        var completeFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: false,
+            dutyState: DutyState.Complete);
+        Assert.Equal(ResolverOutcome.NoDecision, pull(completeFrame, ctx).Outcome);
+
+        var betweenAreasFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: false,
+            dutyState: DutyState.InProgress,
+            isBetweenAreas: true);
+        Assert.Equal(ResolverOutcome.NoDecision, pull(betweenAreasFrame, ctx).Outcome);
+
+        var activeFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: false,
+            dutyState: DutyState.InProgress,
+            isBetweenAreas: false);
+        var activeResult = pull(activeFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, activeResult.Outcome);
+        Assert.Equal("soulsow", activeResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void NativeUnreachableSkipsMeleeAndProtectsReaverExecutionerAndEnshroudFromNormalGcds()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        ActionStateSnapshot DisableBurstProcs(ActionStateSnapshot state) =>
+            state.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId
+                ? state with { IsUsable = false }
+                : state;
+
+        // 1. 普通态 2m 近战原生不可达时跳过近战并降级勾刃，同时命令牵制拒绝释放。
+        var baseNormal = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 2f,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: DisableBurstProcs);
+        var normalUnreachable = new ReachabilityFrame(baseNormal, (key, _) => key.Value == "harpe" ? true : false);
+        var normalResult = gcd(normalUnreachable, ctx);
+        Assert.Equal(ResolverOutcome.Execute, normalResult.Outcome);
+        Assert.Equal("harpe", normalResult.Intent.ActionKey.Value);
+
+        var feintCmd = frozen.CommandHandlers["mit.party.feint"](
+            new ReachabilityFrame(baseNormal, (_, _) => false),
+            new NamedCommandContext(0, default));
+        Assert.Equal(NamedCommandOutcome.Rejected, feintCmd.Outcome);
+
+        // 2. 妖异之镰期间消耗技不可达（多目标近身）：严禁穿透到 WhorlOfDeath / SoulScythe / SpinningScythe。
+        var reaverBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 0, 0, 0, 0),
+            distance: 2f,
+            extraHostileCount: 2,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulReaverStatus, 1, 20_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: DisableBurstProcs);
+        var reaverBlocked = new ReachabilityFrame(reaverBase, (_, _) => false);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(reaverBlocked, ctx).Outcome);
+
+        // 3. 处刑人期间消耗技不可达：严禁穿透到普通战技。
+        var execBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 0, 0, 0, 0),
+            distance: 2f,
+            extraHostileCount: 2,
+            statuses:
+            [
+                new StatusSnapshot(1, ExecutionerStatus, 1, 20_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: DisableBurstProcs);
+        var execBlocked = new ReachabilityFrame(execBase, (_, _) => false);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(execBlocked, ctx).Outcome);
+
+        // 4. 夜游魂附体期间消耗技不可达：严禁穿透到普通战技中断或空转。
+        var enshroudBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 0, 0, 3, 12_000),
+            distance: 2f,
+            extraHostileCount: 2,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 12_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: DisableBurstProcs);
+        var enshroudBlocked = new ReachabilityFrame(enshroudBase, (_, _) => false);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(enshroudBlocked, ctx).Outcome);
+    }
+
+    [Fact]
+    public void MovingDefersHardcastHarpeAndNonUrgentCommunioWhileAllowingEnhancedHarpe()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        ActionStateSnapshot DisableUnsetProcs(ActionStateSnapshot state) =>
+            state.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId
+                ? state with { IsUsable = false }
+                : state;
+
+        var movingNoProc = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 12f,
+            moving: true,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: DisableUnsetProcs);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(movingNoProc, ctx).Outcome);
+
+        var movingEnhancedHarpe = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 12f,
+            moving: true,
+            statuses:
+            [
+                new StatusSnapshot(1, EnhancedHarpeStatus, 1, 8_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: DisableUnsetProcs);
+        var enhancedResult = gcd(movingEnhancedHarpe, ctx);
+        Assert.Equal(ResolverOutcome.Execute, enhancedResult.Outcome);
+        Assert.Equal("harpe", enhancedResult.Intent.ActionKey.Value);
+
+        var movingNonUrgentCommunio = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 1, 10_000),
+            distance: 12f,
+            moving: true,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 10_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: DisableUnsetProcs);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(movingNonUrgentCommunio, ctx).Outcome);
+    }
+
+    [Fact]
+    public void DungeonDyingTrashHoldsBurstAndDeathsDesignAndReservesSoulSliceChargeWhileBossReleases()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        ActionStateSnapshot ConfigureStates(ActionStateSnapshot state, byte soulSliceCharges, long nextChargeMs)
+        {
+            if (state.CanonicalId is PerfectioId or PlentifulHarvestId or CommunioId)
+                return state with { IsUsable = false };
+
+            if (state.CanonicalId is SoulSliceId or SoulScytheId)
+            {
+                return state with
+                {
+                    IsUsable = soulSliceCharges > 0,
+                    CurrentCharges = soulSliceCharges,
+                    MaximumCharges = 2,
+                    NextChargeRemainingMs = nextChargeMs
+                };
+            }
+
+            return state;
+        }
+
+        // 1. 4 人本残血小怪（15% HP）：跳过新补死亡烙印、收获月、1/2 层灵魂切割；oGCD 跳过神秘环、夜游魂衣与暴食。
+        var dyingTrashGcdFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses: [new StatusSnapshot(1, SoulsowStatus, 1, 30_000, 1)],
+            actionOverride: state => ConfigureStates(state, 1, 20_000));
+        var trashGcd = gcd(dyingTrashGcdFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, trashGcd.Outcome);
+        Assert.Equal("slice", trashGcd.Intent.ActionKey.Value);
+
+        var dyingTrashOgcdFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 50, 0, 0, 0),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: state =>
+            {
+                var updated = ConfigureStates(state, 1, 20_000);
+                return updated.CanonicalId is BloodStalkId or UnveiledGibbetId or UnveiledGallowsId or GrimSwatheId
+                    ? updated with { IsUsable = false }
+                    : updated;
+            });
+        var trashOgcd = ogcd(dyingTrashOgcdFrame, emptyCtx);
+        Assert.NotEqual("arcane-circle", trashOgcd.Intent.ActionKey.Value);
+        Assert.NotEqual("enshroud", trashOgcd.Intent.ActionKey.Value);
+        Assert.NotEqual("gluttony", trashOgcd.Intent.ActionKey.Value);
+
+        // 2. 4 人本健康小怪：双层 SoulSlice 在 1/2 层保留，2/2 满层时交 1 留 1。
+        var healthyOneCharge = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 100_000,
+            targetMaxHp: 100_000,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 30_000, 1)],
+            actionOverride: state => ConfigureStates(state, 1, 20_000));
+        Assert.Equal("slice", gcd(healthyOneCharge, emptyCtx).Intent.ActionKey.Value);
+
+        var healthyTwoCharges = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 100_000,
+            targetMaxHp: 100_000,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 30_000, 1)],
+            actionOverride: state => ConfigureStates(state, 2, 0));
+        Assert.Equal("soul-slice", gcd(healthyTwoCharges, emptyCtx).Intent.ActionKey.Value);
+
+        // 3. Boss 战（即使低血量）正常补死亡烙印、交神秘环与暴食。
+        var bossGcdFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            isDungeon: true,
+            inBossBattle: true,
+            isBoss: true,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            actionOverride: state => ConfigureStates(state, 1, 20_000));
+        Assert.Equal("shadow-of-death", gcd(bossGcdFrame, emptyCtx).Intent.ActionKey.Value);
+
+        var bossOgcdFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 50, 0, 0, 0),
+            isDungeon: true,
+            inBossBattle: true,
+            isBoss: true,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: state => ConfigureStates(state, 1, 20_000));
+        Assert.Equal("arcane-circle", ogcd(bossOgcdFrame, emptyCtx).Intent.ActionKey.Value);
+    }
+
+    private static FrozenRotation FreezeReaperRotation()
+    {
+        var packageDir = PackageDirectory();
+        var assemblyPath = Path.Combine(packageDir, "ReaperAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes()
+            .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static CombatFrame BuildReaperFrame(
+        ActionCatalog catalog,
+        ReaperGauge gauge,
+        float distance = 2.5f,
+        int extraHostileCount = 0,
+        bool moving = false,
+        bool inCombat = true,
+        DutyState dutyState = DutyState.InProgress,
+        bool isBetweenAreas = false,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        bool isBoss = false,
+        bool isDummy = false,
+        uint targetHp = 100_000,
+        uint targetMaxHp = 100_000,
+        StatusSnapshot[]? statuses = null,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Reaper, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: Enemy);
+        harness.Party.Clear();
+        harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.Reaper, 100, 100_000, 100_000, 10_000, 10_000, false));
+        harness.Gauge = new JobGaugePayload(JobGaugeKind.Reaper, 1, null) { Reaper = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? 5_000 : null, null, 1, 1,
+            dutyState, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle,
+            IsBetweenAreas = isBetweenAreas
+        };
+        harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
+        harness.Entities.Clear();
+        harness.Entities.Add(new EntitySnapshot(
+            Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, targetHp, targetMaxHp, 0, 0, null, IsDummy: isDummy)
+        {
+            IsBoss = isBoss
+        });
+        for (var i = 1; i <= extraHostileCount; i++)
+        {
+            var id = Enemy + (ulong)i;
+            harness.Entities.Add(new EntitySnapshot(
+                id, (uint)id, CombatEntityCategory.Hostile, new Vector3(distance, 0, i * 0.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, inCombat, targetHp, targetMaxHp, 0, 0, null, IsDummy: false));
+        }
+
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 2_500,
+                GcdRemainingMs: 0,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: 2,
+                AllowedWeaves: 2,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: 2,
+                CanSubmitGcd: true,
+                OgcdQueueOpen: true,
+                CanSubmitOgcd: true,
+                SecondHalfOpen: false,
+                ClosedForCycle: false)
+        };
+    }
+
+    private sealed class ReachabilityFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
     }
 
     internal static string PackageDirectory() =>

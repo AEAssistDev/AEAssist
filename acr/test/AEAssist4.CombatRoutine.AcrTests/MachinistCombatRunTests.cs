@@ -1604,6 +1604,294 @@ public sealed class MachinistCombatRunTests
         Assert.InRange(firstDoubleCheck.Ms, 10_000, 15_000);
     }
 
+    [Theory]
+    [InlineData("scattergun", false, (byte)18)]
+    [InlineData("scattergun", false, (byte)100)]
+    [InlineData("bioblaster", false, (byte)100)]
+    [InlineData("auto-crossbow", true, (byte)100)]
+    public void CachedTwelveYalmAoeDecisionFallsBackToTwentyFiveYalmActionAtFifteenYalms(
+        string cachedActionKey,
+        bool overheated,
+        byte level)
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        var gcdKey = frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key;
+        var gcdHandler = frozen.ResolverHandlers[gcdKey];
+
+        var world = new SimulatedCombatWorld();
+        Seed(world, level);
+        world.PutOnRecast(SplitShot, BaseGcdMs);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        world.SetEntities([
+            PlayerEntity(),
+            EnemyEntity(DummyId, new Vector3(0, 0, 16.5f)),
+            EnemyEntity(DummyId + 1, new Vector3(0.5f, 0, 17f)),
+            EnemyEntity(DummyId + 2, new Vector3(-0.5f, 0, 17f)),
+        ]);
+        if (overheated)
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = 50, IsOverheated = true, OverheatRemainingMs = 8_000 }
+            });
+        }
+        else
+        {
+            foreach (var cdAction in new[] { HotShot, AirAnchor, ChainSaw, Drill }.Where(id => world.IsDeclared(id, out _)))
+                world.PutOnRecast(cdAction, 0);
+        }
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult result = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with
+            {
+                ExecutionWindow = OpenMachinistWindow(),
+                AoeTargeting = new AoeTargetingDecision(DummyId, new ActionCatalogKey(cachedActionKey), 100, 3),
+            };
+            result = gcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+        Assert.NotEqual(cachedActionKey, result.Intent.ActionKey.Value);
+        Assert.Equal(overheated ? "blazing-shot" : "heated-split-shot", result.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void NativeUnreachableBlocksTwelveYalmConeAoeAndDismantle()
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        var gcdKey = frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key;
+        var gcdHandler = frozen.ResolverHandlers[gcdKey];
+
+        var world = new SimulatedCombatWorld();
+        Seed(world, MaxLevel);
+        world.PutOnRecast(SplitShot, BaseGcdMs);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        world.SetEntities(Pack(3));
+        foreach (var cdAction in new[] { AirAnchor, ChainSaw, Drill, Tactician })
+            world.PutOnRecast(cdAction, 0);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult gcdResult = ResolverResult.NoDecision;
+        MitigationAction? blockedDismantle = null;
+        MitigationAction? reachableDismantle = null;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with
+            {
+                ExecutionWindow = OpenMachinistWindow(),
+                AutoMitigationEnabled = true,
+                AoeTargeting = new AoeTargetingDecision(DummyId, new ActionCatalogKey("scattergun"), 100, 3),
+            };
+            var blockedFrame = new MachinistReachabilitySpyFrame(framed, (key, _) =>
+                key.Value is "scattergun" or "bioblaster" or "auto-crossbow" or "dismantle" ? false : null);
+            gcdResult = gcdHandler(blockedFrame, new ResolverContext(1, default));
+
+            var request = new MitigationRequest(DummyId, 1, framed.Header.SampledAtMs + 2_000);
+            blockedDismantle = frozen.Mitigation!(blockedFrame, new EmptyCallbackContext(), request);
+            reachableDismantle = frozen.Mitigation!(framed, new EmptyCallbackContext(), request);
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, gcdResult.Outcome);
+        Assert.Equal("heated-split-shot", gcdResult.Intent.ActionKey.Value);
+        Assert.Null(blockedDismantle);
+        Assert.NotNull(reachableDismantle);
+        Assert.Equal("dismantle", reachableDismantle!.Value.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonTrashSavesBurstOnDyingPackAndKeepsOneChargeOfDrillAndReassembleForBoss()
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        // 1. 4 人本残血小怪（20% 血量）：保留 Wildfire / BarrelStabilizer / AutomatonQueen / Hypercharge / Bioblaster，
+        //    且双充能 Drill / Reassemble 仅剩 1 层时保留给 Boss；new ResolverContext(1, default) 不抛异常。
+        var world = new SimulatedCombatWorld();
+        Seed(world, MaxLevel);
+        world.PutOnRecast(SplitShot, BaseGcdMs);
+        world.SetEncounter(world.Encounter with { IsDungeon = true, InBossBattle = false, InCombat = true, CombatElapsedMs = 15_000 });
+        world.SetEntities([
+            PlayerEntity(),
+            TrashEnemy(DummyId, new Vector3(0, 0, 3), hp: 20_000, maxHp: 100_000),
+            TrashEnemy(DummyId + 1, new Vector3(1, 0, 3), hp: 20_000, maxHp: 100_000),
+            TrashEnemy(DummyId + 2, new Vector3(-1, 0, 3), hp: 20_000, maxHp: 100_000),
+        ]);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+        {
+            Machinist = new MachinistGauge { Heat = 50, Battery = 80 }
+        });
+        world.PutOnRecast(AirAnchor, 0);
+        world.PutOnRecast(ChainSaw, 0);
+        world.PutOnRecast(Drill, DrillRecastMs + 5_000);           // 1 层可用，下层还剩 15s
+        world.PutOnRecast(Reassemble, ReassembleRecastMs + 10_000); // 1 层可用，下层还剩 45s
+        world.PutOnRecast(GaussRound, 0);
+        world.PutOnRecast(Ricochet, 0);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult dyingGcd = ResolverResult.NoDecision;
+        ResolverResult dyingOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            var emptyCtx = new ResolverContext(1, default);
+            dyingGcd = gcdHandler(framed, emptyCtx);
+            dyingOgcd = ogcdHandler(framed, emptyCtx);
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, dyingGcd.Outcome);
+        Assert.Equal("scattergun", dyingGcd.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.NoDecision, dyingOgcd.Outcome);
+
+        // 2. 4 人本健康小怪波次且 Drill / Reassemble 均为满 2 层：交 1 层留 1 层；降至 1 层后保留给 Boss。
+        world.Advance(100);
+        world.SetEntities([
+            PlayerEntity(),
+            TrashEnemy(DummyId, new Vector3(0, 0, 3), hp: 100_000, maxHp: 100_000),
+            TrashEnemy(DummyId + 1, new Vector3(1, 0, 3), hp: 100_000, maxHp: 100_000),
+        ]);
+        world.PutOnRecast(Drill, 2 * DrillRecastMs);
+        world.PutOnRecast(Reassemble, 2 * ReassembleRecastMs);
+        world.PutOnRecast(Wildfire, 0);
+        world.PutOnRecast(BarrelStabilizer, 0);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = new MachinistGauge { Heat = 0, Battery = 0 } });
+
+        ResolverResult twoChargeGcd = ResolverResult.NoDecision;
+        ResolverResult twoChargeOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            var emptyCtx = new ResolverContext(1, default);
+            twoChargeGcd = gcdHandler(framed, emptyCtx);
+            twoChargeOgcd = ogcdHandler(framed, emptyCtx);
+        }));
+
+        Assert.Equal("drill", twoChargeGcd.Intent.ActionKey.Value);
+        Assert.Equal("reassemble", twoChargeOgcd.Intent.ActionKey.Value);
+
+        world.Advance(100);
+        world.PutOnRecast(Drill, DrillRecastMs + 5_000);
+        world.PutOnRecast(Reassemble, ReassembleRecastMs + 10_000);
+        ResolverResult oneChargeGcd = ResolverResult.NoDecision;
+        ResolverResult oneChargeOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            var emptyCtx = new ResolverContext(1, default);
+            oneChargeGcd = gcdHandler(framed, emptyCtx);
+            oneChargeOgcd = ogcdHandler(framed, emptyCtx);
+        }));
+
+        Assert.NotEqual("drill", oneChargeGcd.Intent.ActionKey.Value);
+        Assert.NotEqual("reassemble", oneChargeOgcd.Intent.ActionKey.Value);
+
+        // 3. 副本 Boss 战即便残血（20% HP）也正常释放爆发与 1 层充能。
+        world.Advance(100);
+        world.SetEncounter(world.Encounter with { IsDungeon = true, InBossBattle = true, InCombat = true, CombatElapsedMs = 15_000 });
+        world.SetEntities([
+            PlayerEntity(),
+            TrashEnemy(DummyId, new Vector3(0, 0, 3), hp: 20_000, maxHp: 100_000) with
+            {
+                Snapshot = TrashEnemy(DummyId, new Vector3(0, 0, 3), hp: 20_000, maxHp: 100_000).Snapshot with { IsBoss = true }
+            },
+        ]);
+        world.PutOnRecast(Drill, DrillRecastMs + 5_000);
+        world.PutOnRecast(Wildfire, BurstRecastMs);
+        world.PutOnRecast(BarrelStabilizer, BurstRecastMs);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = new MachinistGauge { Heat = 50, Battery = 80 } });
+
+        ResolverResult bossGcd = ResolverResult.NoDecision;
+        ResolverResult bossOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            var emptyCtx = new ResolverContext(1, default);
+            bossGcd = gcdHandler(framed, emptyCtx);
+            bossOgcd = ogcdHandler(framed, emptyCtx);
+        }));
+
+        Assert.Equal("drill", bossGcd.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, bossOgcd.Outcome);
+        Assert.True(bossOgcd.Intent.ActionKey.Value is "barrel-stabilizer" or "wildfire" or "automaton-queen" or "hypercharge");
+    }
+
+    private static FrozenRotation LoadFrozenMachinistRotation()
+    {
+        var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
+        var assemblyPath = Path.Combine(packageDir, "MachinistAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+
+        var asm = System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = asm.GetTypes().Single(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static SimEntity TrashEnemy(ulong id, Vector3 position, uint hp, uint maxHp) => new(new EntitySnapshot(
+        id, (uint)id, CombatEntityCategory.Hostile, position, 0.5f, 0,
+        false, false, null, null, true, true, false, true, hp, maxHp, 0, 0, null, IsDummy: false) { IsBoss = false }, "Dungeon Trash");
+
+    private static ExecutionWindow OpenMachinistWindow() => new(
+        GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 0, GcdQueueOpenMs: 500,
+        AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
+        WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
+        ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
+        RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
+        CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false);
+
+    private sealed class EmptyCallbackContext : ICallbackContext
+    {
+        public long ExecutionEpoch => 1;
+        public InvocationIdentity Invocation => default;
+        public bool TryGetSetting(string key, out SettingValue value)
+        {
+            value = default;
+            return false;
+        }
+    }
+
+    private sealed class MachinistReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+    }
+
     private static (long Ms, uint Id, SimulatedActionKind Kind)[] Run(
         int durationMs, bool enableBurst, byte level = MaxLevel, bool hasGauge = true,
         Action<SimulatedCombatWorld>? prepare = null, bool enableAoe = true,

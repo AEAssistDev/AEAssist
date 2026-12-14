@@ -8,6 +8,8 @@ namespace AEAssist.ACR.SummonerAI;
 internal static class SummonerSettings
 {
     public const string AutoPull = SummonerOpener.AutoPull;
+    public const string AutoCarbuncle = "auto-carbuncle";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HotkeyAddle = "mit.party.addle";
     public const string HotkeyRadiantAegis = "mit.self.radiant_aegis";
     public const string HotkeySurecast = "util.anti_kb";
@@ -29,6 +31,22 @@ internal static class SummonerSettings
                 defaultValue: true,
                 sectionKey: "ai.smn.section.opener", // 开怪与起手
                 descriptionKey: "ai.smn.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                AutoCarbuncle,
+                "ai.smn.auto_carbuncle", // 脱战自动召唤宝石兽
+                "ai.smn.short.auto_carbuncle", // 自动宝石兽
+                defaultValue: true,
+                sectionKey: "ai.smn.section.dungeon", // 副本与日随
+                descriptionKey: "ai.smn.auto_carbuncle_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.smn.dungeon_save_burst", // 副本道中保留爆发
+                "ai.smn.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.smn.section.dungeon", // 副本与日随
+                descriptionKey: "ai.smn.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyAddle,

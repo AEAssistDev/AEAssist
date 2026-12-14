@@ -39,7 +39,7 @@ public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Plans([opener.Build()])
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, context) => policy.Observe(frame, context.ExecutionEpoch))
-            .Resolver(ResolverLane.Gcd, "machinist-gcd", (frame, _) => policy.Gcd(frame))
+            .Resolver(ResolverLane.Gcd, "machinist-gcd", (frame, context) => policy.Gcd(frame, context))
             .Resolver(ResolverLane.Ogcd, "machinist-ogcd", (frame, context) =>
             {
                 var result = policy.Ogcd(frame, context);

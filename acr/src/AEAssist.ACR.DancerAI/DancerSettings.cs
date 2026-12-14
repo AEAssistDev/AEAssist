@@ -11,6 +11,8 @@ internal static class DancerSettings
     public const string AutoPull = DancerOpener.AutoPull;
     public const string AutoPartner = "auto-partner";
     public const string AutoImprovisation = "auto-improvisation";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string AutoPreDance = "auto-pre-dance";
 
     public const string HotkeyShieldSamba = "mit.party.shield_samba";
     public const string HotkeyImprovisation = "mit.party.improvisation";
@@ -36,6 +38,14 @@ internal static class DancerSettings
                 descriptionKey: "ai.dnc.countdown_pull_hint",
                 includeInOverlay: true)
             .AddToggle(
+                AutoPreDance,
+                "ai.dnc.auto_pre_dance", // 脱战自动预跳标准舞步
+                "ai.dnc.short.auto_pre_dance", // 脱战预跳
+                defaultValue: false,
+                sectionKey: "ai.dnc.section.opener", // 开怪与起手
+                descriptionKey: "ai.dnc.auto_pre_dance_hint",
+                includeInOverlay: false)
+            .AddToggle(
                 AutoPartner,
                 "ai.dnc.auto_partner", // 自动指定闭式舞姿舞伴
                 "ai.dnc.short.auto_partner", // 自动舞伴
@@ -50,6 +60,14 @@ internal static class DancerSettings
                 defaultValue: true,
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
                 descriptionKey: "ai.dnc.auto_improvisation_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.dnc.dungeon_save_burst", // 副本道中保留爆发
+                "ai.dnc.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
+                descriptionKey: "ai.dnc.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyShieldSamba,

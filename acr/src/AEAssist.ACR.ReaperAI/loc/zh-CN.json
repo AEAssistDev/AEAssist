@@ -1,7 +1,11 @@
 {
   "ai.rpr.section.opener": "开怪与准备",
   "ai.rpr.section.combat": "战斗控制",
+  "ai.rpr.section.dungeon": "副本与日随",
   "ai.rpr.overlay.controls_title": "AI 控制",
+  "ai.rpr.dungeon_save_burst": "副本道中保留爆发",
+  "ai.rpr.short.dungeon_save_burst": "道中留爆发",
+  "ai.rpr.dungeon_save_burst_hint": "四人本残血小怪保留神秘环、暴食、夜游魂衣、收获月与新补死亡烙印，双充能灵魂切割/钐割满层或临近溢出交 1 留 1。",
   "ai.rpr.overlay.hotkeys_title": "AI 热键",
   "ai.rpr.countdown_pull": "倒计时勾刃开怪",
   "ai.rpr.short.countdown_pull": "倒计时勾刃",

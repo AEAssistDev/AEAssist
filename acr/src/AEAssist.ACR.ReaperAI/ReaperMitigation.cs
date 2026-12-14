@@ -43,5 +43,5 @@ internal static class ReaperMitigation
         TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
         && TargetSelection.TryFindEntity(frame, caster, out var entity)
         && ReaperPolicy.Ready(frame, Feint, entity.IsHostile == true ? null : caster)
-        && (frame.IsActionTargetReachable(Feint.Key, caster) ?? FrameQuery.HitboxDistanceYalms(frame.Player, entity) is <= FeintRange);
+        && TargetQuery.CanReach(frame, Feint.Key, entity, FeintRange);
 }

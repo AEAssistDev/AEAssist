@@ -38,7 +38,8 @@ internal static class ReaperCommands
     {
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, FeintRange))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _, FeintRange)
+            || !TargetQuery.IsReachableOrUnknown(frame, Feint.Key, target.ObjectId))
         {
             return NamedCommandResult.Rejected;
         }

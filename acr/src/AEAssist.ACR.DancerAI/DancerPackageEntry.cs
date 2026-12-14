@@ -40,6 +40,10 @@ public sealed class DancerPackageEntry : IRoutinePackage, ICombatRoutinePackageH
             .Mitigation(DancerMitigation.Select)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.Observe(frame))
+            .Resolver(ResolverLane.Pull, "dancer-pull", (frame, context) => policy.Pull(frame, context))
+            .Resolver(ResolverLane.Always, "dancer-idle-ogcd", (frame, context) =>
+                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
+                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
             .Resolver(ResolverLane.Gcd, "dancer-gcd", (frame, context) => policy.Gcd(frame, context))
             .Resolver(ResolverLane.Ogcd, "dancer-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }

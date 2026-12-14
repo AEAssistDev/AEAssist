@@ -475,6 +475,365 @@ public sealed class ViperCombatRunTests
             $"Expected Uncoiled Fury ({uncoiled.SubmittedAtMs}ms) to spend a coil before Serpent's Ire ({ire.SubmittedAtMs}ms).");
     }
 
+    [Fact]
+    public void NativeUnreachableOverridesTwoMeterMeleeAndDowngradesToUncoiledFuryOrWrithingSnap()
+    {
+        var frozen = FreezeViperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        var withCoilBase = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(1, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 2f,
+            actionOverride: DisableViperProcs);
+        var withCoilFrame = new ReachabilityFrame(
+            withCoilBase,
+            (key, _) => key.Value is "uncoiled-fury" or "writhing-snap" ? true : false);
+        var coilResult = gcd(withCoilFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, coilResult.Outcome);
+        Assert.Equal("uncoiled-fury", coilResult.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(Enemy), coilResult.Intent.Target);
+
+        var noCoilBase = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 2f,
+            actionOverride: DisableViperProcs);
+        var noCoilFrame = new ReachabilityFrame(
+            noCoilBase,
+            (key, _) => key.Value == "writhing-snap" ? true : false);
+        var snapResult = gcd(noCoilFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, snapResult.Outcome);
+        Assert.Equal("writhing-snap", snapResult.Intent.ActionKey.Value);
+
+        var feintCmd = frozen.CommandHandlers["mit.party.feint"](
+            new ReachabilityFrame(noCoilBase, (_, _) => false),
+            new NamedCommandContext(0, default));
+        Assert.Equal(NamedCommandOutcome.Rejected, feintCmd.Outcome);
+    }
+
+    [Fact]
+    public void TargetBeyondTwentyYalmsDoesNotSubmitWrithingSnapOrUncoiledFury()
+    {
+        var frozen = FreezeViperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        // 22m（hitbox 距离 21m > 20m）不死磕 20m 飞蛇技能。
+        var farFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(2, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 22f,
+            actionOverride: DisableViperProcs);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(farFrame, emptyCtx).Outcome);
+
+        // 18m 内但原生判定飞蛇技能不可达，同样返回 NoDecision。
+        var midBase = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(2, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 18f,
+            actionOverride: DisableViperProcs);
+        var midBlocked = new ReachabilityFrame(midBase, (_, _) => false);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(midBlocked, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void ReawakenOutsideThreeYalmsWithNearbyFiveYalmEnemyDoesNotPenetrateToVicepit()
+    {
+        var frozen = FreezeViperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        // 主目标在 4.5m（hitbox 3.5m > 3m 近战），旁有 4.5m 怪（<= 5m 圈），处于祖灵降临期间：
+        // 严禁穿透到 Vicepit 或 SteelMaw 破坏祖灵连段。
+        var frame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 5, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 4.5f,
+            extraHostileDistance: 4.5f,
+            statuses:
+            [
+                new StatusSnapshot(1, ReawakenedStatus, 1, 20_000, 1),
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                if (state.CanonicalId == FirstGenerationId)
+                    return state with { IsUsable = true };
+                return DisableViperProcs(state);
+            });
+
+        var result = gcd(frame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+        Assert.Equal("writhing-snap", result.Intent.ActionKey.Value);
+        Assert.NotEqual("vicepit", result.Intent.ActionKey.Value);
+        Assert.NotEqual("steel-maw", result.Intent.ActionKey.Value);
+
+        // 若远程也不可达，直接返回 NoDecision 而不是穿透打 Vicepit。
+        var blocked = new ReachabilityFrame(frame, (_, _) => false);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(blocked, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void DungeonDyingTrashHoldsSerpentsIreReawakenAndReservesViceChargeWhileBossReleases()
+    {
+        var frozen = FreezeViperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:viper-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        ActionStateSnapshot ConfigureStates(ActionStateSnapshot state, byte viceCharges, long nextChargeMs, bool reawakenReady = true)
+        {
+            var baseState = DisableViperProcs(state);
+            if (baseState.CanonicalId == ReawakenId)
+                return baseState with { IsUsable = reawakenReady };
+            if (baseState.CanonicalId is VicewinderId or VicepitId)
+            {
+                return baseState with
+                {
+                    IsUsable = viceCharges > 0,
+                    CurrentCharges = viceCharges,
+                    MaximumCharges = 2,
+                    NextChargeRemainingMs = nextChargeMs
+                };
+            }
+
+            return baseState;
+        }
+
+        // 1. 4 人本残血小怪（15% HP）：保留蛇灵气、50 灵力祖灵降临、飞蛇之尾与 1/2 层强碎灵蛇。
+        var dyingTrashFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(2, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state => ConfigureStates(state, 1, 30_000));
+        var trashGcd = gcd(dyingTrashFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, trashGcd.Outcome);
+        Assert.Equal("steel-fangs", trashGcd.Intent.ActionKey.Value);
+        Assert.NotEqual("serpents-ire", ogcd(dyingTrashFrame, emptyCtx).Intent.ActionKey.Value);
+
+        // 2. 4 人本健康小怪：双层 Vicewinder/Vicepit 在 1/2 层保留，2/2 满层时交 1 留 1。
+        var healthyOneCharge = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 100_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state => ConfigureStates(state, 1, 30_000, reawakenReady: false));
+        Assert.Equal("steel-fangs", gcd(healthyOneCharge, emptyCtx).Intent.ActionKey.Value);
+
+        var healthyTwoCharges = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 100_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state => ConfigureStates(state, 2, 0, reawakenReady: false));
+        Assert.Equal("vicewinder", gcd(healthyTwoCharges, emptyCtx).Intent.ActionKey.Value);
+
+        // 3. Boss 战（即使低血量）正常开启祖灵降临与蛇灵气，且空上下文倒计时/爆发药也不抛异常。
+        var bossFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(2, 90, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            isDungeon: true,
+            inBossBattle: true,
+            isBoss: true,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state => ConfigureStates(state, 1, 30_000));
+        Assert.Equal("reawaken", gcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
+        Assert.Equal("serpents-ire", ogcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
+
+        var prePullFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            inCombat: false,
+            prePullOpenMs: 300,
+            isDummy: true,
+            actionOverride: DisableViperProcs);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(prePullFrame, emptyCtx).Outcome);
+    }
+
+    private static ActionStateSnapshot DisableViperProcs(ActionStateSnapshot state) =>
+        state.CanonicalId is HuntersCoilId or SwiftskinsCoilId or HuntersDenId or SwiftskinsDenId
+            or HuntersStingId or SwiftskinsStingId or FlankstingStrikeId or FlanksbaneFangId
+            or HindstingStrikeId or HindsbaneFangId or HuntersBiteId or SwiftskinsBiteId
+            or JaggedMawId or BloodiedMawId or DeathRattleId or LastLashId
+            or TwinfangBiteId or TwinbloodBiteId or TwinfangThreshId or TwinbloodThreshId
+            or FirstLegacyId or SecondLegacyId or ThirdLegacyId or FourthLegacyId
+            or UncoiledTwinfangId or UncoiledTwinbloodId
+            or FirstGenerationId or SecondGenerationId or ThirdGenerationId or FourthGenerationId or OuroborosId
+            ? state with { IsUsable = false }
+            : state;
+
+    private static FrozenRotation FreezeViperRotation()
+    {
+        var packageDir = Path.Combine(
+            RepositoryRoots.OutputRoot(),
+            "Output",
+            RepositoryRoots.Configuration,
+            "ACR",
+            PackageFolder);
+        var assemblyPath = Path.Combine(packageDir, "ViperAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes()
+            .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static CombatFrame BuildViperFrame(
+        ActionCatalog catalog,
+        ViperGauge gauge,
+        float distance = 2.5f,
+        float? extraHostileDistance = null,
+        bool inCombat = true,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        bool isBoss = false,
+        bool isDummy = false,
+        uint targetHp = 100_000,
+        uint targetMaxHp = 100_000,
+        long? prePullOpenMs = null,
+        StatusSnapshot[]? statuses = null,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Viper, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: Enemy);
+        harness.Party.Clear();
+        harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.Viper, 100, 100_000, 100_000, 10_000, 10_000, false));
+        harness.Gauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null) { Viper = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? 5_000 : null, prePullOpenMs, 1, 1,
+            DutyState.InProgress, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
+        harness.Entities.Clear();
+        harness.Entities.Add(new EntitySnapshot(
+            Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, targetHp, targetMaxHp, 0, 0, null, IsDummy: isDummy)
+        {
+            IsBoss = isBoss
+        });
+        if (extraHostileDistance is { } extraDist)
+        {
+            harness.Entities.Add(new EntitySnapshot(
+                Enemy + 1, (uint)(Enemy + 1), CombatEntityCategory.Hostile, new Vector3(0, 0, extraDist), 0.5f, 0f,
+                false, false, null, null, true, true, false, inCombat, targetHp, targetMaxHp, 0, 0, null, IsDummy: false));
+        }
+
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 2_500,
+                GcdRemainingMs: 0,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: 2,
+                AllowedWeaves: 2,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: 2,
+                CanSubmitGcd: true,
+                OgcdQueueOpen: true,
+                CanSubmitOgcd: true,
+                SecondHalfOpen: false,
+                ClosedForCycle: false,
+                PrePullOpenMs: prePullOpenMs)
+        };
+    }
+
+    private sealed class ReachabilityFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+    }
+
     private static ActionStateSnapshot ReadyState(ActionCatalogEntry entry) =>
         default(ActionStateSnapshot) with
         {

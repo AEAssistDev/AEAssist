@@ -1239,4 +1239,134 @@ public sealed class AcrCommonTests
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
     }
+
+    [Fact]
+    public void TargetQueryCanReachTrustsNativeResultAndFallsBackToGeometryWhenNull()
+    {
+        var actionKey = new ActionCatalogKey("melee-skill");
+        // 玩家在原点 (hitbox 0.5f)，近目标在 z=3 (hitbox 1f) -> 表面距 1.5y <= 3y；远目标在 z=10 -> 表面距 8.5y > 3y。
+        var nearTarget = HostileEntity(TargetId, new(0, 0, 3));
+        var farTarget = HostileEntity(TargetId + 1, new(0, 0, 10));
+        var baseFrame = BaseFrame();
+
+        var nativeFalseFrame = new SpyCombatFrame(baseFrame, reachabilityResult: false);
+        Assert.False(TargetQuery.CanReach(nativeFalseFrame, actionKey, nearTarget, 3f));
+        Assert.False(TargetQuery.CanReach(nativeFalseFrame, actionKey, nearTarget.ObjectId, withinGeometryRange: true));
+        Assert.False(TargetQuery.IsReachableOrUnknown(nativeFalseFrame, actionKey, nearTarget.ObjectId));
+
+        var nativeTrueFrame = new SpyCombatFrame(baseFrame, reachabilityResult: true);
+        Assert.True(TargetQuery.CanReach(nativeTrueFrame, actionKey, farTarget, 3f));
+        Assert.True(TargetQuery.CanReach(nativeTrueFrame, actionKey, farTarget.ObjectId, withinGeometryRange: false));
+        Assert.True(TargetQuery.IsReachableOrUnknown(nativeTrueFrame, actionKey, farTarget.ObjectId));
+
+        var nativeNullFrame = new SpyCombatFrame(baseFrame, reachabilityResult: null);
+        Assert.True(TargetQuery.CanReach(nativeNullFrame, actionKey, nearTarget, 3f));
+        Assert.False(TargetQuery.CanReach(nativeNullFrame, actionKey, farTarget, 3f));
+        Assert.True(TargetQuery.CanReach(nativeNullFrame, actionKey, nearTarget.ObjectId, withinGeometryRange: true));
+        Assert.False(TargetQuery.CanReach(nativeNullFrame, actionKey, farTarget.ObjectId, withinGeometryRange: false));
+        Assert.True(TargetQuery.IsReachableOrUnknown(nativeNullFrame, actionKey, farTarget.ObjectId));
+    }
+
+    [Fact]
+    public void SettingQueryReadsDeclaredValuesAndFallsBackWithoutThrowing()
+    {
+        var emptyContext = new ResolverContext(1, default);
+        Assert.True(SettingQuery.ReadBoolOrDefault(emptyContext, "missing-bool", fallback: true));
+        Assert.False(SettingQuery.ReadBoolOrDefault(null, "missing-bool", fallback: false));
+        Assert.Equal(15, SettingQuery.ReadIntOrDefault(emptyContext, "missing-int", fallback: 15));
+        Assert.Equal("auto", SettingQuery.ReadOptionOrDefault(emptyContext, "missing-opt", fallback: "auto"));
+
+        var declaredContext = new ResolverContext(
+            1,
+            default,
+            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+            {
+                ["flag-true"] = SettingValue.FromBool(true),
+                ["flag-false"] = SettingValue.FromBool(false),
+                ["threshold"] = SettingValue.FromInt64(42),
+                ["opener"] = SettingValue.FromOptionKey("2g100"),
+            });
+
+        Assert.True(SettingQuery.ReadBoolOrDefault(declaredContext, "flag-true", fallback: false));
+        Assert.False(SettingQuery.ReadBoolOrDefault(declaredContext, "flag-false", fallback: true));
+        Assert.Equal(42, SettingQuery.ReadIntOrDefault(declaredContext, "threshold", fallback: 10));
+        Assert.Equal("2g100", SettingQuery.ReadOptionOrDefault(declaredContext, "opener", fallback: "auto"));
+
+        // 类型不匹配时安全回退而不抛出 SettingAccessException。
+        Assert.True(SettingQuery.ReadBoolOrDefault(declaredContext, "threshold", fallback: true));
+        Assert.Equal(7, SettingQuery.ReadIntOrDefault(declaredContext, "flag-true", fallback: 7));
+        Assert.Equal("auto", SettingQuery.ReadOptionOrDefault(declaredContext, "threshold", fallback: "auto"));
+    }
+
+    [Fact]
+    public void DungeonTrashQueryDistinguishesBossDummyAndHealthyVsDyingPacks()
+    {
+        var trashTarget = HostileEntity(TargetId, new(0, 0, 3)) with { CurrentHp = 600_000, MaxHp = 1_000_000 };
+        var dungeonEncounter = BaseEncounter(isPvp: false, isSynced: false, syncedLevel: null) with
+        {
+            IsHighEndDuty = false,
+            IsDungeon = true,
+            InBossBattle = false,
+        };
+
+        // 非迷宫 / Boss 战 / Boss 实体 / 木桩均不视为小怪。
+        var nonDungeonFrame = BaseFrame() with { Encounter = dungeonEncounter with { IsDungeon = false } };
+        Assert.False(DungeonTrashQuery.IsDungeonTrash(nonDungeonFrame, trashTarget));
+        var nonDungeonMetrics = DungeonTrashQuery.Measure(nonDungeonFrame, trashTarget);
+        Assert.False(nonDungeonMetrics.IsDungeonTrash);
+        Assert.Equal(0, nonDungeonMetrics.AliveCombatEnemies);
+
+        var bossBattleFrame = BaseFrame() with { Encounter = dungeonEncounter with { InBossBattle = true } };
+        Assert.False(DungeonTrashQuery.IsDungeonTrash(bossBattleFrame, trashTarget));
+
+        var dungeonFrame = BaseFrame() with { Encounter = dungeonEncounter };
+        Assert.False(DungeonTrashQuery.IsDungeonTrash(dungeonFrame, trashTarget with { IsBoss = true }));
+        Assert.False(DungeonTrashQuery.IsDungeonTrash(dungeonFrame, trashTarget with { IsDummy = true }));
+        Assert.True(DungeonTrashQuery.IsDungeonTrash(dungeonFrame, trashTarget));
+
+        // 健康 3 只怪群（60%, 70%, 50% -> avg 60%），排除未进战/死亡/不可选中实体。
+        var healthyFrame = dungeonFrame with
+        {
+            Entities = new[]
+            {
+                trashTarget,
+                HostileEntity(11, new(1, 0, 3)) with { CurrentHp = 700_000, MaxHp = 1_000_000 },
+                HostileEntity(12, new(-1, 0, 3)) with { CurrentHp = 500_000, MaxHp = 1_000_000 },
+                HostileEntity(13, new(5, 0, 3)) with { InCombat = false, CurrentHp = 100_000, MaxHp = 1_000_000 },
+                HostileEntity(14, new(5, 0, 3)) with { IsDead = true, CurrentHp = 0, MaxHp = 1_000_000 },
+                HostileEntity(15, new(5, 0, 3)) with { IsTargetable = false, CurrentHp = 100_000, MaxHp = 1_000_000 },
+            },
+        };
+        var healthy = DungeonTrashQuery.Measure(healthyFrame, trashTarget);
+        Assert.True(healthy.IsDungeonTrash);
+        Assert.Equal(3, healthy.AliveCombatEnemies);
+        Assert.Equal(60f, healthy.PackAvgHpPercent, precision: 2);
+        Assert.Equal(60f, healthy.TargetHpPercent, precision: 2);
+        Assert.True(healthy.HasHealthyPack());
+        Assert.False(healthy.IsDyingPack());
+
+        // 残血小怪收尾：2 只均 20% 血。
+        var dyingTarget = trashTarget with { CurrentHp = 200_000, MaxHp = 1_000_000 };
+        var dyingPackFrame = dungeonFrame with
+        {
+            Entities = new[]
+            {
+                dyingTarget,
+                HostileEntity(11, new(1, 0, 3)) with { CurrentHp = 200_000, MaxHp = 1_000_000 },
+            },
+        };
+        var dyingPack = DungeonTrashQuery.Measure(dyingPackFrame, dyingTarget);
+        Assert.True(dyingPack.IsDungeonTrash);
+        Assert.Equal(2, dyingPack.AliveCombatEnemies);
+        Assert.Equal(20f, dyingPack.PackAvgHpPercent, precision: 2);
+        Assert.False(dyingPack.HasHealthyPack());
+        Assert.True(dyingPack.IsDyingPack());
+
+        // 单只残血收尾：1 只 20% 血。
+        var dyingSingleFrame = dungeonFrame with { Entities = new[] { dyingTarget } };
+        var dyingSingle = DungeonTrashQuery.Measure(dyingSingleFrame, dyingTarget);
+        Assert.Equal(1, dyingSingle.AliveCombatEnemies);
+        Assert.False(dyingSingle.HasHealthyPack());
+        Assert.True(dyingSingle.IsDyingPack());
+    }
 }

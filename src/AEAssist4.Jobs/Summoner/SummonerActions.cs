@@ -11,7 +11,7 @@ public static class SummonerActions
     public static readonly ActionCatalogEntry RuinIV = Gcd("ruin-iv", 7426, Hostile, area: true);
     public static readonly ActionCatalogEntry SummonCarbuncle = Gcd("summon-carbuncle", 25798, Self);
     public static readonly ActionCatalogEntry Physick = Gcd("physick", 16230, Friendly);
-    public static readonly ActionCatalogEntry Resurrection = Gcd("resurrection", 173, Friendly);
+    public static readonly ActionCatalogEntry Resurrection = Gcd("resurrection", 173, DeadPartyMember);
 
     public static readonly ActionCatalogEntry Aethercharge = Gcd("aethercharge", 25800, Self);
     public static readonly ActionCatalogEntry DreadwyrmTrance = Gcd("dreadwyrm-trance", 3581, Self);

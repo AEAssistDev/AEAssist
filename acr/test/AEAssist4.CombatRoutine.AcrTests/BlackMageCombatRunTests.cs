@@ -645,6 +645,89 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal("fire-iv", decision.Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void DungeonTrashDyingPackZeroMpHoldsManafontAndSwitchesToIceImmediately()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+        var afZeroMpGauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, afZeroMpGauge, mp: 0, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: false,
+            entities: dyingPack);
+        frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdFrame, resolverCtx);
+        AssertNotAction(ogcdDecision, "manafont");
+
+        var gcdPackFrame = BuildResolverFrame(frozen.ActionCatalog, afZeroMpGauge, mp: 0, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: false,
+            entities: dyingPack);
+        frozen.Update?.Invoke(gcdPackFrame, lifecycleCtx);
+        var gcdPackDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdPackFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdPackDecision.Outcome);
+        Assert.Equal("high-blizzard-ii", gcdPackDecision.Intent.ActionKey.Value);
+
+        var dyingSingle = BuildHostilePack(1, inCombat: true, hp: 20_000, maxHp: 100_000);
+        var gcdSingleFrame = BuildResolverFrame(frozen.ActionCatalog, afZeroMpGauge, mp: 0, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: false,
+            entities: dyingSingle);
+        frozen.Update?.Invoke(gcdSingleFrame, lifecycleCtx);
+        var gcdSingleDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdSingleFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdSingleDecision.Outcome);
+        Assert.Equal("blizzard-iii", gcdSingleDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void UnreachableTargetAtRangeEdgeFallsBackToUmbralSoulAndRejectsAddle()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var uiGauge = new BlackMageGauge(0, 2, 0, 1, 0, 15_000, false, true, false, true);
+        var rawFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 5_000, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false);
+        var unreachableFrame = new ReachabilitySpyFrame(rawFrame, (_, _) => false);
+
+        frozen.Update?.Invoke(unreachableFrame, lifecycleCtx);
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](unreachableFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("umbral-soul", decision.Intent.ActionKey.Value);
+
+        var addleCmd = frozen.CommandHandlers["mit.party.addle"](unreachableFrame, new NamedCommandContext(0, default));
+        Assert.Equal(NamedCommandOutcome.Rejected, addleCmd.Outcome);
+    }
+
+    private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+    }
+
     private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
     {
         if (decision.Outcome == ResolverOutcome.Execute)

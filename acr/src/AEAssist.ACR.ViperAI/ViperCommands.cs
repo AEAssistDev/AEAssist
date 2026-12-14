@@ -37,7 +37,8 @@ internal static class ViperCommands
             || level < FeintLevel
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
             || !TargetQuery.TryAttackTarget(frame, out var target, out var native, FeintRange)
-            || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Feint.Key), native))
+            || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Feint.Key), native)
+            || !TargetQuery.IsReachableOrUnknown(frame, Feint.Key, target.ObjectId))
         {
             return NamedCommandResult.Rejected;
         }

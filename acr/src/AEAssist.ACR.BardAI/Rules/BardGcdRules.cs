@@ -61,6 +61,8 @@ public static class BardGcdRules
         if (!ctx.DotBlocked
             && !ctx.Targets.PrimaryDotBlacklisted
             && !ctx.Targets.PrimaryDying
+            && !ctx.SaveBurstOnDyingTrash
+            && !ctx.SkipDotOnLargeTrashPack
             && ctx.IsReady(BardAction.Stormbite))
         {
             return ctx.Gcd(BardAction.Stormbite, targetId, prePull: true);
@@ -74,7 +76,7 @@ public static class BardGcdRules
     // 2. 紧急 DoT 安全续期：主/副目标双 DoT 在身且即将掉线，或猛者尾段对齐高倍率快照、军神尾段防断时强制续期。
     private static ResolverResult EmergencyDotSafety(in BardContext ctx)
     {
-        if (ctx.DotBlocked || !ctx.IsReady(BardAction.IronJaws))
+        if (ctx.DotBlocked || ctx.SaveBurstOnDyingTrash || ctx.SkipDotOnLargeTrashPack || !ctx.IsReady(BardAction.IronJaws))
             return ResolverResult.NoDecision;
 
         if (ctx.FightRemainingMs < 8_000 || ctx.NextDowntimeInMs < 6_000)
@@ -243,7 +245,7 @@ public static class BardGcdRules
     // 6. 双目标 DoT 施加与维护：尊重 DoT 开关、限时抑制、TTK/停手与时间轴黑名单。
     private static ResolverResult DotMaintenance(in BardContext ctx)
     {
-        if (ctx.DotBlocked)
+        if (ctx.DotBlocked || ctx.SaveBurstOnDyingTrash || ctx.SkipDotOnLargeTrashPack)
             return ResolverResult.NoDecision;
 
         if (ctx.Timeline.FightEndMs is { } fightEnd && fightEnd - ctx.TimelineNowMs < MinDotApplyLifeMs)
@@ -313,8 +315,23 @@ public static class BardGcdRules
         if (!ctx.Frame.AoeDisabled && ctx.Targets.AoeCircleCount >= 2 && ctx.IsReady(BardAction.Shadowbite))
             return ctx.Gcd(BardAction.Shadowbite, targetId);
 
-        if (!ctx.Frame.AoeDisabled && ctx.Targets.AoeConeCount >= 2 && ctx.IsReady(BardAction.Ladonsbite))
+        // 2 目标分散且已持有鹰眼触发时，先打辉煌箭消耗触发再用百首龙牙箭，避免 35% 新触发覆盖浪费。
+        if (!ctx.Frame.AoeDisabled
+            && ctx.Targets.AoeCircleCount < 2
+            && ctx.Targets.AoeConeCount == 2
+            && ctx.HasHawksEye
+            && ctx.IsReady(BardAction.RefulgentArrow))
+        {
+            return ctx.Gcd(BardAction.RefulgentArrow, targetId);
+        }
+
+        if (!ctx.Frame.AoeDisabled
+            && ctx.Targets.AoeConeCount >= 2
+            && TargetQuery.IsReachableOrUnknown(ctx.Frame, BardActions.EntryOf(BardAction.Ladonsbite).Key, targetId)
+            && ctx.IsReady(BardAction.Ladonsbite))
+        {
             return ctx.Gcd(BardAction.Ladonsbite, targetId);
+        }
 
         if (ctx.IsReady(BardAction.RefulgentArrow))
             return ctx.Gcd(BardAction.RefulgentArrow, targetId);

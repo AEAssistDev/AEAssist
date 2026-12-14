@@ -288,6 +288,365 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(5, pack.Client.StatsDebugFields.Count);
     }
 
+    [Fact]
+    public void IdleMovementTriggersSwiftcastViaAlwaysLaneWhenNoInstantGcdReady()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new SummonerGauge(
+            0, 0, 0, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, moving: true,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: state =>
+            {
+                if (state.ActionKey.Value is "ruin" or "outburst")
+                    return state with { CastTimeMs = 1_500 };
+                if (state.ActionKey.Value == "swiftcast")
+                    return state;
+                return state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 };
+            });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Always:summoner-idle-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("swiftcast", decision.Intent.ActionKey.Value);
+        Assert.True(decision.Intent.AllowIdleOgcd);
+    }
+
+    [Fact]
+    public void MovementWithReadyPrimalSummonDoesNotPanicCastSwiftcast()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new SummonerGauge(
+            0, 0, 0, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: true, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+
+        static ActionStateSnapshot OnlyTopazAndSwiftReady(ActionStateSnapshot state)
+        {
+            if (state.ActionKey.Value is "ruin" or "outburst")
+                return state with { CastTimeMs = 1_500 };
+            if (state.ActionKey.Value is "summon-topaz" or "swiftcast")
+                return state;
+            return state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 };
+        }
+
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, moving: true,
+            canSubmitGcd: false, canSubmitOgcd: true, actionOverride: OnlyTopazAndSwiftReady);
+        frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](ogcdFrame, resolverCtx), "swiftcast");
+
+        var idleFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, moving: true,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, actionOverride: OnlyTopazAndSwiftReady);
+        frozen.Update?.Invoke(idleFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Always:summoner-idle-ogcd"](idleFrame, resolverCtx), "swiftcast");
+
+        var gcdDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](idleFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+        Assert.Equal("summon-topaz", gcdDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void OutOfCombatDoesNotSummonCarbuncleWhenDutyCompleteOrDisabled()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var gauge = new SummonerGauge(
+            0, 0, 0, 0, false,
+            SummonerPet.None, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+
+        var completeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false, targetInCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, dutyState: DutyState.Complete);
+        frozen.Update?.Invoke(completeFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision,
+            frozen.ResolverHandlers["Pull:summoner-pull"](completeFrame, new ResolverContext(1, default)).Outcome);
+
+        var activeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false, targetInCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, dutyState: DutyState.InProgress);
+        frozen.Update?.Invoke(activeFrame, lifecycleCtx);
+        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["auto-carbuncle"] = SettingValue.FromBool(false)
+        });
+        Assert.Equal(ResolverOutcome.NoDecision,
+            frozen.ResolverHandlers["Pull:summoner-pull"](activeFrame, disabledCtx).Outcome);
+
+        var defaultPull = frozen.ResolverHandlers["Pull:summoner-pull"](activeFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, defaultPull.Outcome);
+        Assert.Equal("summon-carbuncle", defaultPull.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonTrashDyingPackHoldsSearingLightDemiAndSlipstream()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+
+        var demiGauge = new SummonerGauge(
+            0, 0, 0, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: true, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, demiGauge, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack);
+        frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](ogcdFrame, resolverCtx);
+        AssertNotAction(ogcdDecision, "searing-light");
+        AssertNotAction(ogcdDecision, "energy-drain");
+        AssertNotAction(ogcdDecision, "energy-siphon");
+
+        var gcdDemiFrame = BuildResolverFrame(frozen.ActionCatalog, demiGauge, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: false, entities: dyingPack);
+        frozen.Update?.Invoke(gcdDemiFrame, lifecycleCtx);
+        var gcdDemiDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](gcdDemiFrame, resolverCtx);
+        AssertNotAction(gcdDemiDecision, "summon-solar-bahamut");
+        AssertNotAction(gcdDemiDecision, "summon-bahamut");
+        AssertNotAction(gcdDemiDecision, "summon-phoenix");
+
+        var garudaGauge = new SummonerGauge(
+            2, 0, 0, 15_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.Garuda,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: true);
+        StatusSnapshot[] garudaStatuses = [new(1, 2725, 1, 25_000, 1)];
+        var garudaOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, garudaGauge, inCombat: true,
+            statuses: garudaStatuses, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            actionOverride: s => s.ActionKey.Value is "searing-light" or "energy-drain" or "energy-siphon"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(garudaOgcdFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](garudaOgcdFrame, resolverCtx), "swiftcast");
+
+        var garudaGcdFrame = BuildResolverFrame(frozen.ActionCatalog, garudaGauge, inCombat: true,
+            statuses: garudaStatuses, canSubmitGcd: true, canSubmitOgcd: false,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            actionOverride: s => s.ActionKey.Value is "crimson-cyclone" or "crimson-strike"
+                or "summon-solar-bahamut" or "summon-bahamut" or "summon-phoenix"
+                or "dreadwyrm-trance" or "aethercharge"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(garudaGcdFrame, lifecycleCtx);
+        var garudaGcdDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](garudaGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, garudaGcdDecision.Outcome);
+        Assert.Equal("emerald-catastrophe", garudaGcdDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void UnreachableAllyIsSkippedForRekindle()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        PartyMemberSnapshot[] party =
+        [
+            new(1, 1, JobId.Summoner, 100, 100_000, 100_000, 10_000, 10_000, false)
+            {
+                PositionYalms = Vector3.Zero,
+                IsTargetable = true
+            },
+            new(2, Ally, JobId.Warrior, 100, 40_000, 100_000, 10_000, 10_000, false)
+            {
+                PositionYalms = new Vector3(0, 0, 15),
+                IsTargetable = true
+            }
+        ];
+
+        static ActionStateSnapshot OnlyRekindleReady(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "rekindle"
+                ? state with { Availability = Availability.Available, IsUnlocked = true, IsUsable = true, IsOffCooldown = true }
+                : state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 };
+
+        var midPhoenixGauge = new SummonerGauge(
+            0, 0, 12_000, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+        var midFrame = BuildResolverFrame(frozen.ActionCatalog, midPhoenixGauge, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, party: party, actionOverride: OnlyRekindleReady);
+        var spyMid = new ReachabilitySpyFrame(midFrame,
+            (action, targetId) => action.Value == "rekindle" && targetId == Ally ? false : null);
+
+        frozen.Update?.Invoke(spyMid, lifecycleCtx);
+        var midDecision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](spyMid, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, midDecision.Outcome);
+
+        var endingPhoenixGauge = midPhoenixGauge with { SummonRemainingMs = 4_000 };
+        var endFrame = BuildResolverFrame(frozen.ActionCatalog, endingPhoenixGauge, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, party: party, actionOverride: OnlyRekindleReady);
+        var spyEnd = new ReachabilitySpyFrame(endFrame,
+            (action, targetId) => action.Value == "rekindle" && targetId == Ally ? false : null);
+
+        frozen.Update?.Invoke(spyEnd, lifecycleCtx);
+        var endDecision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](spyEnd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, endDecision.Outcome);
+        Assert.Equal("rekindle", endDecision.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.Self, endDecision.Intent.Target);
+    }
+
+    private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
+    {
+        if (decision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(unexpectedKey, decision.Intent.ActionKey.Value);
+    }
+
+    private static EntitySnapshot[] BuildHostilePack(int count, bool inCombat, uint hp = 10_000_000, uint maxHp = 10_000_000) =>
+        Enumerable.Range(0, count).Select(i => new EntitySnapshot(
+            (ulong)(Dummy + (ulong)i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(i, 0, 5), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
+
+    private static FrozenRotation LoadFrozenRotation()
+    {
+        var assemblyPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, PackageFolder + ".dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes()
+            .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static CombatFrame BuildResolverFrame(
+        ActionCatalog catalog,
+        SummonerGauge gauge,
+        bool inCombat,
+        long nowMs = 5_000,
+        StatusSnapshot[]? statuses = null,
+        bool canSubmitGcd = true,
+        bool canSubmitOgcd = false,
+        bool targetInCombat = true,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null,
+        bool moving = false,
+        bool? ogcdQueueOpen = null,
+        bool secondHalfOpen = false,
+        DutyState dutyState = DutyState.InProgress,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        EntitySnapshot[]? entities = null,
+        PartyMemberSnapshot[]? party = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = nowMs };
+        var resolvedEntities = entities ??
+        [
+            new EntitySnapshot(
+                Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, targetInCombat, 10_000_000, 10_000_000, 0, 0, null)
+        ];
+        var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
+        harness.CurrentTarget = targetId is { } id ? new CurrentTargetSnapshot(id) : default;
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Summoner, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId);
+        harness.Gauge = new(JobGaugeKind.Summoner, 1, null) { Summoner = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? nowMs : null, null, 1, 1,
+            dutyState, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.Entities.Clear();
+        harness.Entities.AddRange(resolvedEntities);
+        harness.Party.Clear();
+        if (party is not null)
+            harness.Party.AddRange(party);
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 2_380,
+                GcdRemainingMs: canSubmitGcd ? 0 : 1_200,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: canSubmitOgcd ? 2 : 0,
+                AllowedWeaves: canSubmitOgcd ? 2 : 0,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: canSubmitOgcd ? 2 : 0,
+                CanSubmitGcd: canSubmitGcd,
+                OgcdQueueOpen: ogcdQueueOpen ?? canSubmitOgcd,
+                CanSubmitOgcd: canSubmitOgcd,
+                SecondHalfOpen: secondHalfOpen,
+                ClosedForCycle: false)
+        };
+    }
+
+    private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+    }
+
     internal static void InstallSummonerPackage(string acrRootDirectory)
     {
         var sourceRoot = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);

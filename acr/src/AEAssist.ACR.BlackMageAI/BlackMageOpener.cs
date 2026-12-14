@@ -23,7 +23,8 @@ internal static class BlackMageOpener
             || frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
             return PlanStepResult.Complete;
 
-        if (!context.ReadBool(AutoPull) || frame.Player.IsMoving == true || frame.Player.IsCasting == true
+        if (!BlackMagePolicy.ReadBoolSetting(context, AutoPull)
+            || frame.Player.IsMoving == true || frame.Player.IsCasting == true
             || !TargetQuery.TryAttackTarget(frame, out _, out var target, AttackRange))
             return PlanStepResult.Skip;
 

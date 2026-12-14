@@ -34,7 +34,8 @@ internal static class PictomancerOpener
         var remaining = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs;
         if (context.StepKey == PullWithRainbow)
         {
-            if (!context.ReadBool(AutoPull) || frame.Player.IsMoving == true || frame.Player.IsCasting == true
+            if (!PictomancerPolicy.ReadBoolSetting(context, AutoPull)
+                || frame.Player.IsMoving == true || frame.Player.IsCasting == true
                 || !TargetQuery.TryAttackTarget(frame, out _, out var target, AttackRange)
                 || !PictomancerPolicy.Ready(frame, Rainbow, target)
                 || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, RainbowReady) > 0
@@ -47,6 +48,11 @@ internal static class PictomancerOpener
                 return PlanStepResult.Wait;
             return PlanStepResult.Execute(IntentBuild.Gcd(Rainbow.Key, prePull: true).Intent);
         }
+
+        if (frame.Encounter.DutyState == DutyState.Complete
+            || frame.Encounter.IsBetweenAreas == true
+            || !PictomancerPolicy.ReadBoolSetting(context, PictomancerSettings.AutoPaint))
+            return PlanStepResult.Skip;
 
         var motif = context.StepKey switch
         {

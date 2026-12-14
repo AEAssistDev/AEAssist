@@ -153,10 +153,28 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             if (TargetQuery.TryAttackTarget(frame, out var preTarget, out var preNative, RangedReach)
                 && preTarget.InCombat == true)
             {
+                _timeline.Refresh(timelineSource);
                 var preDist = FrameQuery.HitboxDistanceYalms(frame.Player, preTarget);
+                var preHits = LineHits(frame, preTarget, lineHits);
+                var preAoe = !frame.AoeDisabled && level >= DoomSpikeLevel && preHits >= 3;
+                var preDraconianFire = Remaining(frame, DraconianFireStatus) > 0;
+
+                if (preAoe)
+                {
+                    if (preDraconianFire && level >= DraconianFuryLevel
+                        && ReadyOnTarget(frame, DraconianFury, preTarget, preDist, DoomSpikeLineLength, preNative, forecast))
+                        return HostileGcd(DraconianFury, preTarget);
+                    if (ReadyOnTarget(frame, DoomSpike, preTarget, preDist, DoomSpikeLineLength, preNative, forecast))
+                        return HostileGcd(DoomSpike, preTarget);
+                }
+
+                if (preDraconianFire && level >= RaidenThrustLevel
+                    && ReadyOnTarget(frame, RaidenThrust, preTarget, preDist, MeleeRange, preNative, forecast))
+                    return HostileGcd(RaidenThrust, preTarget);
                 if (ReadyOnTarget(frame, TrueThrust, preTarget, preDist, MeleeRange, preNative, forecast))
                     return HostileGcd(TrueThrust, preTarget);
-                if (ReadyOnTarget(frame, PiercingTalon, preTarget, preDist, RangedReach, preNative, forecast))
+                if (level >= PiercingTalonLevel
+                    && ReadyOnTarget(frame, PiercingTalon, preTarget, preDist, RangedReach, preNative, forecast))
                     return HostileGcd(PiercingTalon, preTarget);
             }
 
@@ -177,6 +195,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         var aoe = !frame.AoeDisabled && level >= DoomSpikeLevel && hits >= 3;
         var comboAction = frame.Player.Combo is { RemainingMs: > 0 } activeCombo ? activeCombo.LastActionId : 0u;
         var draconianFire = Remaining(frame, DraconianFireStatus) > 0;
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, DragoonSettings.DungeonSaveBurst, true);
 
         // 群体 3 段连击（3+ 直线目标）
         if (aoe)
@@ -227,7 +246,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
 
             if (comboAction is TrueThrustId or RaidenThrustId)
             {
-                if (ShouldTakeDisembowelBranch(frame, target, level, gcdMs, fightRemainingMs, downtimeInMs)
+                if (ShouldTakeDisembowelBranch(frame, target, level, gcdMs, fightRemainingMs, downtimeInMs, saveBurst)
                     && ReadyOnTarget(frame, Disembowel, target, distance, MeleeRange, native, forecast))
                     return HostileGcd(Disembowel, target);
 
@@ -284,6 +303,11 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         var downtimeBurstHold = downtimeInMs is > 0 and <= 10_000;
         var litanyBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs, 35_000);
         var shortBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs, 30_000);
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, DragoonSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        var trashSave = pack.IsDungeonTrash && saveBurst;
+        var holdLongTrashBurst = trashSave && !pack.HasHealthyPack();
+        var holdShortTrashBurst = trashSave && pack.IsDyingPack();
 
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
         var hits = LineHits(frame, target, lineHits);
@@ -322,8 +346,9 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             return HostileOgcd(MirageDive, target);
 
         // 2. 爆发药（可选开关，双数分钟战斗连祷窗开启）
-        if (context?.ReadBool(DragoonSettings.Potion) == true
+        if (SettingQuery.ReadBoolOrDefault(context, DragoonSettings.Potion, false)
             && !frame.BurstDisabled
+            && !holdLongTrashBurst
             && !openerWaitingPowerSurge
             && !litanyBurstHold
             && !downtimeBurstHold
@@ -333,14 +358,14 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
 
         // 3. 猛枪 (60s) 与 战斗连祷 (120s) 与 武神枪 (60s -> 苍天龙血)
         var waitForLitany = level >= BattleLitanyLevel && !frame.BurstDisabled && !litanyBurstHold && battleLitanyCd is > 0 and <= 6_000;
-        if (level >= LanceChargeLevel && !frame.BurstDisabled && !openerWaitingPowerSurge
+        if (level >= LanceChargeLevel && !frame.BurstDisabled && !holdShortTrashBurst && !openerWaitingPowerSurge
             && !shortBurstHold && !downtimeBurstHold && !waitForLitany
             && fightRemainingMs > 6_000
             && Ready(frame, LanceCharge))
             return SelfOgcd(LanceCharge);
 
         var hasPartyLitany = HasStatus(frame, BattleLitanyStatus);
-        if (level >= BattleLitanyLevel && !frame.BurstDisabled && !openerWaitingPowerSurge && !openerEarlyForLitany
+        if (level >= BattleLitanyLevel && !frame.BurstDisabled && !holdLongTrashBurst && !openerWaitingPowerSurge && !openerEarlyForLitany
             && !litanyBurstHold && !downtimeBurstHold && !hasPartyLitany
             && fightRemainingMs > 8_000
             && Ready(frame, BattleLitany))
@@ -348,14 +373,21 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
 
         var waitForLanceCharge = level >= LanceChargeLevel && !frame.BurstDisabled && lanceChargeLeft == 0
             && (lanceChargeCd <= 5_000 || shortBurstHold);
-        if (level >= GeirskogulLevel && !frame.BurstDisabled && !openerWaitingPowerSurge
+        if (level >= GeirskogulLevel && !frame.BurstDisabled && !holdShortTrashBurst && !openerWaitingPowerSurge
             && !waitForLanceCharge && !downtimeBurstHold
             && fightRemainingMs > 6_000
             && ReadyOnTarget(frame, Geirskogul, target, distance, DragonLineLength, native))
             return HostileOgcd(Geirskogul, target);
 
-        // 4. 龙剑按下一发战技的射程判断，直线群攻不要求贴身。
+        // 4. 龙剑按下一发战技的射程判断，直线群攻不要求贴身；88+ 四人本小怪留 1 层给 Boss。
+        var lifeSurgeState = FrameQuery.Action(frame, LifeSurge.Key);
+        var lifeSurgeAllowedInTrash = !trashSave
+            || (!pack.IsDyingPack()
+                && (level < EnhancedLifeSurgeLevel
+                    || (lifeSurgeState?.MaximumCharges ?? 1) < 2
+                    || NearChargeCap(lifeSurgeState, 3 * GcdDuration(frame))));
         if (level >= LifeSurgeLevel && lifeSurgeLeft == 0 && !openerWaitingPowerSurge
+            && lifeSurgeAllowedInTrash
             && (aoe ? CanReach(frame, DoomSpike, target, distance, DoomSpikeLineLength)
                     : CanReach(frame, TrueThrust, target, distance, MeleeRange))
             && ShouldUseLifeSurge(level, aoe, comboAction, inHighBuff, fightEnding)
@@ -383,7 +415,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             && ReadyOnTarget(frame, Stardiver, target, distance, DiveRange, native))
             return HostileOgcd(Stardiver, target);
 
-        if (level >= DragonfireDiveLevel && !frame.BurstDisabled && !openerWaitingPowerSurge
+        if (level >= DragonfireDiveLevel && !frame.BurstDisabled && !holdLongTrashBurst && !openerWaitingPowerSurge
             && !litanyBurstHold && !downtimeBurstHold
             && (inHighBuff || fightEnding || (battleLitanyCd > 15_000 && lanceChargeCd > 15_000))
             && ReadyOnTarget(frame, DragonfireDive, target, distance, DiveRange, native))
@@ -415,7 +447,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     private ResolverResult CountdownPull(ICombatFrame frame, IResolverContext? context)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown)
-            || context?.ReadBool(DragoonSettings.CountdownPull) == false)
+            || !SettingQuery.ReadBoolOrDefault(context, DragoonSettings.CountdownPull, true))
             return ResolverResult.NoDecision;
 
         if (!TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach)
@@ -435,9 +467,13 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     }
 
     private bool ShouldTakeDisembowelBranch(ICombatFrame frame, in EntitySnapshot target, byte level, long gcdMs,
-        long fightRemainingMs, long downtimeInMs)
+        long fightRemainingMs, long downtimeInMs, bool saveBurst)
     {
         if (level < DisembowelLevel)
+            return false;
+
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        if (pack.IsDungeonTrash && saveBurst && pack.IsDyingPack())
             return false;
 
         var powerSurgeLeft = Remaining(frame, PowerSurgeStatus);
@@ -531,9 +567,12 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         if (target.IsHostile != true && FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId != target.ObjectId)
             return false;
 
-        var reachable = frame.IsActionTargetReachable(action.Key, target.ObjectId);
-        return reachable == true || (reachable != false && distance is <= 0 || (distance is { } d && d <= maxRange));
+        return TargetQuery.CanReach(frame, action.Key, target.ObjectId, distance is { } d && d <= maxRange);
     }
+
+    private static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
+        action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
+        && (charges >= max || (charges == max - 1 && action.Value.NextChargeRemainingMs is > 0 and { } next && next <= horizon));
 
     private static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
     {

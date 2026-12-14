@@ -138,14 +138,16 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat == true)
+        if (frame.Encounter.InCombat == true
+            || frame.Encounter.DutyState == DutyState.Complete
+            || frame.Encounter.IsBetweenAreas == true)
             return ResolverResult.NoDecision;
 
         var prePullMs = frame.ExecutionWindow.PrePullOpenMs ?? frame.Encounter.CountdownRemainingMs;
         var target = AttackTarget(frame);
 
         if (prePullMs is > 0 and <= PullLeadMs
-            && context.ReadBool(MonkSettings.CountdownPull)
+            && SettingQuery.ReadBoolOrDefault(context, MonkSettings.CountdownPull, false)
             && target is ({ IsBoss: true } or { IsDummy: true }))
         {
             var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target.Value);
@@ -170,7 +172,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        if (context.ReadBool(MonkSettings.AutoMeditation)
+        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoMeditation, true)
             && level >= SteelPeakLevel
             && gauge.Chakra < ChakraCap
             && Ready(frame, SteeledMeditation))
@@ -178,10 +180,12 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return IntentBuild.Gcd(SteeledMeditation.Key, ActionTarget.Self, prePull: true);
         }
 
-        if (context.ReadBool(MonkSettings.AutoFormShift)
+        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoFormShift, true)
             && level >= FormShiftLevel
             && !HasStatus(frame, FormlessFistStatus)
-            && (prePullMs is > PullLeadMs and <= 15_000 || target is { IsDummy: true })
+            && (prePullMs is > PullLeadMs and <= 15_000
+                || (prePullMs is not (> 0 and <= PullLeadMs)
+                    && (target is { IsDummy: true } || frame.Encounter.IsDungeon == true)))
             && Ready(frame, FormShift))
         {
             return IntentBuild.Gcd(FormShift.Key, ActionTarget.Self, prePull: true);
@@ -215,12 +219,19 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
+        var target = AttackTarget(frame);
+        var inCountdown = TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+            || frame.ExecutionWindow.PrePullOpenMs is > 0
+            || frame.Encounter.CountdownRemainingMs is > 0;
+        if (frame.Encounter.InCombat != true && (inCountdown || (!frame.IsProactiveAttack && target is not { InCombat: true })))
             return Pull(frame, context);
 
-        var target = AttackTarget(frame);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
+        var meleeReachable = CanReach(frame, Bootshine, target, withinMeleeRange);
+        var nativeMeleeBlocked = withinMeleeRange
+            && target is { } meleeTarget
+            && frame.IsActionTargetReachable(Bootshine.Key, meleeTarget.ObjectId) == false;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         var hits = NearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
@@ -254,21 +265,21 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         var dumpSoon = fightEnding || (downtimeInMs is > 0 && downtimeInMs <= DowntimeDumpGcds * gcdMs);
 
         if (firesReplyLeft > 0
-            && (firesReplyLeft <= 2 * gcdMs + ProcMarginMs || dumpSoon || distance is > MeleeRange)
+            && (firesReplyLeft <= 2 * gcdMs + ProcMarginMs || dumpSoon || !meleeReachable)
             && ReadyOnTarget(frame, FiresReply, target, distance is <= FiresReplyRange))
         {
             return IntentBuild.Gcd(FiresReply.Key, hostile);
         }
 
         if (windsReplyLeft > 0
-            && (windsReplyLeft <= 2 * gcdMs + ProcMarginMs || dumpSoon || distance is > MeleeRange)
+            && (windsReplyLeft <= 2 * gcdMs + ProcMarginMs || dumpSoon || !meleeReachable)
             && ReadyOnTarget(frame, WindsReply, target, distance is <= EnlightenmentLineLength))
         {
             return IntentBuild.Gcd(WindsReply.Key, hostile);
         }
 
         var pbStacks = PerfectBalanceStacksNow;
-        var areaOnly = hits > 0 && !CanReach(frame, Bootshine, target, withinMeleeRange);
+        var areaOnly = hits > 0 && !meleeReachable && !nativeMeleeBlocked;
         var useAoeCombo = hits >= 3 || areaOnly;
         // 满级三目标仅魔猿用群攻，盗龙与猛豹仍按功力循环。近战够不到时保留群攻兜底。
         var useAoeFinishers = areaOnly || hits >= (level >= MeleeMasteryIILevel ? 4 : 3);
@@ -363,6 +374,11 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         var timelineAllowsBurst = _timeline.IsBurstAllowed(timelineNowMs)
             || (_timeline.NextAllowedBurstInMs(timelineNowMs) is var nextBurstIn
                 && (nextBurstIn > TimelineBurstHoldLimitMs || fightRemainingMs <= nextBurstIn + 15_000));
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, MonkSettings.DungeonSaveBurst, true);
+        var pack = target is { } targetEnemy ? DungeonTrashQuery.Measure(frame, targetEnemy) : default;
+        var trashSave = pack.IsDungeonTrash && saveBurst;
+        var holdLongTrashBurst = trashSave && !pack.HasHealthyPack();
+        var holdShortTrashBurst = trashSave && pack.IsDyingPack();
 
         // 2. 起手在双龙脚+双掌打(+破碎拳)之后对齐开场团辅窗（~3.5s 起）
         var elapsedMs = TimelineNowMs(frame);
@@ -379,6 +395,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             && downtimeInMs > raid.ExpectedInMs.Value + 15_000;
 
         var brotherhoodReady = allowBurstWindow
+            && !holdLongTrashBurst
             && level >= BrotherhoodLevel
             && openerSettled
             && !waitForExpectedSupport
@@ -397,6 +414,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             && fightRemainingMs > brotherhoodCd + 12_000;
 
         if (allowBurstWindow
+            && !holdShortTrashBurst
             && level >= RiddleOfFireLevel
             && openerSettled
             && !waitForExpectedSupport
@@ -414,7 +432,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             && (rofActive || brotherhoodActive)
             && target is ({ IsBoss: true } or { IsDummy: true })
             && MonkPartyBurst.Phase(frame) is <= 25_000
-            && context.ReadBool(MonkSettings.Potion)
+            && SettingQuery.ReadBoolOrDefault(context, MonkSettings.Potion, false)
             && FrameQuery.ActionReady(frame, Potion.Key))
         {
             return IntentBuild.Potion(Potion.Key);
@@ -445,6 +463,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             && downtimeInMs > rofCd + 15_000;
 
         if (!frame.BurstDisabled
+            && !holdLongTrashBurst
             && hasUptime
             && openerSettled
             && !waitRowForRof
@@ -455,7 +474,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return SelfOgcd(RiddleOfWind);
         }
 
-        // 6. 震脚：红莲极意期间优先开启，或防 2/2 充能溢出，或终战倾泻
+        // 6. 震脚：红莲极意期间优先开启，或防 2/2 充能溢出，或终战倾泻（四人本小怪留 1 层给 Boss）
         var pbState = FrameQuery.Action(frame, PerfectBalance.Key);
         var hasThreeBeast = CountBeastChakras(in gauge) >= BeastChakraCount;
         var hasFormless = HasStatus(frame, FormlessFistStatus);
@@ -470,12 +489,15 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             var pbOvercapSoon = NearChargeCap(pbState, 3 * gcdMs)
                 && (frame.BurstDisabled || level < RiddleOfFireLevel || rofCd > 10_000);
             var pbInBurst = !frame.BurstDisabled && (rofActive || level < RiddleOfFireLevel);
-            if (pbInBurst || pbOvercapSoon || (fightEnding && fightRemainingMs >= 3 * gcdMs))
+            var pbAllowedInTrash = !trashSave
+                || (!pack.IsDyingPack()
+                    && ((pbState?.MaximumCharges ?? 1) < 2 || NearChargeCap(pbState, 3 * gcdMs)));
+            if (pbAllowedInTrash && (pbInBurst || pbOvercapSoon || (fightEnding && fightRemainingMs >= 3 * gcdMs)))
                 return SelfOgcd(PerfectBalance);
         }
 
         // 7. 可选自动真北（猛豹身形身位前且单插余裕）
-        if (context.ReadBool(MonkSettings.AutoTrueNorth)
+        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoTrueNorth, false)
             && meleeReachable
             && level >= TrueNorthLevel
             && hits < 3
@@ -498,7 +520,10 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         byte level,
         in MonkGauge gauge)
     {
-        if (context.ReadBool(MonkSettings.AutoMeditation)
+        if (frame.Encounter.DutyState == DutyState.Complete || frame.Encounter.IsBetweenAreas == true)
+            return ResolverResult.NoDecision;
+
+        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoMeditation, true)
             && level >= SteelPeakLevel
             && gauge.Chakra < ChakraCap
             && Ready(frame, SteeledMeditation))
@@ -506,7 +531,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return IntentBuild.Gcd(SteeledMeditation.Key, ActionTarget.Self);
         }
 
-        if (context.ReadBool(MonkSettings.AutoFormShift)
+        if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoFormShift, true)
             && level >= FormShiftLevel
             && !HasStatus(frame, FormlessFistStatus)
             && Ready(frame, FormShift))
@@ -587,7 +612,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 return true;
             }
 
-            if (ReadyOnTarget(frame, TornadoKick, target, withinMeleeRange))
+            if (level < PhantomRushLevel && ReadyOnTarget(frame, TornadoKick, target, withinMeleeRange))
             {
                 _pendingBlitzKind = BlitzTargetKind.Phantom;
                 action = TornadoKick;
@@ -607,7 +632,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 return true;
             }
 
-            if (hits > 0 && Ready(frame, ElixirField))
+            if (level < BeastChakraMasteryLevel && hits > 0 && Ready(frame, ElixirField))
             {
                 _pendingBlitzKind = BlitzTargetKind.Lunar;
                 action = ElixirField;
@@ -627,7 +652,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 return true;
             }
 
-            if (hits > 0 && Ready(frame, FlintStrike))
+            if (level < RisingPhoenixLevel && hits > 0 && Ready(frame, FlintStrike))
             {
                 _pendingBlitzKind = BlitzTargetKind.Solar;
                 action = FlintStrike;
@@ -954,7 +979,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         target is { } enemy
         && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
-        && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
+        && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange);
 
     private static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
         action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }

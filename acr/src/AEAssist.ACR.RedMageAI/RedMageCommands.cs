@@ -27,7 +27,8 @@ internal static class RedMageCommands
     {
         if (!RedMagePolicy.TryState(frame, out _, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, SpellRange))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _, SpellRange)
+            || !TargetQuery.IsReachableOrUnknown(frame, Addle.Key, target.ObjectId))
         {
             return NamedCommandResult.Rejected;
         }

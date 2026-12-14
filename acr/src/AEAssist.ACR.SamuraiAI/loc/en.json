@@ -1,6 +1,10 @@
 {
   "ai.sam.section.combat": "Combat Controls",
+  "ai.sam.section.dungeon": "Dungeon & Duty",
   "ai.sam.overlay.controls_title": "AI Controls",
+  "ai.sam.dungeon_save_burst": "Save burst on dungeon trash",
+  "ai.sam.dungeon_save_burst_hint": "Hold Ikishoten, Senei/Guren, and Higanbana when dungeon trash is nearly dead, and keep 1 Meikyo Shisui charge for bosses.",
+  "ai.sam.short.dungeon_save_burst": "Save Burst",
   "ai.sam.auto_true_north": "Auto True North for Gekko/Kasha positionals",
   "ai.sam.auto_true_north_hint": "Automatically weave True North before Gekko/Kasha under Meikyo Shisui or Jinpu/Shifu combos without delaying burst oGCDs.",
   "ai.sam.short.auto_true_north": "True North",

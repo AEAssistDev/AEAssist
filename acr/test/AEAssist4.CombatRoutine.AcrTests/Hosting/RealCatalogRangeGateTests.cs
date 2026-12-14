@@ -1,5 +1,7 @@
 using AEAssist.ACR.BardAI;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.BlueMage;
+using AEAssist4.Jobs.Summoner;
 using Xunit;
 using ActionRangeCheck = AEAssist4.Framework.MemApi.ActionRangeCheck;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
@@ -81,5 +83,71 @@ public sealed class RealCatalogRangeGateTests
         Assert.Equal(CombatRoutineServiceFixture.Slot, frozen.Target!.Value.ObjectId);
         Assert.Equal(ContractErrorCode.OutOfRange,
             ((IActionExecutionHost)fixture.Service).ValidateLive(intent, id, frozen.Target.Value));
+    }
+
+    [Theory]
+    [InlineData("resurrection", true)]
+    [InlineData("angel-whisper", false)]
+    public void RaiseActionsDeclareDeadPartyMemberAndFreezeOnlyDeadAllies(string actionKey, bool isSummoner)
+    {
+        var entry = isSummoner ? SummonerActions.Resurrection : BlueMageActions.AngelWhisper;
+        var catalog = isSummoner ? SummonerActions.Catalog : BlueMageActions.Catalog;
+        Assert.Equal(ActionTargetCompatibility.DeadPartyMember, entry.TargetCompatibility);
+        Assert.Equal(actionKey, entry.Key.Value);
+
+        var intent = new ActionIntent(
+            entry.Key,
+            ContractActionKind.Gcd,
+            ActionLane.Gcd,
+            ActionTarget.ForObjectId(CombatRoutineServiceFixture.Slot),
+            Source: "test");
+
+        // Dead party member (PartyMember, IsDead = true, IsTargetable = true) freezes cleanly.
+        {
+            var fixture = new CombatRoutineServiceFixture(CombatRoutineServiceFixture.DataIdOfA, catalog);
+            fixture.SetEntities(
+                CombatRoutineServiceFixture.Friendly(CombatRoutineServiceFixture.ActorId, CombatRoutineServiceFixture.DataIdOfA),
+                CombatRoutineServiceFixture.Member(CombatRoutineServiceFixture.Slot, CombatRoutineServiceFixture.DataIdOfA) with { IsDead = true });
+
+            FrozenSubmission frozen = default;
+            Assert.True(fixture.Execute(frame =>
+            {
+                var partyFrame = frame with
+                {
+                    Party = new[]
+                    {
+                        new PartyMemberSnapshot(2, CombatRoutineServiceFixture.Slot, JobId.Warrior, 100, 0, 100_000, 10_000, 10_000, IsDead: true)
+                    }
+                };
+                frozen = ((IActionExecutionHost)fixture.Service).Freeze(intent, partyFrame);
+            }).Published);
+
+            Assert.Equal(ContractErrorCode.None, frozen.ErrorCode);
+            Assert.True(frozen.Target.HasValue);
+            Assert.Equal(CombatRoutineServiceFixture.Slot, frozen.Target!.Value.ObjectId);
+        }
+
+        // Living party member (IsDead = false) is rejected with TargetUnavailable.
+        {
+            var fixture = new CombatRoutineServiceFixture(CombatRoutineServiceFixture.DataIdOfA, catalog);
+            fixture.SetEntities(
+                CombatRoutineServiceFixture.Friendly(CombatRoutineServiceFixture.ActorId, CombatRoutineServiceFixture.DataIdOfA),
+                CombatRoutineServiceFixture.Member(CombatRoutineServiceFixture.Slot, CombatRoutineServiceFixture.DataIdOfA));
+
+            FrozenSubmission frozen = default;
+            Assert.True(fixture.Execute(frame =>
+            {
+                var partyFrame = frame with
+                {
+                    Party = new[]
+                    {
+                        new PartyMemberSnapshot(2, CombatRoutineServiceFixture.Slot, JobId.Warrior, 100, 100_000, 100_000, 10_000, 10_000, IsDead: false)
+                    }
+                };
+                frozen = ((IActionExecutionHost)fixture.Service).Freeze(intent, partyFrame);
+            }).Published);
+
+            Assert.Equal(ContractErrorCode.TargetUnavailable, frozen.ErrorCode);
+        }
     }
 }

@@ -114,9 +114,11 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var advice = frame.AoeTargeting;
         if (frame.AoeDisabled || !advice.IsValid
             || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
-            || FrameQuery.Action(frame, advice.ActionKey) is not { TargetCompatibility: ActionTargetCompatibility.Hostile }
+            || !TryState(frame, out var level, out _)
+            || FrameQuery.Action(frame, advice.ActionKey) is not
+                { TargetCompatibility: ActionTargetCompatibility.Hostile, ResolvedId: > 0 and var resolvedId }
             || !TargetSelection.TryFindEntity(frame, advice.ObjectId, out var candidate)
-            || !ReaperTargeting.CanAim(frame, candidate, advice.ActionKey))
+            || !ReaperTargeting.CanAim(frame, candidate, advice.ActionKey, ReaperTargeting.MaxRangeFor(level, resolvedId)))
         {
             return false;
         }
@@ -134,17 +136,19 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
     private ResolverResult PickPull(ICombatFrame frame, IResolverContext? context)
     {
         if (frame.Encounter.InCombat == true
+            || frame.Encounter.DutyState == DutyState.Complete
+            || frame.Encounter.IsBetweenAreas == true
             || !frame.ExecutionWindow.CanSubmitGcd
             || !TryState(frame, out var level, out _))
         {
             return ResolverResult.NoDecision;
         }
 
-        var autoSoulsow = context?.ReadBool(ReaperSettings.AutoSoulsow) ?? true;
+        var autoSoulsow = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoSoulsow, true);
         var countdown = frame.ExecutionWindow.PrePullOpenMs;
         if (countdown is > 0 and <= HarpePullLeadMs)
         {
-            if ((context?.ReadBool(ReaperSettings.CountdownPull) ?? true)
+            if (SettingQuery.ReadBoolOrDefault(context, ReaperSettings.CountdownPull, true)
                 && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedRange)
                 && target is ({ IsBoss: true } or { IsDummy: true })
                 && ReadyOnTarget(frame, Harpe, target, FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= RangedRange, native))
@@ -190,9 +194,15 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var downtimeSoon = downtimeInMs is > 0 and <= DowntimeDumpMs;
 
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
-        var withinMelee = distance is <= MeleeRange;
+        var withinGeometryMelee = distance is <= MeleeRange;
+        var withinMelee = CanReach(frame, Slice, target, withinGeometryMelee);
         var withinRanged = distance is <= RangedRange;
+        var moving = frame.Player.IsMoving == true;
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        var saveTrashBurst = pack.IsDungeonTrash && saveBurst;
+        var packDying = saveTrashBurst && pack.IsDyingPack();
         var circleHits = frame.AoeDisabled
             ? 0
             : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, CircleRadius);
@@ -213,21 +223,23 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             || FrameQuery.RecentlyUsedAction(frame, WhorlOfDeath.Key, 500);
         var enshrouded = HasStatus(frame, EnshroudedStatus) && gauge.LemureShroud > 0;
 
-        // 1. 夜游魂化身窗口：优先完成 4 发收割 + 团契，断档时仅在足够安全的前提下补死亡烙印
+        // 1. 夜游魂化身窗口：优先完成 4 发收割 + 团契，断档时仅在足够安全的前提下补死亡烙印；
+        //    消耗技不可达或移动暂缓团契时，禁止穿透到普通战技以免破坏夜游魂附体。
         if (enshrouded)
         {
-            if (ddRemaining == 0 && !recentlyAppliedDd && fightRemainingMs > 4_000
+            if (!packDying && ddRemaining == 0 && !recentlyAppliedDd && fightRemainingMs > 4_000
                 && gauge.EnshroudedRemainingMs >= 7_000 && gauge.LemureShroud >= 2
                 && PickDeathsDesign(frame, target, withinMelee, circleHits, native, forecast) is { } enshroudDd)
             {
                 return GcdIntent(enshroudDd, hostile);
             }
 
+            var communioUrgent = gauge.EnshroudedRemainingMs <= 2_500
+                || fightRemainingMs <= 3_000
+                || downtimeInMs is > 0 and <= 3_000;
             if (level >= CommunioLevel && !frame.AoeDisabled
-                && (gauge.LemureShroud == 1
-                    || gauge.EnshroudedRemainingMs <= 2_500
-                    || fightRemainingMs <= 3_000
-                    || downtimeInMs is > 0 and <= 3_000)
+                && (gauge.LemureShroud == 1 || communioUrgent)
+                && (!moving || communioUrgent)
                 && PickReplacement(frame, Communio, Communio, native, forecast) is { } communio
                 && CanReach(frame, communio, target, withinRanged))
             {
@@ -274,11 +286,11 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
                 return GcdIntent(fallbackGrim, hostile);
             }
 
-            if (!withinMelee)
-                return PickRangedFallback(frame, target, withinRanged, native, forecast);
+            return PickRangedFallback(frame, target, withinRanged, native, forecast, moving,
+                allowHardcastHarpe: false, allowHarvestMoon: !packDying);
         }
 
-        // 2. 处刑人连段（暴食 96+）：不可被其他战技打断，先于一切普通战技泄完
+        // 2. 处刑人连段（暴食 96+）：不可被其他战技打断，超距时仅允许远程魔法或等待，禁止穿透普通战技。
         if (HasStatus(frame, ExecutionerStatus))
         {
             if (PreferGuillotine(frame, level, withinMelee, coneHits)
@@ -313,9 +325,12 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             {
                 return GcdIntent(defaultExecGallows, hostile);
             }
+
+            return PickReaverOutOfMeleeFallback(frame, target, hostile, distance, withinRanged, native, forecast,
+                moving, packDying, nextGcdMs, ddRemaining, recentlyAppliedDd, fightRemainingMs);
         }
 
-        // 3. 妖异之镰（隐匿/束缚挥割/76-95 暴食）：同样先泄完以免被普通战技顶掉
+        // 3. 妖异之镰（隐匿/束缚挥割/76-95 暴食）：同样先泄完以免被普通战技顶掉，超距时禁止穿透普通战技。
         if (HasStatus(frame, SoulReaverStatus))
         {
             if (PreferGuillotine(frame, level, withinMelee, coneHits)
@@ -350,6 +365,9 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             {
                 return GcdIntent(defaultGallows, hostile);
             }
+
+            return PickReaverOutOfMeleeFallback(frame, target, hostile, distance, withinRanged, native, forecast,
+                moving, packDying, nextGcdMs, ddRemaining, recentlyAppliedDd, fightRemainingMs);
         }
 
         // 4. 完人（Lv100 1300 威力）：先确保死亡烙印+10%在身（除非完人预备即将过期）
@@ -362,8 +380,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return GcdIntent(perfectio, hostile);
         }
 
-        // 5. 死亡烙印缺失或临期续期（停手/终战前若现有时长足以覆盖余量则跳过）
-        if (!recentlyAppliedDd && ddRemaining <= DeathsDesignRefreshMs
+        // 5. 死亡烙印缺失或临期续期（停手/终战前若现有时长足以覆盖余量则跳过，4 人本残血小怪跳过）
+        if (!packDying && !recentlyAppliedDd && ddRemaining <= DeathsDesignRefreshMs
             && ddRemaining < fightRemainingMs && fightRemainingMs > 3_500
             && downtimeInMs > ddRemaining
             && PickDeathsDesign(frame, target, withinMelee, circleHits, native, forecast) is { } urgentDd)
@@ -379,8 +397,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return GcdIntent(PlentifulHarvest, hostile);
         }
 
-        // 7. 爆发或魂衣入神前提前垫满死亡烙印（最大可延长至 60s，<=20s 续期零浪费）
-        if (!recentlyAppliedDd && ddRemaining < fightRemainingMs && fightRemainingMs > 8_000
+        // 7. 爆发或魂衣入神前提前垫满死亡烙印（最大可延长至 60s，<=20s 续期零浪费，4 人本残血小怪跳过）
+        if (!packDying && !recentlyAppliedDd && ddRemaining < fightRemainingMs && fightRemainingMs > 8_000
             && downtimeInMs > 12_000
             && ((!frame.BurstDisabled && arcaneCircleCd <= 4_500 && ddRemaining <= 20_000)
                 || (level >= EnshroudLevel && gauge.Shroud >= ShroudCost && ddRemaining <= 12_000))
@@ -389,27 +407,29 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return GcdIntent(preBurstDd, hostile);
         }
 
-        // 8. 收获月（800 威力瞬发）：爆发窗、双目标顺劈、终战/停手前或脱离近战时施放
-        if (HasStatus(frame, SoulsowStatus) && !frame.AoeDisabled
+        // 8. 收获月（800 威力瞬发）：爆发窗、双目标顺劈、终战/停手前或脱离近战时施放；始终以 Hostile 的 HarvestMoon 键校验与提交。
+        if (!packDying && HasStatus(frame, SoulsowStatus) && !frame.AoeDisabled
             && (inBurst || fightEnding || downtimeSoon || !withinMelee || circleHits >= 2)
-            && PickReplacement(frame, HarvestMoon, Soulsow, native, forecast) is { } harvestMoon
-            && CanReach(frame, harvestMoon, target, withinRanged))
+            && IsHarvestMoonReady(frame, native, forecast)
+            && CanReach(frame, HarvestMoon, target, withinRanged))
         {
-            return GcdIntent(harvestMoon, hostile);
+            return IntentBuild.Gcd(HarvestMoon.Key, hostile);
         }
 
-        // 9. 灵魂切割 / 灵魂钐割（+50 灵魂）：防溢出同时在 2 分钟爆发前短暂留 1 层
+        // 9. 灵魂切割 / 灵魂钐割（+50 灵魂）：防溢出同时在 2 分钟爆发前短暂留 1 层；4 人本小怪双充能满层/临溢出交 1 留 1。
         if (gauge.Soul <= SoulCap - SoulActionGain)
         {
-            var soulAction = FrameQuery.Action(frame, SoulSlice.Key);
+            var soulAction = FrameQuery.Action(frame, circleHits >= 3 ? SoulScythe.Key : SoulSlice.Key)
+                ?? FrameQuery.Action(frame, SoulSlice.Key);
             var nearCap = NearChargeCap(soulAction, 6_000);
             var gluttonyNeedsSoul = level >= GluttonyLevel && !frame.AoeDisabled
                 && FrameQuery.ActionReadySoon(frame, Gluttony.Key, 2_500)
                 && gauge.Soul < SoulCost;
             var poolSoulCharge = !frame.BurstDisabled && !fightEnding && !downtimeSoon
                 && !inBurst && arcaneCircleCd <= 15_000 && !nearCap && !gluttonyNeedsSoul;
+            var saveTrashSoulCharge = saveTrashBurst && soulAction is { MaximumCharges: > 1 } && !nearCap;
 
-            if (!poolSoulCharge)
+            if (!poolSoulCharge && !saveTrashSoulCharge)
             {
                 if (circleHits >= 3 && Ready(frame, SoulScythe, forecast: forecast))
                     return SelfGcd(SoulScythe);
@@ -422,8 +442,9 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (PickCombo(frame, level, target, withinMelee, circleHits, native, forecast) is { } comboAction)
             return GcdIntent(comboAction, hostile);
 
-        // 11. 脱离近战范围时的远程填充
-        return PickRangedFallback(frame, target, withinRanged, native, forecast);
+        // 11. 脱离近战范围或原生不可达时的远程填充
+        return PickRangedFallback(frame, target, withinRanged, native, forecast, moving,
+            allowHardcastHarpe: true, allowHarvestMoon: !packDying);
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null, IResolverContext? context = null)
@@ -449,9 +470,13 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
 
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
-        var withinMelee = distance is <= MeleeRange;
+        var withinGeometryMelee = distance is <= MeleeRange;
+        var withinMelee = CanReach(frame, Slice, target, withinGeometryMelee);
         var withinRanged = distance is <= RangedRange;
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        var packDying = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
         var circleHits = frame.AoeDisabled
             ? 0
             : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, CircleRadius);
@@ -494,7 +519,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
                 }
             }
 
-            if (!frame.BurstDisabled && !timelineBurstHold && !downtimeBurstHold
+            if (!frame.BurstDisabled && !packDying && !timelineBurstHold && !downtimeBurstHold
                 && fightRemainingMs > 10_000 && level >= ArcaneCircleLevel
                 && Ready(frame, ArcaneCircle))
             {
@@ -507,8 +532,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        // 3. 神秘环（120s 团辅）：死亡烙印就绪后开启，与队友双数分钟团辅同步
-        if (!frame.BurstDisabled && !timelineBurstHold && !downtimeBurstHold
+        // 3. 神秘环（120s 团辅）：死亡烙印就绪后开启，与队友双数分钟团辅同步（4 人本残血小怪保留）
+        if (!frame.BurstDisabled && !packDying && !timelineBurstHold && !downtimeBurstHold
             && fightRemainingMs > 10_000 && (ddRemaining > 0 || fightEnding)
             && level >= ArcaneCircleLevel && Ready(frame, ArcaneCircle))
         {
@@ -525,8 +550,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             ? _timeline.NextAllowedBurstInMs(nowMs)
             : long.MaxValue;
 
-        // 5. 夜游魂衣：不与妖异之镰/处刑人/完人预备冲突；支持团辅前 3.5s 提前进魂衣打双附体
-        if (level >= EnshroudLevel && !hasReaverOrExecutioner && !hasPerfectio
+        // 5. 夜游魂衣：不与妖异之镰/处刑人/完人预备冲突；支持团辅前 3.5s 提前进魂衣打双附体（4 人本残血小怪保留）
+        if (!packDying && level >= EnshroudLevel && !hasReaverOrExecutioner && !hasPerfectio
             && (withinMelee || circleHits > 0)
             && (ddRemaining >= 4_500 || fightEnding)
             && Ready(frame, Enshroud))
@@ -550,8 +575,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             }
         }
 
-        // 6. 暴食（60s CD）：授予 2 层处刑人/妖异之镰，仅在近战或有效扇形目标范围内施放，避免远程触发后被勾刃顶掉
-        if (level >= GluttonyLevel && !frame.AoeDisabled
+        // 6. 暴食（60s CD）：授予 2 层处刑人/妖异之镰，仅在近战或有效扇形目标范围内施放，避免远程触发后被勾刃顶掉（4 人本残血小怪保留）
+        if (!packDying && level >= GluttonyLevel && !frame.AoeDisabled
             && !hasReaverOrExecutioner && !hasPerfectio && !HasStatus(frame, OblatioStatus)
             && (withinMelee || coneHits >= 3)
             && gauge.Soul >= SoulCost
@@ -669,25 +694,89 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             : null;
     }
 
+    private static ResolverResult PickReaverOutOfMeleeFallback(
+        ICombatFrame frame,
+        EntitySnapshot target,
+        ActionTarget hostile,
+        float? distance,
+        bool withinRanged,
+        ulong? native,
+        bool forecast,
+        bool moving,
+        bool packDying,
+        long nextGcdMs,
+        long ddRemaining,
+        bool recentlyAppliedDd,
+        long fightRemainingMs)
+    {
+        var perfectioLeft = Remaining(frame, PerfectioParataStatus);
+        if (perfectioLeft > nextGcdMs && !frame.AoeDisabled
+            && (ddRemaining > 0 || recentlyAppliedDd || fightRemainingMs <= 4_000 || perfectioLeft <= UrgentProcMs)
+            && PickReplacement(frame, Perfectio, Communio, native, forecast) is { } perfectio
+            && CanReach(frame, perfectio, target, withinRanged))
+        {
+            return GcdIntent(perfectio, hostile);
+        }
+
+        if (HasStatus(frame, ImmortalSacrificeStatus) && !HasStatus(frame, BloodsownCircleStatus)
+            && !frame.AoeDisabled
+            && ReadyOnTarget(frame, PlentifulHarvest, target, distance is <= PlentifulLineRange, native, forecast))
+        {
+            return GcdIntent(PlentifulHarvest, hostile);
+        }
+
+        return PickRangedFallback(frame, target, withinRanged, native, forecast, moving,
+            allowHardcastHarpe: false, allowHarvestMoon: !packDying);
+    }
+
     private static ResolverResult PickRangedFallback(
         ICombatFrame frame,
         EntitySnapshot target,
         bool withinRanged,
         ulong? native,
-        bool forecast)
+        bool forecast,
+        bool moving,
+        bool allowHardcastHarpe = true,
+        bool allowHarvestMoon = true)
     {
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
-        if (HasStatus(frame, SoulsowStatus) && !frame.AoeDisabled
-            && PickReplacement(frame, HarvestMoon, Soulsow, native, forecast) is { } harvestMoon
-            && CanReach(frame, harvestMoon, target, withinRanged))
+        if (allowHarvestMoon && HasStatus(frame, SoulsowStatus) && !frame.AoeDisabled
+            && IsHarvestMoonReady(frame, native, forecast)
+            && CanReach(frame, HarvestMoon, target, withinRanged))
         {
-            return GcdIntent(harvestMoon, hostile);
+            return IntentBuild.Gcd(HarvestMoon.Key, hostile);
         }
 
-        if (ReadyOnTarget(frame, Harpe, target, withinRanged, native, forecast))
+        if ((!moving && allowHardcastHarpe || HasStatus(frame, EnhancedHarpeStatus))
+            && ReadyOnTarget(frame, Harpe, target, withinRanged, native, forecast))
+        {
             return GcdIntent(Harpe, hostile);
+        }
 
         return ResolverResult.NoDecision;
+    }
+
+    private static bool IsHarvestMoonReady(ICombatFrame frame, ulong? native, bool forecast)
+    {
+        if (Ready(frame, HarvestMoon, native, forecast))
+            return true;
+
+        var soulsowState = FrameQuery.Action(frame, Soulsow.Key);
+        if (ActionReadyQuery.TryReadyResolved(soulsowState, Soulsow, frame.AoeDisabled, out var current)
+            && current == HarvestMoonId
+            && ActionReadyQuery.AcceptsNativeTarget(soulsowState, native))
+        {
+            return true;
+        }
+
+        return forecast && ActionReadyQuery.TryReadyByResolved(
+                soulsowState,
+                Soulsow,
+                Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0),
+                frame.AoeDisabled,
+                out var future,
+                native)
+            && future == HarvestMoonId;
     }
 
     private static ActionCatalogEntry? PickReplacement(
@@ -700,8 +789,11 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (Ready(frame, replacement, native, forecast))
             return replacement;
 
-        if (replacement.CanonicalId == baseAction.CanonicalId)
+        if (replacement.CanonicalId == baseAction.CanonicalId
+            || replacement.TargetCompatibility != baseAction.TargetCompatibility)
+        {
             return null;
+        }
 
         var state = FrameQuery.Action(frame, baseAction.Key);
         if (ActionReadyQuery.TryReadyResolved(state, baseAction, frame.AoeDisabled, out var current)
@@ -736,7 +828,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         !frame.BurstDisabled
         && withinMelee
         && target is ({ IsBoss: true } or { IsDummy: true })
-        && (context?.ReadBool(ReaperSettings.Potion) ?? false)
+        && SettingQuery.ReadBoolOrDefault(context, ReaperSettings.Potion, false)
         && (arcaneCircleLeft > 12_000 || inBurst && frame.Encounter.CombatElapsedMs is <= 25_000 or >= 115_000)
         && FrameQuery.ActionReady(frame, Potion.Key);
 
@@ -846,7 +938,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         action.TargetCompatibility == ActionTargetCompatibility.Self
         || (target is { } enemy
             && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
-            && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true));
+            && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange));
 
     private static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
     {

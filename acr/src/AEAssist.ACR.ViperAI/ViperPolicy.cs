@@ -19,15 +19,15 @@ internal static class ViperPolicy
     private const long TimelineBurstHoldMaxWaitMs = 35_000;
     private const int AoeThreshold = 3;
 
-    private static ResolverResult CountdownPull(ICombatFrame frame, IResolverContext context, long countdown)
+    private static ResolverResult CountdownPull(ICombatFrame frame, IResolverContext? context, long countdown)
     {
         if (countdown > CountdownLeadMs || !TryLevel(frame, out var level) || level < WrithingSnapLevel)
             return ResolverResult.NoDecision;
 
-        if (context.ReadBool(ViperSettings.CountdownPull)
+        if (SettingQuery.ReadBoolOrDefault(context, ViperSettings.CountdownPull, false)
             && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach)
             && target is ({ IsBoss: true } or { IsDummy: true })
-            && Ready(frame, WrithingSnap, native))
+            && ReadyOnTarget(frame, WrithingSnap, target, FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= RangedReach, native))
         {
             return IntentBuild.Gcd(WrithingSnap.Key, ActionTarget.ForObjectId(target.ObjectId), prePull: true);
         }
@@ -35,7 +35,7 @@ internal static class ViperPolicy
         return ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
             return CountdownPull(frame, context, countdown);
@@ -49,12 +49,17 @@ internal static class ViperPolicy
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
         var withinMelee = distance is <= MeleeRange;
         var withinFollowup = distance is <= FollowupRange;
+        var withinRanged = distance is <= RangedReach;
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
-        var meleeReach = withinMelee || frame.IsActionTargetReachable(SteelFangs.Key, target.ObjectId) == true;
-        var followupReach = withinFollowup || meleeReach || frame.IsActionTargetReachable(DeathRattle.Key, target.ObjectId) == true;
+        var meleeReach = CanReach(frame, SteelFangs, target, withinMelee);
+        var nativeMeleeBlocked = withinMelee && frame.IsActionTargetReachable(SteelFangs.Key, target.ObjectId) == false;
 
         var aoeHits = CountAoeHits(frame);
-        var aoe = aoeHits >= AoeThreshold || (!meleeReach && aoeHits > 0);
+        var aoe = aoeHits >= AoeThreshold || (!nativeMeleeBlocked && !meleeReach && aoeHits > 0);
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, ViperSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        var saveTrashBurst = pack.IsDungeonTrash && saveBurst;
+        var packDying = saveTrashBurst && pack.IsDyingPack();
         var gcdMs = GcdDuration(frame);
         var nowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(nowMs) ?? long.MaxValue;
@@ -80,41 +85,38 @@ internal static class ViperPolicy
         var canWeaveFollowup = frame.Encounter.InCombat == true
             && frame.ExecutionWindow is { GcdRemainingMs: > 0, CanSubmitOgcd: true };
 
-        // 1. 祖灵降临期间：只推进灵牙一式~四式与祖灵大蛇牙，并让每发传承能力技先落地。
+        // 1. 祖灵降临期间：只推进灵牙一式~四式与祖灵大蛇牙，并让每发传承能力技先落地；
+        //    不可达时只在分支内降级远程技能或等待，严禁穿透到强碎灵蝰/蛇灵咬破坏祖灵连段。
         if (reawakenedMs > 0 && gauge.AnguineTribute > 0)
         {
             if (canWeaveFollowup && reawakenedMs > gcdMs + ProcMarginMs
-                && HasPendingLegacyReady(frame, level, gauge, followupReach, native))
+                && HasPendingLegacyReady(frame, level, gauge, target, withinFollowup, native))
                 return ResolverResult.NoDecision;
 
-            var reawakenGcd = PickReawakenedGcd(frame, level, gauge, target, meleeReach, native);
+            var reawakenGcd = PickReawakenedGcd(frame, level, gauge, target, withinMelee, native);
             if (reawakenGcd is { } gen)
                 return WeaponSkill(gen, hostile);
+
+            return PickRangedFallback(frame, target, withinRanged, gauge, native, allowUncoiled: !packDying);
         }
 
         // 2. 仅在能插入时为双牙、蛇尾等追击让路。
-        if (canWeaveFollowup && HasPendingOgcdFollowup(frame, level, gauge, followupReach, aoeHits, native))
+        if (canWeaveFollowup && HasPendingOgcdFollowup(frame, level, gauge, target, withinFollowup, withinRanged, aoeHits, native))
             return ResolverResult.NoDecision;
 
         // 3. 双刃盘蛇/盘蝰连段中途：必须先打完剩余盘蛇/盘蝰，避免被普通连击或飞蛇打断逻辑。
         if (gauge.DreadCombo != ViperDreadCombo.None)
         {
-            var followCoil = PickDreadFollowup(frame, gauge, huntersInstinctMs, swiftscaledMs, target, meleeReach, aoeHits, native);
+            var followCoil = PickDreadFollowup(frame, gauge, huntersInstinctMs, swiftscaledMs, target, withinMelee, aoeHits, native);
             if (followCoil is { } coil)
                 return WeaponSkill(coil, hostile);
         }
 
-        // 4. 单体盘蛇中脱离近战时，即使 5y 内还有敌人也只能用保留双刃连段的远程战技。
+        // 4. 脱离近战或原生不可达时（非群体站桩且未处群体盘蝰中）降级为保留连段的远程战技。
         var inCoilCombo = gauge.DreadCombo is ViperDreadCombo.Dreadwinder
             or ViperDreadCombo.HuntersCoil or ViperDreadCombo.SwiftskinsCoil;
-        if (!meleeReach && (aoeHits == 0 || inCoilCombo))
-        {
-            if (gauge.RattlingCoilStacks > 0 && Ready(frame, UncoiledFury, native))
-                return IntentBuild.Gcd(UncoiledFury.Key, hostile);
-            return Ready(frame, WrithingSnap, native)
-                ? IntentBuild.Gcd(WrithingSnap.Key, hostile)
-                : ResolverResult.NoDecision;
-        }
+        if (!meleeReach && (!aoe || inCoilCombo))
+            return PickRangedFallback(frame, target, withinRanged, gauge, native, allowUncoiled: !packDying);
 
         // 5. 祖灵降临入窗：
         //    - 确保猛袭与疾速均已覆盖祖灵窗口（低等级未解锁对应 buff 时自动放行；预备状态临近过期时抢先开出避免浪费）
@@ -136,6 +138,7 @@ internal static class ViperPolicy
                 || (ireCd > 35_000 && gauge.SerpentOffering >= 60));
 
         if (!frame.BurstDisabled
+            && !packDying
             && meleeReach
             && level >= ReawakenLevel
             && Ready(frame, Reawaken)
@@ -153,7 +156,8 @@ internal static class ViperPolicy
         var viceNearCap = NearChargeCap(viceState, 3 * gcdMs);
         var coilAtCap = gauge.RattlingCoilStacks >= coilCap;
         var viceAvailable = (aoe && level >= VicepitLevel && Ready(frame, Vicepit))
-            || (!aoe && level >= VicewinderLevel && Ready(frame, Vicewinder, native));
+            || (!aoe && level >= VicewinderLevel && ReadyOnTarget(frame, Vicewinder, target, withinMelee, native));
+        var viceAllowedOnTrash = !saveTrashBurst || viceState is not { MaximumCharges: > 1 } || viceNearCap;
         var comboLast = frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
             || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
@@ -165,9 +169,10 @@ internal static class ViperPolicy
             && !HasStatus(frame, ReadyToReawakenStatus)
             && !coilAtCap;
 
-        // 飞蛇之魂满层时先打一次飞蛇之尾，避免强碎灵蛇/蛇灵气浪费层数；无团辅/时间轴场景（蛇灵气未阻塞时）积极倾泻飞蛇之尾。
-        if (gauge.RattlingCoilStacks > 0
-            && Ready(frame, UncoiledFury, native)
+        // 飞蛇之魂满层时先打一次飞蛇之尾，避免强碎灵蛇/蛇灵气浪费层数；无团辅/时间轴场景（蛇灵气未阻塞时）积极倾泻飞蛇之尾；4 人本残血小怪保留。
+        if (!packDying
+            && gauge.RattlingCoilStacks > 0
+            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native)
             && (coilAtCap && (viceAvailable || FrameQuery.ActionReadySoon(frame, SerpentsIre.Key, 4 * gcdMs))
                 || dumpBeforeFightEnd
                 || downtimeSoon
@@ -177,12 +182,13 @@ internal static class ViperPolicy
             return IntentBuild.Gcd(UncoiledFury.Key, hostile);
         }
 
-        // 7. 强碎灵蛇 / 强碎灵蝰（在无现成未完 1-2-3 第三段、不会溢出灵力/飞蛇之魂时插入）：
+        // 7. 强碎灵蛇 / 强碎灵蝰（在无现成未完 1-2-3 第三段、不会溢出灵力/飞蛇之魂时插入；4 人本小怪双充能留 1 层给 Boss）：
         //    - 起手无双 buff 时直接用来快速建立猛袭+疾速
         //    - 充能即将溢出、团辅窗口内、无团辅场景随时倾泻或终战倾泻
         // 禁用群攻时飞蛇之尾与祖灵降临都不可用，满资源也要继续单体双刃连段。
         var offeringRoom = frame.AoeDisabled || gauge.SerpentOffering <= SerpentOfferingCap - 10;
         if (viceAvailable
+            && viceAllowedOnTrash
             && (!coilAtCap || frame.AoeDisabled)
             && offeringRoom
             && (!comboNearFinish || needHuntersInstinct || needSwiftscaled)
@@ -196,25 +202,26 @@ internal static class ViperPolicy
         }
 
         // 8. 飞蛇之尾：如果在团辅外有富余层数且不想把 3 层拖进下个需要连续重击的窗口，正常让 1-2-3 主轴推进；
-        //    但在即将进团辅但没进祖灵、或终战前有剩余飞蛇之魂时上面已打掉，这里保底再清一次临近终战层数。
-        if (gauge.RattlingCoilStacks > 0
+        //    但在即将进团辅但没进祖灵、或终战前有剩余飞蛇之魂时上面已打掉，这里保底再清一次临近终战层数（4 人本残血小怪保留）。
+        if (!packDying
+            && gauge.RattlingCoilStacks > 0
             && (dumpBeforeFightEnd || downtimeSoon)
-            && Ready(frame, UncoiledFury, native))
+            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native))
         {
             return IntentBuild.Gcd(UncoiledFury.Key, hostile);
         }
 
         // 9. 基础 1-2-3 动态连击（自动按锐牙与双 buff 剩余时长选择最优分支）。
-        var comboAction = PickBaseCombo(frame, level, aoe, meleeReach, comboLast, huntersInstinctMs, swiftscaledMs, native);
+        var comboAction = PickBaseCombo(frame, level, aoe, target, withinMelee, comboLast, huntersInstinctMs, swiftscaledMs, native);
         if (comboAction is { } nextCombo)
             return WeaponSkill(nextCombo, hostile);
 
-        return Ready(frame, WrithingSnap, native)
+        return ReadyOnTarget(frame, WrithingSnap, target, withinRanged, native)
             ? IntentBuild.Gcd(WrithingSnap.Key, hostile)
             : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -225,15 +232,15 @@ internal static class ViperPolicy
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
         var withinMelee = distance is <= MeleeRange;
         var withinFollowup = distance is <= FollowupRange;
-        var meleeReach = withinMelee || frame.IsActionTargetReachable(SteelFangs.Key, target.ObjectId) == true;
-        var followupReach = withinFollowup || meleeReach || frame.IsActionTargetReachable(DeathRattle.Key, target.ObjectId) == true;
+        var withinRanged = distance is <= RangedReach;
+        var meleeReach = CanReach(frame, SteelFangs, target, withinMelee);
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
         var aoeHits = CountAoeHits(frame);
 
         // 1. 最高优先级：不溢出与不覆写的追击能力技（先双牙再传承/蛇尾）。
-        if (Ready(frame, UncoiledTwinfang, native) && HasStatus(frame, PoisedForTwinfangStatus))
+        if (HasStatus(frame, PoisedForTwinfangStatus) && ReadyOnTarget(frame, UncoiledTwinfang, target, withinRanged, native))
             return IntentBuild.Ogcd(UncoiledTwinfang.Key, target: hostile);
-        if (Ready(frame, UncoiledTwinblood, native) && HasStatus(frame, PoisedForTwinbloodStatus))
+        if (HasStatus(frame, PoisedForTwinbloodStatus) && ReadyOnTarget(frame, UncoiledTwinblood, target, withinRanged, native))
             return IntentBuild.Ogcd(UncoiledTwinblood.Key, target: hostile);
 
         if (aoeHits > 0)
@@ -253,21 +260,18 @@ internal static class ViperPolicy
                 return SelfOgcd(TwinbloodThresh);
         }
 
-        if (followupReach)
-        {
-            if (Ready(frame, TwinfangBite, native) && HasStatus(frame, HuntersVenomStatus))
-                return IntentBuild.Ogcd(TwinfangBite.Key, target: hostile);
-            if (Ready(frame, TwinbloodBite, native) && HasStatus(frame, SwiftskinsVenomStatus))
-                return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
-            if (PreferSwiftskinFollowup(frame, gauge, SwiftskinsCoil.Key, HuntersCoil.Key,
-                    ViperDreadCombo.SwiftskinsCoil, TwinbloodBite.Key, TwinfangBite.Key)
-                && Ready(frame, TwinbloodBite, native))
-                return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
-            if (Ready(frame, TwinfangBite, native))
-                return IntentBuild.Ogcd(TwinfangBite.Key, target: hostile);
-            if (Ready(frame, TwinbloodBite, native))
-                return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
-        }
+        if (HasStatus(frame, HuntersVenomStatus) && ReadyOnTarget(frame, TwinfangBite, target, withinFollowup, native))
+            return IntentBuild.Ogcd(TwinfangBite.Key, target: hostile);
+        if (HasStatus(frame, SwiftskinsVenomStatus) && ReadyOnTarget(frame, TwinbloodBite, target, withinFollowup, native))
+            return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
+        if (PreferSwiftskinFollowup(frame, gauge, SwiftskinsCoil.Key, HuntersCoil.Key,
+                ViperDreadCombo.SwiftskinsCoil, TwinbloodBite.Key, TwinfangBite.Key)
+            && ReadyOnTarget(frame, TwinbloodBite, target, withinFollowup, native))
+            return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
+        if (ReadyOnTarget(frame, TwinfangBite, target, withinFollowup, native))
+            return IntentBuild.Ogcd(TwinfangBite.Key, target: hostile);
+        if (ReadyOnTarget(frame, TwinbloodBite, target, withinFollowup, native))
+            return IntentBuild.Ogcd(TwinbloodBite.Key, target: hostile);
 
         // 蛇尾术衍生（传承一~四式 / 蛇尾闪 / 蛇尾击）
         if (gauge.SerpentCombo switch
@@ -286,7 +290,7 @@ internal static class ViperPolicy
                 if (aoeHits > 0 && Ready(frame, serpentOgcd))
                     return SelfOgcd(serpentOgcd);
             }
-            else if (followupReach && Ready(frame, serpentOgcd, native))
+            else if (ReadyOnTarget(frame, serpentOgcd, target, withinFollowup, native))
             {
                 return IntentBuild.Ogcd(serpentOgcd.Key, target: hostile);
             }
@@ -315,7 +319,12 @@ internal static class ViperPolicy
             || frame.AoeDisabled
             || fightRemainingMs <= 15_000;
 
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, ViperSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        var packDying = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
+
         if (!frame.BurstDisabled
+            && !packDying
             && level >= SerpentsIreLevel
             && !timelineBurstHold
             && !downtimeBurstHold
@@ -323,7 +332,7 @@ internal static class ViperPolicy
             && Ready(frame, SerpentsIre)
             && !HasStatus(frame, ReadyToReawakenStatus)
             && canGainCoilSafely
-            && (meleeReach || distance <= RangedReach)
+            && (meleeReach || withinRanged)
             && ireWindowReady)
         {
             return SelfOgcd(SerpentsIre);
@@ -334,7 +343,7 @@ internal static class ViperPolicy
             && (reawakenedMs > 0 || readyToReawakenMs > 0)
             && target is ({ IsBoss: true } or { IsDummy: true })
             && ViperPartyBurst.Phase(frame) is <= 22_000
-            && context.ReadBool(ViperSettings.Potion)
+            && SettingQuery.ReadBoolOrDefault(context, ViperSettings.Potion, false)
             && FrameQuery.ActionReady(frame, Potion.Key))
         {
             return IntentBuild.Potion(Potion.Key);
@@ -348,31 +357,43 @@ internal static class ViperPolicy
         return ResolverResult.NoDecision;
     }
 
+    private static ResolverResult PickRangedFallback(
+        ICombatFrame frame,
+        in EntitySnapshot target,
+        bool withinRanged,
+        in ViperGauge gauge,
+        ulong? native,
+        bool allowUncoiled)
+    {
+        var hostile = ActionTarget.ForObjectId(target.ObjectId);
+        if (allowUncoiled && gauge.RattlingCoilStacks > 0 && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native))
+            return IntentBuild.Gcd(UncoiledFury.Key, hostile);
+        return ReadyOnTarget(frame, WrithingSnap, target, withinRanged, native)
+            ? IntentBuild.Gcd(WrithingSnap.Key, hostile)
+            : ResolverResult.NoDecision;
+    }
+
     private static ActionCatalogEntry? PickReawakenedGcd(
         ICombatFrame frame,
         byte level,
         in ViperGauge gauge,
-        EntitySnapshot target,
-        bool meleeReach,
+        in EntitySnapshot target,
+        bool withinMelee,
         ulong? native)
     {
-        if (!meleeReach)
-            return null;
-
-        if (level >= OuroborosLevel && gauge.AnguineTribute == 1 && Ready(frame, Ouroboros, native))
+        if (level >= OuroborosLevel && gauge.AnguineTribute == 1 && ReadyOnTarget(frame, Ouroboros, target, withinMelee, native))
             return Ouroboros;
 
         var maxTribute = level >= OuroborosLevel ? AnguineTributeCap : BaseAnguineTributeCap;
-        if (gauge.AnguineTribute == maxTribute && Ready(frame, FirstGeneration, native))
+        if (gauge.AnguineTribute == maxTribute && ReadyOnTarget(frame, FirstGeneration, target, withinMelee, native))
             return FirstGeneration;
-        if (gauge.AnguineTribute == maxTribute - 1 && Ready(frame, SecondGeneration, native))
+        if (gauge.AnguineTribute == maxTribute - 1 && ReadyOnTarget(frame, SecondGeneration, target, withinMelee, native))
             return SecondGeneration;
-        if (gauge.AnguineTribute == maxTribute - 2 && Ready(frame, ThirdGeneration, native))
+        if (gauge.AnguineTribute == maxTribute - 2 && ReadyOnTarget(frame, ThirdGeneration, target, withinMelee, native))
             return ThirdGeneration;
-        if (gauge.AnguineTribute == maxTribute - 3 && Ready(frame, FourthGeneration, native))
+        if (gauge.AnguineTribute == maxTribute - 3 && ReadyOnTarget(frame, FourthGeneration, target, withinMelee, native))
             return FourthGeneration;
 
-        _ = target;
         return null;
     }
 
@@ -381,27 +402,24 @@ internal static class ViperPolicy
         in ViperGauge gauge,
         long huntersInstinctMs,
         long swiftscaledMs,
-        EntitySnapshot target,
-        bool meleeReach,
+        in EntitySnapshot target,
+        bool withinMelee,
         int aoeHits,
         ulong? native)
     {
-        _ = target;
         switch (gauge.DreadCombo)
         {
             case ViperDreadCombo.Dreadwinder:
-                if (!meleeReach)
-                    return null;
-                if (swiftscaledMs <= huntersInstinctMs && Ready(frame, SwiftskinsCoil, native))
+                if (swiftscaledMs <= huntersInstinctMs && ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native))
                     return SwiftskinsCoil;
-                return Ready(frame, HuntersCoil, native) ? HuntersCoil
-                    : Ready(frame, SwiftskinsCoil, native) ? SwiftskinsCoil : null;
+                return ReadyOnTarget(frame, HuntersCoil, target, withinMelee, native) ? HuntersCoil
+                    : ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native) ? SwiftskinsCoil : null;
 
             case ViperDreadCombo.HuntersCoil:
-                return meleeReach && Ready(frame, SwiftskinsCoil, native) ? SwiftskinsCoil : null;
+                return ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native) ? SwiftskinsCoil : null;
 
             case ViperDreadCombo.SwiftskinsCoil:
-                return meleeReach && Ready(frame, HuntersCoil, native) ? HuntersCoil : null;
+                return ReadyOnTarget(frame, HuntersCoil, target, withinMelee, native) ? HuntersCoil : null;
 
             case ViperDreadCombo.PitOfDread:
                 if (aoeHits <= 0)
@@ -426,7 +444,8 @@ internal static class ViperPolicy
         ICombatFrame frame,
         byte level,
         bool aoe,
-        bool meleeReach,
+        in EntitySnapshot target,
+        bool withinMelee,
         uint comboLast,
         long huntersInstinctMs,
         long swiftscaledMs,
@@ -467,18 +486,15 @@ internal static class ViperPolicy
                 return SteelMaw;
         }
 
-        if (!meleeReach)
-            return null;
-
         if (comboLast == HuntersSting.CanonicalId)
         {
             if (level >= FinisherLevel)
             {
-                if (HasStatus(frame, FlanksbaneVenomStatus) && Ready(frame, FlanksbaneFang, native))
+                if (HasStatus(frame, FlanksbaneVenomStatus) && ReadyOnTarget(frame, FlanksbaneFang, target, withinMelee, native))
                     return FlanksbaneFang;
-                if (Ready(frame, FlankstingStrike, native))
+                if (ReadyOnTarget(frame, FlankstingStrike, target, withinMelee, native))
                     return FlankstingStrike;
-                if (Ready(frame, FlanksbaneFang, native))
+                if (ReadyOnTarget(frame, FlanksbaneFang, target, withinMelee, native))
                     return FlanksbaneFang;
             }
         }
@@ -486,11 +502,11 @@ internal static class ViperPolicy
         {
             if (level >= FinisherLevel)
             {
-                if (HasStatus(frame, HindsbaneVenomStatus) && Ready(frame, HindsbaneFang, native))
+                if (HasStatus(frame, HindsbaneVenomStatus) && ReadyOnTarget(frame, HindsbaneFang, target, withinMelee, native))
                     return HindsbaneFang;
-                if (Ready(frame, HindstingStrike, native))
+                if (ReadyOnTarget(frame, HindstingStrike, target, withinMelee, native))
                     return HindstingStrike;
-                if (Ready(frame, HindsbaneFang, native))
+                if (ReadyOnTarget(frame, HindsbaneFang, target, withinMelee, native))
                     return HindsbaneFang;
             }
         }
@@ -504,48 +520,61 @@ internal static class ViperPolicy
                         && (HasStatus(frame, HindstungVenomStatus) || HasStatus(frame, HindsbaneVenomStatus)))
                     || (swiftscaledMs < huntersInstinctMs && !HasStatus(frame, FlankstungVenomStatus) && !HasStatus(frame, FlanksbaneVenomStatus)));
 
-            if (preferSwiftskin && Ready(frame, SwiftskinsSting, native))
+            if (preferSwiftskin && ReadyOnTarget(frame, SwiftskinsSting, target, withinMelee, native))
                 return SwiftskinsSting;
-            if (Ready(frame, HuntersSting, native))
+            if (ReadyOnTarget(frame, HuntersSting, target, withinMelee, native))
                 return HuntersSting;
-            if (Ready(frame, SwiftskinsSting, native))
+            if (ReadyOnTarget(frame, SwiftskinsSting, target, withinMelee, native))
                 return SwiftskinsSting;
         }
 
-        if (level >= ReavingFangsLevel && HasStatus(frame, HonedReaversStatus) && Ready(frame, ReavingFangs, native))
+        if (level >= ReavingFangsLevel && HasStatus(frame, HonedReaversStatus) && ReadyOnTarget(frame, ReavingFangs, target, withinMelee, native))
             return ReavingFangs;
-        return Ready(frame, SteelFangs, native) ? SteelFangs : null;
+        return ReadyOnTarget(frame, SteelFangs, target, withinMelee, native) ? SteelFangs : null;
     }
 
-    private static bool HasPendingLegacyReady(ICombatFrame frame, byte level, in ViperGauge gauge, bool followupReach, ulong? native)
+    private static bool HasPendingLegacyReady(
+        ICombatFrame frame,
+        byte level,
+        in ViperGauge gauge,
+        in EntitySnapshot target,
+        bool withinFollowup,
+        ulong? native)
     {
-        if (level < LegacyLevel || !followupReach)
+        if (level < LegacyLevel)
             return false;
 
         return gauge.SerpentCombo switch
         {
-            ViperSerpentCombo.FirstLegacy => Ready(frame, FirstLegacy, native),
-            ViperSerpentCombo.SecondLegacy => Ready(frame, SecondLegacy, native),
-            ViperSerpentCombo.ThirdLegacy => Ready(frame, ThirdLegacy, native),
-            ViperSerpentCombo.FourthLegacy => Ready(frame, FourthLegacy, native),
+            ViperSerpentCombo.FirstLegacy => ReadyOnTarget(frame, FirstLegacy, target, withinFollowup, native),
+            ViperSerpentCombo.SecondLegacy => ReadyOnTarget(frame, SecondLegacy, target, withinFollowup, native),
+            ViperSerpentCombo.ThirdLegacy => ReadyOnTarget(frame, ThirdLegacy, target, withinFollowup, native),
+            ViperSerpentCombo.FourthLegacy => ReadyOnTarget(frame, FourthLegacy, target, withinFollowup, native),
             _ => false
         };
     }
 
-    private static bool HasPendingOgcdFollowup(ICombatFrame frame, byte level, in ViperGauge gauge, bool followupReach, int aoeHits, ulong? native)
+    private static bool HasPendingOgcdFollowup(
+        ICombatFrame frame,
+        byte level,
+        in ViperGauge gauge,
+        in EntitySnapshot target,
+        bool withinFollowup,
+        bool withinRanged,
+        int aoeHits,
+        ulong? native)
     {
-        if (HasStatus(frame, PoisedForTwinfangStatus) && Ready(frame, UncoiledTwinfang, native))
+        if (HasStatus(frame, PoisedForTwinfangStatus) && ReadyOnTarget(frame, UncoiledTwinfang, target, withinRanged, native))
             return true;
-        if (HasStatus(frame, PoisedForTwinbloodStatus) && Ready(frame, UncoiledTwinblood, native))
+        if (HasStatus(frame, PoisedForTwinbloodStatus) && ReadyOnTarget(frame, UncoiledTwinblood, target, withinRanged, native))
             return true;
 
-        if (followupReach)
-        {
-            if (Ready(frame, TwinfangBite, native) || Ready(frame, TwinbloodBite, native))
-                return true;
-            if (level >= DeathRattleLevel && gauge.SerpentCombo == ViperSerpentCombo.DeathRattle && Ready(frame, DeathRattle, native))
-                return true;
-        }
+        if (ReadyOnTarget(frame, TwinfangBite, target, withinFollowup, native)
+            || ReadyOnTarget(frame, TwinbloodBite, target, withinFollowup, native))
+            return true;
+        if (level >= DeathRattleLevel && gauge.SerpentCombo == ViperSerpentCombo.DeathRattle
+            && ReadyOnTarget(frame, DeathRattle, target, withinFollowup, native))
+            return true;
 
         // 与 Ogcd 的可命中条件一致，避免离开近战后一直等待打不到的群体追击。
         if (aoeHits > 0)
@@ -642,6 +671,23 @@ internal static class ViperPolicy
         ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
         && Accepts(action, id)
         && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, action.Key), native);
+
+    private static bool ReadyOnTarget(
+        ICombatFrame frame,
+        in ActionCatalogEntry action,
+        in EntitySnapshot target,
+        bool withinGeometryRange,
+        ulong? native = null) =>
+        Ready(frame, action, native) && CanReach(frame, action, target, withinGeometryRange);
+
+    private static bool CanReach(
+        ICombatFrame frame,
+        in ActionCatalogEntry action,
+        in EntitySnapshot target,
+        bool withinGeometryRange) =>
+        action.TargetCompatibility == ActionTargetCompatibility.Self
+        || ((target.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == target.ObjectId)
+            && TargetQuery.CanReach(frame, action.Key, target.ObjectId, withinGeometryRange));
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0 };

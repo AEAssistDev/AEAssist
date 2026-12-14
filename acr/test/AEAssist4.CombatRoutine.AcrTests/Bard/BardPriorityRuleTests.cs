@@ -417,6 +417,192 @@ public sealed class BardPriorityRuleTests
         Assert.Equal(BardActions.Of(BardAction.PitchPerfect).Key, ogcdFlush.Intent.ActionKey);
     }
 
+    [Fact]
+    public void SkipsConeAoeAndFallsBackToSingleTargetWhenConeUnreachable()
+    {
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        world.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "Dummy1"),
+            new(new EntitySnapshot(TargetId + 1, 2, CombatEntityCategory.Hostile, new Vector3(1, 0, 6), 0.5f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "Dummy2"),
+            new(new EntitySnapshot(TargetId + 2, 3, CombatEntityCategory.Hostile, new Vector3(-1, 0, 6), 0.5f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "Dummy3"),
+        ]);
+
+        var entryReachable = new BardAiRotationEntry();
+        var (gcdReachable, _) = EvaluateOnce(world, publisher, entryReachable, new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.Ladonsbite).Key, gcdReachable.Intent.ActionKey);
+
+        world.Advance(100);
+        var entryBlocked = new BardAiRotationEntry();
+        var ladonsbiteKey = BardActions.Of(BardAction.Ladonsbite).Key;
+        var (gcdBlocked, _) = EvaluateWithSpy(world, publisher, entryBlocked, new BardControl(),
+            (key, _) => key == ladonsbiteKey ? false : null);
+        Assert.Equal(ResolverOutcome.Execute, gcdBlocked.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.BurstShot).Key, gcdBlocked.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void SkipsSecondaryDotTargetWhenUnreachable()
+    {
+        const ulong secondaryId = 11;
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        world.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 3), 0.5f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "TargetA"),
+            new(new EntitySnapshot(secondaryId, 2, CombatEntityCategory.Hostile, new Vector3(10, 0, 3), 0.5f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "TargetB"),
+        ]);
+
+        var entry = new BardAiRotationEntry();
+        var (gcdUnreachable, _) = EvaluateWithSpy(world, publisher, entry, new BardControl(),
+            (_, targetId) => targetId == secondaryId ? false : null);
+
+        Assert.Equal(ResolverOutcome.Execute, gcdUnreachable.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.BurstShot).Key, gcdUnreachable.Intent.ActionKey);
+        Assert.Equal(ActionTarget.ForObjectId(TargetId), gcdUnreachable.Intent.Target);
+
+        world.Advance(100);
+        var (gcdReachable, _) = EvaluateOnce(world, publisher, new BardAiRotationEntry(), new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.Stormbite).Key, gcdReachable.Intent.ActionKey);
+        Assert.Equal(ActionTarget.ForObjectId(secondaryId), gcdReachable.Intent.Target);
+    }
+
+    [Fact]
+    public void SavesBurstAndDotsOnDyingDungeonTrashButCastsNormallyOnBossOrDummy()
+    {
+        // 1. 4 人本残血小怪（20% 血量）：保留 120s 猛者/战声/光明神与新补 DoT。
+        var (worldTrash, pubTrash) = CreateReadyWorld();
+        worldTrash.SetEncounter(worldTrash.Encounter with { IsDungeon = true, InBossBattle = false, InCombat = true, CombatElapsedMs = 10_000 });
+        worldTrash.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 3), 0.5f, 0,
+                false, false, null, null, true, true, false, true, 20_000, 100_000, 0, 0, null, IsDummy: false) { IsBoss = false }, "Trash"),
+        ]);
+        worldTrash.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 30_000, 0, 0,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+
+        var (gcdTrash, ogcdTrash) = EvaluateOnce(worldTrash, pubTrash, new BardAiRotationEntry(), new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.BurstShot).Key, gcdTrash.Intent.ActionKey);
+        Assert.NotEqual(BardActions.Of(BardAction.RagingStrikes).Key, ogcdTrash.Intent.ActionKey);
+        Assert.NotEqual(BardActions.Of(BardAction.BattleVoice).Key, ogcdTrash.Intent.ActionKey);
+        Assert.NotEqual(BardActions.Of(BardAction.RadiantFinale).Key, ogcdTrash.Intent.ActionKey);
+        Assert.NotEqual(BardActions.Of(BardAction.Barrage).Key, ogcdTrash.Intent.ActionKey);
+
+        // 2. 4 人本 4+ 群怪：DotMaintenance 跳过新铺 DoT，直接交百首龙牙箭群攻。
+        var (worldPack, pubPack) = CreateReadyWorld();
+        worldPack.SetEncounter(worldPack.Encounter with { IsDungeon = true, InBossBattle = false, InCombat = true, CombatElapsedMs = 10_000 });
+        worldPack.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null, IsDummy: false) { IsBoss = false }, "Trash1"),
+            new(new EntitySnapshot(TargetId + 1, 2, CombatEntityCategory.Hostile, new Vector3(1, 0, 6), 0.5f, 0,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null, IsDummy: false) { IsBoss = false }, "Trash2"),
+            new(new EntitySnapshot(TargetId + 2, 3, CombatEntityCategory.Hostile, new Vector3(-1, 0, 6), 0.5f, 0,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null, IsDummy: false) { IsBoss = false }, "Trash3"),
+            new(new EntitySnapshot(TargetId + 3, 4, CombatEntityCategory.Hostile, new Vector3(0, 0, 7), 0.5f, 0,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null, IsDummy: false) { IsBoss = false }, "Trash4"),
+        ]);
+        var (gcdPack, _) = EvaluateOnce(worldPack, pubPack, new BardAiRotationEntry(), new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.Ladonsbite).Key, gcdPack.Intent.ActionKey);
+
+        // 3. Boss 战同样 20% 血量：正常施放狂风蚀箭与猛者强击。
+        var (worldBoss, pubBoss) = CreateReadyWorld();
+        worldBoss.SetEncounter(worldBoss.Encounter with { IsDungeon = true, InBossBattle = true, InCombat = true, CombatElapsedMs = 10_000 });
+        worldBoss.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 3), 0.5f, 0,
+                false, false, null, null, true, true, false, true, 20_000, 100_000, 0, 0, null, IsDummy: false) { IsBoss = true }, "Boss"),
+        ]);
+        worldBoss.SetGauge(new JobGaugePayload(JobGaugeKind.Bard, 1,
+            new BardGauge(BardSong.WanderersMinuet, 30_000, 0, 0,
+                BardCoda.Wanderer, BardCoda.None, BardCoda.None)));
+
+        var (gcdBoss, ogcdBoss) = EvaluateOnce(worldBoss, pubBoss, new BardAiRotationEntry(), new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.Stormbite).Key, gcdBoss.Intent.ActionKey);
+        Assert.Equal(BardActions.Of(BardAction.RagingStrikes).Key, ogcdBoss.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void SpendsHawksEyeWithRefulgentArrowBeforeLadonsbiteOnTwoSpreadTargets()
+    {
+        const ulong secondId = 11;
+        var (world, publisher) = CreateReadyWorldWithActiveDots();
+        world.SetEntities([
+            new(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new(new EntitySnapshot(TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "DummyA"),
+            new(new EntitySnapshot(secondId, 2, CombatEntityCategory.Hostile, new Vector3(0, 0, 11), 0.5f, 0,
+                false, false, null, null, true, true, false, null, 100, 100, 0, 0, null, IsDummy: true), "DummyB"),
+        ]);
+        world.SetStatuses([
+            new StatusSnapshot(TargetId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(TargetId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+            new StatusSnapshot(secondId, BardJobStatusIds.CausticBite, PlayerId, 30_000, 1),
+            new StatusSnapshot(secondId, BardJobStatusIds.Stormbite, PlayerId, 30_000, 1),
+            new StatusSnapshot(PlayerId, BardJobStatusIds.HawksEye, PlayerId, 15_000, 1),
+        ]);
+
+        var (gcd, _) = EvaluateOnce(world, publisher, new BardAiRotationEntry(), new BardControl());
+        Assert.Equal(BardActions.Of(BardAction.RefulgentArrow).Key, gcd.Intent.ActionKey);
+    }
+
+    private static (ResolverResult Gcd, ResolverResult Ogcd) EvaluateWithSpy(
+        SimulatedCombatWorld world,
+        CombatFramePublisher publisher,
+        BardAiRotationEntry entry,
+        BardControl control,
+        Func<ActionCatalogKey, ulong, bool?> reachability)
+    {
+        ResolverResult gcd = ResolverResult.NoDecision;
+        ResolverResult ogcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var spy = new ReachabilitySpyFrame(frame with { ExecutionWindow = OpenWindow() }, reachability);
+            gcd = entry.ResolveGcd(spy, null, control);
+            ogcd = entry.ResolveOgcd(spy, null, control);
+        }));
+        return (gcd, ogcd);
+    }
+
+    private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+    }
+
     private static (SimulatedCombatWorld World, CombatFramePublisher Publisher) CreateReadyWorldWithActiveDots()
     {
         var (world, publisher) = CreateReadyWorld();

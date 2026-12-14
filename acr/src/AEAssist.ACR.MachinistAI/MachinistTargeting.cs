@@ -10,21 +10,26 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
 {
     private readonly PreviewFrame _preview = new();
 
-    public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext _, AoeTargetingContext targets)
+    public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (frame.AoeDisabled || frame.Player.JobId != JobId.Machinist)
             return default;
         var best = default(AoeTargetingDecision);
         var bestPriority = double.NegativeInfinity;
+        var resolverContext = context as IResolverContext;
         try
         {
             _preview.Prepare(frame, targets.Enemies);
             foreach (ref readonly var candidate in targets.Candidates.Span)
             {
                 _preview.SetTarget(candidate.Entity);
-                var intent = policy.Gcd(_preview);
+                var intent = policy.Gcd(_preview, resolverContext, recordTrace: false);
                 if (intent.Outcome != ResolverOutcome.Execute
+                    || !TargetQuery.IsReachableOrUnknown(frame, intent.Intent.ActionKey, candidate.Entity.ObjectId)
                     || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } action)
+                    continue;
+                if (IsConeAction(intent.Intent.ActionKey)
+                    && !TargetQuery.CanReach(frame, intent.Intent.ActionKey, candidate.Entity, MachinistJobFacts.AoeRangeYalms))
                     continue;
                 var decision = Score(frame, targets, candidate, action, intent.Intent.ActionKey);
                 if (!AoeTargetingQuery.IsBetter(decision, candidate, best, bestPriority, targets.CurrentTargetObjectId))
@@ -39,6 +44,11 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             _preview.Clear();
         }
     }
+
+    private static bool IsConeAction(ActionCatalogKey key) =>
+        key == MachinistActions.Spread.Key
+        || key == MachinistActions.Bioblaster.Key
+        || key == MachinistActions.Crossbow.Key;
 
     private static AoeTargetingDecision Score(ICombatFrame frame, in AoeTargetingContext targets,
         in AoeTargetCandidate candidate, uint action, ActionCatalogKey key)

@@ -75,4 +75,23 @@ public static class TargetQuery
 
         return count;
     }
+
+    /// <summary>
+    /// 统一判定目标对指定技能是否可达：优先信任游戏原生判定（<c>true</c> 放行、<c>false</c> 拦截），
+    /// 仅当原生未知（<c>null</c>）时回退 hitbox-aware 几何距离。
+    /// </summary>
+    public static bool CanReach(ICombatFrame frame, ActionCatalogKey actionKey, in EntitySnapshot target, float maxRangeYalms) =>
+        frame.IsActionTargetReachable(actionKey, target.ObjectId)
+            ?? (FrameQuery.HitboxDistanceYalms(frame.Player, target) is { } distance && distance <= maxRangeYalms);
+
+    /// <summary>
+    /// 统一判定目标对指定技能是否可达：优先信任游戏原生判定（<c>true</c> 放行、<c>false</c> 拦截），
+    /// 仅当原生未知（<c>null</c>）时回退调用方提供的几何距离布尔值。
+    /// </summary>
+    public static bool CanReach(ICombatFrame frame, ActionCatalogKey actionKey, ulong targetObjectId, bool withinGeometryRange) =>
+        frame.IsActionTargetReachable(actionKey, targetObjectId) ?? withinGeometryRange;
+
+    /// <summary>检查目标对指定技能是否未被游戏原生明确拒绝（即原生返回 <c>true</c> 或 <c>null</c>）。</summary>
+    public static bool IsReachableOrUnknown(ICombatFrame frame, ActionCatalogKey actionKey, ulong targetObjectId) =>
+        frame.IsActionTargetReachable(actionKey, targetObjectId) != false;
 }

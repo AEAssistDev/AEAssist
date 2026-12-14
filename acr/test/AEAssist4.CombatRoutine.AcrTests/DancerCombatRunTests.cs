@@ -583,6 +583,230 @@ public sealed class DancerCombatRunTests
         Assert.NotEmpty(zhKeys);
     }
 
+    [Fact]
+    public void SkipsFanDanceFourAtTwentyYalmsAndUsesTwentyFiveYalmFanDanceThree()
+    {
+        var world = World(100);
+        var player = world.Player.ObjectId;
+        world.SetEntities([Self(), Hostile(Enemy, 21f, dummy: true)]);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.SetStatuses([
+            new StatusSnapshot(player, DancerJobFacts.FourfoldFanDanceStatus, player, 20_000, 1),
+            new StatusSnapshot(player, DancerJobFacts.ThreefoldFanDanceStatus, player, 20_000, 1),
+        ]);
+
+        var run = Run(world, 1_500);
+
+        Assert.DoesNotContain(run, static a => a.ActualId == FanDanceIVId);
+        Assert.Contains(run, static a => a.ActualId == FanDanceIIIId);
+    }
+
+    [Fact]
+    public void AttacksWhenProactiveAttackIsDisabledAndTankAlreadyEngagedTarget()
+    {
+        var world = World(100);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = null });
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100_000, inCombat: false),
+            Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000, inCombat: true),
+        ]);
+
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            Assert.False(App.Resolve<Configuration>().CombatRoutine.ProactiveAttackEnabled);
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 1_500; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.NotEmpty(world.UseLog);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void OutOfCombatPullAppliesClosedPositionWithAllowIdleOgcdAndSkipsWhenDutyComplete()
+    {
+        var frozen = LoadFrozenDancerRotation();
+        var pullIndex = Array.FindIndex(frozen.Resolvers.ToArray(), static r => r.Lane == ResolverLane.Pull);
+        var alwaysIndex = Array.FindIndex(frozen.Resolvers.ToArray(), static r => r.Lane == ResolverLane.Always);
+        var gcdIndex = Array.FindIndex(frozen.Resolvers.ToArray(), static r => r.Lane == ResolverLane.Gcd);
+        Assert.True(pullIndex >= 0, "Expected Dancer to register ResolverLane.Pull.");
+        Assert.True(alwaysIndex > pullIndex && gcdIndex > alwaysIndex, "Expected Pull before Always and Gcd.");
+
+        var pullHandler = frozen.ResolverHandlers[frozen.Resolvers[pullIndex].Key];
+        var world = World(100, Ally(FirstAlly, 2, JobId.Dragoon, JobRole.MeleeDps));
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = null, DutyState = DutyState.InProgress });
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult pullPartner = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var idleFrame = frame with { ExecutionWindow = OpenDancerWindow() with { CanSubmitOgcd = false } };
+            pullPartner = pullHandler(idleFrame, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, pullPartner.Outcome);
+        Assert.Equal("closed-position", pullPartner.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(FirstAlly), pullPartner.Intent.Target);
+        Assert.True(pullPartner.Intent.AllowIdleOgcd);
+
+        world.Advance(100);
+        world.SetEncounter(world.Encounter with { InCombat = false, DutyState = DutyState.Complete });
+        ResolverResult completeResult = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var idleFrame = frame with { ExecutionWindow = OpenDancerWindow() with { CanSubmitOgcd = false } };
+            completeResult = pullHandler(idleFrame, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.NoDecision, completeResult.Outcome);
+    }
+
+    [Fact]
+    public void SkipsImprovisationWhileMovingAndHoldsDanceFinishOutOfRangeUntilExpiring()
+    {
+        var frozen = LoadFrozenDancerRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        // 1. 移动中双插窗口不开启 Improvisation。
+        var world = World(100);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult movingOgcd = ResolverResult.NoDecision;
+        ResolverResult stillOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var window = OpenDancerWindow() with { GcdRemainingMs = 2_000 };
+            movingOgcd = ogcdHandler(frame with { Player = frame.Player with { IsMoving = true }, ExecutionWindow = window }, new ResolverContext(1, default));
+            stillOgcd = ogcdHandler(frame with { Player = frame.Player with { IsMoving = false }, ExecutionWindow = window }, new ResolverContext(1, default));
+        }));
+
+        Assert.NotEqual("improvisation", movingOgcd.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, stillOgcd.Outcome);
+        Assert.Equal("improvisation", stillOgcd.Intent.ActionKey.Value);
+
+        // 2. 步满超 15m（且舞步 buff 未临期）时不空挥结束舞步；临期（<= 2.5s）才强制结束。
+        world.Advance(100);
+        world.SetEntities([Self(), Hostile(Enemy, 18f, dummy: true)]);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(0, 0, 2, true, 0) });
+        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.StandardStepStatus, world.Player.ObjectId, 10_000, 1)]);
+
+        ResolverResult outOfRangeGcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            outOfRangeGcd = gcdHandler(frame with { ExecutionWindow = OpenDancerWindow() }, new ResolverContext(1, default));
+        }));
+        Assert.Equal(ResolverOutcome.NoDecision, outOfRangeGcd.Outcome);
+
+        world.Advance(100);
+        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.StandardStepStatus, world.Player.ObjectId, 2_000, 1)]);
+        ResolverResult expiringGcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            expiringGcd = gcdHandler(frame with { ExecutionWindow = OpenDancerWindow() }, new ResolverContext(1, default));
+        }));
+        Assert.Equal(ResolverOutcome.Execute, expiringGcd.Outcome);
+        Assert.Equal("double-standard-finish", expiringGcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SavesBurstCooldownsOnDyingDungeonTrashAndAcceptsEmptyResolverContext()
+    {
+        var frozen = LoadFrozenDancerRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        var world = World(100);
+        world.SetEncounter(world.Encounter with { IsDungeon = true, InBossBattle = false, InCombat = true, CombatElapsedMs = 10_000 });
+        world.SetEntities([
+            Self(),
+            new(new EntitySnapshot(Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 0.5f, 0,
+                null, false, null, null, true, true, false, true, 20_000, 100_000, 10_000, 10_000, null, IsDummy: false) { IsBoss = false }, "Dungeon Trash"),
+        ]);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult trashGcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenDancerWindow() };
+            trashGcd = gcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, trashGcd.Outcome);
+        Assert.NotEqual("technical-step", trashGcd.Intent.ActionKey.Value);
+
+        // 技巧舞步进入冷却后，Devilment / Flourish / Improvisation 仍因残血小怪被保留。
+        world.Advance(100);
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        ResolverResult trashOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenDancerWindow() with { GcdRemainingMs = 2_000 } };
+            trashOgcd = ogcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.NoDecision, trashOgcd.Outcome);
+
+        // Boss 战同血量正常释放技巧舞步。
+        world.Advance(100);
+        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs);
+        world.SetEncounter(world.Encounter with { IsDungeon = true, InBossBattle = true, InCombat = true, CombatElapsedMs = 10_000 });
+        world.SetEntities([
+            Self(),
+            new(new EntitySnapshot(Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 0.5f, 0,
+                null, false, null, null, true, true, false, true, 20_000, 100_000, 10_000, 10_000, null, IsDummy: false) { IsBoss = true }, "Boss"),
+        ]);
+
+        ResolverResult bossGcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenDancerWindow() };
+            bossGcd = gcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, bossGcd.Outcome);
+        Assert.Equal("technical-step", bossGcd.Intent.ActionKey.Value);
+    }
+
+    private static FrozenRotation LoadFrozenDancerRotation()
+    {
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(PackageDirectory(), "DancerAI.dll"));
+        var packageType = asm.GetTypes().Single(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static ExecutionWindow OpenDancerWindow() => new(
+        GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 0, GcdQueueOpenMs: 500,
+        AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
+        WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
+        ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
+        RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
+        CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false);
+
     internal static string PackageDirectory() =>
         Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
 

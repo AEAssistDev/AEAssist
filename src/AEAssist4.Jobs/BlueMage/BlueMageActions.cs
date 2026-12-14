@@ -58,7 +58,7 @@ public static class BlueMageActions
     public static readonly ActionCatalogEntry Exuviation = Gcd("exuviation", 18318, Self);
     public static readonly ActionCatalogEntry Gobskin = Gcd("gobskin", 18304, Self);
     public static readonly ActionCatalogEntry AngelsSnack = Gcd("angels-snack", 23272, Self);
-    public static readonly ActionCatalogEntry AngelWhisper = Gcd("angel-whisper", 18317, Friendly);
+    public static readonly ActionCatalogEntry AngelWhisper = Gcd("angel-whisper", 18317, DeadPartyMember);
     public static readonly ActionCatalogEntry Diamondback = Gcd("diamondback", 11424, Self);
     public static readonly ActionCatalogEntry MightyGuard = Gcd("mighty-guard", 11417, Self);
     public static readonly ActionCatalogEntry FrogLegs = Gcd("frog-legs", 18307, Self);

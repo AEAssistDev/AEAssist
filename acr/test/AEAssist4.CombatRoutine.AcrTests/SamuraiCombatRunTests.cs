@@ -38,6 +38,7 @@ public sealed class SamuraiCombatRunTests
     private const uint HiganbanaId = 7489;
     private const uint ShintenId = 7490;
     private const uint KyutenId = 7491;
+    private const uint HagakureId = 7495;
     private const uint GurenId = 7496;
     private const uint ThirdEyeId = 7498;
     private const uint MeikyoShisuiId = 7499;
@@ -364,6 +365,395 @@ public sealed class SamuraiCombatRunTests
         };
         var mitTengentsu = frozen.Mitigation!(coveredFrame, cmdCtx, new MitigationRequest(Enemy, 42, 7_000));
         Assert.Equal("third-eye", mitTengentsu?.ActionKey.Value);
+    }
+
+    [Fact]
+    public void NativeUnreachableOverridesTwoMeterMeleeAndDowngradesToEnpi()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var baseFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 2f,
+            actionOverride: state =>
+            {
+                if (state.CanonicalId is HiganbanaId or TenkaGokenId or MidareSetsugekkaId
+                    or TendoGokenId or TendoSetsugekkaId or KaeshiGokenId or KaeshiSetsugekkaId
+                    or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId or OgiNamikiriId or KaeshiNamikiriId)
+                {
+                    return state with { IsUsable = false };
+                }
+
+                return state;
+            });
+
+        var frame = new ReachabilityFrame(baseFrame, (key, _) => key.Value == "enpi" ? true : false);
+        var result = gcd(frame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+        Assert.Equal("enpi", result.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(Enemy), result.Intent.Target);
+
+        var feint = frozen.CommandHandlers["mit.party.feint"](
+            new ReachabilityFrame(baseFrame, (_, _) => false),
+            new NamedCommandContext(0, default));
+        Assert.Equal(NamedCommandOutcome.Rejected, feint.Outcome);
+    }
+
+    [Fact]
+    public void MovingDefersCastedIaijutsuAndOgiNamikiriWhileAllowingInstantKaeshi()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 移动中持有 3 闪与奥义斩浪预备：暂缓读条雪月花/天道/奥义，继续瞬发战技。
+        var movingCastFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.Setsu | SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None),
+            moving: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, 2959 /* OgiNamikiriReady */, 1, 20_000, 1),
+                new StatusSnapshot(1, 3856 /* Tendo */, 1, 20_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                if (state.CanonicalId is KaeshiGokenId or KaeshiSetsugekkaId
+                    or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId or KaeshiNamikiriId)
+                {
+                    return state with { IsUsable = false };
+                }
+
+                return state;
+            });
+        var movingGcd = gcd(movingCastFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, movingGcd.Outcome);
+        Assert.Equal("hakaze", movingGcd.Intent.ActionKey.Value);
+
+        // 2. 移动中瞬发天道回返雪月花：不拦截，正常打出。
+        var kaeshiSetsugekkaFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.Setsugekka),
+            moving: true,
+            statuses: [new StatusSnapshot(1, 4218 /* TendoKaeshiSetsugekkaReady */, 1, 20_000, 1)],
+            actionOverride: state =>
+                state.CanonicalId == TendoKaeshiSetsugekkaId
+                    ? state with { IsUsable = true }
+                    : state.CanonicalId is KaeshiNamikiriId or KaeshiGokenId or TendoKaeshiGokenId or KaeshiSetsugekkaId
+                        ? state with { IsUsable = false }
+                        : state);
+        var kaeshiResult = gcd(kaeshiSetsugekkaFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, kaeshiResult.Outcome);
+        Assert.Equal("tendo-kaeshi-setsugekka", kaeshiResult.Intent.ActionKey.Value);
+
+        // 3. 移动中瞬发回返斩浪：同样正常打出。
+        var kaeshiNamikiriFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.Namikiri),
+            moving: true,
+            actionOverride: state =>
+                state.CanonicalId == KaeshiNamikiriId
+                    ? state with { IsUsable = true }
+                    : state.CanonicalId is KaeshiGokenId or TendoKaeshiGokenId or KaeshiSetsugekkaId or TendoKaeshiSetsugekkaId
+                        ? state with { IsUsable = false }
+                        : state);
+        var namikiriResult = gcd(kaeshiNamikiriFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, namikiriResult.Outcome);
+        Assert.Equal("kaeshi-namikiri", namikiriResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonDyingTrashSkipsHiganbanaIkishotenSeneiAndKeepsOneMeikyoChargeWhileBossReleases()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        ActionStateSnapshot TrashActionStates(ActionStateSnapshot state, byte meikyoCharges, long meikyoNextMs, bool ikishotenReady)
+        {
+            if (state.CanonicalId is KaeshiGokenId or KaeshiSetsugekkaId
+                or TendoKaeshiGokenId or TendoKaeshiSetsugekkaId or KaeshiNamikiriId
+                or OgiNamikiriId or TendoSetsugekkaId or TendoGokenId
+                or MidareSetsugekkaId or TenkaGokenId or ZanshinId or ShohaId or HagakureId)
+            {
+                return state with { IsUsable = false };
+            }
+
+            if (state.CanonicalId == IkishotenId)
+                return state with { IsUsable = ikishotenReady, CooldownRemainingMs = ikishotenReady ? 0 : 60_000 };
+
+            if (state.CanonicalId == MeikyoShisuiId)
+            {
+                return state with
+                {
+                    IsUsable = meikyoCharges > 0,
+                    CurrentCharges = meikyoCharges,
+                    MaximumCharges = 2,
+                    NextChargeRemainingMs = meikyoNextMs
+                };
+            }
+
+            return state;
+        }
+
+        // 1. 4 人本残血小怪（15% HP）：跳过 1 闪彼岸花、意气冲天与闪影/红莲。
+        var dyingTrashGcdFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(25, 0, SamuraiSen.Setsu, SamuraiKaeshi.None),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state => TrashActionStates(state, 1, 40_000, true));
+        var trashGcd = gcd(dyingTrashGcdFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, trashGcd.Outcome);
+        Assert.NotEqual("higanbana", trashGcd.Intent.ActionKey.Value);
+
+        var dyingTrashOgcd = ogcd(dyingTrashGcdFrame, emptyCtx);
+        Assert.NotEqual("ikishoten", dyingTrashOgcd.Intent.ActionKey.Value);
+        Assert.NotEqual("senei", dyingTrashOgcd.Intent.ActionKey.Value);
+        Assert.NotEqual("guren", dyingTrashOgcd.Intent.ActionKey.Value);
+        Assert.NotEqual("meikyo-shisui", dyingTrashOgcd.Intent.ActionKey.Value);
+
+        // 2. 4 人本健康小怪：双层明镜在 1/2 层（未临溢出）时不交，留 1 层给 Boss；满 2/2 层时交 1 留 1。
+        var healthyOneChargeFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 100_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                var updated = TrashActionStates(state, 1, 40_000, false);
+                return updated.CanonicalId is SeneiId or GurenId ? updated with { IsUsable = false } : updated;
+            });
+        Assert.NotEqual("meikyo-shisui", ogcd(healthyOneChargeFrame, emptyCtx).Intent.ActionKey.Value);
+
+        var healthyTwoChargesFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 100_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                var updated = TrashActionStates(state, 2, 0, false);
+                return updated.CanonicalId is SeneiId or GurenId ? updated with { IsUsable = false } : updated;
+            });
+        var twoChargeResult = ogcd(healthyTwoChargesFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, twoChargeResult.Outcome);
+        Assert.Equal("meikyo-shisui", twoChargeResult.Intent.ActionKey.Value);
+
+        // 3. Boss 战（即使低血量，无时间轴）正常释放彼岸花、意气冲天与闪影，且 1 层明镜也正常释放。
+        var bossFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(25, 0, SamuraiSen.Setsu, SamuraiKaeshi.None),
+            isDungeon: true,
+            inBossBattle: true,
+            isBoss: true,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state => TrashActionStates(state, 1, 40_000, true));
+        Assert.Equal("higanbana", gcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
+        Assert.Equal("ikishoten", ogcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void EmptyResolverContextDoesNotThrowOnCountdownPotionOrTrueNorth()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        var prePullFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            inCombat: false,
+            prePullOpenMs: 300,
+            isDummy: true);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(prePullFrame, emptyCtx).Outcome);
+
+        var potionAndTrueNorthFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isBoss: true,
+            statuses:
+            [
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            ],
+            actionOverride: state =>
+                state.CanonicalId is IkishotenId or MeikyoShisuiId or SeneiId or GurenId
+                    or ShohaId or ZanshinId or HagakureId or ShintenId or KyutenId
+                    ? state with { IsUsable = false }
+                    : state) with
+        {
+            Player = new PlayerSnapshot(
+                1, JobId.Samurai, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+                IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+                IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+            {
+                Combo = new ComboSnapshot(JinpuId, 10_000)
+            }
+        };
+        var ogcdResult = ogcd(potionAndTrueNorthFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogcdResult.Outcome);
+        Assert.Equal("true-north", ogcdResult.Intent.ActionKey.Value);
+    }
+
+    private static FrozenRotation FreezeSamuraiRotation()
+    {
+        var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
+        var assemblyPath = Path.Combine(packageDir, "SamuraiAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static CombatFrame BuildSamuraiFrame(
+        ActionCatalog catalog,
+        SamuraiGauge gauge,
+        float distance = 2.5f,
+        bool moving = false,
+        bool inCombat = true,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        bool isBoss = false,
+        bool isDummy = false,
+        uint targetHp = 100_000,
+        uint targetMaxHp = 100_000,
+        long? prePullOpenMs = null,
+        StatusSnapshot[]? statuses = null,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Samurai, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: Enemy);
+        harness.Party.Clear();
+        harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.Samurai, 100, 100_000, 100_000, 10_000, 10_000, false));
+        harness.Gauge = new JobGaugePayload(JobGaugeKind.Samurai, 1, null) { Samurai = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? 5_000 : null, prePullOpenMs, 1, 1,
+            DutyState.InProgress, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
+        harness.Entities.Clear();
+        harness.Entities.Add(new EntitySnapshot(
+            Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, targetHp, targetMaxHp, 0, 0, null, IsDummy: isDummy)
+        {
+            IsBoss = isBoss
+        });
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 2_500,
+                GcdRemainingMs: 0,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: 2,
+                AllowedWeaves: 2,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: 2,
+                CanSubmitGcd: true,
+                OgcdQueueOpen: true,
+                CanSubmitOgcd: true,
+                SecondHalfOpen: false,
+                ClosedForCycle: false,
+                PrePullOpenMs: prePullOpenMs)
+        };
+    }
+
+    private sealed class ReachabilityFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
     }
 
     internal static void InstallBuiltSamuraiPackage(string acrRootDirectory)

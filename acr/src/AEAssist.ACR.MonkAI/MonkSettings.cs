@@ -12,6 +12,7 @@ internal static class MonkSettings
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
     public const string AutoTrueNorth = "auto-true-north";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string HotkeyFeint = "mit.party.feint";
     public const string HotkeyMantra = "mit.party.mantra";
@@ -68,6 +69,14 @@ internal static class MonkSettings
                 defaultValue: false,
                 sectionKey: "ai.mnk.section.combat", // 战斗控制
                 descriptionKey: "ai.mnk.auto_true_north_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.mnk.dungeon_save_burst", // 副本道中保留爆发
+                "ai.mnk.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.mnk.section.dungeon", // 副本与日随
+                descriptionKey: "ai.mnk.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyFeint,

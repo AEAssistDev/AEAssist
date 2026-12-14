@@ -61,8 +61,7 @@ internal static class MonkMitigation
             return false;
         }
 
-        return frame.IsActionTargetReachable(Feint.Key, caster)
-            ?? FrameQuery.HitboxDistanceYalms(frame.Player, entity) is <= FeintRange;
+        return TargetQuery.CanReach(frame, Feint.Key, entity, FeintRange);
     }
 
     private static bool HasNearbyAlly(ICombatFrame frame)

@@ -18,7 +18,8 @@ public readonly record struct BardTargetInfo(
     long SecondaryCausticRemainingMs,
     long SecondaryStormRemainingMs,
     int AoeCircleCount,
-    int AoeConeCount);
+    int AoeConeCount,
+    DungeonPackMetrics Pack = default);
 
 /// <summary>零分配目标分析器：准入主目标、筛选第二焦点 DoT 目标并统计诗人 5y 圆 / 12y 扇形命中数。</summary>
 public static class BardTargetAnalyzer
@@ -56,7 +57,8 @@ public static class BardTargetAnalyzer
         if (circleCount == 0 && primary.IsHostile == true)
             circleCount = 1;
 
-        var coneCount = CountConeHits(frame.Player, in primary, entities);
+        var coneCount = CountConeHits(frame, in primary, entities);
+        var pack = DungeonTrashQuery.Measure(frame, in primary);
 
         var hasSecondary = false;
         EntitySnapshot secondary = default;
@@ -66,6 +68,9 @@ public static class BardTargetAnalyzer
         // 仅在 <= 2 目标顺劈窗口内寻找第二 DoT 焦点；3+ 群怪由 AoE 技能主导。
         if (circleCount <= 2)
         {
+            var stormKey = BardActions.EntryOf(BardAction.Stormbite).Key;
+            var causticKey = BardActions.EntryOf(BardAction.CausticBite).Key;
+            var ironJawsKey = BardActions.EntryOf(BardAction.IronJaws).Key;
             Span<ulong> candidateIds = stackalloc ulong[8];
             var candidateCount = TargetSelection.Collect(frame, candidateIds);
             for (var i = 0; i < candidateCount; i++)
@@ -78,6 +83,10 @@ public static class BardTargetAnalyzer
                 if (candidate.IsHostile != true || candidate.IsTargetable != true || candidate.IsDead != false)
                     continue;
                 if (FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is { } dist && dist > WeaponRangeYalms)
+                    continue;
+                if (!TargetQuery.IsReachableOrUnknown(frame, stormKey, id)
+                    || !TargetQuery.IsReachableOrUnknown(frame, causticKey, id)
+                    || !TargetQuery.IsReachableOrUnknown(frame, ironJawsKey, id))
                     continue;
                 if (timeline.IsDotBlacklisted(candidate.DataId) || IsDyingTarget(in candidate, timeline, timelineNowMs))
                     continue;
@@ -103,7 +112,8 @@ public static class BardTargetAnalyzer
             SecondaryCausticRemainingMs: secondaryCaustic,
             SecondaryStormRemainingMs: secondaryStorm,
             AoeCircleCount: circleCount,
-            AoeConeCount: coneCount);
+            AoeConeCount: coneCount,
+            Pack: pack);
     }
 
     private static long ReadCausticRemainingMs(ICombatFrame frame, ulong objectId) =>
@@ -129,8 +139,13 @@ public static class BardTargetAnalyzer
         return false;
     }
 
-    private static int CountConeHits(in PlayerSnapshot player, in EntitySnapshot primary, ReadOnlySpan<EntitySnapshot> entities)
+    private static int CountConeHits(ICombatFrame frame, in EntitySnapshot primary, ReadOnlySpan<EntitySnapshot> entities)
     {
+        var coneKey = BardActions.EntryOf(BardAction.Ladonsbite).Key;
+        if (!TargetQuery.IsReachableOrUnknown(frame, coneKey, primary.ObjectId))
+            return 0;
+
+        var player = frame.Player;
         if (player.PositionYalms is not { } origin || primary.PositionYalms is not { } targetPos)
             return primary.IsHostile == true ? 1 : 0;
 
@@ -146,8 +161,12 @@ public static class BardTargetAnalyzer
         var count = 0;
         foreach (ref readonly var entity in entities)
         {
-            if (TargetQuery.CanBeHitByAoe(entity) && cone.Contains(entity))
+            if (TargetQuery.CanBeHitByAoe(entity)
+                && cone.Contains(entity)
+                && TargetQuery.IsReachableOrUnknown(frame, coneKey, entity.ObjectId))
+            {
                 count++;
+            }
         }
 
         return count;

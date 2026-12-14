@@ -1,7 +1,11 @@
 {
   "ai.rpr.section.opener": "Opener & Preparation",
   "ai.rpr.section.combat": "Combat Controls",
+  "ai.rpr.section.dungeon": "Dungeon & Duty",
   "ai.rpr.overlay.controls_title": "AI Controls",
+  "ai.rpr.dungeon_save_burst": "Save burst on dungeon trash",
+  "ai.rpr.short.dungeon_save_burst": "Save Burst",
+  "ai.rpr.dungeon_save_burst_hint": "Hold Arcane Circle, Gluttony, Enshroud, Harvest Moon, and fresh Death's Design on dying dungeon trash, and keep 1 Soul Slice/Scythe charge for bosses.",
   "ai.rpr.overlay.hotkeys_title": "AI Hotkeys",
   "ai.rpr.countdown_pull": "Pull with Harpe at the end of countdown",
   "ai.rpr.short.countdown_pull": "Countdown Pull",

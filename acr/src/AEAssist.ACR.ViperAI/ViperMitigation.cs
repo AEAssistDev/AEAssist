@@ -29,8 +29,7 @@ internal static class ViperMitigation
         if (!ViperPolicy.Ready(frame, Feint, native))
             return null;
 
-        var reachable = frame.IsActionTargetReachable(Feint.Key, caster.ObjectId)
-            ?? (FrameQuery.HitboxDistanceYalms(frame.Player, caster) is <= FeintRange);
+        var reachable = TargetQuery.CanReach(frame, Feint.Key, caster, FeintRange);
         return reachable ? new MitigationAction(Feint.Key, ActionTarget.ForObjectId(caster.ObjectId)) : null;
     }
 }

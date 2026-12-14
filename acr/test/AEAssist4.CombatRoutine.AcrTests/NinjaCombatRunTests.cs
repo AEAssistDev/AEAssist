@@ -622,6 +622,368 @@ public sealed class NinjaCombatRunTests
     private static string BuiltPackageDirectory() =>
         Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
 
+    [Fact]
+    public void PrecombatTeammatePullEngagesImmediatelyInSingleAndAoe()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new NinjaGauge(0, 0);
+
+        static ActionStateSnapshot NoMudraCharges(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "ten"
+                ? state with { IsUsable = false, IsOffCooldown = false, CurrentCharges = 0, MaximumCharges = 2, CooldownRemainingMs = 15_000 }
+                : state;
+
+        var singleFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            targetInCombat: true, actionOverride: NoMudraCharges);
+        frozen.Update?.Invoke(singleFrame, lifecycleCtx);
+        var singleDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](singleFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, singleDecision.Outcome);
+        Assert.Equal("spinning-edge", singleDecision.Intent.ActionKey.Value);
+
+        var packFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            entities: BuildHostilePack(4, inCombat: true), actionOverride: NoMudraCharges);
+        frozen.Update?.Invoke(packFrame, lifecycleCtx);
+        var packDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](packFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, packDecision.Outcome);
+        Assert.Equal("death-blossom", packDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonTrashMovementAndShortStationaryHoldTenChiJinAndDotonForKaton()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new NinjaGauge(0, 0);
+        var healthyPack = BuildHostilePack(3, inCombat: true, hp: 100_000, maxHp: 100_000);
+
+        static ActionStateSnapshot SetupCd(ActionStateSnapshot state, bool tcjOnCd = false)
+        {
+            if (state.ActionKey.Value == "ten")
+                return state with { CurrentCharges = 2, MaximumCharges = 2 };
+            if (state.ActionKey.Value is "mug" or "trick-attack" or "kassatsu" || (tcjOnCd && state.ActionKey.Value == "ten-chi-jin"))
+                return state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 };
+            return state;
+        }
+
+        var movingOgcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 1_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            moving: true, isDungeon: true, entities: healthyPack, actionOverride: s => SetupCd(s));
+        frozen.Update?.Invoke(movingOgcd, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:ninja-ogcd"](movingOgcd, resolverCtx), "ten-chi-jin");
+
+        var movingGcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 1_000, combatElapsedMs: 10_000, canSubmitGcd: true, canSubmitOgcd: false,
+            moving: true, isDungeon: true, entities: healthyPack, actionOverride: s => SetupCd(s));
+        frozen.Update?.Invoke(movingGcd, lifecycleCtx);
+        var movingGcdDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](movingGcd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, movingGcdDecision.Outcome);
+        Assert.Equal("chi", movingGcdDecision.Intent.ActionKey.Value);
+
+        var stopStart = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 2_000, combatElapsedMs: 11_000, canSubmitGcd: false, canSubmitOgcd: true,
+            moving: false, isDungeon: true, entities: healthyPack, actionOverride: s => SetupCd(s));
+        frozen.Update?.Invoke(stopStart, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:ninja-ogcd"](stopStart, resolverCtx), "ten-chi-jin");
+
+        var shortWaitOgcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 3_000, combatElapsedMs: 12_000, canSubmitGcd: false, canSubmitOgcd: true,
+            moving: false, isDungeon: true, entities: healthyPack, actionOverride: s => SetupCd(s));
+        frozen.Update?.Invoke(shortWaitOgcd, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:ninja-ogcd"](shortWaitOgcd, resolverCtx), "ten-chi-jin");
+
+        var shortWaitGcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 3_000, combatElapsedMs: 12_000, canSubmitGcd: true, canSubmitOgcd: false,
+            moving: false, isDungeon: true, entities: healthyPack, actionOverride: s => SetupCd(s));
+        frozen.Update?.Invoke(shortWaitGcd, lifecycleCtx);
+        var shortWaitGcdDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](shortWaitGcd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, shortWaitGcdDecision.Outcome);
+        Assert.Equal("chi", shortWaitGcdDecision.Intent.ActionKey.Value);
+
+        var settledOgcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 3_500, combatElapsedMs: 12_500, canSubmitGcd: false, canSubmitOgcd: true,
+            moving: false, isDungeon: true, entities: healthyPack, actionOverride: s => SetupCd(s));
+        frozen.Update?.Invoke(settledOgcd, lifecycleCtx);
+        var settledTcj = frozen.ResolverHandlers["Ogcd:ninja-ogcd"](settledOgcd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, settledTcj.Outcome);
+        Assert.Equal("ten-chi-jin", settledTcj.Intent.ActionKey.Value);
+
+        var settledGcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 3_500, combatElapsedMs: 12_500, canSubmitGcd: true, canSubmitOgcd: false,
+            moving: false, isDungeon: true, entities: healthyPack, actionOverride: s => SetupCd(s, tcjOnCd: true));
+        frozen.Update?.Invoke(settledGcd, lifecycleCtx);
+        var settledDoton = frozen.ResolverHandlers["Gcd:ninja-gcd"](settledGcd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, settledDoton.Outcome);
+        Assert.Equal("ten", settledDoton.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void OutOfCombatPullSubmitsIdleHideWhenBelowTwoMudraChargesAndStopsWhenDutyComplete()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new NinjaGauge(0, 0);
+
+        static ActionStateSnapshot TenCharges(ActionStateSnapshot state, byte charges) =>
+            state.ActionKey.Value == "ten"
+                ? state with { CurrentCharges = charges, MaximumCharges = 2 }
+                : state;
+
+        var readyFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, entities: [],
+            actionOverride: s => TenCharges(s, 1));
+        frozen.Update?.Invoke(readyFrame, lifecycleCtx);
+        var hideDecision = frozen.ResolverHandlers["Pull:ninja-pull"](readyFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, hideDecision.Outcome);
+        Assert.Equal("hide", hideDecision.Intent.ActionKey.Value);
+        Assert.True(hideDecision.Intent.AllowIdleOgcd);
+
+        var fullChargesFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, entities: [],
+            actionOverride: s => TenCharges(s, 2));
+        frozen.Update?.Invoke(fullChargesFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:ninja-pull"](fullChargesFrame, resolverCtx).Outcome);
+
+        var completeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, dutyState: DutyState.Complete, entities: [],
+            actionOverride: s => TenCharges(s, 1));
+        frozen.Update?.Invoke(completeFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:ninja-pull"](completeFrame, resolverCtx).Outcome);
+
+        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["auto-hide"] = SettingValue.FromBool(false)
+        });
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:ninja-pull"](readyFrame, disabledCtx).Outcome);
+    }
+
+    [Fact]
+    public void RangedClusterAtFifteenYalmsUsesKatonGokaAndFrogInsteadOfSingleTarget()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var rangedPack = Enumerable.Range(0, 3).Select(i => new EntitySnapshot(
+            (ulong)(7 + i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(15f, 0f, i - 1), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)).ToArray();
+
+        static ActionStateSnapshot RangedSetup(ActionStateSnapshot state, bool putSpendersBlockersOnCd = false)
+        {
+            if (state.ActionKey.Value == "ten")
+                return state with { CurrentCharges = 2, MaximumCharges = 2 };
+            if (state.ActionKey.Value == "trick-attack")
+                return state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 };
+            if (putSpendersBlockersOnCd && state.ActionKey.Value is "mug" or "kassatsu" or "ten-chi-jin" or "bunshin" or "assassinate")
+                return state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 };
+            return state;
+        }
+
+        var katonFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            entities: rangedPack, actionOverride: s => RangedSetup(s));
+        frozen.Update?.Invoke(katonFrame, lifecycleCtx);
+        var katonDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](katonFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, katonDecision.Outcome);
+        Assert.Equal("chi", katonDecision.Intent.ActionKey.Value);
+
+        var gokaFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            statuses: [new(1, 497, 1, 12_000, 1)], entities: rangedPack, actionOverride: s => RangedSetup(s));
+        frozen.Update?.Invoke(gokaFrame, lifecycleCtx);
+        var gokaDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](gokaFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gokaDecision.Outcome);
+        Assert.Equal("chi", gokaDecision.Intent.ActionKey.Value);
+
+        var deathfrogFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(60, 0), inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: [new(1, HigiStatusId, 1, 15_000, 1)],
+            entities: rangedPack, actionOverride: s => RangedSetup(s, putSpendersBlockersOnCd: true));
+        frozen.Update?.Invoke(deathfrogFrame, lifecycleCtx);
+        var deathfrogDecision = frozen.ResolverHandlers["Ogcd:ninja-ogcd"](deathfrogFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, deathfrogDecision.Outcome);
+        Assert.Equal("deathfrog-medium", deathfrogDecision.Intent.ActionKey.Value);
+
+        var hellfrogFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(60, 0), inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true,
+            entities: rangedPack, actionOverride: s => RangedSetup(s, putSpendersBlockersOnCd: true));
+        frozen.Update?.Invoke(hellfrogFrame, lifecycleCtx);
+        var hellfrogDecision = frozen.ResolverHandlers["Ogcd:ninja-ogcd"](hellfrogFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, hellfrogDecision.Outcome);
+        Assert.Equal("hellfrog-medium", hellfrogDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void NativeUnreachableBlocksMeleeAndMudraStartAndDyingDungeonTrashHoldsBurst()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var meleeEntity = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null);
+        var blockedFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            entities: [meleeEntity],
+            actionOverride: s => s.ActionKey.Value == "ten" ? s with { CurrentCharges = 2, MaximumCharges = 2 } : s);
+        var blockedWrapped = new ReachabilityFrame(blockedFrame, (_, _) => false);
+        frozen.Update?.Invoke(blockedWrapped, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:ninja-gcd"](blockedWrapped, resolverCtx).Outcome);
+
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+        var dyingFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(50, 0), inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false,
+            statuses: [new(1, ShadowWalkerStatusId, 1, 15_000, 1)],
+            entities: dyingPack);
+        frozen.Update?.Invoke(dyingFrame, lifecycleCtx);
+        var dyingDecision = frozen.ResolverHandlers["Ogcd:ninja-ogcd"](dyingFrame, resolverCtx);
+        if (dyingDecision.Outcome == ResolverOutcome.Execute)
+        {
+            Assert.DoesNotContain(dyingDecision.Intent.ActionKey.Value,
+                new[] { "mug", "ten-chi-jin", "meisui", "bunshin", "kassatsu", "assassinate", "trick-attack" });
+        }
+
+        var pullFrame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, entities: [],
+            actionOverride: s => s.ActionKey.Value == "ten" ? s with { CurrentCharges = 1, MaximumCharges = 2 } : s);
+        frozen.Update?.Invoke(pullFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Pull:ninja-pull"](pullFrame, resolverCtx).Outcome);
+    }
+
+    private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
+    {
+        if (decision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(unexpectedKey, decision.Intent.ActionKey.Value);
+    }
+
+    private static FrozenRotation LoadFrozenRotation()
+    {
+        var assemblyPath = Path.Combine(BuiltPackageDirectory(), "NinjaAI.dll");
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static EntitySnapshot[] BuildHostilePack(int count, bool inCombat, uint hp = 100_000, uint maxHp = 100_000) =>
+        Enumerable.Range(0, count).Select(i => new EntitySnapshot(
+            (ulong)(7 + i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(2f, 0f, i - 1), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
+
+    private static CombatFrame BuildResolverFrame(
+        ActionCatalog catalog,
+        NinjaGauge gauge,
+        bool inCombat,
+        long nowMs = 5_000,
+        StatusSnapshot[]? statuses = null,
+        bool canSubmitGcd = true,
+        bool canSubmitOgcd = false,
+        bool targetInCombat = true,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null,
+        bool moving = false,
+        bool? ogcdQueueOpen = null,
+        DutyState dutyState = DutyState.InProgress,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        EntitySnapshot[]? entities = null,
+        long? combatElapsedMs = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = nowMs };
+        var resolvedEntities = entities ??
+        [
+            new EntitySnapshot(
+                7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, targetInCombat, 100_000, 100_000, 0, 0, null)
+        ];
+        var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Ninja, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId);
+        harness.CurrentTarget = targetId is { } tid ? new CurrentTargetSnapshot(tid) : default;
+        harness.Gauge = new(JobGaugeKind.Ninja, 1, null) { Ninja = gauge };
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? (combatElapsedMs ?? nowMs) : null, null, 1, 1,
+            dutyState, 1, false, !isDungeon, false, 100)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.Entities.Clear();
+        harness.Entities.AddRange(resolvedEntities);
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+
+        if (actionOverride is not null)
+        {
+            var overridden = captured.ActionStates.ToArray();
+            for (var i = 0; i < overridden.Length; i++)
+                overridden[i] = actionOverride(overridden[i]);
+            captured = captured with { ActionStates = overridden };
+        }
+
+        return captured with
+        {
+            ExecutionWindow = new ExecutionWindow(
+                GcdCycle: 1,
+                GcdDurationMs: 2_120,
+                GcdRemainingMs: canSubmitGcd ? 0 : 1_200,
+                GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0,
+                EstimatedLatencyMs: 50,
+                SafetyMarginMs: 100,
+                WeaveLockBudgetMs: 600,
+                WeavesThatFit: canSubmitOgcd ? 2 : 0,
+                AllowedWeaves: canSubmitOgcd ? 2 : 0,
+                ConfirmedWeaveCount: 0,
+                SubmittedWeaveReservations: 0,
+                SubmittedReservations: 0,
+                RemainingWeaveCapacity: canSubmitOgcd ? 2 : 0,
+                CanSubmitGcd: canSubmitGcd,
+                OgcdQueueOpen: ogcdQueueOpen ?? canSubmitOgcd,
+                CanSubmitOgcd: canSubmitOgcd,
+                SecondHalfOpen: false,
+                ClosedForCycle: false)
+        };
+    }
+
+    private sealed class ReachabilityFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+    }
+
     /// <summary>离线空热键输入替身。</summary>
     private sealed class StaticTimeline(TimelineSchedule schedule) : ICombatTimeline
     {

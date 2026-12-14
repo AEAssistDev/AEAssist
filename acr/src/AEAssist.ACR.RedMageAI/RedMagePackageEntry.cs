@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.RedMage;
 
@@ -40,14 +41,21 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, context) =>
             {
-                policy.CustomOpener = context.ReadBool(RedMageSettings.AutoPull) && context.ReadBool(RedMageSettings.CustomOpener);
-                policy.SetActions(context.ReadBool(RedMageSettings.Corps), context.ReadBool(RedMageSettings.Engage),
-                    context.ReadBool(RedMageSettings.Displace), context.ReadBool(RedMageSettings.ReserveCorps),
-                    context.ReadBool(RedMageSettings.ReserveDisplace));
+                policy.CustomOpener = RedMagePolicy.ReadBoolSetting(context, RedMageSettings.AutoPull)
+                    && RedMagePolicy.ReadBoolSetting(context, RedMageSettings.CustomOpener);
+                policy.SetActions(
+                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Corps),
+                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Engage),
+                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Displace, false),
+                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveCorps, false),
+                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveDisplace, false));
                 policy.Observe(frame);
             })
-            .Resolver(ResolverLane.Gcd, "redmage-gcd", (frame, _) => policy.Gcd(frame))
-            .Resolver(ResolverLane.Ogcd, "redmage-ogcd", (frame, _) => policy.Ogcd(frame));
+            .Resolver(ResolverLane.Always, "redmage-idle-ogcd", (frame, context) =>
+                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
+                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
+            .Resolver(ResolverLane.Gcd, "redmage-gcd", (frame, context) => policy.Gcd(frame, context))
+            .Resolver(ResolverLane.Ogcd, "redmage-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

@@ -8,8 +8,10 @@ namespace AEAssist.ACR.NinjaAI;
 internal static class NinjaSettings
 {
     public const string CountdownPull = "countdown-pull";
+    public const string AutoHide = "auto-hide";
     public const string Potion = "potion";
     public const string AutoTrueNorth = "auto-true-north";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string HotkeyFeint = "mit.party.feint";
     public const string HotkeyShadeShift = "mit.self.shade_shift";
@@ -35,6 +37,14 @@ internal static class NinjaSettings
                 descriptionKey: "ai.nin.countdown_pull_hint",
                 includeInOverlay: true)
             .AddToggle(
+                AutoHide,
+                "ai.nin.auto_hide", // 脱战自动隐遁刷忍术
+                "ai.nin.short.auto_hide", // 自动隐遁
+                defaultValue: true,
+                sectionKey: "ai.nin.section.pull", // 开怪设置
+                descriptionKey: "ai.nin.auto_hide_hint",
+                includeInOverlay: true)
+            .AddToggle(
                 Potion,
                 "ai.nin.potion", // 双数分钟爆发使用巧力药
                 "ai.nin.short.potion", // 爆发药
@@ -48,6 +58,14 @@ internal static class NinjaSettings
                 defaultValue: true,
                 sectionKey: "ai.nin.section.combat", // 战斗控制
                 descriptionKey: "ai.nin.auto_true_north_hint")
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.nin.dungeon_save_burst", // 副本道中保留爆发
+                "ai.nin.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.nin.section.dungeon", // 副本与日随
+                descriptionKey: "ai.nin.dungeon_save_burst_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeyFeint,
                 "ai.nin.hotkey.feint", // 牵制

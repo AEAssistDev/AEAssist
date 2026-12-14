@@ -8,6 +8,7 @@ internal static class MachinistSettings
 {
     public const string WildfireBossOnly = "wildfire-boss-only";
     public const string RobotBattery = "robot-battery";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string AutomaticRobotBattery = "auto";
 
     public const string HotkeyTactician = "mit.party.tactician";
@@ -49,6 +50,14 @@ internal static class MachinistSettings
                 defaultValue: false,
                 sectionKey: "ai.mch.section.burst", // 爆发对齐
                 descriptionKey: "ai.mch.wildfire_boss_only_hint")
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.mch.dungeon_save_burst", // 副本道中保留爆发
+                "ai.mch.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.mch.section.combat", // 战斗控制
+                descriptionKey: "ai.mch.dungeon_save_burst_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeyTactician,
                 "ai.mch.hotkey.tactician", // 策动

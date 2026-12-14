@@ -21,6 +21,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _stationarySinceMs = long.MaxValue;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -36,6 +37,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         _timeline.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        _stationarySinceMs = long.MaxValue;
         PaletteGauge = 0;
         PaintCharges = 0;
         CanvasFlags = PictomancerCanvasFlags.None;
@@ -62,19 +64,38 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         StarryRemainingMs = Math.Max(0, Remaining(frame, Starry));
         StarryCooldownMs = Math.Max(0, FrameQuery.Action(frame, StarryMuse.Key)?.CooldownRemainingMs ?? 0);
         SubtractiveActive = HasStatus(frame, Subtractive);
+
+        if (frame.Player.IsMoving == true)
+            _stationarySinceMs = long.MaxValue;
+        else if (frame.Player.IsMoving != true && _stationarySinceMs == long.MaxValue)
+            _stationarySinceMs = frame.Header.SampledAtMs;
     }
 
-    public ResolverResult Gcd(ICombatFrame frame)
+    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null)
     {
-        var result = TrySuggested(frame, ActionKind.Gcd, out var suggested) ? suggested : PickGcd(frame);
+        var result = TrySuggested(frame, ActionKind.Gcd, context, out var suggested)
+            ? suggested
+            : PickGcd(frame, context: context);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "pct-gcd", in result);
         return result;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame)
+    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context = null)
     {
-        var result = TrySuggested(frame, ActionKind.Ogcd, out var suggested) ? suggested : PickOgcd(frame);
+        var result = TrySuggested(frame, ActionKind.Ogcd, context, out var suggested)
+            ? suggested
+            : PickOgcd(frame, context: context);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "pct-ogcd", in result);
+        return result;
+    }
+
+    public ResolverResult IdleOgcd(ICombatFrame frame, IResolverContext? context = null)
+    {
+        var result = PickOgcd(frame, context: context);
+        if (result.Outcome != ResolverOutcome.Execute || !result.Intent.AllowIdleOgcd)
+            return ResolverResult.NoDecision;
+
+        RecordDecision(frame.Header.SampledAtMs, ResolverLane.Always, "pct-idle-ogcd", in result);
         return result;
     }
 
@@ -84,7 +105,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, out ResolverResult result)
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, IResolverContext? context, out ResolverResult result)
     {
         result = ResolverResult.NoDecision;
         var advice = frame.AoeTargeting;
@@ -95,7 +116,9 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             || !PictomancerTargeting.CanAim(frame, candidate, advice.ActionKey))
             return false;
 
-        var decision = kind == ActionKind.Gcd ? PickGcd(frame, candidate) : PickOgcd(frame, candidate);
+        var decision = kind == ActionKind.Gcd
+            ? PickGcd(frame, candidate, context: context)
+            : PickOgcd(frame, candidate, context: context);
         if (decision.Outcome != ResolverOutcome.Execute || decision.Intent.ActionKey != advice.ActionKey)
             return false;
 
@@ -104,13 +127,13 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, bool forecast = false)
+        int? circleHits = null, bool forecast = false, IResolverContext? context = null)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
         if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
-            return PickPrecombatGcd(frame, level, gauge);
+            return PickPrecombatGcd(frame, level, gauge, context);
 
         _timeline.Refresh(timelineSource);
         var nowMs = TimelineNowMs(frame);
@@ -151,6 +174,9 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var hits = CircleHits(frame, target, circleHits);
         var aoe = hits >= 3;
         var cleave2 = hits >= 2;
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, PictomancerSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        var holdDungeonBurst = pack.IsDungeonTrash && saveBurst && !pack.HasHealthyPack();
         var subtracting = HasStatus(frame, Subtractive);
         var filler = Color(frame, level, aoe, subtracting);
         var rainbow = Remaining(frame, RainbowReady) > 0 && CanUse(Rainbow, native);
@@ -224,7 +250,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             && (!subtracting || moving || gauge.Paint == PaintCap || gauge.Palette >= PaletteCost)))
             return Hit(Comet);
         var fillerHammer = level >= HammerComboLevel && starryCd > 30_000 && WillCap(frame, HammerMuse, starryCd);
-        if (canPaint && !fightEnding && !moving && !hammerUrgent && creatureMotif is { } capCreature
+        if (canPaint && !fightEnding && !holdDungeonBurst && !moving && !hammerUrgent && creatureMotif is { } capCreature
             && fightRemainingMs >= 5_000 && CanUse(capCreature)
             && WillCap(frame, NextCreatureMuse(gauge, level), 11_000))
             return Paint(capCreature);
@@ -233,7 +259,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             || fillerHammer || inHighBuff && !reserveWeapon))
             return Hit(urgentHammer);
 
-        if (canPaint && !fightEnding)
+        if (canPaint && !fightEnding && !holdDungeonBurst)
         {
             if (!waitForAllyStarry && prepareLandscape && (starryCd <= 2 * MotifRecastMs || !subtracting))
                 return Paint(StarrySkyMotif);
@@ -263,25 +289,33 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         return readyFiller ? Hit(filler) : ResolverResult.NoDecision;
     }
 
-    private static ResolverResult PickPrecombatGcd(ICombatFrame frame, byte level, PictomancerGauge gauge)
+    private static ResolverResult PickPrecombatGcd(
+        ICombatFrame frame, byte level, PictomancerGauge gauge, IResolverContext? context)
     {
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
             return ResolverResult.NoDecision;
 
         var pull = TryAttackTarget(frame, null, out var target, out var native)
-            ? OpeningAttack(frame, level, gauge, target.ObjectId, native)
+            ? OpeningAttack(frame, level, gauge, target, native)
             : ResolverResult.NoDecision;
         // 队友已开怪时，能打到就先参战，空画布随后由战斗循环处理。
         if (target.InCombat == true && pull.Outcome == ResolverOutcome.Execute)
             return pull;
 
         // 先对自身补画，准备完成后仍返回攻击意图，由宿主决定是否允许主动开怪。
-        var paint = PrepareCanvases(frame, level, gauge);
+        var paint = PrepareCanvases(frame, level, gauge, context);
         return paint.Outcome == ResolverOutcome.Execute ? paint : pull;
     }
 
-    private static ResolverResult PrepareCanvases(ICombatFrame frame, byte level, PictomancerGauge gauge)
+    private static ResolverResult PrepareCanvases(
+        ICombatFrame frame, byte level, PictomancerGauge gauge, IResolverContext? context)
     {
+        if (frame.Encounter.DutyState == DutyState.Complete
+            || frame.Encounter.IsBetweenAreas == true
+            || !SettingQuery.ReadBoolOrDefault(context, PictomancerSettings.AutoPaint, true)
+            || (frame.Player.IsMoving == true && Remaining(frame, Swift) == 0))
+            return ResolverResult.NoDecision;
+
         if (!frame.AoeDisabled)
         {
             if (CreatureMotif(gauge, level) is { } creature && Ready(frame, creature))
@@ -294,12 +328,21 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private static ResolverResult OpeningAttack(ICombatFrame frame, byte level, PictomancerGauge gauge, ulong target, ulong? native)
+    private static ResolverResult OpeningAttack(
+        ICombatFrame frame, byte level, PictomancerGauge gauge, in EntitySnapshot target, ulong? native)
     {
+        var targetId = target.ObjectId;
         bool CanHit(ActionCatalogEntry action) => Ready(frame, action, native)
-            && frame.IsActionTargetReachable(action.Key, target) != false;
+            && TargetQuery.IsReachableOrUnknown(frame, action.Key, targetId);
 
-        var color = Color(frame, level, aoe: false, subtracting: HasStatus(frame, Subtractive));
+        if (Remaining(frame, PrismReady) > 0 && CanHit(Prism))
+            return Hit(Prism);
+
+        if (HammerSpell(frame, level, Remaining(frame, Hammer), native, forecast: false) is { } hammer && CanHit(hammer))
+            return Hit(hammer);
+
+        var aoe = CircleHits(frame, target, null) >= 3;
+        var color = Color(frame, level, aoe, subtracting: HasStatus(frame, Subtractive));
         if ((frame.Player.IsMoving != true || Remaining(frame, Swift) > 0) && CanHit(color))
             return Hit(color);
 
@@ -311,7 +354,8 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null, int? circleHits = null)
+    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
+        int? circleHits = null, IResolverContext? context = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true
             || !TryAttackTarget(frame, aimedAt, out var target, out var native))
@@ -325,6 +369,10 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var downtimeImminent = nextDowntimeInMs is > 0 and <= DowntimeDumpMs;
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
         var downtimeBurstHold = nextDowntimeInMs is > 0 and <= 10_000;
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, PictomancerSettings.DungeonSaveBurst, true);
+        var pack = DungeonTrashQuery.Measure(frame, target);
+        var isDungeonTrash = pack.IsDungeonTrash && saveBurst;
+        var holdDungeonBurst = isDungeonTrash && !pack.HasHealthyPack();
 
         var starryLeft = Remaining(frame, Starry);
         var rawStarryCd = StarryCooldown(frame);
@@ -341,7 +389,12 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var hasPortrait = (gauge.CreatureFlags & Portrait) != 0;
         var canPortrait = hasPortrait && Ready(frame, portrait, native);
         var canMuse = moon is { } muse && Ready(frame, muse, native);
-        var spendMuse = canMuse && moon is { } prepared
+        var creatureCharges = moon is { } preparedInfo ? FrameQuery.Action(frame, preparedInfo.Key) : null;
+        var dungeonCreatureReady = !isDungeonTrash
+            || starryLeft > 0
+            || (creatureCharges?.MaximumCharges ?? 1) < 2
+            || (moon is { } preparedForCap && WillCap(frame, preparedForCap, 12_000));
+        var spendMuse = canMuse && !holdDungeonBurst && dungeonCreatureReady && moon is { } prepared
             && (spendBurst || opening && prepared == PomMuse || frame.BurstDisabled
                 || starryCd > CreatureReserveMs || WillCap(frame, prepared, starryCd + MotifRecastMs)
                 || (downtimeImminent && WillCap(frame, prepared, 18_000))
@@ -350,13 +403,15 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var openingNeedsWing = !frame.AoeDisabled && opening && level >= RainbowLevel && rawStarryCd == 0
             && (moon == PomMuse || CreatureMotif(gauge, level) == WingMotif);
 
-        if (starryReady && !waitForAllyStarry && !openingNeedsWing && !timelineBurstHold && !downtimeBurstHold
+        var stationaryForStarry = !isDungeonTrash || StationaryDurationMs(frame) >= 1_500;
+        if (starryReady && frame.Player.IsMoving != true && stationaryForStarry && !holdDungeonBurst
+            && !waitForAllyStarry && !openingNeedsWing && !timelineBurstHold && !downtimeBurstHold
             && fightRemainingMs > 8_000
             && (frame.ExecutionWindow.SecondHalfOpen || frame.ExecutionWindow.CanSubmitIdleOgcd))
             return Ability(StarryMuse, allowIdle: true);
 
         // 满层或即将溢出生物构想时优先消耗，避免停机恢复期后持续卡层数。
-        if (canMuse && !overwrites && moon is { } cappingCreature && WillCap(frame, cappingCreature, 4_500))
+        if (canMuse && !holdDungeonBurst && !overwrites && moon is { } cappingCreature && WillCap(frame, cappingCreature, 4_500))
             return Strike(cappingCreature);
 
         var freePalette = HasStatus(frame, FreePalette);
@@ -373,7 +428,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             return Ability(Palette);
 
         var portraitReserve = portrait == Madeen ? MadeenReserveMs : PortraitReserveMs;
-        if (canPortrait && (overwrites && spendMuse || spendBurst || frame.BurstDisabled
+        if (canPortrait && !holdDungeonBurst && (overwrites && spendMuse || spendBurst || frame.BurstDisabled
             || starryCd > portraitReserve || (inHighBuff && starryCd > 8_000)))
             return Strike(portrait);
 
@@ -381,7 +436,8 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             return Strike(creature);
 
         var aoe = CircleHits(frame, target, circleHits) >= 3;
-        if (!frame.AoeDisabled && (gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) != 0 && Remaining(frame, Hammer) == 0
+        if (!frame.AoeDisabled && !holdDungeonBurst
+            && (gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) != 0 && Remaining(frame, Hammer) == 0
             && (!downtimeImminent || frame.Player.IsMoving == true || fightEnding)
             && (spendBurst || !frame.BurstDisabled && starryCd <= 3500 || aoe
                 || (level >= HammerComboLevel && starryCd > 30_000 && WillCap(frame, HammerMuse, starryCd))
@@ -391,9 +447,12 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
         var movingWithoutInstant = frame.Player.IsMoving == true && (frame.AoeDisabled || gauge.Paint == 0
             && Remaining(frame, Hammer) == 0 && Remaining(frame, RainbowReady) == 0 && Remaining(frame, PrismReady) == 0);
-        return movingWithoutInstant && Remaining(frame, Swift) == 0 && Ready(frame, Swiftcast)
+        return !holdDungeonBurst && movingWithoutInstant && Remaining(frame, Swift) == 0 && Ready(frame, Swiftcast)
             ? Ability(Swiftcast, allowIdle: true) : ResolverResult.NoDecision;
     }
+
+    private long StationaryDurationMs(ICombatFrame frame) =>
+        _stationarySinceMs != long.MaxValue ? Math.Max(0, frame.Header.SampledAtMs - _stationarySinceMs) : 0;
 
     private long TimelineNowMs(ICombatFrame frame)
     {
@@ -421,6 +480,13 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         return Math.Max(rawStarryCd, _timeline.NextAllowedBurstInMs(nowMs));
     }
 
+    internal static bool ReadBoolSetting(ICallbackContext? context, string key, bool fallback = true) =>
+        context is IResolverContext resolver
+            ? SettingQuery.ReadBoolOrDefault(resolver, key, fallback)
+            : context is not null && context.TryGetSetting(key, out var value) && value.Kind == SettingValueKind.Bool
+                ? value.Bool
+                : fallback;
+
     internal static bool TryState(ICombatFrame frame, out byte level, out PictomancerGauge gauge)
     {
         gauge = frame.JobGauge?.Pictomancer ?? default;
@@ -442,11 +508,21 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     private static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
     {
         if (aimedAt is not { } candidate)
-            return TargetQuery.TryAttackTarget(frame, out target, out native, AttackRange);
+        {
+            if (!TargetQuery.TryAttackTarget(frame, out target, out native, AttackRange)
+                || !TargetQuery.IsReachableOrUnknown(frame, Red.Key, target.ObjectId))
+            {
+                target = default;
+                native = null;
+                return false;
+            }
+
+            return true;
+        }
 
         target = candidate;
         native = candidate.IsHostile == true ? null : candidate.ObjectId;
-        return true;
+        return TargetQuery.IsReachableOrUnknown(frame, Red.Key, target.ObjectId);
     }
 
     private static int CircleHits(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>

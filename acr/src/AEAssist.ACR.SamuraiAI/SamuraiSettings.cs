@@ -9,6 +9,7 @@ internal static class SamuraiSettings
     public const string AutoTrueNorth = "auto-true-north";
     public const string Potion = "potion";
     public const string CountdownPull = "countdown-pull";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string OverlayPaneControls = "controls";
 
@@ -41,6 +42,14 @@ internal static class SamuraiSettings
                 defaultValue: false,
                 sectionKey: "ai.sam.section.combat", // 战斗控制
                 descriptionKey: "ai.sam.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.sam.dungeon_save_burst", // 副本道中保留爆发
+                "ai.sam.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.sam.section.dungeon", // 副本与日随
+                descriptionKey: "ai.sam.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddChangelog(
                 "4.1.0",

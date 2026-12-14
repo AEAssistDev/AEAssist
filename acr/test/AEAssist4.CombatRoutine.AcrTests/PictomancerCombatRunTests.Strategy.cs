@@ -132,4 +132,124 @@ public sealed partial class PictomancerCombatRunTests
         var firstGcd = attempts.First(x => x.ActionKind == ActionKind.Gcd);
         Assert.Equal(expectedFirstGcd, firstGcd.ActualId);
     }
+
+    [Fact]
+    public void DungeonTrashStarryMuseRequiresStationaryFor1500msAndIsHeldWhileMoving()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var healthyPack = BuildHostilePack(3, inCombat: true, hp: 100_000, maxHp: 100_000);
+        var gauge = new PictomancerGauge(0, 0,
+            PictomancerCanvasFlags.Wing | PictomancerCanvasFlags.Weapon | PictomancerCanvasFlags.Landscape,
+            PictomancerCreatureFlags.None);
+
+        var movingFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 1_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: true,
+            isDungeon: true, inBossBattle: false, entities: healthyPack);
+        frozen.Update?.Invoke(movingFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](movingFrame, resolverCtx), "starry-muse");
+
+        var stopStartFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 2_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
+            isDungeon: true, inBossBattle: false, entities: healthyPack);
+        frozen.Update?.Invoke(stopStartFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](stopStartFrame, resolverCtx), "starry-muse");
+
+        var shortStationaryFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 3_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
+            isDungeon: true, inBossBattle: false, entities: healthyPack);
+        frozen.Update?.Invoke(shortStationaryFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](shortStationaryFrame, resolverCtx), "starry-muse");
+
+        var settledFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 3_500,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
+            isDungeon: true, inBossBattle: false, entities: healthyPack);
+        frozen.Update?.Invoke(settledFrame, lifecycleCtx);
+        var settledDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](settledFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, settledDecision.Outcome);
+        Assert.Equal("starry-muse", settledDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void IdleMovementTriggersHammerMuseAndSwiftcastViaAlwaysLane()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var weaponGauge = new PictomancerGauge(0, 0, PictomancerCanvasFlags.Weapon, PictomancerCreatureFlags.None);
+        var hammerFrame = BuildResolverFrame(frozen.ActionCatalog, weaponGauge, inCombat: true, moving: true,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: s => s.ActionKey.Value == "starry-muse"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 60_000 }
+                : s);
+        frozen.Update?.Invoke(hammerFrame, lifecycleCtx);
+        var hammerDecision = frozen.ResolverHandlers["Always:pictomancer-idle-ogcd"](hammerFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, hammerDecision.Outcome);
+        Assert.Equal("striking-muse", hammerDecision.Intent.ActionKey.Value);
+        Assert.True(hammerDecision.Intent.AllowIdleOgcd);
+
+        var emptyGauge = new PictomancerGauge(0, 0, PictomancerCanvasFlags.None, PictomancerCreatureFlags.None);
+        var swiftFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: true, moving: true,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true,
+            actionOverride: s => s.ActionKey.Value == "starry-muse"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 60_000 }
+                : s);
+        frozen.Update?.Invoke(swiftFrame, lifecycleCtx);
+        var swiftDecision = frozen.ResolverHandlers["Always:pictomancer-idle-ogcd"](swiftFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, swiftDecision.Outcome);
+        Assert.Equal("swiftcast", swiftDecision.Intent.ActionKey.Value);
+        Assert.True(swiftDecision.Intent.AllowIdleOgcd);
+    }
+
+    [Fact]
+    public void DungeonTrashDyingPackHoldsStarryMusesAndInCombatMotifsWhileBossBurstsNormally()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+        var burstGauge = new PictomancerGauge(0, 0,
+            PictomancerCanvasFlags.Wing | PictomancerCanvasFlags.Weapon | PictomancerCanvasFlags.Landscape,
+            PictomancerCreatureFlags.MadeenPortrait);
+
+        var settleFrame = BuildResolverFrame(frozen.ActionCatalog, burstGauge, inCombat: true, nowMs: 1_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack);
+        frozen.Update?.Invoke(settleFrame, lifecycleCtx);
+
+        var dyingOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, burstGauge, inCombat: true, nowMs: 3_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack);
+        frozen.Update?.Invoke(dyingOgcdFrame, lifecycleCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](dyingOgcdFrame, resolverCtx);
+        AssertNotAction(ogcdDecision, "starry-muse");
+        AssertNotAction(ogcdDecision, "retribution-of-the-madeen");
+        AssertNotAction(ogcdDecision, "winged-muse");
+        AssertNotAction(ogcdDecision, "striking-muse");
+
+        var emptyGauge = new PictomancerGauge(0, 0, PictomancerCanvasFlags.None, PictomancerCreatureFlags.None);
+        var dyingGcdFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: true, nowMs: 3_000,
+            canSubmitGcd: true, canSubmitOgcd: false,
+            isDungeon: true, inBossBattle: false, entities: dyingPack);
+        frozen.Update?.Invoke(dyingGcdFrame, lifecycleCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:pictomancer-gcd"](dyingGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+        Assert.Equal("fire-ii-in-red", gcdDecision.Intent.ActionKey.Value);
+
+        var bossTarget = new EntitySnapshot[]
+        {
+            new(Dummy, 1, CombatEntityCategory.Hostile, new System.Numerics.Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 200_000, 1_000_000, 0, 0, null, IsDummy: false)
+            { IsBoss = true }
+        };
+        var bossFrame = BuildResolverFrame(frozen.ActionCatalog, burstGauge, inCombat: true, nowMs: 3_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+            isDungeon: true, inBossBattle: true, entities: bossTarget);
+        frozen.Update?.Invoke(bossFrame, lifecycleCtx);
+        var bossDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](bossFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, bossDecision.Outcome);
+        Assert.Equal("starry-muse", bossDecision.Intent.ActionKey.Value);
+    }
 }

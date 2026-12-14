@@ -121,7 +121,5 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
 
     internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key, float maxRange) =>
         TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && ((frame.IsActionTargetReachable(key, candidate.ObjectId) == true)
-            || (frame.IsActionTargetReachable(key, candidate.ObjectId) != false
-                && FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is { } d && d <= maxRange));
+        && TargetQuery.CanReach(frame, key, candidate, maxRange);
 }

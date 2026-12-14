@@ -23,7 +23,7 @@ internal static class MachinistMitigation
         if (dismantleReady
             && TargetSelection.Admit(frame, request.CasterObjectId) == TargetAdmission.Admitted
             && TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster)
-            && FrameQuery.HitboxDistanceYalms(frame.Player, caster) is <= MachinistJobFacts.WeaponRangeYalms)
+            && TargetQuery.CanReach(frame, MachinistActions.Dismantle.Key, in caster, MachinistJobFacts.WeaponRangeYalms))
             return new(MachinistActions.Dismantle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
         return null;
     }

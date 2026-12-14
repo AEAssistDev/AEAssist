@@ -27,18 +27,19 @@ internal static class RedMageOpener
     {
         if (!RedMagePolicy.TryState(frame, out var level, out _))
             return PlanStepResult.Complete;
-        var custom = context.ReadBool(RedMageSettings.CustomOpener);
+        var custom = RedMagePolicy.ReadBoolSetting(context, RedMageSettings.CustomOpener);
         if (context.StepKey.StartsWith("burst-", StringComparison.Ordinal))
         {
-            if (!custom || level < 100 || frame.BurstDisabled || frame.AoeDisabled || !context.ReadBool(AutoPull))
+            if (!custom || level < 100 || frame.BurstDisabled || frame.AoeDisabled
+                || !RedMagePolicy.ReadBoolSetting(context, AutoPull))
                 return PlanStepResult.Complete;
             if (frame.Encounter.InCombat != true) return PlanStepResult.Wait;
             var index = int.Parse(context.StepKey.AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
             var action = Sequence[index];
-            if ((action.Key == CorpsACorps.Key && (!context.ReadBool(RedMageSettings.Corps)
-                    || !RedMagePolicy.CanSpendCharge(frame, action, context.ReadBool(RedMageSettings.ReserveCorps))))
-                || (action.Key == Engagement.Key && (!context.ReadBool(RedMageSettings.Engage)
-                    || !RedMagePolicy.CanSpendCharge(frame, action, context.ReadBool(RedMageSettings.ReserveDisplace)))))
+            if ((action.Key == CorpsACorps.Key && (!RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Corps)
+                    || !RedMagePolicy.CanSpendCharge(frame, action, RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveCorps, false))))
+                || (action.Key == Engagement.Key && (!RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Engage)
+                    || !RedMagePolicy.CanSpendCharge(frame, action, RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveDisplace, false)))))
                 return PlanStepResult.Skip;
             if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, ManaficationStatus) > 0)
                 action = index switch { 8 => RangedRiposte, 10 => RangedZwerchhau, 12 => RangedRedoublement, _ => action };
@@ -52,6 +53,12 @@ internal static class RedMageOpener
             if (!TargetQuery.TryAttackTarget(frame, out var aimed, out var enemy, SpellRange)) return PlanStepResult.Complete;
             if (action.Key == Engagement.Key && !RedMagePolicy.CanReach(frame, action, aimed, MeleeRange))
                 return PlanStepResult.Skip;
+            if (index is 8 or 10 or 12
+                && action.Key != RangedRiposte.Key
+                && action.Key != RangedZwerchhau.Key
+                && action.Key != RangedRedoublement.Key
+                && !TargetQuery.CanReach(frame, action.Key, aimed, MeleeRange))
+                return PlanStepResult.Complete;
             // GCD 队列尚未开放时先声明槽位，宿主据此暂停步骤预算；真正可提交时再校验可用性。
             if ((!gcd || frame.ExecutionWindow.CanSubmitGcd) && !RedMagePolicy.Ready(frame, action, self ? null : enemy))
                 return PlanStepResult.Wait;
@@ -61,7 +68,8 @@ internal static class RedMageOpener
         if (frame.Encounter.InCombat == true || FrameQuery.IsCurrentTargetInCombat(frame))
             return PlanStepResult.Complete;
 
-        if (!context.ReadBool(AutoPull) || frame.Player.IsMoving == true || frame.Player.IsCasting == true
+        if (!RedMagePolicy.ReadBoolSetting(context, AutoPull)
+            || frame.Player.IsMoving == true || frame.Player.IsCasting == true
             || !TargetQuery.TryAttackTarget(frame, out _, out var target, SpellRange))
             return PlanStepResult.Skip;
 

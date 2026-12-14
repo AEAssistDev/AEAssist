@@ -59,4 +59,47 @@ public sealed partial class PictomancerCombatRunTests
             });
         Assert.Equal(new uint[] { 34664, 34668, 34669 }, attempts.Select(x => x.ActualId));
     }
+
+    [Fact]
+    public void OutOfCombatDoesNotPaintWhenDutyCompleteOrDisabled()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var emptyGauge = new PictomancerGauge(0, 0, PictomancerCanvasFlags.None, PictomancerCreatureFlags.None);
+
+        var completeFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: false, targetInCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, dutyState: DutyState.Complete);
+        frozen.Update?.Invoke(completeFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision,
+            frozen.ResolverHandlers["Pull:pictomancer-pull"](completeFrame, new ResolverContext(1, default)).Outcome);
+
+        var activeFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: false, targetInCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, dutyState: DutyState.InProgress);
+        frozen.Update?.Invoke(activeFrame, lifecycleCtx);
+        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["auto-paint"] = SettingValue.FromBool(false)
+        });
+        Assert.Equal(ResolverOutcome.NoDecision,
+            frozen.ResolverHandlers["Pull:pictomancer-pull"](activeFrame, disabledCtx).Outcome);
+
+        var defaultPull = frozen.ResolverHandlers["Pull:pictomancer-pull"](activeFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, defaultPull.Outcome);
+        Assert.Equal("pom-motif", defaultPull.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PrecombatMultiTargetEngagesWithAoeSpell()
+    {
+        var attempts = Run(100, enemyCount: 3, duration: 2_500, startsOutOfCombat: true, prepare: world =>
+        {
+            var entities = world.Entities.ToArray();
+            for (var i = 1; i < entities.Length; i++)
+                entities[i] = entities[i] with { Snapshot = entities[i].Snapshot with { InCombat = true } };
+            world.SetEntities(entities);
+        });
+
+        var firstAttack = attempts.First(x => x.TargetObjectId == Dummy);
+        Assert.Equal(34656u, firstAttack.ActualId);
+    }
 }

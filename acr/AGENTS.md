@@ -22,7 +22,7 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 | `test/AEAssist4.CombatRoutine.AcrTests` | 职业端到端场景、纯优先级规则、时间轴联动、生命周期与 UI 接线测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（19 档，覆盖四职业决策热路径——不含绘灵法师——与公共调度原语） |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 生成、五级离线校验（L1–L5）、Studio 编辑器、`export-api`、`verify-acr`、`eval-bard` 与 `eval-acr` |
-| `docs/` | ACR 现行参考文档，入口 `docs/README.md` |
+| `docs/` | ACR 现行参考文档，入口 `docs/README.md`；策略优化手册 `docs/ai-acr/strategy-optimization-playbook.md`；跨职业错题集与巡检清单 `docs/ai-acr/acr-pitfalls.md` |
 | `config/` | 职业能力档案（`job-profiles/*.json`），见 `config/README.md` |
 | `openspec/` | ACR 能力规格 |
 

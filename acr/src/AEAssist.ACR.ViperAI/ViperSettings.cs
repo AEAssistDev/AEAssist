@@ -9,6 +9,7 @@ internal static class ViperSettings
 {
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
     private const string HotkeyTrueNorth = "hotkey-true-north";
 
     public const string OverlayPaneControls = "controls";
@@ -36,6 +37,14 @@ internal static class ViperSettings
                 defaultValue: false,
                 sectionKey: "ai.vpr.section.combat", // 战斗控制
                 descriptionKey: "ai.vpr.potion_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.vpr.dungeon_save_burst", // 副本道中保留爆发
+                "ai.vpr.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.vpr.section.dungeon", // 副本与日随
+                descriptionKey: "ai.vpr.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyTrueNorth,
