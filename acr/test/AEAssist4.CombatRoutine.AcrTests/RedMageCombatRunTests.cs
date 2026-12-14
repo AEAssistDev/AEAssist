@@ -19,6 +19,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class RedMageCombatRunTests
 {
     private const ulong Dummy = 10;
+    private const ulong worldSelfId = 1;
     private const int FrameMs = 10;
     private const string PackageFolder = "RedMageAI";
     private const string RotationKey = "AEAssist.ACR.RedMageAI::ai.rdm";
@@ -49,6 +50,8 @@ public sealed class RedMageCombatRunTests
     private const uint PrefulgenceId = 37007;
     private const uint MagickBarrierId = 25857;
     private const uint AddleId = 7560;
+    private const uint VercureId = 7514;
+    private const ulong InjuredAlly = 50;
     private const uint EmboldenPartyStatusId = 1297;
 
     [Fact]
@@ -267,6 +270,50 @@ public sealed class RedMageCombatRunTests
         var spell = Assert.Single(attempts, a => a.ActionKind == ActionKind.Gcd);
         Assert.Equal(VerthunderIIId, spell.ActualId);
         Assert.Equal(17ul, spell.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoHealCastsVercureOnSelfWhenPlayerCritical()
+    {
+        var attempts = Run(100, 1, 5_000, prepare: world => world.ApplyDamage(world.Player.ObjectId, 70));
+
+        var heal = attempts.First(a => a.ActualId == VercureId);
+        Assert.Equal(worldSelfId, heal.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoHealTargetsLowestInjuredReachableAlly()
+    {
+        var attempts = Run(100, 1, 5_000, prepare: world => PlaceAllies(world,
+            (InjuredAlly, 30u, 2f), (InjuredAlly + 1, 20u, 3f)));
+
+        var heal = attempts.First(a => a.ActualId == VercureId);
+        Assert.Equal(InjuredAlly + 1, heal.TargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutoHealSkipsWhenDisabledOrNoOneBelowThreshold(bool healEnabled)
+    {
+        var attempts = Run(100, 1, 5_000,
+            prepare: world =>
+            {
+                if (!healEnabled)
+                    world.ApplyDamage(world.Player.ObjectId, 70);
+            },
+            configure: ui => Assert.True(ui.SetControl("heal", SettingValue.FromBool(healEnabled))));
+
+        Assert.DoesNotContain(attempts, a => a.ActualId == VercureId);
+    }
+
+    [Fact]
+    public void AutoHealIgnoresUnreachableInjuredAlly()
+    {
+        var attempts = Run(100, 1, 5_000,
+            prepare: world => PlaceAllies(world, (InjuredAlly, 30u, 40f)));
+
+        Assert.DoesNotContain(attempts, a => a.ActualId == VercureId);
     }
 
     [Fact]
@@ -511,6 +558,33 @@ public sealed class RedMageCombatRunTests
         CombatFrame captured = default;
         Assert.True(harness.Publish(frame => captured = frame));
         return captured;
+    }
+
+    /// <summary>在 prepare 阶段把受伤队友同时写入队伍表与实体表（目标解析需要实体在场）。</summary>
+    private static void PlaceAllies(SimulatedCombatWorld world, params (ulong Id, uint Hp, float X)[] allies)
+    {
+        var members = new PartyMemberSnapshot[allies.Length];
+        var entities = new List<SimEntity>();
+        for (var i = 0; i < allies.Length; i++)
+        {
+            var (id, hp, x) = allies[i];
+            members[i] = new PartyMemberSnapshot((byte)(i + 2), id, JobId.Paladin, 100, hp, 100, 10_000, 10_000, false)
+            {
+                IsTargetable = true, HitboxRadiusYalms = 0.5f,
+                PositionYalms = new Vector3(x, 0, 0), Role = JobRole.Tank
+            };
+            entities.Add(new SimEntity(new(id, 0, CombatEntityCategory.PartyMember, new Vector3(x, 0, 0), 0.5f,
+                0, false, false, null, null, true, false, false, true, hp, 100, 10_000, 10_000, null), $"Ally {id}"));
+        }
+
+        world.SetParty(members);
+        world.SetEntities([
+            new SimEntity(new(worldSelfId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f,
+                0, false, false, null, null, true, false, false, true, 100, 100, 10_000, 10_000, null), "Player"),
+            new SimEntity(new(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 2.5f), 0.5f,
+                0, false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: true), "Enemy 0"),
+            .. entities
+        ]);
     }
 
     private static Vector3 PackPosition(int index) => index switch

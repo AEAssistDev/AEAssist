@@ -44,6 +44,7 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
                 policy.SetActions(context.ReadBool(RedMageSettings.Corps), context.ReadBool(RedMageSettings.Engage),
                     context.ReadBool(RedMageSettings.Displace), context.ReadBool(RedMageSettings.ReserveCorps),
                     context.ReadBool(RedMageSettings.ReserveDisplace));
+                policy.SetHeal(context.ReadBool(RedMageSettings.Heal));
                 policy.Observe(frame);
             })
             .Resolver(ResolverLane.Gcd, "redmage-gcd", (frame, _) => policy.Gcd(frame))

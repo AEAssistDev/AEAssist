@@ -13,6 +13,7 @@ internal static class RedMageSettings
     public const string Displace = "auto-displacement";
     public const string ReserveCorps = "reserve-corps";
     public const string ReserveDisplace = "reserve-displacement";
+    public const string Heal = "heal";
     public const string OverlayPaneControls = "controls";
 
     /// <summary>赤魔法师声明的完整 UI、更新日志与浮层窗格。</summary>
@@ -42,6 +43,14 @@ internal static class RedMageSettings
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_corps_hint", includeInOverlay: true)
             .AddToggle(ReserveDisplace, "ai.rdm.reserve_displace", "ai.rdm.short.reserve_displace", defaultValue: false,
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_displace_hint", includeInOverlay: true)
+            // 治疗：自身或可达队友血量低于阈值时自动赤治疗。
+            .AddToggle(Heal, "ai.rdm.heal", "ai.rdm.short.heal", defaultValue: true,
+                sectionKey: "ai.rdm.section.healing", descriptionKey: "ai.rdm.heal_hint", includeInOverlay: true)
+            .AddChangelog(
+                "7.58.1",
+                "2026-12-14",
+                "ai.rdm.changelog.7_58_1.title",
+                "ai.rdm.changelog.7_58_1.heal")
             .AddChangelog(
                 "7.58.0",
                 "2026-12-11",

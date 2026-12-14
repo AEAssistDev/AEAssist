@@ -14,6 +14,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private const long UrgentProcMs = 4_500;
     private const long EmboldenHoldWindowMs = 15_000;
     private const long ChargeOvercapBufferMs = 5_000;
+    private const int HealHpPercent = 40;
 
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
@@ -22,10 +23,13 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool _autoDisplace;
     private bool _reserveCorps;
     private bool _reserveDisplace;
+    private bool _autoHeal = true;
 
     public void SetActions(bool corps, bool engage, bool displace, bool reserveCorps, bool reserveDisplace) =>
         (_autoCorps, _autoEngage, _autoDisplace, _reserveCorps, _reserveDisplace) =
             (corps, engage, displace, reserveCorps, reserveDisplace);
+
+    public void SetHeal(bool heal) => _autoHeal = heal;
     private bool _countdownPull;
     internal bool CustomOpener { get; set; } = true;
     private bool _firstBlade;
@@ -88,9 +92,55 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
     public ResolverResult Gcd(ICombatFrame frame)
     {
+        if (TryHeal(frame, out var heal))
+        {
+            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "rdm-heal", in heal);
+            return heal;
+        }
+
         var result = TrySuggested(frame, ActionKind.Gcd, out var suggested) ? suggested : PickGcd(frame);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "rdm-gcd", in result);
         return result;
+    }
+
+    /// <summary>
+    /// 自身或可达队友血量低于阈值时，对血量最低者施放赤治疗。治疗走 GCD 且目标为友方，
+    /// 因此放在 GCD 决策最前，但仍受提交窗口、等级与技能就绪约束。
+    /// </summary>
+    private bool TryHeal(ICombatFrame frame, out ResolverResult result)
+    {
+        result = ResolverResult.NoDecision;
+        if (!_autoHeal || !frame.ExecutionWindow.CanSubmitGcd
+            || !TryState(frame, out var level, out _)
+            || level < VercureLevel || !Ready(frame, Vercure))
+            return false;
+
+        ulong targetId = 0;
+        var lowest = HealHpPercent;
+        if (frame.Player is { IsDead: false, ObjectId: not 0 } player
+            && FrameQuery.HpPercent(player) is { } selfHp && selfHp < lowest)
+        {
+            lowest = selfHp;
+            targetId = player.ObjectId;
+        }
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (!PartyQuery.IsAllyReachable(frame, member, HealRange)
+                || FrameQuery.HpPercent(member) is not { } hp || hp >= lowest)
+                continue;
+            lowest = hp;
+            targetId = member.ObjectId;
+        }
+
+        if (targetId == 0)
+            return false;
+
+        var target = targetId == frame.Player.ObjectId
+            ? ActionTarget.Self
+            : ActionTarget.ForObjectId(targetId);
+        result = IntentBuild.Gcd(Vercure.Key, target);
+        return true;
     }
 
     public ResolverResult Ogcd(ICombatFrame frame)
