@@ -35,8 +35,10 @@ internal static class RedMageOpener
             if (frame.Encounter.InCombat != true) return PlanStepResult.Wait;
             var index = int.Parse(context.StepKey.AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
             var action = Sequence[index];
-            if ((action.Key == CorpsACorps.Key && !context.ReadBool(RedMageSettings.Corps))
-                || (action.Key == Engagement.Key && !context.ReadBool(RedMageSettings.Engage)))
+            if ((action.Key == CorpsACorps.Key && (!context.ReadBool(RedMageSettings.Corps)
+                    || !RedMagePolicy.CanSpendCharge(frame, action, context.ReadBool(RedMageSettings.ReserveCorps))))
+                || (action.Key == Engagement.Key && (!context.ReadBool(RedMageSettings.Engage)
+                    || !RedMagePolicy.CanSpendCharge(frame, action, context.ReadBool(RedMageSettings.ReserveDisplace)))))
                 return PlanStepResult.Skip;
             if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, ManaficationStatus) > 0)
                 action = index switch { 8 => RangedRiposte, 10 => RangedZwerchhau, 12 => RangedRedoublement, _ => action };

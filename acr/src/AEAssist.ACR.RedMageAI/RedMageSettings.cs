@@ -11,6 +11,8 @@ internal static class RedMageSettings
     public const string Corps = "auto-corps";
     public const string Engage = "auto-engagement";
     public const string Displace = "auto-displacement";
+    public const string ReserveCorps = "reserve-corps";
+    public const string ReserveDisplace = "reserve-displacement";
     public const string OverlayPaneControls = "controls";
 
     /// <summary>赤魔法师声明的完整 UI、更新日志与浮层窗格。</summary>
@@ -35,6 +37,11 @@ internal static class RedMageSettings
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.engage_hint", includeInOverlay: true)
             .AddToggle(Displace, "ai.rdm.displace", "ai.rdm.short.displace", defaultValue: false,
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.displace_hint", includeInOverlay: true)
+            // 短兵相接与移转分别保留一层，交剑与移转共用充能。
+            .AddToggle(ReserveCorps, "ai.rdm.reserve_corps", "ai.rdm.short.reserve_corps", defaultValue: false,
+                sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_corps_hint", includeInOverlay: true)
+            .AddToggle(ReserveDisplace, "ai.rdm.reserve_displace", "ai.rdm.short.reserve_displace", defaultValue: false,
+                sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_displace_hint", includeInOverlay: true)
             .AddChangelog(
                 "7.58.0",
                 "2026-12-11",

@@ -20,9 +20,12 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool _autoCorps = true;
     private bool _autoEngage = true;
     private bool _autoDisplace;
+    private bool _reserveCorps;
+    private bool _reserveDisplace;
 
-    public void SetActions(bool corps, bool engage, bool displace) =>
-        (_autoCorps, _autoEngage, _autoDisplace) = (corps, engage, displace);
+    public void SetActions(bool corps, bool engage, bool displace, bool reserveCorps, bool reserveDisplace) =>
+        (_autoCorps, _autoEngage, _autoDisplace, _reserveCorps, _reserveDisplace) =
+            (corps, engage, displace, reserveCorps, reserveDisplace);
     private bool _countdownPull;
     internal bool CustomOpener { get; set; } = true;
     private bool _firstBlade;
@@ -428,16 +431,19 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
         // 6. 交剑与短兵相接：爆发期/终战倾泻，平时保留一层防溢出。
         var canEngage = _autoEngage && level >= EngagementLevel && Ready(frame, Engagement, native)
+            && CanSpendCharge(frame, Engagement, _reserveDisplace)
             && CanReach(frame, Engagement, target, MeleeRange);
         if (canEngage && (inBurst || downtimeImminent || WillCap(frame, Engagement, ChargeOvercapBufferMs)))
             return Strike(Engagement);
 
         if (_autoDisplace && Ready(frame, Displacement, native)
+            && CanSpendCharge(frame, Displacement, _reserveDisplace)
             && CanReach(frame, Displacement, target, DisplacementRange)
             && (inBurst || downtimeImminent || WillCap(frame, Displacement, ChargeOvercapBufferMs)))
             return Strike(Displacement);
 
         var canCorps = _autoCorps && level >= CorpsACorpsLevel && Ready(frame, CorpsACorps, native)
+            && CanSpendCharge(frame, CorpsACorps, _reserveCorps)
             && CanReach(frame, CorpsACorps, target, SpellRange);
         if (canCorps && (inBurst || downtimeImminent || WillCap(frame, CorpsACorps, ChargeOvercapBufferMs)))
             return Strike(CorpsACorps);
@@ -621,13 +627,15 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             return aero;
         if (canThunder && canAero)
         {
-            if (black < white)
-                return thunder;
-            if (white < black)
+            // 仅有一种预备时优先补另一种，除非会失衡或比补低侧多溢出魔元。
+            const int manaGain = 6;
+            if (verfireLeft > 0 && verstoneLeft == 0 && white + manaGain - black < ManaImbalanceThreshold
+                && (white + manaGain <= ManaCap || white == black))
                 return aero;
-            if (verfireLeft == 0 && verstoneLeft > 0)
+            if (verstoneLeft > 0 && verfireLeft == 0 && black + manaGain - white < ManaImbalanceThreshold
+                && (black + manaGain <= ManaCap || white == black))
                 return thunder;
-            return aero;
+            return black < white ? thunder : aero;
         }
 
         return PickJolt(frame, level, native, forecast);
@@ -685,6 +693,10 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             return Jolt;
         return null;
     }
+
+    // 开启保留后必须确认有两层，不能把即将恢复的充能算作可用。
+    internal static bool CanSpendCharge(ICombatFrame frame, ActionCatalogEntry action, bool reserve) =>
+        !reserve || FrameQuery.Action(frame, action.Key) is { CurrentCharges: >= 2 };
 
     private static bool WillCap(ICombatFrame frame, ActionCatalogEntry action, long withinMs) =>
         FrameQuery.Action(frame, action.Key) is

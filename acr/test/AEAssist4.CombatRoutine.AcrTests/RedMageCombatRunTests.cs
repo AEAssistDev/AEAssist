@@ -6,6 +6,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Jobs;
+using static AEAssist4.Jobs.RedMage.RedMageJobFacts;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
 using Microsoft.Extensions.DependencyInjection;
@@ -88,6 +89,38 @@ public sealed class RedMageCombatRunTests
     }
 
     [Theory]
+    [InlineData(true, false, 1, 2)]
+    [InlineData(false, true, 2, 1)]
+    [InlineData(true, true, 1, 1)]
+    public void OpenerSkipsReservedChargesAndCompletes(bool corps, bool displace, int dashes, int engagements)
+    {
+        var attempts = Run(100, 1, 45_000, countdownMs: 15_000, expectCompletedOpener: true, configure: ui =>
+        {
+            Assert.True(ui.SetControl("reserve-corps", SettingValue.FromBool(corps)));
+            Assert.True(ui.SetControl("reserve-displacement", SettingValue.FromBool(displace)));
+        });
+        Assert.Equal(dashes, attempts.Count(x => x.ActualId == 7506));
+        Assert.Equal(engagements, attempts.Count(x => x.ActualId == 16527));
+        Assert.Contains(attempts, x => x.ActualId == ResolutionId);
+    }
+
+    [Theory]
+    [InlineData(true, 16527u)]
+    [InlineData(false, 7515u)]
+    public void RegularBurstReservesDashAndSharedBackstepCharge(bool engage, uint expected)
+    {
+        var attempts = Run(100, 1, 20_000, configure: ui =>
+        {
+            Assert.True(ui.SetControl("auto-engagement", SettingValue.FromBool(engage)));
+            Assert.True(ui.SetControl("auto-displacement", SettingValue.FromBool(true)));
+            Assert.True(ui.SetControl("reserve-corps", SettingValue.FromBool(true)));
+            Assert.True(ui.SetControl("reserve-displacement", SettingValue.FromBool(true)));
+        });
+        Assert.Single(attempts, x => x.ActualId == 7506);
+        Assert.Equal(expected, Assert.Single(attempts, x => x.ActualId is 16527 or 7515).ActualId);
+    }
+
+    [Theory]
     [InlineData(15, 1, false, new uint[] { JoltId, VeraeroId, JoltId })]
     [InlineData(50, 1, false, new uint[] { JoltId, VeraeroId, VerthunderId })]
     [InlineData(100, 1, false, new uint[] { JoltIIIId, VeraeroIIIId, 45960 })]
@@ -99,6 +132,27 @@ public sealed class RedMageCombatRunTests
             prepare: world => world.SetEnemyList([Dummy]));
         var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).Select(x => x.ActualId).ToArray();
         Assert.Equal(expected, gcds.Take(expected.Length));
+    }
+
+    [Theory]
+    [InlineData(45, 40, VerfireReadyStatus, AccelerationStatus, VeraeroIIIId)]
+    [InlineData(40, 45, VerstoneReadyStatus, SwiftcastStatus, VerthunderIIIId)]
+    [InlineData(33, 10, VerfireReadyStatus, DualcastStatus, VeraeroIIIId)]
+    [InlineData(34, 10, VerfireReadyStatus, DualcastStatus, VerthunderIIIId)]
+    [InlineData(90, 94, VerstoneReadyStatus, DualcastStatus, VerthunderIIIId)]
+    [InlineData(90, 95, VerstoneReadyStatus, DualcastStatus, VeraeroIIIId)]
+    public void BurstInstantAvoidsOverwritingSingleProcUnlessManaWouldImbalanceOrOverflow(
+        byte white, byte black, uint proc, uint instant, uint expected)
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 2_000, prepare: world =>
+        {
+            var self = world.Player.ObjectId;
+            world.SetGauge(new(JobGaugeKind.RedMage, 1, null) { RedMage = new(white, black, 0) });
+            world.SetStatuses([new(self, EmboldenSelfStatus, self, 15_000, 1),
+                new(self, proc, self, 25_000, 1), new(self, instant, self, 8_000, 1)]);
+        });
+
+        Assert.Equal(expected, attempts.First(x => x.ActionKind == ActionKind.Gcd).ActualId);
     }
 
     [Theory]
@@ -300,7 +354,8 @@ public sealed class RedMageCombatRunTests
         bool disableAoe = false,
         bool dutyTargeting = false,
         Action<SimulatedCombatWorld>? prepare = null,
-        Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f, bool expectCompletedOpener = false)
+        Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f, bool expectCompletedOpener = false,
+        Action<IRotationUiSession>? configure = null)
     {
         var redMagePack = JobCatalog.For(JobId.RedMage)!;
         var world = new SimulatedCombatWorld();
@@ -368,6 +423,12 @@ public sealed class RedMageCombatRunTests
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
             host.MockFramework.TriggerFrame();
+            if (configure != null)
+            {
+                var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+                configure(ui);
+                ui.PublishFrame();
+            }
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = !dutyTargeting;
