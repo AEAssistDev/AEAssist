@@ -317,6 +317,29 @@ public sealed class RedMageCombatRunTests
     }
 
     [Fact]
+    public void AutoHealUsesCustomHigherThreshold()
+    {
+        // 55% 血量高于默认 40%，但低于自定义 60%，应当触发治疗。
+        var attempts = Run(100, 1, 5_000,
+            prepare: world => world.ApplyDamage(world.Player.ObjectId, 45),
+            configure: ui => Assert.True(ui.SetSetting("heal-threshold", SettingValue.FromFiniteDouble(60))));
+
+        var heal = attempts.First(a => a.ActualId == VercureId);
+        Assert.Equal(worldSelfId, heal.TargetObjectId);
+    }
+
+    [Fact]
+    public void AutoHealUsesCustomLowerThreshold()
+    {
+        // 30% 血量低于默认 40%，但高于自定义 20%，不应触发治疗。
+        var attempts = Run(100, 1, 5_000,
+            prepare: world => world.ApplyDamage(world.Player.ObjectId, 70),
+            configure: ui => Assert.True(ui.SetSetting("heal-threshold", SettingValue.FromFiniteDouble(20))));
+
+        Assert.DoesNotContain(attempts, a => a.ActualId == VercureId);
+    }
+
+    [Fact]
     public void JobDefinitionAndAcrSatisfyFactsHashControlSurfaceLocAndDebugPanelContracts()
     {
         var pack = JobCatalog.For(JobId.RedMage)!;

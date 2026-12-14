@@ -14,7 +14,6 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private const long UrgentProcMs = 4_500;
     private const long EmboldenHoldWindowMs = 15_000;
     private const long ChargeOvercapBufferMs = 5_000;
-    private const int HealHpPercent = 40;
 
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
@@ -24,12 +23,18 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool _reserveCorps;
     private bool _reserveDisplace;
     private bool _autoHeal = true;
+    private int _healHpThreshold = (int)RedMageSettings.DefaultHealThreshold;
 
     public void SetActions(bool corps, bool engage, bool displace, bool reserveCorps, bool reserveDisplace) =>
         (_autoCorps, _autoEngage, _autoDisplace, _reserveCorps, _reserveDisplace) =
             (corps, engage, displace, reserveCorps, reserveDisplace);
 
-    public void SetHeal(bool heal) => _autoHeal = heal;
+    /// <summary>更新自动治疗开关与血量阈值（百分比，已由滑块约束在 1–100）。</summary>
+    public void SetHeal(bool heal, double thresholdPercent)
+    {
+        _autoHeal = heal;
+        _healHpThreshold = (int)Math.Clamp(Math.Round(thresholdPercent), 1, 100);
+    }
     private bool _countdownPull;
     internal bool CustomOpener { get; set; } = true;
     private bool _firstBlade;
@@ -116,7 +121,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             return false;
 
         ulong targetId = 0;
-        var lowest = HealHpPercent;
+        var lowest = _healHpThreshold;
         if (frame.Player is { IsDead: false, ObjectId: not 0 } player
             && FrameQuery.HpPercent(player) is { } selfHp && selfHp < lowest)
         {

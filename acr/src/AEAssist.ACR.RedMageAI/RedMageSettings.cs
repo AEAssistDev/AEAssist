@@ -14,6 +14,8 @@ internal static class RedMageSettings
     public const string ReserveCorps = "reserve-corps";
     public const string ReserveDisplace = "reserve-displacement";
     public const string Heal = "heal";
+    public const string HealThreshold = "heal-threshold";
+    public const double DefaultHealThreshold = 40d;
     public const string OverlayPaneControls = "controls";
 
     /// <summary>赤魔法师声明的完整 UI、更新日志与浮层窗格。</summary>
@@ -46,6 +48,9 @@ internal static class RedMageSettings
             // 治疗：自身或可达队友血量低于阈值时自动赤治疗。
             .AddToggle(Heal, "ai.rdm.heal", "ai.rdm.short.heal", defaultValue: true,
                 sectionKey: "ai.rdm.section.healing", descriptionKey: "ai.rdm.heal_hint", includeInOverlay: true)
+            .AddSliderSetting(HealThreshold, "ai.rdm.heal_threshold", DefaultHealThreshold,
+                minimum: 1, maximum: 100, step: 1,
+                sectionKey: "ai.rdm.section.healing", descriptionKey: "ai.rdm.heal_threshold_hint")
             .AddChangelog(
                 "7.58.1",
                 "2026-12-14",
