@@ -258,7 +258,12 @@ public sealed class TimelineRepositoryTests
         Assert.Empty(config.Sources);
 
         Assert.True(service.AddSource("https://github.com/example/timelines", "Example", out var addError), addError);
-        Assert.True(await service.ProbeSourceAsync("https://github.com/example/timelines", TestContext.Current.CancellationToken));
+        // AddSource 已启动探测，等待它读完清单，避免第二次探测与卸载并发访问文件。
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        while (Assert.Single(service.Snapshot.Sources).State is TimelineRepositoryState.Idle or TimelineRepositoryState.Probing)
+            await Task.Delay(10, timeout.Token);
+        Assert.Equal(TimelineRepositoryState.Ready, Assert.Single(service.Snapshot.Sources).State);
         Assert.True(await service.InstallSourceAsync("https://github.com/example/timelines", TestContext.Current.CancellationToken));
 
         Assert.True(File.Exists(Path.Combine(timelinesRoot, "my-timelines", "encounters", "arcadion", "m9s.encounter.json")));
