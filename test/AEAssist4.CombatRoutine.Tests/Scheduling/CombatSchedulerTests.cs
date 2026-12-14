@@ -154,6 +154,31 @@ public sealed partial class CombatSchedulerTests
     }
 
     [Fact]
+    public void BossModForceCancelCastBlocksNewCastsWhileAllowingInstants()
+    {
+        var hardcast = Intent(10, ActionLane.Gcd);
+        var instant = Intent(11, ActionLane.Gcd);
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        using var rotation = new ScriptedRotation(
+            [new("spell", ResolverLane.Gcd), new("instant", ResolverLane.Gcd)],
+            [ResolverResult.Execute(hardcast), ResolverResult.Execute(instant)]);
+        ActionStateSnapshot[] spells =
+        [
+            ItemState(hardcast.ActionKey, 0) with { CastTimeMs = 1_500, ResolvedId = 10 },
+            ItemState(instant.ActionKey, 0) with { CastTimeMs = 0, ResolvedId = 11 }
+        ];
+        WithFrame(frame => scheduler.ExecuteFrame(frame with { ActionStates = spells },
+            State(100, gcd: 0) with { ForceCancelCast = true }, host, rotation, true, false));
+
+        Assert.Equal(11u, Assert.Single(scheduler.Attempts).ActualId);
+        var block = Assert.IsType<CastBlockVerdict>(scheduler.Verdicts.LastCastBlock);
+        Assert.True(block.ForceCancelCast);
+        Assert.False(block.Movement);
+        Assert.Equal(1_500L, block.CastTimeMs);
+    }
+
+    [Fact]
     public void CorrelationDeduplicatesBatchIdentityAndMatchesAttemptsFifo()
     {
         var scheduler = new CombatScheduler();

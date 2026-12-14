@@ -161,12 +161,18 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["latencyMs"] = state.LatencyMs;
         target["safetyMarginMs"] = state.SafetyMarginMs;
         target["weaveLockBudgetMs"] = state.WeaveLockBudgetMs;
+        target["actionsSuppressed"] = state.ActionsSuppressed;
+        target["desiredPositional"] = snapshot.DesiredPositional;
         target["bossMod"] = new JsonObject
         {
             ["holdCasts"] = state.HoldCasts,
+            ["forceCancelCast"] = state.ForceCancelCast,
+            ["suppressActions"] = state.SuppressActions,
+            ["externalNoCasting"] = state.ExternalNoCasting,
             ["maxCastTimeMs"] = state.MaxCastTimeMs,
             ["raidwideAtMs"] = state.RaidwideAtMs,
-            ["tankBusterAtMs"] = state.TankBusterAtMs
+            ["tankBusterAtMs"] = state.TankBusterAtMs,
+            ["knockbackAtMs"] = state.KnockbackAtMs
         };
     }
 
@@ -254,7 +260,7 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["lastCastBlock"] = verdicts.LastCastBlock is { } block
             ? new JsonObject
             {
-                ["reason"] = block.Movement ? "BossModMovement" : "BossModCastTimeLimit",
+                ["reason"] = block.ForceCancelCast ? "BossModForceCancelCast" : block.Movement ? "BossModMovement" : "BossModCastTimeLimit",
                 ["actionKey"] = block.ActionKey.Value,
                 ["actualId"] = block.ActualId,
                 ["castTimeMs"] = block.CastTimeMs,

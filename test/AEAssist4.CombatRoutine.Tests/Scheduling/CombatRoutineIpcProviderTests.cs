@@ -1,0 +1,363 @@
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Samurai;
+using AEAssist4.Simulation;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
+using Xunit;
+using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// 校验 AEAssist4 对外暴露的 5 条反向联动 IPC 通道：自动循环活跃态、期望身位广播去重以及外部定时停手/解除。
+public sealed class CombatRoutineIpcProviderTests
+{
+    [Fact]
+    public void ExposesAutorotationActiveAndPublishesPositionalChangesWithoutSteadyStateDuplicates()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with
+        {
+            Job = JobId.Samurai,
+            Role = JobRole.MeleeDps,
+            Level = 100
+        });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        var target = player with
+        {
+            ObjectId = 9,
+            DataId = 200,
+            Category = CombatEntityCategory.Hostile,
+            IsHostile = true,
+            InCombat = true
+        };
+        world.SetEntities([new(player, "Player"), new(target, "Boss")]);
+        world.SetCurrentTarget(9);
+        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([
+            SimulatedActionSpec.Gcd(SamuraiActions.Jinpu.CanonicalId, rangeYalms: 3f) with { ComboDurationMs = 30_000 },
+            SimulatedActionSpec.Gcd(SamuraiActions.Shifu.CanonicalId, rangeYalms: 3f) with { ComboDurationMs = 30_000 }
+        ]);
+        Assert.True(world.TryUseAction(SamuraiActions.Jinpu.CanonicalId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(9)).Succeeded);
+
+        var ipc = new InMemoryIpcHub();
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            world, auras, CombatRoutineServiceStubs.Client(), world, config, ipc.Plugins,
+            new EncounterTimelineLoader(), null, new WorldProbe(config, world, auras));
+        service.IsEnabled = true;
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        // 尚未加载 ACR 时 AutorotationActive 为 false，且不对外广播身位。
+        Assert.False(ipc.InvokeAutorotationActive());
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(MeleePositionalAdvisor.None, ipc.InvokeGetDesiredPositional());
+        Assert.Empty(ipc.PositionalChanges);
+
+        InstallDummyRotation(service, JobId.Samurai);
+        Assert.True(ipc.InvokeAutorotationActive());
+
+        // 首帧变为 Rear (1)，随后稳态帧不再重复发变更事件。
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(MeleePositionalAdvisor.Rear, ipc.InvokeGetDesiredPositional());
+        Assert.Equal(new byte[] { MeleePositionalAdvisor.Rear }, ipc.PositionalChanges);
+
+        // 连击变为 Shifu 后切换为 Flank (2)。
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(SamuraiActions.Shifu.CanonicalId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(9)).Succeeded);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(MeleePositionalAdvisor.Flank, ipc.InvokeGetDesiredPositional());
+        Assert.Equal(new byte[] { MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Flank }, ipc.PositionalChanges);
+
+        // 暂停后 AutorotationActive 为 false，同时对外归零并推送 0。
+        service.IsPaused = true;
+        Assert.False(ipc.InvokeAutorotationActive());
+        Assert.Equal(MeleePositionalAdvisor.None, ipc.InvokeGetDesiredPositional());
+        Assert.Equal(new byte[] { MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.None }, ipc.PositionalChanges);
+    }
+
+    [Fact]
+    public void TriggerNoCastingSuppressesActionsUntilDurationExpiresOrEndNoCastingAndDoesNotMutateUserPause()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.Samurai, Role = JobRole.MeleeDps, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        var target = player with
+        {
+            ObjectId = 9,
+            DataId = 200,
+            Category = CombatEntityCategory.Hostile,
+            IsHostile = true,
+            InCombat = true
+        };
+        world.SetEntities([new(player, "Player"), new(target, "Boss")]);
+        world.SetCurrentTarget(9);
+        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.Declare(SimulatedActionSpec.Gcd(SamuraiActions.Hakaze.CanonicalId, rangeYalms: 3f));
+
+        var suppressCalls = 0;
+        IMemApiAction worldActions = world;
+        var countingActions = DispatchProxyStub.Create<IMemApiAction>((method, args) =>
+        {
+            if (method.Name == nameof(IMemApiAction.SuppressCombatActions))
+            {
+                suppressCalls++;
+                return null;
+            }
+            return method.Invoke(worldActions, args);
+        });
+
+        var ipc = new InMemoryIpcHub();
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            countingActions, auras, CombatRoutineServiceStubs.Client(), world, config, ipc.Plugins,
+            new EncounterTimelineLoader(), null, new WorldProbe(config, world, auras));
+        service.IsEnabled = true;
+
+        InstallSamuraiGcdRotation(service);
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        // 非法或 0 时长不触发停手。
+        ipc.InvokeTriggerNoCasting(0f);
+        ipc.InvokeTriggerNoCasting(float.NaN);
+        ipc.InvokeTriggerNoCasting(-1f);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.ExternalNoCasting);
+        Assert.False(service.Snapshot.HostState.ActionsSuppressed);
+        Assert.Equal(0, suppressCalls);
+
+        // 触发 0.5s 停手：不改动用户 IsPaused，抑制动作执行并调用 SuppressCombatActions。
+        var requestsBefore = world.ActionRequests;
+        ipc.InvokeTriggerNoCasting(0.5f);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.IsPaused);
+        Assert.True(ipc.InvokeAutorotationActive());
+        Assert.True(service.Snapshot.HostState.ExternalNoCasting);
+        Assert.True(service.Snapshot.HostState.ActionsSuppressed);
+        Assert.Equal(requestsBefore, world.ActionRequests);
+        Assert.Equal(1, suppressCalls);
+
+        // EndNoCasting 立即解除外部停手；推进 GCD 冷却后可正常出手。
+        ipc.InvokeEndNoCasting();
+        world.Advance(2_500);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.ExternalNoCasting);
+        Assert.False(service.Snapshot.HostState.ActionsSuppressed);
+        Assert.True(world.ActionRequests > requestsBefore);
+
+        // 重新触发 0.3s 后推进时间超过窗口，自动恢复。
+        ipc.InvokeTriggerNoCasting(0.3f);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.True(service.Snapshot.HostState.ExternalNoCasting);
+
+        world.Advance(300);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.ExternalNoCasting);
+
+        // PvP 下不触发外部停手。
+        ipc.InvokeTriggerNoCasting(2.0f);
+        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = true, DutyState = DutyState.InProgress });
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.ExternalNoCasting);
+    }
+
+    private static void InstallDummyRotation(CombatRoutineService service, JobId job)
+    {
+        var sessionKey = PackageSessionKey.Create("ipc-test");
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, () => { });
+        var catalog = new ActionCatalog([]);
+        ResolverCallback resolve = (_, _) => ResolverResult.NoDecision;
+        var frozen = AEAssist4.CombatRoutine.Contracts.Rotation.Create()
+            .ActionCatalog(catalog)
+            .Resolver(ResolverLane.Gcd, "noop", resolve)
+            .Freeze();
+        var metadata = new RotationMetadata(
+            new RotationIdentity(new PackageId("ipc.test"), new RotationId("ipc.test.rot")),
+            "ipc-test",
+            "test",
+            [job],
+            1,
+            100,
+            "Combat",
+            ResolverRegistrations: frozen.Resolvers,
+            ActionCatalog: catalog);
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:noop"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
+        var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("ipc-test", "ipc-test.dll", proxy, ui, metadata.Identity, sessionKey));
+    }
+
+    private static void InstallSamuraiGcdRotation(CombatRoutineService service)
+    {
+        var sessionKey = PackageSessionKey.Create("ipc-sam");
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, () => { });
+        var intent = new ActionIntent(SamuraiActions.Hakaze.Key, ContractActionKind.Gcd, ActionLane.Gcd, ActionTarget.CurrentTarget, Source: "test");
+        var catalog = new ActionCatalog([
+            new(SamuraiActions.Hakaze.Key, ContractActionKind.Gcd, SamuraiActions.Hakaze.CanonicalId, ActionTargetCompatibility.Hostile, false)
+        ]);
+        ResolverCallback resolve = (_, _) => ResolverResult.Execute(intent);
+        var frozen = AEAssist4.CombatRoutine.Contracts.Rotation.Create()
+            .ActionCatalog(catalog)
+            .Resolver(ResolverLane.Gcd, "rule", resolve)
+            .Freeze();
+        var metadata = new RotationMetadata(
+            new RotationIdentity(new PackageId("ipc.sam"), new RotationId("ipc.sam.rot")),
+            "ipc-sam",
+            "test",
+            [JobId.Samurai],
+            1,
+            100,
+            "Combat",
+            ResolverRegistrations: frozen.Resolvers,
+            ActionCatalog: catalog);
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:rule"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
+        var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("ipc-sam", "ipc-sam.dll", proxy, ui, metadata.Identity, sessionKey));
+    }
+
+    private static CombatRoutineHotkeys CreateHotkeys(RecordingDispatcher dispatcher) =>
+        new(new RotationUiService(), dispatcher, new RecordingInput
+        {
+            State = new(IsFocused: true, IsTyping: false, IsPaused: false, InCombat: true,
+                PressedKeys: new HashSet<int>(), Control: false, Shift: false, Alt: false)
+        }, new HotkeyCapture());
+
+    private sealed class InMemoryIpcHub
+    {
+        private Func<bool>? _autorotationActive;
+        private Func<byte>? _getDesiredPositional;
+        private Action<float>? _triggerNoCasting;
+        private Action? _endNoCasting;
+
+        public List<byte> PositionalChanges { get; } = [];
+        public IDalamudPluginInterface Plugins { get; }
+
+        public InMemoryIpcHub()
+        {
+            var autorotationProvider = DispatchProxyStub.Create<ICallGateProvider<bool>>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case "RegisterFunc":
+                        _autorotationActive = (Func<bool>)args![0]!;
+                        return true;
+                    case "UnregisterFunc":
+                        _autorotationActive = null;
+                        return null;
+                    default:
+                        return DispatchProxyStub.Default(method.ReturnType);
+                }
+            });
+            var getPositionalProvider = DispatchProxyStub.Create<ICallGateProvider<byte>>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case "RegisterFunc":
+                        _getDesiredPositional = (Func<byte>)args![0]!;
+                        return true;
+                    case "UnregisterFunc":
+                        _getDesiredPositional = null;
+                        return null;
+                    default:
+                        return DispatchProxyStub.Default(method.ReturnType);
+                }
+            });
+            var changedProvider = DispatchProxyStub.Create<ICallGateProvider<byte, object?>>((method, args) =>
+            {
+                if (method.Name == "SendMessage")
+                    PositionalChanges.Add((byte)args![0]!);
+                return null;
+            });
+            var triggerProvider = DispatchProxyStub.Create<ICallGateProvider<float, object?>>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case "RegisterAction":
+                        _triggerNoCasting = (Action<float>)args![0]!;
+                        return true;
+                    case "UnregisterAction":
+                        _triggerNoCasting = null;
+                        return null;
+                    default:
+                        return DispatchProxyStub.Default(method.ReturnType);
+                }
+            });
+            var endProvider = DispatchProxyStub.Create<ICallGateProvider<object?>>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case "RegisterAction":
+                        _endNoCasting = (Action)args![0]!;
+                        return true;
+                    case "UnregisterAction":
+                        _endNoCasting = null;
+                        return null;
+                    default:
+                        return DispatchProxyStub.Default(method.ReturnType);
+                }
+            });
+
+            Plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) => method.Name switch
+            {
+                "GetPluginConfigDirectory" => Path.GetTempPath(),
+                "get_InstalledPlugins" => Array.Empty<IExposedPlugin>(),
+                "GetIpcProvider" => args?[0] switch
+                {
+                    CombatRoutineIpcProvider.AutorotationActiveChannel => autorotationProvider,
+                    CombatRoutineIpcProvider.GetDesiredPositionalChannel => getPositionalProvider,
+                    CombatRoutineIpcProvider.DesiredPositionalChangedChannel => changedProvider,
+                    CombatRoutineIpcProvider.TriggerNoCastingChannel => triggerProvider,
+                    CombatRoutineIpcProvider.EndNoCastingChannel => endProvider,
+                    _ => throw new NotImplementedException()
+                },
+                "GetIpcSubscriber" => DispatchProxyStub.Default(method.ReturnType),
+                _ => DispatchProxyStub.Default(method.ReturnType)
+            });
+        }
+
+        public bool InvokeAutorotationActive() => _autorotationActive?.Invoke() ?? false;
+        public byte InvokeGetDesiredPositional() => _getDesiredPositional?.Invoke() ?? 0;
+        public void InvokeTriggerNoCasting(float duration) => _triggerNoCasting?.Invoke(duration);
+        public void InvokeEndNoCasting() => _endNoCasting?.Invoke();
+    }
+}

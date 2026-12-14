@@ -44,6 +44,8 @@ public sealed class CombatScheduler
     private long _executingFrame = long.MinValue;
     // 最后一次已知的帧时间戳（供帧外暂停/停止/卸载/换 scope 使用）；首帧前为 0。
     private long _lastFrameMs;
+    private uint _lastGcdActionId;
+    private long _lastGcdCycle = -1;
     private bool _submittedThisFrame;
     private bool _stopped;
     /// <summary>开怪窗口还剩多少毫秒（0 = 没开）。诊断心跳与离线用例读这一个读数。</summary>
@@ -115,6 +117,8 @@ public sealed class CombatScheduler
     // 最近一帧的宿主状态（GCD/动画锁/周期号/weave 上限），供调试投影查询。
     // 调试 RPC 读到的是上一帧结束时的状态：排空优先级 0、帧协调器 5，`PackageView` 只在协调器内改写。
     public ExecutionHostState LastHostState { get; private set; }
+    // 当前 GCD 周期内已提交的 GCD 实际动作 ID（供近战身位广播第一层使用）。
+    internal uint LastGcdActionId => _lastGcdActionId;
 
     // 仅测试与 Benchmark 使用；生产路径由 InstallPublication 装载。
     public void RegisterPlans(IEnumerable<PlanDefinition> plans) => _plan.RegisterPlans(plans);
@@ -150,6 +154,8 @@ public sealed class CombatScheduler
         _observedTerritory = null;
         _observedRuntimeSession = null;
         _observedJob = null;
+        _lastGcdActionId = 0;
+        _lastGcdCycle = -1;
         _pullWindow.Reset();
         _diagnostics.ResetGates();
         _epoch++;
@@ -224,6 +230,8 @@ public sealed class CombatScheduler
     {
         if (_stopped) return;
         _stopped = true;
+        _lastGcdActionId = 0;
+        _lastGcdCycle = -1;
         _manualActions.Reset();
         BeginDetachedSettlement();
         _attempts.CancelSubmitted(_onAttemptTransition);
@@ -258,6 +266,8 @@ public sealed class CombatScheduler
     {
         if (_stopped) return;
         _stopped = true;
+        _lastGcdActionId = 0;
+        _lastGcdCycle = -1;
         _manualActions.Reset();
         _settleAtMs = frame.Header.SampledAtMs;
         _settleRotation = rotation;
@@ -394,6 +404,11 @@ public sealed class CombatScheduler
             ? inputFrame with { BurstDisabled = burstDisabled, AoeDisabled = aoeDisabled }
             : inputFrame;
         paused |= hostState.ActionsSuppressed;
+        if (!enabled || paused || _stopped || hostState.GcdCycle != _lastGcdCycle)
+        {
+            _lastGcdActionId = 0;
+            _lastGcdCycle = hostState.GcdCycle;
+        }
         LastResult = default;
         _executingFrame = frame.Header.SampledAtMs;
         _submittedThisFrame = false;
@@ -409,7 +424,7 @@ public sealed class CombatScheduler
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
         if (frame.BurstDisabled || frame.AoeDisabled)
             _priority.Queue.CancelDisabledActions(hostState.NowMs, frame.BurstDisabled, frame.AoeDisabled);
-        var packageFrame = PackageView(in frame, hostState.HoldCasts);
+        var packageFrame = PackageView(in frame, hostState.HoldCasts || hostState.ForceCancelCast);
         LastFrame = packageFrame;
         LastHostState = hostState;
         // 帧时间轴的"最后一次已知时间"就在这一行定下来：它是帧外入口（Stop / UnloadPublication /
@@ -424,7 +439,7 @@ public sealed class CombatScheduler
         if (!enabled || paused || _stopped)
             return LastResult;
 
-        var castGate = new CastSubmissionGate(hostState.HoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs);
+        var castGate = new CastSubmissionGate(hostState.HoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast);
         var decision = SelectIntent(in frame, in packageFrame, hostState, host, rotation, castGate);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {
@@ -499,7 +514,8 @@ public sealed class CombatScheduler
         if (_frameworkActionDecision is { } framework && LastWindow.PrePullOpenMs is not > 0)
         {
             var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
-            var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame, hostState.HoldCasts);
+            var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame,
+                hostState.HoldCasts || hostState.ForceCancelCast, hostState.KnockbackAtMs, _hasSubmittedAction);
             if (selection is { } action && !castGate.Blocks(action.Intent.Kind, action.CastTimeMs, action.Intent.ActionKey, action.ActionId)
                 && PrepareFrameworkAction(frame, action) is { Intent: not null } prepared)
                 return prepared;
@@ -811,6 +827,12 @@ public sealed class CombatScheduler
         _submittedThisFrame = true;
         if (!host.Request(intent, frozen.ActualId, frozen.Target.Value))
             return Fail(ContractErrorCode.RequestNotAccepted, intent);
+
+        if (intent.Lane == ActionLane.Gcd)
+        {
+            _lastGcdActionId = frozen.ActualId;
+            _lastGcdCycle = state.GcdCycle;
+        }
 
         var id = new AttemptId(_epoch, _attempts.NextSequence());
         var boundary = frame.Events.Events.Length > 0 ? frame.Events.Events.Span[^1].SourceSequence : 0;

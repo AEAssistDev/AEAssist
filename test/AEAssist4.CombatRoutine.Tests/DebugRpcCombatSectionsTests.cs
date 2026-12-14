@@ -54,12 +54,18 @@ public sealed class DebugRpcCombatSectionsTests
         using var rotation = new ScriptedRotation([new("spell", ResolverLane.Gcd)], [ResolverResult.Execute(cast)]);
         SchedulerScaffold.WithFrame(frame => scheduler.ExecuteFrame(
             frame with { ActionStates = new[] { SchedulerScaffold.ItemState(cast.ActionKey, 0) with { CastTimeMs = 1500 } } },
-            SchedulerScaffold.State(100, gcd: 0) with { MaxCastTimeMs = 500, TankBusterAtMs = 1500 },
+            SchedulerScaffold.State(100, gcd: 0) with { MaxCastTimeMs = 500, TankBusterAtMs = 1500, KnockbackAtMs = 2500 },
             new Host(), rotation, true, false));
 
         var projector = new DebugProjector([Provider(scheduler)]);
         Assert.Equal(500L, projector.Query("state.bossMod.maxCastTimeMs").Node!.GetValue<long>());
         Assert.Equal(1500L, projector.Query("state.bossMod.tankBusterAtMs").Node!.GetValue<long>());
+        Assert.False(projector.Query("state.bossMod.forceCancelCast").Node!.GetValue<bool>());
+        Assert.False(projector.Query("state.bossMod.suppressActions").Node!.GetValue<bool>());
+        Assert.False(projector.Query("state.bossMod.externalNoCasting").Node!.GetValue<bool>());
+        Assert.Equal(2500L, projector.Query("state.bossMod.knockbackAtMs").Node!.GetValue<long>());
+        Assert.False(projector.Query("state.actionsSuppressed").Node!.GetValue<bool>());
+        Assert.Equal((byte)0, projector.Query("state.desiredPositional").Node!.GetValue<byte>());
         Assert.Equal("BossModCastTimeLimit", projector.Query("verdicts.lastCastBlock.reason").Node!.GetValue<string>());
         Assert.Equal(1500L, projector.Query("verdicts.lastCastBlock.castTimeMs").Node!.GetValue<long>());
     }

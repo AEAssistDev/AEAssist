@@ -15,20 +15,32 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint LucidDreamingStatusId = 1204;
     private const uint PelotonId = 7557;
     private const uint PelotonStatusId = 1199;
+    private const uint ArmsLengthId = 7548;
+    private const uint SurecastId = 7559;
+    private const uint ArmsLengthStatusId = 1209;
+    private const uint SurecastStatusId = 160;
+    private const uint InnerStrengthStatusId = 2663;
+    private const uint DiamondbackStatusId = 1722;
+    private const uint LostManawallStatusId = 2345;
+    private const long AntiKnockbackApplicationMarginMs = 650;
     private const long RetryDelayMs = 250;
     private static readonly ActionCatalogKey SecondWindKey = new("host.action.second-wind");
     private static readonly ActionCatalogKey LucidDreamingKey = new("host.action.lucid-dreaming");
     private static readonly ActionCatalogKey PelotonKey = new("host.action.peloton");
     private static readonly ActionCatalogKey TankStanceKey = new("host.action.tank-stance");
+    private static readonly ActionCatalogKey ArmsLengthKey = new("host.action.arms-length");
+    private static readonly ActionCatalogKey SurecastKey = new("host.action.surecast");
     private readonly FrameworkRaiseDecision _raise = new(settings, actions);
     private readonly FrameworkInterruptDecision _interrupt = new(settings, actions);
     private long _secondWindRetryAtMs = long.MinValue;
     private long _lucidDreamingRetryAtMs = long.MinValue;
     private long _pelotonRetryAtMs = long.MinValue;
     private long _tankStanceRetryAtMs = long.MinValue;
+    private long _antiKnockbackRetryAtMs = long.MinValue;
 
     public static bool OwnsKey(ActionCatalogKey key) =>
         key == SecondWindKey || key == LucidDreamingKey || key == PelotonKey || IsTankStance(key)
+        || key == ArmsLengthKey || key == SurecastKey
         || FrameworkRaiseDecision.OwnsKey(key) || FrameworkInterruptDecision.OwnsKey(key);
 
     public static bool IsRaise(ActionCatalogKey key) => FrameworkRaiseDecision.IsRaise(key);
@@ -44,6 +56,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             _pelotonRetryAtMs = nowMs + RetryDelayMs;
         else if (key == TankStanceKey)
             _tankStanceRetryAtMs = nowMs + RetryDelayMs;
+        else if (key == ArmsLengthKey || key == SurecastKey)
+            _antiKnockbackRetryAtMs = nowMs + RetryDelayMs;
         else if (FrameworkRaiseDecision.OwnsKey(key))
             _raise.DelayRetryUntil(nowMs + RetryDelayMs);
         else if (FrameworkInterruptDecision.OwnsKey(key))
@@ -56,14 +70,16 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         _lucidDreamingRetryAtMs = long.MinValue;
         _pelotonRetryAtMs = long.MinValue;
         _tankStanceRetryAtMs = long.MinValue;
+        _antiKnockbackRetryAtMs = long.MinValue;
         _raise.DelayRetryUntil(long.MinValue);
         _interrupt.DelayRetryUntil(long.MinValue);
     }
 
-    public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame, bool holdCasts = false)
+    public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame,
+        bool holdCasts = false, long? knockbackAtMs = null, Func<uint, bool>? hasSubmittedAction = null)
     {
         holdFrame = false;
-        if (canUseOgcd && (_interrupt.Select(frame) ?? SelectSecondWind(frame)) is { } immediate)
+        if (canUseOgcd && (SelectAntiKnockback(frame, knockbackAtMs, hasSubmittedAction) ?? _interrupt.Select(frame) ?? SelectSecondWind(frame)) is { } immediate)
             return immediate;
         var raise = _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts);
         return raise is not null || holdFrame || !canUseOgcd
@@ -132,6 +148,47 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             return null;
 
         return SelfAbility(PelotonKey, PelotonId);
+    }
+
+    private FrameworkActionChoice? SelectAntiKnockback(in CombatFrame frame, long? knockbackAtMs, Func<uint, bool>? hasSubmittedAction)
+    {
+        if (!settings.AutoAntiKnockback || knockbackAtMs is not { } impactAtMs)
+            return null;
+
+        var now = frame.Header.SampledAtMs;
+        var remainingMs = impactAtMs - now;
+        if (now < _antiKnockbackRetryAtMs || remainingMs <= AntiKnockbackApplicationMarginMs || remainingMs > BossModRebornIpc.KnockbackLeadMs)
+            return null;
+
+        if (frame.Encounter is not { DutyState: DutyState.InProgress, InCombat: true, IsPvp: false }
+            || frame.Player is not { InCombat: true, IsDead: false, Role: var role })
+            return null;
+
+        var (key, actionId) = role switch
+        {
+            JobRole.Tank or JobRole.MeleeDps or JobRole.RangedDps => (ArmsLengthKey, ArmsLengthId),
+            JobRole.Healer or JobRole.MagicDps => (SurecastKey, SurecastId),
+            _ => default
+        };
+        if (actionId == 0 || hasSubmittedAction?.Invoke(actionId) == true
+            || HasKnockbackImmunity(frame, remainingMs) || !CanUse(actionId))
+            return null;
+
+        return SelfAbility(key, actionId);
+    }
+
+    private static bool HasKnockbackImmunity(in CombatFrame frame, long remainingMs)
+    {
+        var playerId = frame.Player.ObjectId;
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            if (status.TargetObjectId == playerId
+                && status.StatusId is ArmsLengthStatusId or SurecastStatusId or InnerStrengthStatusId
+                    or DiamondbackStatusId or LostManawallStatusId
+                && (status.RemainingMs is null || status.RemainingMs.Value > remainingMs))
+                return true;
+        }
+        return false;
     }
 
     private bool CanUse(uint actionId) => actions.IsUnlocked(actionId) && actions.IsLevelEnough(actionId) && actions.IsReady(actionId);

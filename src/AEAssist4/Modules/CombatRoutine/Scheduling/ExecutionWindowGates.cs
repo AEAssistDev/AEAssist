@@ -40,9 +40,9 @@ internal static class ExecutionWindowGates
 }
 
 // 在候选选择及最终提交时检查新的读条。瞬发与已提交的动作不受影响。
-internal readonly struct CastSubmissionGate(bool holdCasts, long? maxCastTimeMs, SchedulerDiagnostics? diagnostics = null, long atMs = 0)
+internal readonly struct CastSubmissionGate(bool holdCasts, long? maxCastTimeMs, SchedulerDiagnostics? diagnostics = null, long atMs = 0, bool forceCancelCast = false)
 {
-    public bool IsRestricted => holdCasts || maxCastTimeMs.HasValue;
+    public bool IsRestricted => holdCasts || forceCancelCast || maxCastTimeMs.HasValue;
 
     public bool Blocks(ICombatFrame frame, in ActionIntent intent)
     {
@@ -55,10 +55,10 @@ internal readonly struct CastSubmissionGate(bool holdCasts, long? maxCastTimeMs,
     public bool Blocks(ActionKind kind, long? castTimeMs, ActionCatalogKey key, uint? actionId)
     {
         if (kind is not (ActionKind.Gcd or ActionKind.Ogcd) || castTimeMs is not > 0
-            || !holdCasts && !(castTimeMs > maxCastTimeMs))
+            || !holdCasts && !forceCancelCast && !(castTimeMs > maxCastTimeMs))
             return false;
 
-        diagnostics?.NoteCastBlock(key, actionId, castTimeMs.Value, maxCastTimeMs, holdCasts, atMs);
+        diagnostics?.NoteCastBlock(key, actionId, castTimeMs.Value, maxCastTimeMs, holdCasts, atMs, forceCancelCast);
         return true;
     }
 }

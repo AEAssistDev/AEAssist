@@ -770,6 +770,12 @@ public sealed class RuntimePerfGateTests
         private readonly StubCallGateSubscriber<float> _timelineTankBuster = new(2.75f);
         private readonly StubCallGateSubscriber<float> _predictedTankBuster = new(1.75f);
         private readonly StubCallGateSubscriber<float> _maxCastTime = new(1.25f);
+        private readonly StubCallGateSubscriber<bool> _forceCancelCast = new(false);
+        private readonly StubCallGateSubscriber<bool> _forceCancelCastAi = new(false);
+        private readonly StubCallGateSubscriber<int> _specialModeType = new(0);
+        private readonly StubCallGateSubscriber<float> _specialModeIn = new(float.MaxValue);
+        private readonly StubCallGateSubscriber<float> _timelineKnockback = new(float.MaxValue);
+        private readonly StubCallGateSubscriber<float> _predictedKnockback = new(float.MaxValue);
 
         public StubBmrPluginInterface() : base(new MockUiBuilder()) { }
 
@@ -796,6 +802,12 @@ public sealed class RuntimePerfGateTests
             "BossMod.Timeline.NextTankbusterIn" => (ICallGateSubscriber<TRet>)(object)_timelineTankBuster,
             "BossMod.Hints.NextTankbusterDamageIn" => (ICallGateSubscriber<TRet>)(object)_predictedTankBuster,
             "BossMod.Hints.MaxCastTime" => (ICallGateSubscriber<TRet>)(object)_maxCastTime,
+            "BossMod.Hints.ForceCancelCastMechanic" => (ICallGateSubscriber<TRet>)(object)_forceCancelCast,
+            "BossMod.Hints.ForceCancelCastMechanicAI" => (ICallGateSubscriber<TRet>)(object)_forceCancelCastAi,
+            "BossMod.Hints.SpecialModeType" => (ICallGateSubscriber<TRet>)(object)_specialModeType,
+            "BossMod.Hints.SpecialModeIn" => (ICallGateSubscriber<TRet>)(object)_specialModeIn,
+            "BossMod.Timeline.NextKnockbackIn" => (ICallGateSubscriber<TRet>)(object)_timelineKnockback,
+            "BossMod.Hints.NextKnockbackIn" => (ICallGateSubscriber<TRet>)(object)_predictedKnockback,
             _ => throw new InvalidOperationException($"Unexpected IPC channel: {name}")
         };
     }

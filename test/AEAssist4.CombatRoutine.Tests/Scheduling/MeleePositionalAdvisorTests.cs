@@ -1,0 +1,295 @@
+using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Dragoon;
+using AEAssist4.Jobs.Monk;
+using AEAssist4.Jobs.Ninja;
+using AEAssist4.Jobs.Reaper;
+using AEAssist4.Jobs.Samurai;
+using AEAssist4.Jobs.Viper;
+using Xunit;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// 近战身位预测器行为测试：覆盖 22 个有身位战技查表、6 近战职业第二层前瞻与真北/脱战/PvP 抑制条件。
+public sealed class MeleePositionalAdvisorTests
+{
+    private const ulong PlayerId = 1;
+    private const ulong EnemyId = 9;
+    private const ulong AllyId = 10;
+
+    [Theory]
+    [InlineData(MonkJobFacts.DemolishId, MeleePositionalAdvisor.Rear)]
+    [InlineData(DragoonJobFacts.ChaosThrustId, MeleePositionalAdvisor.Rear)]
+    [InlineData(DragoonJobFacts.ChaoticSpringId, MeleePositionalAdvisor.Rear)]
+    [InlineData(DragoonJobFacts.WheelingThrustId, MeleePositionalAdvisor.Rear)]
+    [InlineData(2255u, MeleePositionalAdvisor.Rear)]
+    [InlineData(2258u, MeleePositionalAdvisor.Rear)]
+    [InlineData(7481u, MeleePositionalAdvisor.Rear)]
+    [InlineData(ReaperJobFacts.GallowsId, MeleePositionalAdvisor.Rear)]
+    [InlineData(ReaperJobFacts.ExecutionersGallowsId, MeleePositionalAdvisor.Rear)]
+    [InlineData(34612u, MeleePositionalAdvisor.Rear)]
+    [InlineData(34613u, MeleePositionalAdvisor.Rear)]
+    [InlineData(34622u, MeleePositionalAdvisor.Rear)]
+    [InlineData(MonkJobFacts.SnapPunchId, MeleePositionalAdvisor.Flank)]
+    [InlineData(MonkJobFacts.PouncingCoeurlId, MeleePositionalAdvisor.Flank)]
+    [InlineData(DragoonJobFacts.FangAndClawId, MeleePositionalAdvisor.Flank)]
+    [InlineData(3563u, MeleePositionalAdvisor.Flank)]
+    [InlineData(7482u, MeleePositionalAdvisor.Flank)]
+    [InlineData(ReaperJobFacts.GibbetId, MeleePositionalAdvisor.Flank)]
+    [InlineData(ReaperJobFacts.ExecutionersGibbetId, MeleePositionalAdvisor.Flank)]
+    [InlineData(34610u, MeleePositionalAdvisor.Flank)]
+    [InlineData(34611u, MeleePositionalAdvisor.Flank)]
+    [InlineData(34621u, MeleePositionalAdvisor.Flank)]
+    [InlineData(MonkJobFacts.BootshineId, MeleePositionalAdvisor.None)]
+    [InlineData(DragoonJobFacts.TrueThrustId, MeleePositionalAdvisor.None)]
+    [InlineData(97u, MeleePositionalAdvisor.None)]
+    public void MapsAllTwentyTwoPositionalActionsAndReturnsNoneForOthers(uint actionId, byte expected)
+        => Assert.Equal(expected, MeleePositionalAdvisor.GetActionPositional(actionId));
+
+    [Theory]
+    [InlineData(true, false, JobRole.MeleeDps, false, EnemyId, true, false, false)]
+    [InlineData(false, false, JobRole.MeleeDps, false, EnemyId, true, false, false)]
+    [InlineData(true, true, JobRole.MeleeDps, false, EnemyId, true, false, false)]
+    [InlineData(true, false, JobRole.Tank, false, EnemyId, true, false, false)]
+    [InlineData(true, false, JobRole.MeleeDps, true, EnemyId, true, false, false)]
+    [InlineData(true, false, JobRole.MeleeDps, false, 0ul, true, false, false)]
+    [InlineData(true, false, JobRole.MeleeDps, false, AllyId, false, false, false)]
+    [InlineData(true, false, JobRole.MeleeDps, false, EnemyId, true, true, false)]
+    [InlineData(true, false, JobRole.MeleeDps, false, EnemyId, true, false, true)]
+    public void SuppressesPositionalWhenGuardrailBlocksPositionalRequirement(
+        bool inCombat, bool isPvp, JobRole role, bool isDead,
+        ulong targetId, bool targetHostile, bool targetDead, bool hasTrueNorth)
+    {
+        var frame = Frame(
+            job: JobId.Samurai,
+            role: role,
+            inCombat: inCombat,
+            isPvp: isPvp,
+            isDead: isDead,
+            targetId: targetId == 0 ? null : targetId,
+            targetHostile: targetHostile,
+            targetDead: targetDead,
+            comboActionId: SamuraiActions.Jinpu.CanonicalId,
+            statuses: hasTrueNorth ? [new(PlayerId, 1250, PlayerId, 5_000, 0)] : []);
+
+        var expected = inCombat && !isPvp && role == JobRole.MeleeDps && !isDead && targetId != 0 && targetHostile && !targetDead && !hasTrueNorth
+            ? MeleePositionalAdvisor.Rear
+            : MeleePositionalAdvisor.None;
+
+        Assert.Equal(expected, MeleePositionalAdvisor.Evaluate(in frame));
+    }
+
+    [Fact]
+    public void ResolvedGcdActionOverridesLayerTwoLookaheadIncludingAoe()
+    {
+        var frame = Frame(
+            job: JobId.Samurai,
+            comboActionId: SamuraiActions.Jinpu.CanonicalId);
+
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in frame));
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in frame, SamuraiActions.Kasha.CanonicalId));
+        Assert.Equal(MeleePositionalAdvisor.None, MeleePositionalAdvisor.Evaluate(in frame, SamuraiActions.Mangetsu.CanonicalId));
+    }
+
+    [Fact]
+    public void PredictsMonkPositionalFromCoeurlFormAndCoeurlFury()
+    {
+        var rear = Frame(
+            job: JobId.Monk,
+            statuses: [new(PlayerId, MonkJobFacts.CoeurlFormStatus, PlayerId, 10_000, 0)],
+            gauge: new JobGaugePayload { Kind = JobGaugeKind.Monk, SchemaVersion = 1, Monk = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0) });
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in rear));
+
+        var flank = rear with
+        {
+            JobGauge = new JobGaugePayload { Kind = JobGaugeKind.Monk, SchemaVersion = 1, Monk = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 1, 0) }
+        };
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in flank));
+
+        var pb = rear with
+        {
+            Statuses = new StatusSnapshot[]
+            {
+                new(PlayerId, MonkJobFacts.CoeurlFormStatus, PlayerId, 10_000, 0),
+                new(PlayerId, MonkJobFacts.PerfectBalanceStatus, PlayerId, 10_000, 3)
+            }
+        };
+        Assert.Equal(MeleePositionalAdvisor.None, MeleePositionalAdvisor.Evaluate(in pb));
+    }
+
+    [Theory]
+    [InlineData(DragoonJobFacts.DisembowelId, (byte)100, MeleePositionalAdvisor.Rear)]
+    [InlineData(DragoonJobFacts.SpiralBlowId, (byte)100, MeleePositionalAdvisor.Rear)]
+    [InlineData(DragoonJobFacts.ChaosThrustId, (byte)100, MeleePositionalAdvisor.Rear)]
+    [InlineData(DragoonJobFacts.ChaoticSpringId, (byte)100, MeleePositionalAdvisor.Rear)]
+    [InlineData(DragoonJobFacts.FullThrustId, (byte)100, MeleePositionalAdvisor.Flank)]
+    [InlineData(DragoonJobFacts.HeavensThrustId, (byte)100, MeleePositionalAdvisor.Flank)]
+    [InlineData(DragoonJobFacts.DisembowelId, (byte)49, MeleePositionalAdvisor.None)]
+    [InlineData(DragoonJobFacts.ChaosThrustId, (byte)57, MeleePositionalAdvisor.None)]
+    [InlineData(DragoonJobFacts.FullThrustId, (byte)55, MeleePositionalAdvisor.None)]
+    public void PredictsDragoonPositionalFromComboAndLevel(uint comboId, byte level, byte expected)
+    {
+        var frame = Frame(job: JobId.Dragoon, level: level, comboActionId: comboId);
+        Assert.Equal(expected, MeleePositionalAdvisor.Evaluate(in frame));
+    }
+
+    [Fact]
+    public void PredictsNinjaPositionalFromGustSlashAndKazematoi()
+    {
+        var noKazematoi = Frame(
+            job: JobId.Ninja,
+            comboActionId: NinjaActions.GustSlash.CanonicalId,
+            gauge: new JobGaugePayload { Kind = JobGaugeKind.Ninja, SchemaVersion = 1, Ninja = new NinjaGauge(0, 0) });
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in noKazematoi));
+
+        var hasKazematoi = noKazematoi with { JobGauge = new JobGaugePayload { Kind = JobGaugeKind.Ninja, SchemaVersion = 1, Ninja = new NinjaGauge(0, 2) } };
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in hasKazematoi));
+
+        var mudra = noKazematoi with { Statuses = new StatusSnapshot[] { new(PlayerId, NinjaJobFacts.MudraStatus, PlayerId, 5_000, 0) } };
+        Assert.Equal(MeleePositionalAdvisor.None, MeleePositionalAdvisor.Evaluate(in mudra));
+    }
+
+    [Fact]
+    public void PredictsSamuraiPositionalFromComboAndMeikyoShisui()
+    {
+        var jinpu = Frame(job: JobId.Samurai, comboActionId: SamuraiActions.Jinpu.CanonicalId);
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in jinpu));
+
+        var shifu = Frame(job: JobId.Samurai, comboActionId: SamuraiActions.Shifu.CanonicalId);
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in shifu));
+
+        var meikyoNeedGetsu = Frame(
+            job: JobId.Samurai,
+            statuses: [new(PlayerId, SamuraiJobFacts.MeikyoShisuiStatus, PlayerId, 10_000, 3)],
+            gauge: new JobGaugePayload { Kind = JobGaugeKind.Samurai, SchemaVersion = 1, Samurai = new SamuraiGauge(0, 0, SamuraiSen.Setsu, SamuraiKaeshi.None) });
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in meikyoNeedGetsu));
+
+        var meikyoNeedKa = meikyoNeedGetsu with
+        {
+            JobGauge = new JobGaugePayload { Kind = JobGaugeKind.Samurai, SchemaVersion = 1, Samurai = new SamuraiGauge(0, 0, SamuraiSen.Setsu | SamuraiSen.Getsu, SamuraiKaeshi.None) }
+        };
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in meikyoNeedKa));
+
+        var meikyoFullSen = meikyoNeedGetsu with
+        {
+            JobGauge = new JobGaugePayload { Kind = JobGaugeKind.Samurai, SchemaVersion = 1, Samurai = new SamuraiGauge(0, 0, SamuraiSen.Setsu | SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None) }
+        };
+        Assert.Equal(MeleePositionalAdvisor.None, MeleePositionalAdvisor.Evaluate(in meikyoFullSen));
+    }
+
+    [Fact]
+    public void PredictsReaperPositionalFromSoulReaverAndEnhancedBuffs()
+    {
+        var gibbet = Frame(
+            job: JobId.Reaper,
+            statuses:
+            [
+                new(PlayerId, ReaperJobFacts.SoulReaverStatus, PlayerId, 15_000, 1),
+                new(PlayerId, ReaperJobFacts.EnhancedGibbetStatus, PlayerId, 30_000, 0)
+            ]);
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in gibbet));
+
+        var gallows = Frame(
+            job: JobId.Reaper,
+            statuses:
+            [
+                new(PlayerId, ReaperJobFacts.ExecutionerStatus, PlayerId, 15_000, 1),
+                new(PlayerId, ReaperJobFacts.EnhancedGallowsStatus, PlayerId, 30_000, 0)
+            ]);
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in gallows));
+
+        var enshrouded = gibbet with
+        {
+            Statuses = new StatusSnapshot[]
+            {
+                new(PlayerId, ReaperJobFacts.SoulReaverStatus, PlayerId, 15_000, 1),
+                new(PlayerId, ReaperJobFacts.EnshroudedStatus, PlayerId, 15_000, 0)
+            }
+        };
+        Assert.Equal(MeleePositionalAdvisor.None, MeleePositionalAdvisor.Evaluate(in enshrouded));
+    }
+
+    [Fact]
+    public void PredictsViperPositionalFromStingComboDreadComboAndBuffTimers()
+    {
+        var huntersSting = Frame(job: JobId.Viper, comboActionId: ViperActions.HuntersSting.CanonicalId);
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in huntersSting));
+
+        var swiftskinsSting = Frame(job: JobId.Viper, comboActionId: ViperActions.SwiftskinsSting.CanonicalId);
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in swiftskinsSting));
+
+        var huntersCoilDone = Frame(
+            job: JobId.Viper,
+            gauge: new JobGaugePayload { Kind = JobGaugeKind.Viper, SchemaVersion = 1, Viper = new ViperGauge(0, 0, 0, ViperDreadCombo.HuntersCoil, ViperSerpentCombo.None) });
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in huntersCoilDone));
+
+        var swiftskinsCoilDone = Frame(
+            job: JobId.Viper,
+            gauge: new JobGaugePayload { Kind = JobGaugeKind.Viper, SchemaVersion = 1, Viper = new ViperGauge(0, 0, 0, ViperDreadCombo.SwiftskinsCoil, ViperSerpentCombo.None) });
+        Assert.Equal(MeleePositionalAdvisor.Flank, MeleePositionalAdvisor.Evaluate(in swiftskinsCoilDone));
+
+        var dreadwinderNeedSwiftscaled = Frame(
+            job: JobId.Viper,
+            statuses:
+            [
+                new(PlayerId, ViperJobFacts.HuntersInstinctStatus, PlayerId, 25_000, 0),
+                new(PlayerId, ViperJobFacts.SwiftscaledStatus, PlayerId, 10_000, 0)
+            ],
+            gauge: new JobGaugePayload { Kind = JobGaugeKind.Viper, SchemaVersion = 1, Viper = new ViperGauge(0, 0, 0, ViperDreadCombo.Dreadwinder, ViperSerpentCombo.None) });
+        Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in dreadwinderNeedSwiftscaled));
+
+        var reawakened = huntersSting with
+        {
+            Statuses = new StatusSnapshot[] { new(PlayerId, ViperJobFacts.ReawakenedStatus, PlayerId, 20_000, 0) }
+        };
+        Assert.Equal(MeleePositionalAdvisor.None, MeleePositionalAdvisor.Evaluate(in reawakened));
+    }
+
+    private static CombatFrame Frame(
+        JobId job,
+        JobRole role = JobRole.MeleeDps,
+        byte level = 100,
+        bool inCombat = true,
+        bool isPvp = false,
+        bool isDead = false,
+        ulong? targetId = EnemyId,
+        bool targetHostile = true,
+        bool targetDead = false,
+        uint comboActionId = 0,
+        StatusSnapshot[]? statuses = null,
+        JobGaugePayload? gauge = null)
+    {
+        var entities = targetId is { } tid and not 0
+            ? new EntitySnapshot[]
+            {
+                new(tid, 100, targetHostile ? CombatEntityCategory.Hostile : CombatEntityCategory.Friendly,
+                    new Vector3(0, 0, 0), 1f, 0f, false, false, 0, 0, true, targetHostile, targetDead, inCombat, 100_000, 100_000, 0, 0, null)
+            }
+            : [];
+
+        return new CombatFrame(
+            new CombatFrameHeader(1_000, 1, 1),
+            new PlayerSnapshot(
+                PlayerId, job, level,
+                new Vector3(0, 0, -2), 0f,
+                100_000, 100_000, 10_000, 10_000,
+                IsMoving: false, IsCasting: false, CastActionId: 0, CastRemainingMs: 0,
+                IsDead: isDead, InCombat: inCombat, CurrentTargetObjectId: targetId)
+            {
+                Role = role,
+                Combo = new ComboSnapshot(comboActionId, comboActionId == 0 ? 0 : 25_000)
+            },
+            new CurrentTargetSnapshot(targetId),
+            new ReadOnlyMemory<PartyMemberSnapshot>([]),
+            new ReadOnlyMemory<EntitySnapshot>(entities),
+            new ReadOnlyMemory<StatusSnapshot>(statuses ?? []),
+            gauge,
+            new ReadOnlyMemory<ActionStateSnapshot>([]),
+            new EncounterSnapshot(inCombat, 1000, null, 1, null, DutyState.InProgress, 0, isPvp, false, false, null),
+            default,
+            default,
+            default,
+            default,
+            default);
+    }
+}

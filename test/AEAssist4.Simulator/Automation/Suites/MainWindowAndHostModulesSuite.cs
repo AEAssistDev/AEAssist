@@ -101,6 +101,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(cr.AllowHardcastRaise == !initialHardcast, "AllowHardcastRaise did not flip after click");
 
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_peloton")).Click();
+            var initialAntiKnockback = cr.AutoAntiKnockback;
+            var antiKnockbackCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_anti_knockback"));
+            antiKnockbackCheckbox.Click();
+            Require(cr.AutoAntiKnockback == !initialAntiKnockback, "AutoAntiKnockback did not flip after checkbox click");
+            antiKnockbackCheckbox.Click();
+            Require(cr.AutoAntiKnockback == initialAntiKnockback, "AutoAntiKnockback did not flip back after second click");
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_head_graze")).Click();
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_interject")).Click();
 

@@ -28,4 +28,6 @@ public sealed record CombatRoutineSnapshot(int Version, bool IsEnabled, bool IsP
 {
     // 导致当前帧临时停手的玩家状态。
     public uint? NoCastingStatusId { get; init; }
+    // 本帧通过 AEAssist4 IPC 对外广播的期望近战身位（0=无, 1=背, 2=侧, 3=正）。
+    public byte DesiredPositional { get; init; }
 }
