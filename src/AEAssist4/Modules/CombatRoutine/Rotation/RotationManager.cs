@@ -404,7 +404,8 @@ public sealed class RotationManager : IDisposable
                 // 避免元数据长期持有旧包 ALC 中的 ICustomUiTab 实例引用阻塞卸载。
                 var metadata = new RotationMetadata(identity, definition.Name, definition.Author, definition.SupportedJobs.ToArray(), definition.MinLevel, definition.MaxLevel, definition.Kind, resolverRegistrations, plans, namedCommands, frozen.ActionCatalog);
                 // 构造时就把设置值塞进去：OnEnter 可能早于第一帧 RunFrame，那时候读设置不能是空的。
-                var proxy = new PackageRotationProxy(_registry, sessionKey, metadata, callbacks, factStore) { SettingsValues = uiSession.ContractSettings };
+                var actionsApi = _services.GetService(typeof(AEAssist4.Framework.MemApi.IMemApiAction)) as AEAssist4.Framework.MemApi.IMemApiAction;
+                var proxy = new PackageRotationProxy(_registry, sessionKey, metadata, callbacks, factStore, actionsApi) { SettingsValues = uiSession.ContractSettings };
                 loaded.Add(new LoadedRotation(folderName, assemblyPath, proxy, uiSession, identity, sessionKey));
             }
             RotationCandidateValidator.ValidateDeclaredActions(loaded);

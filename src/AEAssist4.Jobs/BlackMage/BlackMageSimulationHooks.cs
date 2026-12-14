@@ -12,8 +12,11 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
     {
         var af = Read(world, AstralFireSlot);
         var ui = Read(world, UmbralIceSlot);
+        var uh = Read(world, UmbralHeartsSlot);
         var inAf = af > 0;
         var inUi = ui > 0;
+        var hasFirestarter = world.HasPlayerStatus(FirestarterStatus);
+        var mp = world.PlayerMp;
 
         if (id == Transpose.CanonicalId)
             return inAf || inUi;
@@ -24,7 +27,7 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
         if (id == UmbralSoul.CanonicalId || id == Freeze.CanonicalId || id == BlizzardIV.CanonicalId)
             return inUi;
         if (id == Flare.CanonicalId || id == FireIV.CanonicalId || id == Despair.CanonicalId)
-            return inAf;
+            return inAf && mp >= RequiredMp(id, af, ui, uh, hasFirestarter);
         if (id == LeyLines.CanonicalId)
             return !world.HasPlayerStatus(LeyLinesStatus);
         if (id == BetweenTheLines.CanonicalId || id == Retrace.CanonicalId)
@@ -34,9 +37,15 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
         if (id == Amplifier.CanonicalId)
             return inAf || inUi;
         if (id == Paradox.CanonicalId)
-            return Read(world, ParadoxSlot) > 0;
+            return Read(world, ParadoxSlot) > 0 && mp >= RequiredMp(id, af, ui, uh, hasFirestarter);
         if (id == FlareStar.CanonicalId)
             return inAf && Read(world, AstralSoulSlot) >= AstralSoulCap;
+        if (id == Fire.CanonicalId || id == FireII.CanonicalId || id == HighFireII.CanonicalId || id == FireIII.CanonicalId
+            || id == Blizzard.CanonicalId || id == BlizzardII.CanonicalId || id == HighBlizzardII.CanonicalId || id == BlizzardIII.CanonicalId
+            || id == Scathe.CanonicalId)
+        {
+            return mp >= RequiredMp(id, af, ui, uh, hasFirestarter);
+        }
 
         return null;
     }
@@ -117,12 +126,18 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
                 if (af > 0)
                 {
                     if (uh > 0)
+                    {
                         mutator.TryWriteCustomGaugeField(UmbralHeartsSlot, uh - 1);
-                    else
                         mutator.ModifyMp(-(long)FireMpCost);
+                    }
+                    else
+                    {
+                        mutator.ModifyMp(-(long)FireMpCost * 2);
+                    }
                 }
                 else
                 {
+                    mutator.ModifyMp(-(long)FireMpCost);
                     mutator.ApplyPlayerStatus(ThunderheadStatus, StatusDurationForeverMs);
                 }
                 SetElement(mutator, af: Math.Min(ElementStackCap, af + 1), ui: 0);
@@ -169,12 +184,22 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
             else if (af > 0)
             {
                 if (!hadFirestarter)
-                    mutator.ModifyMp(-(long)FireIIIMpCost * 2);
+                {
+                    if (uh > 0)
+                    {
+                        mutator.TryWriteCustomGaugeField(UmbralHeartsSlot, uh - 1);
+                        mutator.ModifyMp(-(long)FireIIIMpCost);
+                    }
+                    else
+                    {
+                        mutator.ModifyMp(-(long)FireIIIMpCost * 2);
+                    }
+                }
                 SetElement(mutator, af: ElementStackCap, ui: 0);
             }
             else
             {
-                if (world.InCombat)
+                if (world.InCombat && !hadFirestarter)
                     mutator.ModifyMp(-(long)FireIIIMpCost);
                 mutator.ApplyPlayerStatus(ThunderheadStatus, StatusDurationForeverMs);
                 SetElement(mutator, af: ElementStackCap, ui: 0);
@@ -183,9 +208,14 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
         else if (id == FireIV.CanonicalId)
         {
             if (uh > 0)
+            {
                 mutator.TryWriteCustomGaugeField(UmbralHeartsSlot, uh - 1);
-            else
                 mutator.ModifyMp(-(long)FireIVMpCost);
+            }
+            else
+            {
+                mutator.ModifyMp(-(long)FireIVMpCost * 2);
+            }
             if (level >= FlareStarLevel)
                 mutator.TryWriteCustomGaugeField(AstralSoulSlot, Math.Min(AstralSoulCap, asoul + 1));
         }
@@ -372,6 +402,31 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
         141 or 142 or 147 or 152 or 154 or 159 or 162 or 3576 or 3577 or 25793 or 25794 or 25795 or 36989 => true,
         _ => false
     };
+
+    private static uint RequiredMp(uint id, int af, int ui, int uh, bool hasFirestarter)
+    {
+        if (id == Fire.CanonicalId)
+            return ui > 0 ? 0u : af > 0 && uh == 0 ? FireMpCost * 2 : FireMpCost;
+        if (id == FireII.CanonicalId || id == HighFireII.CanonicalId)
+            return ui > 0 ? 0u : af > 0 && uh == 0 ? FireIIMpCost * 2 : FireIIMpCost;
+        if (id == FireIII.CanonicalId)
+            return hasFirestarter || ui > 0 ? 0u : af > 0 ? (uh > 0 ? FireIIIMpCost : FireIIIMpCost * 2) : FireIIIMpCost;
+        if (id == FireIV.CanonicalId)
+            return uh > 0 ? FireIVMpCost : FireIVMpCost * 2;
+        if (id == Flare.CanonicalId)
+            return FlareMinMp;
+        if (id == Despair.CanonicalId)
+            return DespairMinMp;
+        if (id == Scathe.CanonicalId)
+            return ScatheMpCost;
+        if (id == Paradox.CanonicalId)
+            return af > 0 ? ParadoxAfMpCost : 0u;
+        if (id == Blizzard.CanonicalId)
+            return af > 0 || ui > 0 ? 0u : BlizzardMpCost;
+        if (id == BlizzardII.CanonicalId || id == HighBlizzardII.CanonicalId || id == BlizzardIII.CanonicalId)
+            return af > 0 || ui > 0 ? 0u : BlizzardIIIMpCost;
+        return 0u;
+    }
 
     private static int Read(ISimulatedWorldView world, byte slot) =>
         world.TryReadCustomGaugeField(slot, out var value) ? value : 0;

@@ -95,5 +95,23 @@ public enum SimulatedGaugeFieldId : byte
     /// <summary>战士兽魂。</summary>
     Beast,
     /// <summary>诗人当前战歌生效以来的资源判定次数（模拟侧探针读数）。</summary>
-    SongProcCount
+    SongProcCount,
+    /// <summary>贤者蛇胆。</summary>
+    Addersgall,
+    /// <summary>贤者蛇刺。</summary>
+    Addersting,
+    /// <summary>贤者均衡激活标志。</summary>
+    Eukrasia,
+    /// <summary>贤者蛇胆充能剩余毫秒。</summary>
+    AddersgallRemainingMs,
+    /// <summary>武士剑气。</summary>
+    Kenki,
+    /// <summary>武士剑压层数。</summary>
+    Meditation,
+    /// <summary>武士雪月花闪位掩码。</summary>
+    Sen,
+    /// <summary>武士燕回返状态。</summary>
+    Kaeshi,
+    /// <summary>武僧命轮位掩码。</summary>
+    MonkNadi
 }

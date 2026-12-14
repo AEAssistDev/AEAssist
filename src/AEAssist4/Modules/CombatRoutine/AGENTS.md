@@ -6,7 +6,7 @@
 
 - `CombatRoutineModule` — 顶层三态控制条（`SegmentedStateBar`）与浮窗快捷发射器 + 单层 3 页签 `SegmentedTabs`（概览与时间轴 / ACR 仓库 / 开发者）；`Update()` 为空实现（非 `IFrameworkUpdate`），热键录制超时由 `RotationOverlayRenderer` 驱动。
 - `RotationPanel` — 3 个 `partial` 文件：`RotationPanel.cs`（状态卡片、浮窗发射器、概览/时间轴与执行策略）、`RotationPanel.Repositories.cs`（外部 ACR 仓库界面）、`RotationPanel.Developer.cs`（加载清单、热重载与诊断树）。
-- `AcrComponentRenderer` — `internal static` 声明式控件渲染器（`DrawComponents` / `DrawOne`）。
+- `AcrComponentRenderer` — `internal static` 声明式控件渲染器（`DrawComponentsInCards` / `DrawWidgetOnly` / `DrawOne`）。
 - `HotkeyFormatter` — `internal static` 键位格式化（`Format` 缩写 `C`/`S`/`A`、`Describe` 全称 `Ctrl`/`Shift`/`Alt`、`KeyName`）。
 
 ## 直属子目录
@@ -15,7 +15,7 @@
 - `Rotation/` — ACR 包发现、可回收 ALC 加载、ABI 握手、回调门控与热重载/单包卸载（`RotationManager`、`PackageAssemblyLoadContext`、`PackageInvocationRegistry`、`PackageRotationProxy`、`RotationFactStore`）。
 - `Repository/` — 外部 ACR 仓库探查与安装（`AcrRepositoryService`、`AcrRepositoryUrlResolver`、`AcrRepositoryManifest`、`AcrPackageInstaller`、`AcrRepositoryModels`）；规范见 `docs/contracts/external-acr-repo-v1.md`。
 - `Timeline/` — 外部 JSON 时间轴加载、校验、C# 脚本宿主与解释（`CombatTimelineService`、`CombatTimelineProvider`、`EncounterTimelineLoader`、`TimelineInterpreter`、`TimelineJobLowering`、`TimelineScriptHost`）。
-- `Targeting/` — 帧采样发布（`CombatFramePublisher`）、目标记忆/解析与 `Selection/` 敌对准入及拒绝记忆。
+- `Targeting/` — 帧采样发布（`CombatFramePublisher`、`ReadOnlyArrayMemoryManager`）、目标记忆/解析与 `Selection/` 敌对准入及拒绝记忆。
 - `Ui/` — 作者 UI 会话与浮窗渲染（`RotationOverlayRenderer`、`AcrHubWindow`、`AcrPanelContext`、`RotationUiService`、`BindingDispatcher`、`HotkeyIconResolver`、`FrameworkCombatToggle`）。
 - `Diagnostics/` — `CombatRoutineDebugStateProvider`（`verdicts`）、`PlayerStatsDebugStateProvider`（`stats`）、`ActionPotencyDebugStateProvider`（`actions`）、`WorldProbe` / `WorldProbeLines`（`WORLD` 诊断行）。
 - `Hosting/` — `CombatRoutineHostAbilitiesFacade`（五个纯值能力门面，`IClock` 必填，`Log` 限流 20 条/秒，Dispose 后抛 `ObjectDisposedException`）。

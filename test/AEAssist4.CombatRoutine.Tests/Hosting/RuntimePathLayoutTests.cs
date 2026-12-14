@@ -2,7 +2,7 @@ using AEAssist4.Framework;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Dalamud.Plugin;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;

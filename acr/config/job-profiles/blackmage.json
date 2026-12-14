@@ -41,7 +41,11 @@
       "leadMs": 3000,
       "scope": "self",
       "effectiveAgainst": [
-        "TankBuster"
+        "TankBuster",
+        "Raidwide",
+        "Stack",
+        "Spread",
+        "MultiHit"
       ],
       "priority": 7
     },

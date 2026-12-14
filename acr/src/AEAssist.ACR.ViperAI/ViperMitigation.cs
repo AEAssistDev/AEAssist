@@ -21,6 +21,15 @@ internal static class ViperMitigation
             return null;
         }
 
+        if (frame.JobGauge?.Viper?.SerpentCombo is ViperSerpentCombo.FirstLegacy
+                or ViperSerpentCombo.SecondLegacy
+                or ViperSerpentCombo.ThirdLegacy
+                or ViperSerpentCombo.FourthLegacy
+            && remaining > (frame.ExecutionWindow.GcdRemainingMs ?? 1_700) + MitigationApplicationMs + 600)
+        {
+            return null;
+        }
+
         if (TargetSelection.Admit(frame, request.CasterObjectId) != TargetAdmission.Admitted
             || !TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster))
             return null;

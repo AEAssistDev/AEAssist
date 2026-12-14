@@ -12,7 +12,7 @@ namespace AEAssist.ACR.WhiteMageAI;
 /// <summary>以纯优先级规则链、时间轴前瞻与团辅对齐裁决白魔法师伤害 GCD 与 oGCD（零堆分配）。</summary>
 internal static class WhiteMageDamage
 {
-    private const long DotRefreshMs = 2400;
+    private const long DotRefreshMs = 2800;
     private const long DotMovementRefreshMs = 7500;
     private const long OpenerPresenceMs = 5000;
     private const long SacredSightRescueMs = 4500;
@@ -33,13 +33,13 @@ internal static class WhiteMageDamage
             ctx.MiseryValue >= Math.Max(ctx.GlareValue, ctx.HolyPotency) && ctx.MiseryValue > 0 && !ctx.HoldMisery
                 ? IntentBuild.Gcd(Misery.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("glare4", static (in ctx) =>
-            ctx.GlareValue >= ctx.HolyPotency && ctx.GlareValue > 0
-                ? IntentBuild.Gcd(GlareIV.Key, ctx.PrimaryTarget)
-                : ResolverResult.NoDecision),
         new("dot-primary", static (in ctx) =>
             ctx.ShouldRefreshPrimaryDot
                 ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
+                : ResolverResult.NoDecision),
+        new("glare4", static (in ctx) =>
+            ctx.GlareValue >= ctx.HolyPotency && ctx.GlareValue > 0
+                ? IntentBuild.Gcd(GlareIV.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
         new("dot-secondary", static (in ctx) =>
             ctx.HasSecondaryDotTarget
@@ -116,18 +116,19 @@ internal static class WhiteMageDamage
         var glareValue = ExpectedHitPotency(frame, target, glare);
         var miseryValue = ExpectedHitPotency(frame, target, misery);
 
+        var gcdLeadMs = Math.Max(0L, frame.ExecutionWindow.GcdRemainingMs ?? 0);
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
         var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || !canHoly)
             && dot.HasValue
             && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
         var shouldRefreshPrimaryDot = maintainPrimaryDot
-            && dotRemaining <= DotRefreshMs
+            && dotRemaining <= DotRefreshMs + gcdLeadMs
             && CanCastOnTarget(frame, Dot, nativeTarget);
 
         ulong secondaryDotId = 0;
         if (!shouldRefreshPrimaryDot && !canHoly && dotStatusId != 0 && CanCast(frame, Dot))
-            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
 
         var hasPartySupport = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId) > 0;
         var hasPresenceBuff = HasStatus(frame, self, PresenceStatus);
@@ -135,12 +136,17 @@ internal static class WhiteMageDamage
 
         var isMoving = frame.Player.IsMoving == true;
         var mp = frame.Player.CurrentMp ?? 0u;
+        var lucidRemainingMs = FrameQuery.OwnedStatusRemaining(frame, self, LucidDreamingStatus) ?? 0;
+        var assizeCd = Ready(frame, Assize)
+            ? 0L
+            : (FrameQuery.Action(frame, Assize.Key)?.CooldownRemainingMs ?? long.MaxValue);
+        var dotWindowMs = Math.Max(0L, dotRemaining - (DotRefreshMs + gcdLeadMs));
+        var mpIncomeBeforeDot = lucidRemainingMs > 3_500 || assizeCd <= dotWindowMs;
         var conserveMpForDot = maintainPrimaryDot
             && !shouldRefreshPrimaryDot
-            && dotRemaining <= 8_000
             && mp is >= 400 and < 800
             && !HasStatus(frame, self, ThinAirStatus)
-            && !HasStatus(frame, self, LucidDreamingStatus);
+            && !mpIncomeBeforeDot;
         var canCastFiller = !conserveMpForDot && CanCastOnTarget(frame, Filler, nativeTarget);
         var shouldSpendLilyForBlood = allowLilyForDamage
             && level >= BloodLilyLevel
@@ -152,12 +158,11 @@ internal static class WhiteMageDamage
 
         var shouldRefreshMovementDot = isMoving
             && maintainPrimaryDot
-            && dotRemaining <= DotMovementRefreshMs
+            && dotRemaining <= DotMovementRefreshMs + gcdLeadMs
             && CanCastOnTarget(frame, Dot, nativeTarget);
         var hasAlternativeGcd = canCastFiller || canHoly || shouldRefreshPrimaryDot || shouldRefreshMovementDot || glareValue > 0;
         var holdMisery = miseryValue > 0
-            && hasAlternativeGcd
-            && ShouldHoldMisery(frame, in target, gauge, timeline, timelineNowMs, gcdMs, canHoly);
+            && ShouldHoldMisery(frame, in target, gauge, timeline, timelineNowMs, gcdMs, gcdLeadMs, canHoly, hasAlternativeGcd);
 
         var ctx = new DamageContext(
             frame,
@@ -205,13 +210,16 @@ internal static class WhiteMageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         long gcdMs,
-        bool canHoly)
+        long gcdLeadMs,
+        bool canHoly,
+        bool hasAlternativeGcd)
     {
         if (frame.BurstDisabled)
             return false;
 
         // 单人无团辅队友且时间轴未声明爆发窗时立即打出，保证单人木桩合约。
-        if (!RaidBuffQuery.HasPartyBuffer(frame) && !timeline.HasBurstWindows)
+        var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(frame);
+        if (!hasPartyBuffer && !timeline.HasBurstWindows)
             return false;
 
         var self = frame.Player.ObjectId;
@@ -220,19 +228,25 @@ internal static class WhiteMageDamage
         var presenceState = FrameQuery.Action(frame, Presence.Key);
         var presenceReady = Ready(frame, Presence);
         var presenceCd = presenceReady ? 0L : (presenceState?.CooldownRemainingMs ?? long.MaxValue);
-        var inTimelineBurst = timeline.HasBurstWindows && timeline.CurrentAllowedBurstEndMs(timelineNowMs) is not null;
+        var waitingForCycleSupport = hasPartyBuffer
+            && !hasPartySupport
+            && frame.Encounter.CombatElapsedMs is >= 0 and var elapsed
+            && ((elapsed + gcdLeadMs) % RaidBuffQuery.CycleMs) < OpenerPresenceMs;
+        var inTimelineBurst = timeline.HasBurstWindows
+            && timeline.CurrentAllowedBurstEndMs(timelineNowMs + gcdLeadMs) is not null
+            && !waitingForCycleSupport;
 
         // 已处于己方神速咏唱或队友团辅窗内时立即打出。
         if (hasPresenceBuff || hasPartySupport)
             return false;
 
         // 刚进入时间轴允许爆发窗，但神速咏唱正准备在 1-2 个 GCD 内转好：等神速咏唱/团辅落齐再打。
-        if (inTimelineBurst && !presenceReady && presenceCd > 6000)
+        if (inTimelineBurst && !presenceReady && presenceCd > 12_000)
             return false;
 
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
-        var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, presenceCd, inTimelineBurst);
+        var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, gcdLeadMs, presenceCd, inTimelineBurst, waitingForCycleSupport);
 
         if (fightRemainingMs <= FightEndDumpMs || nextBurstInMs >= fightRemainingMs - 5000)
             return false;
@@ -241,10 +255,18 @@ internal static class WhiteMageDamage
 
         // MP 保护：低蓝时不为了攒苦难而透支 MP 导致断天辉或空转。
         var mp = frame.Player.CurrentMp ?? 0u;
+        var lilies = gauge?.Lily ?? 0;
+        var lilySafeForCycleWait = lilies < LilyCap
+            && (lilies < LilyCap - 1 || (gauge?.LilyRemainingMs ?? 0) > nextBurstInMs);
+        if (waitingForCycleSupport && lilySafeForCycleWait && nextBurstInMs is > 0 and <= OpenerPresenceMs)
+            return true;
+
+        if (!hasAlternativeGcd)
+            return false;
+
         var poolCapMs = canHoly ? 12_000L : MiseryPoolWindowMs;
 
         // 停在爆发窗临近区间且蓝量充裕时，把血百合攒进 2m 团辅与神速咏唱窗内打出。
-        var lilies = gauge?.Lily ?? 0;
         if (nextBurstInMs > 0 && nextBurstInMs <= poolCapMs)
         {
             var requiredMp = nextBurstInMs <= 12_000 ? 800u : 1600u;
@@ -253,7 +275,7 @@ internal static class WhiteMageDamage
         }
 
         // 神速咏唱马上就绪（<= 1 GCD）且在允许爆发窗内时，等 1 拍先开神速。
-        if (mp >= 800 && presenceCd is >= 0 and <= 3000 && timeline.IsBurstAllowed(timelineNowMs))
+        if (mp >= 800 && presenceCd is >= 0 and <= 3000 && timeline.IsBurstAllowed(timelineNowMs + gcdLeadMs))
             return true;
 
         return false;
@@ -263,21 +285,26 @@ internal static class WhiteMageDamage
         ICombatFrame frame,
         AcrTimelineView timeline,
         long timelineNowMs,
+        long gcdLeadMs,
         long presenceCd,
-        bool inTimelineBurst)
+        bool inTimelineBurst,
+        bool waitingForCycleSupport)
     {
+        if (waitingForCycleSupport && frame.Encounter.CombatElapsedMs is >= 0 and var elapsedNow)
+            return OpenerPresenceMs - ((elapsedNow + gcdLeadMs) % RaidBuffQuery.CycleMs);
+
         if (timeline.HasBurstWindows)
         {
             if (inTimelineBurst)
                 return presenceCd < 15_000 ? presenceCd : 0;
-            var nextAllowed = timeline.NextAllowedBurstInMs(timelineNowMs);
+            var nextAllowed = timeline.NextAllowedBurstInMs(timelineNowMs + gcdLeadMs);
             return presenceCd < long.MaxValue ? Math.Max(presenceCd, nextAllowed) : nextAllowed;
         }
 
         if (presenceCd is >= 0 and < long.MaxValue)
             return presenceCd;
 
-        var elapsed = frame.Encounter.CombatElapsedMs;
+        var elapsed = frame.Encounter.CombatElapsedMs is { } raw ? raw + gcdLeadMs : (long?)null;
         if (elapsed is >= 0 and < OpenerPresenceMs)
             return OpenerPresenceMs - elapsed.Value;
 
@@ -326,6 +353,7 @@ internal static class WhiteMageDamage
         ICombatFrame frame,
         ulong primaryId,
         uint dotStatusId,
+        long gcdLeadMs,
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
@@ -349,7 +377,7 @@ internal static class WhiteMageDamage
                 continue;
 
             var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
-            if (remaining > DotRefreshMs)
+            if (remaining > DotRefreshMs + gcdLeadMs)
                 continue;
             if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs))
                 continue;

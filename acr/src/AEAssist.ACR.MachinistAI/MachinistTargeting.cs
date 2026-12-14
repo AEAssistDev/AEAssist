@@ -22,7 +22,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             foreach (ref readonly var candidate in targets.Candidates.Span)
             {
                 _preview.SetTarget(candidate.Entity);
-                var intent = policy.Gcd(_preview);
+                var intent = policy.PreviewGcd(_preview);
                 if (intent.Outcome != ResolverOutcome.Execute
                     || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } action)
                     continue;

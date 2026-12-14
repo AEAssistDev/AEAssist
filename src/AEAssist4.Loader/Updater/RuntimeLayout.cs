@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Security;
 
 namespace AEAssist4.Loader.Updater;
 
@@ -43,21 +44,81 @@ public static class RuntimeLayout
         return new RuntimeLayoutSnapshot(root, coreDirectory, resourcesDirectory, acrRootDirectory, timelineSkillsDirectory, timelinesDirectory);
     }
 
-    // 运行时根优先取 Loader 同级已有 Core 的目录；其次取 {pluginConfigDir}/Runtime；
-    // 都没有时按“就地更新”把 Loader 目录当作新安装根。
+    // Loader 目录可写时优先沿用同级已有 Core（或将其作为全新安装的就地更新根）；
+    // 不可写时统一回退到 {pluginConfigDir}/Runtime，避免只读安装目录在更新应用阶段抛权限异常。
     private static string ResolveRuntimeRoot(string loaderDirectory, string? pluginConfigDirectory)
     {
+        if (pluginConfigDirectory is null)
+            return loaderDirectory;
+
+        var managedRoot = Path.Combine(pluginConfigDirectory, "Runtime");
+        if (!IsDirectoryWritable(loaderDirectory))
+            return managedRoot;
+
         if (HasInstalledCore(loaderDirectory))
             return loaderDirectory;
 
-        if (pluginConfigDirectory is not null)
-        {
-            var managedRoot = Path.Combine(pluginConfigDirectory, "Runtime");
-            if (HasInstalledCore(managedRoot))
-                return managedRoot;
-        }
+        if (HasInstalledCore(managedRoot))
+            return managedRoot;
 
         return loaderDirectory;
+    }
+
+    private static bool IsDirectoryWritable(string directoryPath)
+    {
+        try
+        {
+            if (File.Exists(directoryPath))
+                return false;
+
+            foreach (var candidate in new[]
+                     {
+                         Path.Combine(directoryPath, "Core", "AEAssist4.dll"),
+                         Path.Combine(directoryPath, "AEAssist4", "AEAssist4.dll"),
+                         Path.Combine(directoryPath, "AEAssist4.dll"),
+                     })
+            {
+                if (File.Exists(candidate) && (File.GetAttributes(candidate) & FileAttributes.ReadOnly) != 0)
+                    return false;
+            }
+
+            var probeDir = directoryPath;
+            while (!string.IsNullOrEmpty(probeDir) && !Directory.Exists(probeDir))
+            {
+                if (File.Exists(probeDir))
+                    return false;
+                probeDir = Path.GetDirectoryName(probeDir);
+            }
+
+            if (string.IsNullOrEmpty(probeDir) || !CanCreateProbeFile(probeDir))
+                return false;
+
+            var coreDir = Path.Combine(directoryPath, "Core");
+            if (Directory.Exists(coreDir) && !CanCreateProbeFile(coreDir))
+                return false;
+
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or SecurityException)
+        {
+            return false;
+        }
+    }
+
+    private static bool CanCreateProbeFile(string existingDirectory)
+    {
+        var probePath = Path.Combine(existingDirectory, $".aeassist-write-probe-{Guid.NewGuid():N}.tmp");
+        using (new FileStream(
+                   probePath,
+                   FileMode.CreateNew,
+                   FileAccess.Write,
+                   FileShare.None,
+                   bufferSize: 1,
+                   FileOptions.DeleteOnClose))
+        {
+        }
+
+        return true;
     }
 
     // 已安装 Core 的三个历史位置：规范 `Core/`、旧式 `AEAssist4/`、以及早期版本平铺到运行时根目录的形态。

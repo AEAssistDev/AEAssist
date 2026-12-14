@@ -221,10 +221,11 @@ public class CoreBridge
         if (IsSharedAssemblyName(name.Name))
         {
             // 不能只扫 AssemblyLoadContext.Default.Assemblies：插件宿主可能把共享程序集
-            // 加载在别的自定义 ALC 中，只扫 Default 会漏掉。
+            // 加载在别的自定义 ALC 中，只扫 Default 会漏掉；但须排除可回收 ALC，找不到则回落到 Core 目录探测。
             var shared = AppDomain.CurrentDomain.GetAssemblies()
-                .FirstOrDefault(a => !a.IsDynamic && a.GetName().Name == name.Name);
-            return shared;
+                .FirstOrDefault(a => !a.IsDynamic && !a.IsCollectible && a.GetName().Name == name.Name);
+            if (shared != null)
+                return shared;
         }
 
         if (string.IsNullOrEmpty(name.Name))

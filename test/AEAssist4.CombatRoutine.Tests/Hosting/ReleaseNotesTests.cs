@@ -1,7 +1,7 @@
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Framework.Windows;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;

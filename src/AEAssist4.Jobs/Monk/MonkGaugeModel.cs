@@ -22,7 +22,7 @@ internal sealed class MonkGaugeModel : JobGaugeModel
         new(BeastChakra1Slot, "beastChakra1", 0, 3),
         new(BeastChakra2Slot, "beastChakra2", 0, 3),
         new(BeastChakra3Slot, "beastChakra3", 0, 3),
-        new(NadiSlot, "nadi", 0, 2),
+        new(NadiSlot, "nadi", 0, 3),
         new(OpoOpoFurySlot, "opoOpoFury", 0, OpoOpoFuryCap),
         new(RaptorFurySlot, "raptorFury", 0, RaptorFuryCap),
         new(CoeurlFurySlot, "coeurlFury", 0, CoeurlFuryCap),
@@ -70,8 +70,17 @@ internal sealed class MonkGaugeModel : JobGaugeModel
     public override long NextTimerBoundaryAtMs(long nowMs) =>
         _gauge is { BlitzRemainingMs: > 0 and var rem } ? nowMs + rem : long.MaxValue;
 
-    public override bool TryReadField(SimulatedGaugeFieldId field, out int value)
+    public override bool TryReadField(SimulatedGaugeFieldId field, out int value) =>
+        TryReadFieldOf(_gauge, field, out value);
+
+    internal static bool TryReadFieldOf(MonkGauge? gauge, SimulatedGaugeFieldId field, out int value)
     {
+        if (gauge is { } g && field == SimulatedGaugeFieldId.MonkNadi)
+        {
+            value = (byte)g.Nadi;
+            return true;
+        }
+
         value = 0;
         return false;
     }
@@ -92,7 +101,7 @@ internal sealed class MonkGaugeModel : JobGaugeModel
         BeastChakra1Slot => (byte)gauge.BeastChakra1,
         BeastChakra2Slot => (byte)gauge.BeastChakra2,
         BeastChakra3Slot => (byte)gauge.BeastChakra3,
-        NadiSlot => (byte)gauge.Nadi,
+        NadiSlot => (byte)gauge.Nadi & 0x3,
         OpoOpoFurySlot => Math.Clamp(gauge.OpoOpoFury, 0, OpoOpoFuryCap),
         RaptorFurySlot => Math.Clamp(gauge.RaptorFury, 0, RaptorFuryCap),
         CoeurlFurySlot => Math.Clamp(gauge.CoeurlFury, 0, CoeurlFuryCap),
@@ -114,7 +123,7 @@ internal sealed class MonkGaugeModel : JobGaugeModel
             BeastChakra1Slot => gauge with { BeastChakra1 = (MonkBeastChakra)value },
             BeastChakra2Slot => gauge with { BeastChakra2 = (MonkBeastChakra)value },
             BeastChakra3Slot => gauge with { BeastChakra3 = (MonkBeastChakra)value },
-            NadiSlot => gauge with { Nadi = (MonkNadi)value },
+            NadiSlot => gauge with { Nadi = (MonkNadi)(value & 0x3) },
             OpoOpoFurySlot => gauge with { OpoOpoFury = value },
             RaptorFurySlot => gauge with { RaptorFury = value },
             CoeurlFurySlot => gauge with { CoeurlFury = value },
@@ -131,7 +140,7 @@ internal sealed class MonkGaugeModel : JobGaugeModel
             Enum.IsDefined(gauge.BeastChakra1) ? gauge.BeastChakra1 : MonkBeastChakra.None,
             Enum.IsDefined(gauge.BeastChakra2) ? gauge.BeastChakra2 : MonkBeastChakra.None,
             Enum.IsDefined(gauge.BeastChakra3) ? gauge.BeastChakra3 : MonkBeastChakra.None,
-            Enum.IsDefined(gauge.Nadi) ? gauge.Nadi : MonkNadi.None,
+            (MonkNadi)((byte)gauge.Nadi & 0x3),
             Math.Clamp(gauge.OpoOpoFury, 0, OpoOpoFuryCap),
             Math.Clamp(gauge.RaptorFury, 0, RaptorFuryCap),
             Math.Clamp(gauge.CoeurlFury, 0, CoeurlFuryCap),

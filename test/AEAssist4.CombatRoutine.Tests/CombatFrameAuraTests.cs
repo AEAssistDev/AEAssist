@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using AEAssist4.Simulation;
 using Xunit;
 

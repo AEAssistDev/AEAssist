@@ -5,7 +5,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using AEAssist4.TargetSelector;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;

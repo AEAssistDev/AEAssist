@@ -91,7 +91,25 @@ var profiles = new[]
     Profile("machinist decisions", static () => RotationDecisionScenario.Machinist()),
     Profile("pictomancer decisions", static () => RotationDecisionScenario.Pictomancer()),
     Profile("white mage decisions", static () => RotationDecisionScenario.WhiteMage()),
-    Profile("warrior decisions", static () => RotationDecisionScenario.Warrior())
+    Profile("warrior decisions", static () => RotationDecisionScenario.Warrior()),
+    Profile("paladin decisions", static () => RotationDecisionScenario.Paladin()),
+    Profile("dark knight decisions", static () => RotationDecisionScenario.DarkKnight()),
+    Profile("gunbreaker decisions", static () => RotationDecisionScenario.Gunbreaker()),
+    Profile("scholar decisions", static () => RotationDecisionScenario.Scholar()),
+    Profile("astrologian decisions", static () => RotationDecisionScenario.Astrologian()),
+    Profile("sage decisions", static () => RotationDecisionScenario.Sage()),
+    Profile("dancer decisions", static () => RotationDecisionScenario.Dancer()),
+    Profile("black mage decisions", static () => RotationDecisionScenario.BlackMage()),
+    Profile("summoner decisions", static () => RotationDecisionScenario.Summoner()),
+    Profile("red mage decisions", static () => RotationDecisionScenario.RedMage()),
+    Profile("monk decisions", static () => RotationDecisionScenario.Monk()),
+    Profile("dragoon decisions", static () => RotationDecisionScenario.Dragoon()),
+    Profile("ninja decisions", static () => RotationDecisionScenario.Ninja()),
+    Profile("samurai decisions", static () => RotationDecisionScenario.Samurai()),
+    Profile("reaper decisions", static () => RotationDecisionScenario.Reaper()),
+    Profile("viper decisions", static () => RotationDecisionScenario.Viper()),
+    Profile("blue mage decisions", static () => RotationDecisionScenario.BlueMage()),
+    Profile("beastmaster decisions", static () => RotationDecisionScenario.Beastmaster())
 };
 
 // 绝对上限与"相对基线"互补：基线一旦带着某次回归被重新生成，相对门禁就永久放过它；
@@ -118,7 +136,25 @@ var caps = new Dictionary<string, double>(StringComparer.Ordinal)
     ["machinist decisions"] = 64,
     ["pictomancer decisions"] = 64,
     ["white mage decisions"] = 64,
-    ["warrior decisions"] = 64
+    ["warrior decisions"] = 64,
+    ["paladin decisions"] = 64,
+    ["dark knight decisions"] = 64,
+    ["gunbreaker decisions"] = 64,
+    ["scholar decisions"] = 64,
+    ["astrologian decisions"] = 64,
+    ["sage decisions"] = 64,
+    ["dancer decisions"] = 64,
+    ["black mage decisions"] = 64,
+    ["summoner decisions"] = 64,
+    ["red mage decisions"] = 64,
+    ["monk decisions"] = 64,
+    ["dragoon decisions"] = 64,
+    ["ninja decisions"] = 64,
+    ["samurai decisions"] = 64,
+    ["reaper decisions"] = 64,
+    ["viper decisions"] = 64,
+    ["blue mage decisions"] = 64,
+    ["beastmaster decisions"] = 64
 };
 
 // 实例缓存复用：每个 JsonSerializerOptions 自带一份元数据缓存，逐文件各 new 一个是明确的坑。
@@ -758,7 +794,7 @@ sealed class LookupSource(int statusCount) : ICombatFrameSnapshotSource
 }
 
 // 通用全职业决策热路径基准场景：通过生产 IRoutinePackage 冻结循环，按 60 fps GCD 相位驱动
-// OnUpdate + 全车道 Resolver（经可复用 FrameView，零装箱），单独统计高压 GCD 决策帧延迟与每帧 GC 分配。
+// OnUpdate + 全执行轨 Resolver（经可复用 FrameView，零装箱），单独统计高压 GCD 决策帧延迟与每帧 GC 分配。
 sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
 {
     private const int GcdFramesPerCycle = 156;
@@ -816,10 +852,17 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         _harness.ConfigureActions([.. _rotation.ActionCatalog.Entries.Select(entry => new ActionSamplerEntry(
             entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
 
+        byte level = jobId switch
+        {
+            JobId.Beastmaster => 50,
+            JobId.BlueMage => 80,
+            _ => 100,
+        };
+
         _harness.Player = new PlayerSnapshot(
             ObjectId: 1,
             JobId: jobId,
-            Level: 100,
+            Level: level,
             PositionYalms: Vector3.Zero,
             FacingRadians: 0,
             CurrentHp: 100_000,
@@ -834,8 +877,10 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
             InCombat: true,
             CurrentTargetObjectId: 7)
         {
+            HitboxRadiusYalms = 0.5f,
             Role = role,
         };
+        _harness.Encounter = new EncounterSnapshot(true, 10_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, level);
         _harness.Gauge = gauge;
         _harness.CurrentTarget = new CurrentTargetSnapshot(7);
 
@@ -967,6 +1012,147 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
         JobRole.Tank,
         new JobGaugePayload(JobGaugeKind.Warrior, 1, null) { Warrior = new(50) },
         statuses: [new StatusSnapshot(1, 2677, 1, 25_000, 1)]);
+
+    public static RotationDecisionScenario Paladin() => FromPackage(
+        new AEAssist.ACR.PaladinAI.PaladinPackageEntry(),
+        JobId.Paladin,
+        JobRole.Tank,
+        CreateGauge(JobId.Paladin, (0, 100)));
+
+    public static RotationDecisionScenario DarkKnight() => FromPackage(
+        new AEAssist.ACR.DarkKnightAI.DarkKnightPackageEntry(),
+        JobId.DarkKnight,
+        JobRole.Tank,
+        CreateGauge(JobId.DarkKnight, (0, 50), (2, 30_000)));
+
+    public static RotationDecisionScenario Gunbreaker() => FromPackage(
+        new AEAssist.ACR.GunbreakerAI.GunbreakerPackageEntry(),
+        JobId.Gunbreaker,
+        JobRole.Tank,
+        CreateGauge(JobId.Gunbreaker, (0, 3)));
+
+    public static RotationDecisionScenario Scholar() => FromPackage(
+        new AEAssist.ACR.ScholarAI.ScholarPackageEntry(),
+        JobId.Scholar,
+        JobRole.Healer,
+        new JobGaugePayload(JobGaugeKind.Scholar, 1, null)
+        {
+            Scholar = new ScholarGauge(2, 50, 0, ScholarDismissedFairy.None) { HasPet = true }
+        },
+        HealerParty());
+
+    public static RotationDecisionScenario Astrologian() => FromPackage(
+        new AEAssist.ACR.AstrologianAI.AstrologianPackageEntry(),
+        JobId.Astrologian,
+        JobRole.Healer,
+        CreateGauge(JobId.Astrologian, (0, 1)),
+        HealerParty());
+
+    public static RotationDecisionScenario Sage() => FromPackage(
+        new AEAssist.ACR.SageAI.SagePackageEntry(),
+        JobId.Sage,
+        JobRole.Healer,
+        CreateGauge(JobId.Sage, (0, 2), (1, 1)),
+        HealerParty());
+
+    public static RotationDecisionScenario Dancer() => FromPackage(
+        new AEAssist.ACR.DancerAI.DancerPackageEntry(),
+        JobId.Dancer,
+        JobRole.RangedDps,
+        CreateGauge(JobId.Dancer, (0, 50), (1, 2)));
+
+    public static RotationDecisionScenario BlackMage() => FromPackage(
+        new AEAssist.ACR.BlackMageAI.BlackMagePackageEntry(),
+        JobId.BlackMage,
+        JobRole.MagicDps,
+        CreateGauge(JobId.BlackMage, (0, 2), (2, 3), (3, 3)));
+
+    public static RotationDecisionScenario Summoner() => FromPackage(
+        new AEAssist.ACR.SummonerAI.SummonerPackageEntry(),
+        JobId.Summoner,
+        JobRole.MagicDps,
+        CreateGauge(JobId.Summoner, (0, 2), (2, 2)));
+
+    public static RotationDecisionScenario RedMage() => FromPackage(
+        new AEAssist.ACR.RedMageAI.RedMagePackageEntry(),
+        JobId.RedMage,
+        JobRole.MagicDps,
+        CreateGauge(JobId.RedMage, (0, 55), (1, 55)));
+
+    public static RotationDecisionScenario Monk() => FromPackage(
+        new AEAssist.ACR.MonkAI.MonkPackageEntry(),
+        JobId.Monk,
+        JobRole.MeleeDps,
+        CreateGauge(JobId.Monk, (0, 5), (5, 1), (6, 1), (7, 1)));
+
+    public static RotationDecisionScenario Dragoon() => FromPackage(
+        new AEAssist.ACR.DragoonAI.DragoonPackageEntry(),
+        JobId.Dragoon,
+        JobRole.MeleeDps,
+        CreateGauge(JobId.Dragoon, (0, 2), (1, 2)));
+
+    public static RotationDecisionScenario Ninja() => FromPackage(
+        new AEAssist.ACR.NinjaAI.NinjaPackageEntry(),
+        JobId.Ninja,
+        JobRole.MeleeDps,
+        CreateGauge(JobId.Ninja, (0, 50)));
+
+    public static RotationDecisionScenario Samurai() => FromPackage(
+        new AEAssist.ACR.SamuraiAI.SamuraiPackageEntry(),
+        JobId.Samurai,
+        JobRole.MeleeDps,
+        CreateGauge(JobId.Samurai, (0, 50), (1, 3)));
+
+    public static RotationDecisionScenario Reaper() => FromPackage(
+        new AEAssist.ACR.ReaperAI.ReaperPackageEntry(),
+        JobId.Reaper,
+        JobRole.MeleeDps,
+        CreateGauge(JobId.Reaper, (0, 50), (1, 50)));
+
+    public static RotationDecisionScenario Viper() => FromPackage(
+        new AEAssist.ACR.ViperAI.ViperPackageEntry(),
+        JobId.Viper,
+        JobRole.MeleeDps,
+        CreateGauge(JobId.Viper, (0, 2), (1, 50)));
+
+    public static RotationDecisionScenario BlueMage() => FromPackage(
+        new AEAssist.ACR.BlueMageAI.BlueMagePackageEntry(),
+        JobId.BlueMage,
+        JobRole.MagicDps,
+        CreateGauge(JobId.BlueMage));
+
+    public static RotationDecisionScenario Beastmaster() => FromPackage(
+        new AEAssist.ACR.BeastmasterAI.BeastmasterPackageEntry(),
+        JobId.Beastmaster,
+        JobRole.MeleeDps,
+        CreateGauge(JobId.Beastmaster, (0, 120), (1, 120), (2, 1)));
+
+    private static RotationDecisionScenario FromPackage(
+        IRoutinePackage package,
+        JobId jobId,
+        JobRole role,
+        JobGaugePayload gauge,
+        PartyMemberSnapshot[]? party = null,
+        StatusSnapshot[]? statuses = null) =>
+        new(package, package.GetRotations()[0].RotationId, jobId, role, gauge, party, statuses);
+
+    private static JobGaugePayload CreateGauge(JobId jobId, params (int Slot, int Value)[] fields)
+    {
+        var model = JobCatalog.For(jobId)!.World.CreateGaugeModel();
+        foreach (var (slot, value) in fields)
+            model.TryWriteCustomField((byte)slot, value);
+        return model.GetPayload();
+    }
+
+    private static PartyMemberSnapshot[] HealerParty() =>
+    [
+        new(2, 20, JobId.Paladin, 100, 62_000, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(4, 0, 0), Role = JobRole.Tank },
+        new(3, 21, JobId.Monk, 100, 64_000, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(5, 0, 0), Role = JobRole.MeleeDps },
+        new(4, 22, JobId.Bard, 100, 82_000, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(6, 0, 0), Role = JobRole.RangedDps },
+    ];
 
     public bool IsHeavyFrame => _heavy;
 

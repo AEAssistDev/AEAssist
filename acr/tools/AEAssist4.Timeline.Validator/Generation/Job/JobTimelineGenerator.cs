@@ -20,7 +20,10 @@ public sealed record JobGenerationOptions
     /// <summary>可选中位击杀时长（毫秒）。</summary>
     public long? MedianKillDurationMs { get; init; }
 
-    /// <summary>可选 FFLogs 职业样本实际爆发时刻（毫秒），用于生成对照说明。</summary>
+    /// <summary>可选已声明的时间轴变量列表（保留副本轴或既有职业轴中的变量 <c>kind</c> 与默认值）。</summary>
+    public IReadOnlyList<TimelineVariableEntry>? DeclaredVariables { get; init; }
+
+    /// <summary>可选 FFLogs 观测到的实际爆发施放时间点（毫秒）。</summary>
     public IReadOnlyList<long>? ObservedBurstCastMs { get; init; }
 }
 
@@ -69,12 +72,41 @@ public static class JobTimelineGenerator
             }
         }
 
+        List<TimelineVariableEntry>? declaredVars = null;
+        if (root.TryGetProperty("variables", out var varsEl) && varsEl.ValueKind == JsonValueKind.Array)
+        {
+            declaredVars = [];
+            foreach (var v in varsEl.EnumerateArray())
+            {
+                if (v.ValueKind != JsonValueKind.Object
+                    || !v.TryGetProperty("name", out var nEl) || nEl.ValueKind != JsonValueKind.String
+                    || string.IsNullOrWhiteSpace(nEl.GetString()))
+                {
+                    continue;
+                }
+
+                var vKind = v.TryGetProperty("kind", out var kEl) && kEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(kEl.GetString())
+                    ? kEl.GetString()!
+                    : "Bool";
+                var vDefault = v.TryGetProperty("default", out var dEl)
+                    ? dEl.Clone()
+                    : DefaultJsonElementForKind(vKind);
+                declaredVars.Add(new TimelineVariableEntry
+                {
+                    Name = nEl.GetString()!,
+                    Kind = vKind,
+                    Default = vDefault,
+                });
+            }
+        }
+
         var mergedOptions = (options ?? new JobGenerationOptions()) with
         {
             EncounterId = encId,
             Title = options?.Title ?? $"{profile.JobName} {encTitle}",
             FastKillDurationMs = fastDur,
             MedianKillDurationMs = medianDur,
+            DeclaredVariables = options?.DeclaredVariables ?? declaredVars,
         };
 
         return Generate(schedule, profile, mergedOptions);
@@ -98,8 +130,8 @@ public static class JobTimelineGenerator
         var evidence = new List<EncounterEvidenceEntry>();
         var unresolved = new List<EncounterUnresolvedEntry>();
 
-        // 1. 提取阶段图里的变量触发器（如乱序池 done_pool_a），自动声明变量与赋值规则。
-        var (variables, poolRules) = ExtractPoolVariablesAndRules(schedule.PhaseGraph);
+        // 1. 提取阶段图里的变量触发器（如乱序池 done_pool_a），保留变量类型并自动声明变量与赋值规则。
+        var (variables, poolRules) = ExtractPoolVariablesAndRules(schedule.PhaseGraph, options.DeclaredVariables);
 
         // 2. 爆发窗调度（沿典型路径推算停手窗，决定按时/延迟 hold+resume）。
         var burstWindows = ScheduleBursts(schedule, profile, options, evidence);
@@ -126,35 +158,48 @@ public static class JobTimelineGenerator
     }
 
     private static (List<TimelineVariableEntry> Variables, List<JobRuleEntry> Rules) ExtractPoolVariablesAndRules(
-        TimelinePhaseGraph? graph)
+        TimelinePhaseGraph? graph,
+        IReadOnlyList<TimelineVariableEntry>? declaredVariables = null)
     {
-        if (graph is null)
-            return ([], []);
-
-        var varNames = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var phase in graph.Phases)
+        var declaredByName = new Dictionary<string, TimelineVariableEntry>(StringComparer.Ordinal);
+        if (declaredVariables is not null)
         {
-            foreach (var tr in phase.Transitions)
-                CollectVariableNames(tr.Trigger, varNames);
+            foreach (var entry in declaredVariables)
+            {
+                if (!string.IsNullOrWhiteSpace(entry.Name))
+                    declaredByName[entry.Name] = entry;
+            }
         }
 
-        if (varNames.Count == 0)
+        if (graph is null && declaredByName.Count == 0)
             return ([], []);
 
-        var variables = new List<TimelineVariableEntry>(varNames.Count);
-        var rules = new List<JobRuleEntry>(varNames.Count);
-        var phaseIds = graph.Phases.Select(static p => p.Id).ToHashSet(StringComparer.Ordinal);
+        var observedValuesByVar = new Dictionary<string, List<string?>>(StringComparer.Ordinal);
+        foreach (var declaredName in declaredByName.Keys)
+            observedValuesByVar[declaredName] = [];
 
-        foreach (var name in varNames.OrderBy(static n => n, StringComparer.Ordinal))
+        if (graph is not null)
         {
-            using var falseDoc = JsonDocument.Parse("false");
-            variables.Add(new TimelineVariableEntry
+            foreach (var phase in graph.Phases)
             {
-                Name = name,
-                Kind = "Bool",
-                Default = falseDoc.RootElement.Clone(),
-            });
+                foreach (var tr in phase.Transitions)
+                    CollectVariables(tr.Trigger, observedValuesByVar);
+                foreach (var sync in phase.SyncPoints)
+                    CollectVariables(sync.Trigger, observedValuesByVar);
+            }
+        }
 
+        if (observedValuesByVar.Count == 0)
+            return ([], []);
+
+        var variables = new List<TimelineVariableEntry>(observedValuesByVar.Count);
+        var rules = new List<JobRuleEntry>(observedValuesByVar.Count);
+        var phaseIds = graph is not null
+            ? graph.Phases.Select(static p => p.Id).ToHashSet(StringComparer.Ordinal)
+            : new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var name in observedValuesByVar.Keys.OrderBy(static n => n, StringComparer.Ordinal))
+        {
             // 约定：变量名 `done_<phaseId>` 在进入 `<phaseId>` 时置为 true。
             string? targetPhaseId = null;
             if (name.StartsWith("done_", StringComparison.Ordinal))
@@ -164,18 +209,58 @@ public static class JobTimelineGenerator
                     targetPhaseId = candidate;
             }
 
-            if (targetPhaseId is not null)
+            TimelineVariableEntry varEntry;
+            if (declaredByName.TryGetValue(name, out var declared))
             {
-                using var whenDoc = JsonDocument.Parse(
-                    $$"""{"kind":"phase","fact":"PhaseId","op":"Equal","value":"{{targetPhaseId}}"}""");
-                using var thenDoc = JsonDocument.Parse(
-                    $$"""[{"kind":"variable","name":"{{name}}","valueKind":"Bool","value":true}]""");
+                varEntry = new TimelineVariableEntry
+                {
+                    Name = name,
+                    Kind = string.IsNullOrWhiteSpace(declared.Kind) ? "Bool" : declared.Kind,
+                    Default = declared.Default.ValueKind == JsonValueKind.Undefined
+                        ? DefaultJsonElementForKind(declared.Kind)
+                        : declared.Default.Clone(),
+                };
+            }
+            else
+            {
+                var inferredKind = targetPhaseId is not null
+                    ? "Bool"
+                    : InferVariableKind(observedValuesByVar[name]);
+                varEntry = new TimelineVariableEntry
+                {
+                    Name = name,
+                    Kind = inferredKind,
+                    Default = DefaultJsonElementForKind(inferredKind),
+                };
+            }
+
+            variables.Add(varEntry);
+
+            if (targetPhaseId is not null && string.Equals(varEntry.Kind, "Bool", StringComparison.OrdinalIgnoreCase))
+            {
+                var whenElement = JsonSerializer.SerializeToElement(new
+                {
+                    kind = "phase",
+                    fact = "PhaseId",
+                    op = "Equal",
+                    value = targetPhaseId,
+                });
+                var thenElement = JsonSerializer.SerializeToElement(new[]
+                {
+                    new
+                    {
+                        kind = "variable",
+                        name,
+                        valueKind = "Bool",
+                        value = true,
+                    },
+                });
 
                 rules.Add(new JobRuleEntry
                 {
                     Id = $"set-{name}",
-                    When = whenDoc.RootElement.Clone(),
-                    Then = thenDoc.RootElement.Clone(),
+                    When = whenElement,
+                    Then = thenElement,
                     Repeat = "once",
                     Origin = "auto",
                     Locked = false,
@@ -186,14 +271,42 @@ public static class JobTimelineGenerator
         return (variables, rules);
     }
 
-    private static void CollectVariableNames(TimelinePhaseTrigger trigger, HashSet<string> names)
+    private static void CollectVariables(TimelinePhaseTrigger trigger, Dictionary<string, List<string?>> observed)
     {
         if (trigger.Kind == TimelinePhaseTriggerKind.Variable && !string.IsNullOrWhiteSpace(trigger.VariableName))
-            names.Add(trigger.VariableName);
+        {
+            if (!observed.TryGetValue(trigger.VariableName, out var values))
+            {
+                values = [];
+                observed[trigger.VariableName] = values;
+            }
+            values.Add(trigger.VariableValue);
+        }
 
         foreach (var child in trigger.Children)
-            CollectVariableNames(child, names);
+            CollectVariables(child, observed);
     }
+
+    private static string InferVariableKind(List<string?> values)
+    {
+        var nonEmpty = values.Where(static v => !string.IsNullOrEmpty(v)).Select(static v => v!).ToList();
+        if (nonEmpty.Count == 0 || nonEmpty.All(static v => bool.TryParse(v, out _)))
+            return "Bool";
+        if (nonEmpty.All(static v => long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
+            return "Int64";
+        if (nonEmpty.All(static v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)))
+            return "FiniteDouble";
+        return "Utf8String";
+    }
+
+    private static JsonElement DefaultJsonElementForKind(string? kind) =>
+        (kind ?? "Bool") switch
+        {
+            "Int64" or "Int" or "DurationMs" => JsonSerializer.SerializeToElement(0L),
+            "FiniteDouble" or "Double" or "Float" => JsonSerializer.SerializeToElement(0.0),
+            "Utf8String" or "String" => JsonSerializer.SerializeToElement(string.Empty),
+            _ => JsonSerializer.SerializeToElement(false),
+        };
 
     private static List<BurstPlanWindowEntry> ScheduleBursts(
         TimelineSchedule schedule,

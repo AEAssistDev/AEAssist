@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -84,11 +83,14 @@ public sealed class DarkKnightCombatRunTests
     public void FactsHashMatchesComputeFactsHash()
     {
         var pack = JobCatalog.For(JobId.DarkKnight)!;
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts")!;
-        var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var expected = Assert.IsType<string>(compute.Invoke(null, null));
-        Assert.True(string.Equals(expected, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch. Expected: {expected}, Actual: {pack.FactsHash}");
+        Assert.Equal("darkknight", pack.Id);
+        Assert.Equal(AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts.ComputeFactsHash(), pack.FactsHash);
+
+        var model = pack.World.CreateGaugeModel();
+        Assert.True(model.TryWriteCustomField(0, 60));
+        var payload = model.GetPayload();
+        Assert.True(pack.Client.TryReadTimelineField(in payload, "blood", out var blood));
+        Assert.Equal(60, blood);
     }
 
     [Theory]
@@ -512,7 +514,7 @@ public sealed class DarkKnightCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
                 Statuses = covered ? new[] { new StatusSnapshot(Enemy, 1193, 11, 5000, 1) } : Array.Empty<StatusSnapshot>(),
@@ -546,7 +548,7 @@ public sealed class DarkKnightCombatRunTests
             var frame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
-                Player = default(PlayerSnapshot) with { JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100 },
+                Player = default(PlayerSnapshot) with { JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, HitboxRadiusYalms = 0.5f },
                 Statuses = statusId == 0 ? Array.Empty<StatusSnapshot>() : new[] { new StatusSnapshot(1, statusId, 1, statusRemaining, 1) },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
                 {
@@ -587,7 +589,7 @@ public sealed class DarkKnightCombatRunTests
             var player = default(PlayerSnapshot) with
             {
                 JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100,
-                CurrentHp = 100, MaxHp = 100, PositionYalms = Vector3.Zero
+                CurrentHp = 100, MaxHp = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
             };
             var request = new MitigationRequest(Enemy, 1000, 4_500) { DamageType = damageType };
 
@@ -640,7 +642,7 @@ public sealed class DarkKnightCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100, MaxHp = 100
+                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100, MaxHp = 100, HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { boss },
                 Statuses = statusId == 0 ? Array.Empty<StatusSnapshot>() : new[] { new StatusSnapshot(1, statusId, 1, 10_000, 1) },
@@ -686,7 +688,7 @@ public sealed class DarkKnightCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3f, 0, 0), 100_000).Snapshot },
                 ActionStates = actionStates
@@ -765,7 +767,7 @@ public sealed class DarkKnightCombatRunTests
                 Player = default(PlayerSnapshot) with
                 {
                     JobId = JobId.DarkKnight, IsDead = false, ObjectId = 1, Level = 100,
-                    CurrentHp = 45, MaxHp = 100, CurrentMp = 10_000, MaxMp = 10_000, PositionYalms = Vector3.Zero
+                    CurrentHp = 45, MaxHp = 100, CurrentMp = 10_000, MaxMp = 10_000, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 }
             };
             var held = rotation.Resolve(moderateFrame, ogcdKey, 1);

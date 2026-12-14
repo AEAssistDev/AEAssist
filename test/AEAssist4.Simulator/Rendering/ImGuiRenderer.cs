@@ -92,17 +92,19 @@ public unsafe class ImGuiRenderer : IDisposable
 
     public void UpdateInput(Vector2i windowSize, Vector2i framebufferSize,
         OTKVector2 mousePos, bool[] mouseDown, float wheel,
-        bool ctrl, bool shift, bool alt, bool super)
+        bool ctrl, bool shift, bool alt, bool super,
+        float wheelH = 0f, float deltaSeconds = 1f / 60f)
     {
         var io = ImGui.GetIO();
         ApplyDisplaySize(io, windowSize, framebufferSize);
+        io.DeltaTime = deltaSeconds > 0f ? deltaSeconds : 1f / 60f;
         io.MousePos = new System.Numerics.Vector2(mousePos.X, mousePos.Y);
 
         for (var i = 0; i < 5 && i < mouseDown.Length; i++)
             io.MouseDown[i] = mouseDown[i];
 
         io.MouseWheel = wheel;
-        io.MouseWheelH = 0;
+        io.MouseWheelH = wheelH;
         io.KeyCtrl = ctrl;
         io.KeyShift = shift;
         io.KeyAlt = alt;
@@ -166,8 +168,12 @@ public unsafe class ImGuiRenderer : IDisposable
 
     public void Render(int displayW, int displayH)
     {
+        if (displayW <= 0 || displayH <= 0)
+            return;
+
         var drawData = ImGui.GetDrawData();
-        if (drawData.CmdListsCount == 0) return;
+        if (drawData.CmdListsCount == 0 || drawData.DisplaySize.X <= 0f || drawData.DisplaySize.Y <= 0f)
+            return;
 
         GL.Enable(EnableCap.Blend);
         GL.BlendEquation(BlendEquationMode.FuncAdd);
@@ -343,6 +349,14 @@ public unsafe class ImGuiRenderer : IDisposable
         if (_indexBuffer != 0) GL.DeleteBuffer(_indexBuffer);
         if (_vertexArray != 0) GL.DeleteVertexArray(_vertexArray);
         if (_shaderProgram != 0) GL.DeleteProgram(_shaderProgram);
-        if (_iniFilenameHandle.IsAllocated) _iniFilenameHandle.Free();
+        if (_iniFilenameHandle.IsAllocated)
+        {
+            if (!ImGui.GetCurrentContext().IsNull)
+            {
+                var io = ImGui.GetIO();
+                io.IniFilename = null;
+            }
+            _iniFilenameHandle.Free();
+        }
     }
 }

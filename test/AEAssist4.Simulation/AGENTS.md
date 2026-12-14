@@ -6,14 +6,14 @@
 
 | 子目录 | 职责 |
 |---|---|
-| `Profiles/` | 机制 profile 证据与异常：`MechanicsEvidence`、`MechanicsUnresolved`、`ProfileNotCalibratedException` |
+| `Profiles/` | 机制 profile 证据：`MechanicsEvidence`、`MechanicsUnresolved` |
 | `Schedules/` | Boss 时间轴模型与 JSON：`FightScheduleFile` 及 `lindwurm`/`m1s`/`m2s`/`m3s`/`m4s1`/`m4s2` |
 
 直属 `.cs` 顶层类型：
 - 世界与时基：`SimulatedCombatWorld`（`sealed partial`）、`VirtualClock`、`SimEntity`、`SimulatedPlayer`、`SimObjectKind`、`StatusRuntime`、`QueuedFire`、`QueueBlocker`、`DiagnosticDamageEvent`、`DiagnosticStatusEvent`、`DiagnosticStatusChange`、`ProfileFingerprint`
 - 事件：`WorldEvent`、`WorldEventKind`、`WorldEventQueue`
 - 属性与队伍：`SimulatedCombatStats`、`SimulatedHitRates`、`SimulatedPartySpec`、`SimulatedSupportWindow`
-- 阶段与时间轴：`FightPhase`、`FightPhaseTrigger`、`FightPhaseTriggerKind`、`FightPhaseScript`、`FightPhaseGraph`、`FightPhaseExpansion`、`FightPhaseResolution`、`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`FightScheduleLayout`、`TargetKeyframe`、`WorldTimelineTarget`
+- 阶段与时间轴：`FightPhase`、`FightPhaseTrigger`、`FightPhaseTriggerKind`、`FightPhaseScript`、`FightPhaseGraph`、`FightSchedule`、`FightSegment`、`FightWindow`、`FightSchedules`、`FightScheduleLayout`、`TargetKeyframe`、`WorldTimelineTarget`
 
 动作规格（`SimulatedActionSpec`）、量谱（`JobGaugeModel`）、状态/proc（`SimulatedAppliedStatus`、`SimulatedProcScript`、`SimulatedStatusProcChannel`）与钩子（`IJobSimulationHooks`）定义在 `AEAssist4.Jobs`。
 
@@ -41,7 +41,7 @@
 - **与真机落差**：
   1. `IsUnlocked` 与 `IsLevelEnough` 同源（表内存在 + `EffectivePlayerLevel >= spec.Level`），区别于真机双独立读数（`SimulatedCombatWorld.IsUnlocked`/`IsLevelEnough`）。
   2. `PutOnRecast` / `PutItemOnRecast` 仅在 setup 铺状态不写历史（`ActionRequests`/动作序号/`LastActionId`/待投递事件不动），历史查询不可见（`SimulatedCombatWorld.PutOnRecast`/`PutItemOnRecast`）。
-- 提交效果顺序：`GaugeEffects` → 状态入队（固定延迟 `StatusLandDelayMs = 300`，use 时刻裁决资格与层数，落地经 `StatusLand` 挂状态/拍 DoT 快照）→ `_gaugeRules` → 直伤与 AoE（`SimulatedCombatWorld.TryUseActionCore`）。
+- 提交与读条结算：单槽队列 `ReadActionQueue` 与 `CanQueueGcd` 对齐 `MemApiAction`；瞬发动作在提交时刻即时结算，非瞬发咏唱在 `CastComplete` 时刻结算（扣 MP、`GaugeEffects`、捕获 DoT 快照并以 `StatusLandDelayMs = 300` 入队状态、`_gaugeRules`、直伤与 AoE、连击、`ApplyAfterAction`、推进动作序号并施加 `PostCastAnimationLockMs = 100` 读条税），滑步窗口（`SlidecastWindowMs = 500`）外移动、锁行动、死亡或目标失效均打断咏唱（`SimulatedCombatWorld.TryUseActionCore`/`SettleActionEffects`）。
 - 职业钩子与自管量谱：`IJobSimulationHooks` 经只读/受控适配器（`HookWorldViewAdapter`/`HookWorldMutatorAdapter`）介入条件、复唱与结算后回调（`ResolveJobTiming` 解析职业时序），未声明时零开销；自定义量谱槽经 `TryReadCustomGaugeField`/`TryWriteCustomGaugeField` 读写并按 `CustomGaugeFields` 校验边界。
 
 ## 队伍、时间轴、空集合与不模拟边界

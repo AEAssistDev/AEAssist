@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
@@ -8,7 +7,7 @@ using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Dancer;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -69,11 +68,7 @@ public sealed class DancerCombatRunTests
         Assert.Equal(JobId.Dancer, pack.Job);
         Assert.Equal(JobGaugeKind.Dancer, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Dancer.DancerJobFacts", throwOnError: true)!;
-        var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
-        Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
+        Assert.Equal(AEAssist4.Jobs.Dancer.DancerJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dancer, Level = 100, Role = JobRole.RangedDps });

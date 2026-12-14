@@ -15,7 +15,7 @@ mkdir -p "$DRAFTS"
 TAG="$1"
 shift
 printf '%s\n' "$@" > "artifacts/timeline-gen/selected-${TAG}.txt"
-awk -F'\t' 'NR==FNR{keep[$1]=1; next} ($1 in keep)' "artifacts/timeline-gen/selected-${TAG}.txt" artifacts/timeline-gen/fights.tsv > "artifacts/timeline-gen/cur-${TAG}.tsv"
+awk -F'\t' 'NR==FNR{keep[$1]=1; next} ($1 in keep)' "artifacts/timeline-gen/selected-${TAG}.txt" "$FIGHTS" > "artifacts/timeline-gen/cur-${TAG}.tsv"
 
 while IFS=$'\t' read -r slug enc terr title zone patch cfc; do
   out="$DRAFTS/$slug.encounter.json"

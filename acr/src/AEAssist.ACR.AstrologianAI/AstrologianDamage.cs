@@ -144,11 +144,24 @@ internal static class AstrologianDamage
         AcrTimelineView timeline,
         long timelineNowMs)
     {
+        var gauge = frame.JobGauge?.Astrologian;
+        var drawState = FrameQuery.Action(frame, AstralDraw.Key);
+        var drawReady = Ready(frame, AstralDraw);
+        var drawCd = drawReady ? 0L : (drawState?.CooldownRemainingMs ?? long.MaxValue);
+        var lordReady = IsLordOfCrownsReady(frame, gauge);
+
+        // 仅当手头没有进攻性牌（Play I）和红王冠（或已被禁 AoE）时再抽卡，防止覆盖未打出的进攻收益。
+        var hasUnspentOffensiveCard = Ready(frame, PlayI) || (lordReady && !frame.AoeDisabled);
+        var shouldDraw = drawReady && !hasUnspentOffensiveCard;
+
         if (!AttackTarget(frame, out var target, out var nativeTarget))
-            return ResolverResult.NoDecision;
+        {
+            return shouldDraw
+                ? IntentBuild.Ogcd(AstralDraw.Key, target: ActionTarget.Self)
+                : ResolverResult.NoDecision;
+        }
 
         var self = frame.Player.ObjectId;
-        var gauge = frame.JobGauge?.Astrologian;
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
         var inTimelineBurst = timeline.HasBurstWindows && timeline.CurrentAllowedBurstEndMs(timelineNowMs) is not null;
@@ -169,6 +182,7 @@ internal static class AstrologianDamage
         }
 
         var shouldDivination = !frame.BurstDisabled
+            && !divinationActive
             && divinationReady
             && timeline.IsBurstAllowed(timelineNowMs)
             && fightRemainingMs > 5_000
@@ -192,11 +206,8 @@ internal static class AstrologianDamage
             && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Oracle.Key), nativeTarget);
 
         var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, divinationCd, inTimelineBurst);
-        var drawState = FrameQuery.Action(frame, AstralDraw.Key);
-        var drawReady = Ready(frame, AstralDraw);
-        var drawCd = drawReady ? 0L : (drawState?.CooldownRemainingMs ?? long.MaxValue);
 
-        var divinationPending = !frame.BurstDisabled && divinationReady && timeline.IsBurstAllowed(timelineNowMs) && fightRemainingMs > 5_000 && nextDowntimeInMs > 5_000;
+        var divinationPending = !frame.BurstDisabled && !divinationActive && divinationReady && timeline.IsBurstAllowed(timelineNowMs) && fightRemainingMs > 5_000 && nextDowntimeInMs > 5_000;
         var holdBurstCard = ShouldHoldBurstCard(
             frame,
             divinationCd < long.MaxValue && (gauge is { Card1: AstrologianCard.Balance } or { CrownCard: AstrologianCard.Lord }),
@@ -213,12 +224,7 @@ internal static class AstrologianDamage
             ? SelectPlayITarget(frame, gauge)
             : ActionTarget.Self;
 
-        var lordReady = IsLordOfCrownsReady(frame, gauge);
         var shouldLordOfCrowns = lordReady && !holdBurstCard;
-
-        // 仅当手头没有进攻性牌（Play I）和红王冠（或已被禁 AoE）时再抽卡，防止覆盖未打出的进攻收益。
-        var hasUnspentOffensiveCard = Ready(frame, PlayI) || (lordReady && !frame.AoeDisabled);
-        var shouldDraw = drawReady && !hasUnspentOffensiveCard;
 
         ResolverResult? detonateResult = null;
         if (!star.Linked && !frame.AoeDisabled && star.GiantRemainingMs is > 0 and { } remaining

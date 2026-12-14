@@ -11,64 +11,56 @@ namespace AEAssist4.Simulation;
 public sealed partial class SimulatedCombatWorld
 {
     /// <summary>
-    /// 排进队列等放出来的一发。
+    /// 排进队列等放出来的一发（对齐原生 `ActionManager` 的单一 `ActionQueued` 槽位）。
     /// </summary>
     private readonly record struct QueuedAction(
         uint ActionId,
+        uint ResolvedActionId,
         NativeActionKind Kind,
+        SimulatedActionKind SpecKind,
         ResolvedActionTarget Target,
         long FireAtMs,
         long RequestedAtMs,
         QueueBlocker Blocker);
 
-    // GCD 与 oGCD 两条 lane 各自独立占一格，互不阻塞（实现 GCD 排队期间 weave oGCD）。
-    private QueuedAction _queuedGcd;
-    private QueuedAction _queuedOgcd;
-    private bool _hasQueuedGcd;
-    private bool _hasQueuedOgcd;
+    // 原生 `ActionManager` 仅有一个 `ActionQueued` 槽位，GCD 与 oGCD 共用此单槽，不接受同时双排队或道具排队。
+    private QueuedAction _queuedAction;
+    private bool _hasQueuedAction;
 
     /// <summary>
     /// 排队窗口：与宿主 <see cref="CombatScheduler.ActionQueueWindowMs"/> 同源，供对账断言对齐上界。
     /// </summary>
     public const long QueueWindowMs = (long)CombatScheduler.ActionQueueWindowMs;
 
+    /// <summary>当前排队的动作是否属于 GCD 类别。</summary>
+    public bool HasQueuedGcd => _hasQueuedAction && _queuedAction.SpecKind == SimulatedActionKind.Gcd;
 
-    /// <summary>GCD lane 上是否有动作等待释放。</summary>
-    public bool HasQueuedGcd => _hasQueuedGcd;
+    /// <summary>当前排队的动作是否属于 oGCD 类别。</summary>
+    public bool HasQueuedOgcd => _hasQueuedAction && _queuedAction.SpecKind == SimulatedActionKind.Ogcd;
 
-    /// <summary>oGCD lane 上是否有动作等待释放。</summary>
-    public bool HasQueuedOgcd => _hasQueuedOgcd;
+    /// <summary>是否有动作在原生单槽队列中等待释放。</summary>
+    public bool HasQueuedAction => _hasQueuedAction;
 
-    /// <summary>任一 lane 上有排队动作（下一次推演将尝试释放）。</summary>
-    public bool HasQueuedAction => _hasQueuedGcd || _hasQueuedOgcd;
+    /// <summary>当前排队的动作 id；没有时为 0。</summary>
+    public uint QueuedActionId => _hasQueuedAction ? _queuedAction.ActionId : 0u;
 
-    /// <summary>GCD lane 上排队的动作 id；没有时为 0。</summary>
-    public uint QueuedGcdActionId => _hasQueuedGcd ? _queuedGcd.ActionId : 0u;
+    /// <summary>当前排队的 GCD 动作 id；没有或当前排队非 GCD 时为 0。</summary>
+    public uint QueuedGcdActionId => HasQueuedGcd ? _queuedAction.ActionId : 0u;
 
-    /// <summary>oGCD lane 上排队的动作 id；没有时为 0。</summary>
-    public uint QueuedOgcdActionId => _hasQueuedOgcd ? _queuedOgcd.ActionId : 0u;
+    /// <summary>当前排队的 oGCD 动作 id；没有或当前排队非 oGCD 时为 0。</summary>
+    public uint QueuedOgcdActionId => HasQueuedOgcd ? _queuedAction.ActionId : 0u;
 
     /// <summary>
-    /// 指定 lane 上是否有排队动作（参数以 bool 区分 GCD lane，避免重放侧依赖内部枚举）。
+    /// 指定类别上是否有排队动作（参数以 bool 区分 GCD，避免重放侧依赖内部枚举）。
     /// </summary>
-    public bool HasQueuedOnLane(bool gcdLane) => gcdLane ? _hasQueuedGcd : _hasQueuedOgcd;
+    public bool HasQueuedOnLane(bool gcdLane) => gcdLane ? HasQueuedGcd : HasQueuedOgcd;
 
-    /// <summary>指定 lane 上排队的动作 id；没有时为 0。</summary>
+    /// <summary>指定类别上排队的动作 id；没有时为 0。</summary>
     public uint PeekQueuedActionIdOnLane(bool gcdLane) =>
         gcdLane ? QueuedGcdActionId : QueuedOgcdActionId;
 
-    /// <summary>两条 lane 中最早一发的预计释放时刻；均无排队时为 0。</summary>
-    public long QueuedActionFireAtMs
-    {
-        get
-        {
-            if (_hasQueuedGcd && _hasQueuedOgcd)
-                return Math.Min(_queuedGcd.FireAtMs, _queuedOgcd.FireAtMs);
-            if (_hasQueuedGcd)
-                return _queuedGcd.FireAtMs;
-            return _hasQueuedOgcd ? _queuedOgcd.FireAtMs : 0L;
-        }
-    }
+    /// <summary>排队动作的预计释放时刻；无排队时为 0。</summary>
+    public long QueuedActionFireAtMs => _hasQueuedAction ? _queuedAction.FireAtMs : 0L;
 
     /// <summary>最近一次排队动作真正放出来的时刻；一次都没放过时为 0。</summary>
     public long LastQueuedFiredAtMs { get; private set; }
@@ -171,55 +163,48 @@ public sealed partial class SimulatedCombatWorld
     private void Enqueue(uint actionId, NativeActionKind kind, in SimulatedActionSpec spec,
         ResolvedActionTarget target, long waitMs)
     {
-        var queued = new QueuedAction(actionId, kind, target, _clock.ElapsedMs + waitMs, _clock.ElapsedMs,
+        _queuedAction = new QueuedAction(
+            actionId,
+            spec.ActionId,
+            kind,
+            spec.Kind,
+            target,
+            _clock.ElapsedMs + waitMs,
+            _clock.ElapsedMs,
             BlockerOf(spec));
-        if (spec.Kind == SimulatedActionKind.Gcd)
-        {
-            _queuedGcd = queued;
-            _hasQueuedGcd = true;
-        }
-        else
-        {
-            _queuedOgcd = queued;
-            _hasQueuedOgcd = true;
-        }
+        _hasQueuedAction = true;
     }
 
-    // 指定 lane 上是否有排队动作。
-    private bool HasQueuedOn(SimulatedActionKind kind) =>
-        kind == SimulatedActionKind.Gcd ? _hasQueuedGcd : _hasQueuedOgcd;
+    // 排队动作预计释放时刻；无排队时返回 -1。
+    private long EarliestFireAtMs() => _hasQueuedAction ? _queuedAction.FireAtMs : -1L;
 
-    // 读取指定 lane 上排队的动作（调用前须确认 HasQueuedOn）。
-    private QueuedAction PeekQueuedOn(SimulatedActionKind kind) =>
-        kind == SimulatedActionKind.Gcd ? _queuedGcd : _queuedOgcd;
-
-    // 两条 lane 中最早一发的预计释放时刻；均无排队时返回 -1。
-    private long EarliestFireAtMs()
+    // 释放排队动作前先校验复唱、动画锁与咏唱是否仍余短暂门控（例如前序读条刚结束施加 100ms 读条税）：
+    // 若仅受限于 QueueWindowMs 内的时间门控则顺延 FireAtMs，否则先清槽位再一次性尝试释放。
+    private bool FireQueued()
     {
-        if (_hasQueuedGcd && _hasQueuedOgcd)
-            return Math.Min(_queuedGcd.FireAtMs, _queuedOgcd.FireAtMs);
-        if (_hasQueuedGcd)
-            return _queuedGcd.FireAtMs;
-        return _hasQueuedOgcd ? _queuedOgcd.FireAtMs : -1L;
-    }
+        var queued = _queuedAction;
+        if (!_sourceLost
+            && !IsPlayerActionLocked
+            && queued.Kind is not (NativeActionKind.Item or NativeActionKind.Potion)
+            && TryFindSpec(queued.ActionId, out var spec))
+        {
+            var waitMs = UsableInMs(spec);
+            if (waitMs is > 0 and <= QueueWindowMs)
+            {
+                _queuedAction = queued with { FireAtMs = _clock.ElapsedMs + waitMs };
+                return false;
+            }
+        }
 
-    // 释放排队动作前先清 lane 槽位，避免执行失败时残留在队列中导致重复触发。
-    private void FireQueued(SimulatedActionKind kind)
-    {
-        var queued = PeekQueuedOn(kind);
-        if (kind == SimulatedActionKind.Gcd)
-        {
-            _hasQueuedGcd = false;
-            _queuedGcd = default;
-        }
-        else
-        {
-            _hasQueuedOgcd = false;
-            _queuedOgcd = default;
-        }
+        _hasQueuedAction = false;
+        _queuedAction = default;
 
         LastQueuedFiredAtMs = _clock.ElapsedMs;
+        var savedFailureActionId = LastFailureActionId;
+        var savedFailureReason = LastFailureReason;
         var result = TryUseActionCore(queued.ActionId, queued.Kind, queued.Target, allowQueue: false);
+        LastFailureActionId = savedFailureActionId;
+        LastFailureReason = savedFailureReason;
         LastQueuedFireSucceeded = result.Succeeded;
         LastQueuedFireFailureReason = result.Succeeded ? null : result.FailureReason;
         _queuedActionsFired++;
@@ -233,14 +218,20 @@ public sealed partial class SimulatedCombatWorld
                 result.Succeeded ? null : result.FailureReason,
                 queued.Blocker));
         }
+
+        return true;
+    }
+
+    // 仅撤掉当前等待的排队槽位，不清空本场已发生过的排队释放诊断计数。
+    private void CancelQueuedAction()
+    {
+        _queuedAction = default;
+        _hasQueuedAction = false;
     }
 
     private void ClearQueue()
     {
-        _queuedGcd = default;
-        _queuedOgcd = default;
-        _hasQueuedGcd = false;
-        _hasQueuedOgcd = false;
+        CancelQueuedAction();
         LastQueuedFiredAtMs = 0;
         LastQueuedFireSucceeded = null;
         LastQueuedFireFailureReason = null;

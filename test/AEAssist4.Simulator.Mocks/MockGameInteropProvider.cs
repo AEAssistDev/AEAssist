@@ -3,7 +3,7 @@ using Dalamud.Hooking;
 using Dalamud.Plugin.Services;
 using HookBackend = Dalamud.Plugin.Services.IGameInteropProvider.HookBackend;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // 模拟器没有游戏进程，任何安装原生挂钩的请求都明确拒绝。
 internal sealed unsafe class MockGameInteropProvider : IGameInteropProvider

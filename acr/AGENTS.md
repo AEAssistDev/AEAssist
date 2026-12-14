@@ -20,7 +20,7 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 | `src/AEAssist.ACR.BlueMageAI` / `BeastmasterAI` | 限定职业策略包：青魔法师（1–80 级）与驯兽师（1–50 级） |
 | `src/AEAssist4.ACR.Common` | 生产包共享的纯值查询（`AcrTimelineView` / `RaidBuffQuery` / `TargetQuery` / `ActionReadyQuery` / `PartyQuery`）、通用守卫、`Priority/`（`PriorityRule` / `PriorityChain` / `DecisionTraceRing`）与 `Ui/`（`AcrStandardUiBuilder` / `PriorityDebugPanelBase` / `PriorityDebugSnapshot`），随包发布 |
 | `test/AEAssist4.CombatRoutine.AcrTests` | 职业端到端场景、纯优先级规则、时间轴联动、生命周期与 UI 接线测试 |
-| `test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（19 档，覆盖四职业决策热路径——不含绘灵法师——与公共调度原语） |
+| `test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（38 档，覆盖全部 23 个职业决策热路径与 15 档公共调度原语） |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 生成、五级离线校验（L1–L5）、Studio 编辑器、`export-api`、`verify-acr`、`eval-bard` 与 `eval-acr` |
 | `docs/` | ACR 现行参考文档，入口 `docs/README.md` |
 | `config/` | 职业能力档案（`job-profiles/*.json`），见 `config/README.md` |

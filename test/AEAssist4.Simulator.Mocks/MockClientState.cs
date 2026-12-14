@@ -3,7 +3,7 @@ using Dalamud.Game;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IClientState 的模拟实现：真实 `MemApiClient` 读的那两项（登录态、区域）由世界供给。
 //

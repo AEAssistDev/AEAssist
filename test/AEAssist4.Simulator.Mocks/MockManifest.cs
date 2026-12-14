@@ -1,6 +1,6 @@
 using Dalamud.Plugin.Internal.Types.Manifest;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IPluginManifest 的模拟实现。
 public class MockManifest : IPluginManifest

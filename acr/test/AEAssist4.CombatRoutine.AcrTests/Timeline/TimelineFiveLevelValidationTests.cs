@@ -489,7 +489,8 @@ public sealed class TimelineFiveLevelValidationTests
 
     [Theory]
     [InlineData(false, "mit.party.troubadour", null)]
-    [InlineData(true, "mit.party.troubadour", "L5-UNCONFIRMED-COMMAND")]
+    [InlineData(false, "bard.potion", "L5-UNCONFIRMED-COMMAND")]
+    [InlineData(true, "mit.party.troubadour", "L5-SCOPE-COMMAND")]
     [InlineData(false, "bard.set_dot_mode", "L5-SCOPE-COMMAND")]
     public void L5DistinguishesScopeDispatchFromObservedExecution(bool onCooldown, string command, string? failure)
     {
@@ -499,7 +500,8 @@ public sealed class TimelineFiveLevelValidationTests
             var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
             using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
             var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
-            // 行吟冷却中仍会接受请求，但无法出手；set_dot_mode 缺参数则直接拒绝。
+            // bard.potion 写入喝药请求并返回 Completed（派发已接受，但未触发行吟确认 -> L5-UNCONFIRMED-COMMAND，acceptedScopeCommands=1）；
+            // 冷却中的 mit.party.troubadour（ExecuteDefensive 校验 IsOffCooldownForCommand）与缺参的 bard.set_dot_mode 均直接返回 Rejected（-> L5-SCOPE-COMMAND，acceptedScopeCommands=0）。
             var preUse = onCooldown ? """
                 {"kind":"sequence","children":[{"kind":"delay","durationMs":2000},
                  {"kind":"action","actions":[{"kind":"command","name":"mit.party.troubadour"}]}]},
@@ -522,7 +524,7 @@ public sealed class TimelineFiveLevelValidationTests
             if (failure is not null)
             {
                 Assert.Contains(report.Findings, f => f.Code == failure);
-                Assert.Equal(onCooldown ? 1 : 0, report.Metrics!["normal.acceptedScopeCommands"]);
+                Assert.Equal(failure == "L5-UNCONFIRMED-COMMAND" ? 1 : 0, report.Metrics!["normal.acceptedScopeCommands"]);
                 if (command == "bard.set_dot_mode")
                     Assert.Contains(report.Findings, static f => f.Code == "L5-MITIGATION-REJECTED");
             }
@@ -592,10 +594,12 @@ public sealed class TimelineFiveLevelValidationTests
             var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
             using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
             var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
-            // 作用域里的命令没有机制窗或确认路径可派生期望动作：L5 必须显式报告未覆盖，而不是静默通过。
+            // 作用域里的命令没有绑定机制窗，无法派生 L5 监控项：L5 必须显式告警 L5-STRATEGY-COMMAND-UNWATCHED，而不是静默通过。
+            // 先延时 500ms 让宿主完成首帧采样（ExecuteDefensive 需读取实时帧校验等级与冷却），同时不引入机制窗。
             var strategy = """
                 {"schemaVersion":4,"kind":"job","id":"scope-unwatched","acrId":"ai.bard","encounterId":"valid-sim",
                  "root":{"kind":"scope","timeoutMs":4000,"children":[
+                   {"kind":"delay","durationMs":500},
                    {"kind":"action","actions":[{"kind":"command","name":"mit.party.troubadour"}]},
                    {"kind":"confirmed","actionKey":"troubadour"}]}
                 }

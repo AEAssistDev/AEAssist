@@ -45,7 +45,7 @@
     {
       "command": "mit.self.sheltron",
       "actionKey": "sheltron",
-      "cooldownMs": 30000,
+      "cooldownMs": 5000,
       "durationMs": 8000,
       "leadMs": 3000,
       "scope": "self",
@@ -98,7 +98,7 @@
     {
       "command": "mit.ally.intervention",
       "actionKey": "intervention",
-      "cooldownMs": 30000,
+      "cooldownMs": 10000,
       "durationMs": 8000,
       "leadMs": 3000,
       "scope": "ally",

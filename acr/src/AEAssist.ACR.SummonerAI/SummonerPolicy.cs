@@ -86,16 +86,24 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         DemiCooldownMs = DemiCooldown(frame);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context = null)
     {
-        var result = TrySuggested(frame, ActionKind.Gcd, out var suggested) ? suggested : PickGcd(frame);
+        var autoCrimsonCyclone = context?.ReadBool(SummonerSettings.AutoCrimsonCyclone) ?? true;
+        var crimsonCycloneMeleeOnly = context?.ReadBool(SummonerSettings.CrimsonCycloneMeleeOnly) ?? false;
+        var result = TrySuggested(frame, ActionKind.Gcd, autoCrimsonCyclone, crimsonCycloneMeleeOnly, out var suggested)
+            ? suggested
+            : PickGcd(frame, autoCrimsonCyclone: autoCrimsonCyclone, crimsonCycloneMeleeOnly: crimsonCycloneMeleeOnly);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "smn-gcd", in result);
         return result;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame)
+    public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext? context = null)
     {
-        var result = TrySuggested(frame, ActionKind.Ogcd, out var suggested) ? suggested : PickOgcd(frame);
+        var autoCrimsonCyclone = context?.ReadBool(SummonerSettings.AutoCrimsonCyclone) ?? true;
+        var crimsonCycloneMeleeOnly = context?.ReadBool(SummonerSettings.CrimsonCycloneMeleeOnly) ?? false;
+        var result = TrySuggested(frame, ActionKind.Ogcd, autoCrimsonCyclone, crimsonCycloneMeleeOnly, out var suggested)
+            ? suggested
+            : PickOgcd(frame);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "smn-ogcd", in result);
         return result;
     }
@@ -106,7 +114,12 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, out ResolverResult result)
+    private bool TrySuggested(
+        ICombatFrame frame,
+        ActionKind kind,
+        bool autoCrimsonCyclone,
+        bool crimsonCycloneMeleeOnly,
+        out ResolverResult result)
     {
         result = ResolverResult.NoDecision;
         var advice = frame.AoeTargeting;
@@ -117,7 +130,9 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             || !SummonerTargeting.CanAim(frame, candidate, advice.ActionKey))
             return false;
 
-        var decision = kind == ActionKind.Gcd ? PickGcd(frame, candidate) : PickOgcd(frame, candidate);
+        var decision = kind == ActionKind.Gcd
+            ? PickGcd(frame, candidate, autoCrimsonCyclone: autoCrimsonCyclone, crimsonCycloneMeleeOnly: crimsonCycloneMeleeOnly)
+            : PickOgcd(frame, candidate);
         if (decision.Outcome != ResolverOutcome.Execute || decision.Intent.ActionKey != advice.ActionKey)
             return false;
 
@@ -126,7 +141,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits5 = null, int? circleHits8 = null, bool forecast = false)
+        int? circleHits5 = null, int? circleHits8 = null, bool forecast = false,
+        bool autoCrimsonCyclone = true, bool crimsonCycloneMeleeOnly = false)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -175,27 +191,46 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
                 return urgentGem;
         }
 
-        // 3. 60 秒亚灵神就绪：临近短暂停手或允许爆发窗时短等，否则准时开启。
+        var nextGcdMs = Math.Max(0, forecast ? frame.ExecutionWindow.GcdRemainingMs ?? 0 : 0);
+        var slipstreamWindowValid = (fightRemainingMs >= 6_000 || fightRemainingMs == long.MaxValue)
+            && (nextDowntimeInMs == long.MaxValue || nextDowntimeInMs >= 6_000);
+        var slipstreamSafe = swift || (!moving && slipstreamWindowValid);
+        var garudaFavorLeft = Remaining(frame, GarudasFavorStatus);
+        var holdForSlipstream = garudaFavorLeft > nextGcdMs + 2_500
+            && slipstreamWindowValid
+            && (HasStatus(frame, GarudasFavorStatus) || Ready(frame, Slipstream, native, forecast));
+        var crimsonStrikeLeft = Remaining(frame, CrimsonStrikeReadyStatus);
+        var canSpendCrimsonStrikeNow = Ready(frame, CrimsonStrike, native, forecast) && CanReachMelee(frame, target);
+        var holdForCrimsonStrike = canSpendCrimsonStrikeNow
+            || (crimsonStrikeLeft > nextGcdMs + 2_500 && crimsonStrikeLeft <= 30_000);
+
+        // 3. 60 秒亚灵神就绪：临近短暂停手、未消费蛮神奥义或允许爆发窗时短等，否则准时开启。
         var holdDemiForDowntime = nextDowntimeInMs is > 0 and <= DemiDowntimeHoldMs;
         var timelineHold = IsTimelineBurstHeld(nowMs, fightRemainingMs)
             && !frame.BurstDisabled
             && _timeline.NextAllowedBurstInMs(nowMs) <= 6_000;
-        if (!frame.IsProactiveAttack && gauge.SummonRemainingMs <= 0 && !holdDemiForDowntime && !timelineHold && fightRemainingMs > 3_000)
+        if (!frame.IsProactiveAttack
+            && !holdForSlipstream
+            && !holdForCrimsonStrike
+            && gauge.SummonRemainingMs <= 0
+            && !holdDemiForDowntime
+            && !timelineHold
+            && fightRemainingMs > 3_000)
         {
             if (PickDemiSummon(frame, level, native, forecast) is { Outcome: ResolverOutcome.Execute } summonDemi)
                 return summonDemi;
         }
 
         // 4. 蛮神奥义与属性以太消耗（在召唤下一位蛮神前兑现，避免覆写）。
-        if (Ready(frame, CrimsonStrike, native, forecast) && CanReachMelee(frame, target))
+        if (canSpendCrimsonStrikeNow)
             return Hit(CrimsonStrike);
 
-        if (!frame.IsProactiveAttack && Ready(frame, CrimsonCyclone, native, forecast))
+        if (!frame.IsProactiveAttack
+            && autoCrimsonCyclone
+            && (!crimsonCycloneMeleeOnly || CanReachMelee(frame, target))
+            && Ready(frame, CrimsonCyclone, native, forecast))
             return Hit(CrimsonCyclone);
 
-        var slipstreamSafe = swift || (!moving
-            && (fightRemainingMs >= 6_000 || fightRemainingMs == long.MaxValue)
-            && (nextDowntimeInMs == long.MaxValue || nextDowntimeInMs >= 6_000));
         if (slipstreamSafe && Ready(frame, Slipstream, native, forecast))
             return Hit(Slipstream);
 
@@ -205,10 +240,10 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
                 return gemGcd;
         }
 
-        // 5. 召唤下一位蛮神（常规顺序：泰坦 -> 迦楼罗 -> 伊弗利特）。
-        if (gauge.Attunement == 0 && gauge.SummonRemainingMs <= 0)
+        // 5. 召唤下一位蛮神（常规顺序：泰坦 -> 迦楼罗 -> 伊弗利特；仍持有未消费螺旋气流或深红强袭预备时暂缓召唤）。
+        if (gauge.Attunement == 0 && gauge.SummonRemainingMs <= 0 && !holdForSlipstream && !holdForCrimsonStrike)
         {
-            if (PickPrimalSummon(frame, moving, swift, native, forecast) is { Outcome: ResolverOutcome.Execute } primalSummon)
+            if (PickPrimalSummon(frame, native, forecast) is { Outcome: ResolverOutcome.Execute } primalSummon)
                 return primalSummon;
         }
 
@@ -421,15 +456,13 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         return null;
     }
 
-    private static ResolverResult? PickPrimalSummon(ICombatFrame frame, bool moving, bool swift, ulong? native, bool forecast)
+    private static ResolverResult? PickPrimalSummon(ICombatFrame frame, ulong? native, bool forecast)
     {
-        // 泰坦全瞬发且自带山崩；移动时亦优先选择无咏唱蛮神。
+        // 泰坦全瞬发且自带山崩；常规顺序泰坦 -> 迦楼罗 -> 伊弗利特。
         if (TryReadyResolvedAny(frame, SummonTopaz, native, forecast, out _))
             return Hit(SummonTopaz);
         if (TryReadyResolvedAny(frame, SummonEmerald, native, forecast, out _))
             return Hit(SummonEmerald);
-        if ((!moving || swift) && TryReadyResolvedAny(frame, SummonRuby, native, forecast, out _))
-            return Hit(SummonRuby);
         if (TryReadyResolvedAny(frame, SummonRuby, native, forecast, out _))
             return Hit(SummonRuby);
         return null;

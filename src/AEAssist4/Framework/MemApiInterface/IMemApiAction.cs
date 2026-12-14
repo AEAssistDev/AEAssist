@@ -157,8 +157,6 @@ public enum ActionUseFailureKind
     None,
     /// <summary>动作管理不可用（如未登录/受限环境）。</summary>
     ActionManagerUnavailable,
-    /// <summary>目标不受支持。</summary>
-    UnsupportedTarget,
     /// <summary>目标解析失败。</summary>
     TargetResolutionFailed,
     /// <summary>底层使用动作调用失败。</summary>

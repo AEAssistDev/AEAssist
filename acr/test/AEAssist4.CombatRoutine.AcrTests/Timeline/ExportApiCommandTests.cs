@@ -20,9 +20,8 @@ public sealed class ExportApiCommandTests
         Assert.NotNull(acrDir);
 
         var validatorDll = Path.GetFullPath(Path.Combine(
-            acrDir!,
-            "..",
-            "..",
+            AEAssist4.CombatRoutine.Tests.RepositoryRoots.OutputRoot(),
+            "Output",
             "Tools",
             "Timeline.Validator",
             "AEAssist4.Timeline.Validator.dll"));

@@ -1,7 +1,12 @@
 import glob, json, os, re
+from pathlib import Path
 
-GUIDES = 'acr/config/timelines/_baseline/guides'
-JOBS = 'acr/config/timelines/_baseline/jobs'
+TOOLS_DIR = Path(__file__).resolve().parent
+BASELINE_DIR = TOOLS_DIR.parent / '_baseline'
+REPO_ROOT = TOOLS_DIR.parents[3]
+GUIDES = str(BASELINE_DIR / 'guides')
+JOBS = str(BASELINE_DIR / 'jobs')
+ACR_ALIASES = {'ai.brd': 'ai.bard'}
 
 
 def guide_sources(md_path):
@@ -20,9 +25,10 @@ def main():
     guides = sorted(glob.glob(os.path.join(GUIDES, 'ai.*.md')))
     applied = 0
     for md in guides:
-        acr = os.path.basename(md)[:-3]
+        raw_acr = os.path.basename(md)[:-3]
+        acr = ACR_ALIASES.get(raw_acr, raw_acr)
         urls = guide_sources(md)
-        rel = os.path.relpath(md).replace('\\', '/')
+        rel = os.path.relpath(md, REPO_ROOT).replace('\\', '/')
         for job_path in glob.glob(os.path.join(JOBS, '*', acr, '*.job.json')):
             with open(job_path, encoding='utf-8') as f:
                 doc = json.load(f)

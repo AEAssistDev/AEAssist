@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 
 namespace AEAssist4.Timeline.Validator.Studio;
 
@@ -26,13 +27,20 @@ internal static class StudioStaticAssets
     private static readonly ConcurrentDictionary<string, CachedAsset> AssetCache = new(StringComparer.Ordinal);
 
     /// <summary>若请求路径命中内置前端静态资源，则附带 <c>ETag</c> 写出（或返回 <c>304 Not Modified</c>）并返回 <c>true</c>。</summary>
-    public static async Task<bool> TryServeAsync(HttpListenerRequest request, HttpListenerResponse response, string path)
+    public static async Task<bool> TryServeAsync(
+        HttpListenerRequest request,
+        HttpListenerResponse response,
+        string path,
+        string? sessionAuthToken = null)
     {
         if (!RouteMap.TryGetValue(path, out var desc))
             return false;
 
         var cached = AssetCache.GetOrAdd(desc.LogicalFileName, static (fileName, assetDesc) => LoadAsset(fileName, assetDesc), desc);
-        response.Headers["Cache-Control"] = "no-cache";
+        if (string.Equals(path, "/", StringComparison.Ordinal) && !string.IsNullOrEmpty(sessionAuthToken))
+            cached = InjectSessionToken(cached, sessionAuthToken);
+
+        response.Headers["Cache-Control"] = string.Equals(path, "/", StringComparison.Ordinal) ? "no-store" : "no-cache";
         response.Headers["ETag"] = cached.ETag;
 
         var ifNoneMatch = request.Headers["If-None-Match"];
@@ -47,6 +55,19 @@ internal static class StudioStaticAssets
         response.ContentLength64 = cached.Bytes.Length;
         await response.OutputStream.WriteAsync(cached.Bytes).ConfigureAwait(false);
         return true;
+    }
+
+    private static CachedAsset InjectSessionToken(CachedAsset baseHtml, string token)
+    {
+        var html = Encoding.UTF8.GetString(baseHtml.Bytes);
+        var metaTag = $"<meta name=\"ae-studio-token\" content=\"{WebUtility.HtmlEncode(token)}\" />\n</head>";
+        var idx = html.IndexOf("</head>", StringComparison.OrdinalIgnoreCase);
+        var injected = idx >= 0
+            ? string.Concat(html.AsSpan(0, idx), metaTag, html.AsSpan(idx + "</head>".Length))
+            : metaTag + html;
+        var bytes = Encoding.UTF8.GetBytes(injected);
+        var etag = $"\"{Convert.ToHexString(SHA256.HashData(bytes))[..16]}\"";
+        return new CachedAsset(bytes, baseHtml.ContentType, etag);
     }
 
     private static CachedAsset LoadAsset(string fileName, AssetDescriptor desc)

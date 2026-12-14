@@ -10,7 +10,7 @@ using AEAssist4.Framework.Diagnostics;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 

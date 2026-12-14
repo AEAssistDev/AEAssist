@@ -27,9 +27,13 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
         var targeting = new PictomancerTargeting(policy);
         var debugPanel = new PictomancerDebugPanel(policy);
         return Rotation.Create()
-            .ActionCatalog(PictomancerActions.Catalog)
+            .ActionCatalog(PictomancerCommands.Catalog)
             .Ui(PictomancerSettings.Ui)
             .StandalonePanels(debugPanel)
+            .Command(PictomancerCommands.CommandMitPartyAddle, PictomancerCommands.MitPartyAddle, PictomancerCommands.SpecAddle)
+            .Command(PictomancerCommands.CommandMitPartyTemperaGrassa, PictomancerCommands.MitPartyTemperaGrassa, PictomancerCommands.SpecTemperaGrassa)
+            .Command(PictomancerCommands.CommandMitSelfTemperaCoat, PictomancerCommands.MitSelfTemperaCoat, PictomancerCommands.SpecTemperaCoat)
+            .Command(PictomancerCommands.CommandUtilAntiKb, PictomancerCommands.UtilAntiKb, PictomancerCommands.SpecAntiKb)
             .Plans([PictomancerOpener.Build()])
             .AoeTargeting(targeting.Select)
             .Mitigation(PictomancerMitigation.Select)

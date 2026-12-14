@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Numerics;
 
 namespace AEAssist4.CombatRoutine.Contracts;
@@ -320,14 +321,17 @@ public sealed class Rotation
 /// <summary>冻结后的循环定义快照，宿主按此派发与清理。</summary>
 public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers, Dictionary<string, ResolverCallback> resolverHandlers, RotationUi? ui, IReadOnlyList<PlanDefinition> plans, IReadOnlyList<Command> commands, Dictionary<string, NamedCommandCallback> commandHandlers, LifecycleNoticeCallback? onEnter, LifecycleNoticeCallback? onExit, LifecycleUpdateCallback? onUpdate, ExecutionEventCallback? events, Action? dispose, ActionCatalog catalog, IReadOnlyList<ICustomUiTab> customUiTabs, IReadOnlyList<RotationFactDeclaration> facts)
 {
+    private readonly Dictionary<string, ResolverCallback> _resolverHandlers = resolverHandlers;
+    private readonly Dictionary<string, NamedCommandCallback> _commandHandlers = commandHandlers;
+
     public IReadOnlyList<ResolverRegistration> Resolvers { get; } = resolvers;
-    /// <summary>resolver key → handler 映射；宿主按 key 查表派发。</summary>
-    public Dictionary<string, ResolverCallback> ResolverHandlers { get; } = resolverHandlers;
+    /// <summary>resolver key → handler 只读映射；宿主按 key 查表派发。</summary>
+    public IReadOnlyDictionary<string, ResolverCallback> ResolverHandlers { get; } = new ReadOnlyDictionary<string, ResolverCallback>(resolverHandlers);
     public RotationUi? Ui { get; } = ui;
     public IReadOnlyList<PlanDefinition> Plans { get; } = plans;
     public IReadOnlyList<Command> Commands { get; } = commands;
-    /// <summary>command name → handler 映射；宿主按 name 查表派发。</summary>
-    public Dictionary<string, NamedCommandCallback> CommandHandlers { get; } = commandHandlers;
+    /// <summary>command name → handler 只读映射；宿主按 name 查表派发。</summary>
+    public IReadOnlyDictionary<string, NamedCommandCallback> CommandHandlers { get; } = new ReadOnlyDictionary<string, NamedCommandCallback>(commandHandlers);
     /// <summary>"进入"通知回调；未声明时为 null。</summary>
     public LifecycleNoticeCallback? Enter { get; private set; } = onEnter;
     /// <summary>"退出"通知回调；未声明时为 null。</summary>
@@ -351,7 +355,7 @@ public sealed class FrozenRotation(IReadOnlyList<ResolverRegistration> resolvers
     public void ClearDelegates()
     {
         // 清空全部委托根，确保 collectible ALC 可回收。resolver/command handler 表、plan callback 与 custom UI tab 一并清。
-        ResolverHandlers.Clear(); CommandHandlers.Clear();
+        _resolverHandlers.Clear(); _commandHandlers.Clear();
         foreach (var plan in Plans) plan.ClearCallback();
         Enter = null; Exit = null; Update = null; Events = null; AoeTargeting = null; Mitigation = null; TankBusterMitigation = null; Dispose = null;
         CustomUiTabs = [];

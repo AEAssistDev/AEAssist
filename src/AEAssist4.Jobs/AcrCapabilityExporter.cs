@@ -85,18 +85,6 @@ public static class AcrCapabilityExporter
                 set.Add(field);
         }
 
-        foreach (var bound in jobDefinition.Client.GaugeBounds)
-        {
-            if (!string.IsNullOrWhiteSpace(bound.Field))
-                set.Add(bound.Field);
-        }
-
-        foreach (var custom in jobDefinition.World.CustomGaugeFields)
-        {
-            if (!string.IsNullOrWhiteSpace(custom.Name))
-                set.Add(custom.Name);
-        }
-
         return set.ToArray();
     }
 }

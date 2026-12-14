@@ -314,6 +314,9 @@ internal sealed class RuntimeUpdateService : IDisposable
     // Core 加载失败（刚应用过更新）时由 Plugin 调用：恢复备份后重新加载。
     public void RollbackAndRetry(Action<string?> onDone, Action<string>? onAborted = null)
     {
+        if (_disposed)
+            return;
+
         var opId = BeginOperationScope();
         _coreAppliedInSession = false;
         _ = RunRollbackSerializedAsync(opId, onDone, onAborted);
@@ -331,6 +334,9 @@ internal sealed class RuntimeUpdateService : IDisposable
         {
             await RunSerializedAsync(opId, _ =>
             {
+                if (_disposed)
+                    return Task.CompletedTask;
+
                 string? restoredVersion = null;
                 var layout = ResolveLayout();
                 try
@@ -374,10 +380,16 @@ internal sealed class RuntimeUpdateService : IDisposable
                     _updateLog.Error($"Rollback failed: {ex}");
                 }
 
+                if (_disposed)
+                    return Task.CompletedTask;
+
                 try
                 {
                     _framework.RunOnFrameworkThread(() =>
                     {
+                        if (_disposed)
+                            return;
+
                         try
                         {
                             onDone(restoredVersion);

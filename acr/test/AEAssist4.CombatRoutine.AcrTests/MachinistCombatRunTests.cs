@@ -8,7 +8,7 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Machinist;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static AEAssist4.Jobs.Machinist.MachinistJobFacts;
@@ -115,7 +115,6 @@ public sealed class MachinistCombatRunTests
     public void DutyTargetingOutlinesTheSeparateAoeTargetAndOnlyResortsTheHardTargetWhenEnabled(bool autoSelect)
     {
         var outline = new RecordingTargetOutline();
-        long? submittedAt = null;
         var trace = Run(4_600, enableBurst: false, level: 18, prepare: world =>
         {
             world.SetHeader(70, 1);
@@ -137,13 +136,16 @@ public sealed class MachinistCombatRunTests
             if (!autoSelect || elapsed <= 800 || elapsed >= 1_000)
                 Assert.Equal(autoSelect && elapsed >= 1_000 ? 14UL : 10UL, world.CurrentTargetObjectId);
 
+            // 描边生命周期自预入队提交时刻（ObserveSubmitted）起维持 2500ms，而非排队释放时刻（onAction）。
+            var spreadAttempts = App.Resolve<ICombatRoutineService>().Snapshot.Attempts
+                .Where(x => x.ActualId == SpreadShot);
+            long? submittedAt = spreadAttempts.Any() ? spreadAttempts.Max(x => x.SubmittedAtMs) : null;
             var expected = submittedAt is { } at && world.MonotonicTimeMs < at + 2_500 ? 11UL : (ulong?)null;
             Assert.Equal(expected, outline.TargetId);
         }, onAction: (world, action) =>
         {
             if (action == SpreadShot)
             {
-                submittedAt = world.MonotonicTimeMs;
                 Assert.Equal(11UL, outline.TargetId);
             }
             else if (action == GaussRound)
@@ -1273,7 +1275,9 @@ public sealed class MachinistCombatRunTests
             prepare: world => world.PutOnRecast(HotShot, 0),
             onFrame: (world, _) =>
             {
-                if (usedExternally || world.LastSuccessfulActionId != SlugShot || world.GetRemainingGCDMs() is > 100)
+                // 在客户端 500ms 预入队窗口打开前的最后一帧（剩余 600ms）推进至复唱就绪并注入外部 GCD，确保无已提交尝试与其关联。
+                if (usedExternally || world.LastSuccessfulActionId != SlugShot
+                    || world.GetRemainingGCDMs() > SimulatedCombatWorld.QueueWindowMs + 100)
                     return;
                 world.Advance((long)world.GetRemainingGCDMs());
                 Assert.True(world.TryUseAction(externalAction, MemActionKind.Action,
@@ -1348,7 +1352,9 @@ public sealed class MachinistCombatRunTests
             },
             onFrame: (world, _) =>
             {
-                if (usedExternally || world.LastSuccessfulActionId != SplitShot || world.GetRemainingGCDMs() is > 100)
+                // 在下一发 GCD 进入 500ms 预入队窗口（触发第二次 source=use 探针）前推进至就绪并手动施放散射。
+                if (usedExternally || world.LastSuccessfulActionId != SplitShot
+                    || world.GetRemainingGCDMs() > SimulatedCombatWorld.QueueWindowMs + 100)
                     return;
                 world.SetEntities(Pack());
                 world.Advance((long)world.GetRemainingGCDMs());
@@ -1620,7 +1626,7 @@ public sealed class MachinistCombatRunTests
             world.SetParty(party);
         prepare?.Invoke(world);
         using var directory = new TemporaryDirectory();
-        var host = new MockDalamudHost(world, directory.Path);
+        using var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         using var core = CoreEntry.Initialize(services, overrides =>

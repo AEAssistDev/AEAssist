@@ -5,13 +5,13 @@ using Dalamud.Interface;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
-// 把所有 Mock 服务组装成 IDalamudHost。
+// 把所有 Mock 服务组装成 IDalamudHost，并在释放时一并清理自动分配的临时配置目录。
 //
 // 世界由宿主建好再传进来：它同时是模拟器的时基与帧来源，得和 `SimulatorWindow` 在覆盖回调里
 // 注册的那些替身是同一个实例——这里自己 new 一个就变成两份状态了。
-public class MockDalamudHost : IDalamudHost
+public class MockDalamudHost : IDalamudHost, IDisposable
 {
     public IDalamudPluginInterface PluginInterface { get; }
     public IUiBuilder UiBuilder { get; }
@@ -66,5 +66,11 @@ public class MockDalamudHost : IDalamudHost
         ToastGui = new MockToastGui();
         BuddyList = new MockBuddyList();
         KeyState = MockKeyState;
+    }
+
+    public void Dispose()
+    {
+        (PluginInterface as IDisposable)?.Dispose();
+        GC.SuppressFinalize(this);
     }
 }

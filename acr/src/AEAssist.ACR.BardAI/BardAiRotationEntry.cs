@@ -38,6 +38,7 @@ public sealed class BardAiRotationEntry
 
     private readonly AcrTimelineView _timeline = new();
     private readonly BardRuntimeState _runtime = new();
+    private BardControl? _control;
     private ICombatTimeline? _timelineSource;
     private IGameLogHost? _log;
     private bool _timelineStateLogged;
@@ -57,6 +58,7 @@ public sealed class BardAiRotationEntry
     /// <summary>以共享控制状态与宿主门面构造循环。</summary>
     public Rotation Create(BardControl control, ICombatRoutineHostAbilities? host)
     {
+        _control = control;
         _timelineSource = host?.Services.Get<ICombatTimeline>();
         _log = host?.Log;
         _timeline.Refresh(_timelineSource);
@@ -121,6 +123,7 @@ public sealed class BardAiRotationEntry
     internal void ResetSession()
     {
         _runtime.Reset();
+        _control?.ResetPull();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = long.MinValue;
@@ -169,7 +172,8 @@ public sealed class BardAiRotationEntry
             _timeline.Refresh(_timelineSource);
         control.Advance(sampledAtMs);
         SyncSettings(context, control, frame.BurstDisabled);
-        _runtime.ObserveFrame(frame, context?.ExecutionEpoch ?? 1, _timeline);
+        if (_runtime.ObserveFrame(frame, context?.ExecutionEpoch ?? 1, _timeline))
+            control.ResetPull();
         control.ClearSongCutIfSatisfied(_runtime.ActiveSong);
         if (_runtime.IsPotionOnHold(sampledAtMs)
             || (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BardJobStatusIds.Potion) ?? 0) > 0)

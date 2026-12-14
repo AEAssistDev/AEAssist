@@ -18,6 +18,9 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
 {
     private const int RangeCheckCapacity = 32;
     private readonly Dictionary<(uint ActionId, ulong TargetId), bool> _rangeChecks = new(RangeCheckCapacity);
+    private IMemApiAction? _actions = actions;
+
+    internal void SetActions(IMemApiAction? value) => _actions ??= value;
 
     public CombatFrameHeader Header { get; private set; }
     public PlayerSnapshot Player { get; private set; }
@@ -47,7 +50,7 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
 
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId)
     {
-        if (actions is null || targetObjectId is 0 or 0xE0000000
+        if (_actions is null || targetObjectId is 0 or 0xE0000000
             || FrameQuery.Action(this, action) is not { Availability: Availability.Available, IsUnlocked: true,
                 ResolvedId: > 0 and var actionId, TargetCompatibility: ActionTargetCompatibility.Hostile or ActionTargetCompatibility.Friendly or ActionTargetCompatibility.DeadPartyMember })
             return null;
@@ -58,7 +61,7 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
         if (_rangeChecks.Count == RangeCheckCapacity)
             return null;
 
-        reachable = actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId)) == ActionRangeCheck.Ok;
+        reachable = _actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId)) == ActionRangeCheck.Ok;
         _rangeChecks.Add(key, reachable);
         return reachable;
     }

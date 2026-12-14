@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -53,13 +52,7 @@ public sealed class BeastmasterCombatRunTests
         Assert.Equal(JobGaugeKind.Beastmaster, pack.GaugeKind);
         Assert.Equal(20, pack.World.ActionsForLevel(50).Count);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Beastmaster.BeastmasterJobFacts")
-            ?? throw new InvalidOperationException("BeastmasterJobFacts type not found.");
-        var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)
-            ?? throw new InvalidOperationException("ComputeFactsHash method not found.");
-        var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
-        Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch: expected '{computedHash}', actual '{pack.FactsHash}'.");
+        Assert.Equal(AEAssist4.Jobs.Beastmaster.BeastmasterJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var expectedFields = new (string Name, int Min, int Max)[]
         {
@@ -501,7 +494,10 @@ public sealed class BeastmasterCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.Beastmaster, 50, Vector3.Zero, 0f, 10_000, 10_000, 10_000, 10_000,
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy);
+            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
         harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
         harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 50);
         harness.Gauge = new JobGaugePayload(JobGaugeKind.Beastmaster, 1, null)
@@ -517,6 +513,7 @@ public sealed class BeastmasterCombatRunTests
         {
             Role = JobRole.MeleeDps,
             PositionYalms = Vector3.Zero,
+            HitboxRadiusYalms = 0.5f,
             IsTargetable = true
         });
         harness.Statuses.Clear();

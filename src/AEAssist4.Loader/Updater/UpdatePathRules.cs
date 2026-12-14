@@ -338,6 +338,13 @@ internal static class UpdatePathRules
         return true;
     }
 
+    public static bool IsReservedDeviceName(string segment)
+    {
+        var dot = segment.IndexOf('.');
+        var deviceName = dot >= 0 ? segment[..dot] : segment;
+        return ReservedDeviceNames.Contains(deviceName);
+    }
+
     private static bool TryValidateSegment(string segment, out string? error)
     {
         error = null;
@@ -375,12 +382,7 @@ internal static class UpdatePathRules
             }
         }
 
-        var deviceName = segment;
-        var dot = deviceName.IndexOf('.');
-        if (dot >= 0)
-            deviceName = deviceName[..dot];
-
-        if (ReservedDeviceNames.Contains(deviceName))
+        if (IsReservedDeviceName(segment))
         {
             error = $"segment '{segment}' is a reserved Windows device name";
             return false;

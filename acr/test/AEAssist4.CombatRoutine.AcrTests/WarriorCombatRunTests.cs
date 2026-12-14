@@ -5,7 +5,7 @@ using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Warrior;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -215,7 +215,9 @@ public sealed class WarriorCombatRunTests
             scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 135_000 + elapsed }));
 
         var chaos = Assert.Single(attempts, a => a.ActualId == 16465);
-        Assert.True(chaos.SubmittedAtMs >= 5_000);
+        var chaosUse = Assert.Single(world.UseLog, entry => entry.ActionId == 16465);
+        Assert.True(chaosUse.AtMs >= 5_000,
+            $"Expected Inner Chaos to execute inside shifted burst window (>= 5000ms), executed at {chaosUse.AtMs}ms (submitted at {chaos.SubmittedAtMs}ms).");
         var onslaughts = attempts.Where(a => a.ActualId == 7386).ToArray();
         Assert.Equal(3, onslaughts.Length);
         Assert.All(onslaughts, a => Assert.True(a.SubmittedAtMs >= 5_000));
@@ -974,7 +976,7 @@ public sealed class WarriorCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
                 Statuses = covered ? new[] { new StatusSnapshot(Enemy, 1193, 11, 5000, 1) } : Array.Empty<StatusSnapshot>(),
@@ -1008,7 +1010,7 @@ public sealed class WarriorCombatRunTests
             var frame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
-                Player = default(PlayerSnapshot) with { JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100 },
+                Player = default(PlayerSnapshot) with { JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100, HitboxRadiusYalms = 0.5f },
                 Statuses = statusId == 0 ? Array.Empty<StatusSnapshot>() : new[] { new StatusSnapshot(1, statusId, 1, statusRemaining, 1) },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
                 {
@@ -1060,7 +1062,7 @@ public sealed class WarriorCombatRunTests
             var baseFrame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
-                Player = default(PlayerSnapshot) with { JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100 },
+                Player = default(PlayerSnapshot) with { JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100, HitboxRadiusYalms = 0.5f },
                 Entities = new[] { boss },
                 ActionStates = States(rampartReady: true)
             };
@@ -1145,6 +1147,7 @@ public sealed class WarriorCombatRunTests
                         ObjectId = 1,
                         Level = 100,
                         PositionYalms = Vector3.Zero,
+                        HitboxRadiusYalms = 0.5f,
                         CurrentHp = hp,
                         MaxHp = 100
                     },
@@ -1206,7 +1209,8 @@ public sealed class WarriorCombatRunTests
                     IsDead = false,
                     ObjectId = 1,
                     Level = 100,
-                    PositionYalms = Vector3.Zero
+                    PositionYalms = Vector3.Zero,
+                    HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { bossIdle },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with

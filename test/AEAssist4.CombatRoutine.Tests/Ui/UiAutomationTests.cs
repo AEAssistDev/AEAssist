@@ -6,7 +6,7 @@ using AEAssist4.Framework.Services;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;

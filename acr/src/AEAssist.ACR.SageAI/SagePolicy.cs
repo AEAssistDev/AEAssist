@@ -169,6 +169,38 @@ internal sealed class SagePolicy
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
         FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);
 
+    internal static bool HasOwnedStatus(ICombatFrame frame, ulong targetObjectId, uint statusId)
+    {
+        if (FrameQuery.OwnedStatusRemaining(frame, targetObjectId, statusId) is not null)
+            return true;
+
+        var player = frame.Player.ObjectId;
+        var statuses = frame.Statuses.Span;
+        var slot = frame.StatusIndex.First(statuses, targetObjectId, statusId);
+        if (slot >= 0)
+        {
+            for (var current = slot; current >= 0; current = frame.StatusIndex.Next(current))
+            {
+                if ((uint)current >= (uint)statuses.Length)
+                    break;
+                if (statuses[current].SourceObjectId == player)
+                    return true;
+            }
+
+            return false;
+        }
+
+        if (!frame.StatusIndex.IsEmpty)
+            return false;
+        foreach (ref readonly var status in statuses)
+        {
+            if (status.TargetObjectId == targetObjectId && status.StatusId == statusId && status.SourceObjectId == player)
+                return true;
+        }
+
+        return false;
+    }
+
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry) =>
         ActionReadyQuery.IsReady(frame, entry);
 

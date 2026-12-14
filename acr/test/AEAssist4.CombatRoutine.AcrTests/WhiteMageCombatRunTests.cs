@@ -5,7 +5,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs.WhiteMage;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -143,7 +143,7 @@ public sealed class WhiteMageCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.WhiteMage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.WhiteMage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Party = new[] { ally },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
@@ -549,7 +549,7 @@ public sealed class WhiteMageCombatRunTests
         Player = default(PlayerSnapshot) with
         {
             JobId = JobId.WhiteMage, IsDead = false, ObjectId = 1, Level = level, PositionYalms = Vector3.Zero,
-            CurrentHp = 100, MaxHp = 100
+            HitboxRadiusYalms = 0.5f, CurrentHp = 100, MaxHp = 100
         },
         ExecutionWindow = default(ExecutionWindow) with { RemainingWeaveCapacity = 2, CanSubmitOgcd = true },
         ActionStates = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 3569 or 25862 or 7433 or 16536 or 37011)
@@ -598,7 +598,7 @@ public sealed class WhiteMageCombatRunTests
                 var frame = default(CombatFrame) with
                 {
                     Header = new(500, 1, 1),
-                    Player = new PlayerSnapshot(1, JobId.WhiteMage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy),
+                    Player = new PlayerSnapshot(1, JobId.WhiteMage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy) { HitboxRadiusYalms = 0.5f },
                     Party = allies,
                     Entities = new[] { Self().Snapshot, PartyEntity(allies[0]).Snapshot, PartyEntity(allies[1]).Snapshot, PartyEntity(allies[2]).Snapshot },
                     Statuses = new[] { new StatusSnapshot(1, WhiteMageJobFacts.BellStatus, 1, 2_000, 2) },

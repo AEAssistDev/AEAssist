@@ -62,6 +62,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private long _burstSuppressedUntilMs = long.MinValue;
     private long _lastBossModCancelCastMs = long.MinValue;
     private long _externalNoCastingUntilMs = long.MinValue;
+    private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _burstScope;
+    private bool _burstObservedInCombat;
     private uint? _noCastingStatusId;
     private const float MaxExternalNoCastingSeconds = 30f;
 
@@ -199,6 +201,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _execution.Restart(_rotation?.Rotation);
         else
         {
+            _burstSuppressedUntilMs = long.MinValue;
             _hotbarPresses.Reset();
             _externalNoCastingUntilMs = long.MinValue;
             _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
@@ -241,7 +244,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _stopped = value;
             if (value)
             {
+                _burstSuppressedUntilMs = long.MinValue;
                 _hotbarPresses.Reset();
+                ResetQueuedGcdTracking();
                 _externalNoCastingUntilMs = long.MinValue;
                 _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
                 _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
@@ -303,6 +308,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
                 _hotbarPresses.Reset();
+                ResetQueuedGcdTracking();
                 _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
                 _execution.ResetManualActions();
                 _targetOutlineController?.Clear();
@@ -314,6 +320,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         catch (Exception exception)
         {
             _hotbarPresses.Reset();
+            ResetQueuedGcdTracking();
             _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
             _execution.ResetManualActions();
             _targetOutlineController?.Clear();
@@ -331,6 +338,20 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     private void RunFrame(in CombatFrame publishedFrame, TimelineInterpreter timeline, IBindingDispatcher dispatcher)
     {
+        var isDead = _client.IsDead;
+        var betweenAreas = _auras.IsBetweenAreas();
+        var currentBurstScope = (publishedFrame.Header.RuntimeSessionId, publishedFrame.Header.TerritoryId, publishedFrame.Player.JobId);
+        var inCombatNow = publishedFrame.Encounter.InCombat == true;
+        if ((_burstScope is { } prevBurstScope && prevBurstScope != currentBurstScope)
+            || (_burstObservedInCombat && !inCombatNow)
+            || isDead
+            || betweenAreas)
+        {
+            _burstSuppressedUntilMs = long.MinValue;
+        }
+        _burstScope = currentBurstScope;
+        _burstObservedInCombat = inCombatNow;
+
         var initialBurstDisabled = BurstDisabledAt(publishedFrame.Header.SampledAtMs);
         var aoeDisabled = !IsAoeEnabled;
         var frame = publishedFrame.BurstDisabled == initialBurstDisabled && publishedFrame.AoeDisabled == aoeDisabled
@@ -341,8 +362,6 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _targetAdmissionLog.ObserveEnemyList(frame.EnemyList);
         if (!frame.EnemyList.IsAvailable)
             _targetSelectionDiagnostics = _targetSelectionDiagnostics.WithEnemyListUnavailableFrame();
-        var isDead = _client.IsDead;
-        var betweenAreas = _auras.IsBetweenAreas();
         if (isDead && !betweenAreas && _configuration.TargetSelector is { Enabled: true, DisableOnDeath: true } targeting)
         {
             targeting.Enabled = false;
@@ -416,10 +435,16 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _timelineCoordinator?.Tick(in timelineFrame, active, timeline, dispatcher);
         }
 
+        if (isDead || betweenAreas || occupied)
+            ResetQueuedGcdTracking();
+        else
+            ObserveQueuedGcdQueueState(in frame, state, executionEnabled && !effectivePaused && !IsStopped);
+
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
         if (finalBurstDisabled != frame.BurstDisabled)
             frame = frame with { BurstDisabled = finalBurstDisabled };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
+        FinalizePendingQueuedGcd(_execution.LastResult);
         var desiredPositional = executionEnabled && !effectivePaused && !IsStopped && _rotation is not null
             ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId)
             : MeleePositionalAdvisor.None;
@@ -451,6 +476,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 ? _rotation?.Rotation : null;
             var targetingFrame = frame with
             {
+                ExecutionHistory = _execution.TimelineHistory,
+                PriorityRequestHistory = _execution.PriorityRequestHistory,
                 ExecutionWindow = _execution.LastWindow with
                 {
                     GcdRemainingMs = (long)state.GcdRemainingMs,
@@ -515,16 +542,21 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _execution.UnloadPublication();
         _targetOutlineController?.Clear();
         _hotbarPresses.Reset();
+        ResetQueuedGcdTracking();
         _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
         _execution.MarkEntered(false);
         _rotation = rotation;
+        if (rotation?.Rotation is PackageRotationProxy proxy)
+            proxy.AttachActions(_actions);
         // 换 rotation 就是换会话：服务侧的门控一起清掉，否则"每个 key 只报一次"这类会跨会话串。
         ResetGates();
         // 没有这条日志就分不清"没选中 ACR"与"选中了但一个动作都不出"——后者是调度器直接返回。
         CoreLogger.Info(rotation is null
             ? "ACR rotation: none selected"
             : $"ACR rotation: selected key={rotation.Key} session={rotation.SessionKey} jobs=[{string.Join(",", rotation.SupportedJobs)}]");
-        var catalog = rotation?.Rotation is PackageRotationProxy package ? package.Metadata.ActionCatalog.Entries : [];
+        var catalog = rotation?.Rotation is PackageRotationProxy package
+            ? package.Metadata.ActionCatalog.Entries
+            : rotation?.Rotation.ActionCatalog.Entries ?? [];
         _frames.ConfigureActions(catalog.Select(entry => new ActionSamplerEntry(entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution)).ToArray());
         // 换 rotation 就是换时间轴数据源：候选、生效项、用户的临时选择全部作废，下一帧重新解析。
         _timelineCoordinator?.ResetSession();

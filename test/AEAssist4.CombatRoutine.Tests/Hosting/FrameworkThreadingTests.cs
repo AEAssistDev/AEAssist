@@ -5,7 +5,7 @@ using AEAssist4.Framework.Async;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Services;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Xunit;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
@@ -108,17 +108,41 @@ public sealed class FrameworkThreadingTests
     }
 
     [Fact]
-    public void SwitchToFrameworkThreadWaitsForTheDrainInsteadOfCompletingOnItsOwn()
+    public async Task SwitchToFrameworkThreadWaitsForTheDrainInsteadOfCompletingOnItsOwn()
     {
         var dispatcher = new FrameworkDispatcher();
         dispatcher.MarkFrameworkThread();
+        var ct = TestContext.Current.CancellationToken;
+        var enqueued = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resumedOn = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        var awaited = Task.Run(() => SwitchThenReportThread(dispatcher));
-        Thread.Sleep(50);
-        Assert.False(awaited.IsCompleted, "交接没经队列：续体在排空之前就自己跑完了");
+        var poster = Task.Run(() =>
+        {
+            var awaiter = dispatcher.SwitchToFrameworkThread().GetAwaiter();
+            awaiter.OnCompleted(() =>
+            {
+                try
+                {
+                    awaiter.GetResult();
+                    resumedOn.TrySetResult(Environment.CurrentManagedThreadId);
+                }
+                catch (Exception ex)
+                {
+                    resumedOn.TrySetException(ex);
+                }
+            });
+            enqueued.TrySetResult();
+        }, ct);
 
-        PumpUntil(dispatcher, () => awaited.IsCompleted);
-        Assert.True(awaited.IsCompleted, "SwitchToFrameworkThread never completed while the framework thread was pumping");
+        await poster.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        await enqueued.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.False(resumedOn.Task.IsCompleted, "continuation completed before framework drain");
+
+        dispatcher.MarkFrameworkThread();
+        var frameworkThread = Environment.CurrentManagedThreadId;
+        dispatcher.OnFrameworkUpdate();
+        var landedThread = await resumedOn.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal(frameworkThread, landedThread);
     }
 
     [Fact]

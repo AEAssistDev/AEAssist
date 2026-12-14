@@ -37,6 +37,17 @@ public sealed class BindingDispatcher(ICombatRoutineService combatRoutine, IRota
         // 传了 key 就要求派发对象仍是那次加载，防的是"绑定的按钮指向已被重载替换掉的会话"。
         if (current is null || sessionKey is { } key && current.SessionKey != key)
             return new(BindingDispatchOutcome.Unavailable);
+        if (binding.Kind == BindingKind.PriorityRequest)
+        {
+            var requests = current.Definition.PriorityRequests;
+            for (var i = 0; i < requests.Count; i++)
+            {
+                if (string.Equals(requests[i].SourceKey, binding.Name, StringComparison.Ordinal))
+                    return Dispatch(requests[i], InvocationKind.PriorityRequestSource, invokerKey ?? binding.Name, sessionKey);
+            }
+            return new(BindingDispatchOutcome.Rejected);
+        }
+
         var accepted = binding.Kind switch
         {
             BindingKind.Command => combatRoutine.InvokeNamedCommand(binding.Name, invokerKey, arguments),

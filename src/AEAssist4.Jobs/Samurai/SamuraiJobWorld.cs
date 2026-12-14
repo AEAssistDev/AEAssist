@@ -39,11 +39,8 @@ public sealed class SamuraiJobWorld : IJobWorld
     public IReadOnlyList<SimulatedActionSpec> ActionsForLevel(byte level) =>
         level == MaxLevel ? Actions : SamuraiActionTable.ForLevel(level);
 
-    public bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
-    {
-        value = 0;
-        return false;
-    }
+    public bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value) =>
+        SamuraiGaugeModel.TryReadFieldOf(gauge.Kind == JobGaugeKind.Samurai ? gauge.Samurai : null, field, out value);
 
     public bool TryGetActionId(string catalogKey, out uint? actionId)
     {

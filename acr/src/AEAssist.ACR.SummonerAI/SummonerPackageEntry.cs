@@ -48,8 +48,8 @@ public sealed class SummonerPackageEntry : IRoutinePackage, ICombatRoutinePackag
                 policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "smn-pull", in result);
                 return result;
             })
-            .Resolver(ResolverLane.Gcd, "summoner-gcd", (frame, _) => policy.Gcd(frame))
-            .Resolver(ResolverLane.Ogcd, "summoner-ogcd", (frame, _) => policy.Ogcd(frame));
+            .Resolver(ResolverLane.Gcd, "summoner-gcd", (frame, context) => policy.Gcd(frame, context))
+            .Resolver(ResolverLane.Ogcd, "summoner-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

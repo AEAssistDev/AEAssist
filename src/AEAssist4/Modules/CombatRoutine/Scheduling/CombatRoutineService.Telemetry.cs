@@ -194,5 +194,8 @@ public sealed partial class CombatRoutineService
         _rejections.Reset();
         // 连续跳帧计数是状态而不是门控，但同样不能跨会话留着。
         _consecutiveSkips = 0;
+        _burstSuppressedUntilMs = long.MinValue;
+        _burstScope = null;
+        _burstObservedInCombat = false;
     }
 }

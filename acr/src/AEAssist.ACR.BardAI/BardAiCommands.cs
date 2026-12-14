@@ -1,5 +1,6 @@
 using AEAssist.ACR.BardAI.Core;
 using AEAssist.ACR.BardAI.Rules;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Bard;
 
@@ -296,27 +297,34 @@ public sealed class BardAiCommands
         MitigationRequest request) =>
         BardDefensiveRules.SelectMitigation(frame, context, request);
 
-    /// <summary>时间轴/热键命令：请求行吟。</summary>
+    /// <summary>时间轴/热键命令：立即请求执行行吟。</summary>
     public NamedCommandResult Troubadour(ICombatFrame frame, INamedCommandContext context) =>
-        RequestDefensive(frame, BardAction.Troubadour);
+        ExecuteDefensive(frame, BardAction.Troubadour, ActionTarget.Self);
 
-    /// <summary>时间轴/热键命令：请求大地神的抒情恋歌。</summary>
+    /// <summary>时间轴/热键命令：立即请求执行大地神的抒情恋歌。</summary>
     public NamedCommandResult NaturesMinne(ICombatFrame frame, INamedCommandContext context) =>
-        RequestDefensive(frame, BardAction.NaturesMinne);
+        ExecuteDefensive(frame, BardAction.NaturesMinne, ActionTarget.Self);
 
-    /// <summary>时间轴/热键命令：请求光阴神的礼赞凯歌。</summary>
+    /// <summary>时间轴/热键命令：立即请求执行光阴神的礼赞凯歌（优先净化可达队友的可驱散减益，否则回退自身）。</summary>
     public NamedCommandResult WardensPaean(ICombatFrame frame, INamedCommandContext context) =>
-        RequestDefensive(frame, BardAction.WardensPaean);
+        ExecuteDefensive(frame, BardAction.WardensPaean, BardDefensiveRules.SelectWardensPaeanTarget(frame));
 
-    /// <summary>时间轴/热键命令：请求亲疏自行。</summary>
+    /// <summary>时间轴/热键命令：立即请求执行亲疏自行。</summary>
     public NamedCommandResult ArmsLength(ICombatFrame frame, INamedCommandContext context) =>
-        RequestDefensive(frame, BardAction.ArmsLength);
+        ExecuteDefensive(frame, BardAction.ArmsLength, ActionTarget.Self);
 
-    private NamedCommandResult RequestDefensive(ICombatFrame frame, BardAction action)
+    private NamedCommandResult ExecuteDefensive(ICombatFrame frame, BardAction action, ActionTarget target)
     {
-        _control.RequestDefensive(action, DefensiveRequestWindowMs, frame.Header.SampledAtMs);
-        _host?.Log.Info($"defensive request: {BardActions.Of(action).Key.Value}");
-        return NamedCommandResult.Completed;
+        _control.ClearDefensiveRequest();
+        ref readonly var entry = ref BardActions.EntryOf(action);
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 100, 100, out _)
+            || !ActionReadyQuery.IsOffCooldownForCommand(frame, entry))
+        {
+            return NamedCommandResult.Rejected;
+        }
+
+        _host?.Log.Info($"defensive command: {entry.Key.Value}");
+        return NamedCommandResult.Execute(IntentBuild.Ogcd(entry.Key, target: target).Intent);
     }
 
     private static bool TryReadSecondsOrLockSetting(INamedCommandContext context, out long seconds)

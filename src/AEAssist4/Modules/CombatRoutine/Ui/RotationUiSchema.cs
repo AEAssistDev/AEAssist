@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.CombatRoutine.Ui;
@@ -172,10 +173,11 @@ public sealed partial class RotationUiService
     private static RotationUi Freeze(RotationUi value) => new(Array.AsReadOnly(value.Controls.Select(Freeze).ToArray()), Array.AsReadOnly(value.Settings.Select(Freeze).ToArray()), Array.AsReadOnly(value.Hotkeys.Select(Freeze).ToArray()), Array.AsReadOnly(value.Mutations.ToArray()), Array.AsReadOnly(value.PriorityRequests.ToArray()), value.SchemaVersion)
     {
         // 具名 init 属性须在对象初始化器中显式复制，避免冻结后丢失。
-        Presets = Array.AsReadOnly(value.Presets.ToArray()),
+        Presets = Array.AsReadOnly(value.Presets.Select(Freeze).ToArray()),
         Panes = Array.AsReadOnly(value.Panes.Select(Freeze).ToArray()),
         Changelog = Array.AsReadOnly(value.Changelog.Select(Freeze).ToArray()),
     };
+    private static NamedSettingPreset Freeze(NamedSettingPreset x) => new(x.Key, Array.AsReadOnly(x.MutationKeys.ToArray()));
     private static RotationChangelogEntry Freeze(RotationChangelogEntry x) => new(x.Version, x.Date, x.TitleKey, Array.AsReadOnly(x.ItemKeys.ToArray()));
     // 窗格本身也要逐字段抄：`ItemKeys` 是集合，不抄就会把作者那份（可变的）列表直接带进会话画的副本里。
     private static OverlayPane Freeze(OverlayPane x) => new(x.Key, x.TitleKey, x.Kind, Array.AsReadOnly(x.ItemKeys.ToArray()), x.DefaultPerRow);
@@ -213,6 +215,92 @@ public sealed partial class RotationUiService
         return true;
     }
     private static bool Equal(SettingValue x, SettingValue y) => x.Kind == y.Kind && x.Bool == y.Bool && x.Text == y.Text && x.Number.Equals(y.Number) && x.Integer == y.Integer && (x.Items ?? []).SequenceEqual(y.Items ?? [], StringComparer.Ordinal) && (x.OpenerSteps ?? []).SequenceEqual(y.OpenerSteps ?? []);
+
+    // ─────────────────────────── 渲染缓存与实例级诊断/拒绝提示状态 ───────────────────────────
+
+    private const int MissingLabelDiagnosticCapacity = 32;
+    private const long RejectionDisplayDurationMs = 2_500;
+    private readonly HashSet<string> _missingLabelKeys = new(StringComparer.Ordinal);
+    private readonly Queue<string> _missingLabelOrder = new();
+    private RejectionNotice? _lastRejection;
+
+    private readonly record struct RejectionNotice(
+        PackageSessionKey SessionKey,
+        string ControlKey,
+        string MessageKey,
+        long ExpiresAtMs);
+
+    internal void RecordRejectionNotice(PackageSessionKey sessionKey, string controlKey, string messageKey, long nowMs)
+        => _lastRejection = new(sessionKey, controlKey, messageKey, nowMs + RejectionDisplayDurationMs);
+
+    internal string? GetActiveRejectionMessageKey(PackageSessionKey sessionKey, string controlKey, long nowMs)
+    {
+        if (_lastRejection is not { } notice)
+            return null;
+        if (notice.SessionKey != sessionKey || !string.Equals(notice.ControlKey, controlKey, StringComparison.Ordinal))
+            return null;
+        return nowMs < notice.ExpiresAtMs ? notice.MessageKey : null;
+    }
+
+    internal void ClearRejectionNotice() => _lastRejection = null;
+
+    internal bool TryRecordMissingLabel(string key)
+    {
+        if (!_missingLabelKeys.Add(key))
+            return false;
+        if (_missingLabelOrder.Count == MissingLabelDiagnosticCapacity)
+            _missingLabelKeys.Remove(_missingLabelOrder.Dequeue());
+        _missingLabelOrder.Enqueue(key);
+        return true;
+    }
+
+    internal static RotationUiService? TryGetOwnerService(IRotationUiSession? ui) => (ui as Session)?.OwnerService;
+
+    internal static IReadOnlyDictionary<string, IReadOnlyList<string>> GetCachedControlChords(IRotationUiSession ui, bool settings)
+    {
+        if (settings)
+            return ReadOnlyDictionary<string, IReadOnlyList<string>>.Empty;
+        if (ui is Session session)
+            return session.GetControlChords();
+        return HotkeyBindingIndex.ChordsByControl(ui.Definition, key => HotkeyFormatter.Format(ui.ReadHotkey(key).Chord));
+    }
+
+    internal static IReadOnlyList<UiSection> GetCachedSections(IRotationUiSession ui, IReadOnlyList<UiControl> definitions)
+    {
+        if (ui is Session session)
+            return session.GetSections(definitions);
+        return UiSections.Group(definitions);
+    }
+
+    private sealed partial class Session
+    {
+        internal RotationUiService? OwnerService => _ownerService;
+        private IReadOnlyList<UiSection>? _cachedControlSections;
+        private IReadOnlyList<UiSection>? _cachedSettingSections;
+        private long _cachedChordVersion = -1;
+        private IReadOnlyDictionary<string, IReadOnlyList<string>>? _cachedChordsByControl;
+
+        internal IReadOnlyDictionary<string, IReadOnlyList<string>> GetControlChords()
+        {
+            if (_cachedChordsByControl is null || _cachedChordVersion != _declarationVersion)
+            {
+                _cachedChordsByControl = HotkeyBindingIndex.ChordsByControl(
+                    Definition,
+                    key => HotkeyFormatter.Format(ReadHotkey(key).Chord));
+                _cachedChordVersion = _declarationVersion;
+            }
+            return _cachedChordsByControl;
+        }
+
+        internal IReadOnlyList<UiSection> GetSections(IReadOnlyList<UiControl> definitions)
+        {
+            if (ReferenceEquals(definitions, Definition.Controls))
+                return _cachedControlSections ??= UiSections.Group(definitions);
+            if (ReferenceEquals(definitions, Definition.Settings))
+                return _cachedSettingSections ??= UiSections.Group(definitions);
+            return UiSections.Group(definitions);
+        }
+    }
     private static bool HasDependencyCycle(IReadOnlyList<UiControl> all)
     {
         var map = all.ToDictionary(x => x.Key, x => x.Dependencies.Select(d => d.SettingKey).ToArray(), StringComparer.Ordinal);

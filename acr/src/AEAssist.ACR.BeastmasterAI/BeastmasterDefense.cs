@@ -11,15 +11,37 @@ internal sealed class BeastmasterDefense
 {
     private const long MitigationApplicationMs = 650;
     private long? _impactAtMs;
+    private long _lastBeastTechAtMs = long.MinValue;
 
-    public void Reset() => _impactAtMs = null;
+    public void Reset()
+    {
+        _impactAtMs = null;
+        _lastBeastTechAtMs = long.MinValue;
+    }
 
     public void Observe(ICombatFrame frame)
     {
-        if (!frame.AutoMitigationEnabled || frame.Encounter.InCombat != true || frame.Player.IsDead == true
-            || frame.Encounter.DutyState != DutyState.InProgress || _impactAtMs <= frame.Header.SampledAtMs)
+        if (frame.Encounter.InCombat != true || frame.Player.IsDead == true || frame.Encounter.DutyState != DutyState.InProgress)
+        {
             Reset();
+            return;
+        }
+
+        if (_lastBeastTechAtMs != long.MinValue && frame.Header.SampledAtMs < _lastBeastTechAtMs)
+            _lastBeastTechAtMs = long.MinValue;
+        if (FrameQuery.RecentlyUsedAction(frame, BeastTech.Key, NormalRecastMs))
+            _lastBeastTechAtMs = frame.Header.SampledAtMs;
+
+        if (!frame.AutoMitigationEnabled || _impactAtMs <= frame.Header.SampledAtMs)
+            _impactAtMs = null;
     }
+
+    public bool CanUseAutoBeastTech(ICombatFrame frame) =>
+        frame.Encounter.InCombat == true
+        && HasAnyBorrowedInstinct(frame)
+        && !SkinCovers(frame, 0)
+        && !FrameQuery.RecentlyUsedAction(frame, BeastTech.Key, BeastSkinDurationMs)
+        && (_lastBeastTechAtMs == long.MinValue || frame.Header.SampledAtMs - _lastBeastTechAtMs >= BeastSkinDurationMs);
 
     // 借用是能力技，防御本能对应的魔兽技只能在后续 GCD 窗口提交。
     public bool ShouldUseBeastTech(ICombatFrame frame)
@@ -43,8 +65,8 @@ internal sealed class BeastmasterDefense
             return null;
 
         if (frame.JobGauge?.Beastmaster is { ActiveBattlehorn: > 0 }
-            && HasStatus(frame, KinshipStatus)
-            && !HasAnyBorrowedInstinct(frame)
+            && CanSpendKinship(frame)
+            && NeedsDefensiveBorrow(frame)
             && Ready(frame, Borrow))
         {
             return SelfOgcd(Borrow);
@@ -55,7 +77,7 @@ internal sealed class BeastmasterDefense
 
     public MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        Reset();
+        _impactAtMs = null;
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
         if (remaining <= MitigationApplicationMs || !TryLevel(frame, out var level)
             || level < BeastTechLevel || SkinCovers(frame, remaining))
@@ -64,8 +86,8 @@ internal sealed class BeastmasterDefense
         _impactAtMs = request.ImpactAtMs;
         if (level >= BorrowLevel
             && frame.JobGauge?.Beastmaster is { ActiveBattlehorn: > 0 }
-            && HasStatus(frame, KinshipStatus)
-            && !HasAnyBorrowedInstinct(frame)
+            && CanSpendKinship(frame)
+            && NeedsDefensiveBorrow(frame)
             && Ready(frame, Borrow))
         {
             return new(Borrow.Key, ActionTarget.Self);
@@ -74,13 +96,20 @@ internal sealed class BeastmasterDefense
         return null;
     }
 
-    private static bool SkinCovers(ICombatFrame frame, long remaining)
+    internal static bool SkinCovers(ICombatFrame frame, long remaining)
     {
         var self = frame.Player.ObjectId;
         return RangedMitigationQuery.IsStatusCoveringImpact(frame, self, BeastSkinStatus, remaining)
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, self, BugSkinStatus, remaining)
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, self, ScaleSkinStatus, remaining);
     }
+
+    internal static bool IsDefensiveHornConfigured(ICombatFrame frame) =>
+        frame.JobGauge?.Beastmaster is { ActiveBattlehorn: 1 or 2 };
+
+    internal static bool NeedsDefensiveBorrow(ICombatFrame frame) =>
+        !HasDefensiveInstinct(frame)
+        && (IsDefensiveHornConfigured(frame) || !HasAnyBorrowedInstinct(frame));
 
     internal static bool HasDefensiveInstinct(ICombatFrame frame) =>
         HasStatus(frame, InstinctBeastStatus)

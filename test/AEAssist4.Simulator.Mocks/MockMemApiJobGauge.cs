@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulation;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // `IMemApiJobGauge` 模拟实现：返回模拟世界当前的单份量谱，其余职业返回 `default`（真实 `MemApiJobGauge` 依赖 `MockJobGauges`，不可构造）。
 public sealed class MockMemApiJobGauge(SimulatedCombatWorld world) : IMemApiJobGauge

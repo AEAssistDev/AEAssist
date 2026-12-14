@@ -1136,6 +1136,7 @@ public sealed class AcrCommonTests
         Assert.Equal(SamuraiJobFacts.FactsHash, SamuraiJobFacts.ComputeFactsHash());
         Assert.Equal(ReaperJobFacts.FactsHash, ReaperJobFacts.ComputeFactsHash());
         Assert.Equal(ViperJobFacts.FactsHash, ViperJobFacts.ComputeFactsHash());
+        Assert.Matches("^[0-9a-f]{64}$", JobCatalog.For(JobId.Pictomancer)!.FactsHash);
     }
 
     [Theory]

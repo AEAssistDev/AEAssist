@@ -257,11 +257,12 @@ public sealed class EventLedgerCounterexampleTests
 
         Assert.True(world.TryUseAction(BarrageId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
         Assert.True(world.TryUseAction(CausticBiteId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
         Assert.Equal(0d, world.TotalDamageDealt, 3);        // 直伤为 0，跳伤还没到
 
-        world.Advance(1_500);                               // t=1500：增伤已于 t=1000 到期
+        world.Advance(1_200);                               // t=1500：增伤已于 t=1300 到期
         Assert.False(HasStatus(world, PlayerObjectId, DamageBuffStatusId));
         Assert.True(world.TryUseAction(CausticBiteId, MemApiActionKind.Action,
             ResolvedActionTarget.ForObjectId(SecondObjectId)).Succeeded);

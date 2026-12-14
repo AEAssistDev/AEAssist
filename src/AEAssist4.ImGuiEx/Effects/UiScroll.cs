@@ -26,7 +26,8 @@ public static class UiScroll
     /// <summary>边缘渐隐带的高度（逻辑像素）。</summary>
     public const float FadeHeight = 28f;
 
-    private static readonly Dictionary<uint, State> States = new();
+    private const int StateCapacity = 64;
+    private static readonly StateSlot[] StateSlots = new StateSlot[StateCapacity];
     private static int _wheelFrame = -1;
 
     /// <summary>纯函数：滚轮一格滚多少像素——五行字，但不超过可视高度的三分之二（与 ImGui 自带的一致）。</summary>
@@ -61,7 +62,8 @@ public static class UiScroll
     public static Region Begin()
     {
         var id = ImGui.GetID("##ui-scroll");
-        States.TryGetValue(id, out var state);
+        var frame = ImGui.GetFrameCount();
+        TryGetState(id, frame, out var state);
         var scrollY = ImGui.GetScrollY();
         var max = ImGui.GetScrollMaxY();
         if (state.Active)
@@ -91,7 +93,7 @@ public static class UiScroll
             state.Target = scrollY;
         }
 
-        States[id] = state;
+        StoreState(id, state, frame);
         // 记下此刻绘制列表里已有多少顶点：窗口自己的滚动条在这之前画好，渐隐时跳过它。
         return new Region(id, ImGuiP.GetCurrentWindow().DrawList.VtxBuffer.Size);
     }
@@ -103,22 +105,23 @@ public static class UiScroll
         var hovered = OwnsWheel(window);
         var top = window.InnerRect.Min.Y;
         var bottom = window.InnerRect.Max.Y;
+        var frame = ImGui.GetFrameCount();
 
         // 滚轮：里层的滚动区先结束、先接住；这一帧已经有人接了就不再处理。按住 Ctrl 的滚轮留给别的用途。
-        if (hovered && io.MouseWheel != 0f && !io.KeyCtrl && _wheelFrame != ImGui.GetFrameCount())
+        if (hovered && io.MouseWheel != 0f && !io.KeyCtrl && _wheelFrame != frame)
         {
             var step = WheelStep(ImGui.GetFontSize(), bottom - top);
             if (io.KeyShift && ImGui.GetScrollMaxX() > 0f)
             {
                 ImGui.SetScrollX(ImGui.GetScrollX() - io.MouseWheel * step);
-                _wheelFrame = ImGui.GetFrameCount();
+                _wheelFrame = frame;
             }
-            else if (!io.KeyShift && max > 0f && States.TryGetValue(id, out var state))
+            else if (!io.KeyShift && max > 0f && TryGetState(id, frame, out var state))
             {
                 state.Target = NextTarget(state.Target, io.MouseWheel, step, max);
                 state.Active = true;
-                States[id] = state;
-                _wheelFrame = ImGui.GetFrameCount();
+                StoreState(id, state, frame);
+                _wheelFrame = frame;
             }
         }
 
@@ -242,6 +245,61 @@ public static class UiScroll
         public float Position;
         public float Target;
         public bool Active;
+    }
+
+    private struct StateSlot
+    {
+        public bool Used;
+        public uint Id;
+        public int LastAccessFrame;
+        public State State;
+    }
+
+    private static bool TryGetState(uint id, int frame, out State state)
+    {
+        for (var i = 0; i < StateSlots.Length; i++)
+        {
+            ref var slot = ref StateSlots[i];
+            if (slot.Used && slot.Id == id)
+            {
+                slot.LastAccessFrame = frame;
+                state = slot.State;
+                return true;
+            }
+        }
+
+        state = default;
+        return false;
+    }
+
+    private static void StoreState(uint id, State state, int frame)
+    {
+        var victim = 0;
+        for (var i = 0; i < StateSlots.Length; i++)
+        {
+            ref var slot = ref StateSlots[i];
+            if (slot.Used && slot.Id == id)
+            {
+                slot.State = state;
+                slot.LastAccessFrame = frame;
+                return;
+            }
+
+            if (!slot.Used)
+            {
+                victim = i;
+                break;
+            }
+
+            if (StateSlots[victim].Used && slot.LastAccessFrame < StateSlots[victim].LastAccessFrame)
+                victim = i;
+        }
+
+        ref var target = ref StateSlots[victim];
+        target.Used = true;
+        target.Id = id;
+        target.LastAccessFrame = frame;
+        target.State = state;
     }
 
     /// <summary>滚动区作用域；结束时处理滚轮并让上下边缘的内容渐隐。</summary>

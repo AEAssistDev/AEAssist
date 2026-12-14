@@ -34,6 +34,7 @@ internal sealed class TargetSelectorService(
     // 若被这段间隔压掉，首发 GCD 就用旧目标出手（机工 2870/2866 用例）。
     private (bool Available, long Epoch) _aoeProvider;
     private AoeTargetingDecision _aoeDecision;
+    private int _aoeHostileCount;
 
     internal TargetSelectorService(Configuration configuration, IMemApiTarget targets, IEnumerable<IDutyTargetRule> dutyRules,
         Func<IReadOnlySet<uint>?> invincibleStatus) : this(configuration, targets, dutyRules)
@@ -59,6 +60,7 @@ internal sealed class TargetSelectorService(
         {
             _scope = null;
             _aoeDecision = default;
+            _aoeHostileCount = 0;
             return false;
         }
 
@@ -73,6 +75,7 @@ internal sealed class TargetSelectorService(
             _nextEvaluationAtMs = now;
             _preserveCurrentUntilMs = now;
             _aoeDecision = default;
+            _aoeHostileCount = 0;
         }
         else if (current != _observedTarget)
         {
@@ -81,12 +84,14 @@ internal sealed class TargetSelectorService(
             _preserveCurrentUntilMs = current is > 0 ? now + ManualSelectionHoldMs : now;
             _nextEvaluationAtMs = now;
             _aoeDecision = default;
+            _aoeHostileCount = 0;
         }
 
         if (waitingForDuty && !SmartTargetContext.IsFieldTreasureHuntArea(frame))
         {
             _nextEvaluationAtMs = now;
             _aoeDecision = default;
+            _aoeHostileCount = 0;
             return false;
         }
 
@@ -102,6 +107,7 @@ internal sealed class TargetSelectorService(
             _strategy = strategy;
             _nextEvaluationAtMs = now;
             _aoeDecision = default;
+            _aoeHostileCount = 0;
         }
 
         if (settings.KeepCurrentTarget && current is > 0 && !canScoreAoe)
@@ -122,8 +128,13 @@ internal sealed class TargetSelectorService(
         }
         var automaticTargetDisengaged = inDeepDungeon && !settings.KeepCurrentTarget
             && _automaticTarget is { } tracked && tracked.ObjectId == current && !IsEngaged(frame, tracked.ObjectId);
-        // 副本状态变化可能在节流期内使上一帧的AoE主目标失效。
-        if (!exclusionsChanged && !automaticTargetDisengaged && now < _nextEvaluationAtMs
+        var liveHostileCount = canScoreAoe ? CountLiveHostileEntities(frame.Entities.Span) : 0;
+        var aoeDecisionStale = _aoeDecision.IsValid
+            && (liveHostileCount < _aoeHostileCount
+                || liveHostileCount <= 1
+                || !IsCachedAoeActionReady(frame, _aoeDecision.ActionKey));
+        // 副本状态变化、存活敌人数下降或原技能不再就绪可能在节流期内使上一帧的 AoE 决策失效。
+        if (!exclusionsChanged && !automaticTargetDisengaged && !aoeDecisionStale && now < _nextEvaluationAtMs
             && (!_aoeDecision.IsValid
                 || (!inDeepDungeon || IsEngaged(frame, _aoeDecision.ObjectId))
                     && _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
@@ -135,11 +146,13 @@ internal sealed class TargetSelectorService(
 
         _nextEvaluationAtMs = now + EvaluationIntervalMs;
         _aoeDecision = default;
+        _aoeHostileCount = 0;
         var context = SmartTargetContext.Resolve(frame);
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
             out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
             automaticTargetId: _automaticTarget?.ObjectId);
         _aoeDecision = aoeDecision;
+        _aoeHostileCount = aoeDecision.IsValid ? liveHostileCount : 0;
         if (!settings.Enabled)
             return false;
 
@@ -151,7 +164,7 @@ internal sealed class TargetSelectorService(
 
             var excluded = automaticTargetDisengaged || _excludedTargets.Contains(automatic.ObjectId)
                 || _ranker.GetExclusiveTarget(frame) is { } required && required != automatic.ObjectId
-                || context.Scene == SmartTargetScene.Field && !frame.EnemyList.Contains(automatic.ObjectId)
+                || context.Scene == SmartTargetScene.Field && frame.EnemyList.IsAvailable && !frame.EnemyList.Contains(automatic.ObjectId)
                     && (!TargetSelection.TryFindEntity(frame, automatic.ObjectId, out var fieldTarget)
                         || !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, fieldTarget))
                 || (context.Scene is SmartTargetScene.Fate or SmartTargetScene.Hunt
@@ -180,6 +193,25 @@ internal sealed class TargetSelectorService(
 
     private static bool IsEngaged(in CombatFrame frame, ulong objectId) =>
         TargetSelection.TryFindEntity(frame, objectId, out var entity) && entity.InCombat == true;
+
+    private static bool IsCachedAoeActionReady(in CombatFrame frame, ActionCatalogKey actionKey)
+    {
+        if (string.IsNullOrEmpty(actionKey.Value) || FrameQuery.Action(frame, actionKey) is null)
+            return true;
+        return FrameQuery.ActionReadyForExplicitTarget(frame, actionKey);
+    }
+
+    private static int CountLiveHostileEntities(ReadOnlySpan<EntitySnapshot> entities)
+    {
+        var count = 0;
+        for (var i = 0; i < entities.Length; i++)
+        {
+            ref readonly var entity = ref entities[i];
+            if (entity is { ObjectId: > 0, Category: CombatEntityCategory.Hostile, IsHostile: true, IsDead: false, CurrentHp: not 0, IsTargetable: true })
+                count++;
+        }
+        return count;
+    }
 
     private static bool HasHostileEntity(ReadOnlySpan<EntitySnapshot> entities)
     {

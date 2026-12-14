@@ -40,10 +40,10 @@ dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:P
 | `timeline tree advance` | 0.00 | 32 | 并行两轴循环时间轴解释器稳态推进 |
 | `rotation ui publish` | 136.00 | 256 | 宿主作者 UI 声明面每帧发布 |
 | `hotkeys idle` | 96.00 | 200 | 无按键时热键每帧采样 |
-| `bard decisions` | 0.05 | 64 | `BardAiRotationEntry` 冻结循环全车道热路径（60 fps GCD 相位） |
-| `machinist decisions` | 0.05 | 64 | `MachinistAI` 冻结循环全车道热路径（60 fps GCD 相位） |
-| `white mage decisions` | 0.05 | 64 | `WhiteMageAI` 冻结循环全车道热路径（60 fps GCD 相位，含 4 人小队） |
-| `warrior decisions` | 0.05 | 64 | `WarriorAI` 冻结循环全车道热路径（60 fps GCD 相位） |
+| `bard decisions` | 0.05 | 64 | `BardAiRotationEntry` 冻结循环全 lane 热路径（60 fps GCD 相位） |
+| `machinist decisions` | 0.05 | 64 | `MachinistAI` 冻结循环全 lane 热路径（60 fps GCD 相位） |
+| `white mage decisions` | 0.05 | 64 | `WhiteMageAI` 冻结循环全 lane 热路径（60 fps GCD 相位，含 4 人小队） |
+| `warrior decisions` | 0.05 | 64 | `WarriorAI` 冻结循环全 lane 热路径（60 fps GCD 相位） |
 
 - 稳态档位约 `0.01272 B/frame` 为单次运行固定开销（不随帧数增长），`GC.GetAllocatedBytesForCurrentThread` 按字节精确计量。
 

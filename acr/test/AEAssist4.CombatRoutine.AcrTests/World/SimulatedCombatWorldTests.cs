@@ -5,7 +5,7 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Bard;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Xunit;
 // 两个同名枚举的数值不一样：Contracts 那个是 catalog 声明（Gcd/Ogcd/Item/Potion/Virtual），MemApi 那个是
 // 提交时告诉宿主的种类（Action/Item/Potion）。两个都起别名。
@@ -568,6 +568,7 @@ public sealed class SimulatedCombatWorldTests
         world.DeclareDamageModifiers(new SimulatedDamageModifier(125, SimulatedDamageSide.Player, 1.15f));
 
         Assert.True(world.TryUseAction(101, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(PlayerObjectId)).Succeeded);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
         Assert.True(world.TryUseAction(7406, MemApiActionKind.Action, ResolvedActionTarget.ForObjectId(TargetObjectId)).Succeeded);
 
         world.Advance(3_000);
@@ -1774,12 +1775,15 @@ public sealed class SimulatedCombatWorldTests
         var chara = new WorldBattleChara(world, PlayerObjectId);
         Assert.True(chara.IsCasting);
         Assert.Equal(7406u, chara.CastActionId);
-        Assert.Equal(castMs / 1000f, chara.CurrentCastTime);
+        Assert.Equal(0f, chara.CurrentCastTime);
+        Assert.Equal(castMs / 1000f, chara.TotalCastTime);
 
-        // 推进到读到一半：剩余跟着走，仍然在读条。
+        // 推进到读到一半：剩余跟着走，已读时长推进到一半，仍然在读条。
         world.Advance(castMs / 2);
         Assert.True(publisher.TryPublish(frame => Assert.Equal(castMs / 2, frame.Player.CastRemainingMs)));
-        Assert.True(new WorldBattleChara(world, PlayerObjectId).IsCasting);
+        var midCastChara = new WorldBattleChara(world, PlayerObjectId);
+        Assert.True(midCastChara.IsCasting);
+        Assert.Equal((castMs / 2) / 1000f, midCastChara.CurrentCastTime);
 
         // 推完读条 + 复唱：读条清掉，三条路一起报"没在读条"，动作也重新就绪。
         world.Advance(castMs);

@@ -146,7 +146,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame))
             return ResolverResult.NoDecision;
 
         // 1. 起舞状态机优先于一切普通战技：跳舞中绝对禁止插出普通战技。
@@ -203,9 +203,11 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (lastDanceLeft > nextGcdMs && lastDanceLeft <= UrgentProcMs && Ready(frame, LastDance, native, forecast))
             return Hit(LastDance);
 
-        // 3. 技巧舞步（120s 团辅）：存在可用目标且未受时间轴/停手抑制时优先开启
+        // 3. 技巧舞步（120s 团辅）：存在可用目标、场上无同职技巧舞步结束覆盖且未受时间轴/停手抑制时优先开启
         if (!frame.BurstDisabled && !frame.AoeDisabled && !timelineBurstHold && !downtimeDanceHold
-            && fightRemainingMs > 12_000 && targetInFinishRange && CanStartTechnicalStep(frame, forecast))
+            && fightRemainingMs > 12_000 && targetInFinishRange
+            && !HasActivePartyTechnicalFinish(frame)
+            && CanStartTechnicalStep(frame, forecast))
             return SelfGcd(TechnicalStep);
 
         // 4. 满级爆发期核心循环：拂晓舞 -> 提拉纳（防灵光溢出） -> 流星舞 -> 结束动作 -> 剑舞 -> 落幕舞
@@ -424,8 +426,9 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
                 return StrikeOgcd(FanDance);
         }
 
-        // 7. 即兴表演（120s）：在非爆发的干净双插填充窗自动开启，随后由第 2 插槽立刻转为即兴表演结束套团盾
+        // 7. 即兴表演（120s）：在非爆发的静止干净双插填充窗自动开启，随后由第 2 插槽立刻转为即兴表演结束套团盾
         if (autoImprovisation && !frame.BurstDisabled && level >= ImprovisationLevel
+            && frame.Player.IsMoving != true
             && !inBurst && !techReadySoon && techCd > 8_000 && !fightEnding && !downtimeImminent
             && improvisationLeft <= 0 && Remaining(frame, ImprovisedFinishStatus) <= 0
             && frame.ExecutionWindow is
@@ -714,6 +717,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
     private static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;
+
+    private static bool HasActivePartyTechnicalFinish(ICombatFrame frame, long minRemainingMs = 2_000) =>
+        FrameQuery.Status(frame, frame.Player.ObjectId, TechnicalFinishStatus) is { } status
+        && (status.RemainingMs is null || status.RemainingMs > minRemainingMs);
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { SourceObjectId: var source }

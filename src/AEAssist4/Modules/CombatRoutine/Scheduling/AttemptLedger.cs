@@ -99,6 +99,7 @@ internal sealed class AttemptLedger
                 index,
                 rejected ? ActionAttemptState.Rejected : ActionAttemptState.Confirmed,
                 rejected ? item.ErrorCode : ContractErrorCode.None,
+                batch.WindowEndMs,
                 effectiveAtMs,
                 onTransitioned);
         }
@@ -114,7 +115,7 @@ internal sealed class AttemptLedger
             if (attempt.State != ActionAttemptState.Submitted || attempt.ActionKind is not (ActionKind.Item or ActionKind.Potion))
                 continue;
             if (FrameQuery.Action(frame, attempt.ActionKey) is { CooldownRemainingMs: > 0 })
-                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, frame.Header.SampledAtMs, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
         }
     }
 
@@ -123,24 +124,37 @@ internal sealed class AttemptLedger
     {
         for (var index = 0; index < _attempts.Count; index++)
             if (_attempts[index].State == ActionAttemptState.Submitted && _attempts[index].DeadlineMs <= nowMs)
-                Transition(index, ActionAttemptState.TimedOut, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+                Transition(index, ActionAttemptState.TimedOut, ContractErrorCode.None, nowMs, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
     }
 
     // 取消全部进行中的 attempt（stop/reload/scope 变更）。
-    public void CancelSubmitted(AttemptTransitioned onTransitioned)
+    public void CancelSubmitted(AttemptTransitioned onTransitioned, long? occurredAtMs = null)
     {
         for (var index = 0; index < _attempts.Count; index++)
             if (_attempts[index].State == ActionAttemptState.Submitted)
-                Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+                Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, occurredAtMs ?? _attempts[index].SubmittedAtMs, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+    }
+
+    // 取消指定进行中的 attempt（例如本地预排队在放出前因超距或行动封锁被客户端丢弃）。
+    public bool CancelAttempt(AttemptId id, long occurredAtMs, AttemptTransitioned onTransitioned)
+    {
+        for (var index = 0; index < _attempts.Count; index++)
+        {
+            if (_attempts[index].Id != id || _attempts[index].State != ActionAttemptState.Submitted)
+                continue;
+            Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, occurredAtMs, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+            return true;
+        }
+        return false;
     }
 
     // fire-and-forget：提交成功当帧直接确认（不等待服务器回包；作者显式声明确认策略）。
-    public void ConfirmNow(AttemptId id, AttemptTransitioned onTransitioned)
+    public void ConfirmNow(AttemptId id, AttemptTransitioned onTransitioned, long? occurredAtMs = null)
     {
         for (var index = 0; index < _attempts.Count; index++)
             if (_attempts[index].Id == id && _attempts[index].State == ActionAttemptState.Submitted)
             {
-                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+                Transition(index, ActionAttemptState.Confirmed, ContractErrorCode.None, occurredAtMs ?? _attempts[index].SubmittedAtMs, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
                 return;
             }
     }
@@ -253,10 +267,13 @@ internal sealed class AttemptLedger
     public void RecordSubmitted(ActionAttempt attempt, long occurredAtMs) =>
         Record(new(++_historySequence, attempt.Id, null, attempt.ActionKey, attempt.ActualId, attempt.ActorId, attempt.TargetObjectId, attempt.TargetLocationYalms, occurredAtMs, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted));
 
-    // 补充记录绑定请求 ID 的终态历史，并沿用既有终态记录的 EffectiveAtMs。
+    // 补充记录绑定请求 ID 的终态历史，并沿用既有终态记录的 EffectiveAtMs；无请求绑定且已有同态终态记录时不重复写入。
     public void RecordTerminal(ActionAttempt attempt, RequestId? requestId, long occurredAtMs, ActionAttemptState state)
     {
-        var effectiveAtMs = EffectiveAtMsOf(attempt.Id, HistoryStateOf(state));
+        var historyState = HistoryStateOf(state);
+        if (requestId is null && HasTerminalEntry(attempt.Id, historyState))
+            return;
+        var effectiveAtMs = EffectiveAtMsOf(attempt.Id, historyState);
         Record(new(
             ++_historySequence,
             attempt.Id,
@@ -267,11 +284,35 @@ internal sealed class AttemptLedger
             attempt.TargetObjectId,
             attempt.TargetLocationYalms,
             occurredAtMs,
-            HistoryStateOf(state),
+            historyState,
             EvidenceOf(state))
         {
             EffectiveAtMs = effectiveAtMs
         });
+    }
+
+    // 在单条终态历史记录上原地补齐优先级请求 ID 与结算时刻，保持一次转移只产生一条终态记录。
+    public void BindTerminalRequest(AttemptId attemptId, ActionAttemptState state, RequestId requestId, long occurredAtMs)
+    {
+        var historyState = HistoryStateOf(state);
+        var items = _history.Items;
+        for (var index = items.Count - 1; index >= 0; index--)
+        {
+            var entry = items[index];
+            if (entry.AttemptId != attemptId || entry.State != historyState || entry.RequestId is not null)
+                continue;
+            _history.ReplaceAt(index, entry with { RequestId = requestId, OccurredAtMs = occurredAtMs });
+            return;
+        }
+    }
+
+    private bool HasTerminalEntry(AttemptId id, ExecutionHistoryState state)
+    {
+        var items = _history.Items;
+        for (var index = items.Count - 1; index >= 0; index--)
+            if (items[index].AttemptId == id && items[index].State == state)
+                return true;
+        return false;
     }
 
     // 同一 attempt 已有终态记录里记下的生效时刻；没有可继承的（或它本来就是未知）时返回未知哨兵。
@@ -289,7 +330,7 @@ internal sealed class AttemptLedger
     }
 
     /// <summary>写入状态转移历史记录，并携带生效时刻 EffectiveAtMs。</summary>
-    private void RecordTransition(in ActionAttempt attempt, ActionAttemptState state, ContractErrorCode evidence, long effectiveAtMs)
+    private void RecordTransition(in ActionAttempt attempt, ActionAttemptState state, long occurredAtMs, long effectiveAtMs)
     {
         Record(new(
             ++_historySequence,
@@ -300,9 +341,7 @@ internal sealed class AttemptLedger
             attempt.ActorId,
             attempt.TargetObjectId,
             attempt.TargetLocationYalms,
-            // `OccurredAtMs` 是"这条记录生成的时刻"；生效时刻另列一栏，
-            // 因为两者在超时/取消那几条边上并不相同。
-            effectiveAtMs == ExecutionHistoryEntry.UnknownEffectiveAtMs ? attempt.SubmittedAtMs : effectiveAtMs,
+            occurredAtMs,
             HistoryStateOf(state),
             EvidenceOf(state))
         {
@@ -320,14 +359,14 @@ internal sealed class AttemptLedger
     }
 
     // attempt 只从 Submitted 转换一次，已结束的不会重复结算。
-    private void Transition(int index, ActionAttemptState state, ContractErrorCode evidence, long effectiveAtMs, AttemptTransitioned onTransitioned)
+    private void Transition(int index, ActionAttemptState state, ContractErrorCode evidence, long occurredAtMs, long effectiveAtMs, AttemptTransitioned onTransitioned)
     {
         var attempt = _attempts[index];
         if (attempt.State != ActionAttemptState.Submitted)
             return;
         _attempts[index] = attempt with { State = state };
         // 生效时刻随这条状态转移记录一起进历史，否则规划侧只能猜。
-        RecordTransition(attempt, state, evidence, effectiveAtMs);
+        RecordTransition(attempt, state, occurredAtMs, effectiveAtMs);
         onTransitioned(index, state, evidence);
     }
 

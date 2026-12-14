@@ -27,8 +27,7 @@ public sealed partial class SimulatedCombatWorld
                     DataId: (uint)_player.Job,
                     IsPartyMember(objectId) ? CombatEntityCategory.PartyMember : CombatEntityCategory.Friendly,
                     _player.PositionYalms,
-                    // 与对象层给玩家的碰撞箱一致（`WorldObjectReader` 的玩家支报 0.5f）。
-                    HitboxRadiusYalms: 0.5f,
+                    HitboxRadiusYalms: _player.HitboxRadiusYalms,
                     _player.FacingRadians,
                     IsMoving: null,
                     IsCasting: CastingActionId != 0,

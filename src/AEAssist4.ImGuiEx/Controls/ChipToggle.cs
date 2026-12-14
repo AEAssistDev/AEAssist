@@ -36,7 +36,7 @@ public static class ChipToggle
     public static Vector2 MeasureScreen(string label, float logicalHeight, float logicalHorizontalPadding = DefaultHorizontalPadding)
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var textWidth = ImGui.CalcTextSize(label).X;
+        var textWidth = ImGui.CalcTextSize(UiText.VisibleSpan(label)).X;
         return ComputeSize(textWidth, logicalHeight * scale, logicalHorizontalPadding * scale, MarkDiameter * scale, MarkGap * scale);
     }
 
@@ -100,15 +100,17 @@ public static class ChipToggle
         else
             drawList.AddCircle(markCenter, markRadius - 0.5f * scale, ImGui.GetColorU32(enabled ? UiColors.IslandChipOffMark : UiColors.IslandChipOffMark with { W = 0.5f }), 12, MathF.Max(1f, 1.5f * scale));
 
-        var textSize = ImGui.CalcTextSize(label);
+        var visible = UiText.VisibleSpan(label);
+        var textSize = ImGui.CalcTextSize(visible);
         var textPos = new Vector2(
             MathF.Floor(min.X + padding + MarkDiameter * scale + MarkGap * scale),
             MathF.Floor(min.Y + (clampedSize.Y - textSize.Y) * 0.5f));
         var textU32 = ImGui.GetColorU32(textColor);
 
-        drawList.PushClipRect(min, max - new Vector2(MathF.Max(2f, padding * 0.5f), 0f), true);
-        drawList.AddText(textPos, textU32, label);
-        drawList.PopClipRect();
+        using (new ClipRectScope(drawList, min, max - new Vector2(MathF.Max(2f, padding * 0.5f), 0f), true))
+        {
+            UiFont.Text(drawList, textPos, textU32, visible);
+        }
 
         if (effects && enabled)
             UiFx.DrawToggleBurst(drawList, min, max, isOn ? onBg : UiColors.IslandChipOffMark, age, itemId, withParticles: isOn);

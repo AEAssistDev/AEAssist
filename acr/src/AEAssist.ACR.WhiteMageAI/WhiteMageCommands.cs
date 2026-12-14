@@ -8,6 +8,36 @@ namespace AEAssist.ACR.WhiteMageAI;
 /// <summary>白魔法师统一控制面减伤与防击退命名命令。</summary>
 internal static class WhiteMageCommands
 {
+    public static readonly CommandSpec SpecTemperance = new(
+        "Activate Temperance for 10% party damage reduction and 20% healing magic potency boost.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party.temperance\");");
+
+    public static readonly CommandSpec SpecLiturgy = new(
+        "Place Liturgy of the Bell at the player's current position, or detonate an active bell early.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party.liturgy\");");
+
+    public static readonly CommandSpec SpecPlenary = new(
+        "Activate Plenary Indulgence to grant Confession stacks for bonus AoE healing.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party.plenary\");");
+
+    public static readonly CommandSpec SpecBenison = new(
+        "Apply Divine Benison shield to the explicit party target or lowest-HP tank/ally in reach.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.ally.benison\");");
+
+    public static readonly CommandSpec SpecAquaveil = new(
+        "Apply Aquaveil 15% damage reduction to the explicit party target or lowest-HP tank/ally in reach.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.ally.aquaveil\");");
+
+    public static readonly CommandSpec SpecAntiKb = new(
+        "Activate Surecast for knockback immunity and uninterruptible casting.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+
     public static NamedCommandResult MitPartyTemperance(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, Temperance);
 

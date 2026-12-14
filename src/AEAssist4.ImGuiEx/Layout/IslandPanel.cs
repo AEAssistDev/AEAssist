@@ -215,67 +215,86 @@ public static class IslandPanel
             return;
         _open = false;
 
-        ImGui.EndGroup();
-        var scale = ImGuiHelpers.GlobalScale;
-        var contentMin = ImGui.GetItemRectMin();
-        var contentMax = ImGui.GetItemRectMax();
-        ComputeBacking(contentMin, contentMax, _style.PaddingX * scale, _style.PaddingY * scale, _style.ExtraBottom * scale,
-            out var min, out var max);
-        LastBackingMin = min;
-        LastBackingMax = max;
-        LastContentMin = contentMin;
-        LastContentMax = contentMax;
-
-        if (_style.ExtraBottom > 0f)
-        {
-            // 把多留的那段高度算进窗口内容，窗口才会跟着垫底一起变高。
-            ImGui.SetCursorScreenPos(new Vector2(contentMin.X, contentMax.Y + _style.ExtraBottom * scale - 1f));
-            ImGui.Dummy(new Vector2(1f, 1f));
-        }
-
         var drawList = _drawList;
-        if (_ownsLayer)
-            drawList.ChannelsSetCurrent(BackingChannel);
+        var ownsLayer = _ownsLayer;
+        _ownsLayer = false;
 
-        // 垫底、投影与虚线框都贴着或越过窗口边缘，放开裁剪再画；仍在窗口自己的绘制列表里，层级跟着窗口。
-        drawList.PushClipRectFullScreen();
-        var radius = _style.Radius * scale;
-        var alpha = Math.Clamp(_style.BackingAlpha, 0f, 1f);
-        if (_style.Shadow && alpha > 0f)
-            DrawShadow(drawList, min, max, radius, scale);
-        if (alpha > 0f)
+        try
         {
-            // 毛玻璃：先把垫底后面的游戏画面模糊掉，再盖上半透明垫底，最后是跟着鼠标的一团淡光（都在内容之下）。
-            UiGlass.BlurBehind(drawList, min, max, radius, prepend: false);
-            drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.IslandSurface with { W = alpha }), radius);
-            UiGlass.HoverGlow(drawList, min, max, radius, UiColors.Accent());
+            ImGui.EndGroup();
+            var scale = ImGuiHelpers.GlobalScale;
+            var contentMin = ImGui.GetItemRectMin();
+            var contentMax = ImGui.GetItemRectMax();
+            ComputeBacking(contentMin, contentMax, _style.PaddingX * scale, _style.PaddingY * scale, _style.ExtraBottom * scale,
+                out var min, out var max);
+            LastBackingMin = min;
+            LastBackingMax = max;
+            LastContentMin = contentMin;
+            LastContentMax = contentMax;
+
+            if (_style.ExtraBottom > 0f)
+            {
+                // 把多留的那段高度算进窗口内容，窗口才会跟着垫底一起变高。
+                ImGui.SetCursorScreenPos(new Vector2(contentMin.X, contentMax.Y + _style.ExtraBottom * scale - 1f));
+                ImGui.Dummy(new Vector2(1f, 1f));
+            }
+
+            if (ownsLayer)
+                drawList.ChannelsSetCurrent(BackingChannel);
+
+            // 垫底、投影与虚线框都贴着或越过窗口边缘，放开裁剪再画；仍在窗口自己的绘制列表里，层级跟着窗口。
+            drawList.PushClipRectFullScreen();
+            try
+            {
+                var radius = _style.Radius * scale;
+                var alpha = Math.Clamp(_style.BackingAlpha, 0f, 1f);
+                if (_style.Shadow && alpha > 0f)
+                    DrawShadow(drawList, min, max, radius, scale);
+                if (alpha > 0f)
+                {
+                    // 毛玻璃：先把垫底后面的游戏画面模糊掉，再盖上半透明垫底，最后是跟着鼠标的一团淡光（都在内容之下）。
+                    UiGlass.BlurBehind(drawList, min, max, radius, prepend: false);
+                    drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.IslandSurface with { W = alpha }), radius);
+                    UiGlass.HoverGlow(drawList, min, max, radius, UiColors.Accent());
+                }
+                if (_style.Border is { } border)
+                    drawList.AddRect(min, max, ImGui.GetColorU32(border), radius, ImDrawFlags.None, MathF.Max(1f, scale));
+
+                if (_style.Outline is { } outline)
+                {
+                    var offset = new Vector2(OutlineOffset * scale);
+                    UiFx.AddDashedRoundedRect(
+                        drawList,
+                        min - offset,
+                        max + offset,
+                        radius + OutlineOffset * scale,
+                        ImGui.GetColorU32(outline),
+                        DashLength * scale,
+                        DashGap * scale,
+                        MathF.Max(1f, scale),
+                        // 虚线沿着框缓慢流动：一眼看出这块正处在"可以拖"的编辑状态。
+                        (float)(ImGui.GetTime() * OutlineFlowSpeed % (DashLength + DashGap)) * scale);
+                }
+            }
+            finally
+            {
+                drawList.PopClipRect();
+            }
         }
-        if (_style.Border is { } border)
-            drawList.AddRect(min, max, ImGui.GetColorU32(border), radius, ImDrawFlags.None, MathF.Max(1f, scale));
-
-        if (_style.Outline is { } outline)
+        finally
         {
-            var offset = new Vector2(OutlineOffset * scale);
-            UiFx.AddDashedRoundedRect(
-                drawList,
-                min - offset,
-                max + offset,
-                radius + OutlineOffset * scale,
-                ImGui.GetColorU32(outline),
-                DashLength * scale,
-                DashGap * scale,
-                MathF.Max(1f, scale),
-                // 虚线沿着框缓慢流动：一眼看出这块正处在"可以拖"的编辑状态。
-                (float)(ImGui.GetTime() * OutlineFlowSpeed % (DashLength + DashGap)) * scale);
-        }
-
-        drawList.PopClipRect();
-
-        if (_ownsLayer)
-        {
-            drawList.ChannelsSetCurrent(ContentChannel);
-            UiFx.ExitLayer();
-            drawList.ChannelsMerge();
+            if (ownsLayer)
+            {
+                try
+                {
+                    drawList.ChannelsSetCurrent(ContentChannel);
+                }
+                finally
+                {
+                    UiFx.ExitLayer();
+                    drawList.ChannelsMerge();
+                }
+            }
         }
     }
 

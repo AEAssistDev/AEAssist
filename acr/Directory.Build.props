@@ -48,7 +48,6 @@
           Condition="'$(GenerateTimelineApiDocs)' == 'true'">
     <MSBuild Projects="$(MSBuildThisFileDirectory)tools\AEAssist4.Timeline.Validator\AEAssist4.Timeline.Validator.csproj"
              Targets="Build"
-             Properties="Configuration=$(Configuration);Platform=$(Platform)"
              Condition="'$(UseHostProjectReferences)' == 'true' And Exists('$(MSBuildThisFileDirectory)tools\AEAssist4.Timeline.Validator\AEAssist4.Timeline.Validator.csproj')" />
     <Exec Command="dotnet exec &quot;$(AcrToolsOutputDir)Timeline.Validator\AEAssist4.Timeline.Validator.dll&quot; export-api --acr-dir &quot;$(TargetDir.TrimEnd('\'))&quot; --acr &quot;$(AssemblyName)&quot;"
           Condition="Exists('$(AcrToolsOutputDir)Timeline.Validator\AEAssist4.Timeline.Validator.dll')" />

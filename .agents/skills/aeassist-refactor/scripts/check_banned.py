@@ -26,8 +26,8 @@ EXCLUDED_PATHS = [
     "AGENTS.md",
 ]
 EXCLUDED_SEGMENTS = ["/obj/", "/bin/", "/.superpowers/", "/artifacts/", "/Output/", "/.tmp/", "/.git/"]
-SCAN_DIRS = ["docs", "src", "test", "openspec", ".github"]
-SCAN_EXT = {".md", ".cs", ".yml", ".yaml", ".props", ".editorconfig"}
+SCAN_DIRS = ["docs", "src", "test", "tools", "openspec", ".github", "acr"]
+SCAN_EXT = {".md", ".cs", ".json", ".yml", ".yaml", ".props", ".editorconfig"}
 ROOT_FILES = ["AGENTS.md", "README.md", "Directory.Build.props", ".editorconfig"]
 
 

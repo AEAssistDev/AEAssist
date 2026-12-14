@@ -44,6 +44,8 @@ internal sealed record SaveRequest
     public string? JobPath { get; init; }
     public IReadOnlyList<ScriptDraftItem>? Scripts { get; init; }
     public bool? Backup { get; init; }
+    public string? Repository { get; init; }
+    public bool? AllowBaselineDeploy { get; init; }
 }
 
 /// <summary>Studio 草稿附带的 C# 脚本条目。</summary>

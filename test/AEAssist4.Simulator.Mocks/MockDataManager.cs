@@ -5,9 +5,9 @@ using Lumina.Data;
 using Lumina.Data.Files;
 using Lumina.Excel;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
-// IDataManager 的模拟实现。
+// IDataManager 的模拟实现：离线环境无 Lumina 数据表，表查询返回空引用供调用侧走无表兜底分支。
 public class MockDataManager : IDataManager
 {
     public ExcelModule Excel => null!;
@@ -19,6 +19,6 @@ public class MockDataManager : IDataManager
     public FileResource GetFile(string path) => throw new NotImplementedException();
     public T GetFile<T>(string path) where T : FileResource => throw new NotImplementedException();
     public Task<T> GetFileAsync<T>(string path, CancellationToken cancellationToken) where T : FileResource => throw new NotImplementedException();
-    public ExcelSheet<T> GetExcelSheet<T>(ClientLanguage? language = null, string? name = null) where T : struct, IExcelRow<T> => throw new NotImplementedException();
-    public SubrowExcelSheet<T> GetSubrowExcelSheet<T>(ClientLanguage? language = null, string? name = null) where T : struct, IExcelSubrow<T> => throw new NotImplementedException();
+    public ExcelSheet<T> GetExcelSheet<T>(ClientLanguage? language = null, string? name = null) where T : struct, IExcelRow<T> => null!;
+    public SubrowExcelSheet<T> GetSubrowExcelSheet<T>(ClientLanguage? language = null, string? name = null) where T : struct, IExcelSubrow<T> => null!;
 }

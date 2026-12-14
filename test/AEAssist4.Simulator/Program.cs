@@ -1,5 +1,8 @@
+using System.Runtime.CompilerServices;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Automation;
+
+[assembly: InternalsVisibleTo("AEAssist4.CombatRoutine.Tests")]
 
 namespace AEAssist4.Simulator;
 
@@ -22,7 +25,7 @@ static class Program
 
         if (mode == SimulatorMode.HeadlessSmoke)
         {
-            HeadlessSmokeCheck.Run(acrDirectory, level, skillSpeed, spellSpeed, criticalHit, directHit, determination, schedule);
+            HeadlessSmokeCheck.Run(acrDirectory, level, skillSpeed, spellSpeed, criticalHit, directHit, determination, schedule, effectiveAcrDir);
             return 0;
         }
 

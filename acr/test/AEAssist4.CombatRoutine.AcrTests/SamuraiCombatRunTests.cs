@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
@@ -7,7 +6,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -87,10 +86,7 @@ public sealed class SamuraiCombatRunTests
         Assert.Equal(JobId.Samurai, pack.Job);
         Assert.Equal(JobGaugeKind.Samurai, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Samurai.SamuraiJobFacts", throwOnError: true)!;
-        var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computed = Assert.IsType<string>(compute.Invoke(null, null));
-        Assert.Equal(computed, pack.FactsHash);
+        Assert.Equal(AEAssist4.Jobs.Samurai.SamuraiJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var model = pack.World.CreateGaugeModel();
         Assert.Equal(4, model.CustomGaugeFields.Count);
@@ -327,7 +323,10 @@ public sealed class SamuraiCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.Samurai, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy);
+            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
         harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
         harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
         harness.Entities.Clear();

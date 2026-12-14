@@ -7,7 +7,7 @@ using AEAssist4.Simulator.Automation;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using AEAssist4.Simulator.Rendering;
 using Dalamud.Bindings.ImGui;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +33,8 @@ public class SimulatorWindow : GameWindow
     private SimulatedCombatWorld _world = null!;
     private MockKeyboardPanel _keyboardPanel = null!;
     private readonly HashSet<Keys> _pressedKeys = new();
+    private float _pendingWheelX;
+    private float _pendingWheelY;
     private int _frameCount;
     private readonly bool _smokeMode;
     private readonly bool _combatSmokeMode;
@@ -112,7 +114,8 @@ public class SimulatorWindow : GameWindow
 
             _world = new SimulatedCombatWorld();
             ConfigureWorld(_world);
-            _host = new MockDalamudHost(_world);
+            var configDir = _smokeMode || _combatSmokeMode ? null : Path.Combine(Path.GetTempPath(), "AEAssist4Sim");
+            _host = new MockDalamudHost(_world, configDir);
             _host.MockUiBuilder.SetWindowHandle(GetSimulatorWindowHandle());
             var services = new ServiceCollection();
             services.AddSingleton<IDalamudHost>(_host);
@@ -213,19 +216,22 @@ public class SimulatorWindow : GameWindow
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
-        ImGui.GetIO().MouseDown[(int)e.Button] = true;
+        if ((uint)e.Button < 5u)
+            ImGui.GetIO().MouseDown[(int)e.Button] = true;
     }
 
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
         base.OnMouseUp(e);
-        ImGui.GetIO().MouseDown[(int)e.Button] = false;
+        if ((uint)e.Button < 5u)
+            ImGui.GetIO().MouseDown[(int)e.Button] = false;
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        ImGui.GetIO().MouseWheel = e.OffsetY;
+        _pendingWheelX += e.OffsetX;
+        _pendingWheelY += e.OffsetY;
     }
 
     protected override void OnResize(ResizeEventArgs e)
@@ -246,12 +252,20 @@ public class SimulatorWindow : GameWindow
             for (var i = 0; i < 5; i++)
                 mouseDown[i] = MouseState.IsButtonDown((MouseButton)i);
 
+            var wheelX = _pendingWheelX;
+            var wheelY = _pendingWheelY;
+            _pendingWheelX = 0f;
+            _pendingWheelY = 0f;
+            var deltaSeconds = args.Time > 0d ? (float)args.Time : 1f / 60f;
+
             _imGuiRenderer.UpdateInput(
-                Size, FramebufferSize, mousePos, mouseDown, MouseState.ScrollDelta.Y,
+                Size, FramebufferSize, mousePos, mouseDown, wheelY,
                 _pressedKeys.Contains(Keys.LeftControl) || _pressedKeys.Contains(Keys.RightControl),
                 _pressedKeys.Contains(Keys.LeftShift) || _pressedKeys.Contains(Keys.RightShift),
                 _pressedKeys.Contains(Keys.LeftAlt) || _pressedKeys.Contains(Keys.RightAlt),
-                false
+                false,
+                wheelH: wheelX,
+                deltaSeconds: deltaSeconds
             );
 
             ImGui.NewFrame();
@@ -356,9 +370,11 @@ public class SimulatorWindow : GameWindow
     {
         CoreLogger.Info("SimulatorWindow stopping");
         _coreEntry?.Dispose();
+        _host?.Dispose();
         _imGuiRenderer?.Dispose();
         _icons.Dispose();
-        ImGui.DestroyContext();
+        if (!ImGui.GetCurrentContext().IsNull)
+            ImGui.DestroyContext();
         base.OnUnload();
     }
 

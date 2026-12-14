@@ -234,11 +234,60 @@ internal static class DarkKnightPolicy
                 return IntentBuild.Ogcd(AbyssalDrain.Key, target: hostile);
         }
 
+        var burstMpFloor = ShouldReserveMpForBlackestNight(frame, level, timeline, timelineNowMs, dumpBeforeFightEnd)
+            ? DarkArtsMpCost + MpPoolReserve
+            : DarkArtsMpCost;
         if (darksideAction is { } burstDsAction && (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd)
-            && (mp >= DarkArtsMpCost || hasDarkArts))
+            && (hasDarkArts || mp >= burstMpFloor))
             return DarksideIntent(burstDsAction, hostile);
 
         return ResolverResult.NoDecision;
+    }
+
+    private static bool ShouldReserveMpForBlackestNight(
+        ICombatFrame frame,
+        byte level,
+        AcrTimelineView? timeline,
+        long timelineNowMs,
+        bool dumpBeforeFightEnd)
+    {
+        if (!frame.AutoMitigationEnabled
+            || level < TheBlackestNightLevel
+            || dumpBeforeFightEnd
+            || HasStatus(frame, TheBlackestNightStatus)
+            || FrameQuery.RecentlyUsedAction(frame, TheBlackestNight.Key, 1_500))
+        {
+            return false;
+        }
+
+        var impactInMs = long.MaxValue;
+        if (TankMitigationQuery.TryFindIncomingBossTankBuster(frame, TankMitigationQuery.DefaultBossBusterLeadMs, out var boss, out var selfBusterMs)
+            && (timeline is null
+                || !timeline.TryMatchCastEvent(boss.CastActionId ?? 0, out var matched)
+                || matched.Kind == TimelineEncounterEventKind.TankBuster))
+        {
+            impactInMs = selfBusterMs;
+        }
+
+        if (HealerThreatQuery.TryFindIncomingTankBuster(
+                frame,
+                timeline,
+                timelineNowMs,
+                TankMitigationQuery.DefaultBossBusterLeadMs,
+                SupportRange,
+                out _,
+                out var partyOrTimelineBusterMs,
+                out _)
+            && partyOrTimelineBusterMs < impactInMs)
+        {
+            impactInMs = partyOrTimelineBusterMs;
+        }
+
+        if (impactInMs == long.MaxValue)
+            return false;
+
+        return FrameQuery.ActionReadyForExplicitTarget(frame, TheBlackestNight.Key)
+            || FrameQuery.ActionReadySoon(frame, TheBlackestNight.Key, Math.Max(0L, impactInMs - 650));
     }
 
     private static long TimelineNowMs(ICombatFrame frame) =>

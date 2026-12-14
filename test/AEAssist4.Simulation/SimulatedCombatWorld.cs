@@ -131,8 +131,9 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private uint? _skillSpeed;
     // 满级咏唱速度覆盖；null = 无修正。
     private uint? _spellSpeed;
-    // 满级咏唱速度倍率；1 = 无修正。读条时长 = spec.CastMs × 这个 × 量谱动作速度倍率。
-    private float _spellSpeedMultiplier = 1f;
+    // 当前正在咏唱的动作上下文，用于读条完成延迟结算、移动打断与对象层读条目标/总时长展示。
+    private ActiveCastState _activeCast;
+    private int _castGeneration;
     private ushort _nextExclusiveRecastGroup = SimulatedActionTiming.GcdRecastGroup + 1;
     private uint _potionItemId;
     private ushort _actionSequence;
@@ -200,11 +201,20 @@ public readonly record struct SimulatedPlayer(
     /// <summary>默认玩家：诗人 90 级。`MockPlayerState`/帧的玩家分区/`MemApiClient` 报的都是这一份。</summary>
     public static SimulatedPlayer Default { get; } = new(1, "SimPlayer", JobId.Bard, 90, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false);
 
+    private readonly float? _hitboxRadiusYalms;
+
     /// <summary>场景提供的玩家职能。</summary>
     public JobRole? Role { get; init; }
 
     /// <summary>场景提供的移动标志，与坐标分别设定。</summary>
     public bool IsMoving { get; init; }
+
+    /// <summary>玩家碰撞箱半径（雅尔姆），默认 0.5f 与客户端本地玩家一致。</summary>
+    public float HitboxRadiusYalms
+    {
+        get => _hitboxRadiusYalms ?? 0.5f;
+        init => _hitboxRadiusYalms = value;
+    }
 
     /// <summary>转成帧里那份玩家快照。读条、当前目标和战斗状态由世界补齐。</summary>
     public PlayerSnapshot ToSnapshot() => new(
@@ -223,5 +233,9 @@ public readonly record struct SimulatedPlayer(
         CastRemainingMs: null,
         IsDead: IsDead,
         InCombat: null,
-        CurrentTargetObjectId: null) { Role = Role };
+        CurrentTargetObjectId: null)
+    {
+        Role = Role,
+        HitboxRadiusYalms = HitboxRadiusYalms
+    };
 }

@@ -158,7 +158,7 @@ internal static class ScholarDamage
             && fightRemainingMs > 6_000
             && nextDowntimeInMs > 6_000
             && !delayOpenerChain
-            && (FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, ChainStratagemStatus) ?? 0) <= 2_000)
+            && !HasStatus(frame, target.ObjectId, ChainStratagemStatus, 2_000))
         {
             return IntentBuild.Ogcd(ChainStratagem.Key, target: ActionTarget.ForObjectId(target.ObjectId));
         }

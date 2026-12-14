@@ -138,7 +138,7 @@ public sealed class MitigationSchedulingTests
     [Theory]
     [InlineData(7ul, JobRole.Tank, true)]
     [InlineData(8ul, JobRole.Tank, false)]
-    [InlineData(7ul, JobRole.Healer, false)]
+    [InlineData(7ul, JobRole.Healer, true)]
     public void TankMarkerUsesPersonalMitigationOnlyForTheMarkedLocalTank(ulong target, JobRole role, bool expected)
     {
         var source = new MarkerSource();
@@ -178,7 +178,7 @@ public sealed class MitigationSchedulingTests
         source.Pending.Enqueue(new(7, MultiHitPath, 150));
         var frame = Frame(200, []);
         tracker.Observe(frame, active: true);
-        Assert.False(scheduler.ExecuteFrame(frame, State(200, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.False(scheduler.ExecuteFrame(frame, State(200, animationLock: 500), host, rotation, true, false).Succeeded);
 
         frame = frame with { Header = new(now, territory, 1) };
         tracker.Observe(frame, active: true);
@@ -288,7 +288,8 @@ public sealed class MitigationSchedulingTests
     [InlineData(8ul, 42u, JobRole.Tank, true, true, false)]
     [InlineData(null, 42u, JobRole.Tank, true, true, false)]
     [InlineData(7ul, 43u, JobRole.Tank, true, true, false)]
-    [InlineData(7ul, 42u, JobRole.Healer, true, true, false)]
+    [InlineData(7ul, 42u, JobRole.Healer, true, true, true)]
+    [InlineData(7ul, 42u, JobRole.Healer, false, true, false)]
     [InlineData(7ul, 42u, JobRole.Tank, false, true, false)]
     [InlineData(7ul, 42u, JobRole.Tank, true, false, false)]
     public void TankBusterUsesTheCastTargetAndCanMitigateWithIdleGcd(
@@ -376,14 +377,14 @@ public sealed class MitigationSchedulingTests
     }
 
     [Theory]
-    [InlineData(false, true, false, true, 1_500, 1_000)]
-    [InlineData(true, false, false, true, 1_500, 1_000)]
-    [InlineData(true, true, true, true, 1_500, 1_000)]
-    [InlineData(true, true, false, false, 1_500, 1_000)]
-    [InlineData(true, true, false, true, 3_001, 1_000)]
-    [InlineData(true, true, false, true, 650, 1_000)]
-    [InlineData(true, true, false, true, 1_500, 0)]
-    public void GuardsLeaveTheMitigationCallbackIdle(bool auto, bool enabled, bool paused, bool inCombat, long remaining, float gcd)
+    [InlineData(false, true, false, true, 1_500, 1_000, 0)]
+    [InlineData(true, false, false, true, 1_500, 1_000, 0)]
+    [InlineData(true, true, true, true, 1_500, 1_000, 0)]
+    [InlineData(true, true, false, false, 1_500, 1_000, 0)]
+    [InlineData(true, true, false, true, 3_001, 1_000, 0)]
+    [InlineData(true, true, false, true, 650, 1_000, 0)]
+    [InlineData(true, true, false, true, 1_500, 0, 500)]
+    public void GuardsLeaveTheMitigationCallbackIdle(bool auto, bool enabled, bool paused, bool inCombat, long remaining, float gcd, float animationLock)
     {
         var scheduler = Scheduler(auto);
         var host = new Host();
@@ -391,7 +392,7 @@ public sealed class MitigationSchedulingTests
         var frame = Frame(100, [Enemy(20, 41, remaining)]);
         frame = frame with { Encounter = frame.Encounter with { InCombat = inCombat } };
 
-        scheduler.ExecuteFrame(frame, State(100, gcd), host, rotation, enabled, paused);
+        scheduler.ExecuteFrame(frame, State(100, gcd, animationLock), host, rotation, enabled, paused);
 
         Assert.Equal(0, rotation.Calls);
         Assert.Equal(0, host.Requests);

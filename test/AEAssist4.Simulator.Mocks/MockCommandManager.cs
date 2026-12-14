@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 using Dalamud.Game.Command;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // ICommandManager 的模拟实现。
 public class MockCommandManager : ICommandManager

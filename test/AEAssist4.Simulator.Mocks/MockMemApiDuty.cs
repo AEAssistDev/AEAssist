@@ -3,7 +3,7 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulation;
 using Lumina.Excel.Sheets;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IMemApiDuty 的模拟实现：随战斗变化的那部分读模拟战斗世界，静态读数留在原处。
 //

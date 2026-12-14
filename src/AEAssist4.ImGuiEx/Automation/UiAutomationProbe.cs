@@ -10,31 +10,55 @@ namespace AEAssist4.ImGuiEx.Automation;
 public static class UiAutomationProbe
 {
     private static readonly List<UiWidgetNode> RecordedNodes = new(256);
+    private static UiWidgetNode[] _publishedNodes = [];
     private static int _orderCounter;
+    private static bool _enabled;
 
-    /// <summary>是否开启语义节点采集。默认 false。</summary>
-    public static bool Enabled { get; set; }
+    /// <summary>是否开启语义节点采集。默认 false；关闭时立即清空已保留快照。</summary>
+    public static bool Enabled
+    {
+        get => _enabled;
+        set
+        {
+            _enabled = value;
+            if (!value)
+            {
+                RecordedNodes.Clear();
+                _publishedNodes = [];
+                _orderCounter = 0;
+            }
+        }
+    }
 
     /// <summary>
     /// 当前绘制窗口上下文提供器；由测试宿主在 ImGui 上下文内注入。
-    /// 为 null 时回退到空上下文（绝不触发不安全指针访问）。
+    /// 为 null 或调用抛异常时安全回退到空上下文。
     /// </summary>
     public static Func<UiWindowContext>? WindowContextProvider { get; set; }
 
-    /// <summary>当前帧已采集到的所有控件节点。</summary>
-    public static IReadOnlyList<UiWidgetNode> Nodes => RecordedNodes;
+    /// <summary>最近一次 <see cref="EndFrame"/> 发布的不可变控件节点快照。</summary>
+    public static IReadOnlyList<UiWidgetNode> Nodes => _publishedNodes;
 
-    /// <summary>在每帧开始绘制 UI 前清空上一帧节点缓冲。</summary>
+    /// <summary>在每帧开始绘制 UI 前清空上一帧采集缓冲。</summary>
     public static void BeginFrame()
     {
         RecordedNodes.Clear();
         _orderCounter = 0;
+        if (!_enabled && _publishedNodes.Length > 0)
+            _publishedNodes = [];
     }
 
-    /// <summary>在每帧结束绘制 UI 后固化当前节点列表。</summary>
+    /// <summary>在每帧结束绘制 UI 后发布不可变节点快照；未开启时清空保留快照。</summary>
     public static void EndFrame()
     {
-        // 帧末后处理预留钩子。
+        if (!_enabled || RecordedNodes.Count == 0)
+        {
+            _publishedNodes = [];
+            RecordedNodes.Clear();
+            return;
+        }
+
+        _publishedNodes = RecordedNodes.ToArray();
     }
 
     /// <summary>剥离 ImGui 标签中的 `##` / `###` 稳定 ID 后缀，返回用户可见文本。</summary>
@@ -136,9 +160,36 @@ public static class UiAutomationProbe
         bool? isChecked,
         string? valueText)
     {
-        var context = WindowContextProvider is { } provider
-            ? provider()
-            : new UiWindowContext(string.Empty, string.Empty, min, max, false);
+        // 同一控件在同一位置被封装与外层重复调用 RecordLastItem 时去重，防止布局审计器误报自身重叠。
+        if (imguiId != 0 && RecordedNodes.Count > 0)
+        {
+            var last = RecordedNodes[^1];
+            if (last.ImGuiId == imguiId
+                && last.Role == role
+                && string.Equals(last.RawId, rawId, StringComparison.Ordinal)
+                && last.Min == min
+                && last.Max == max)
+            {
+                return;
+            }
+        }
+
+        UiWindowContext context;
+        if (WindowContextProvider is { } provider)
+        {
+            try
+            {
+                context = provider();
+            }
+            catch
+            {
+                context = new UiWindowContext(string.Empty, string.Empty, min, max, false);
+            }
+        }
+        else
+        {
+            context = new UiWindowContext(string.Empty, string.Empty, min, max, false);
+        }
 
         RecordedNodes.Add(new UiWidgetNode(
             _orderCounter++,

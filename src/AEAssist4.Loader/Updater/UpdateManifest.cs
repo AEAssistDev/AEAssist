@@ -140,6 +140,9 @@ internal static class UpdateManifestParser
             return false;
         }
 
+        if (manifest.ReleaseId is not null && !TryValidateReleaseId(manifest.ReleaseId, out error))
+            return false;
+
         if (manifest.Files is null)
         {
             error = "Manifest is missing the 'files' array.";
@@ -434,6 +437,41 @@ internal static class UpdateManifestParser
             var allowed = c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-';
             if (!allowed)
                 return false;
+        }
+
+        return true;
+    }
+
+    public static bool TryValidateReleaseId(string? releaseId, out string? error)
+    {
+        error = null;
+
+        if (string.IsNullOrEmpty(releaseId) || releaseId.Length > 64)
+        {
+            error = "Manifest releaseId must be 1 to 64 characters.";
+            return false;
+        }
+
+        if (releaseId is "." or ".." || releaseId[^1] == '.')
+        {
+            error = $"Manifest releaseId '{releaseId}' is not a valid directory name.";
+            return false;
+        }
+
+        foreach (var c in releaseId)
+        {
+            var allowed = c is >= '0' and <= '9' or >= 'A' and <= 'Z' or >= 'a' and <= 'z' or '.' or '_' or '-';
+            if (!allowed)
+            {
+                error = $"Manifest releaseId '{releaseId}' contains an invalid character '{c}'.";
+                return false;
+            }
+        }
+
+        if (UpdatePathRules.IsReservedDeviceName(releaseId))
+        {
+            error = $"Manifest releaseId '{releaseId}' is a reserved Windows device name.";
+            return false;
         }
 
         return true;

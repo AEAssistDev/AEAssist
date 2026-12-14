@@ -16,21 +16,39 @@ internal static class GunbreakerDefense
     private static readonly uint[] InvulnStatuses = [SuperbolideStatus];
     private static readonly uint[] PartyShieldStatuses = [HeartOfLightStatus];
 
+    public static ResolverResult? EmergencyInvuln(ICombatFrame frame)
+    {
+        if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
+            return null;
+
+        return hp <= 15 && !HasStatus(frame, SuperbolideStatus) && Ready(frame, Superbolide)
+            ? SelfOgcd(Superbolide)
+            : null;
+    }
+
     public static ResolverResult? Personal(ICombatFrame frame)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
 
-        if (hp <= 15 && !HasStatus(frame, SuperbolideStatus) && Ready(frame, Superbolide))
-            return SelfOgcd(Superbolide);
+        if (EmergencyInvuln(frame) is { } invuln)
+            return invuln;
 
-        if (hp <= 70 && !HasStatus(frame, AuroraStatus) && Ready(frame, Aurora))
+        var hasEnemyInReach = TankMitigationQuery.HasEnemyInReach(frame, CircleRadius);
+        if (hp <= 70
+            && !HasStatus(frame, AuroraStatus)
+            && !FrameQuery.RecentlyUsedAction(frame, Aurora.Key, 1_500)
+            && hasEnemyInReach
+            && Ready(frame, Aurora))
+        {
             return SelfOgcd(Aurora);
+        }
 
         if (hp <= 75
             && (hp <= 40 || !TankMitigationQuery.ShouldHoldShortCooldownForBuster(frame))
             && !HasStatus(frame, HeartOfStoneStatus)
             && !HasStatus(frame, HeartOfCorundumStatus)
+            && hasEnemyInReach
             && Ready(frame, HeartOfStone))
         {
             return SelfOgcd(HeartOfStone);

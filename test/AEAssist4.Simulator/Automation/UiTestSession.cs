@@ -9,7 +9,7 @@ using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using AEAssist4.Simulator.Rendering;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
@@ -24,18 +24,19 @@ namespace AEAssist4.Simulator.Automation;
 // 语义控件定位交互、布局审计与针对性像素级截图采集。
 internal sealed class UiTestSession : IDisposable
 {
-    private readonly Action<int, int>? _onFrameRendered;
+    private readonly Action<OffscreenFramebuffer>? _onFrameRendered;
     private readonly string _screenshotsDir;
     private readonly string _annotatedDir;
     private readonly string _diffDir;
-    private readonly OffscreenFramebuffer _fbo;
-    private readonly ImGuiRenderer _renderer;
-    private readonly GlIconProvider _iconProvider;
+    private readonly OffscreenFramebuffer? _fbo;
+    private readonly ImGuiRenderer? _renderer;
+    private readonly GlIconProvider? _iconProvider;
     private readonly SimulatedCombatWorld _world;
-    private readonly MockDalamudHost _host;
-    private readonly MockWindowHost _windowHost;
-    private readonly IDisposable _coreEntry;
-    private readonly FrameCapture _capture;
+    private readonly MockDalamudHost? _host;
+    private readonly MockWindowHost? _windowHost;
+    private readonly IDisposable? _coreEntry;
+    private readonly FrameCapture? _capture;
+    private bool _hasImGuiContext;
 
     public UiTestOptions Options { get; }
     public SyntheticInputDriver Input { get; } = new();
@@ -49,24 +50,25 @@ internal sealed class UiTestSession : IDisposable
     public Configuration Configuration { get; }
     internal MainWindow MainWindow { get; }
     public SimulatedCombatWorld World => _world;
-    public MockKeyState KeyState => _host.MockKeyState;
+    public MockKeyState KeyState => _host!.MockKeyState;
 
     private UiTestSuiteReport? _activeSuite;
     private bool _disposed;
 
-    public UiTestSession(UiTestOptions options, Action<int, int>? onFrameRendered = null)
+    public UiTestSession(UiTestOptions options, Action<OffscreenFramebuffer>? onFrameRendered = null)
     {
         Options = options;
         _onFrameRendered = onFrameRendered;
+        _world = new SimulatedCombatWorld();
 
-        if (Directory.Exists(options.OutputDir))
-            Directory.Delete(options.OutputDir, recursive: true);
         Directory.CreateDirectory(options.OutputDir);
-
         _screenshotsDir = Path.Combine(options.OutputDir, "screenshots");
         _annotatedDir = Path.Combine(_screenshotsDir, "annotated");
         _diffDir = Path.Combine(options.OutputDir, "diff");
         var simConfigDir = Path.Combine(options.OutputDir, ".sim-config");
+
+        // 仅清理本会话自有的子目录与报告文件，避免 `--out=.` 等路径误删外部源码或构建产物。
+        CleanOwnedOutputArtifacts(options.OutputDir, _screenshotsDir, _diffDir, simConfigDir);
         Directory.CreateDirectory(_screenshotsDir);
         Directory.CreateDirectory(simConfigDir);
 
@@ -79,59 +81,67 @@ internal sealed class UiTestSession : IDisposable
             StartedAtUtc = DateTimeOffset.UtcNow,
         };
 
-        ImGui.CreateContext();
-        var io = ImGui.GetIO();
-        io.BackendFlags |= ImGuiBackendFlags.HasMouseCursors;
-        io.ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
-
-        var vpSize = new Vector2i(options.ViewportWidth, options.ViewportHeight);
-        _renderer = new ImGuiRenderer();
-        _renderer.Initialize(vpSize, vpSize);
-        DisableIniPersistence(io);
-
-        _fbo = new OffscreenFramebuffer(options.ViewportWidth, options.ViewportHeight);
-        _capture = new FrameCapture(_fbo);
-        _iconProvider = new GlIconProvider();
-
-        _world = new SimulatedCombatWorld();
-        _host = new MockDalamudHost(_world, simConfigDir, options.Language);
-        _windowHost = new MockWindowHost();
-
-        var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(_host);
-        _coreEntry = CoreEntry.Initialize(services, s =>
+        try
         {
-            s.AddSingleton(_world);
-            SimulatorEnvironment.Apply(s, _world);
-            ReplaceSingleton<IWindowHost>(s, _windowHost);
-            if (options.Suite is "host" or "all")
+            ImGui.CreateContext();
+            _hasImGuiContext = true;
+            var io = ImGui.GetIO();
+            io.BackendFlags |= ImGuiBackendFlags.HasMouseCursors;
+            io.ConfigFlags |= ImGuiConfigFlags.NavEnableKeyboard;
+
+            var vpSize = new Vector2i(options.ViewportWidth, options.ViewportHeight);
+            _renderer = new ImGuiRenderer();
+            _renderer.Initialize(vpSize, vpSize);
+            DisableIniPersistence(io);
+
+            _fbo = new OffscreenFramebuffer(options.ViewportWidth, options.ViewportHeight);
+            _capture = new FrameCapture(_fbo);
+            _iconProvider = new GlIconProvider();
+
+            _host = new MockDalamudHost(_world, simConfigDir, options.Language);
+            _windowHost = new MockWindowHost();
+
+            var services = new ServiceCollection();
+            services.AddSingleton<IDalamudHost>(_host);
+            _coreEntry = CoreEntry.Initialize(services, s =>
             {
-                // 模拟首次从尚无已读标记的旧版跨两版升级，仅写隔离的模拟器目录。
-                ReplaceSingleton(s, new CoreVersionInfo("v1.0.3", "1.0.3", false));
-                File.WriteAllText(Path.Combine(simConfigDir, "runtime-state.json"),
-                    """{"releaseVersion":"1.0.3","pendingApply":{"hasPreviousSnapshot":true,"previousReleaseVersion":"1.0.1"}}""");
-            }
-            ReplaceSingleton<IMemApiIcon>(s, _iconProvider);
-        });
+                s.AddSingleton(_world);
+                SimulatorEnvironment.Apply(s, _world);
+                ReplaceSingleton<IWindowHost>(s, _windowHost);
+                if (options.Suite is "host" or "all")
+                {
+                    // 模拟首次从尚无已读标记的旧版跨两版升级，仅写隔离的模拟器目录。
+                    ReplaceSingleton(s, new CoreVersionInfo("v1.0.3", "1.0.3", false));
+                    File.WriteAllText(Path.Combine(simConfigDir, "runtime-state.json"),
+                        """{"releaseVersion":"1.0.3","pendingApply":{"hasPreviousSnapshot":true,"previousReleaseVersion":"1.0.1"}}""");
+                }
+                ReplaceSingleton<IMemApiIcon>(s, _iconProvider);
+            });
 
-        Modules = App.Resolve<ModuleManager>();
-        Rotations = App.Resolve<RotationManager>();
-        CombatRoutine = App.Resolve<ICombatRoutineService>();
-        Configuration = App.Resolve<Configuration>();
-        MainWindow = App.Resolve<MainWindow>();
+            Modules = App.Resolve<ModuleManager>();
+            Rotations = App.Resolve<RotationManager>();
+            CombatRoutine = App.Resolve<ICombatRoutineService>();
+            Configuration = App.Resolve<Configuration>();
+            MainWindow = App.Resolve<MainWindow>();
 
-        MainWindow.IsOpen = true;
+            MainWindow.IsOpen = true;
 
-        if (!string.IsNullOrWhiteSpace(options.AcrDirectory) && Directory.Exists(options.AcrDirectory))
-            Rotations.SetAcrRootDirectory(options.AcrDirectory);
-        Rotations.ReloadAll();
+            if (!string.IsNullOrWhiteSpace(options.AcrDirectory) && Directory.Exists(options.AcrDirectory))
+                Rotations.SetAcrRootDirectory(options.AcrDirectory);
+            Rotations.ReloadAll();
 
-        UiAutomationProbe.Enabled = true;
-        UiAutomationProbe.WindowContextProvider = ImGuiWindowInspector.ProvideCurrentWindowContext;
-        Input.InitializeFocus();
+            UiAutomationProbe.Enabled = true;
+            UiAutomationProbe.WindowContextProvider = ImGuiWindowInspector.ProvideCurrentWindowContext;
+            Input.InitializeFocus();
 
-        // 暖机 2 帧，完成首帧布局与缓存初始化。
-        StepFrame(2);
+            // 暖机 2 帧，完成首帧布局与缓存初始化。
+            StepFrame(2);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     /// <summary>推进并完整渲染 <paramref name="count"/> 帧，同时更新窗口快照与语义控件树。</summary>
@@ -139,7 +149,7 @@ internal sealed class UiTestSession : IDisposable
     {
         for (var i = 0; i < count; i++)
         {
-            _host.MockFramework.TriggerFrame();
+            _host!.MockFramework.TriggerFrame();
             Input.BeginFrame(Options.ViewportWidth, Options.ViewportHeight);
 
             ImGui.NewFrame();
@@ -157,13 +167,13 @@ internal sealed class UiTestSession : IDisposable
 
             ImGui.Render();
 
-            _fbo.Bind();
+            _fbo!.Bind();
             GL.ClearColor(0.08f, 0.09f, 0.12f, 1.0f);
             GL.Clear(ClearBufferMask.ColorBufferBit);
-            _renderer.Render(Options.ViewportWidth, Options.ViewportHeight);
+            _renderer!.Render(Options.ViewportWidth, Options.ViewportHeight);
             _fbo.Unbind();
 
-            _onFrameRendered?.Invoke(_fbo.Width, _fbo.Height);
+            _onFrameRendered?.Invoke(_fbo);
         }
     }
 
@@ -269,7 +279,7 @@ internal sealed class UiTestSession : IDisposable
             throw new InvalidOperationException($"Cannot capture window '{window.Name}' because Visible=false.");
 
         var pngPath = Path.Combine(_screenshotsDir, fileName);
-        var result = _capture.CaptureWindow(window, pngPath);
+        var result = _capture!.CaptureWindow(window, pngPath);
         IReadOnlySet<string>? auditTargets = auditLayout
             ? new HashSet<string>(StringComparer.Ordinal) { window.Name }
             : null;
@@ -281,7 +291,7 @@ internal sealed class UiTestSession : IDisposable
     {
         StepFrame(2);
         var pngPath = Path.Combine(_screenshotsDir, fileName);
-        var result = _capture.CaptureFullViewport(pngPath);
+        var result = _capture!.CaptureFullViewport(pngPath);
         IReadOnlySet<string>? targets = auditLayout
             ? auditRoots ?? CurrentWindows.Where(w => w.Visible && !w.IsChild).Select(w => w.Name).ToHashSet(StringComparer.Ordinal)
             : null;
@@ -384,6 +394,26 @@ internal sealed class UiTestSession : IDisposable
         services.AddSingleton(instance);
     }
 
+    private static void CleanOwnedOutputArtifacts(string outputDir, params string[] ownedSubdirectories)
+    {
+        foreach (var subdir in ownedSubdirectories)
+        {
+            if (Directory.Exists(subdir))
+                Directory.Delete(subdir, recursive: true);
+        }
+
+        string[] ownedFiles =
+        [
+            Path.Combine(outputDir, "report.json"),
+            Path.Combine(outputDir, "report.html"),
+        ];
+        foreach (var file in ownedFiles)
+        {
+            if (File.Exists(file))
+                File.Delete(file);
+        }
+    }
+
     public void Dispose()
     {
         if (_disposed)
@@ -393,10 +423,16 @@ internal sealed class UiTestSession : IDisposable
         UiAutomationProbe.Enabled = false;
         UiAutomationProbe.WindowContextProvider = null;
 
-        _coreEntry.Dispose();
-        _iconProvider.Dispose();
-        _fbo.Dispose();
-        _renderer.Dispose();
-        ImGui.DestroyContext();
+        _coreEntry?.Dispose();
+        _host?.Dispose();
+        _iconProvider?.Dispose();
+        _fbo?.Dispose();
+        _renderer?.Dispose();
+        if (_hasImGuiContext)
+        {
+            _hasImGuiContext = false;
+            if (!ImGui.GetCurrentContext().IsNull)
+                ImGui.DestroyContext();
+        }
     }
 }

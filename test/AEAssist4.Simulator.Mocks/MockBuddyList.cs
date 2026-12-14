@@ -1,7 +1,7 @@
 using Dalamud.Game.ClientState.Buddy;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IBuddyList 的模拟实现。
 public class MockBuddyList : IBuddyList

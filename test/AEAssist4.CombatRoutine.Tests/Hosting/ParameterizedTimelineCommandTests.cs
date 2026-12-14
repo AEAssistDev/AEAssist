@@ -52,7 +52,8 @@ public sealed class ParameterizedTimelineCommandTests
 
         var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
             [new TimelineScriptSource("ParamScript.cs", scriptPath, ParameterizedScriptSource)],
-            Path.Combine(temp.Path, ".cache"));
+            Path.Combine(temp.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
         Assert.NotNull(compile.Compiled);
 

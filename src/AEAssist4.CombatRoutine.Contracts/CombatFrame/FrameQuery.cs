@@ -287,15 +287,20 @@ public static class FrameQuery
     // 水平距离（X/Z），与 Geometry/ 的形状判定口径一致；中心距减去双方 hitbox 半径，下限 0。
     private static float? HitboxDistance(Vector3? firstPosition, float? firstRadius, Vector3? secondPosition, float? secondRadius)
     {
-        if (firstPosition is not { } a || secondPosition is not { } b) return null;
+        if (firstPosition is not { } a || secondPosition is not { } b
+            || firstRadius is not { } r1 || secondRadius is not { } r2
+            || !Geometry.IsFinite(a) || !Geometry.IsFinite(b)
+            || !float.IsFinite(r1) || r1 < 0f
+            || !float.IsFinite(r2) || r2 < 0f)
+            return null;
         var dx = a.X - b.X;
         var dz = a.Z - b.Z;
         var centerDistance = MathF.Sqrt((dx * dx) + (dz * dz));
-        return MathF.Max(0f, centerDistance - ((firstRadius ?? 0f) + (secondRadius ?? 0f)));
+        return float.IsFinite(centerDistance) ? MathF.Max(0f, centerDistance - (r1 + r2)) : null;
     }
 
     private static int? Percent(uint? value, uint? maximum)
-        => value is not { } current || maximum is not > 0 ? null : (int)Math.Min(100u, current * 100u / maximum.Value);
+        => value is not { } current || maximum is not > 0 ? null : (int)Math.Min(100UL, (ulong)current * 100UL / maximum.Value);
 }
 
 /// <summary>动作当前不能用时的首要原因。</summary>

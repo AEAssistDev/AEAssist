@@ -126,7 +126,7 @@ def main():
         part_length = part['schedule']['lengthMs']
         part_graph = part['schedule']['phaseGraph']
 
-        # 阶段内偏移是「相对本阶段起点」的，必须保持在各自的战斗时间线上；平移会让阶段时钟对不上。
+        # 阶段内偏移是「相对本阶段起点」的，必须保持在各自的战斗时间轴上；平移会让阶段时钟对不上。
         for phase in part_graph['phases']:
             limit = max((ev.get('offsetMs') or 0) for ev in phase.get('events') or []) if phase.get('events') else 0
             if limit >= part_length:

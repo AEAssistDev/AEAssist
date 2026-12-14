@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
 namespace AEAssist4.Analyzers;
@@ -9,6 +8,12 @@ namespace AEAssist4.Analyzers;
 internal readonly record struct TypeName(string Fqn, string Namespace, string Name)
 {
     private static readonly SymbolDisplayFormat FqnFormat = SymbolDisplayFormat.FullyQualifiedFormat;
+
+    private static readonly SymbolDisplayFormat NestedDisplayFormat = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypes,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
 
     public static TypeName From(INamedTypeSymbol symbol) => new(
         symbol.ToDisplayString(FqnFormat),
@@ -33,16 +38,6 @@ internal readonly record struct TypeName(string Fqn, string Namespace, string Na
     // 不带 `global::` 的可用名：非嵌套就是简单名（生成的 `using` 靠它），
     // 嵌套类型则必须是 `Outer.Inner` —— 若恒用 symbol.Name，嵌套的 [Service]/[Module]
     // 会生成裸 `Inner`，在命名空间层根本不存在 → CS0246。
-    private static string DisplayNameOf(INamedTypeSymbol symbol)
-    {
-        if (symbol.ContainingType is null)
-            return symbol.Name;
-
-        var parts = new List<string>();
-        for (var current = symbol; current is not null; current = current.ContainingType)
-            parts.Add(current.Name);
-
-        parts.Reverse();
-        return string.Join(".", parts);
-    }
+    private static string DisplayNameOf(INamedTypeSymbol symbol) =>
+        symbol.ToDisplayString(NestedDisplayFormat);
 }

@@ -8,15 +8,25 @@ namespace AEAssist4.ACR.Common;
 /// </summary>
 public sealed class AcrTimelineView
 {
+    private const TimelineWindowFlags UntargetableWindowMask =
+        TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable;
+
+    private const TimelineWindowFlags DowntimeWindowMask =
+        UntargetableWindowMask | TimelineWindowFlags.ActionLocked;
+
     private TimelineSchedule? _source;
     private CombatTimeline _timeline = CombatTimeline.Empty;
     private TimelinePhaseState _phaseState;
+    private (long StartMs, long EndMs)[] _effectiveAllowedBursts = [];
 
     /// <summary>当前时间轴是否包含有效的副本阶段或事件事实。</summary>
     public bool HasFacts => _timeline.HasFacts;
 
-    /// <summary>时间轴是否显式声明了任何爆发窗口。</summary>
-    public bool HasBurstWindows => _timeline.BurstWindows.Count > 0;
+    /// <summary>时间轴是否包含至少一个扣除禁止窗后仍有效的允许爆发窗口。</summary>
+    public bool HasBurstWindows => _effectiveAllowedBursts.Length > 0;
+
+    /// <summary>时间轴是否包含至少一个扣除禁止窗后仍有效的允许爆发窗口。</summary>
+    public bool HasAllowedBurstWindows => _effectiveAllowedBursts.Length > 0;
 
     /// <summary>时间轴预计战斗结束时刻（毫秒，未声明时为 null）。</summary>
     public long? FightEndMs => _timeline.FightEndMs;
@@ -37,6 +47,7 @@ public sealed class AcrTimelineView
         _source = schedule;
         _phaseState = default;
         _timeline = CombatTimeline.FromSchedule(schedule);
+        _effectiveAllowedBursts = BuildEffectiveAllowedBursts(_timeline.BurstWindows);
     }
 
     /// <summary>重置时间轴视图状态。</summary>
@@ -45,6 +56,7 @@ public sealed class AcrTimelineView
         _source = null;
         _timeline = CombatTimeline.Empty;
         _phaseState = default;
+        _effectiveAllowedBursts = [];
     }
 
     /// <summary>计算距离预计战斗结束的剩余毫秒数（未声明时返回 <see cref="long.MaxValue"/>）。</summary>
@@ -62,9 +74,7 @@ public sealed class AcrTimelineView
 
     /// <summary>查询当前时刻是否处于不可选中、无敌或行动锁定窗口。</summary>
     public bool IsDowntimeAt(long timelineNowMs) =>
-        IsInside(
-            timelineNowMs,
-            TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable | TimelineWindowFlags.ActionLocked);
+        IsInside(timelineNowMs, DowntimeWindowMask);
 
     private IReadOnlyList<TimelinePhaseScript> CurrentWindows()
     {
@@ -93,35 +103,31 @@ public sealed class AcrTimelineView
         return false;
     }
 
-    /// <summary>返回当前正在生效的 <see cref="TimelineBurstMode.Allowed"/> 窗口结束时刻；不在允许窗内时返回 null。</summary>
+    /// <summary>返回当前正在生效（已扣除禁止窗并合并相邻区间）的 <see cref="TimelineBurstMode.Allowed"/> 窗口结束时刻；不在允许窗内时返回 null。</summary>
     public long? CurrentAllowedBurstEndMs(long timelineNowMs)
     {
-        var windows = _timeline.BurstWindows;
-        for (var i = 0; i < windows.Count; i++)
+        var spans = _effectiveAllowedBursts;
+        for (var i = 0; i < spans.Length; i++)
         {
-            var window = windows[i];
-            if (window.Mode == TimelineBurstMode.Allowed && timelineNowMs >= window.StartMs && timelineNowMs < window.EndMs)
-                return window.EndMs;
+            var span = spans[i];
+            if (timelineNowMs >= span.StartMs && timelineNowMs < span.EndMs)
+                return span.EndMs;
         }
 
         return null;
     }
 
-    /// <summary>返回下一个尚未开始的 <see cref="TimelineBurstMode.Allowed"/> 窗口起点；无则返回 null。</summary>
+    /// <summary>返回下一个尚未开始（含被禁止窗切分后的恢复段）的 <see cref="TimelineBurstMode.Allowed"/> 窗口起点；无则返回 null。</summary>
     public long? NextAllowedBurstStartMs(long timelineNowMs)
     {
-        long? earliest = null;
-        var windows = _timeline.BurstWindows;
-        for (var i = 0; i < windows.Count; i++)
+        var spans = _effectiveAllowedBursts;
+        for (var i = 0; i < spans.Length; i++)
         {
-            var window = windows[i];
-            if (window.Mode != TimelineBurstMode.Allowed || window.StartMs <= timelineNowMs)
-                continue;
-            if (earliest is null || window.StartMs < earliest.Value)
-                earliest = window.StartMs;
+            if (spans[i].StartMs > timelineNowMs)
+                return spans[i].StartMs;
         }
 
-        return earliest;
+        return null;
     }
 
     /// <summary>返回距离下一个尚未开始的允许爆发窗口的剩余毫秒数；无未来允许窗时返回 <see cref="long.MaxValue"/>。</summary>
@@ -129,16 +135,24 @@ public sealed class AcrTimelineView
         NextAllowedBurstStartMs(timelineNowMs) is { } start ? Math.Max(0, start - timelineNowMs) : long.MaxValue;
 
     /// <summary>返回下一个即将进入的不可选中或无敌窗口起点；无则返回 null。</summary>
-    public long? NextUntargetableStartMs(long timelineNowMs)
+    public long? NextUntargetableStartMs(long timelineNowMs) =>
+        NextWindowStartMs(timelineNowMs, UntargetableWindowMask);
+
+    /// <summary>返回下一个即将进入的停手窗口（不可选中、无敌或行动锁定）起点；无则返回 null。</summary>
+    public long? NextDowntimeStartMs(long timelineNowMs) =>
+        NextWindowStartMs(timelineNowMs, DowntimeWindowMask);
+
+    private long? NextWindowStartMs(long timelineNowMs, TimelineWindowFlags mask)
     {
         long? earliest = null;
         var windows = _timeline.Windows;
         for (var i = 0; i < windows.Count; i++)
         {
             var window = windows[i];
-            if ((window.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) == 0)
-                continue;
-            if (window.StartMs <= timelineNowMs)
+            var flags = window.Window;
+            if ((flags & TimelineWindowFlags.PlayerDead) != 0)
+                flags |= TimelineWindowFlags.ActionLocked;
+            if ((flags & mask) == 0 || window.StartMs <= timelineNowMs)
                 continue;
             if (earliest is null || window.StartMs < earliest.Value)
                 earliest = window.StartMs;
@@ -149,8 +163,11 @@ public sealed class AcrTimelineView
         {
             var window = local[i];
             var delta = window.OffsetMs - _phaseState.PhaseElapsedMs;
+            var flags = window.Window;
+            if ((flags & TimelineWindowFlags.PlayerDead) != 0)
+                flags |= TimelineWindowFlags.ActionLocked;
             if (window.TargetId is not null || delta <= 0 || timelineNowMs > long.MaxValue - delta
-                || (window.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) == 0)
+                || (flags & mask) == 0)
                 continue;
             if (earliest is null || timelineNowMs + delta < earliest.Value)
                 earliest = timelineNowMs + delta;
@@ -158,13 +175,88 @@ public sealed class AcrTimelineView
         return earliest;
     }
 
-    /// <summary>返回距离下一个不可选中/无敌停手窗口的剩余毫秒数；若当前已在停手窗内返回 0，无未来停手窗返回 <see cref="long.MaxValue"/>。</summary>
+    /// <summary>返回距离下一个停手窗口（不可选中、无敌或行动锁定）的剩余毫秒数；若当前已在停手窗内返回 0，无未来停手窗返回 <see cref="long.MaxValue"/>。</summary>
     public long NextDowntimeInMs(long timelineNowMs)
     {
-        if (IsInside(timelineNowMs, TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable))
+        if (IsDowntimeAt(timelineNowMs))
             return 0;
 
-        return NextUntargetableStartMs(timelineNowMs) is { } start ? Math.Max(0, start - timelineNowMs) : long.MaxValue;
+        return NextDowntimeStartMs(timelineNowMs) is { } start ? Math.Max(0, start - timelineNowMs) : long.MaxValue;
+    }
+
+    private static (long StartMs, long EndMs)[] BuildEffectiveAllowedBursts(IReadOnlyList<TimelineBurstWindow> windows)
+    {
+        if (windows.Count == 0)
+            return [];
+
+        var allowed = new List<(long StartMs, long EndMs)>();
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var w = windows[i];
+            if (w.Mode == TimelineBurstMode.Allowed && w.EndMs > w.StartMs)
+                allowed.Add((w.StartMs, w.EndMs));
+        }
+
+        if (allowed.Count == 0)
+            return [];
+
+        allowed.Sort(static (a, b) =>
+        {
+            var cmp = a.StartMs.CompareTo(b.StartMs);
+            return cmp != 0 ? cmp : a.EndMs.CompareTo(b.EndMs);
+        });
+
+        var merged = new List<(long StartMs, long EndMs)>(allowed.Count) { allowed[0] };
+        for (var i = 1; i < allowed.Count; i++)
+        {
+            var next = allowed[i];
+            var last = merged[^1];
+            if (next.StartMs <= last.EndMs)
+                merged[^1] = (last.StartMs, Math.Max(last.EndMs, next.EndMs));
+            else
+                merged.Add(next);
+        }
+
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var w = windows[i];
+            if (w.Mode != TimelineBurstMode.Forbidden || w.EndMs <= w.StartMs)
+                continue;
+
+            var fStart = w.StartMs;
+            var fEnd = w.EndMs;
+            for (var j = 0; j < merged.Count; j++)
+            {
+                var cur = merged[j];
+                if (fEnd <= cur.StartMs || fStart >= cur.EndMs)
+                    continue;
+
+                if (fStart <= cur.StartMs && fEnd >= cur.EndMs)
+                {
+                    merged.RemoveAt(j);
+                    j--;
+                }
+                else if (fStart <= cur.StartMs)
+                {
+                    merged[j] = (fEnd, cur.EndMs);
+                }
+                else if (fEnd >= cur.EndMs)
+                {
+                    merged[j] = (cur.StartMs, fStart);
+                }
+                else
+                {
+                    merged[j] = (cur.StartMs, fStart);
+                    merged.Insert(j + 1, (fEnd, cur.EndMs));
+                    j++;
+                }
+            }
+
+            if (merged.Count == 0)
+                return [];
+        }
+
+        return merged.ToArray();
     }
 
     /// <summary>查询时间轴为特定目标声明的最早离场时刻（未知返回 null）。</summary>

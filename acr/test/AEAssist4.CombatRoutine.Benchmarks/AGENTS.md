@@ -1,6 +1,6 @@
 # AEAssist4.CombatRoutine.Benchmarks — 每帧分配基准
 
-独立 x64 可执行基准，测量 `CombatScheduler` 与五职业决策热路径的每帧字节分配（`B/frame`）及测量窗口 GC 代次增量（`Gen0` / `Gen1` / `Gen2`），不以耗时作回归门禁。无头 harness 取自 `AEAssist4.HostTestKit`；职业事实经宿主 `JobCatalog` 静态查表，无需注册。
+独立 x64 可执行基准，测量 `CombatScheduler` 与全部 23 个职业决策热路径的每帧字节分配（`B/frame`）及测量窗口 GC 代次增量（`Gen0` / `Gen1` / `Gen2`），不以耗时作回归门禁。无头 harness 取自 `AEAssist4.HostTestKit`；职业事实经宿主 `JobCatalog` 静态查表，无需注册。
 
 要求关闭 Server GC 且运行在 x64 进程（`Program.cs` 顶层语句中的 `GCSettings.IsServerGC` / `Environment.Is64BitProcess` 判断）。默认预热 10 000 帧、测量 100 000 帧（`gate-run.ps1 -Tier perf|std|full` 均按此权威帧数执行），可通过 `AE4_BENCH_WARMUP_FRAMES` / `AE4_BENCH_FRAMES` 覆盖探索（解析失败直接抛异常，不静默回退，局部函数 `BenchFrames` / `WarmupFrames` / `MeasurementFrames`）。
 
@@ -12,12 +12,12 @@
 
 | 目录 | 职责 |
 |---|---|
-| `Assets/` | 20 档每帧分配基线 `benchmark-baseline.json`（从仓库源路径读取） |
+| `Assets/` | 38 档每帧分配基线 `benchmark-baseline.json`（从仓库源路径读取） |
 
 ## 基准覆盖
 
-共 20 档（`Program.cs` 顶层的 `profiles` 数组），包含调度器/发布器/几何/查表/时间轴/作者 UI（`rotation ui publish` cap `16 B/frame`、`hotkeys idle` cap `16 B/frame`、`priority replacement` cap `800 B/frame`）及五职业决策热路径：
-- `bard decisions`（诗人纯优先级 `BardAiRotationEntry` + `BardGcdRules` / `BardOgcdRules`，cap `64 B/frame`）、`machinist decisions`（cap `64 B/frame`）、`pictomancer decisions`（cap `64 B/frame`）、`white mage decisions`（cap `64 B/frame`）、`warrior decisions`（cap `64 B/frame`）：均由 `RotationDecisionScenario` 通过可复用 `FrameView` 测量真实决策调用的每帧分配。
+共 38 档（`Program.cs` 顶层的 `profiles` 数组），包含 15 档调度器/发布器/几何/查表/时间轴/作者 UI（`rotation ui publish` cap `16 B/frame`、`hotkeys idle` cap `16 B/frame`、`priority replacement` cap `800 B/frame`）及全部 23 个职业的决策热路径：
+- `<job> decisions`（覆盖全部 23 个职业：诗人、机工士、绘灵法师、白魔法师、战士、骑士、暗黑骑士、绝枪战士、学者、占星术士、贤者、舞者、黑魔法师、召唤师、赤魔法师、武僧、龙骑士、忍者、武士、钐镰客、蝰蛇剑士、青魔法师、驯兽师，每档 cap `64 B/frame`）：均由 `RotationDecisionScenario` 通过可复用 `FrameView` 测量真实决策调用的每帧分配。
 
 ## 回归判定
 

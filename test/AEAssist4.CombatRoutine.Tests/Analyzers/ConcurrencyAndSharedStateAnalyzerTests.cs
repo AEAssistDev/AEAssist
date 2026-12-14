@@ -199,8 +199,8 @@ public sealed class ConcurrencyAndSharedStateAnalyzerTests
             TestContext.Current.CancellationToken);
 
         // ThreadStatic + _asyncLocal 字段 + _gate 字段 + Slot 属性 + lock 语句 + _gate.EnterScope + _asyncLocal.Value
-        // + Slot.Value + dict 局部变量 + dict.TryAdd + new Lock() 独立对象创建
-        Assert.Equal(11, diagnostics.Length);
+        // + Slot.Value + dict 局部变量 + dict.TryAdd + new Lock() 独立对象创建 + UseLock(Lock l) 参数声明
+        Assert.Equal(12, diagnostics.Length);
         Assert.All(diagnostics, d => Assert.Equal(NoSharedMutableStateAnalyzer.DiagnosticId, d.Id));
     }
 

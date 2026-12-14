@@ -68,6 +68,7 @@ public readonly record struct BardActionDef(
 public static class BardActions
 {
     private const ActionTargetCompatibility Hostile = ActionTargetCompatibility.Hostile;
+    private const ActionTargetCompatibility Friendly = ActionTargetCompatibility.Friendly;
     private const ActionTargetCompatibility Self = ActionTargetCompatibility.Self;
 
     /// <summary>动作槽位编译期容量（= <see cref="BardAction"/> 成员数）。</summary>
@@ -105,7 +106,7 @@ public static class BardActions
         Ogcd(BardAction.ArmysPaeon, "armys-paeon", BardActionIds.ArmysPaeon, 120_000f, 1, Self, BardActionTag.Song),
         Ogcd(BardAction.Troubadour, "troubadour", BardActionIds.Troubadour, 90_000f, 1, Self, BardActionTag.Defensive),
         Ogcd(BardAction.NaturesMinne, "natures-minne", BardActionIds.NaturesMinne, 120_000f, 1, Self, BardActionTag.Defensive),
-        Ogcd(BardAction.WardensPaean, "wardens-paean", BardActionIds.WardensPaean, 45_000f, 1, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.WardensPaean, "wardens-paean", BardActionIds.WardensPaean, 45_000f, 1, Friendly, BardActionTag.Defensive),
         Ogcd(BardAction.SecondWind, "second-wind", BardActionIds.SecondWind, 120_000f, 1, Self, BardActionTag.Defensive),
         Ogcd(BardAction.ArmsLength, "arms-length", BardActionIds.ArmsLength, 120_000f, 1, Self, BardActionTag.Defensive),
     ];

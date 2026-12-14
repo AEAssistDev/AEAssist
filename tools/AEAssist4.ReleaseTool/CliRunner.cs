@@ -146,13 +146,15 @@ internal static class CliRunner
                 return 2;
             }
 
+            var publishedAcrPackages = packages
+                ?? result.AcrPackages.Select(package => package.FolderName).ToArray();
             var plan = ReleaseDiff.Compute(
                 result.Manifest,
                 remote,
                 new ReleaseDiffOptions
                 {
                     KeepStale = keepStale,
-                    SelectedAcrPackages = packages,
+                    SelectedAcrPackages = publishedAcrPackages,
                 });
 
             Console.WriteLine($"Upload : {plan.Upload.Count} files, {plan.UploadBytes / 1024.0 / 1024.0:F2} MB");

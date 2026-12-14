@@ -46,7 +46,8 @@ public sealed class FrameworkUpdateServiceAnalyzer : DiagnosticAnalyzer
 
         context.RegisterSyntaxNodeAction(
             ctx => Analyze(ctx, frameworkUpdateType, serviceAttrType),
-            SyntaxKind.ClassDeclaration);
+            SyntaxKind.ClassDeclaration,
+            SyntaxKind.RecordDeclaration);
     }
 
     private static void Analyze(
@@ -54,7 +55,7 @@ public sealed class FrameworkUpdateServiceAnalyzer : DiagnosticAnalyzer
         INamedTypeSymbol frameworkUpdateType,
         INamedTypeSymbol? serviceAttrType)
     {
-        var declaration = (ClassDeclarationSyntax)context.Node;
+        var declaration = (TypeDeclarationSyntax)context.Node;
         if (context.SemanticModel.GetDeclaredSymbol(declaration, context.CancellationToken) is not INamedTypeSymbol type)
             return;
 

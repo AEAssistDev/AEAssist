@@ -152,9 +152,12 @@ public sealed class TimelineSessionCoordinator : IDisposable
             _timelineOwner = active.SessionKey;
             _appliedTimelineOverride = _timelineOverride;
             _activeTimeline = ResolveActiveTimeline(active, frame.Header.TerritoryId, out var pendingScriptMount);
-            // Publish 拒绝时解释器保留上一份节点树，宿主侧须同步清空引用避免错跑旧轴。
-            if (_activeTimeline is { } resolved
-                && timeline.Publish(resolved, active.SessionKey) is var rejection
+            // Publish 拒绝或无有效时间轴时，清空解释器上一份节点树，避免跨轴残留状态。
+            if (_activeTimeline is null)
+            {
+                timeline.Clear();
+            }
+            else if (timeline.Publish(_activeTimeline, active.SessionKey) is var rejection
                 && rejection != TimelineRejectionReason.None)
             {
                 CoreLogger.Warning($"Timeline '{_activeTimelineName}' was rejected by the runtime ({rejection}); continuing without a timeline.");
@@ -163,12 +166,13 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 _activeTimelineName = null;
                 _lastTimelineOutcome = EncounterTimelineLoadOutcome.InvalidReference;
                 _lastTimelineDiagnostic = $"Runtime rejected timeline: {rejection}";
+                timeline.Clear();
             }
             else if (pendingScriptMount is { } mount && _dispatcher is { } frameworkDispatcher)
             {
                 _scriptCompileCoordinator ??= new AsyncScriptCompileCoordinator(frameworkDispatcher);
                 _scriptCompileCoordinator.Start(mount.Request, (generation, outcome) =>
-                    CompleteAsyncScriptCompile(generation, mount, outcome));
+                    CompleteAsyncScriptCompile(generation, mount, timeline, outcome));
             }
 
             _lastObservedPhaseState = _activeTimeline is null ? default : timeline.PhaseState;
@@ -498,6 +502,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     private void CompleteAsyncScriptCompile(
         long generation,
         PendingScriptMount mount,
+        TimelineInterpreter timeline,
         TimelineScriptCompileOutcome outcome)
     {
         EncounterTimelineLoader.EmitScriptWarnings(outcome.Warnings);
@@ -533,10 +538,15 @@ public sealed class TimelineSessionCoordinator : IDisposable
         {
             CoreLogger.Warning($"Timeline '{mount.CandidateName}' failed to load ({outcome.FailureOutcome}): {outcome.FailureDiagnostic} [{mount.Request.TimelineFilePath}]");
             DisposeTimelineScriptHostOnly();
+            _timelineHoldsBurst = false;
+            _scopeHoldsBurst = false;
             _activeTimeline = null;
             _activeTimelineName = null;
             _lastTimelineOutcome = outcome.FailureOutcome;
             _lastTimelineDiagnostic = outcome.FailureDiagnostic;
+            _lastObservedPhaseState = default;
+            _lastTrackedPhaseId = null;
+            timeline.Clear();
             _timelineSnapshot?.Set(null);
         }
     }
@@ -648,7 +658,11 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 TimelineScriptCompileOutcome outcome;
                 try
                 {
-                    outcome = EncounterTimelineLoader.CompilePreparedScripts(request);
+                    outcome = EncounterTimelineLoader.CompilePreparedScripts(request, token);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {

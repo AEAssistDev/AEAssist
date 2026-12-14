@@ -351,6 +351,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             && (moon == PomMuse || CreatureMotif(gauge, level) == WingMotif);
 
         if (starryReady && !waitForAllyStarry && !openingNeedsWing && !timelineBurstHold && !downtimeBurstHold
+            && frame.Player.IsMoving != true
             && fightRemainingMs > 8_000
             && (frame.ExecutionWindow.SecondHalfOpen || frame.ExecutionWindow.CanSubmitIdleOgcd))
             return Ability(StarryMuse, allowIdle: true);

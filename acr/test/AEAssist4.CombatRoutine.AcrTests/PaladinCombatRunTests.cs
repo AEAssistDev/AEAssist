@@ -5,7 +5,7 @@ using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Paladin;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -376,7 +376,7 @@ public sealed class PaladinCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
                 Statuses = covered ? new[] { new StatusSnapshot(Enemy, 1193, 11, 5000, 1) } : Array.Empty<StatusSnapshot>(),
@@ -410,7 +410,7 @@ public sealed class PaladinCombatRunTests
             var frame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
-                Player = default(PlayerSnapshot) with { JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100 },
+                Player = default(PlayerSnapshot) with { JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100, HitboxRadiusYalms = 0.5f },
                 Statuses = statusId == 0 ? Array.Empty<StatusSnapshot>() : new[] { new StatusSnapshot(1, statusId, 1, statusRemaining, 1) },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
                 {
@@ -455,7 +455,7 @@ public sealed class PaladinCombatRunTests
 
             var baseFrame = default(CombatFrame) with
             {
-                Player = default(PlayerSnapshot) with { JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100 },
+                Player = default(PlayerSnapshot) with { JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100, HitboxRadiusYalms = 0.5f },
                 Entities = new[] { boss },
                 ActionStates = States(rampartReady: true)
             };
@@ -531,7 +531,8 @@ public sealed class PaladinCombatRunTests
                     Level = 100,
                     CurrentHp = hp,
                     MaxHp = 100,
-                    PositionYalms = Vector3.Zero
+                    PositionYalms = Vector3.Zero,
+                    HitboxRadiusYalms = 0.5f
                 },
                 JobGauge = new JobGaugePayload(JobGaugeKind.Paladin, 1, null) { Paladin = new(oath) },
                 Entities = new[] { boss },
@@ -576,7 +577,7 @@ public sealed class PaladinCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.Paladin, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3f, 0, 0), 100_000).Snapshot },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with

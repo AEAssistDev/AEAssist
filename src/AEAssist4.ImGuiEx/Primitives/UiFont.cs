@@ -2,6 +2,7 @@ using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.Utility;
+using Dalamud.Interface.Utility.Raii;
 
 namespace AEAssist4.ImGuiEx.Primitives;
 
@@ -89,10 +90,9 @@ public static class UiFont
         if (isBody)
             return ImGui.CalcTextSize(text) * (drawSize / MathF.Max(1f, ImGui.GetFontSize()));
 
-        ImGui.PushFont(font);
+        using var pushed = ImRaii.PushFont(font);
         var native = ImGui.CalcTextSize(text);
         var nativeSize = MathF.Max(1f, ImGui.GetFontSize());
-        ImGui.PopFont();
         return native * (drawSize / nativeSize);
     }
 
@@ -113,13 +113,10 @@ public static class UiFont
             return new Vector2(0f, fontSize);
 
         var font = Resolve(text, fontSize, out var drawSize, out var isBody);
-        if (!isBody)
-            ImGui.PushFont(font);
+        using var pushed = ImRaii.PushFont(font, !isBody);
         var nativeSize = MathF.Max(1f, ImGui.GetFontSize());
         var ratio = drawSize / nativeSize;
         var native = ImGui.CalcTextSize(text, false, MathF.Max(1f, wrapWidth) / ratio);
-        if (!isBody)
-            ImGui.PopFont();
         return native * ratio;
     }
 
@@ -139,6 +136,10 @@ public static class UiFont
 
     /// <summary>用正文字体在绘制列表上画文字；坐标取整到像素。自绘控件画标签时统一走这里。</summary>
     public static void Text(ImDrawListPtr drawList, Vector2 position, uint color, string text)
+        => drawList.AddText(Snap(position), color, text);
+
+    /// <summary>用正文字体在绘制列表上画切片文字（零字符串分配）；坐标取整到像素。</summary>
+    public static void Text(ImDrawListPtr drawList, Vector2 position, uint color, ReadOnlySpan<char> text)
         => drawList.AddText(Snap(position), color, text);
 
     private static ImFontPtr Resolve(string text, float fontSize, out float drawSize, out bool isBody)

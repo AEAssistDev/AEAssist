@@ -29,8 +29,6 @@ public static class ConfigCheckbox
     {
         var value = currentValue;
         var pressed = Draw(label, ref value);
-        if (UiAutomationProbe.Enabled)
-            UiAutomationProbe.RecordLastItem(UiWidgetRole.Checkbox, label, isChecked: value);
         if (pressed)
         {
             onSave(value);
@@ -47,7 +45,7 @@ public static class ConfigCheckbox
         second = Math.Clamp((clamped - 0.4f) / 0.6f, 0f, 1f);
     }
 
-    /// <summary>绘制勾选框并在被点击时翻转 <paramref name="value"/>；返回这一帧是否被点击。不登记界面自动化节点。</summary>
+    /// <summary>绘制勾选框并在被点击时翻转 <paramref name="value"/>；返回这一帧是否被点击。</summary>
     public static bool Draw(string label, ref bool value)
     {
         var style = ImGui.GetStyle();
@@ -93,6 +91,9 @@ public static class ConfigCheckbox
             colors.Push(ImGuiCol.CheckMark, Vector4.Zero);
             pressed = ImGui.Checkbox(label, ref value);
         }
+
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Checkbox, label, isChecked: value);
 
         UiAnim.Toggle(id, ImGui.IsItemHovered());
         UiAnim.Toggle(id ^ OnSalt, value, UiAnim.EnterSeconds);

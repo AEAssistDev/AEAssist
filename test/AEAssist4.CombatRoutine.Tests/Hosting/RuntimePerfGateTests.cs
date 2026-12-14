@@ -11,7 +11,7 @@ using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Layout;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using AEAssist4.TargetSelector;
 using AEAssist4.Timeline.Scripting;
 using Dalamud.Game.ClientState.Conditions;

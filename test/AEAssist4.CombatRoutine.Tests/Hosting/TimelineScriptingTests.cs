@@ -88,7 +88,8 @@ public sealed class TimelineScriptingTests
             [source],
             cacheDir,
             coreDir,
-            assemblyLocationSelector: static _ => string.Empty);
+            assemblyLocationSelector: static _ => string.Empty,
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
         Assert.NotNull(compile.Compiled);
@@ -108,7 +109,7 @@ public sealed class TimelineScriptingTests
         File.WriteAllText(scriptPath, ValidScriptSource);
         var source = new TimelineScriptSource("Sample.cs", scriptPath, ValidScriptSource);
 
-        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(first.Success, string.Join(" | ", first.Diagnostics));
         Assert.False(first.FromCache);
         Assert.NotNull(first.Compiled);
@@ -118,7 +119,7 @@ public sealed class TimelineScriptingTests
 
         // 记录缓存 DLL 写入时间戳，二次加载必须命中缓存而不重写磁盘文件。
         var originalWriteUtc = File.GetLastWriteTimeUtc(cacheDll);
-        var second = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var second = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(second.Success, string.Join(" | ", second.Diagnostics));
         Assert.True(second.FromCache);
         Assert.NotNull(second.Compiled);
@@ -141,7 +142,7 @@ public sealed class TimelineScriptingTests
         File.WriteAllText(scriptPath, ValidScriptSource);
         var source = new TimelineScriptSource("Sample.cs", scriptPath, ValidScriptSource);
 
-        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(first.Success, string.Join(" | ", first.Diagnostics));
         Assert.False(first.FromCache);
         var cacheDll = first.Compiled!.CacheDllPath;
@@ -167,7 +168,8 @@ public sealed class TimelineScriptingTests
         File.WriteAllText(decoyPath, decoySourceText);
         var decoyCompile = TimelineScriptCompiler.CompileOrLoadFromCache(
             [new TimelineScriptSource("Decoy.cs", decoyPath, decoySourceText)],
-            decoyCacheDir);
+            decoyCacheDir,
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(decoyCompile.Success, string.Join(" | ", decoyCompile.Diagnostics));
         var decoyBytes = File.ReadAllBytes(decoyCompile.Compiled!.CacheDllPath);
         decoyCompile.Compiled.Dispose();
@@ -175,7 +177,7 @@ public sealed class TimelineScriptingTests
         File.WriteAllBytes(cacheDll, decoyBytes);
 
         // 缓存 SHA-256 校验失败必须触发重新编译，绝不加载被篡改的 DLL。
-        var recompiled = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var recompiled = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(recompiled.Success, string.Join(" | ", recompiled.Diagnostics));
         Assert.False(recompiled.FromCache);
         Assert.NotNull(recompiled.Compiled);
@@ -190,14 +192,14 @@ public sealed class TimelineScriptingTests
 
         // 删除 .sha256 sidecar 文件也必须视为缓存失效并重建 sidecar。
         File.Delete(cacheSha);
-        var missingShaResult = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var missingShaResult = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(missingShaResult.Success, string.Join(" | ", missingShaResult.Diagnostics));
         Assert.False(missingShaResult.FromCache);
         Assert.True(File.Exists(cacheSha));
         missingShaResult.Compiled!.Dispose();
 
         // sidecar 恢复后再次加载应当命中缓存。
-        var cacheHit = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var cacheHit = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(cacheHit.Success, string.Join(" | ", cacheHit.Diagnostics));
         Assert.True(cacheHit.FromCache);
         cacheHit.Compiled!.Dispose();
@@ -224,7 +226,7 @@ public sealed class TimelineScriptingTests
         var code = "using AEAssist4.CombatRoutine.Contracts;\n" + body;
         var source = new TimelineScriptSource("Bad.cs", Path.Combine(temp.Path, "Bad.cs"), code);
 
-        var result = TimelineScriptCompiler.CompileOrLoadFromCache([source], Path.Combine(temp.Path, ".cache"));
+        var result = TimelineScriptCompiler.CompileOrLoadFromCache([source], Path.Combine(temp.Path, ".cache"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Null(result.Compiled);
@@ -247,7 +249,8 @@ public sealed class TimelineScriptingTests
             """;
         var result = TimelineScriptCompiler.CompileOrLoadFromCache(
             [new TimelineScriptSource("NotSealed.cs", Path.Combine(temp.Path, "NotSealed.cs"), nonSealed)],
-            Path.Combine(temp.Path, ".cache"));
+            Path.Combine(temp.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Contains(result.Diagnostics, static d => d.Code is "SEC007" or "SEC008");

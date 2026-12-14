@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
@@ -7,7 +6,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -79,11 +78,7 @@ public sealed class ReaperCombatRunTests
         Assert.Equal(JobId.Reaper, pack.Job);
         Assert.Equal(JobGaugeKind.Reaper, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Reaper.ReaperJobFacts", throwOnError: true)!;
-        var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
-        Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
+        Assert.Equal(AEAssist4.Jobs.Reaper.ReaperJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var model = pack.World.CreateGaugeModel();
         model.SetPayload(new(JobGaugeKind.Reaper, 1, null) { Reaper = new(50, 60, 2, 4, 15_000) });
@@ -259,7 +254,10 @@ public sealed class ReaperCombatRunTests
                 Player = new PlayerSnapshot(
                     1, JobId.Reaper, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
                     IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-                    IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy),
+                    IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+                {
+                    HitboxRadiusYalms = 0.5f
+                },
                 CurrentTarget = new CurrentTargetSnapshot(Enemy),
                 Entities = new[] { Hostile(Enemy, 3f, dummy: true).Snapshot },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
@@ -472,7 +470,10 @@ public sealed class ReaperCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.Reaper, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy);
+            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
         harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
         harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
         harness.Entities.Clear();

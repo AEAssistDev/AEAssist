@@ -18,6 +18,8 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
     internal const long PhantomLeadMs = 4_000;
     private const long ApplicationMarginMs = 650;
     private const long ImpactToleranceMs = 400;
+    private const long MarkerCastEarlyToleranceMs = 1_500;
+    private const long MarkerCastLateToleranceMs = 2_500;
     private const long RetryDelayMs = 250;
     private readonly List<Reaction> _reactions = [];
 
@@ -67,10 +69,19 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
 
             var withinAoeWindow = remaining <= leadMs;
             var withinBusterWindow = remaining <= effectiveBusterLeadMs;
+            var timelineEvent = FindTimelineEvent(events, actionId);
+            var listedAoe = knownAoeActions?.Contains(actionId) == true;
+            var timelineAoe = timelineEvent is { Kind: TimelineEncounterEventKind.Raidwide or TimelineEncounterEventKind.MultiHit
+                or TimelineEncounterEventKind.Bleed or TimelineEncounterEventKind.Stack or TimelineEncounterEventKind.Spread };
+            if (!withinAoeWindow && allowAoe && (listedAoe || timelineAoe) && partyMarker is { } earlyPartyMarker
+                && MatchesPartyMarker(new MitigationRequest(enemy.ObjectId, actionId, now + remaining), enemy.CastTargetObjectId, earlyPartyMarker))
+            {
+                // 长读条团伤尚未进入 leadMs 减伤窗口时暂缓同机制特效标记单独触发，待读条进入窗口后合并提交。
+                partyMarker = null;
+            }
             if (!withinAoeWindow && !withinBusterWindow)
                 continue;
 
-            var timelineEvent = FindTimelineEvent(events, actionId);
             var request = new MitigationRequest(enemy.ObjectId, actionId, now + remaining);
             if (timelineEvent is not null)
             {
@@ -88,13 +99,10 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                 matchingCast = enemy;
             }
 
-            var listedAoe = knownAoeActions?.Contains(actionId) == true;
-            var timelineAoe = timelineEvent is { Kind: TimelineEncounterEventKind.Raidwide or TimelineEncounterEventKind.MultiHit
-                or TimelineEncounterEventKind.Bleed or TimelineEncounterEventKind.Stack or TimelineEncounterEventKind.Spread };
             if (allowAoe && withinAoeWindow && (listedAoe || timelineAoe))
             {
                 var source = listedAoe ? MitigationHintSource.EnemyCast : MitigationHintSource.TimelineEvent;
-                Consider(WithMatchingMarker(request, enemy.CastTargetObjectId, ref partyMarker), ref earliestAoe, now, source);
+                Consider(WithMatchingPartyMarker(request, enemy.CastTargetObjectId, ref partyMarker), ref earliestAoe, now, source);
             }
 
             if (!canMitigateTankBuster || !withinBusterWindow)
@@ -132,7 +140,7 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                 var buster = request with { TargetObjectId = target };
                 for (var i = 0; i < tankMarkers.Length; i++)
                 {
-                    if (!MatchesMarker(buster, target, tankMarkers[i]))
+                    if (!MatchesTankMarker(buster, target, tankMarkers[i]))
                         continue;
                     matchedTankMarkers[i] = true;
                     buster = WithMarker(buster, tankMarkers[i]);
@@ -214,19 +222,30 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
                 ? MitigationHintSource.DamageMarker : MitigationHintSource.EnemyCast));
     }
 
-    // 有相同目标和接近的命中时刻时才合并。标记本身没有可信的敌方动作或施法者 ID。
-    private static MitigationRequest WithMatchingMarker(MitigationRequest cast, ulong? castTarget, ref MitigationRequest? marker)
+    // 团伤读条常以施法者自身或空目标读条，同时向小队成员挂分摊/分散标记；按受击波次合并为单条请求。
+    private static MitigationRequest WithMatchingPartyMarker(MitigationRequest cast, ulong? castTarget, ref MitigationRequest? marker)
     {
-        if (marker is not { } observed || !MatchesMarker(cast, castTarget, observed))
+        if (marker is not { } observed || !MatchesPartyMarker(cast, castTarget, observed))
             return cast;
         marker = null;
         return WithMarker(cast, observed);
     }
 
-    private static bool MatchesMarker(MitigationRequest cast, ulong? castTarget, MitigationRequest marker) =>
-        castTarget == marker.MarkerTargetObjectId && SameImpact(cast.ImpactAtMs, marker.ImpactAtMs);
+    private static bool MatchesPartyMarker(MitigationRequest cast, ulong? castTarget, MitigationRequest marker) =>
+        (castTarget == marker.MarkerTargetObjectId || castTarget is null or 0 || castTarget == cast.CasterObjectId)
+        && MatchesCastAndMarkerImpact(cast.ImpactAtMs, marker.ImpactAtMs);
+
+    private static bool MatchesTankMarker(MitigationRequest cast, ulong target, MitigationRequest marker) =>
+        target == marker.MarkerTargetObjectId && MatchesCastAndMarkerImpact(cast.ImpactAtMs, marker.ImpactAtMs);
 
     private static bool SameImpact(long first, long second) => Math.Abs(first - second) <= ImpactToleranceMs;
+
+    // 伤害特效标记无原始施法时长（固定按 EstimatedLeadMs=3000ms 估算），与长/短读条匹配时放宽时间窗。
+    private static bool MatchesCastAndMarkerImpact(long castImpactAtMs, long markerImpactAtMs)
+    {
+        var delta = castImpactAtMs - markerImpactAtMs;
+        return delta >= -MarkerCastEarlyToleranceMs && delta <= MarkerCastLateToleranceMs;
+    }
 
     private static MitigationRequest WithMarker(MitigationRequest cast, MitigationRequest marker) =>
         cast with { MarkerKind = marker.MarkerKind, MarkerTargetObjectId = marker.MarkerTargetObjectId };
@@ -266,16 +285,51 @@ internal sealed class IncomingDamageMitigation(Func<IReadOnlySet<uint>?>? aoeAct
 
     private bool AlreadyRequested(MitigationRequest request)
     {
-        foreach (var reaction in _reactions)
-            if (reaction.Request.TargetObjectId == request.TargetObjectId
-                && SameImpact(reaction.Request.ImpactAtMs, request.ImpactAtMs)
+        for (var i = 0; i < _reactions.Count; i++)
+        {
+            var reaction = _reactions[i];
+            if (reaction.Request.TargetObjectId != request.TargetObjectId)
+                continue;
+
+            if (IsCastOnly(request) && IsMarkerOnly(reaction.Request)
+                && MatchesCastAndMarkerImpact(request.ImpactAtMs, reaction.Request.ImpactAtMs))
+            {
+                // 标记先触发后真实长读条进入窗口：将已记录反应的命中时间推进到真实读条落地时刻，防止标记估算到期后二次触发。
+                _reactions[i] = reaction with
+                {
+                    Request = reaction.Request with
+                    {
+                        CasterObjectId = request.CasterObjectId,
+                        EnemyActionId = request.EnemyActionId,
+                        ImpactAtMs = Math.Max(reaction.Request.ImpactAtMs, request.ImpactAtMs)
+                    }
+                };
+                return true;
+            }
+
+            if (IsMarkerOnly(request) && reaction.Request.CasterObjectId != 0
+                && MatchesCastAndMarkerImpact(reaction.Request.ImpactAtMs, request.ImpactAtMs))
+            {
+                return true;
+            }
+
+            if (SameImpact(reaction.Request.ImpactAtMs, request.ImpactAtMs)
                 && (request.CasterObjectId != 0 && reaction.Request.CasterObjectId == request.CasterObjectId
                     && reaction.Request.EnemyActionId == request.EnemyActionId
                     || request.MarkerKind != DamageMarkerKind.None && reaction.Request.MarkerKind != DamageMarkerKind.None
                     || IsRaidwidePrediction(request) || IsRaidwidePrediction(reaction.Request)))
+            {
                 return true;
+            }
+        }
         return false;
     }
+
+    private static bool IsCastOnly(MitigationRequest request) =>
+        request.CasterObjectId != 0 && request.MarkerKind == DamageMarkerKind.None;
+
+    private static bool IsMarkerOnly(MitigationRequest request) =>
+        request.CasterObjectId == 0 && request.MarkerKind != DamageMarkerKind.None;
 
     private static bool IsRaidwidePrediction(MitigationRequest request) =>
         request is { TargetObjectId: 0, CasterObjectId: 0, EnemyActionId: 0, MarkerKind: DamageMarkerKind.None };

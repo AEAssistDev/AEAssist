@@ -181,20 +181,33 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
         ImGui.TableSetupColumn(App.Loc("online_data.vfx_actions"), ImGuiTableColumnFlags.WidthFixed); // 操作
         ImGui.TableHeadersRow();
 
-        var copyLabel = App.Loc("online_data.copy"); // 复制
-        for (var i = 0; i < _filteredVfxPaths.Length; i++)
+        var copyButtonLabel = $"{App.Loc("online_data.copy")}##vfx-copy"; // 复制
+        var copiedToastText = App.Loc("combat.copied_toast"); // 已复制
+        var clipper = ImGui.ImGuiListClipper();
+        try
         {
-            var path = _filteredVfxPaths[i];
-            using var rowScope = ImRaii.PushId(i);
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            UiText.Label(path);
-            ImGui.TableNextColumn();
-            if (ScaledButton.Small($"{copyLabel}##vfx-copy"))
+            clipper.Begin(_filteredVfxPaths.Length);
+            while (clipper.Step())
             {
-                ImGui.SetClipboardText(path);
-                _vfxCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
+                for (var i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+                {
+                    var path = _filteredVfxPaths[i];
+                    using var rowScope = ImRaii.PushId(i);
+                    ImGui.TableNextRow();
+                    ImGui.TableNextColumn();
+                    UiText.Label(path);
+                    ImGui.TableNextColumn();
+                    if (ScaledButton.Small(copyButtonLabel))
+                    {
+                        ImGui.SetClipboardText(path);
+                        _vfxCopyToast.Show(copiedToastText, nowMs);
+                    }
+                }
             }
+        }
+        finally
+        {
+            clipper.Destroy();
         }
     }
 

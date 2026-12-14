@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -10,7 +12,8 @@ namespace AEAssist4.Analyzers;
 /// <summary>
 /// AEAS0010：生产侧禁用线程、并行与阻塞等待。
 /// 宿主与生产级 ACR 仅在 Dalamud 框架线程由 <c>App</c> 同步驱动（见 AEAS0003），
-/// 禁止引入额外执行流（线程、线程池、定时器、Channel、返回裸 <c>Task</c>/<c>void</c> 的异步方法）或在框架线程同步阻塞等待（避免与热重载死锁）。
+/// 禁止引入额外执行流（线程、线程池、<c>new Task</c>/<c>Start</c>/<c>RunSynchronously</c>、PLINQ <c>AsParallel</c>、定时器、Channel、返回裸 <c>Task</c>/<c>void</c> 的异步方法）
+/// 或在框架线程同步阻塞等待（含 <c>Task&lt;T&gt;.Result</c>、<c>ValueTask&lt;T&gt;.Result</c>、条件访问与方法组委托转换）。
 /// 返回 <c>ContextFreeTask</c> / <c>ValueTask</c> 的异步方法不受限；确需后台线程的 IO 接缝须以 <c>[SuppressMessage("AEAssist4", "AEAS0010")]</c> 显式豁免。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -25,7 +28,7 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         category: "Threading",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
-        description: "宿主与生产级 ACR 必须单线程：禁止 Task.Run、Parallel、Thread、Timer、Channel 与在框架线程上的阻塞等待。");
+        description: "宿主与生产级 ACR 必须单线程：禁止 Task.Run、new Task、AsParallel、Parallel、Thread、Timer、Channel 与在框架线程上的阻塞等待。");
 
     private static readonly string[] ConcurrentTypeMetadataNames =
     {
@@ -43,6 +46,8 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         "System.Threading.ReaderWriterLockSlim",
         "System.Threading.CancellationTokenSource",
         "System.Threading.ThreadLocal`1",
+        "System.Threading.Tasks.Task",
+        "System.Threading.Tasks.Task`1",
         "System.Threading.Tasks.TaskCompletionSource",
         "System.Threading.Tasks.TaskCompletionSource`1",
         "System.Timers.Timer",
@@ -71,6 +76,8 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
     private static readonly ImmutableHashSet<string> CandidateMethodNames = ImmutableHashSet.Create(
         StringComparer.Ordinal,
         "Run",
+        "Start",
+        "RunSynchronously",
         "Wait",
         "WaitAll",
         "WaitAny",
@@ -81,6 +88,7 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         "ForAsync",
         "ForEachAsync",
         "Invoke",
+        "AsParallel",
         "QueueUserWorkItem",
         "UnsafeQueueUserWorkItem",
         "Sleep",
@@ -117,6 +125,13 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
             ctx => AnalyzeMemberAccess(ctx, symbols),
             SyntaxKind.SimpleMemberAccessExpression);
         context.RegisterSyntaxNodeAction(
+            ctx => AnalyzeMemberBinding(ctx, symbols),
+            SyntaxKind.MemberBindingExpression);
+        context.RegisterSyntaxNodeAction(
+            ctx => AnalyzeSimpleNameMethodGroup(ctx, symbols),
+            SyntaxKind.IdentifierName,
+            SyntaxKind.GenericName);
+        context.RegisterSyntaxNodeAction(
             ctx => AnalyzeAsyncCallable(ctx, symbols),
             SyntaxKind.MethodDeclaration,
             SyntaxKind.LocalFunctionStatement,
@@ -135,12 +150,7 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         if (context.SemanticModel.GetSymbolInfo(node, context.CancellationToken).Symbol is not IMethodSymbol method)
             return;
 
-        var owner = method.ContainingType;
-        if (owner is not null && symbols.IsForbiddenCall(owner, method.Name))
-        {
-            context.ReportDiagnostic(
-                Diagnostic.Create(Rule, node.GetLocation(), $"{owner.ToDisplayString()}.{method.Name}"));
-        }
+        ReportIfForbiddenMethod(context, node, method, symbols);
     }
 
     private static void AnalyzeObjectCreation(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
@@ -159,17 +169,96 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
     private static void AnalyzeMemberAccess(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
     {
         var node = (MemberAccessExpressionSyntax)context.Node;
-        if (node.Name.Identifier.ValueText != "Result")
+        var memberName = node.Name.Identifier.ValueText;
+
+        if (memberName == "Result")
+        {
+            ReportIfTaskResultProperty(context, node, symbols);
+            return;
+        }
+
+        // 方法组转换（如 items.Select(Task.Run)、Action<int> s = Thread.Sleep）；直接调用处由 AnalyzeInvocation 处理。
+        if (CandidateMethodNames.Contains(memberName)
+            && !(node.Parent is InvocationExpressionSyntax inv && inv.Expression == node)
+            && !IsInsideNameOf(node, context.SemanticModel, context.CancellationToken))
+        {
+            var info = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken);
+            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol method)
+                ReportIfForbiddenMethod(context, node, method, symbols);
+        }
+    }
+
+    private static void AnalyzeMemberBinding(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
+    {
+        var node = (MemberBindingExpressionSyntax)context.Node;
+        var memberName = node.Name.Identifier.ValueText;
+
+        if (memberName == "Result")
+        {
+            ReportIfTaskResultProperty(context, node, symbols);
+            return;
+        }
+
+        if (CandidateMethodNames.Contains(memberName)
+            && !(node.Parent is InvocationExpressionSyntax inv && inv.Expression == node))
+        {
+            var info = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken);
+            if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol method)
+                ReportIfForbiddenMethod(context, node, method, symbols);
+        }
+    }
+
+    private static void AnalyzeSimpleNameMethodGroup(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
+    {
+        var node = (SimpleNameSyntax)context.Node;
+        if ((node.Parent is MemberAccessExpressionSyntax access && access.Name == node)
+            || (node.Parent is MemberBindingExpressionSyntax binding && binding.Name == node)
+            || (node.Parent is InvocationExpressionSyntax inv && inv.Expression == node)
+            || (node.Parent is QualifiedNameSyntax qualified && qualified.Right == node)
+            || (node.Parent is AliasQualifiedNameSyntax alias && alias.Name == node)
+            || node.Parent is NameColonSyntax)
+        {
+            return;
+        }
+
+        if (!CandidateMethodNames.Contains(node.Identifier.ValueText))
+            return;
+        if (IsInsideNameOf(node, context.SemanticModel, context.CancellationToken))
             return;
 
+        var info = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken);
+        if ((info.Symbol ?? info.CandidateSymbols.FirstOrDefault()) is IMethodSymbol method)
+            ReportIfForbiddenMethod(context, node, method, symbols);
+    }
+
+    private static void ReportIfTaskResultProperty(
+        SyntaxNodeAnalysisContext context,
+        SyntaxNode node,
+        WellKnownSymbols symbols)
+    {
         if (context.SemanticModel.GetSymbolInfo(node, context.CancellationToken).Symbol is not IPropertySymbol property)
             return;
 
         var owner = property.ContainingType;
-        if (owner is not null && symbols.IsTaskOfT(owner))
+        if (owner is not null && symbols.IsTaskResultOwner(owner))
         {
             context.ReportDiagnostic(
                 Diagnostic.Create(Rule, node.GetLocation(), $"{owner.ToDisplayString()}.Result"));
+        }
+    }
+
+    private static void ReportIfForbiddenMethod(
+        SyntaxNodeAnalysisContext context,
+        SyntaxNode node,
+        IMethodSymbol method,
+        WellKnownSymbols symbols)
+    {
+        var checkMethod = method.ReducedFrom ?? method;
+        var owner = checkMethod.ContainingType;
+        if (owner is not null && symbols.IsForbiddenCall(owner, checkMethod.Name))
+        {
+            context.ReportDiagnostic(
+                Diagnostic.Create(Rule, node.GetLocation(), $"{owner.ToDisplayString()}.{checkMethod.Name}"));
         }
     }
 
@@ -215,14 +304,33 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         _ => null,
     };
 
+    private static bool IsInsideNameOf(SyntaxNode node, SemanticModel semanticModel, CancellationToken ct)
+    {
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is InvocationExpressionSyntax
+                {
+                    Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }
+                } inv
+                && semanticModel.GetConstantValue(inv, ct).HasValue)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // 缓存一次编译内用于符号比对的 BCL 与 Core 类型，避免逐节点 ToDisplayString()。
     private sealed class WellKnownSymbols
     {
         private readonly INamedTypeSymbol? _task;
         private readonly INamedTypeSymbol? _taskOfT;
+        private readonly INamedTypeSymbol? _valueTaskOfT;
         private readonly INamedTypeSymbol? _taskFactory;
         private readonly INamedTypeSymbol? _taskFactoryOfT;
         private readonly INamedTypeSymbol? _parallel;
+        private readonly INamedTypeSymbol? _parallelEnumerable;
         private readonly INamedTypeSymbol? _threadPool;
         private readonly INamedTypeSymbol? _thread;
         private readonly INamedTypeSymbol? _spinWait;
@@ -236,9 +344,11 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         {
             _task = compilation.GetTypeByMetadataName("System.Threading.Tasks.Task");
             _taskOfT = compilation.GetTypeByMetadataName("System.Threading.Tasks.Task`1");
+            _valueTaskOfT = compilation.GetTypeByMetadataName("System.Threading.Tasks.ValueTask`1");
             _taskFactory = compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskFactory");
             _taskFactoryOfT = compilation.GetTypeByMetadataName("System.Threading.Tasks.TaskFactory`1");
             _parallel = compilation.GetTypeByMetadataName("System.Threading.Tasks.Parallel");
+            _parallelEnumerable = compilation.GetTypeByMetadataName("System.Linq.ParallelEnumerable");
             _threadPool = compilation.GetTypeByMetadataName("System.Threading.ThreadPool");
             _thread = compilation.GetTypeByMetadataName("System.Threading.Thread");
             _spinWait = compilation.GetTypeByMetadataName("System.Threading.SpinWait");
@@ -253,8 +363,13 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
         public bool IsConcurrentType(INamedTypeSymbol type)
             => _concurrentTypes.Contains(type.OriginalDefinition);
 
-        public bool IsTaskOfT(INamedTypeSymbol type)
-            => _taskOfT is not null && SymbolEqualityComparer.Default.Equals(type.OriginalDefinition, _taskOfT);
+        public bool IsTaskResultOwner(INamedTypeSymbol type)
+        {
+            var def = type.OriginalDefinition;
+            var cmp = SymbolEqualityComparer.Default;
+            return (_taskOfT is not null && cmp.Equals(def, _taskOfT))
+                || (_valueTaskOfT is not null && cmp.Equals(def, _valueTaskOfT));
+        }
 
         public bool IsContextFree(ITypeSymbol type)
             => type is INamedTypeSymbol named && _contextFreeTypes.Contains(named.OriginalDefinition);
@@ -268,16 +383,22 @@ public sealed class NoConcurrencyInProductionAnalyzer : DiagnosticAnalyzer
                 return true;
 
             if (cmp.Equals(def, _task))
-                return member is "Run" or "Wait" or "WaitAll" or "WaitAny" or "Delay" or "ContinueWith";
+            {
+                return member is "Run" or "Start" or "RunSynchronously"
+                    or "Wait" or "WaitAll" or "WaitAny" or "Delay" or "ContinueWith";
+            }
 
             if (cmp.Equals(def, _taskOfT))
-                return member == "ContinueWith";
+                return member is "Start" or "RunSynchronously" or "Wait" or "ContinueWith";
 
             if (cmp.Equals(def, _taskFactory) || cmp.Equals(def, _taskFactoryOfT))
                 return member == "StartNew";
 
             if (cmp.Equals(def, _parallel))
                 return member is "For" or "ForEach" or "ForAsync" or "ForEachAsync" or "Invoke";
+
+            if (cmp.Equals(def, _parallelEnumerable))
+                return member == "AsParallel";
 
             if (cmp.Equals(def, _threadPool))
                 return member is "QueueUserWorkItem" or "UnsafeQueueUserWorkItem";

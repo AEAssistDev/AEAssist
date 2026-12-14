@@ -5,7 +5,7 @@ using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Sage;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -190,7 +190,7 @@ public sealed class SageCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.Sage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.Sage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new(2, 0, false, 10_000) },
                 Party = new[] { ally },
@@ -229,7 +229,7 @@ public sealed class SageCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.Sage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.Sage, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new(2, 0, false, 10_000) },
                 Party = new[] { tank },
@@ -477,7 +477,7 @@ public sealed class SageCombatRunTests
                 var frame = default(CombatFrame) with
                 {
                     Header = new(500, 1, 1),
-                    Player = new PlayerSnapshot(1, JobId.Sage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy),
+                    Player = new PlayerSnapshot(1, JobId.Sage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy) { HitboxRadiusYalms = 0.5f },
                     CurrentTarget = new(Enemy),
                     Party = allies,
                     Entities = new[]

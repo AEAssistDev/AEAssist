@@ -66,9 +66,60 @@ public interface IExecutionEventContext : ICallbackContext
 }
 
 /// <summary>仅在 resolver 当前调用内有效的上下文。</summary>
-public sealed class ResolverContext : CallbackContext, IResolverContext { public ResolverContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+public sealed class ResolverContext : CallbackContext, IResolverContext
+{
+    public ResolverContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null)
+        : base(epoch, invocation, values, named) { }
+
+    internal ResolverContext() { }
+}
 /// <summary>仅在 plan 当前调用内有效的上下文。</summary>
-public sealed class PlanContext : CallbackContext, IPlanContext { public PlanContext(long epoch, InvocationIdentity invocation, ActivationId activationId, string stepKey, PlanPreviousOutcome previousOutcome, int retryCount, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { ActivationId = activationId; StepKey = stepKey; PreviousOutcome = previousOutcome; RetryCount = retryCount; } public ActivationId ActivationId { get; } public string StepKey { get; } public PlanPreviousOutcome PreviousOutcome { get; } public int RetryCount { get; } }
+public sealed class PlanContext : CallbackContext, IPlanContext
+{
+    public PlanContext(long epoch, InvocationIdentity invocation, ActivationId activationId, string stepKey, PlanPreviousOutcome previousOutcome, int retryCount, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null)
+        : base(epoch, invocation, values, named)
+    {
+        ActivationId = activationId;
+        StepKey = stepKey;
+        PreviousOutcome = previousOutcome;
+        RetryCount = retryCount;
+    }
+
+    internal PlanContext() => StepKey = string.Empty;
+
+    public ActivationId ActivationId { get; private set; }
+    public string StepKey { get; private set; }
+    public PlanPreviousOutcome PreviousOutcome { get; private set; }
+    public int RetryCount { get; private set; }
+
+    internal bool TryRentPlan(
+        long epoch,
+        InvocationIdentity invocation,
+        ActivationId activationId,
+        string stepKey,
+        PlanPreviousOutcome previousOutcome,
+        int retryCount,
+        IReadOnlyDictionary<string, SettingValue>? values,
+        INamedValueSink? named)
+    {
+        if (!TryRentBase(epoch, invocation, values, named))
+            return false;
+        ActivationId = activationId;
+        StepKey = stepKey;
+        PreviousOutcome = previousOutcome;
+        RetryCount = retryCount;
+        return true;
+    }
+
+    internal override void Release()
+    {
+        ActivationId = default;
+        StepKey = string.Empty;
+        PreviousOutcome = default;
+        RetryCount = 0;
+        base.Release();
+    }
+}
 /// <summary>仅在 named command 当前调用内有效的上下文。</summary>
 public sealed class NamedCommandContext : CallbackContext, INamedCommandContext
 {
@@ -86,8 +137,10 @@ public sealed class NamedCommandContext : CallbackContext, INamedCommandContext
         Arguments = arguments ?? EmptyArguments;
     }
 
+    internal NamedCommandContext() => Arguments = EmptyArguments;
+
     /// <inheritdoc />
-    public IReadOnlyDictionary<string, TimelineValue> Arguments { get; }
+    public IReadOnlyDictionary<string, TimelineValue> Arguments { get; private set; }
 
     /// <inheritdoc />
     public bool TryGetArgument(string name, out TimelineValue value)
@@ -97,19 +150,75 @@ public sealed class NamedCommandContext : CallbackContext, INamedCommandContext
         value = default;
         return false;
     }
+
+    internal bool TryRentCommand(
+        long epoch,
+        InvocationIdentity invocation,
+        IReadOnlyDictionary<string, SettingValue>? values,
+        INamedValueSink? named,
+        IReadOnlyDictionary<string, TimelineValue>? arguments)
+    {
+        if (!TryRentBase(epoch, invocation, values, named))
+            return false;
+        Arguments = arguments ?? EmptyArguments;
+        return true;
+    }
+
+    internal override void Release()
+    {
+        Arguments = EmptyArguments;
+        base.Release();
+    }
 }
 /// <summary>仅在 lifecycle 当前调用内有效的上下文。</summary>
-public sealed class LifecycleContext : CallbackContext, ILifecycleContext { public LifecycleContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+public sealed class LifecycleContext : CallbackContext, ILifecycleContext
+{
+    public LifecycleContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null)
+        : base(epoch, invocation, values, named) { }
+
+    internal LifecycleContext() { }
+}
 /// <summary>仅在 execution-event 当前调用内有效的上下文。</summary>
-public sealed class ExecutionEventContext : CallbackContext, IExecutionEventContext { public ExecutionEventContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null) : base(epoch, invocation, values, named) { } }
+public sealed class ExecutionEventContext : CallbackContext, IExecutionEventContext
+{
+    public ExecutionEventContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values = null, INamedValueSink? named = null)
+        : base(epoch, invocation, values, named) { }
+
+    internal ExecutionEventContext() { }
+}
 /// <summary>调用期上下文；仅在当前 callback 内有效，由受信任约定保证（宿主在一次 callback 后不再使用）。</summary>
 public abstract class CallbackContext : ICallbackContext
 {
-    private readonly IReadOnlyDictionary<string, SettingValue>? _values;
-    private readonly INamedValueSink? _named;
+    private IReadOnlyDictionary<string, SettingValue>? _values;
+    private INamedValueSink? _named;
+    private bool _inUse;
+
+    internal CallbackContext() { }
     internal CallbackContext(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values, INamedValueSink? named = null) { ExecutionEpoch = epoch; Invocation = invocation; _values = values; _named = named; }
-    public long ExecutionEpoch { get; }
-    public InvocationIdentity Invocation { get; }
+    public long ExecutionEpoch { get; private set; }
+    public InvocationIdentity Invocation { get; private set; }
+
+    internal bool TryRentBase(long epoch, InvocationIdentity invocation, IReadOnlyDictionary<string, SettingValue>? values, INamedValueSink? named)
+    {
+        if (_inUse)
+            return false;
+        _inUse = true;
+        ExecutionEpoch = epoch;
+        Invocation = invocation;
+        _values = values;
+        _named = named;
+        return true;
+    }
+
+    internal virtual void Release()
+    {
+        ExecutionEpoch = 0;
+        Invocation = default;
+        _values = null;
+        _named = null;
+        _inUse = false;
+    }
+
     public bool TryGetSetting(string key, out SettingValue value)
     {
         if (_values is not null && _values.TryGetValue(key, out value))

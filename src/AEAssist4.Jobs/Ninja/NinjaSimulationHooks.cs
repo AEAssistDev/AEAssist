@@ -146,8 +146,8 @@ internal sealed class NinjaSimulationHooks : IJobSimulationHooks
                 mutator.ApplyPlayerStatus(ShadowWalkerStatus, 20_000);
                 break;
 
-            // 介毒之术 +40 忍气，命水 +50 忍气，忍气技 -50 忍气。
-            case DokumoriId:
+            // 夺取（2248，62 级起）/ 介毒之术 +40 忍气，命水 +50 忍气，忍气技 -50 忍气。
+            case 2248 or DokumoriId:
                 if (world.PlayerLevel >= NinkiMasteryLevel)
                     AddGauge(world, mutator, NinkiSlot, 40);
                 break;

@@ -8,32 +8,50 @@ internal readonly record struct WarriorPartyBurst(long RemainingMs, long? Expect
 {
     private const long CycleMs = RaidBuffQuery.CycleMs;
     private const long TimelineSettledStartMs = 5_000;
+    private const long MinSettledWindowMs = 15_000;
     private const long ExpectedBuffStartMs = 9_000;
     private const long ReactiveBurstEndMs = 25_000;
-    private const long CarryHorizonMs = 15_000;
+    private const long OnTimeBurstTailLimitMs = 36_000;
+    private const long CarryHorizonMs = 24_000;
 
     public static WarriorPartyBurst Read(
         ICombatFrame frame,
         EntitySnapshot? target,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0,
-        bool inOwnBurst = false)
+        bool inOwnBurst = false,
+        long leadMs = 0)
     {
+        var effectiveLeadMs = Math.Max(0L, leadMs);
         var remaining = RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId);
-        if (remaining > 0)
-            return new(remaining, null);
+        if (remaining > effectiveLeadMs)
+            return new(remaining - effectiveLeadMs, null);
 
         if (target is not ({ IsBoss: true } or { IsDummy: true }) || !RaidBuffQuery.HasPartyBuffer(frame))
             return new(0, null);
 
-        var phase = Phase(frame);
+        var phase = Phase(frame, effectiveLeadMs);
         if (timeline is { HasBurstWindows: true })
         {
             if (timeline.CurrentAllowedBurstEndMs(timelineNowMs) is { } burstEnd)
             {
                 var windowRemaining = Math.Max(1L, burstEnd - timelineNowMs);
-                if (phase is < TimelineSettledStartMs and var p && windowRemaining > CarryHorizonMs)
+                if (phase is < TimelineSettledStartMs and var p && windowRemaining > MinSettledWindowMs)
                     return new(0, TimelineSettledStartMs - p);
+
+                var endPhase = burstEnd % CycleMs;
+                if (phase is { } curPhase
+                    && endPhase is >= ReactiveBurstEndMs and < OnTimeBurstTailLimitMs)
+                {
+                    if (curPhase >= ReactiveBurstEndMs)
+                    {
+                        var nextAfterTail = timeline.NextAllowedBurstInMs(timelineNowMs);
+                        return new(0, nextAfterTail <= CarryHorizonMs ? nextAfterTail : null);
+                    }
+
+                    windowRemaining = Math.Min(windowRemaining, ReactiveBurstEndMs - curPhase);
+                }
+
                 return new(windowRemaining, null);
             }
 
@@ -58,6 +76,6 @@ internal readonly record struct WarriorPartyBurst(long RemainingMs, long? Expect
     public bool CanCarry(long duration, long margin) =>
         ExpectedInMs is { } until && duration > until + margin;
 
-    public static long? Phase(ICombatFrame frame) =>
-        frame.Encounter.CombatElapsedMs is >= 0 and { } ms ? ms % CycleMs : null;
+    public static long? Phase(ICombatFrame frame, long leadMs = 0) =>
+        frame.Encounter.CombatElapsedMs is >= 0 and { } ms ? (ms + Math.Max(0L, leadMs)) % CycleMs : null;
 }

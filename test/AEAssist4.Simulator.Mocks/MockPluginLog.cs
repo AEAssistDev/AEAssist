@@ -4,7 +4,7 @@ using Serilog.Core;
 using Serilog.Events;
 using DiagDebug = System.Diagnostics.Debug;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IPluginLog 的模拟实现（Debug.WriteLine）。
 public class MockPluginLog : IPluginLog

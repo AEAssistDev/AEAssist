@@ -8,6 +8,8 @@ namespace AEAssist.ACR.SummonerAI;
 internal static class SummonerSettings
 {
     public const string AutoPull = SummonerOpener.AutoPull;
+    public const string AutoCrimsonCyclone = "auto-crimson-cyclone";
+    public const string CrimsonCycloneMeleeOnly = "crimson-cyclone-melee-only";
     public const string HotkeyAddle = "mit.party.addle";
     public const string HotkeyRadiantAegis = "mit.self.radiant_aegis";
     public const string HotkeySurecast = "util.anti_kb";
@@ -29,6 +31,22 @@ internal static class SummonerSettings
                 defaultValue: true,
                 sectionKey: "ai.smn.section.opener", // 开怪与起手
                 descriptionKey: "ai.smn.countdown_pull_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                AutoCrimsonCyclone,
+                "ai.smn.auto_crimson_cyclone", // 自动深红旋风突进
+                "ai.smn.short.auto_crimson_cyclone", // 深红旋风
+                defaultValue: true,
+                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
+                descriptionKey: "ai.smn.auto_crimson_cyclone_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                CrimsonCycloneMeleeOnly,
+                "ai.smn.crimson_cyclone_melee_only", // 深红旋风仅近战距离释放
+                "ai.smn.short.crimson_cyclone_melee_only", // 近战旋风
+                defaultValue: false,
+                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
+                descriptionKey: "ai.smn.crimson_cyclone_melee_only_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyAddle,

@@ -277,17 +277,30 @@ public sealed class TimelineCliDxTests
             var srcDir = Path.Combine(tempDir, "src");
             Directory.CreateDirectory(Path.Combine(srcDir, "scripts"));
 
+            var encWithTerritoryJson = BuildEncounterJson("m7s-savage", territoryId: 1261);
             var encWithTerritoryPath = Path.Combine(srcDir, "m7s.encounter.json");
-            File.WriteAllText(encWithTerritoryPath, BuildEncounterJson("m7s-savage", territoryId: 1261));
+            File.WriteAllText(encWithTerritoryPath, encWithTerritoryJson);
 
             var encNoTerritoryPath = Path.Combine(srcDir, "generic.encounter.json");
             File.WriteAllText(encNoTerritoryPath, BuildEncounterJson("generic-boss", territoryId: null));
 
             var scriptRelPath = "scripts/custom_helper.cs";
-            File.WriteAllText(Path.Combine(srcDir, "scripts", "custom_helper.cs"), "public sealed class CustomHelper {}");
+            File.WriteAllText(
+                Path.Combine(srcDir, "scripts", "custom_helper.cs"),
+                """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                public sealed class CustomHelper : ITimelineScript
+                {
+                    public void OnFightStart(ITimelineScriptContext context) { }
+                    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
+                    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }
+                    public void OnFightEnd(ITimelineScriptContext context) { }
+                }
+                """);
 
             var jobPath = Path.Combine(srcDir, "m7s.job.json");
-            File.WriteAllText(jobPath, BuildJobJson("ai.bard", "m7s-savage", [scriptRelPath]));
+            File.WriteAllText(jobPath, BuildJobJson("ai.bard", "m7s-savage", [scriptRelPath], ComputeEncounterHash(encWithTerritoryJson)));
 
             var timelinesDir = Path.Combine(tempDir, "Timelines");
 
@@ -297,6 +310,7 @@ public sealed class TimelineCliDxTests
                 EncounterPath = encWithTerritoryPath,
                 JobPath = jobPath,
                 TimelinesDir = timelinesDir,
+                AllowBaselineDeploy = true,
             });
 
             var expectedEnc1 = Path.Combine(timelinesDir, "_baseline", "encounters", "1261", "m7s-savage.encounter.json");
@@ -322,6 +336,7 @@ public sealed class TimelineCliDxTests
                 JobPath = jobPath,
                 TimelinesDir = timelinesDir,
                 Backup = true,
+                AllowBaselineDeploy = true,
             });
             Assert.Equal(3, res2.BackupFiles.Count);
             foreach (var bak in res2.BackupFiles)
@@ -335,6 +350,7 @@ public sealed class TimelineCliDxTests
                 EncounterPath = encWithTerritoryPath,
                 TimelinesDir = timelinesDir,
                 Backup = true,
+                AllowBaselineDeploy = true,
             });
             var secondEncBackup = Assert.Single(res3.BackupFiles);
             Assert.True(File.Exists(secondEncBackup));
@@ -345,6 +361,7 @@ public sealed class TimelineCliDxTests
             {
                 EncounterPath = encNoTerritoryPath,
                 TimelinesDir = timelinesDir,
+                AllowBaselineDeploy = true,
             });
             var expectedDefaultEnc = Path.Combine(timelinesDir, "_baseline", "encounters", "default", "generic-boss.encounter.json");
             Assert.Equal(expectedDefaultEnc, resDefault.EncounterTargetPath);
@@ -395,10 +412,11 @@ public sealed class TimelineCliDxTests
         {
             var srcDir = Path.Combine(tempDir, "src");
             Directory.CreateDirectory(srcDir);
+            var encWithoutGraphJson = BuildEncounterJson("phase-bound", territoryId: 1261);
             var encPath = Path.Combine(srcDir, "phase-bound.encounter.json");
-            File.WriteAllText(encPath, BuildEncounterJson("phase-bound", territoryId: 1261));
+            File.WriteAllText(encPath, encWithoutGraphJson);
             var jobPath = Path.Combine(srcDir, "phase-bound.job.json");
-            File.WriteAllText(jobPath, BuildPhaseBoundJobJson("phase-bound"));
+            File.WriteAllText(jobPath, BuildPhaseBoundJobJson("phase-bound", ComputeEncounterHash(encWithoutGraphJson)));
             var timelinesDir = Path.Combine(tempDir, "Timelines");
 
             var rejection = Assert.Throws<FormatException>(() => TimelineDeployer.Deploy(new TimelineDeployOptions
@@ -406,16 +424,20 @@ public sealed class TimelineCliDxTests
                 EncounterPath = encPath,
                 JobPath = jobPath,
                 TimelinesDir = timelinesDir,
+                AllowBaselineDeploy = true,
             }));
             Assert.Contains("phaseBound", rejection.Message, StringComparison.Ordinal);
 
             // 同一对文件把配套副本轴换成带 phaseGraph 的版本即可部署。
-            File.WriteAllText(encPath, BuildEncounterJson("phase-bound", territoryId: 1261, phaseGraph: true));
+            var encWithGraphJson = BuildEncounterJson("phase-bound", territoryId: 1261, phaseGraph: true);
+            File.WriteAllText(encPath, encWithGraphJson);
+            File.WriteAllText(jobPath, BuildPhaseBoundJobJson("phase-bound", ComputeEncounterHash(encWithGraphJson)));
             var deployed = TimelineDeployer.Deploy(new TimelineDeployOptions
             {
                 EncounterPath = encPath,
                 JobPath = jobPath,
                 TimelinesDir = timelinesDir,
+                AllowBaselineDeploy = true,
             });
             Assert.NotNull(deployed.JobTargetPath);
             Assert.True(File.Exists(deployed.JobTargetPath));
@@ -442,6 +464,7 @@ public sealed class TimelineCliDxTests
             {
                 JobPath = jobPath,
                 TimelinesDir = timelinesDir,
+                AllowBaselineDeploy = true,
             }));
         }
         finally
@@ -473,21 +496,33 @@ public sealed class TimelineCliDxTests
             """;
     }
 
-    private static string BuildPhaseBoundJobJson(string encounterId) => $$"""
-        {
-          "schemaVersion": 4,
-          "kind": "job",
-          "acrId": "ai.bard",
-          "id": "{{encounterId}}-bard",
-          "encounterId": "{{encounterId}}",
-          "root": { "kind": "scope", "timeoutMs": 4000, "phaseBound": true,
-            "children": [ { "kind": "wait", "condition": { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p1" } } ] }
-        }
-        """;
+    private static string ComputeEncounterHash(string encounterJson)
+    {
+        using var doc = JsonDocument.Parse(encounterJson);
+        var schedule = AEAssist4.CombatRoutine.Contracts.TimelineScheduleReader.Read(doc.RootElement.GetProperty("schedule"), "test.encounter.json");
+        return AEAssist4.CombatRoutine.Contracts.TimelineScheduleHash.Of(schedule);
+    }
 
-    private static string BuildJobJson(string acrId, string encounterId, IReadOnlyList<string> scripts)
+    private static string BuildPhaseBoundJobJson(string encounterId, string? encounterHash = null)
+    {
+        var hashLine = encounterHash is { Length: > 0 } ? $"  \"encounterHash\": \"{encounterHash}\",\n" : string.Empty;
+        return $$"""
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "ai.bard",
+              "id": "{{encounterId}}-bard",
+              "encounterId": "{{encounterId}}",
+            {{hashLine}}  "root": { "kind": "scope", "timeoutMs": 4000, "phaseBound": true,
+                "children": [ { "kind": "wait", "condition": { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p1" } } ] }
+            }
+            """;
+    }
+
+    private static string BuildJobJson(string acrId, string encounterId, IReadOnlyList<string> scripts, string? encounterHash = null)
     {
         var scriptsJson = JsonSerializer.Serialize(scripts);
+        var hashLine = encounterHash is { Length: > 0 } ? $"  \"encounterHash\": \"{encounterHash}\",\n" : string.Empty;
         return $$"""
             {
               "schemaVersion": 4,
@@ -496,7 +531,7 @@ public sealed class TimelineCliDxTests
               "id": "{{encounterId}}-bard",
               "title": "Test Job",
               "encounterId": "{{encounterId}}",
-              "scripts": {{scriptsJson}},
+            {{hashLine}}  "scripts": {{scriptsJson}},
               "burstPlan": { "windows": [] },
               "mitigationPlan": []
             }

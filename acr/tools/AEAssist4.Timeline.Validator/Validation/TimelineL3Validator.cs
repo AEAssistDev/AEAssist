@@ -17,52 +17,61 @@ public static class TimelineL3Validator
 {
     private const long DefaultPotionCooldownMs = 270_000;
 
-    private static readonly Dictionary<string, (long CooldownMs, long DurationMs, string Scope, string[] EffectiveAgainst, string[] EffectiveDamageTypes, string? ExclusivityGroup, string? RecastGroup)> BuiltInMitigations =
+    private static readonly Dictionary<string, (long CooldownMs, long DurationMs, string Scope, string[] EffectiveAgainst, string[] EffectiveDamageTypes, string? ExclusivityGroup, string? RecastGroup, int Charges)> BuiltInMitigations =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["mit.party.troubadour"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], "ranged-party-mit", null),
-            ["mit.party.natures_minne"] = (120_000, 15_000, "party", ["Bleed", "MultiHit", "Raidwide"], [], null, null),
-            ["mit.party.tactician"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], "ranged-party-mit", null),
-            ["mit.party.dismantle"] = (120_000, 10_000, "party", ["Raidwide", "MultiHit", "Bleed", "TankBuster", "Stack", "Spread"], [], null, null),
-            ["mit.party.reprisal"] = (60_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.shake_it_off"] = (90_000, 30_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], "war-shake-personal", null),
-            ["mit.self.bloodwhetting"] = (25_000, 8_000, "self", ["TankBuster"], [], "war-shake-personal", "war-intuition"),
-            ["mit.ally.nascent_flash"] = (25_000, 8_000, "ally", ["TankBuster"], [], null, "war-intuition"),
-            ["mit.self.rampart"] = (90_000, 20_000, "self", ["TankBuster"], [], null, null),
-            ["mit.self.vengeance"] = (120_000, 15_000, "self", ["TankBuster"], [], "war-shake-personal", null),
-            ["mit.self.thrill"] = (90_000, 10_000, "self", ["TankBuster"], [], "war-shake-personal", null),
-            ["mit.self.holmgang"] = (240_000, 10_000, "self", ["TankBuster"], [], null, null),
-            ["mit.party.temperance"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.liturgy"] = (180_000, 20_000, "party", ["MultiHit", "Bleed", "Raidwide"], [], null, null),
-            ["mit.party.plenary"] = (60_000, 10_000, "party", ["Raidwide", "MultiHit", "Stack", "Spread"], [], null, null),
-            ["mit.ally.aquaveil"] = (60_000, 8_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.ally.benison"] = (30_000, 15_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.party.collective_unconscious"] = (60_000, 10_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.neutral_sect"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.macrocosmos"] = (180_000, 15_000, "party", ["MultiHit", "Bleed", "Raidwide"], [], null, null),
-            ["mit.party.earthly_star"] = (60_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.ally.exaltation"] = (60_000, 8_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.ally.celestial_intersection"] = (30_000, 30_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.party.sacred_soil"] = (30_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.fey_illumination"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.seraph"] = (120_000, 30_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.seraphism"] = (180_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.expedient"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.ally.excogitation"] = (45_000, 45_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.ally.protraction"] = (60_000, 10_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.party.kerachole"] = (30_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.holos"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.party.panhaima"] = (120_000, 15_000, "party", ["MultiHit", "Bleed", "Raidwide", "Spread"], [], null, null),
-            ["mit.party.philosophia"] = (180_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null),
-            ["mit.ally.taurochole"] = (45_000, 15_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.ally.haima"] = (120_000, 15_000, "ally", ["TankBuster"], [], null, null),
-            ["mit.ally.krasis"] = (60_000, 10_000, "ally", ["TankBuster"], [], null, null),
-            ["util.anti_kb"] = (120_000, 6_000, "self", ["Knockback"], [], null, null),
-            ["mit.party.feint"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "TankBuster", "Stack", "Spread"], ["Physical"], null, null),
-            ["mit.party.addle"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "TankBuster", "Stack", "Spread"], ["Magical"], null, null),
-            ["mit.self.dark_mind"] = (60_000, 10_000, "self", ["TankBuster", "Raidwide"], ["Magical"], null, null),
-            ["mit.self.camouflage"] = (90_000, 20_000, "self", ["TankBuster"], ["Physical"], null, null),
-            ["mit.self.bulwark"] = (90_000, 10_000, "self", ["TankBuster"], ["Physical"], null, null),
+            ["mit.party.troubadour"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], "ranged-party-mit", null, 1),
+            ["mit.party.natures_minne"] = (120_000, 15_000, "party", ["Bleed", "MultiHit", "Raidwide"], [], null, null, 1),
+            ["mit.party.tactician"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], "ranged-party-mit", null, 1),
+            ["mit.party.dismantle"] = (120_000, 10_000, "party", ["Raidwide", "MultiHit", "Bleed", "TankBuster", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.reprisal"] = (60_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.shake_it_off"] = (90_000, 30_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], "war-shake-personal", null, 1),
+            ["mit.self.bloodwhetting"] = (25_000, 8_000, "self", ["TankBuster"], [], "war-shake-personal", "war-intuition", 1),
+            ["mit.ally.nascent_flash"] = (25_000, 8_000, "ally", ["TankBuster"], [], null, "war-intuition", 1),
+            ["mit.self.rampart"] = (90_000, 20_000, "self", ["TankBuster"], [], null, null, 1),
+            ["mit.self.vengeance"] = (120_000, 15_000, "self", ["TankBuster"], [], "war-shake-personal", null, 1),
+            ["mit.self.thrill"] = (90_000, 10_000, "self", ["TankBuster"], [], "war-shake-personal", null, 1),
+            ["mit.self.holmgang"] = (240_000, 10_000, "self", ["TankBuster"], [], null, null, 1),
+            ["mit.party.divine_veil"] = (90_000, 30_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.passage_of_arms"] = (120_000, 18_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack"], [], null, null, 1),
+            ["mit.self.sheltron"] = (5_000, 8_000, "self", ["TankBuster"], [], null, null, 1),
+            ["mit.self.sentinel"] = (120_000, 15_000, "self", ["TankBuster"], [], "pld-major-self", null, 1),
+            ["mit.self.hallowed_ground"] = (420_000, 10_000, "self", ["TankBuster"], [], "pld-major-self", null, 1),
+            ["mit.ally.intervention"] = (10_000, 8_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.ally.cover"] = (120_000, 12_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.party.temperance"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.liturgy"] = (180_000, 20_000, "party", ["MultiHit", "Bleed", "Raidwide"], [], null, null, 1),
+            ["mit.party.plenary"] = (60_000, 10_000, "party", ["Raidwide", "MultiHit", "Stack", "Spread"], [], null, null, 1),
+            ["mit.ally.aquaveil"] = (60_000, 8_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.ally.benison"] = (30_000, 15_000, "ally", ["TankBuster"], [], null, null, 2),
+            ["mit.party.collective_unconscious"] = (60_000, 10_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.neutral_sect"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.macrocosmos"] = (180_000, 15_000, "party", ["MultiHit", "Bleed", "Raidwide"], [], null, null, 1),
+            ["mit.party.earthly_star"] = (60_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.ally.exaltation"] = (60_000, 8_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.ally.celestial_intersection"] = (30_000, 30_000, "ally", ["TankBuster"], [], null, null, 2),
+            ["mit.party.sacred_soil"] = (30_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.fey_illumination"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.seraph"] = (120_000, 30_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.seraphism"] = (180_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.expedient"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.ally.excogitation"] = (45_000, 45_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.ally.protraction"] = (60_000, 10_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.party.kerachole"] = (30_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.holos"] = (120_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.party.panhaima"] = (120_000, 15_000, "party", ["MultiHit", "Bleed", "Raidwide", "Spread"], [], null, null, 1),
+            ["mit.party.philosophia"] = (180_000, 20_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, null, 1),
+            ["mit.ally.taurochole"] = (45_000, 15_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.ally.haima"] = (120_000, 15_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["mit.ally.krasis"] = (60_000, 10_000, "ally", ["TankBuster"], [], null, null, 1),
+            ["util.anti_kb"] = (120_000, 6_000, "self", ["Knockback"], [], null, null, 1),
+            ["mit.party.feint"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "TankBuster", "Stack", "Spread"], ["Physical"], null, null, 1),
+            ["mit.party.addle"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "TankBuster", "Stack", "Spread"], ["Magical"], null, null, 1),
+            ["mit.self.manaward"] = (120_000, 20_000, "self", ["TankBuster", "Raidwide", "Stack", "Spread", "MultiHit"], [], null, null, 1),
+            ["mit.self.tengentsu"] = (15_000, 4_000, "self", ["TankBuster", "Raidwide", "Stack", "Spread", "MultiHit"], [], null, null, 1),
+            ["mit.self.dark_mind"] = (60_000, 10_000, "self", ["TankBuster", "Raidwide"], ["Magical"], null, null, 1),
+            ["mit.self.camouflage"] = (90_000, 20_000, "self", ["TankBuster"], ["Physical"], null, null, 1),
+            ["mit.self.bulwark"] = (90_000, 10_000, "self", ["TankBuster"], ["Physical"], null, null, 1),
         };
 
     /// <summary>执行 L3 能力绑定与静态 CD 推演校验。</summary>
@@ -128,7 +137,7 @@ public static class TimelineL3Validator
         var schedule = publication.Schedule ?? context.Schedule;
         if (schedule is not null)
         {
-            ValidateMitigationPlan(jobRoot, schedule, profile, origin, findings);
+            ValidateMitigationPlan(jobRoot, publication.Root, schedule, profile, origin, findings);
             ValidatePotionCooldowns(jobRoot, publication.Root, schedule, profile, origin, findings);
             ValidateBurstDowntimeOverlap(jobRoot, schedule, origin, findings);
         }
@@ -283,96 +292,74 @@ public static class TimelineL3Validator
 
     private static void ValidateMitigationPlan(
         JsonElement jobRoot,
+        TimelineNode rootNode,
         TimelineSchedule schedule,
         JobProfileDocument? profile,
         string origin,
         List<ValidationFinding> findings)
     {
-        if (!jobRoot.TryGetProperty("mitigationPlan", out var mitEl) || mitEl.ValueKind != JsonValueKind.Array)
-            return;
-
         var eventLookup = BuildEventLookup(schedule);
         var navigator = JobTimelineGenerator.PhaseGraphNavigator.Build(schedule);
         var entries = new List<ResolvedMitigationUse>();
+        var loweredPlanMultiset = new Dictionary<(string PhaseKey, long OffsetMs, string Command), int>();
 
-        var idx = 0;
-        foreach (var item in mitEl.EnumerateArray())
+        if (jobRoot.TryGetProperty("mitigationPlan", out var mitEl) && mitEl.ValueKind == JsonValueKind.Array)
         {
-            var eventId = item.GetProperty("eventId").GetString()!;
-            if (!eventLookup.TryGetValue(eventId, out var resolved))
+            var idx = 0;
+            foreach (var item in mitEl.EnumerateArray())
             {
-                findings.Add(new ValidationFinding(
-                    ValidationLevel.L3,
-                    ValidationSeverity.Error,
-                    "L3-UNKNOWN-EVENT",
-                    $"mitigationPlan[{idx}] references unknown eventId '{eventId}'.",
-                    $"{origin}#mitigationPlan[{idx}]"));
+                var eventId = item.GetProperty("eventId").GetString()!;
+                if (!eventLookup.TryGetValue(eventId, out var resolved))
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Error,
+                        "L3-UNKNOWN-EVENT",
+                        $"mitigationPlan[{idx}] references unknown eventId '{eventId}'.",
+                        $"{origin}#mitigationPlan[{idx}]"));
+                    idx++;
+                    continue;
+                }
+
+                var leadMs = item.TryGetProperty("leadMs", out var leadEl) && leadEl.ValueKind != JsonValueKind.Null
+                    ? leadEl.GetInt64()
+                    : 0L;
+                var offsetMs = item.TryGetProperty("offsetMs", out var offEl) && offEl.ValueKind != JsonValueKind.Null
+                    ? offEl.GetInt64()
+                    : resolved.Event.OffsetMs;
+                var triggerOffsetMs = Math.Max(0L, offsetMs - leadMs);
+                var phaseId = item.TryGetProperty("phaseId", out var phaseEl) && phaseEl.ValueKind != JsonValueKind.Null
+                    ? phaseEl.GetString()
+                    : resolved.PhaseId;
+
+                var command = item.TryGetProperty("command", out var cmdEl) && cmdEl.ValueKind == JsonValueKind.String
+                    ? cmdEl.GetString()!
+                    : item.TryGetProperty("setting", out var setEl) && setEl.ValueKind == JsonValueKind.String
+                        ? setEl.GetString()!
+                        : item.TryGetProperty("hotkey", out var hkEl) && hkEl.ValueKind == JsonValueKind.String
+                            ? hkEl.GetString()!
+                            : string.Empty;
+
+                var meta = ResolveMitigationMetadata(command, profile);
+                var entryOrigin = $"{origin}#mitigationPlan[{idx}]";
+                ValidateMitigationAgainstEvent(command, meta, resolved.Event, eventId, entryOrigin, findings);
+
+                entries.Add(new ResolvedMitigationUse(entries.Count, eventId, phaseId, triggerOffsetMs, command, meta, entryOrigin));
+                var multisetKey = (phaseId ?? string.Empty, triggerOffsetMs, command);
+                loweredPlanMultiset[multisetKey] = loweredPlanMultiset.GetValueOrDefault(multisetKey) + 1;
                 idx++;
-                continue;
             }
-
-            var leadMs = item.TryGetProperty("leadMs", out var leadEl) && leadEl.ValueKind != JsonValueKind.Null
-                ? leadEl.GetInt64()
-                : 0L;
-            var offsetMs = item.TryGetProperty("offsetMs", out var offEl) && offEl.ValueKind != JsonValueKind.Null
-                ? offEl.GetInt64()
-                : resolved.Event.OffsetMs;
-            var triggerOffsetMs = Math.Max(0L, offsetMs - leadMs);
-            var phaseId = item.TryGetProperty("phaseId", out var phaseEl) && phaseEl.ValueKind != JsonValueKind.Null
-                ? phaseEl.GetString()
-                : resolved.PhaseId;
-
-            var command = item.TryGetProperty("command", out var cmdEl) && cmdEl.ValueKind == JsonValueKind.String
-                ? cmdEl.GetString()!
-                : item.TryGetProperty("setting", out var setEl) && setEl.ValueKind == JsonValueKind.String
-                    ? setEl.GetString()!
-                    : item.TryGetProperty("hotkey", out var hkEl) && hkEl.ValueKind == JsonValueKind.String
-                        ? hkEl.GetString()!
-                        : string.Empty;
-
-            var meta = ResolveMitigationMetadata(command, profile);
-
-            // 检查伤害属性与机制种类匹配。
-            if (meta is not null)
-            {
-                if (meta.EffectiveDamageTypes.Count > 0 && resolved.Event.DamageType != TimelineDamageType.Unknown)
-                {
-                    var dmgName = resolved.Event.DamageType.ToString();
-                    if (!meta.EffectiveDamageTypes.Contains(dmgName, StringComparer.OrdinalIgnoreCase))
-                    {
-                        findings.Add(new ValidationFinding(
-                            ValidationLevel.L3,
-                            ValidationSeverity.Error,
-                            "L3-DAMAGE-TYPE-MISMATCH",
-                            $"Mitigation '{command}' (effectiveDamageTypes=[{string.Join(",", meta.EffectiveDamageTypes)}]) does not mitigate {resolved.Event.DamageType} event '{eventId}'.",
-                            $"{origin}#mitigationPlan[{idx}]"));
-                    }
-                }
-
-                if (meta.EffectiveAgainst.Count > 0)
-                {
-                    var kindName = resolved.Event.Kind.ToString();
-                    if (!meta.EffectiveAgainst.Contains(kindName, StringComparer.OrdinalIgnoreCase))
-                    {
-                        findings.Add(new ValidationFinding(
-                            ValidationLevel.L3,
-                            ValidationSeverity.Error,
-                            "L3-EFFECTIVE-AGAINST-MISMATCH",
-                            $"Mitigation '{command}' (effectiveAgainst=[{string.Join(",", meta.EffectiveAgainst)}]) is mismatched for {resolved.Event.Kind}/{resolved.Event.DamageType} event '{eventId}'.",
-                            $"{origin}#mitigationPlan[{idx}]"));
-                    }
-                }
-            }
-
-            entries.Add(new ResolvedMitigationUse(idx, eventId, phaseId, triggerOffsetMs, command, meta));
-            idx++;
         }
 
-        // 最坏路径 CD 可达性检查（包含乱序池双向与共享复唱组）以及互斥组检查。
+        CollectRootMitigationUses(rootNode, eventLookup, profile, origin, loweredPlanMultiset, entries, findings);
+        if (entries.Count == 0)
+            return;
+
+        // 1. 互斥组重叠检查。
         for (var i = 0; i < entries.Count; i++)
         {
             var a = entries[i];
-            if (a.Meta is null)
+            if (a.Meta is null || a.Meta.ExclusivityGroup is null || a.Meta.DurationMs <= 0)
                 continue;
 
             for (var j = 0; j < entries.Count; j++)
@@ -380,42 +367,337 @@ public static class TimelineL3Validator
                 if (i == j)
                     continue;
                 var b = entries[j];
-                if (b.Meta is null)
-                    continue;
-
-                var sameCooldownGroup = string.Equals(a.Command, b.Command, StringComparison.Ordinal)
-                    || (a.Meta.RecastGroup is not null && string.Equals(a.Meta.RecastGroup, b.Meta.RecastGroup, StringComparison.Ordinal));
-
-                if (sameCooldownGroup && a.Meta.CooldownMs > 0)
+                if (b.Meta is null
+                    || !string.Equals(a.Meta.ExclusivityGroup, b.Meta.ExclusivityGroup, StringComparison.Ordinal)
+                    || string.Equals(a.Command, b.Command, StringComparison.Ordinal))
                 {
-                    if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
-                        && gapMs < a.Meta.CooldownMs)
+                    continue;
+                }
+
+                if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
+                    && gapMs < a.Meta.DurationMs)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Warning,
+                        "L3-EXCLUSIVITY-OVERLAP",
+                        $"Exclusivity group '{a.Meta.ExclusivityGroup}' overlap between '{a.Command}' ({a.EventId}) and '{b.Command}' ({b.EventId}) with gap {gapMs}ms < duration {a.Meta.DurationMs}ms.",
+                        b.SourceOrigin));
+                }
+            }
+        }
+
+        // 2. 最坏路径 CD 可达性检查（支持多充能层数 charges、乱序池双向与共享复唱组）。
+        var groups = new Dictionary<string, List<ResolvedMitigationUse>>(StringComparer.Ordinal);
+        foreach (var entry in entries)
+        {
+            if (entry.Meta is null || entry.Meta.CooldownMs <= 0)
+                continue;
+
+            var groupKey = entry.Meta.RecastGroup is { Length: > 0 } rg ? $"rg:{rg}" : $"cmd:{entry.Command}";
+            if (!groups.TryGetValue(groupKey, out var list))
+            {
+                list = [];
+                groups[groupKey] = list;
+            }
+            list.Add(entry);
+        }
+
+        foreach (var group in groups.Values)
+        {
+            if (group.Count <= 1)
+                continue;
+
+            var charges = Math.Max(1, group[0].Meta!.Charges);
+            var cooldownMs = group[0].Meta!.CooldownMs;
+            if (charges == 1)
+            {
+                for (var i = 0; i < group.Count; i++)
+                {
+                    var a = group[i];
+                    for (var j = 0; j < group.Count; j++)
+                    {
+                        if (i == j)
+                            continue;
+                        var b = group[j];
+                        if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
+                            && gapMs < cooldownMs)
+                        {
+                            findings.Add(new ValidationFinding(
+                                ValidationLevel.L3,
+                                ValidationSeverity.Error,
+                                "L3-CD-CONFLICT",
+                                $"Cooldown conflict for '{b.Command}': min elapsed from '{a.PhaseId ?? "global"}@{a.TriggerOffsetMs}ms' ({a.EventId}) to '{b.PhaseId ?? "global"}@{b.TriggerOffsetMs}ms' ({b.EventId}) is {gapMs}ms < cooldown {cooldownMs}ms.",
+                                b.SourceOrigin));
+                        }
+                    }
+                }
+            }
+            else if (group.Count > charges)
+            {
+                ValidateMultiChargeGroup(group, charges, cooldownMs, navigator, findings);
+            }
+        }
+    }
+
+    private static void ValidateMultiChargeGroup(
+        List<ResolvedMitigationUse> group,
+        int charges,
+        long cooldownMs,
+        JobTimelineGenerator.PhaseGraphNavigator navigator,
+        List<ValidationFinding> findings)
+    {
+        var reportedTargets = new HashSet<int>();
+        var visited = new bool[group.Count];
+
+        void Dfs(int startIdx, int currentIdx, int steps, long accumulatedMs)
+        {
+            if (steps >= charges)
+            {
+                var requiredMs = (steps - charges + 1) * cooldownMs;
+                var start = group[startIdx];
+                var end = group[currentIdx];
+                var effectiveGap = accumulatedMs;
+                if (navigator.TryMinElapsedMs(start.PhaseId, start.TriggerOffsetMs, end.PhaseId, end.TriggerOffsetMs, out var directGap))
+                    effectiveGap = Math.Max(effectiveGap, directGap);
+
+                if (effectiveGap < requiredMs)
+                {
+                    if (reportedTargets.Add(end.Index))
                     {
                         findings.Add(new ValidationFinding(
                             ValidationLevel.L3,
                             ValidationSeverity.Error,
                             "L3-CD-CONFLICT",
-                            $"Cooldown conflict for '{b.Command}': min elapsed from '{a.PhaseId ?? "global"}@{a.TriggerOffsetMs}ms' ({a.EventId}) to '{b.PhaseId ?? "global"}@{b.TriggerOffsetMs}ms' ({b.EventId}) is {gapMs}ms < cooldown {a.Meta.CooldownMs}ms.",
-                            $"{origin}#mitigationPlan[{b.Index}]"));
+                            $"Cooldown conflict for {charges}-charge '{end.Command}': {steps + 1} uses between '{start.PhaseId ?? "global"}@{start.TriggerOffsetMs}ms' ({start.EventId}) and '{end.PhaseId ?? "global"}@{end.TriggerOffsetMs}ms' ({end.EventId}) span {effectiveGap}ms < required {requiredMs}ms.",
+                            end.SourceOrigin));
                     }
-                }
-                else if (a.Meta.ExclusivityGroup is not null
-                         && string.Equals(a.Meta.ExclusivityGroup, b.Meta.ExclusivityGroup, StringComparison.Ordinal)
-                         && !string.Equals(a.Command, b.Command, StringComparison.Ordinal)
-                         && a.Meta.DurationMs > 0)
-                {
-                    if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
-                        && gapMs < a.Meta.DurationMs)
-                    {
-                        findings.Add(new ValidationFinding(
-                            ValidationLevel.L3,
-                            ValidationSeverity.Warning,
-                            "L3-EXCLUSIVITY-OVERLAP",
-                            $"Exclusivity group '{a.Meta.ExclusivityGroup}' overlap between '{a.Command}' ({a.EventId}) and '{b.Command}' ({b.EventId}) with gap {gapMs}ms < duration {a.Meta.DurationMs}ms.",
-                            $"{origin}#mitigationPlan[{b.Index}]"));
-                    }
+                    return;
                 }
             }
+
+            if (steps >= group.Count - 1)
+                return;
+
+            var cur = group[currentIdx];
+            for (var nextIdx = 0; nextIdx < group.Count; nextIdx++)
+            {
+                if (visited[nextIdx])
+                    continue;
+                var next = group[nextIdx];
+                if (!navigator.TryMinElapsedMs(cur.PhaseId, cur.TriggerOffsetMs, next.PhaseId, next.TriggerOffsetMs, out var stepGap))
+                    continue;
+                if (stepGap == 0 && next.Index <= cur.Index)
+                    continue;
+
+                visited[nextIdx] = true;
+                Dfs(startIdx, nextIdx, steps + 1, accumulatedMs + stepGap);
+                visited[nextIdx] = false;
+            }
+        }
+
+        for (var i = 0; i < group.Count; i++)
+        {
+            visited[i] = true;
+            Dfs(i, i, 0, 0L);
+            visited[i] = false;
+        }
+    }
+
+    private static void ValidateMitigationAgainstEvent(
+        string command,
+        MitigationSkillMeta? meta,
+        TimelineEncounterEvent encounterEvent,
+        string eventId,
+        string entryOrigin,
+        List<ValidationFinding> findings)
+    {
+        if (meta is null)
+            return;
+
+        if (meta.EffectiveDamageTypes.Count > 0 && encounterEvent.DamageType != TimelineDamageType.Unknown)
+        {
+            var dmgName = encounterEvent.DamageType.ToString();
+            if (!meta.EffectiveDamageTypes.Contains(dmgName, StringComparer.OrdinalIgnoreCase))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-DAMAGE-TYPE-MISMATCH",
+                    $"Mitigation '{command}' (effectiveDamageTypes=[{string.Join(",", meta.EffectiveDamageTypes)}]) does not mitigate {encounterEvent.DamageType} event '{eventId}'.",
+                    entryOrigin));
+            }
+        }
+
+        if (meta.EffectiveAgainst.Count > 0)
+        {
+            var kindName = encounterEvent.Kind.ToString();
+            if (!meta.EffectiveAgainst.Contains(kindName, StringComparer.OrdinalIgnoreCase))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-EFFECTIVE-AGAINST-MISMATCH",
+                    $"Mitigation '{command}' (effectiveAgainst=[{string.Join(",", meta.EffectiveAgainst)}]) is mismatched for {encounterEvent.Kind}/{encounterEvent.DamageType} event '{eventId}'.",
+                    entryOrigin));
+            }
+        }
+    }
+
+    private static void CollectRootMitigationUses(
+        TimelineNode rootNode,
+        Dictionary<string, (TimelineEncounterEvent Event, string? PhaseId)> eventLookup,
+        JobProfileDocument? profile,
+        string origin,
+        Dictionary<(string PhaseKey, long OffsetMs, string Command), int> loweredPlanMultiset,
+        List<ResolvedMitigationUse> entries,
+        List<ValidationFinding> findings)
+    {
+        void Walk(TimelineNode node, string? currentPhaseId, long? currentStartMs, long? currentEndMs)
+        {
+            switch (node)
+            {
+                case TimelineScopeNode scope:
+                    WalkOrdered(scope.Children, currentPhaseId, currentStartMs, currentEndMs);
+                    break;
+
+                case TimelineSequenceNode seq:
+                    WalkOrdered(seq.Children, currentPhaseId, currentStartMs, currentEndMs);
+                    break;
+
+                case TimelineLoopNode loop:
+                    WalkOrdered(loop.Children, currentPhaseId, currentStartMs, currentEndMs);
+                    break;
+
+                case TimelineParallelNode par:
+                    foreach (var child in par.Children)
+                        Walk(child, currentPhaseId, currentStartMs, currentEndMs);
+                    break;
+
+                case TimelineActionNode act:
+                    RecordActionMitigations(act, currentPhaseId, currentStartMs, currentEndMs);
+                    break;
+            }
+        }
+
+        void WalkOrdered(IReadOnlyList<TimelineNode> children, string? inheritedPhaseId, long? inheritedStartMs, long? inheritedEndMs)
+        {
+            var phase = inheritedPhaseId;
+            var start = inheritedStartMs;
+            var end = inheritedEndMs;
+            foreach (var child in children)
+            {
+                if (child is TimelineWaitNode wait)
+                {
+                    var extracted = TryExtractPhaseAndWindow(wait.Condition);
+                    if (extracted.PhaseId is not null)
+                        phase = extracted.PhaseId;
+                    if (extracted.StartMs is not null)
+                    {
+                        start = extracted.StartMs;
+                        end = extracted.EndMs;
+                    }
+                }
+                else if (child is TimelineActionNode act)
+                {
+                    RecordActionMitigations(act, phase, start, end);
+                }
+                else
+                {
+                    Walk(child, phase, start, end);
+                }
+            }
+        }
+
+        void RecordActionMitigations(TimelineActionNode act, string? phaseId, long? startMs, long? endMs)
+        {
+            if (startMs is not { } triggerOffsetMs)
+                return;
+
+            foreach (var trigger in act.Actions)
+            {
+                if (trigger is not NamedCommandInvocationAction cmd)
+                    continue;
+
+                var meta = ResolveMitigationMetadata(cmd.Name, profile);
+                if (meta is null && !cmd.Name.StartsWith("mit.", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var multisetKey = (phaseId ?? string.Empty, triggerOffsetMs, cmd.Name);
+                if (loweredPlanMultiset.TryGetValue(multisetKey, out var remaining) && remaining > 0)
+                {
+                    loweredPlanMultiset[multisetKey] = remaining - 1;
+                    continue;
+                }
+
+                var matchedEvent = TryMatchRootWindowEvent(eventLookup, phaseId, triggerOffsetMs, endMs);
+                var eventLabel = matchedEvent?.Id ?? $"root@{triggerOffsetMs}ms";
+                var entryOrigin = $"{origin}#root";
+                if (matchedEvent is not null)
+                    ValidateMitigationAgainstEvent(cmd.Name, meta, matchedEvent, matchedEvent.Id, entryOrigin, findings);
+
+                entries.Add(new ResolvedMitigationUse(entries.Count, eventLabel, phaseId, triggerOffsetMs, cmd.Name, meta, entryOrigin));
+            }
+        }
+
+        Walk(rootNode, null, null, null);
+    }
+
+    private static TimelineEncounterEvent? TryMatchRootWindowEvent(
+        Dictionary<string, (TimelineEncounterEvent Event, string? PhaseId)> eventLookup,
+        string? phaseId,
+        long startMs,
+        long? endMs)
+    {
+        if (endMs is not { } winEnd || winEnd <= startMs)
+            return null;
+
+        TimelineEncounterEvent? fallback = null;
+        foreach (var (ev, evPhaseId) in eventLookup.Values)
+        {
+            if (!string.Equals(evPhaseId, phaseId, StringComparison.Ordinal))
+                continue;
+
+            if (ev.OffsetMs >= startMs && ev.OffsetMs < winEnd)
+                return ev;
+
+            if (fallback is null && ev.ImpactAtMs >= startMs && ev.OffsetMs <= winEnd)
+                fallback = ev;
+        }
+
+        return fallback;
+    }
+
+    private static (string? PhaseId, long? StartMs, long? EndMs) TryExtractPhaseAndWindow(TimelineCondition condition)
+    {
+        switch (condition)
+        {
+            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseId && phase.Operator == TimelineCompareOperator.Equal:
+                return (phase.PhaseId, null, null);
+            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseElapsedMs && phase.Operator is TimelineCompareOperator.GreaterOrEqual or TimelineCompareOperator.Greater:
+                return (null, phase.Value, null);
+            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseElapsedMs && phase.Operator is TimelineCompareOperator.Less or TimelineCompareOperator.LessOrEqual:
+                return (null, null, phase.Value);
+            case TimelineEncounterCondition enc when enc.Fact == TimelineEncounterFact.CombatElapsedMs && enc.Operator is TimelineCompareOperator.GreaterOrEqual or TimelineCompareOperator.Greater:
+                return (null, enc.Value, null);
+            case TimelineEncounterCondition enc when enc.Fact == TimelineEncounterFact.CombatElapsedMs && enc.Operator is TimelineCompareOperator.Less or TimelineCompareOperator.LessOrEqual:
+                return (null, null, enc.Value);
+            case TimelineAllCondition all:
+                string? p = null;
+                long? s = null;
+                long? e = null;
+                foreach (var op in all.Operands)
+                {
+                    var sub = TryExtractPhaseAndWindow(op);
+                    p ??= sub.PhaseId;
+                    if (sub.StartMs is { } subS)
+                        s = s is null ? subS : Math.Max(s.Value, subS);
+                    if (sub.EndMs is { } subE)
+                        e = e is null ? subE : Math.Min(e.Value, subE);
+                }
+                return (p, s, e);
+            default:
+                return (null, null, null);
         }
     }
 
@@ -629,7 +911,9 @@ public static class TimelineL3Validator
             var match = profile.MitigationProfile.FirstOrDefault(m => string.Equals(m.Command, command, StringComparison.OrdinalIgnoreCase));
             if (match is not null)
             {
-                string? recastGroup = BuiltInMitigations.TryGetValue(command, out var b) ? b.RecastGroup : null;
+                var hasBuiltIn = BuiltInMitigations.TryGetValue(command, out var b);
+                string? recastGroup = hasBuiltIn ? b.RecastGroup : null;
+                var charges = match.Charges > 1 ? match.Charges : (hasBuiltIn ? Math.Max(1, b.Charges) : 1);
                 return new MitigationSkillMeta(
                     match.CooldownMs,
                     match.DurationMs,
@@ -637,7 +921,8 @@ public static class TimelineL3Validator
                     match.EffectiveAgainst,
                     match.EffectiveDamageTypes,
                     match.ExclusivityGroup,
-                    recastGroup);
+                    recastGroup,
+                    charges);
             }
         }
 
@@ -650,7 +935,8 @@ public static class TimelineL3Validator
                 builtIn.EffectiveAgainst,
                 builtIn.EffectiveDamageTypes,
                 builtIn.ExclusivityGroup,
-                builtIn.RecastGroup);
+                builtIn.RecastGroup,
+                Math.Max(1, builtIn.Charges));
         }
 
         return null;
@@ -663,10 +949,13 @@ public static class TimelineL3Validator
             "ai.bard" => "bard",
             "ai.mch" => "machinist",
             "ai.war" => "warrior",
+            "ai.pld" => "paladin",
             "ai.whm" => "whitemage",
             "ai.sch" => "scholar",
             "ai.ast" => "astrologian",
             "ai.sge" => "sage",
+            "ai.blm" => "blackmage",
+            "ai.sam" => "samurai",
             _ => null,
         };
 
@@ -708,7 +997,8 @@ public static class TimelineL3Validator
         IReadOnlyList<string> EffectiveAgainst,
         IReadOnlyList<string> EffectiveDamageTypes,
         string? ExclusivityGroup,
-        string? RecastGroup);
+        string? RecastGroup,
+        int Charges);
 
     private sealed record ResolvedMitigationUse(
         int Index,
@@ -716,5 +1006,6 @@ public static class TimelineL3Validator
         string? PhaseId,
         long TriggerOffsetMs,
         string Command,
-        MitigationSkillMeta? Meta);
+        MitigationSkillMeta? Meta,
+        string SourceOrigin);
 }

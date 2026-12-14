@@ -29,6 +29,9 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     private const int EarthsReplyHpPercent = 80;
 
     private readonly AcrTimelineView _timeline = new();
+    private bool _hasObservedSession;
+    private uint _territoryId;
+    private ulong _runtimeSessionId;
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
     private bool _lunarOpen;
@@ -58,6 +61,9 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     public void Reset()
     {
         _timeline.Reset();
+        _hasObservedSession = false;
+        _territoryId = 0;
+        _runtimeSessionId = 0;
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         _lunarOpen = false;
@@ -86,6 +92,15 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
     public void Observe(ICombatFrame frame)
     {
+        if (_hasObservedSession
+            && (frame.Header.TerritoryId != _territoryId || frame.Header.RuntimeSessionId != _runtimeSessionId))
+        {
+            Reset();
+        }
+
+        _hasObservedSession = true;
+        _territoryId = frame.Header.TerritoryId;
+        _runtimeSessionId = frame.Header.RuntimeSessionId;
         _timeline.Refresh(timelineSource);
         var inCombat = frame.Encounter.InCombat == true;
         if (inCombat && !_inCombat)
@@ -115,8 +130,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         LunarNadiOpen = _lunarOpen;
         SolarNadiOpen = _solarOpen;
 
-        var pb = FrameQuery.Status(frame, frame.Player.ObjectId, PerfectBalanceStatus);
-        PerfectBalanceStacksNow = pb is { RemainingMs: null or > 0 } ? (pb.Value.Stacks ?? (byte)1) : (byte)0;
+        PerfectBalanceStacksNow = ReadPerfectBalanceStacks(frame);
         ActiveFormKind = PerfectBalanceStacksNow > 0 ? (byte)5
             : HasStatus(frame, FormlessFistStatus) ? (byte)4
             : HasStatus(frame, CoeurlFormStatus) ? (byte)3
@@ -215,7 +229,9 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
+        var targetEngagedOutsideCountdown = FrameQuery.IsCurrentTargetInCombat(frame)
+            && frame.Encounter.CountdownRemainingMs is not > 0;
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !targetEngagedOutsideCountdown)
             return Pull(frame, context);
 
         var target = AttackTarget(frame);
@@ -225,9 +241,21 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         var hits = NearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
+        var queueLeadMs = QueueLeadMs(frame, ActionKind.Gcd);
         var fightRemainingMs = _timeline.FightRemainingMs(timelineNowMs);
         var downtimeInMs = _timeline.NextDowntimeInMs(timelineNowMs);
-        var isDowntimeNow = _timeline.IsDowntimeAt(timelineNowMs);
+        var isDowntimeNow = _timeline.IsDowntimeAt(timelineNowMs)
+            || (queueLeadMs > 0 && downtimeInMs <= queueLeadMs);
+        if (queueLeadMs > 0
+            && target is { } preQueuedEnemy
+            && TargetAvailableRemainingMs(preQueuedEnemy, timelineNowMs) <= queueLeadMs)
+        {
+            target = null;
+            distance = null;
+            withinMeleeRange = false;
+            hostile = default;
+        }
+
         var fightEnding = fightRemainingMs <= FightEndDumpGcds * gcdMs;
         var finalGcdBeforeEndOrDowntime = fightRemainingMs <= gcdMs + ProcMarginMs
             || (downtimeInMs is > 0 && downtimeInMs <= gcdMs + ProcMarginMs);
@@ -267,7 +295,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return IntentBuild.Gcd(WindsReply.Key, hostile);
         }
 
-        var pbStacks = PerfectBalanceStacksNow;
+        var pbStacks = PerfectBalanceStacksNow > 0 ? PerfectBalanceStacksNow : ReadPerfectBalanceStacks(frame);
         var areaOnly = hits > 0 && !CanReach(frame, Bootshine, target, withinMeleeRange);
         var useAoeCombo = hits >= 3 || areaOnly;
         // 满级三目标仅魔猿用群攻，盗龙与猛豹仍按功力循环。近战够不到时保留群攻兜底。
@@ -329,6 +357,15 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return defense;
 
         var target = AttackTarget(frame);
+        var timelineNowMs = TimelineNowMs(frame);
+        var ogcdLeadMs = QueueLeadMs(frame, ActionKind.Ogcd);
+        if (ogcdLeadMs > 0
+            && target is { } preQueuedOgcdEnemy
+            && TargetAvailableRemainingMs(preQueuedOgcdEnemy, timelineNowMs) <= ogcdLeadMs)
+        {
+            target = null;
+        }
+
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var meleeReachable = CanReach(frame, Bootshine, target, withinMeleeRange);
@@ -349,9 +386,10 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         }
 
         var gcdMs = GcdDuration(frame);
-        var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = _timeline.FightRemainingMs(timelineNowMs);
         var downtimeInMs = _timeline.NextDowntimeInMs(timelineNowMs);
+        if (ogcdLeadMs > 0 && downtimeInMs <= ogcdLeadMs)
+            return ResolverResult.NoDecision;
         var fightEnding = fightRemainingMs <= FightEndDumpGcds * gcdMs;
         var downtimeSoon = downtimeInMs is > 0 && downtimeInMs <= DowntimeDumpGcds * gcdMs;
 
@@ -508,6 +546,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
         if (context.ReadBool(MonkSettings.AutoFormShift)
             && level >= FormShiftLevel
+            && ReadPerfectBalanceStacks(frame) == 0
+            && CountBeastChakras(in gauge) < BeastChakraCount
             && !HasStatus(frame, FormlessFistStatus)
             && Ready(frame, FormShift))
         {
@@ -576,7 +616,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (CountBeastChakras(in gauge) < BeastChakraCount)
             return false;
 
-        if (_lunarOpen && _solarOpen)
+        if (IsLunarNadiOpen(in gauge) && IsSolarNadiOpen(in gauge))
         {
             var rush = level >= PhantomRushLevel ? PhantomRush : TornadoKick;
             if (ReadyOnTarget(frame, rush, target, withinMeleeRange))
@@ -657,7 +697,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         bool useAoeFinishers)
     {
         // 若已有混合双命轮（梦幻斗舞）或仅有太阳命轮（需太阴），或双命轮皆无（先开太阴）：构建 3 枚同形（优先魔猿）
-        var wantDistinct = _lunarOpen && !_solarOpen;
+        var wantDistinct = IsLunarNadiOpen(in gauge) && !IsSolarNadiOpen(in gauge);
 
         if (!wantDistinct)
         {
@@ -728,7 +768,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return gauge.BeastChakra1;
 
         // 已有两枚不同兽形时若尚无太阳命轮，则改凑三异形凤凰舞（比翻天脚多 300 威力）。
-        if (!_solarOpen)
+        if (!IsSolarNadiOpen(in gauge))
             return ThirdDistinctChakra(gauge.BeastChakra1, gauge.BeastChakra2);
 
         return MonkBeastChakra.OpoOpo;
@@ -822,6 +862,12 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return ReadyOnTarget(frame, SnapPunch, target, withinMeleeRange) ? SnapPunch : null;
     }
 
+    private bool IsLunarNadiOpen(in MonkGauge gauge) =>
+        gauge.Nadi != MonkNadi.None ? (gauge.Nadi & MonkNadi.Lunar) != 0 : _lunarOpen;
+
+    private bool IsSolarNadiOpen(in MonkGauge gauge) =>
+        gauge.Nadi != MonkNadi.None ? (gauge.Nadi & MonkNadi.Solar) != 0 : _solarOpen;
+
     private void UpdateNadiTracking(ICombatFrame frame, in MonkGauge gauge)
     {
         if (frame.Player.IsDead == true)
@@ -839,21 +885,19 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             _lunarOpen = true;
             _solarOpen = true;
         }
-        else if (gauge.Nadi == MonkNadi.Lunar)
+        else if (gauge.Nadi != MonkNadi.None)
         {
-            _lunarOpen = true;
-            _solarOpen = false;
-        }
-        else if (gauge.Nadi == MonkNadi.Solar)
-        {
-            _lunarOpen = false;
-            _solarOpen = true;
+            _lunarOpen = (gauge.Nadi & MonkNadi.Lunar) != 0;
+            _solarOpen = (gauge.Nadi & MonkNadi.Solar) != 0;
+            _pendingBlitzKind = BlitzTargetKind.None;
         }
         else
         {
-            // 当 Nadi 从 Lunar/Solar 变为 None（或 MemApiJobGauge 将双命轮折算为 None）时区分是开双命轮还是刚打完梦幻斗舞。
-            var consumedBoth = FrameQuery.RecentlyUsedAction(frame, PhantomRush.Key, 1_500)
-                || FrameQuery.RecentlyUsedAction(frame, TornadoKick.Key, 1_500);
+            var consumedBoth = ((_prevNadi & MonkNadi.Lunar) != 0 && (_prevNadi & MonkNadi.Solar) != 0)
+                || FrameQuery.RecentlyUsedAction(frame, PhantomRush.Key, 1_500)
+                || FrameQuery.RecentlyUsedAction(frame, TornadoKick.Key, 1_500)
+                || (_pendingBlitzKind == BlitzTargetKind.Phantom
+                    && FrameQuery.RecentlyUsedAction(frame, MasterfulBlitz.Key, 1_500));
             if (consumedBoth)
             {
                 _lunarOpen = false;
@@ -861,30 +905,36 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 _pendingBlitzKind = BlitzTargetKind.None;
             }
             else if (_prevNadi == MonkNadi.Lunar
-                && (_pendingBlitzKind is BlitzTargetKind.Solar or BlitzTargetKind.Celestial
-                    || FrameQuery.RecentlyUsedAction(frame, RisingPhoenix.Key, 1_500)
+                && (FrameQuery.RecentlyUsedAction(frame, RisingPhoenix.Key, 1_500)
                     || FrameQuery.RecentlyUsedAction(frame, FlintStrike.Key, 1_500)
-                    || FrameQuery.RecentlyUsedAction(frame, CelestialRevolution.Key, 1_500)))
+                    || FrameQuery.RecentlyUsedAction(frame, CelestialRevolution.Key, 1_500)
+                    || (_pendingBlitzKind is BlitzTargetKind.Solar or BlitzTargetKind.Celestial
+                        && FrameQuery.RecentlyUsedAction(frame, MasterfulBlitz.Key, 1_500))))
             {
                 _lunarOpen = true;
                 _solarOpen = true;
                 _pendingBlitzKind = BlitzTargetKind.None;
             }
             else if (_prevNadi == MonkNadi.Solar
-                && (_pendingBlitzKind is BlitzTargetKind.Lunar or BlitzTargetKind.Celestial
-                    || FrameQuery.RecentlyUsedAction(frame, ElixirBurst.Key, 1_500)
+                && (FrameQuery.RecentlyUsedAction(frame, ElixirBurst.Key, 1_500)
                     || FrameQuery.RecentlyUsedAction(frame, ElixirField.Key, 1_500)
-                    || FrameQuery.RecentlyUsedAction(frame, CelestialRevolution.Key, 1_500)))
+                    || FrameQuery.RecentlyUsedAction(frame, CelestialRevolution.Key, 1_500)
+                    || (_pendingBlitzKind is BlitzTargetKind.Lunar or BlitzTargetKind.Celestial
+                        && FrameQuery.RecentlyUsedAction(frame, MasterfulBlitz.Key, 1_500))))
             {
                 _lunarOpen = true;
                 _solarOpen = true;
                 _pendingBlitzKind = BlitzTargetKind.None;
             }
-            else if (_lunarOpen && _solarOpen && _pendingBlitzKind == BlitzTargetKind.Phantom
-                && CountBeastChakras(in gauge) == 0)
+            else if (_prevNadi is MonkNadi.Lunar or MonkNadi.Solar)
             {
                 _lunarOpen = false;
                 _solarOpen = false;
+                _pendingBlitzKind = BlitzTargetKind.None;
+            }
+            else if (CountBeastChakras(in gauge) == 0)
+            {
+                // 兽形查克拉超时过期时仅清理待定必杀技标记，不抹除已开启的命轮。
                 _pendingBlitzKind = BlitzTargetKind.None;
             }
         }
@@ -1000,12 +1050,66 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
 
+    private static long QueueLeadMs(ICombatFrame frame, ActionKind kind)
+    {
+        var animLead = Math.Max(0L, frame.ExecutionWindow.AnimationLockRemainingMs ?? 0L);
+        var castLead = frame.Player.IsCasting == true ? Math.Max(0L, frame.Player.CastRemainingMs ?? 0L) : 0L;
+        var gcdLead = kind == ActionKind.Gcd ? Math.Max(0L, frame.ExecutionWindow.GcdRemainingMs ?? 0L) : 0L;
+        return Math.Max(gcdLead, Math.Max(animLead, castLead));
+    }
+
+    private long TargetAvailableRemainingMs(in EntitySnapshot target, long nowMs)
+    {
+        var remaining = _timeline.NextDowntimeInMs(nowMs);
+        if (timelineSource?.Current?.Targets is not { Count: > 0 } targets)
+            return remaining;
+
+        var matchedAny = false;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var entry = targets[i];
+            var matched = entry.ObjectId != 0 ? entry.ObjectId == target.ObjectId : entry.DataId == target.DataId;
+            if (!matched)
+                continue;
+
+            matchedAny = true;
+            remaining = Math.Min(remaining, EntryAvailableRemainingMs(entry, nowMs));
+        }
+
+        if (!matchedAny && target.IsDummy == true)
+            remaining = Math.Min(remaining, EntryAvailableRemainingMs(targets[0], nowMs));
+
+        return remaining;
+    }
+
+    private static long EntryAvailableRemainingMs(TimelineTarget entry, long nowMs)
+    {
+        var remaining = entry.DespawnMs is { } despawn ? Math.Max(0L, despawn - nowMs) : long.MaxValue;
+        var intervals = entry.Targetable;
+        if (intervals.Count == 0)
+            return remaining;
+
+        for (var j = 0; j < intervals.Count; j++)
+        {
+            var interval = intervals[j];
+            if (nowMs >= interval.StartMs && nowMs < interval.EndMs)
+                return Math.Min(remaining, interval.EndMs - nowMs);
+        }
+
+        return 0L;
+    }
+
     private static long GcdDuration(ICombatFrame frame) =>
         frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2_000;
 
+    private static byte ReadPerfectBalanceStacks(ICombatFrame frame)
+    {
+        var pb = FrameQuery.Status(frame, frame.Player.ObjectId, PerfectBalanceStatus);
+        return pb is { RemainingMs: null or > 0 } ? (pb.Value.Stacks ?? (byte)1) : (byte)0;
+    }
+
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0, SourceObjectId: var src }
-        && src == frame.Player.ObjectId;
+        FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) is > 0;
 
     private static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;

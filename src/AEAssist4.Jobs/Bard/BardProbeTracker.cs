@@ -41,7 +41,7 @@ public sealed class BardProbeTracker : IJobProbeTracker
     // 上一帧的 GCD 总时长（`muse` 用），-1 = 还没读到过。时长只在速度变化时变，"变了"就是有一层加速上/下了。
     private long _lastGcdDurationMs = -1;
 
-    // 最近一次成功提交的时刻与车道，供 `songProc.source` 的 `trait` 与 `link.soulSource` 的 `gcd` 归因。
+    // 最近一次成功提交的时刻与 lane，供 `songProc.source` 的 `trait` 与 `link.soulSource` 的 `gcd` 归因。
     private long _lastUsedAtMs;
     private ActionKind _lastUsedKind;
 

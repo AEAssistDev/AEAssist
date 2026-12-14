@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -263,10 +262,7 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(JobId.Summoner, pack.Job);
         Assert.Equal(JobGaugeKind.Summoner, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Summoner.SummonerJobFacts", throwOnError: true)!;
-        var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computed = Assert.IsType<string>(compute.Invoke(null, null));
-        Assert.Equal(computed, pack.FactsHash);
+        Assert.Equal(AEAssist4.Jobs.Summoner.SummonerJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var expectedFields = new[] { "attunement", "attunementType", "aetherflow", "summonRemainingMs", "readyMask" };
         Assert.Equal(expectedFields, pack.World.CustomGaugeFields.Select(f => f.Name));

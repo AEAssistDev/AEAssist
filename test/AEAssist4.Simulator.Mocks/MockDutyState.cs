@@ -3,7 +3,7 @@ using Dalamud.Plugin.Services;
 using Lumina.Excel;
 using Lumina.Excel.Sheets;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // 副本开始状态由世界快照供给，模拟器不发送 Dalamud 副本事件。
 internal sealed class MockDutyState(SimulatedCombatWorld world) : IDutyState

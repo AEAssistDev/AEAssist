@@ -191,7 +191,8 @@ public static class TankMitigationPlanner
 
         var player = frame.Player.ObjectId;
         var hasReprisal = request.CasterObjectId != 0
-            && TankMitigationQuery.HasStatusCoveringImpact(frame, request.CasterObjectId, reprisalStatus, remaining);
+            ? TankMitigationQuery.HasStatusCoveringImpact(frame, request.CasterObjectId, reprisalStatus, remaining)
+            : TankMitigationQuery.HasNearbyReprisalCoveringImpact(frame, reprisalStatus, remaining, reprisalRadiusYalms);
         var hasPartyShield = TankMitigationQuery.HasAnyStatusCoveringImpact(frame, player, partyShieldStatuses, remaining);
         var reprisalReady = FrameQuery.ActionReady(frame, reprisalAction.Key)
             && TankMitigationQuery.CanReprisalHit(frame, request.CasterObjectId, reprisalRadiusYalms);

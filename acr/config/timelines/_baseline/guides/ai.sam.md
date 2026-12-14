@@ -91,4 +91,4 @@
 - [Samurai DPS Rotation, Openers, and Abilities — Dawntrail 7.5（Icy Veins）](https://www.icy-veins.com/ffxiv/samurai-pve-dps-rotation-openers-abilities) — 2.14 与 2.08 两套循环的差异、奇偶分钟爆发的具体技能序、以提前明镜补闪修复掉 GCD 的做法。
 - [侍のちょっとしたコツまとめ（Lodestone）](https://eu.finalfantasyxiv.com/lodestone/character/34194136/blog/5383904) — 彼岸花按「剩余时间是否够 60 秒」决定续否、心眼（天眼通）在 boss 咏唱约 80% 时交、方向指定失误 -50 威力、剑气与剑压不可溢出的优先级。
 
-以上四份来源均在 2026-12-12 实际抓取（HTTP 200），未使用二手转述；本指南的所有数值口径与 `acr/config/job-profiles/samurai.json` 一致。
+以上四份来源均在 2026-12-12 实际捕获（HTTP 200），未使用二手转述；本指南的所有数值口径与 `acr/config/job-profiles/samurai.json` 一致。

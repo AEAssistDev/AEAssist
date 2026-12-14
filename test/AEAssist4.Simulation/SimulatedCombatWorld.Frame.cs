@@ -60,15 +60,61 @@ public sealed partial class SimulatedCombatWorld
 
     public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count)
     {
-        if (_sourceLost || _partyCount > destination.Length)
+        var required = _partyCount > 0 ? _partyCount : 1;
+        if (_sourceLost || required > destination.Length)
         {
             count = 0;
             return false;
         }
-        _party.AsSpan(0, _partyCount).CopyTo(destination);
+
+        if (_partyCount == 0)
+        {
+            destination[0] = OverlayPlayerOntoPartyMember(new PartyMemberSnapshot(
+                1,
+                _player.ObjectId,
+                _player.Job,
+                _player.Level,
+                _player.CurrentHp,
+                _player.MaxHp,
+                _player.CurrentMp,
+                _player.MaxMp,
+                _player.IsDead));
+            count = 1;
+            return true;
+        }
+
+        for (var index = 0; index < _partyCount; index++)
+        {
+            var member = _party[index];
+            destination[index] = member.ObjectId == _player.ObjectId
+                ? OverlayPlayerOntoPartyMember(member)
+                : member;
+        }
         count = _partyCount;
         return true;
     }
+
+    private PartyMemberSnapshot OverlayPlayerOntoPartyMember(in PartyMemberSnapshot member) =>
+        new(
+            member.Slot,
+            _player.ObjectId,
+            _player.Job,
+            _player.Level,
+            _player.CurrentHp,
+            _player.MaxHp,
+            _player.CurrentMp,
+            _player.MaxMp,
+            _player.IsDead)
+        {
+            Role = _player.Role ?? member.Role,
+            PositionYalms = _player.PositionYalms,
+            FacingRadians = _player.FacingRadians,
+            HitboxRadiusYalms = _player.HitboxRadiusYalms,
+            IsCasting = CastingActionId != 0,
+            CastActionId = CastingActionId == 0 ? null : CastingActionId,
+            CastRemainingMs = CastRemainingMs,
+            IsTargetable = !_player.IsDead
+        };
 
     public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count)
     {
@@ -188,9 +234,13 @@ public sealed partial class SimulatedCombatWorld
         // 分辨"未声明"与"等级不够"正是靠 Availability 与这一位一起看（前者是 Unavailable、这一位为 null，
         // 后者是 Available + IsUnlocked false），`ActionBlockedBy` 据此分别报 NotDeclared 与 Locked。
         // 等级判定走 `IsLevelEnoughFor(spec)`：spec 就是上面按 `resolved` 查出来的那一条，不再解析一次 id。
+        var usable = unlocked && (IsReady(resolved)
+            || (entry.Kind == (byte)AEAssist4.CombatRoutine.Contracts.ActionKind.Gcd
+                && entry.TargetCompatibility != (byte)ActionTargetCompatibility.Ground
+                && CanQueueGcd(resolved, readyInMs)));
         return new ActionStateSnapshot(entry.Key, Availability.Available, entry.CanonicalId, resolved,
             IsUnlocked: unlocked,
-            IsUsable: IsReady(resolved),
+            IsUsable: usable,
             // 总时长是单次复唱（多充能技能报的是单层时长），剩余是"还要多久才能按"，
             // 下一层是"再攒一层要多久"——三个事实各答各的，别互相顶替。
             CooldownDurationMs: recast.PerChargeMs,

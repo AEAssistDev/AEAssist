@@ -11,6 +11,9 @@ internal static class BeastmasterPolicy
 {
     private const long PrePullBattlehornLeadMs = 3_000;
     private const long ProcMarginMs = 250;
+    private const long TargetExitSafetyMs = 150;
+    private const long KinshipSpendGuardMs = 1_500;
+    private const float PreQueueRangeBufferYalms = 0.75f;
 
     public static ResolverResult Always(ICombatFrame frame, IResolverContext context)
     {
@@ -32,7 +35,12 @@ internal static class BeastmasterPolicy
         return prePull ? summon : ResolverResult.Execute(summon.Intent with { AllowIdleOgcd = true });
     }
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, BeastmasterDefense defense, AcrTimelineView? timeline = null)
+    public static ResolverResult Gcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        BeastmasterDefense defense,
+        AcrTimelineView? timeline = null,
+        TimelineSchedule? schedule = null)
     {
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
@@ -40,47 +48,68 @@ internal static class BeastmasterPolicy
         if (level >= BeastTechLevel && defense.ShouldUseBeastTech(frame) && Ready(frame, BeastTech))
             return IntentBuild.Gcd(BeastTech.Key, ActionTarget.Self);
 
+        var timelineNowMs = TimelineNowMs(frame);
+        if (timeline?.IsDowntimeAt(timelineNowMs) == true)
+            return ResolverResult.NoDecision;
+
         var target = AttackTarget(frame);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
-        var withinMeleeRange = distance is <= MeleeRange;
+        var queueLeadMs = QueueLeadMs(frame, ActionKind.Gcd);
+        var targetAvailableMs = target is { } liveTarget
+            ? TargetAvailableRemainingMs(timeline, schedule, liveTarget, timelineNowMs)
+            : 0L;
+        if (queueLeadMs > 0 && targetAvailableMs <= queueLeadMs + TargetExitSafetyMs)
+            return ResolverResult.NoDecision;
+
+        var effectiveMeleeRange = queueLeadMs > 0 ? MathF.Max(0.5f, MeleeRange - PreQueueRangeBufferYalms) : MeleeRange;
+        var effectiveCaptureRange = queueLeadMs > 0 ? MathF.Max(0.5f, CaptureRange - PreQueueRangeBufferYalms) : CaptureRange;
+        var withinMeleeRange = distance is { } meleeDistance && meleeDistance <= effectiveMeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
 
         if (!frame.IsProactiveAttack && context.ReadBool(BeastmasterSettings.AutoCapture)
             && target is { IsBoss: not true, IsDummy: not true }
             && FrameQuery.HpPercent(target.Value) is <= 30
             && FrameQuery.Status(frame, target.Value.ObjectId, CapturableDebuffStatus) is null
-            && ReadyOnTarget(frame, Capture, target, distance is <= CaptureRange))
+            && ReadyOnTarget(frame, Capture, target, distance is { } capDist && capDist <= effectiveCaptureRange, allowFallbackReach: queueLeadMs == 0))
         {
             return IntentBuild.Gcd(Capture.Key, hostile);
         }
 
-        if (context.ReadBool(BeastmasterSettings.AutoBeastTech)
-            && BeastmasterDefense.HasAnyBorrowedInstinct(frame)
-            && Ready(frame, BeastTech))
-        {
-            return IntentBuild.Gcd(BeastTech.Key, ActionTarget.Self);
-        }
-
         var gauge = frame.JobGauge?.Beastmaster;
         if (!frame.IsProactiveAttack && gauge is { TpGauge: >= TpCost }
-            && PickInstinctualAxe(frame, level, gauge.Value.CurrentAffinity, target, withinMeleeRange) is { } axe)
+            && PickInstinctualAxe(frame, level, gauge.Value.CurrentAffinity, target, withinMeleeRange, allowFallbackReach: queueLeadMs == 0) is { } axe)
         {
             return IntentBuild.Gcd(axe.Key, hostile);
         }
 
         var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
-        if (combo == Bite.CanonicalId && ReadyOnTarget(frame, ShieldSplitter, target, withinMeleeRange))
+        if (!frame.IsProactiveAttack
+            && combo == 0
+            && target is not null
+            && withinMeleeRange
+            && context.ReadBool(BeastmasterSettings.AutoBeastTech)
+            && defense.CanUseAutoBeastTech(frame)
+            && Ready(frame, BeastTech))
+        {
+            return IntentBuild.Gcd(BeastTech.Key, ActionTarget.Self);
+        }
+
+        if (combo == Bite.CanonicalId && ReadyOnTarget(frame, ShieldSplitter, target, withinMeleeRange, allowFallbackReach: queueLeadMs == 0))
             return IntentBuild.Gcd(ShieldSplitter.Key, hostile);
 
-        if (combo == Smash.CanonicalId && ReadyOnTarget(frame, Bite, target, withinMeleeRange))
+        if (combo == Smash.CanonicalId && ReadyOnTarget(frame, Bite, target, withinMeleeRange, allowFallbackReach: queueLeadMs == 0))
             return IntentBuild.Gcd(Bite.Key, hostile);
 
-        return ReadyOnTarget(frame, Smash, target, withinMeleeRange)
+        return ReadyOnTarget(frame, Smash, target, withinMeleeRange, allowFallbackReach: queueLeadMs == 0)
             ? IntentBuild.Gcd(Smash.Key, hostile)
             : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public static ResolverResult Ogcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline = null,
+        TimelineSchedule? schedule = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -97,6 +126,13 @@ internal static class BeastmasterPolicy
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
         var dumpBeforeFightEnd = fightRemainingMs <= 3 * gcdMs;
+        var queueLeadMs = QueueLeadMs(frame, ActionKind.Ogcd);
+        var targetAvailableMs = target is { } liveTarget
+            ? TargetAvailableRemainingMs(timeline, schedule, liveTarget, timelineNowMs)
+            : 0L;
+        var canTargetHostileOgcd = timeline?.IsDowntimeAt(timelineNowMs) != true
+            && (queueLeadMs == 0 || targetAvailableMs > queueLeadMs + TargetExitSafetyMs);
+        var rangeMargin = queueLeadMs > 0 ? PreQueueRangeBufferYalms : 0f;
 
         var gauge = frame.JobGauge?.Beastmaster;
         var hasFamiliar = gauge is { ActiveBattlehorn: > 0 };
@@ -104,9 +140,10 @@ internal static class BeastmasterPolicy
         var raid = BeastmasterPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
 
-        if (hasFamiliar
+        if (canTargetHostileOgcd
+            && hasFamiliar
             && gauge is { PetTpGauge: >= PetTpCost }
-            && ReadyOnTarget(frame, SignatureMove, target, distance is <= SignatureMoveRange))
+            && ReadyOnTarget(frame, SignatureMove, target, distance is { } sigDist && sigDist <= SignatureMoveRange - rangeMargin, allowFallbackReach: queueLeadMs == 0))
         {
             return IntentBuild.Ogcd(SignatureMove.Key, target: hostile);
         }
@@ -146,27 +183,38 @@ internal static class BeastmasterPolicy
                 return SelfOgcd(Encouragement);
         }
 
-        if (hasFamiliar && HasStatus(frame, KinshipStatus) && Ready(frame, Release))
+        var canSpendKinship = hasFamiliar && CanSpendKinship(frame);
+        if (canSpendKinship
+            && frame.AutoMitigationEnabled
+            && BeastmasterDefense.NeedsDefensiveBorrow(frame)
+            && BeastmasterDefense.IsDefensiveHornConfigured(frame)
+            && Ready(frame, Borrow))
+        {
+            return SelfOgcd(Borrow);
+        }
+
+        if (canSpendKinship && Ready(frame, Release))
             return SelfOgcd(Release);
 
-        if (hasFamiliar
-            && HasStatus(frame, KinshipStatus)
+        if (canSpendKinship
             && !BeastmasterDefense.HasAnyBorrowedInstinct(frame)
             && Ready(frame, Borrow))
         {
             return SelfOgcd(Borrow);
         }
 
-        if (ReadyOnTarget(frame, ShieldBash, target, distance is <= ShieldBashRange)
+        if (canTargetHostileOgcd
+            && ReadyOnTarget(frame, ShieldBash, target, distance is { } bashDist && bashDist <= ShieldBashRange - rangeMargin, allowFallbackReach: queueLeadMs == 0)
             && (distance is > MeleeRange || hits >= 2 || raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd || !expectedSoon))
         {
             return IntentBuild.Ogcd(ShieldBash.Key, target: hostile);
         }
 
-        if (context.ReadBool(BeastmasterSettings.UseFinalSting)
+        if (canTargetHostileOgcd
+            && context.ReadBool(BeastmasterSettings.UseFinalSting)
             && hasFamiliar
             && fightRemainingMs <= 2 * gcdMs
-            && ReadyOnTarget(frame, FinalSting, target, distance is <= FinalStingRange))
+            && ReadyOnTarget(frame, FinalSting, target, distance is { } stingDist && stingDist <= FinalStingRange - rangeMargin, allowFallbackReach: queueLeadMs == 0))
         {
             return IntentBuild.Ogcd(FinalSting.Key, target: hostile);
         }
@@ -179,7 +227,8 @@ internal static class BeastmasterPolicy
         byte level,
         BeastmasterAffinity gaugeAffinity,
         EntitySnapshot? target,
-        bool withinMeleeRange)
+        bool withinMeleeRange,
+        bool allowFallbackReach = true)
     {
         var activeAffinity = ResolveAffinity(frame, gaugeAffinity);
         // 满技力时用与协作技二式相反的属性接三式，优先不附带突进的两招。
@@ -187,10 +236,10 @@ internal static class BeastmasterPolicy
         {
             var finishLife = HasStatus(frame, CollaborationRuinStatus) || activeAffinity == BeastmasterAffinity.Moonstalker;
             var finisher = finishLife ? SpinningAxe : GaleAxe;
-            if (ReadyOnTarget(frame, finisher, target, withinMeleeRange))
+            if (ReadyOnTarget(frame, finisher, target, withinMeleeRange, allowFallbackReach))
                 return finisher;
             var alternate = finishLife ? MountainBuster : ColdWind;
-            if (ReadyOnTarget(frame, alternate, target, withinMeleeRange))
+            if (ReadyOnTarget(frame, alternate, target, withinMeleeRange, allowFallbackReach))
                 return alternate;
         }
         var preferred = activeAffinity switch
@@ -202,16 +251,16 @@ internal static class BeastmasterPolicy
             _ => level >= GaleAxeLevel ? GaleAxe : MountainBuster
         };
 
-        if (ReadyOnTarget(frame, preferred, target, withinMeleeRange))
+        if (ReadyOnTarget(frame, preferred, target, withinMeleeRange, allowFallbackReach))
             return preferred;
 
-        if (ReadyOnTarget(frame, GaleAxe, target, withinMeleeRange))
+        if (ReadyOnTarget(frame, GaleAxe, target, withinMeleeRange, allowFallbackReach))
             return GaleAxe;
-        if (ReadyOnTarget(frame, SpinningAxe, target, withinMeleeRange))
+        if (ReadyOnTarget(frame, SpinningAxe, target, withinMeleeRange, allowFallbackReach))
             return SpinningAxe;
-        if (ReadyOnTarget(frame, ColdWind, target, withinMeleeRange))
+        if (ReadyOnTarget(frame, ColdWind, target, withinMeleeRange, allowFallbackReach))
             return ColdWind;
-        if (ReadyOnTarget(frame, MountainBuster, target, withinMeleeRange))
+        if (ReadyOnTarget(frame, MountainBuster, target, withinMeleeRange, allowFallbackReach))
             return MountainBuster;
 
         return null;
@@ -248,13 +297,77 @@ internal static class BeastmasterPolicy
         ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
         && Accepts(action, id);
 
-    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
-        Ready(frame, action) && CanReach(frame, action, target, withinRange);
+    internal static bool CanSpendKinship(ICombatFrame frame) =>
+        HasStatus(frame, KinshipStatus)
+        && !FrameQuery.RecentlyUsedAction(frame, Borrow.Key, KinshipSpendGuardMs)
+        && !FrameQuery.RecentlyUsedAction(frame, Release.Key, KinshipSpendGuardMs);
 
-    private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
+    private static long QueueLeadMs(ICombatFrame frame, ActionKind kind)
+    {
+        var animLead = Math.Max(0L, frame.ExecutionWindow.AnimationLockRemainingMs ?? 0L);
+        var castLead = frame.Player.IsCasting == true ? Math.Max(0L, frame.Player.CastRemainingMs ?? 0L) : 0L;
+        var gcdLead = kind == ActionKind.Gcd ? Math.Max(0L, frame.ExecutionWindow.GcdRemainingMs ?? 0L) : 0L;
+        return Math.Max(gcdLead, Math.Max(animLead, castLead));
+    }
+
+    private static long TargetAvailableRemainingMs(
+        AcrTimelineView? timeline,
+        TimelineSchedule? schedule,
+        in EntitySnapshot target,
+        long nowMs)
+    {
+        var remaining = timeline?.NextDowntimeInMs(nowMs) ?? long.MaxValue;
+        if (schedule?.Targets is not { Count: > 0 } targets)
+            return remaining;
+
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var entry = targets[i];
+            var matched = entry.ObjectId != 0 ? entry.ObjectId == target.ObjectId : entry.DataId == target.DataId;
+            if (!matched)
+                continue;
+
+            if (entry.DespawnMs is { } despawn)
+                remaining = Math.Min(remaining, Math.Max(0L, despawn - nowMs));
+
+            var intervals = entry.Targetable;
+            if (intervals.Count > 0)
+            {
+                var windowEnd = 0L;
+                for (var j = 0; j < intervals.Count; j++)
+                {
+                    var interval = intervals[j];
+                    if (nowMs >= interval.StartMs && nowMs < interval.EndMs)
+                    {
+                        windowEnd = interval.EndMs - nowMs;
+                        break;
+                    }
+                }
+
+                remaining = Math.Min(remaining, windowEnd);
+            }
+        }
+
+        return remaining;
+    }
+
+    private static bool ReadyOnTarget(
+        ICombatFrame frame,
+        in ActionCatalogEntry action,
+        EntitySnapshot? target,
+        bool withinRange,
+        bool allowFallbackReach = true) =>
+        Ready(frame, action) && CanReach(frame, action, target, withinRange, allowFallbackReach);
+
+    private static bool CanReach(
+        ICombatFrame frame,
+        in ActionCatalogEntry action,
+        EntitySnapshot? target,
+        bool withinRange,
+        bool allowFallbackReach = true) =>
         target is { } enemy
         && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
-        && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
+        && (withinRange || (allowFallbackReach && frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true));
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
