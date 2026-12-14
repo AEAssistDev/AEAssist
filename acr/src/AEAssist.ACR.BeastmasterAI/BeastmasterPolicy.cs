@@ -45,7 +45,7 @@ internal static class BeastmasterPolicy
         var withinMeleeRange = distance is <= MeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
 
-        if (context.ReadBool(BeastmasterSettings.AutoCapture)
+        if (!frame.IsProactiveAttack && context.ReadBool(BeastmasterSettings.AutoCapture)
             && target is { IsBoss: not true, IsDummy: not true }
             && FrameQuery.HpPercent(target.Value) is <= 30
             && FrameQuery.Status(frame, target.Value.ObjectId, CapturableDebuffStatus) is null
@@ -62,7 +62,7 @@ internal static class BeastmasterPolicy
         }
 
         var gauge = frame.JobGauge?.Beastmaster;
-        if (gauge is { TpGauge: >= TpCost }
+        if (!frame.IsProactiveAttack && gauge is { TpGauge: >= TpCost }
             && PickInstinctualAxe(frame, level, gauge.Value.CurrentAffinity, target, withinMeleeRange) is { } axe)
         {
             return IntentBuild.Gcd(axe.Key, hostile);

@@ -61,7 +61,7 @@ internal static class WarriorPolicy
         var ruinationReady = HasStatus(frame, RuinationReadyStatus)
             && CanReach(frame, HeavySwing, target, withinMeleeRange)
             && ReadyOnTarget(frame, Ruination, target, withinMeleeRange);
-        var rendReady = HasStatus(frame, RendReadyStatus)
+        var rendReady = !frame.IsProactiveAttack && HasStatus(frame, RendReadyStatus)
             && CanReach(frame, HeavySwing, target, withinMeleeRange)
             && ReadyOnTarget(frame, Rend, target, withinMeleeRange);
         var chaos = beast is >= BeastCost && HasStatus(frame, NascentChaosStatus)

@@ -7,7 +7,7 @@ using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 脱战时只有 ACR 声明的 Pull 队列可发起动作，倒计时仍按预拉规则处理。
+// 脱战优先准备；主动攻击获准后才进入常规队列，倒计时仍按预拉规则处理。
 public sealed class OutOfCombatGateTests
 {
     // 真机脱战时游戏明确报 InCombat=false；帧来源不覆写遭遇快照时是 Unknown，走不到这条 gate。
@@ -25,6 +25,47 @@ public sealed class OutOfCombatGateTests
 
         Assert.Empty(scheduler.Attempts);
         Assert.Equal(0, rotation.Calls);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public void RegularLanesRequireAnAuthorizedTargetAndKeepRealCombatState(bool enabled, bool ignored)
+    {
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { ProactiveAttackEnabled = enabled }, null);
+        var rotation = new LaneProbe();
+        var enemy = CombatRoutineServiceFixture.Enemy(8, 100) with
+        {
+            InCombat = false, IsDead = false, IsTargetable = true, HasIgnoreMarker = ignored, CurrentHp = 100, MaxHp = 100
+        };
+        WithOutOfCombatFrame(frame => scheduler.ExecuteFrame(frame with
+        {
+            CurrentTarget = new(8), Entities = new[] { enemy }, EntityIndex = default
+        }, State(100, gcd: 0), new Host(), rotation, true, false));
+
+        Assert.Equal(("pull", false, (bool?)false), rotation.Seen[0]);
+        if (!enabled || ignored)
+            Assert.Single(rotation.Seen);
+        else
+        {
+            Assert.Equal(("always", true, (bool?)false), rotation.Seen[1]);
+            Assert.Equal(("gcd", true, (bool?)false), rotation.Seen[2]);
+        }
+    }
+
+    // 在回调内记录帧状态，不持有宿主复用的帧视图。
+    private sealed class LaneProbe() : TestRotation(Intent(10))
+    {
+        public List<(string Key, bool Proactive, bool? InCombat)> Seen { get; } = [];
+        public override IReadOnlyList<ResolverRegistration> ResolverRegistrations =>
+            [new("pull", ResolverLane.Pull), new("always", ResolverLane.Always), new("gcd", ResolverLane.Gcd)];
+
+        public override ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
+        {
+            Seen.Add((resolverKey, frame.IsProactiveAttack, frame.Encounter.InCombat));
+            return ResolverResult.NoDecision;
+        }
     }
 
     [Fact]

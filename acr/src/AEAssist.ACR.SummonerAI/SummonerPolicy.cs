@@ -131,7 +131,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
             return PickPrecombatGcd(frame, level, gauge);
 
         // 宝石兽未同行时优先补召。
@@ -180,7 +180,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         var timelineHold = IsTimelineBurstHeld(nowMs, fightRemainingMs)
             && !frame.BurstDisabled
             && _timeline.NextAllowedBurstInMs(nowMs) <= 6_000;
-        if (gauge.SummonRemainingMs <= 0 && !holdDemiForDowntime && !timelineHold && fightRemainingMs > 3_000)
+        if (!frame.IsProactiveAttack && gauge.SummonRemainingMs <= 0 && !holdDemiForDowntime && !timelineHold && fightRemainingMs > 3_000)
         {
             if (PickDemiSummon(frame, level, native, forecast) is { Outcome: ResolverOutcome.Execute } summonDemi)
                 return summonDemi;
@@ -190,7 +190,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         if (Ready(frame, CrimsonStrike, native, forecast) && CanReachMelee(frame, target))
             return Hit(CrimsonStrike);
 
-        if (Ready(frame, CrimsonCyclone, native, forecast))
+        if (!frame.IsProactiveAttack && Ready(frame, CrimsonCyclone, native, forecast))
             return Hit(CrimsonCyclone);
 
         var slipstreamSafe = swift || (!moving
@@ -251,7 +251,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             && frame.Player.IsMoving != true && Ready(frame, SummonCarbuncle))
             return SelfGcd(SummonCarbuncle);
 
-        // 补召以自身为目标；攻击意图由宿主按目标战斗状态和主动攻击开关放行。
+        // 脱战跟随已开怪的目标；Pull 队列只保留补召，主动攻击走常规循环。
         return OpeningAttack(frame, level);
     }
 

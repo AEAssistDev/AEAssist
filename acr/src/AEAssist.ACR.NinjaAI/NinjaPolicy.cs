@@ -81,7 +81,7 @@ internal sealed class NinjaPolicy
             return ResolverResult.NoDecision;
         }
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
         {
             if (_mudraGoal == MudraGoal.Suiton && HasStatus(frame, MudraStatus)
                 && context.ReadBool(NinjaSettings.CountdownPull)
@@ -541,7 +541,7 @@ internal sealed class NinjaPolicy
             return true;
         }
 
-        if (ReadyOnTarget(frame, ForkedRaiju, target, distance is <= RangedReach))
+        if (!frame.IsProactiveAttack && ReadyOnTarget(frame, ForkedRaiju, target, distance is <= RangedReach))
         {
             result = IntentBuild.Gcd(ForkedRaiju.Key, hostile);
             return true;

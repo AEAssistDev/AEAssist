@@ -173,7 +173,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (!forecast && !frame.ExecutionWindow.CanSubmitGcd)
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
             return forecast ? ResolverResult.NoDecision : PickPull(frame, context);
 
         if (!TryState(frame, out var level, out var gauge)

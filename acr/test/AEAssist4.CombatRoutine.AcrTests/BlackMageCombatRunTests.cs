@@ -31,6 +31,19 @@ public sealed class BlackMageCombatRunTests
     }
 
     [Fact]
+    public void ProactiveAttackOpensWithFireIIIOnAnUnengagedTarget()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 5_000, startsOutOfCombat: true, proactiveAttack: true);
+        Assert.Equal(152u, attempts.First().ActualId);
+    }
+
+    [Fact]
+    public void UnengagedTargetIsNotAttackedByDefault()
+    {
+        Assert.Empty(Run(100, enemyCount: 1, duration: 5_000, startsOutOfCombat: true));
+    }
+
+    [Fact]
     public void CountdownPrecastsFireIIIAndOpensWithThunderLeyLinesTriplecastAndFlareStar()
     {
         var attempts = Run(100, enemyCount: 1, duration: 62_000, countdownMs: 15_000);
@@ -417,13 +430,14 @@ public sealed class BlackMageCombatRunTests
 
     private static ActionAttempt[] Run(byte level, int enemyCount, int duration, int? countdownMs = null,
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
-        Action<SimulatedCombatWorld>? inspect = null, TimelineSchedule? timeline = null)
+        Action<SimulatedCombatWorld>? inspect = null, TimelineSchedule? timeline = null,
+        bool startsOutOfCombat = false, bool proactiveAttack = false)
     {
         var pack = JobCatalog.For(JobId.BlackMage)!;
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.BlackMage, Level = 100, Role = JobRole.MagicDps });
         world.SetSpellSpeed(850);
-        var inCombat = countdownMs is null;
+        var inCombat = !startsOutOfCombat && countdownMs is null;
         world.SetEncounter(world.Encounter with
         {
             InCombat = inCombat,
@@ -493,6 +507,8 @@ public sealed class BlackMageCombatRunTests
             combat.IsEnabled = false;
             host.MockFramework.TriggerFrame();
             combat.IsEnabled = true;
+            if (proactiveAttack)
+                combat.IsProactiveAttackEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = !dutyTargeting;
 

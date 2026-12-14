@@ -215,7 +215,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
             return Pull(frame, context);
 
         var target = AttackTarget(frame);

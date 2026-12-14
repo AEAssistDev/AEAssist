@@ -15,32 +15,35 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
 
     public void Reset() => _resolvers.Reset();
 
-    // 主动开怪只运行 Pull 队列。倒计时由常规队列产出显式标记的预拉意图。
+    // 脱战优先运行 Pull 准备队列，授权后按原顺序追加常规队列。倒计时由常规队列产出显式标记的预拉意图。
     public (ActionIntent? Intent, bool StopFrame) Resolve(
         IRotationCallbackHost rotation,
         FrameView callbackFrame,
         long epoch,
         in ExecutionWindow window,
-        bool pullOnly = false,
+        bool outOfCombat = false,
         bool allowProactiveAttack = false,
         bool prePullOnly = false,
         CastSubmissionGate castGate = default)
     {
-        if (pullOnly && !window.CanSubmitGcd && !window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
+        if (outOfCombat && !window.CanSubmitGcd && !window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
             return (null, false);
 
         _resolvers.Ensure(rotation);
-        Span<ResolverLane> lanes = stackalloc ResolverLane[3];
-        var laneCount = 1;
-        lanes[0] = pullOnly ? ResolverLane.Pull : ResolverLane.Always;
-        if (!pullOnly)
+        Span<ResolverLane> lanes = stackalloc ResolverLane[4];
+        var laneCount = 0;
+        if (outOfCombat)
+            lanes[laneCount++] = ResolverLane.Pull;
+        if (!outOfCombat || allowProactiveAttack && CanEngage(callbackFrame))
         {
+            lanes[laneCount++] = ResolverLane.Always;
             if (window.CanSubmitGcd) lanes[laneCount++] = ResolverLane.Gcd;
             // 按宿主策略已经没有插槽容量时不必再问 oGCD 规则（意图级的三插放宽只走 plan 路径）。
             if (window.CanSubmitOgcd) lanes[laneCount++] = ResolverLane.Ogcd;
         }
         for (var laneIndex = 0; laneIndex < laneCount; laneIndex++)
         {
+            var proactive = outOfCombat && lanes[laneIndex] != ResolverLane.Pull;
             var laneRegistrations = _resolvers.ForLane(lanes[laneIndex]);
             for (var index = 0; index < laneRegistrations.Length; index++)
             {
@@ -51,6 +54,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                 ResolverResult result;
                 try
                 {
+                    if (proactive) callbackFrame.IsProactiveAttack = true;
                     result = rotation.Resolve(callbackFrame, registration.Key, epoch);
                 }
                 catch (Exception exception)
@@ -62,13 +66,20 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
                     diagnostics.EmitResolverFault(registration.Key, exception, callbackFrame.Header.SampledAtMs);
                     result = ResolverResult.NoDecision;
                 }
-                if (pullOnly && (result.Outcome == ResolverOutcome.PlanRequest
+                finally
+                {
+                    if (proactive) callbackFrame.IsProactiveAttack = false;
+                }
+                if (proactive && result.Outcome == ResolverOutcome.Execute
+                    && !AllowsProactiveIntent(callbackFrame, result.Intent, rotation.ActionCatalog))
+                    continue;
+                if (outOfCombat && (result.Outcome == ResolverOutcome.PlanRequest
                     || result.Outcome == ResolverOutcome.Execute
                         && (result.Intent.Lane == ActionLane.Utility || !ExecutionWindowGates.Allows(result.Intent, window))))
                     continue;
                 if (result.Outcome == ResolverOutcome.Execute &&
                     (CombatActionToggleGate.RejectionReason(callbackFrame, result.Intent, rotation.ActionCatalog,
-                        preparationOnly: pullOnly && !allowProactiveAttack) != ErrorCode.None
+                        preparationOnly: outOfCombat && !allowProactiveAttack) != ErrorCode.None
                      || castGate.Blocks(callbackFrame, result.Intent)))
                     continue;
                 if (result.Outcome != ResolverOutcome.NoDecision)
@@ -110,5 +121,31 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
         }
 
         return (null, false);
+    }
+
+    private static bool CanEngage(ICombatFrame frame) =>
+        frame.Encounter.IsPvp != true && frame.Player.IsDead != true
+        && FrameQuery.TryCurrentEntity(frame, out var target)
+        && target is { IsHostile: true, HasIgnoreMarker: false }
+        && TargetSelection.Admit(frame, target.ObjectId) == TargetAdmission.Admitted
+        && (frame.Player.Role != JobRole.Tank || !TargetSelection.IsDungeonTrashPhase(frame.Encounter)
+            || target.IsBoss == true || target.IsDummy == true);
+
+    // 脱战不借自动选敌换目标，也不启动爆发或使用药品。保留自身连段、舞步和印等准备动作。
+    private static bool AllowsProactiveIntent(ICombatFrame frame, in ActionIntent intent, ActionCatalog? catalog)
+    {
+        if (catalog is null || intent.Kind is not (ActionKind.Gcd or ActionKind.Ogcd))
+            return false;
+        if (intent.Target.Kind != ActionTargetKind.Self && intent.Target.Kind != ActionTargetKind.CurrentTarget
+            && !(intent.Target.Kind == ActionTargetKind.ObjectId && (intent.Target.Value == frame.CurrentTarget.ObjectId
+                || intent.Target.Value == frame.Player.ObjectId)))
+            return false;
+        for (var i = 0; i < catalog.Entries.Count; i++)
+        {
+            var entry = catalog.Entries[i];
+            if (entry.Key == intent.ActionKey)
+                return !CombatActionToggleGate.RequiresBurst(entry);
+        }
+        return false;
     }
 }

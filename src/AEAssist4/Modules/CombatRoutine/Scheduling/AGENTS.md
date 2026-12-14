@@ -30,7 +30,7 @@
 ## 战斗相关性 Gate 与开怪窗口
 
 - Plan 与常规 Resolver 在以下任一条件开放：玩家 `InCombat != false`、当前目标 `InCombat == true`（`FrameQuery.IsCurrentTargetInCombat`）、倒计时中、或开怪窗口内。`Forced` 与 utility 不拦；激活中 plan 满足 `combatRelevant || State == Active` 即运行。
-- 调度运行且上述条件均不满足、无激活 plan 时，只执行 `Pull`。职业决定是否准备或开怪；宿主「主动攻击」默认关闭，仅放行非攻击的自身或友方准备动作，以及迷宫道中由坦克职业独立授权的 `DungeonTrash` 自动拉怪动作；选择和冻结后都要检查。开启后若 `Pull` 未给出动作，宿主兜底提交当前距离够得着、射程最远的可用单体敌对 GCD（近战有远程起手时优先远程；玩家移动中跳过有咏唱时间的动作，骑士走投盾而非圣灵），目标、射程与动作校验仍走冻结链。此开关不影响倒计时或跟随已进战目标参战，也不改变调度状态。倒计时内常规队列仅接受显式 `PrePull` 动作或 `PlanRequest`；倒计时归零前 GCD 剩余为 0 时按策略上限开放预备能力技插槽，归零后恢复 GCD 优先。
+- 调度运行且上述条件均不满足、无激活 plan 时，先执行 `Pull`，若未决策且主动攻击已开启并选中有效敌人，再按窗口执行 `Always → Gcd → Ogcd`。此时 `IsProactiveAttack` 为真，真实战斗状态与计时不变，不开启爆发或用药，不替换选中目标；坦克道中小怪仍由职业独立授权。宿主「主动攻击」默认关闭，仅放行非攻击的自身或友方准备动作，以及迷宫道中由坦克职业独立授权的 `DungeonTrash` 自动拉怪动作；选择和冻结后都要检查。此开关不影响倒计时或跟随已进战目标参战，也不改变调度状态。倒计时内常规队列仅接受显式 `PrePull` 动作或 `PlanRequest`；倒计时归零前 GCD 剩余为 0 时按策略上限开放预备能力技插槽，归零后恢复 GCD 优先。
 - 开怪窗口仅由两种输入打开：倒计时进入 `CombatScheduler.PullLeadMs`（`250ms`），或从 `CombatScheduler.PullReacquireMs`（`2000ms`）内消失；持续 `CombatScheduler.PullWindowMs`（`3000ms`）后自关，中途取消不开窗，换 scope 作废。
 
 ## 提交门、Plan 状态与单次结算
