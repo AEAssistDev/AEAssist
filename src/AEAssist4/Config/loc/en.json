@@ -59,6 +59,8 @@
   "actions.movement": "Movement",
   "actions.auto_peloton": "Automatic Peloton",
   "actions.auto_peloton_hint": "With combat scheduling enabled, physical ranged jobs use Peloton while moving outside combat in PvE. It is skipped during a countdown or while Peloton is active. An active ACR is optional.",
+  "actions.auto_anti_knockback": "Automatic Anti-Knockback",
+  "actions.auto_anti_knockback_hint": "With combat scheduling enabled and BossModReborn loaded, uses Arm's Length or Surecast before a predicted knockback in PvE duty combat. Skipped while knockback immunity is already active. No active ACR is required.",
   "actions.queue_manual": "Queue manual actions",
   "actions.queue_manual_hint": "While an ACR is running in PvE combat, hotbar actions you press use the next available window. Ground targeting remains native.",
   "actions.interrupts": "Interrupts",

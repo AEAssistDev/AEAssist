@@ -72,10 +72,10 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     public void NoteSubmitOk(in ActionIntent intent, uint actualId, in ExecutionHostState state, long atMs)
         => _verdicts.NoteSubmitOk(intent, actualId, state, atMs);
 
-    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs)
+    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs, bool forceCancelCast = false)
     {
         if (enabled)
-            _verdicts.NoteCastBlock(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs);
+            _verdicts.NoteCastBlock(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs, forceCancelCast);
     }
 
     public void NoteMitigation(ActionCatalogKey key, uint actualId, IncomingMitigation incoming, bool isPreparation, long atMs)

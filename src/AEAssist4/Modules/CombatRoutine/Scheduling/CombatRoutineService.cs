@@ -22,6 +22,7 @@ namespace AEAssist4.CombatRoutine;
 public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IDisposable
 {
     private const int SnapshotSchemaVersion = 7;
+    private const long BossModCancelCastCooldownMs = 200;
     private readonly CombatScheduler _execution;
     private readonly EnemyAoeRecorder? _aoeRecorder;
     private readonly DamageMarkerTracker? _damageMarkers;
@@ -58,6 +59,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private bool _paused;
     private bool _stopped;
     private long _burstSuppressedUntilMs = long.MinValue;
+    private long _lastBossModCancelCastMs = long.MinValue;
     private uint? _noCastingStatusId;
 
     [ActivatorUtilitiesConstructor]
@@ -332,14 +334,29 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied;
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
             && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
+        var bossMod = executionEnabled && !IsPaused && !IsStopped ? _bossModReborn.Read(in frame) : default;
         _noCastingStatusId = executionEnabled && !IsStopped ? FindNoCastingStatus(frame, _onlineData?.NoCastingStatus) : null;
-        var actionsSuppressed = _noCastingStatusId.HasValue;
+        var actionsSuppressed = _noCastingStatusId.HasValue || bossMod.SuppressActions;
         var effectivePaused = IsPaused || actionsSuppressed;
         _execution.SetPaused(effectivePaused, frame.Header.SampledAtMs);
         if (actionsSuppressed)
             _actions.SuppressCombatActions(frame.Player.ObjectId);
 
-        var bossMod = executionEnabled && !effectivePaused && !IsStopped ? _bossModReborn.Read(in frame) : default;
+        var isCasting = _actions.CurrentCastingActionId() != 0;
+        if (!actionsSuppressed && bossMod.ForceCancelCast && isCasting)
+        {
+            if (_lastBossModCancelCastMs == long.MinValue
+                || frame.Header.SampledAtMs < _lastBossModCancelCastMs
+                || frame.Header.SampledAtMs - _lastBossModCancelCastMs >= BossModCancelCastCooldownMs)
+            {
+                if (_actions.TryCancelCast(frame.Player.ObjectId))
+                    _lastBossModCancelCastMs = frame.Header.SampledAtMs;
+            }
+        }
+        else if (!isCasting)
+        {
+            _lastBossModCancelCastMs = long.MinValue;
+        }
         var gcdRemainingMs = _actions.GetRemainingGCDMs();
         var gcdDurationMs = _actions.GetGCDDurationMs();
         var state = new ExecutionHostState(
@@ -348,7 +365,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             gcdRemainingMs,
             gcdDurationMs,
             _actions.AnimationLock,
-            _actions.CurrentCastingActionId() != 0,
+            isCasting,
             GcdCycle: _gcdCycles.Advance(frame.Header.SampledAtMs, gcdRemainingMs, gcdDurationMs),
             AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave)
         {
@@ -357,6 +374,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             RaidwideAtMs = bossMod.RaidwideAtMs,
             TankBusterAtMs = bossMod.TankBusterAtMs,
             MaxCastTimeMs = bossMod.MaxCastTimeMs,
+            ForceCancelCast = bossMod.ForceCancelCast,
+            SuppressActions = bossMod.SuppressActions,
+            KnockbackAtMs = bossMod.KnockbackAtMs,
             ManualActionsEnabled = CanCaptureManualActions
         };
         if (!isDead && !betweenAreas && !occupied && !actionsSuppressed && _targetSelector is { } selector)

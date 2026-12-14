@@ -409,7 +409,7 @@ public sealed class CombatScheduler
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
         if (frame.BurstDisabled || frame.AoeDisabled)
             _priority.Queue.CancelDisabledActions(hostState.NowMs, frame.BurstDisabled, frame.AoeDisabled);
-        var packageFrame = PackageView(in frame, hostState.HoldCasts);
+        var packageFrame = PackageView(in frame, hostState.HoldCasts || hostState.ForceCancelCast);
         LastFrame = packageFrame;
         LastHostState = hostState;
         // 帧时间轴的"最后一次已知时间"就在这一行定下来：它是帧外入口（Stop / UnloadPublication /
@@ -424,7 +424,7 @@ public sealed class CombatScheduler
         if (!enabled || paused || _stopped)
             return LastResult;
 
-        var castGate = new CastSubmissionGate(hostState.HoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs);
+        var castGate = new CastSubmissionGate(hostState.HoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast);
         var decision = SelectIntent(in frame, in packageFrame, hostState, host, rotation, castGate);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {
@@ -499,7 +499,8 @@ public sealed class CombatScheduler
         if (_frameworkActionDecision is { } framework && LastWindow.PrePullOpenMs is not > 0)
         {
             var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
-            var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame, hostState.HoldCasts);
+            var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame,
+                hostState.HoldCasts || hostState.ForceCancelCast, hostState.KnockbackAtMs, _hasSubmittedAction);
             if (selection is { } action && !castGate.Blocks(action.Intent.Kind, action.CastTimeMs, action.Intent.ActionKey, action.ActionId)
                 && PrepareFrameworkAction(frame, action) is { Intent: not null } prepared)
                 return prepared;

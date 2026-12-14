@@ -59,6 +59,8 @@
   "actions.movement": "移动",
   "actions.auto_peloton": "自动速行",
   "actions.auto_peloton_hint": "启用战斗调度后，已习得速行的远程物理职业在 PvE 非战斗移动中自动使用速行。已有速行效果或正在倒计时时跳过，无需选择 ACR。",
+  "actions.auto_anti_knockback": "自动防击退",
+  "actions.auto_anti_knockback_hint": "启用战斗调度且接入 BossModReborn 时，在副本战斗预测击退前自动使用亲疏自行或沉稳咏唱。已有防击退效果时跳过，无需选择 ACR。",
   "actions.queue_manual": "手动技能插队",
   "actions.queue_manual_hint": "ACR 运行时，将 PvE 战斗中手动按下的热栏技能排入下一个可用窗口。地面技能保留原生操作。",
   "actions.auto_tank_stance": "自动盾姿",
