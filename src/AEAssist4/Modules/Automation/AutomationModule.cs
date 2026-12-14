@@ -4,6 +4,8 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
+using AEAssist4.ImGuiEx.Layout;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
@@ -22,20 +24,22 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
     public void DrawContent()
     {
         var settings = configuration.DutyActions;
-        UiText.Label(App.Loc("automation.occult_crescent")); // 蜃景幻界新月岛
-        var changed = ConfigCheckbox.Draw(App.Loc("automation.occult_crescent.enabled"), settings.AutoUseOccultCrescentActions,
+        PageUi.Section(0, App.Loc("automation.occult_crescent")); // 蜃景幻界新月岛
+        var changed = PageUi.Check(App.Loc("automation.occult_crescent.enabled"), settings.AutoUseOccultCrescentActions,
             enabled => settings.AutoUseOccultCrescentActions = enabled); // 自动使用辅助技能
-        UiText.Wrapped(App.Loc("automation.occult_crescent.help")); // 战斗循环启用时自动使用当前辅助职业的技能。新配置默认勾选所有技能和变招。
+        PageUi.Wrapped(App.Loc("automation.occult_crescent.help")); // 战斗循环启用时自动使用当前辅助职业的技能。新配置默认勾选所有技能和变招。
 
-        UiLayout.Spacer();
-        _ = UiSearchInput.Draw("##AutomationPhantomSearch", App.Loc("automation.search_hint"), ref _searchQuery, 64, logicalWidth: 260f); // 搜索辅助职业或技能名称
-        UiLayout.Spacer();
+        PageUi.Space();
+        if (PageUi.Native != null)
+            PageUi.Section(1, App.Loc("automation.search_hint")); // 搜索
+        _ = PageUi.Search("##AutomationPhantomSearch", App.Loc("automation.search_hint"), ref _searchQuery, 64, logicalWidth: 260f);
+        PageUi.Space();
 
         var query = _searchQuery.Trim();
         var currentRowId = DetectCurrentPhantomJobRowId();
         var shownCount = 0;
 
-        using (UiLayout.Disabled(!settings.AutoUseOccultCrescentActions))
+        using (PageUi.Disabled(!settings.AutoUseOccultCrescentActions))
         {
             if (currentRowId is { } activeRowId)
             {
@@ -59,7 +63,7 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
         }
 
         if (shownCount == 0)
-            UiText.Disabled(App.Loc("automation.no_matches")); // 没有匹配的辅助职业
+            PageUi.Muted(App.Loc("automation.no_matches")); // 没有匹配的辅助职业
 
         if (changed)
             configuration.Save(pluginInterface);
@@ -68,22 +72,22 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
     private bool DrawPhantomJob(PhantomJob job, DutyActionSettings settings, bool isCurrentEquipped)
     {
         var changed = false;
-        using var jobId = ImRaii.PushId((int)job.RowId);
+        using var jobId = PageUi.Id((int)job.RowId);
         var flags = isCurrentEquipped ? ImGuiTreeNodeFlags.DefaultOpen : ImGuiTreeNodeFlags.None;
 
-        UiLayout.TreeNode(App.Loc($"automation.phantom_job.{job.RowId}"), () => // 各辅助职业名称
+        PageUi.Tree(App.Loc($"automation.phantom_job.{job.RowId}"), () => // 各辅助职业名称
         {
             if (isCurrentEquipped)
             {
-                StatusBadge.Info(App.Loc("automation.phantom_job.current")); // 当前装备
-                UiLayout.Spacer();
+                PageUi.Info(App.Loc("automation.phantom_job.current")); // 当前装备
+                PageUi.Space();
             }
 
             foreach (var action in job.Actions)
             {
-                using var actionId = ImRaii.PushId((int)action.Id);
+                using var actionId = PageUi.Id((int)action.Id);
                 var name = data.GetActionName(action.Id);
-                changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.Id}" : name,
+                changed |= PageUi.Check(string.IsNullOrWhiteSpace(name) ? $"#{action.Id}" : name,
                     settings.IsActionEnabled(action.Id), enabled =>
                     {
                         if (enabled)
@@ -92,15 +96,15 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
                             settings.DisabledOccultCrescentActions.Add(action.Id);
                     });
                 if (action.Id is 41636 or 46598)
-                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.followups")); // 至少启用一种后续技能后才会自动发动。预言有落空风险。
+                    PageUi.Tip(App.Loc("automation.occult_crescent.followups")); // 至少启用一种后续技能后才会自动发动。预言有落空风险。
                 else if (action.Id is 41606 or 41631 or 41633 or 41635)
-                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.consumable")); // 自动使用会消耗对应的辅助道具。
+                    PageUi.Tip(App.Loc("automation.occult_crescent.consumable")); // 自动使用会消耗对应的辅助道具。
                 else if (action.Id == 41640)
-                    UiTooltip.ForLast(App.Loc("automation.occult_crescent.starfall")); // 陨石会消耗自身最大体力的 90%。
+                    PageUi.Tip(App.Loc("automation.occult_crescent.starfall")); // 陨石会消耗自身最大体力的 90%。
 
                 if (action.Options.Length > 0)
                 {
-                    using (UiLayout.Indent())
+                    using (PageUi.Indent())
                         changed |= DrawConditions(settings, action);
                 }
             }
@@ -162,7 +166,7 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
     private static bool DrawConditions(DutyActionSettings settings, PhantomAction action)
     {
         var changed = false;
-        UiLayout.TreeNode(App.Loc("automation.phantom_options"), () => // 使用条件
+        PageUi.Tree(App.Loc("automation.phantom_options"), () => // 使用条件
         {
             var policy = action.Policy(settings);
             var all = settings.OccultCrescentConditions;
@@ -185,7 +189,7 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
                 changed = true;
             }
 
-            if (all.ContainsKey(action.Id) && ScaledButton.Small(App.Loc("automation.phantom_options.reset"))) // 恢复默认条件
+            if (all.ContainsKey(action.Id) && PageUi.Small(App.Loc("automation.phantom_options.reset"))) // 恢复默认条件
                 changed |= all.Remove(action.Id);
         });
         return changed;
@@ -197,16 +201,16 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
         if (option.Min == 0 && option.Max == 1)
         {
             var enabled = value != 0;
-            if (!ConfigCheckbox.Draw(label, enabled, selected => enabled = selected))
+            if (!PageUi.Check(label, enabled, selected => enabled = selected))
                 return false;
             value = enabled ? 1 : 0;
             return true;
         }
         var updated = false;
         var current = value;
-        UiLayout.Width(200f, () =>
+        PageUi.Width(200f, () =>
         {
-            updated = UiInput.SliderInt(label, ref current, option.Min, option.Max);
+            updated = PageUi.Int(label, ref current, option.Min, option.Max);
         });
         value = current;
         return updated;

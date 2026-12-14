@@ -44,7 +44,7 @@ internal sealed class SettingsDrawer
     private const float RowPadX = 10f;
     private const float RowPadY = 9f;
     private const float RowGap = 10f;
-    private const float RowRadius = 8f;
+    private static float RowRadius => UiColors.IsLightTheme() ? 2f : 8f;
     private const float RowSpacing = 6f;
     private const float ModWidth = 3f;
     private const float ResetSide = 26f;
@@ -221,7 +221,7 @@ internal sealed class SettingsDrawer
         ImGui.SetNextWindowSize(new Vector2(width, height), ImGuiCond.Always);
 
         using var fade = UiLayout.WithAlpha(Math.Clamp(_progress * 1.6f, 0.02f, 1f));
-        using var theme = IslandTheme.Push(_accent, windowPaddingLogical: 18f, framePaddingYLogical: 4f);
+        using var theme = AEAssist4.Framework.Windows.PageUi.PushTheme(_accent, windowPaddingLogical: 18f, framePaddingYLogical: 4f);
         using var spacing = UiLayout.WithItemSpacing(new Vector2(8f * scale, Gap * scale));
         using var window = UiWindow.Begin(
             WindowId,
@@ -331,7 +331,11 @@ internal sealed class SettingsDrawer
         if (modified == 0)
             _onlyModified = false;
         var filterSize = IslandButton.Measure(_filterLabel, IslandButtonKind.Bordered);
-        ImGui.SameLine(ImGui.GetContentRegionMax().X - filterSize.X, 0f);
+        var right = ImGui.GetContentRegionMax().X - filterSize.X;
+        if (ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X <= ImGui.GetWindowPos().X + right)
+            ImGui.SameLine(right, 0f);
+        else
+            ImGui.SetCursorPosX(Math.Max(ImGui.GetCursorPosX(), right));
         if (IslandButton.Draw("##drawer-only-modified", _filterLabel, IslandButtonKind.Bordered, _accent, isOn: _onlyModified, enabled: modified > 0))
             _onlyModified = !_onlyModified;
     }
@@ -445,7 +449,7 @@ internal sealed class SettingsDrawer
         // 鼠标所在的那一行渐亮；"已改"色条从中间向两头长出来，恢复默认后缩回去。
         var rowId = ImGui.GetID("##row");
         var rowHover = UiAnim.Toggle(rowId, ImGui.IsWindowHovered(ImGuiHoveredFlags.AllowWhenBlockedByActiveItem) && ImGui.IsMouseHoveringRect(min, max));
-        drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.Mix(UiColors.IslandRow, UiColors.IslandTileHovered, rowHover * 0.55f)), RowRadius * scale);
+        drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.Mix(UiColors.IsLightTheme() ? UiColors.SurfaceCard() : UiColors.IslandRow, UiColors.IsLightTheme() ? UiColors.SurfaceSubtle() : UiColors.IslandTileHovered, rowHover * 0.55f)), RowRadius * scale);
         var modT = UiAnim.EaseOutCubic(UiAnim.Toggle(rowId ^ 0x9E3779B9u, modified, UiAnim.EnterSeconds));
         if (modT > 0f)
         {
@@ -468,12 +472,12 @@ internal sealed class SettingsDrawer
         var dim = applicable ? 1f : 0.5f;
 
         var textWidth = MathF.Max(1f, textRight - textX);
-        DrawFitted(drawList, new Vector2(MathF.Floor(textX), MathF.Floor(blockTop)), UiColors.IslandText with { W = dim }, label, ImGui.GetFontSize(), textWidth);
+        DrawFitted(drawList, new Vector2(MathF.Floor(textX), MathF.Floor(blockTop)), UiColors.TextDefault() with { W = dim }, label, ImGui.GetFontSize(), textWidth);
         if (hasSub)
         {
             var subTop = MathF.Floor(blockTop + titleHeight + 2f * scale);
             drawList.PushClipRect(new Vector2(textX, subTop), new Vector2(textX + textWidth, subTop + subLineHeight * subLines + 1f), true);
-            UiFont.DrawWrapped(drawList, new Vector2(MathF.Floor(textX), subTop), ImGui.GetColorU32(UiColors.IslandGrip with { W = dim }), sub!, subSize, textWidth);
+            UiFont.DrawWrapped(drawList, new Vector2(MathF.Floor(textX), subTop), ImGui.GetColorU32(UiColors.TextMuted() with { W = dim }), sub!, subSize, textWidth);
             drawList.PopClipRect();
         }
 

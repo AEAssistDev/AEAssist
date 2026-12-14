@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 
@@ -30,29 +31,29 @@ internal sealed partial class RotationPanel
 
         var snapshot = _timelineRepositoryService.Snapshot;
 
-        UiText.Label(App.Loc("combat.timeline_repo_root", _timelineRepositoryService.TimelinesRoot)); // 时间轴目录：{0}
+        PageUi.Label(App.Loc("combat.timeline_repo_root", _timelineRepositoryService.TimelinesRoot)); // 时间轴目录：{0}
 
-        if (ScaledButton.Draw(App.Loc("combat.repo_refresh_all"))) // 全部刷新
+        if (PageUi.Button(App.Loc("combat.repo_refresh_all"))) // 全部刷新
             _timelineRepositoryService.ProbeAllSources();
 
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() =>
         {
-            if (ScaledButton.Draw(App.Loc("combat.timeline_repo_open_folder"))) // 打开时间轴目录
+            if (PageUi.Button(App.Loc("combat.timeline_repo_open_folder"))) // 打开时间轴目录
                 OpenTimelinesDirectory(_timelineRepositoryService.TimelinesRoot);
         });
 
         if (!string.IsNullOrWhiteSpace(_studioLaunchError))
-            UiBanner.Error(_studioLaunchError);
+            PageUi.ErrorBox(_studioLaunchError);
 
-        UiText.Disabled(App.Loc("combat.timeline_repo_effect_hint")); // 安装或更新后，下一次进入副本时生效。
+        PageUi.Muted(App.Loc("combat.timeline_repo_effect_hint")); // 安装或更新后，下一次进入副本时生效。
 
-        UiLayout.Divider();
+        PageUi.Divider();
         DrawAddTimelineRepositoryForm();
-        UiLayout.Divider();
+        PageUi.Divider();
 
         if (snapshot.Sources.Count == 0)
         {
-            UiText.Disabled(App.Loc("combat.timeline_repo_empty")); // 尚未配置外部时间轴仓库，请在上方填写 GitHub 或 Gitee 仓库地址。
+            PageUi.Muted(App.Loc("combat.timeline_repo_empty")); // 尚未配置外部时间轴仓库，请在上方填写 GitHub 或 Gitee 仓库地址。
             return;
         }
 
@@ -61,20 +62,20 @@ internal sealed partial class RotationPanel
 
     private void DrawAddTimelineRepositoryForm()
     {
-        UiText.Label(App.Loc("combat.timeline_repo_add_title")); // 添加外部时间轴仓库
+        PageUi.Label(App.Loc("combat.timeline_repo_add_title")); // 添加外部时间轴仓库
 
-        UiLayout.Width(360f, () =>
+        PageUi.Width(360f, () =>
         {
-            _ = UiInput.Text(App.Loc("combat.timeline_repo_url_label") + "##ExternalTimelineRepoUrl", ref _timelineRepoUrlInput, 512); // 仓库地址
+            _ = PageUi.Input(App.Loc("combat.timeline_repo_url_label") + "##ExternalTimelineRepoUrl", ref _timelineRepoUrlInput, 512); // 仓库地址
         });
-        UiTooltip.ForLast(App.Loc("combat.timeline_repo_url_hint")); // 支持 GitHub / Gitee 仓库地址；仓库根目录需带 timeline-repo.json
+        PageUi.Tip(App.Loc("combat.timeline_repo_url_hint")); // 支持 GitHub / Gitee 仓库地址；仓库根目录需带 timeline-repo.json
 
-        UiLayout.Width(240f, () =>
+        PageUi.Width(240f, () =>
         {
-            _ = UiInput.Text(App.Loc("combat.timeline_repo_name_label") + "##ExternalTimelineRepoLabel", ref _timelineRepoLabelInput, 64); // 备注名（可选）
+            _ = PageUi.Input(App.Loc("combat.timeline_repo_name_label") + "##ExternalTimelineRepoLabel", ref _timelineRepoLabelInput, 64); // 备注名（可选）
         });
 
-        if (ScaledButton.Draw(App.Loc("combat.timeline_repo_add_btn"))) // 添加并检测
+        if (PageUi.Button(App.Loc("combat.timeline_repo_add_btn"))) // 添加并检测
         {
             if (_timelineRepositoryService!.AddSource(_timelineRepoUrlInput, _timelineRepoLabelInput, out var error))
             {
@@ -89,46 +90,46 @@ internal sealed partial class RotationPanel
         }
 
         if (!string.IsNullOrWhiteSpace(_timelineRepoAddError))
-            UiBanner.Error(_timelineRepoAddError);
+            PageUi.ErrorBox(_timelineRepoAddError);
     }
 
     private void DrawTimelineRepositoryTable(TimelineRepositorySnapshot snapshot)
     {
-        using var table = ImRaii.Table("##TimelineRepos", 6,
+        using var table = PageUi.Table("##TimelineRepos", 6,
             ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp);
         if (!table)
             return;
 
-        ImGui.TableSetupColumn(App.Loc("combat.timeline_repo_col_repo"));   // 仓库
-        ImGui.TableSetupColumn(App.Loc("combat.timeline_repo_col_id"));     // 目录
-        ImGui.TableSetupColumn(App.Loc("combat.timeline_repo_col_remote")); // 远端版本
-        ImGui.TableSetupColumn(App.Loc("combat.timeline_repo_col_local"));  // 本地版本
-        ImGui.TableSetupColumn(App.Loc("combat.timeline_repo_col_status")); // 状态
-        ImGui.TableSetupColumn(App.Loc("combat.timeline_repo_col_actions")); // 操作
-        ImGui.TableHeadersRow();
+        PageUi.Header(App.Loc("combat.timeline_repo_col_repo"));   // 仓库
+        PageUi.Header(App.Loc("combat.timeline_repo_col_id"));     // 目录
+        PageUi.Header(App.Loc("combat.timeline_repo_col_remote")); // 远端版本
+        PageUi.Header(App.Loc("combat.timeline_repo_col_local"));  // 本地版本
+        PageUi.Header(App.Loc("combat.timeline_repo_col_status")); // 状态
+        PageUi.Header(App.Loc("combat.timeline_repo_col_actions")); // 操作
+        PageUi.Headers();
 
         foreach (var source in snapshot.Sources)
         {
-            using var rowScope = ImRaii.PushId(source.Url);
-            ImGui.TableNextRow();
+            using var rowScope = PageUi.Id(source.Url);
+            PageUi.Row();
 
-            ImGui.TableNextColumn();
-            UiText.Label(!string.IsNullOrWhiteSpace(source.DisplayName) ? source.DisplayName : source.Label);
-            UiTooltip.ForLast(source.Url);
+            PageUi.Column();
+            PageUi.Label(!string.IsNullOrWhiteSpace(source.DisplayName) ? source.DisplayName : source.Label);
+            PageUi.Tip(source.Url);
 
-            ImGui.TableNextColumn();
-            UiText.Label(string.IsNullOrWhiteSpace(source.RepositoryId) ? "-" : source.RepositoryId);
+            PageUi.Column();
+            PageUi.Label(string.IsNullOrWhiteSpace(source.RepositoryId) ? "-" : source.RepositoryId);
 
-            ImGui.TableNextColumn();
-            UiText.Label(FormatTimelineVersion(source.RemoteVersion));
+            PageUi.Column();
+            PageUi.Label(FormatTimelineVersion(source.RemoteVersion));
 
-            ImGui.TableNextColumn();
-            UiText.Label(FormatTimelineVersion(source.LocalVersion));
+            PageUi.Column();
+            PageUi.Label(FormatTimelineVersion(source.LocalVersion));
 
-            ImGui.TableNextColumn();
+            PageUi.Column();
             DrawTimelineRepositoryStatus(source);
 
-            ImGui.TableNextColumn();
+            PageUi.Column();
             DrawTimelineRepositoryActions(source);
         }
     }
@@ -141,27 +142,27 @@ internal sealed partial class RotationPanel
         switch (source.State)
         {
             case TimelineRepositoryState.Probing:
-                StatusBadge.Info(App.Loc("combat.timeline_repo_status_probing")); // 检测中…
+                PageUi.Info(App.Loc("combat.timeline_repo_status_probing")); // 检测中…
                 break;
             case TimelineRepositoryState.Installing:
-                StatusBadge.Info(App.Loc("combat.timeline_repo_status_installing")); // 安装中…
+                PageUi.Info(App.Loc("combat.timeline_repo_status_installing")); // 安装中…
                 break;
             case TimelineRepositoryState.Ready:
-                StatusBadge.Success(App.Loc("combat.timeline_repo_status_ready")); // 可安装
+                PageUi.Success(App.Loc("combat.timeline_repo_status_ready")); // 可安装
                 break;
             case TimelineRepositoryState.Installed:
-                StatusBadge.Success(App.Loc("combat.timeline_repo_status_installed")); // 已安装
+                PageUi.Success(App.Loc("combat.timeline_repo_status_installed")); // 已安装
                 break;
             case TimelineRepositoryState.UpdateAvailable:
-                StatusBadge.Warning(App.Loc("combat.timeline_repo_status_update")); // 可更新
+                PageUi.Warning(App.Loc("combat.timeline_repo_status_update")); // 可更新
                 break;
             case TimelineRepositoryState.Failed:
-                StatusBadge.Error(App.Loc("combat.timeline_repo_status_failed")); // 失败
+                PageUi.Error(App.Loc("combat.timeline_repo_status_failed")); // 失败
                 if (!string.IsNullOrWhiteSpace(source.Error))
-                    UiTooltip.ForLast(source.Error);
+                    PageUi.Tip(source.Error);
                 break;
             default:
-                UiText.Disabled(App.Loc("combat.timeline_repo_status_idle")); // 未检测
+                PageUi.Muted(App.Loc("combat.timeline_repo_status_idle")); // 未检测
                 break;
         }
     }
@@ -173,24 +174,24 @@ internal sealed partial class RotationPanel
             && source.State is TimelineRepositoryState.Ready or TimelineRepositoryState.UpdateAvailable or TimelineRepositoryState.Installed
             && !string.IsNullOrWhiteSpace(source.RepositoryId);
 
-        using (UiLayout.Disabled(!canInstall))
+        using (PageUi.Disabled(!canInstall))
         {
             var label = source.Installed
                 ? App.Loc("combat.timeline_repo_update")  // 更新
                 : App.Loc("combat.timeline_repo_install"); // 安装
-            if (ScaledButton.Draw(label))
+            if (PageUi.Button(label))
                 _timelineRepositoryService!.InstallSource(source.Url);
         }
 
         if (source.Installed)
         {
-            UiLayout.SameLine(() =>
+            PageUi.RowEnd(() =>
             {
-                if (ScaledButton.Draw(App.Loc("combat.timeline_repo_open_editor"))) // 编辑器打开
+                if (PageUi.Button(App.Loc("combat.timeline_repo_open_editor"))) // 编辑器打开
                     OpenTimelineStudioForRepository(source.RepositoryId!);
             });
 
-            UiLayout.SameLine(() =>
+            PageUi.RowEnd(() =>
             {
                 if (DrawTimelineRepoDangerAction(
                         _timelineRepoUninstallStates,
@@ -204,7 +205,7 @@ internal sealed partial class RotationPanel
             });
         }
 
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() =>
         {
             if (DrawTimelineRepoDangerAction(
                     _timelineRepoRemoveStates,
@@ -226,7 +227,7 @@ internal sealed partial class RotationPanel
         long nowMs)
     {
         states.TryGetValue(key, out var state);
-        var confirmed = UiDangerButton.Draw(label, confirmLabel, ref state, nowMs);
+        var confirmed = PageUi.Danger(label, confirmLabel, ref state, nowMs);
         states[key] = state;
         return confirmed;
     }

@@ -63,12 +63,12 @@ public static class ConfigCheckbox
         var inset = MathF.Round(2f * scale - bounce * 2f * scale);
         var boxMin = min + new Vector2(inset, inset);
         var boxMax = min + new Vector2(side - inset, side - inset);
-        var radius = BoxRadius * scale;
+        var radius = UiColors.Terminal ? 2f * scale : BoxRadius * scale;
         var accent = UiColors.ReadableFill(UiColors.Accent() with { W = 1f }, out var ink);
-        var off = UiColors.Mix(UiColors.IslandTile, UiColors.IslandTileHovered, hover);
+        var off = UiColors.Mix(UiColors.ActiveIslandTile, UiColors.ActiveIslandTileHovered, hover);
         var drawList = ImGui.GetWindowDrawList();
-        drawList.AddRectFilled(boxMin, boxMax, ImGui.GetColorU32(UiColors.Mix(off, UiColors.Mix(accent, UiColors.IslandText, 0.1f * hover), on)), radius);
-        drawList.AddRect(boxMin, boxMax, ImGui.GetColorU32(UiColors.Mix(UiColors.IslandLine, accent, MathF.Max(on, hover * 0.5f))), radius, ImDrawFlags.None, MathF.Max(1f, scale));
+        drawList.AddRectFilled(boxMin, boxMax, ImGui.GetColorU32(UiColors.Mix(off, UiColors.Mix(accent, UiColors.ActiveIslandText, 0.1f * hover), on)), radius);
+        drawList.AddRect(boxMin, boxMax, ImGui.GetColorU32(UiColors.Mix(UiColors.ActiveIslandLine, accent, MathF.Max(on, hover * 0.5f))), radius, ImDrawFlags.None, MathF.Max(1f, scale));
 
         if (on > 0f)
         {

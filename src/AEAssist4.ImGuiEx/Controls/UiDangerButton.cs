@@ -53,9 +53,9 @@ public static class UiDangerButton
     {
         var armed = state.IsArmed(nowMs);
         var activeLabel = armed ? confirmLabel : label;
-        var baseColor = armed ? UiColors.StateStopped : UiColors.Error with { W = 0.25f };
-        var hoverColor = armed ? UiColors.ScaleRgb(UiColors.StateStopped, 1.15f) : UiColors.Error with { W = 0.42f };
-        var activeColor = armed ? UiColors.ScaleRgb(UiColors.StateStopped, 0.85f) : UiColors.Error with { W = 0.55f };
+        var baseColor = armed ? UiColors.ActiveStateStopped : UiColors.ActiveError with { W = 0.25f };
+        var hoverColor = armed ? UiColors.ScaleRgb(UiColors.ActiveStateStopped, 1.15f) : UiColors.ActiveError with { W = 0.42f };
+        var activeColor = armed ? UiColors.ScaleRgb(UiColors.ActiveStateStopped, 0.85f) : UiColors.ActiveError with { W = 0.55f };
         var textColor = armed ? UiColors.TextOnAccent : UiColors.TextDefault();
 
         using var cBtn = UiColors.Push(ImGuiCol.Button, baseColor);

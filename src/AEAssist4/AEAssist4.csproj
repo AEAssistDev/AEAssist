@@ -84,8 +84,15 @@
   <ItemGroup>
     <AssemblyMetadata Include="BuildDate" Value="$(CoreBuildDate)" />
     <EmbeddedResource Include="Config\loc\*.json" />
+    <EmbeddedResource Include="$(IntermediateOutputPath)Archive.cso" LogicalName="AEAssist4.Archive.cso" />
     <EmbeddedResource Include="$(IntermediateOutputPath)release-notes.json" LogicalName="AEAssist4.ReleaseNotes.json" />
   </ItemGroup>
+
+  <Target Name="CompileArchiveShader" BeforeTargets="PrepareResourceNames"
+          Inputs="$(MSBuildProjectDirectory)\Modules\Home\Archive.hlsl;$(RepoRoot)tools\compile-archive-shader.ps1"
+          Outputs="$(IntermediateOutputPath)Archive.cso">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(RepoRoot)tools\compile-archive-shader.ps1&quot; -Source &quot;$(MSBuildProjectDirectory)\Modules\Home\Archive.hlsl&quot; -Destination &quot;$(IntermediateOutputPath)Archive.cso&quot;" />
+  </Target>
 
   <!-- 由 Git 发布边界生成，内容不变时不改时间戳；Core 更新、离线 zip 共用一份。 -->
   <Target Name="GenerateReleaseNotes" BeforeTargets="PrepareResourceNames" DependsOnTargets="ValidateCoreBuildVersion">

@@ -52,6 +52,8 @@ public static class NavRailLayout
         var origin = ImGui.GetWindowPos().Y - ImGui.GetScrollY();
         if (_barPending && id == _barWindow)
             Bars[id] = new BarState(_barMinX - ImGui.GetWindowPos().X, _barTop - origin, _barHeight);
+        if (UiColors.Terminal && !_barPending)
+            Bars.Remove(id);
         _barPending = false;
         // 点了排在前面的条目时，这一帧里旧的选中项已经不算选中、新的那项又已经画过了，没有任何条目报到。
         // 这一帧照样按上次记下的位置推进弹簧并画出竖条——断一帧弹簧就会被当成"刚出现"直接跳到目标，往上切就没了动画。
@@ -75,6 +77,10 @@ public static class NavRailLayout
     /// <paramref name="role"/> 是登记给界面自动化的角色（主窗口的模块列表沿用 <see cref="UiWidgetRole.Selectable"/>）。
     /// </summary>
     public static bool Item(string id, string label, bool active, string? badge = null, UiWidgetRole role = UiWidgetRole.NavItem)
+        => IndexedItem(id,label,active,badge,role);
+
+    /// <summary>带档案编号的导航项。</summary>
+    public static bool IndexedItem(string id, string label, bool active, string? badge = null, UiWidgetRole role = UiWidgetRole.NavItem, int index = -1)
     {
         var scale = ImGuiHelpers.GlobalScale;
         var textSize = ImGui.CalcTextSize(label);
@@ -90,9 +96,16 @@ public static class NavRailLayout
         var on = UiAnim.Toggle(itemId ^ 0x9E3779B9u, active, UiAnim.StateSeconds);
         var drawList = ImGui.GetWindowDrawList();
 
+        var indexed = UiColors.Terminal && index >= 0;
         var fillAlpha = MathF.Max(on, hover * 0.6f);
-        if (fillAlpha > 0f)
-            drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.IslandTile with { W = fillAlpha }), ItemRadius * scale);
+        if (indexed)
+        {
+            var fill = UiColors.Mix(UiColors.Paper, UiColors.ActiveIslandTile, hover);
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.Mix(fill, UiColors.Ink, on)));
+            drawList.AddLine(new(min.X, max.Y), max, ImGui.GetColorU32(UiColors.ActiveIslandBorder));
+        }
+        else if (fillAlpha > 0f)
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.ActiveIslandTile with { W = fillAlpha }), ItemRadius * scale);
         if (active)
         {
             // 左侧强调色竖条整栏共用一根。这里只记下选中项的位置，等整栏条目都画完再画（见 FlushBar）：
@@ -103,16 +116,23 @@ public static class NavRailLayout
             _barTop = min.Y;
             _barHeight = max.Y - min.Y;
         }
-        var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, MathF.Max(on, hover)));
+        var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.ActiveIslandGrip, UiColors.ActiveIslandText, MathF.Max(on, hover)));
         var textPos = new Vector2(MathF.Floor(min.X + ItemPadX * scale), MathF.Floor(min.Y + ItemPadY * scale));
         drawList.PushClipRect(min, max, true);
+        if (indexed)
+        {
+            var number = UiColors.Mix(UiColors.ActiveIslandGrip, UiColors.Amber, on);
+            UiFont.Draw(drawList, textPos + new Vector2(0,(textSize.Y-UiFont.SmallSize)*.5f), ImGui.GetColorU32(number), TerminalLayout.Number(index), UiFont.SmallSize);
+            textPos.X += (28 + 4 * hover) * scale;
+            ink = ImGui.GetColorU32(UiColors.Mix(UiColors.Ink, Vector4.One, on));
+        }
         UiFont.Text(drawList, textPos, ink, label);
         if (!string.IsNullOrEmpty(badge))
         {
             var badgeSize = ImGui.CalcTextSize(badge);
             drawList.AddText(
                 new Vector2(MathF.Floor(max.X - ItemPadX * scale - badgeSize.X), textPos.Y),
-                ImGui.GetColorU32(UiColors.IslandGrip),
+                indexed ? ink : ImGui.GetColorU32(UiColors.ActiveIslandGrip),
                 badge);
         }
 
@@ -174,7 +194,7 @@ public static class NavRailLayout
         ImGui.GetWindowDrawList().AddLine(
             new Vector2(dividerX, railMax.Y - height),
             new Vector2(dividerX, railMax.Y),
-            ImGui.GetColorU32(UiColors.IslandBorder),
+            ImGui.GetColorU32(UiColors.ActiveIslandBorder),
             MathF.Max(1f, scale));
 
         ImGui.SameLine(0f, spacing);
@@ -207,7 +227,7 @@ public static class NavRailLayout
                 {
                     var item = items[i];
                     var active = i == updatedIndex;
-                    if (Item($"##nav-{item.Key}", item.Label, active, item.Badge))
+                    if (IndexedItem($"##nav-{item.Key}", item.Label, active, item.Badge, index: i))
                         updatedIndex = i;
                 }
             },

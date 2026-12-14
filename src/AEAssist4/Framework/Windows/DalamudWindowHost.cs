@@ -1,24 +1,65 @@
+using AEAssist4.Config;
 using AEAssist4.Framework.Di;
+using AEAssist4.Framework.Services;
+using AEAssist4.Framework.Log;
+using Dalamud.Interface;
 using Dalamud.Interface.Windowing;
 
 namespace AEAssist4.Framework.Windows;
 
-// `IWindowHost` 的生产实现：薄薄一层包住 Dalamud 的 `WindowSystem`。
-//
-// **它不复制 `WindowSystem` 的任何判据**：显隐、`DrawConditions`、焦点管理、窗口位置/尺寸的持久化
-// 全在 Dalamud 里，这里只是三个转发。这一层存在的唯一理由是给模拟环境留一个替换点
-// （理由见 `IWindowHost` 的注释：`WindowSystem.Draw()` 在 Dalamud 进程之外永久阻塞）。
-//
-// 窗口 ID 的命名空间仍是 `AEAssist4`（`WindowSystem` 的构造参数）——改成别的话，
-// 用户存下来的 `imgui.ini` 位置会全部失效。
+// 原生主界面独立接收输入。恢复图标与兼容浮层保留 Dalamud 的窗口管理。
 [Service(typeof(IWindowHost))]
-internal sealed class DalamudWindowHost : IWindowHost
+internal sealed class DalamudWindowHost(IUiBuilder ui, IClock clock, Configuration configuration, HostWindowSwitchboard board) : IWindowHost
 {
     private readonly WindowSystem _windows = new("AEAssist4");
 
-    public void Add(Window window) => _windows.AddWindow(window);
+    // 独立调度经典主窗口，避免原生模式下重复显示和消费同一次点击。
+    private readonly WindowSystem _classic = new("AEAssist4");
+    private MainWindow? _main;
 
-    public void Draw() => _windows.Draw();
+    public void Add(Window window)
+    {
+        if (window is MainWindow main)
+        {
+            _main = main;
+            _classic.AddWindow(main);
+            ui.HideUi += main.HideTerminal;
+        }
+        else _windows.AddWindow(window);
+    }
 
-    public void RemoveAll() => _windows.RemoveAllWindows();
+    public void Draw()
+    {
+        if (_main != null && !_main.SelectRenderer(configuration.UseRhineLab, board))
+            _classic.Draw();
+        else if (_main != null)
+        {
+            try
+            {
+                var owner = ui.WindowHandlePtr;
+                if (owner != 0) _main.NativeFrame(owner, clock.ElapsedMs);
+                else _main.HideTerminal();
+            }
+            catch (Exception error)
+            {
+                // 原生窗口创建失败后仍能通过经典设置页继续操作。
+                configuration.UseRhineLab = false;
+                _main.SelectRenderer(false, board);
+                CoreLogger.Error($"Native terminal failed: {error}");
+            }
+        }
+        _windows.Draw();
+    }
+
+    public void RemoveAll()
+    {
+        if (_main != null)
+        {
+            ui.HideUi -= _main.HideTerminal;
+            _main.DisposeTerminal();
+            _main = null;
+        }
+        _classic.RemoveAllWindows();
+        _windows.RemoveAllWindows();
+    }
 }

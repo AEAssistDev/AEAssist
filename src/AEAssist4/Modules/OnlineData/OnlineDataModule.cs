@@ -9,6 +9,7 @@ using AEAssist4.Framework.Services;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
@@ -51,9 +52,9 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             App.Loc("online_data.damage_vfx"), // 伤害标记
             App.Loc("online_data.recordings") // 本地记录
         ];
-        var activeTab = SegmentedTabs.Draw("##online-data-tabs", labels);
+        var activeTab = PageUi.Tabs("##online-data-tabs", labels);
         // 切页签时下面的内容淡入并滑到位。
-        using var page = UiLayout.PageEnter("##online-data-page", activeTab);
+        using var page = PageUi.Page("##online-data-page", activeTab);
         switch (activeTab)
         {
             case 0:
@@ -97,13 +98,13 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
 
     private static bool DrawSourcePicker(string id, string first, string second, bool useSecond)
     {
-        UiLayout.Width(160, () =>
+        PageUi.Width(160, () =>
         {
-            UiSelect.Combo(id, useSecond ? second : first, () =>
+            PageUi.Combo(id, useSecond ? second : first, () =>
             {
-                if (UiSelect.Selectable(first, !useSecond))
+                if (PageUi.Select(first, !useSecond))
                     useSecond = false;
-                if (UiSelect.Selectable(second, useSecond))
+                if (PageUi.Select(second, useSecond))
                     useSecond = true;
             });
         });
@@ -112,6 +113,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
 
     private void DrawOnlineList(string fileName, OnlineResourceSnapshot<ImmutableHashSet<uint>> snapshot, OnlineDataListView list)
     {
+        if (PageUi.Native != null) PageUi.Section(0, fileName);
         DrawResourceHeader(ResourcePageRoot, fileName, snapshot);
         if (snapshot.Data is { } ids)
             list.Draw(fileName, ids);
@@ -126,7 +128,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             App.Loc("online_data.spread"), // 分散
             App.Loc("online_data.tank_death_sentence") // 坦克死刑
         ];
-        var (fileName, snapshot) = SegmentedTabs.Draw("##online-vfx-tabs", labels) switch
+        var (fileName, snapshot) = PageUi.Tabs("##online-vfx-tabs", labels) switch
         {
             1 => (OnlineDataCenter.SharedDamageVfxFile, dataCenter.SharedDamageVfxSnapshot),
             2 => (OnlineDataCenter.SpreadDamageVfxFile, dataCenter.SpreadDamageVfxSnapshot),
@@ -141,9 +143,9 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             _sortedVfxPaths = snapshot.Data?.Order(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
         }
 
-        UiLayout.Divider();
+        PageUi.Divider();
         var nowMs = clock.ElapsedMs;
-        if (UiSearchInput.Draw("##OnlineVfxSearch", App.Loc("online_data.search_vfx_hint"), ref _vfxFilter, 128, logicalWidth: 240f)
+        if (PageUi.Search("##OnlineVfxSearch", App.Loc("online_data.search_vfx_hint"), ref _vfxFilter, 128, logicalWidth: 240f)
             || !ReferenceEquals(_filteredVfxSource, snapshot.Data)
             || !string.Equals(_appliedVfxFilter, _vfxFilter, StringComparison.Ordinal))
         {
@@ -155,44 +157,44 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
                 : [.. _sortedVfxPaths.Where(path => path.Contains(query, StringComparison.OrdinalIgnoreCase))];
         }
 
-        UiLayout.SameLine(() => UiText.Disabled(App.Loc("online_data.entry_count", _filteredVfxPaths.Length, _sortedVfxPaths.Length))); // 显示 {0} / {1} 条
+        PageUi.RowEnd(() => PageUi.Muted(App.Loc("online_data.entry_count", _filteredVfxPaths.Length, _sortedVfxPaths.Length))); // 显示 {0} / {1} 条
 
-        using (UiLayout.Disabled(_filteredVfxPaths.Length == 0))
+        using (PageUi.Disabled(_filteredVfxPaths.Length == 0))
         {
-            if (ScaledButton.Small(App.Loc("online_data.copy_all_vfx"))) // 复制全部路径
+            if (PageUi.Small(App.Loc("online_data.copy_all_vfx"))) // 复制全部路径
             {
-                ImGui.SetClipboardText(string.Join(Environment.NewLine, _filteredVfxPaths));
+                PageUi.Copy(string.Join(Environment.NewLine, _filteredVfxPaths));
                 _vfxCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
             }
         }
-        UiToast.DrawSameLine(ref _vfxCopyToast, nowMs);
+        PageUi.Toast(ref _vfxCopyToast, nowMs);
 
         if (_filteredVfxPaths.Length == 0)
         {
-            UiText.Disabled(App.Loc("online_data.no_matches")); // 没有匹配的条目
+            PageUi.Muted(App.Loc("online_data.no_matches")); // 没有匹配的条目
             return;
         }
 
-        using var table = ImRaii.Table("##OnlineVfxRows", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH);
+        using var table = PageUi.Table("##OnlineVfxRows", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH);
         if (!table)
             return;
 
-        ImGui.TableSetupColumn(App.Loc("online_data.vfx_path"), ImGuiTableColumnFlags.WidthStretch); // VFX 路径
-        ImGui.TableSetupColumn(App.Loc("online_data.vfx_actions"), ImGuiTableColumnFlags.WidthFixed); // 操作
-        ImGui.TableHeadersRow();
+        PageUi.Header(App.Loc("online_data.vfx_path"), ImGuiTableColumnFlags.WidthStretch); // VFX 路径
+        PageUi.Header(App.Loc("online_data.vfx_actions"), ImGuiTableColumnFlags.WidthFixed); // 操作
+        PageUi.Headers();
 
         var copyLabel = App.Loc("online_data.copy"); // 复制
         for (var i = 0; i < _filteredVfxPaths.Length; i++)
         {
             var path = _filteredVfxPaths[i];
-            using var rowScope = ImRaii.PushId(i);
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            UiText.Label(path);
-            ImGui.TableNextColumn();
-            if (ScaledButton.Small($"{copyLabel}##vfx-copy"))
+            using var rowScope = PageUi.Id(i);
+            PageUi.Row();
+            PageUi.Column();
+            PageUi.Label(path);
+            PageUi.Column();
+            if (PageUi.Small($"{copyLabel}##vfx-copy"))
             {
-                ImGui.SetClipboardText(path);
+                PageUi.Copy(path);
                 _vfxCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
             }
         }
@@ -200,52 +202,52 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
 
     private void DrawResourceHeader<T>(string root, string fileName, OnlineResourceSnapshot<T> snapshot) where T : class
     {
-        if (ScaledButton.Small(fileName))
+        if (PageUi.Small(fileName))
             Util.OpenLink(root + fileName);
-        UiTooltip.ForLast(App.Loc("online_data.open_source")); // 在 GitHub 查看数据源
+        PageUi.Tip(App.Loc("online_data.open_source")); // 在 GitHub 查看数据源
 
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() =>
         {
-            using var disabled = UiLayout.Disabled(snapshot.IsRefreshing);
-            if (ScaledButton.Small(App.Loc("online_data.refresh_now"))) // 立即刷新
+            using var disabled = PageUi.Disabled(snapshot.IsRefreshing);
+            if (PageUi.Small(App.Loc("online_data.refresh_now"))) // 立即刷新
                 dataCenter.RefreshNow();
         });
 
         DrawSyncStatus(snapshot);
         if (snapshot.DownloadedAtUtc is { } downloaded)
-            UiText.Disabled(App.Loc("online_data.downloaded_at", FormatTime(downloaded))); // 数据下载于 {0}
+            PageUi.Muted(App.Loc("online_data.downloaded_at", FormatTime(downloaded))); // 数据下载于 {0}
         if (snapshot.CheckedAtUtc is { } checkedAt)
-            UiText.Disabled(App.Loc("online_data.checked_at", FormatTime(checkedAt))); // 最近检查 {0}
+            PageUi.Muted(App.Loc("online_data.checked_at", FormatTime(checkedAt))); // 最近检查 {0}
     }
 
     private void DrawRecordings()
     {
-        ConfigCheckbox.Draw(App.Loc("online_data.record_enemy_aoes"), configuration.RecordEnemyAoes, enabled => // 记录敌方AoE
+        PageUi.Check(App.Loc("online_data.record_enemy_aoes"), configuration.RecordEnemyAoes, enabled => // 记录敌方AoE
         {
             configuration.RecordEnemyAoes = enabled;
             configuration.Save(pluginInterface);
         });
-        UiTooltip.ForLast(App.Loc("online_data.record_hint")); // 记录至少四人小队全员受伤的未收录敌方读条。记录仅保存在本地。
+        PageUi.Tip(App.Loc("online_data.record_hint")); // 记录至少四人小队全员受伤的未收录敌方读条。记录仅保存在本地。
         if (recorder.CaptureFailure is { } failure)
         {
-            StatusBadge.Error(App.Loc("online_data.record_unavailable")); // AoE记录不可用
-            UiTooltip.ForLast(failure);
+            PageUi.Error(App.Loc("online_data.record_unavailable")); // AoE记录不可用
+            PageUi.Tip(failure);
         }
 
         var ids = recorder.Recorded;
         if (ids.Count == 0)
         {
-            UiText.Disabled(App.Loc("online_data.no_recordings")); // 暂无本地记录
+            PageUi.Muted(App.Loc("online_data.no_recordings")); // 暂无本地记录
             return;
         }
 
         var nowMs = clock.ElapsedMs;
-        if (ScaledButton.Small(App.Loc("online_data.copy_recorded_ids"))) // 复制记录 ID（JSON）
+        if (PageUi.Small(App.Loc("online_data.copy_recorded_ids"))) // 复制记录 ID（JSON）
         {
-            ImGui.SetClipboardText(JsonSerializer.Serialize(ids));
+            PageUi.Copy(JsonSerializer.Serialize(ids));
             _recordingsCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
         }
-        UiToast.DrawSameLine(ref _recordingsCopyToast, nowMs);
+        PageUi.Toast(ref _recordingsCopyToast, nowMs);
 
         _recordedActions.Draw("RecordedAoeActions", ids);
     }
@@ -254,27 +256,27 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
     {
         if (snapshot.IsRefreshing)
         {
-            StatusBadge.Info(App.Loc("online_data.checking")); // 正在检查更新
+            PageUi.Info(App.Loc("online_data.checking")); // 正在检查更新
         }
         else if (snapshot.Failure is { } failure)
         {
             if (snapshot.Data is null)
-                StatusBadge.Error(App.Loc("online_data.failed")); // 同步失败，暂无可用名单
+                PageUi.Error(App.Loc("online_data.failed")); // 同步失败，暂无可用名单
             else
-                StatusBadge.Warning(App.Loc("online_data.cached_after_failure")); // 同步失败，正在使用上次有效名单
-            UiTooltip.ForLast(failure);
+                PageUi.Warning(App.Loc("online_data.cached_after_failure")); // 同步失败，正在使用上次有效名单
+            PageUi.Tip(failure);
         }
         else if (snapshot.CheckedAtUtc.HasValue)
         {
-            StatusBadge.Success(App.Loc("online_data.synced")); // 已同步
+            PageUi.Success(App.Loc("online_data.synced")); // 已同步
         }
         else if (snapshot.Data is not null)
         {
-            StatusBadge.Info(App.Loc("online_data.cached")); // 已读取本地缓存
+            PageUi.Info(App.Loc("online_data.cached")); // 已读取本地缓存
         }
         else
         {
-            UiText.Disabled(App.Loc("online_data.waiting")); // 等待首次同步
+            PageUi.Muted(App.Loc("online_data.waiting")); // 等待首次同步
         }
     }
 

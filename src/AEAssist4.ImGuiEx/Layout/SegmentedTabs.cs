@@ -93,7 +93,7 @@ public static class SegmentedTabs
         var segPadY = 5f * scale;
         var segPadX = 12f * scale;
         var gap = 6f * scale;
-        var segRounding = 8f * scale;
+        var segRounding = UiColors.Terminal ? 0 : 8f * scale;
         var segHeight = fontSize + segPadY * 2;
 
         // 小列表（<= 16 个页签）在栈上测量宽度，消除每帧堆数组分配；超出时平滑退回堆分配。
@@ -151,14 +151,14 @@ public static class SegmentedTabs
         var overshootUnit = 28f * scale;
         HighlightSpan(lefts, widths, lead, overshootUnit, out var leadLeft, out var leadRight);
         HighlightSpan(lefts, widths, trail, overshootUnit, out var trailLeft, out var trailRight);
-        var activeFill = UiColors.ReadableFill(UiColors.Accent(), out var activeInk);
+        var activeFill = UiColors.ReadableFill(UiColors.Terminal ? UiColors.Ink : UiColors.Accent(), out var activeInk);
 
         // 先画各页签的暗底（悬停渐亮）。
         for (var i = 0; i < labels.Count; i++)
         {
             var segMin = new Vector2(barMin.X + lefts[i], barMin.Y);
             var hover = UiAnim.Toggle(barId + (uint)i + 1u, i == hovered);
-            drawList.AddRectFilled(segMin, segMin + new Vector2(widths[i], segHeight), ImGui.GetColorU32(UiColors.Mix(UiColors.IslandTile, UiColors.IslandTileHovered, hover)), segRounding, ImDrawFlags.None);
+            drawList.AddRectFilled(segMin, segMin + new Vector2(widths[i], segHeight), ImGui.GetColorU32(UiColors.Mix(UiColors.ActiveIslandTile, UiColors.ActiveIslandTileHovered, hover)), segRounding, ImDrawFlags.None);
         }
 
         drawList.AddRectFilled(
@@ -175,7 +175,7 @@ public static class SegmentedTabs
             var segMax = segMin + new Vector2(widths[i], segHeight);
             var label = Strip(labels[i]);
             var weight = Math.Clamp(1f - MathF.Abs(lead - i), 0f, 1f);
-            var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandText, activeInk, weight));
+            var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.ActiveIslandText, activeInk, weight));
             drawList.AddText(new Vector2(MathF.Floor(segMin.X + segPadX), MathF.Floor(segMin.Y + segPadY)), ink, label);
 
             if (UiAutomationProbe.Enabled)

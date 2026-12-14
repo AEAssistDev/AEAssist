@@ -42,7 +42,7 @@ public static class MetricGrid
 
     /// <summary>绘制一行键值对指标，按 <paramref name="highlight"/> 决定是否高亮。</summary>
     public static void MetricRow(string label, string value, bool highlight)
-        => MetricRow(label, value, highlight ? UiColors.Highlight : null);
+        => MetricRow(label, value, highlight ? UiColors.ActiveHighlight : null);
 
     /// <summary>绘制带百分比/说明文本的横向进度条行。</summary>
     public static void ProgressRow(
@@ -79,7 +79,7 @@ public static class MetricGrid
         if (shown > 0f)
         {
             var fillMax = new Vector2(min.X + width * shown, max.Y);
-            drawList.AddRectFilled(min, fillMax, ImGui.GetColorU32(fillColor ?? UiColors.Info), rounding);
+            drawList.AddRectFilled(min, fillMax, ImGui.GetColorU32(fillColor ?? UiColors.ActiveInfo), rounding);
         }
         drawList.AddRect(min, max, ImGui.GetColorU32(UiColors.ProgressBorder), rounding);
 
@@ -87,7 +87,7 @@ public static class MetricGrid
             MathF.Max(min.X + 4f * scale, min.X + (width - textSize.X) * 0.5f),
             min.Y + (height - textSize.Y) * 0.5f);
         drawList.PushClipRect(min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true);
-        AEAssist4.ImGuiEx.Primitives.UiFont.Text(drawList, textPos, ImGui.GetColorU32(UiColors.TextPrimary), text);
+        AEAssist4.ImGuiEx.Primitives.UiFont.Text(drawList, textPos, ImGui.GetColorU32(UiColors.TextDefault()), text);
         drawList.PopClipRect();
         ImGui.Dummy(new Vector2(width, height));
         if (UiAutomationProbe.Enabled)
@@ -99,7 +99,7 @@ public static class MetricGrid
     {
         UiText.Disabled(timestamp);
         ImGui.SameLine();
-        using (UiColors.Push(ImGuiCol.Text, laneColor ?? UiColors.Info))
+        using (UiColors.Push(ImGuiCol.Text, laneColor ?? UiColors.ActiveInfo))
             UiText.Label(lane);
         ImGui.SameLine();
         UiText.Label(ruleId);

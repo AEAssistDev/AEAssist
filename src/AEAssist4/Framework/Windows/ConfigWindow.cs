@@ -9,6 +9,8 @@ using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
+using PageBlock = AEAssist4.Framework.Windows.PageBlock;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
@@ -62,9 +64,10 @@ internal sealed class ConfigWindow
     /// <summary>画在主窗口右侧内容区里；滚动、毛玻璃由外层容器负责。</summary>
     public void DrawContent()
     {
-        UiText.Label(_localization.Translate("config.window_title")); // AEAssist4 设置
-        UiLayout.Placeholder(new Vector2(1f, 4f * Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale));
-        // 一节一张卡片，和其余页面同一套排版。
+
+        if (PageUi.Native == null)
+            PageUi.Label(App.Loc("config.window_title")); // 宿主设置
+        Section("##cfg-style", _drawStyle ??= DrawStyleSection);
         Section("##cfg-language", _drawLanguage ??= DrawLanguageSection);
         Section("##cfg-appearance", _drawAppearance ??= DrawAppearanceSection);
         Section("##cfg-potion", _drawPotion ??= DrawPotionSection);
@@ -72,26 +75,44 @@ internal sealed class ConfigWindow
         Section("##cfg-probe", _drawProbe ??= DrawProbeSection);
     }
 
+    private Action? _drawStyle;
     private Action? _drawLanguage;
     private Action? _drawAppearance;
     private Action? _drawPotion;
     private Action? _drawDebugRpc;
     private Action? _drawProbe;
 
+    private void DrawStyleSection()
+    {
+        var classic = App.Loc("config.ui_classic"); // 经典
+        var rhine = App.Loc("config.ui_rhine"); // 莱茵生命
+        var current = _configuration.UseRhineLab;
+        using var width = PageUi.SetWidth(ComboWidth);
+        PageUi.Combo(App.Loc("config.ui_style"), current ? rhine : classic, () => // 界面样式
+        {
+            if (PageUi.Select(classic, !current) && current)
+                _configuration.UseRhineLab = false;
+            if (PageUi.Select(rhine, current) && !current)
+                _configuration.UseRhineLab = true;
+        });
+        if (current != _configuration.UseRhineLab)
+            _configuration.Save(_pluginInterface);
+    }
+
     private static void Section(string id, Action content)
-        => new Card { Id = id, ContentsAction = content }.Draw();
+        => new PageBlock { Id = id, ContentsAction = content }.Draw();
     // 界面语言：只改插件自己的文案，不动游戏语言。默认跟随游戏客户端（Dalamud `UiLanguage`）；
     // 显式选过之后写进配置，此后游戏语言变化不再覆盖它。
     private void DrawLanguageSection()
     {
-        UiText.Label(App.Loc("config.language_section")); // 界面语言
-        UiText.Wrapped(App.Loc("config.language_hint")); // 只影响插件界面文案，不改变游戏语言；默认跟随游戏客户端语言。
+        PageUi.Section(0, App.Loc("config.language_section")); // 界面语言
+        PageUi.Wrapped(App.Loc("config.language_hint")); // 只影响插件界面文案，不改变游戏语言；默认跟随游戏客户端语言。
 
         var chosen = _configuration.UiLanguage;
         var changed = false;
-        UiLayout.Width(ComboWidth, () =>
+        PageUi.Width(ComboWidth, () =>
         {
-            UiSelect.Combo(App.Loc("config.language_section"), LanguageLabel(chosen), () => // 界面语言
+            PageUi.Combo(App.Loc("config.language_section"), LanguageLabel(chosen), () => // 界面语言
             {
                 changed |= DrawLanguageOption(string.Empty, chosen); // 跟随系统
                 changed |= DrawLanguageOption("zh-CN", chosen); // 中文（简体）
@@ -110,15 +131,15 @@ internal sealed class ConfigWindow
     // 界面效果：毛玻璃（窗口后面的游戏画面被模糊后透上来）与鼠标背景光。显卡吃紧或不喜欢时可以关掉，改完当帧生效。
     private void DrawAppearanceSection()
     {
-        UiText.Label(App.Loc("config.appearance_section")); // 界面效果
+        PageUi.Section(1, App.Loc("config.appearance_section")); // 界面效果
         DrawDockIconSize();
-        ConfigCheckbox.Draw(App.Loc("config.glass_effect"), _configuration.GlassEffect, enabled => // 毛玻璃背景与鼠标光
+        PageUi.Check(App.Loc("config.glass_effect"), _configuration.GlassEffect, enabled => // 毛玻璃背景与鼠标光
         {
             _configuration.GlassEffect = enabled;
             UiGlass.Enabled = enabled;
             _configuration.Save(_pluginInterface);
         });
-        UiTooltip.ForLast(App.Loc("config.glass_effect_hint")); // 窗口和浮层后面的游戏画面会被模糊，鼠标停在窗口上时有一团淡光。关掉后恢复不透明底色。
+        PageUi.Tip(App.Loc("config.glass_effect_hint")); // 窗口和浮层后面的游戏画面会被模糊，鼠标停在窗口上时有一团淡光。关掉后恢复不透明底色。
 
         if (!_configuration.GlassEffect)
             return;
@@ -145,17 +166,17 @@ internal sealed class ConfigWindow
             UiGlass.CardOpacity = card;
         }
         var blur = Math.Clamp(_configuration.GlassBlur, 0f, UiGlass.MaxBlur);
-        if (UiInput.SliderFloat(App.Loc("config.glass_blur"), ref blur, 0f, UiGlass.MaxBlur, "%.1f")) // 模糊程度
+        if (PageUi.Float(App.Loc("config.glass_blur"), ref blur, 0f, UiGlass.MaxBlur, "%.1f")) // 模糊程度
         {
             _configuration.GlassBlur = blur;
             UiGlass.Blur = blur;
         }
 
-        if (ImGui.IsItemDeactivatedAfterEdit())
+        if (PageUi.Edited())
             _configuration.Save(_pluginInterface);
-        UiTooltip.ForLast(App.Loc("config.glass_blur_hint")); // 0 是不模糊（只是半透明），越大后面的画面越糊。
+        PageUi.Tip(App.Loc("config.glass_blur_hint")); // 0 是不模糊（只是半透明），越大后面的画面越糊。
 
-        if (ScaledButton.Draw($"{App.Loc("config.glass_reset")}##cfg-glass-reset")) // 恢复默认
+        if (PageUi.Button($"{App.Loc("config.glass_reset")}##cfg-glass-reset")) // 恢复默认
         {
             _configuration.GlassOpacity = UiGlass.WindowSurfaceAlpha;
             _configuration.GlassPanelOpacity = UiGlass.PanelSurfaceAlpha;
@@ -173,24 +194,24 @@ internal sealed class ConfigWindow
     {
         var label = App.Loc("config.dock_icon_size"); // 悬浮图标大小
         var reset = App.Loc("config.dock_icon_reset"); // 重置大小
-        var style = ImGui.GetStyle();
-        var scale = Dalamud.Interface.Utility.ImGuiHelpers.GlobalScale;
-        var reserved = ImGui.CalcTextSize(label).X + ImGui.CalcTextSize(reset).X
-            + style.ItemInnerSpacing.X + style.ItemSpacing.X + 2f * style.FramePadding.X;
-        var width = (ImGui.GetContentRegionAvail().X - reserved) / scale;
+
+        var scale = PageUi.Scale;
+        var reserved = PageUi.TextWidth(label) + PageUi.TextWidth(reset)
+            + PageUi.Inner + PageUi.Gap + 2f * PageUi.Pad;
+        var width = (PageUi.Available - reserved) / scale;
         var size = _configuration.DockIconSize;
-        using (UiLayout.WithItemWidth(Math.Clamp(width, 100f, ComboWidth)))
+        using (PageUi.SetWidth(Math.Clamp(width, 100f, ComboWidth)))
         {
-            if (UiInput.SliderInt(label, ref size, Configuration.MinDockIconSize, Configuration.MaxDockIconSize))
+            if (PageUi.Int(label, ref size, Configuration.MinDockIconSize, Configuration.MaxDockIconSize))
                 _configuration.DockIconSize = size;
-            if (ImGui.IsItemDeactivatedAfterEdit())
+            if (PageUi.Edited())
                 _configuration.Save(_pluginInterface);
-            UiTooltip.ForLast(App.Loc("config.dock_icon_size_hint")); // 调整主窗口收起后的图标大小；按住 Ctrl 点击可输入数值。
+            PageUi.Tip(App.Loc("config.dock_icon_size_hint")); // 调整主窗口收起后的图标大小；按住 Ctrl 点击可输入数值。
         }
 
         if (width >= 100f)
-            ImGui.SameLine();
-        if (ScaledButton.Draw(reset))
+            PageUi.Same();
+        if (PageUi.Button(reset))
         {
             _configuration.DockIconSize = Configuration.DefaultDockIconSize;
             _configuration.Save(_pluginInterface);
@@ -201,18 +222,18 @@ internal sealed class ConfigWindow
     private bool OpacitySlider(string label, ref float value)
     {
         var percent = Math.Clamp(value, UiGlass.MinOpacity, 1f) * 100f;
-        var changed = UiInput.SliderFloat(label, ref percent, UiGlass.MinOpacity * 100f, 100f, "%.0f%%");
+        var changed = PageUi.Float(label, ref percent, UiGlass.MinOpacity * 100f, 100f, "%.0f%%");
         if (changed)
             value = percent / 100f;
-        if (ImGui.IsItemDeactivatedAfterEdit())
+        if (PageUi.Edited())
             _configuration.Save(_pluginInterface);
-        UiTooltip.ForLast(App.Loc("config.glass_opacity_hint")); // 越低越透，后面的画面越明显；字看不清时往高调。
+        PageUi.Tip(App.Loc("config.glass_opacity_hint")); // 越低越透，后面的画面越明显；字看不清时往高调。
         return changed;
     }
 
     private bool DrawLanguageOption(string code, string chosen)
     {
-        if (!UiSelect.Selectable(LanguageLabel(code), string.Equals(chosen, code, StringComparison.Ordinal)))
+        if (!PageUi.Select(LanguageLabel(code), string.Equals(chosen, code, StringComparison.Ordinal)))
             return false;
         _configuration.UiLanguage = code;
         return true;
@@ -226,10 +247,10 @@ internal sealed class ConfigWindow
     {
         // 配置文件可能没有这一段（或被人手动改成 null）：渲染路径不许因此崩，补一份默认值。
         _configuration.Probe ??= new ProbeSettings();
-        UiText.Label(App.Loc("config.probe_section")); // 世界探针
-        UiText.Wrapped(App.Loc("config.probe_hint")); // 把战斗循环每帧实际看到的复唱、动画锁、射程、量谱与状态写进日志（每行以 WORLD 开头），用于对照离线模拟环境。默认开启。
+        PageUi.Section(4, App.Loc("config.probe_section")); // 世界探针
+        PageUi.Wrapped(App.Loc("config.probe_hint")); // 把战斗循环每帧实际看到的复唱、动画锁、射程、量谱与状态写进日志（每行以 WORLD 开头），用于对照离线模拟环境。默认开启。
 
-        ConfigCheckbox.Draw(App.Loc("config.probe_enabled"), _configuration.Probe.Enabled, enabled => // 记录世界探针日志
+        PageUi.Check(App.Loc("config.probe_enabled"), _configuration.Probe.Enabled, enabled => // 记录世界探针日志
         {
             _configuration.Probe.Enabled = enabled;
             _configuration.Save(_pluginInterface);
@@ -242,10 +263,10 @@ internal sealed class ConfigWindow
     // 会让最常见的用法（出问题了才打开）变成最麻烦的那一种。
     private void DrawDebugRpcSection()
     {
-        UiText.Label(App.Loc("config.debug_rpc_section")); // 调试接口
-        UiText.Wrapped(App.Loc("config.debug_rpc_hint")); // 在回环地址上开一个只读的取数端点，供排障使用。默认关闭；端口与令牌写在日志目录的 debug-rpc.json 里。
+        PageUi.Section(3, App.Loc("config.debug_rpc_section")); // 调试接口
+        PageUi.Wrapped(App.Loc("config.debug_rpc_hint")); // 在回环地址上开一个只读的取数端点，供排障使用。默认关闭；端口与令牌写在日志目录的 debug-rpc.json 里。
 
-        ConfigCheckbox.Draw(App.Loc("config.debug_rpc_enabled"), _configuration.DebugRpc.Enabled, enabled => // 启用调试接口
+        PageUi.Check(App.Loc("config.debug_rpc_enabled"), _configuration.DebugRpc.Enabled, enabled => // 启用调试接口
         {
             _configuration.DebugRpc.Enabled = enabled;
             _configuration.Save(_pluginInterface);
@@ -259,23 +280,23 @@ internal sealed class ConfigWindow
         // 绑失败排在前面：那时 `Bound` 也是 false，但它不是"关着"，读的人需要看到原因。
         var status = _debugRpcState.Status;
         if (status.FailureReason is { } reason)
-            UiText.Wrapped(App.Loc("config.debug_rpc_failed", reason)); // 未能监听端口：{0}
+            PageUi.Wrapped(App.Loc("config.debug_rpc_failed", reason)); // 未能监听端口：{0}
         else if (status.Bound)
-            UiText.Wrapped(App.Loc("config.debug_rpc_running", status.Url ?? string.Empty)); // 监听中：{0}
+            PageUi.Wrapped(App.Loc("config.debug_rpc_running", status.Url ?? string.Empty)); // 监听中：{0}
         else
-            UiText.Wrapped(App.Loc("config.debug_rpc_stopped")); // 已关闭
+            PageUi.Wrapped(App.Loc("config.debug_rpc_stopped")); // 已关闭
     }
 
     // 爆发药：四种主属性各选一瓶。选哪瓶是用户偏好，所以放在宿主设置里而不是 ACR 里。
     private void DrawPotionSection()
     {
-        UiText.Label(App.Loc("config.potion_section")); // 爆发药
-        UiText.Wrapped(App.Loc("config.potion_hint")); // 为每种主属性各选一瓶。你的职业用哪一瓶由职业的主属性决定，ACR 只说「要吃」，不指定具体物品。
+        PageUi.Section(2, App.Loc("config.potion_section")); // 爆发药
+        PageUi.Wrapped(App.Loc("config.potion_hint")); // 为每种主属性各选一瓶。你的职业用哪一瓶由职业的主属性决定，ACR 只说「要吃」，不指定具体物品。
 
         var items = _data.GetPotionItems();
         if (items.Count == 0)
         {
-            UiText.Wrapped(App.Loc("config.potion_empty")); // 物品表里没找到
+            PageUi.Wrapped(App.Loc("config.potion_empty")); // 物品表里没找到
             return;
         }
 
@@ -299,9 +320,9 @@ internal sealed class ConfigWindow
         var chosen = _configuration.CombatRoutine.PotionChoices.TryGetValue(stat, out var picked) ? picked : 0u;
 
         var changed = false;
-        UiLayout.Width(ComboWidth, () =>
+        PageUi.Width(ComboWidth, () =>
         {
-            UiSelect.Combo(label, PreviewOf(items, chosen), () =>
+            PageUi.Combo(label, PreviewOf(items, chosen), () =>
             {
                 foreach (var item in items)
                 {
@@ -327,16 +348,16 @@ internal sealed class ConfigWindow
         // 显示名后面接 `##{itemId}`：ImGui 按标签文本做 ID，两瓶名字相同的药会撞 ID 互相串选中态。
         var label = $"{ItemLabel(item)}##{item.ItemId}";
 
-        if (TryGetIconHandle(item.ItemId) is { } handle)
+        if (PageUi.Native == null && TryGetIconHandle(item.ItemId) is { } handle)
         {
             var clicked = false;
             UiLayout.Row(
                 () => UiImage.Scaled(handle, IconSize),
-                () => clicked = UiSelect.Selectable(label, picked));
+                () => clicked = PageUi.Select(label, picked));
             return clicked;
         }
 
-        return UiSelect.Selectable(label, picked);
+        return PageUi.Select(label, picked);
     }
 
     // 取图标句柄；取不到返回 null（图标是装饰，没有就不画，名称照样显示）。

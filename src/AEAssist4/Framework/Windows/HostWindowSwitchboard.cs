@@ -12,6 +12,10 @@ public sealed class HostWindowSwitchboard
     private Func<bool>? _mainOpen;
     private Func<bool>? _configOpen;
 
+    // 职业档案实验窗口只保存本次会话的开关。
+    public bool ArchiveOpen { get; set; }
+    internal bool NativeTerminal { get; set; }
+
     public bool CanOpenMain => _openMain is not null;
 
     public bool CanOpenConfig => _openConfig is not null;

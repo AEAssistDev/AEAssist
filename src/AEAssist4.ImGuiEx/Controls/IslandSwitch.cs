@@ -60,8 +60,8 @@ public static class IslandSwitch
             AEAssist4.ImGuiEx.Effects.UiAnim.Kick(itemId);
         var bounce = AEAssist4.ImGuiEx.Effects.UiAnim.Bounce(itemId);
         var onTrack = UiColors.ReadableFill(accentColor with { W = 1f }, out var onKnob);
-        var track = UiColors.Mix(UiColors.Mix(UiColors.IslandLine, onTrack, onT), UiColors.IslandText, 0.12f * hoverT);
-        var knob = UiColors.Mix(UiColors.IslandGrip, onKnob, onT);
+        var track = UiColors.Mix(UiColors.Mix(UiColors.ActiveIslandLine, onTrack, onT), UiColors.ActiveIslandText, 0.12f * hoverT);
+        var knob = UiColors.Mix(UiColors.ActiveIslandGrip, onKnob, onT);
         if (!enabled)
         {
             track.W *= 0.5f;

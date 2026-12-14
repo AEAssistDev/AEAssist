@@ -13,6 +13,8 @@ using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
+using PageBlock = AEAssist4.Framework.Windows.PageBlock;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
@@ -86,7 +88,7 @@ internal sealed partial class RotationPanel
         var snapshot = _rotationManager.Snapshot;
         var current = snapshot.CurrentRotation;
 
-        new Card
+        new PageBlock
         {
             Id = "combat-header-card",
             ContentsAction = () =>
@@ -95,11 +97,11 @@ internal sealed partial class RotationPanel
                 DrawRotationSelector(snapshot);
 
                 if (_combatRoutine.NoCastingStatusId is { } statusId)
-                    StatusBadge.Warning(App.Loc("combat.no_casting_status", statusId)); // 临时停手（状态 ID {0}）
+                    PageUi.Warning(App.Loc("combat.no_casting_status", statusId)); // 临时停手（状态 ID {0}）
 
                 if (current is not null)
                 {
-                    UiLayout.Spacer();
+                    PageUi.Space();
                     DrawQuickLauncherStrip(current);
                 }
             },
@@ -111,7 +113,7 @@ internal sealed partial class RotationPanel
     {
         const float height = 26f;
         var current = SegmentedStateBar.MapState(combatRoutine.IsEnabled, combatRoutine.IsPaused, combatRoutine.IsStopped);
-        var next = SegmentedStateBar.Draw(id, current,
+        var next = PageUi.State(id, current,
             App.Loc("combat.state_run"),   // 运行
             App.Loc("combat.state_pause"), // 暂停
             App.Loc("combat.state_stop"),  // 停止
@@ -119,12 +121,12 @@ internal sealed partial class RotationPanel
         if (next != current)
             ApplyControlState(combatRoutine, next);
 
-        ImGui.SameLine(0f, 6f * ImGuiHelpers.GlobalScale);
+        PageUi.Same(0f, 6f * PageUi.Scale);
         var label = App.Loc("combat.proactive_attack"); // 主动攻击
         var enabled = combatRoutine.IsProactiveAttackEnabled;
-        if (PillToggle.Draw("##proactive-attack", label, enabled, UiColors.StateRunning, PillToggle.MeasureScreen(label, height, 12f)))
+        if (PageUi.Pill("##proactive-attack", label, enabled, UiColors.StateRunning, PageUi.Measure(label, height, 12f)))
             combatRoutine.IsProactiveAttackEnabled = !enabled;
-        UiTooltip.ForLast(App.Loc("combat.proactive_attack_hint")); // 主动攻击仅在调度运行时生效
+        PageUi.Tip(App.Loc("combat.proactive_attack_hint")); // 主动攻击仅在调度运行时生效
     }
 
     internal static void ApplyControlState(ICombatRoutineService combatRoutine, CombatControlState next)
@@ -163,8 +165,8 @@ internal sealed partial class RotationPanel
         {
             var hotkeysOn = IsPaneKindVisible(layout, ui.Panes, OverlayPaneKind.Hotkeys);
             var label = App.Loc("combat.launcher_hotkeys"); // 快捷键面板
-            var size = PillToggle.MeasureScreen(label, LauncherPillHeight, LauncherPillPadding);
-            if (PillToggle.Draw("##launch-hotkeys", label, hotkeysOn, accent, size))
+            var size = PageUi.Measure(label, LauncherPillHeight, LauncherPillPadding);
+            if (PageUi.Pill("##launch-hotkeys", label, hotkeysOn, accent, size))
                 ui.ApplyOverlayLayout(TogglePaneKindVisible(layout, ui.Panes, OverlayPaneKind.Hotkeys));
             needSameLine = true;
         }
@@ -172,21 +174,21 @@ internal sealed partial class RotationPanel
         if (hasControlsPane)
         {
             if (needSameLine)
-                ImGui.SameLine();
+                PageUi.Same();
             var controlsOn = IsPaneKindVisible(ui.OverlayLayout, ui.Panes, OverlayPaneKind.Controls);
             var label = App.Loc("combat.launcher_controls"); // 开关面板
-            var size = PillToggle.MeasureScreen(label, LauncherPillHeight, LauncherPillPadding);
-            if (PillToggle.Draw("##launch-controls", label, controlsOn, accent, size))
+            var size = PageUi.Measure(label, LauncherPillHeight, LauncherPillPadding);
+            if (PageUi.Pill("##launch-controls", label, controlsOn, accent, size))
                 ui.ApplyOverlayLayout(TogglePaneKindVisible(ui.OverlayLayout, ui.Panes, OverlayPaneKind.Controls));
             needSameLine = true;
         }
 
         if (needSameLine)
-            ImGui.SameLine();
+            PageUi.Same();
         var hubOn = ui.OverlayLayout.HubOpen;
         var hubLabel = App.Loc("combat.launcher_hub"); // ACR 总览
-        var hubSize = PillToggle.MeasureScreen(hubLabel, LauncherPillHeight, LauncherPillPadding);
-        if (PillToggle.Draw("##launch-hub", hubLabel, hubOn, accent, hubSize))
+        var hubSize = PageUi.Measure(hubLabel, LauncherPillHeight, LauncherPillPadding);
+        if (PageUi.Pill("##launch-hub", hubLabel, hubOn, accent, hubSize))
             ui.ApplyOverlayLayout(OverlayLayoutEdit.SetHubOpen(ui.OverlayLayout, !hubOn));
 
 
@@ -194,22 +196,22 @@ internal sealed partial class RotationPanel
         for (var i = 0; i < standalonePanels.Count; i++)
         {
             var panel = standalonePanels[i];
-            ImGui.SameLine();
+            PageUi.Same();
             var panelShown = IsStandalonePanelShown(ui.OverlayLayout, panel);
             var panelLabel = App.Loc(panel.TitleKey); // 独立面板标题（由 ACR 声明）
-            var panelSize = PillToggle.MeasureScreen(panelLabel, LauncherPillHeight, LauncherPillPadding);
-            if (PillToggle.Draw($"##launch-panel-{panel.PanelKey}", panelLabel, panelShown, accent, panelSize))
+            var panelSize = PageUi.Measure(panelLabel, LauncherPillHeight, LauncherPillPadding);
+            if (PageUi.Pill($"##launch-panel-{panel.PanelKey}", panelLabel, panelShown, accent, panelSize))
                 ui.ApplyOverlayLayout(ToggleStandalonePanelLauncher(ui.OverlayLayout, panel));
         }
 
         // 状态胶囊的开关排在最后；这一行放不下就换到下一行，不把前面的按钮挤出窗口。
         var capsuleOn = ui.OverlayLayout.CapsuleVisible;
         var capsuleLabel = App.Loc("combat.launcher_capsule"); // 状态胶囊
-        var capsuleSize = PillToggle.MeasureScreen(capsuleLabel, LauncherPillHeight, LauncherPillPadding);
-        var rowEnd = ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + capsuleSize.X;
-        if (rowEnd <= ImGui.GetWindowPos().X + ImGui.GetContentRegionMax().X)
-            ImGui.SameLine();
-        if (PillToggle.Draw("##launch-capsule", capsuleLabel, capsuleOn, accent, capsuleSize))
+        var capsuleSize = PageUi.Measure(capsuleLabel, LauncherPillHeight, LauncherPillPadding);
+        var rowEnd = PageUi.LastRight + PageUi.Gap + capsuleSize.X;
+        if (rowEnd <= PageUi.Right)
+            PageUi.Same();
+        if (PageUi.Pill("##launch-capsule", capsuleLabel, capsuleOn, accent, capsuleSize))
             ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleVisible(ui.OverlayLayout, !capsuleOn));
     }
 
@@ -297,28 +299,28 @@ internal sealed partial class RotationPanel
 
         if (current is null)
         {
-            UiText.Disabled(App.Loc("combat.no_rotation_selected")); // 未选择 ACR，请在上方选择或前往「开发者」页签加载
+            PageUi.Muted(App.Loc("combat.no_rotation_selected")); // 未选择 ACR，请在上方选择或前往「开发者」页签加载
             return;
         }
 
         var ui = current.Ui;
         if (AcrComponentRenderer.UnsavedSettingsNotice(ui) is { } unsaved)
         {
-            StatusBadge.Warning(App.Loc("combat.settings_unsaved", unsaved)); // 设置未能保存（{0}），重启后会回退；详见日志
-            UiLayout.Spacer();
+            PageUi.Warning(App.Loc("combat.settings_unsaved", unsaved)); // 设置未能保存（{0}），重启后会回退；详见日志
+            PageUi.Space();
         }
 
         DrawOverviewCastBlockerBanner();
 
         DrawAcrSummaryCard(current, ui);
-        new Card
+        new PageBlock
         {
             Id = "combat-overview-timeline",
             Label = App.Loc("combat.overview_timeline_card"), // 时间轴与复盘
             ContentsAction = DrawTimelineSelector,
         }.Draw();
 
-        new Card
+        new PageBlock
         {
             Id = "combat-overview-policy",
             Label = App.Loc("combat.overview_policy_card"), // 宿主执行策略
@@ -331,34 +333,34 @@ internal sealed partial class RotationPanel
         var combat = _combatRoutine.Snapshot;
         if (combat.IsStopped || !combat.IsEnabled)
         {
-            UiBanner.Warning(App.Loc("combat.why_stopped")); // 战斗调度处于停止或未启用状态
-            UiLayout.Spacer();
+            PageUi.WarningBox(App.Loc("combat.why_stopped")); // 战斗调度处于停止或未启用状态
+            PageUi.Space();
             return;
         }
 
         if (combat.IsPaused)
         {
-            UiBanner.Warning(App.Loc("combat.why_paused")); // 战斗调度处于暂停状态
-            UiLayout.Spacer();
+            PageUi.WarningBox(App.Loc("combat.why_paused")); // 战斗调度处于暂停状态
+            PageUi.Space();
             return;
         }
 
         if (combat.NoCastingStatusId is { } statusId && statusId != 0)
         {
-            UiBanner.Warning(App.Loc("combat.why_no_casting_status", statusId)); // 检测到停手状态
-            UiLayout.Spacer();
+            PageUi.WarningBox(App.Loc("combat.why_no_casting_status", statusId)); // 检测到停手状态
+            PageUi.Space();
             return;
         }
 
         if (combat.Verdicts.LastFault is { } fault)
         {
-            UiBanner.Error(App.Loc("combat.why_last_fault", fault.Kind, fault.Detail, fault.ExceptionType)); // 最近一次边界异常
-            UiLayout.Spacer();
+            PageUi.ErrorBox(App.Loc("combat.why_last_fault", fault.Kind, fault.Detail, fault.ExceptionType)); // 最近一次边界异常
+            PageUi.Space();
         }
         else if (combat.Verdicts.LastSubmitFailure is { } fail)
         {
-            UiBanner.Warning(App.Loc("combat.why_last_submit_fail", fail.Code, fail.ActionKey, fail.Lane, fail.CanSubmitGcd, fail.CanSubmitOgcd, fail.Source)); // 最近一次提交被拒
-            UiLayout.Spacer();
+            PageUi.WarningBox(App.Loc("combat.why_last_submit_fail", fail.Code, fail.ActionKey, fail.Lane, fail.CanSubmitGcd, fail.CanSubmitOgcd, fail.Source)); // 最近一次提交被拒
+            PageUi.Space();
         }
     }
 
@@ -368,14 +370,14 @@ internal sealed partial class RotationPanel
             ? string.Join(", ", current.SupportedJobs)
             : App.Loc("combat.none"); // 无
 
-        new Card
+        new PageBlock
         {
             Id = "combat-overview-acr-summary",
             Label = App.Loc("combat.overview_acr_card"), // 当前循环概览
             ContentsAction = () =>
             {
-                MetricGrid.MetricRow(App.Loc("combat.overview_acr_name"), current.DisplayName, highlight: true); // 名称：
-                MetricGrid.MetricRow(App.Loc("combat.overview_acr_meta"), $"{current.Kind}  |  Lv.{current.MinLevel}-{current.MaxLevel}  |  {jobs}"); // 规格：
+                PageUi.Metric(App.Loc("combat.overview_acr_name"), current.DisplayName, highlight: true); // 名称：
+                PageUi.Metric(App.Loc("combat.overview_acr_meta"), $"{current.Kind}  |  Lv.{current.MinLevel}-{current.MaxLevel}  |  {jobs}"); // 规格：
 
                 var layout = ui.OverlayLayout;
                 var hotkeysVisible = IsPaneKindVisible(layout, ui.Panes, OverlayPaneKind.Hotkeys);
@@ -385,16 +387,16 @@ internal sealed partial class RotationPanel
                     hotkeysVisible ? App.Loc("combat.overlay_toggle_on") : App.Loc("combat.overlay_toggle_off"),
                     controlsVisible ? App.Loc("combat.overlay_toggle_on") : App.Loc("combat.overlay_toggle_off"),
                     layout.HubOpen ? App.Loc("combat.overlay_toggle_on") : App.Loc("combat.overlay_toggle_off")); // 浮窗状态：热键 {0} · 开关 {1} · 总览 {2}
-                UiText.Disabled(statusText);
+                PageUi.Muted(statusText);
 
                 if (layout.Clickthrough)
                 {
-                    StatusBadge.Warning(App.Loc("combat.overview_clickthrough_active")); // 浮层当前开启了鼠标穿透（可在「ACR 总览 -> 自定义样式」关闭）
+                    PageUi.Warning(App.Loc("combat.overview_clickthrough_active")); // 浮层当前开启了鼠标穿透（可在「ACR 总览 -> 自定义样式」关闭）
                 }
 
                 if (!layout.HubOpen)
                 {
-                    if (ScaledButton.Draw(App.Loc("combat.overview_open_hub"))) // 打开 ACR 总览设置
+                    if (PageUi.Button(App.Loc("combat.overview_open_hub"))) // 打开 ACR 总览设置
                         ui.ApplyOverlayLayout(OverlayLayoutEdit.SetHubOpen(layout, true));
                 }
             },
@@ -415,14 +417,14 @@ internal sealed partial class RotationPanel
             ? current.DisplayName : App.Loc("combat.none"); // 无
         // 先为标签留宽，空间不足时让下拉框换行，不挤掉状态栏。
         var label = App.Loc("combat.select_rotation"); // 选择当前 ACR
-        var labelWidth = ImGui.CalcTextSize(label).X + ImGui.GetStyle().ItemInnerSpacing.X;
-        var room = ImGui.GetWindowPos().X + ImGui.GetContentRegionMax().X - ImGui.GetItemRectMax().X - ImGui.GetStyle().ItemSpacing.X;
-        if (room >= labelWidth + 140f * ImGuiHelpers.GlobalScale)
-            ImGui.SameLine();
-        var width = (ImGui.GetContentRegionAvail().X - labelWidth) / ImGuiHelpers.GlobalScale;
-        UiLayout.Width(Math.Clamp(width, 80f, 260f), () =>
+        var labelWidth = PageUi.TextWidth(label) + PageUi.Inner;
+        var room = PageUi.Right - PageUi.LastRight - PageUi.Gap;
+        if (room >= labelWidth + 140f * PageUi.Scale)
+            PageUi.Same();
+        var width = (PageUi.Available - labelWidth) / PageUi.Scale;
+        PageUi.Width(Math.Clamp(width, 80f, 260f), () =>
         {
-            UiSelect.Combo(label, preview, () =>
+            PageUi.Combo(label, preview, () =>
             {
                 foreach (var rotation in snapshot.LoadedRotations)
                 {
@@ -430,7 +432,7 @@ internal sealed partial class RotationPanel
                         continue;
 
                     var selected = string.Equals(rotation.Key, snapshot.CurrentRotationKey, StringComparison.OrdinalIgnoreCase);
-                    if (UiSelect.Selectable($"{rotation.DisplayName}##{rotation.Key}", selected))
+                    if (PageUi.Select($"{rotation.DisplayName}##{rotation.Key}", selected))
                         _rotationManager.SelectRotationByKey(rotation.Key);
                 }
             });
@@ -444,61 +446,61 @@ internal sealed partial class RotationPanel
         var activeName = status.ActiveName ?? _combatRoutine.ActiveTimelineName;
         var nowMs = NowMs();
 
-        UiText.Label(App.Loc("combat.timeline_current", activeName ?? App.Loc("combat.none"))); // 当前时间轴：{0} / 无
-        UiLayout.SameLine(() => DrawTimelineScriptBadge(status.ScriptState));
+        PageUi.Label(App.Loc("combat.timeline_current", activeName ?? App.Loc("combat.none"))); // 当前时间轴：{0} / 无
+        PageUi.RowEnd(() => DrawTimelineScriptBadge(status.ScriptState));
 
         var phaseName = string.IsNullOrWhiteSpace(status.CurrentPhaseId) ? "-" : status.CurrentPhaseId;
-        MetricGrid.MetricRow(App.Loc("combat.timeline_phase_label"), $"{phaseName} ({FormatPhaseElapsed(status.PhaseElapsedMs)})"); // 当前阶段与耗时
-        MetricGrid.MetricRow(App.Loc("combat.timeline_recap_count_label"), status.RecapEventCount.ToString(CultureInfo.InvariantCulture)); // 复盘事件数量
+        PageUi.Metric(App.Loc("combat.timeline_phase_label"), $"{phaseName} ({FormatPhaseElapsed(status.PhaseElapsedMs)})"); // 当前阶段与耗时
+        PageUi.Metric(App.Loc("combat.timeline_recap_count_label"), status.RecapEventCount.ToString(CultureInfo.InvariantCulture)); // 复盘事件数量
 
         if (candidates.Count > 1)
         {
             var preview = activeName ?? candidates[0];
-            UiLayout.Width(260f, () =>
+            PageUi.Width(260f, () =>
             {
-                UiSelect.Combo(App.Loc("combat.timeline_select"), preview, () => // 选择时间轴
+                PageUi.Combo(App.Loc("combat.timeline_select"), preview, () => // 选择时间轴
                 {
                     foreach (var candidate in candidates)
                     {
                         var selected = string.Equals(candidate, activeName, StringComparison.Ordinal);
-                        if (UiSelect.Selectable($"{candidate}##timeline-{candidate}", selected))
+                        if (PageUi.Select($"{candidate}##timeline-{candidate}", selected))
                             _combatRoutine.SelectTimeline(candidate);
                     }
                 });
             });
         }
 
-        if (ScaledButton.Draw(App.Loc("combat.timeline_reload"))) // 重载时间轴
+        if (PageUi.Button(App.Loc("combat.timeline_reload"))) // 重载时间轴
             _combatRoutine.ReloadTimeline();
 
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() =>
         {
-            if (ScaledButton.Draw(App.Loc("combat.timeline_open_dir"))) // 打开时间轴目录
+            if (PageUi.Button(App.Loc("combat.timeline_open_dir"))) // 打开时间轴目录
                 OpenTimelinesDirectory(status.TimelinesRootDirectory);
         });
 
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() =>
         {
-            if (ScaledButton.Draw(App.Loc("combat.timeline_open_studio"))) // 打开时间轴编辑器
+            if (PageUi.Button(App.Loc("combat.timeline_open_studio"))) // 打开时间轴编辑器
                 OpenTimelineStudio(status);
         });
 
-        if (ScaledButton.Draw(App.Loc("combat.timeline_copy_recap"))) // 复制复盘给 AI
+        if (PageUi.Button(App.Loc("combat.timeline_copy_recap"))) // 复制复盘给 AI
         {
-            ImGui.SetClipboardText(_combatRoutine.BuildTimelineRecapMarkdown());
+            PageUi.Copy(_combatRoutine.BuildTimelineRecapMarkdown());
             _recapCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
         }
 
-        UiToast.DrawSameLine(ref _recapCopyToast, nowMs);
+        PageUi.Toast(ref _recapCopyToast, nowMs);
 
         if (!string.IsNullOrWhiteSpace(_studioLaunchError))
-            StatusBadge.Warning(_studioLaunchError);
+            PageUi.Warning(_studioLaunchError);
 
         if (!string.IsNullOrWhiteSpace(status.LastDiagnostic))
-            UiBanner.Error(App.Loc("combat.timeline_load_error", status.LastDiagnostic)); // 时间轴加载失败：{0}
+            PageUi.ErrorBox(App.Loc("combat.timeline_load_error", status.LastDiagnostic)); // 时间轴加载失败：{0}
 
         if (status.ScriptState == TimelineScriptRuntimeState.Tripped)
-            UiBanner.Error(App.Loc("combat.timeline_script_tripped", status.ScriptTripReason ?? string.Empty)); // 时间轴脚本已熔断：{0}
+            PageUi.ErrorBox(App.Loc("combat.timeline_script_tripped", status.ScriptTripReason ?? string.Empty)); // 时间轴脚本已熔断：{0}
     }
 
     private static void DrawTimelineScriptBadge(TimelineScriptRuntimeState state)
@@ -506,13 +508,13 @@ internal sealed partial class RotationPanel
         switch (state)
         {
             case TimelineScriptRuntimeState.Active:
-                StatusBadge.Success(App.Loc("combat.timeline_script_active")); // 脚本运行
+                PageUi.Success(App.Loc("combat.timeline_script_active")); // 脚本运行
                 break;
             case TimelineScriptRuntimeState.Tripped:
-                StatusBadge.Error(App.Loc("combat.timeline_script_tripped_badge")); // 脚本熔断
+                PageUi.Error(App.Loc("combat.timeline_script_tripped_badge")); // 脚本熔断
                 break;
             default:
-                StatusBadge.Info(App.Loc("combat.timeline_script_none")); // 无脚本
+                PageUi.Info(App.Loc("combat.timeline_script_none")); // 无脚本
                 break;
         }
     }
@@ -657,51 +659,51 @@ internal sealed partial class RotationPanel
 
     private void DrawSchedulingPolicy(IRotationUiSession ui)
     {
-        ConfigCheckbox.Draw(App.Loc("combat.allow_triple_weave"), _configuration.CombatRoutine.AllowTripleWeave, allowTriple => // 允许第三插
+        PageUi.Check(App.Loc("combat.allow_triple_weave"), _configuration.CombatRoutine.AllowTripleWeave, allowTriple => // 允许第三插
         {
             _configuration.CombatRoutine.AllowTripleWeave = allowTriple;
             SaveConfiguration();
         });
-        UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
+        PageUi.Tip(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
 
         var allowMovementRead = ui.ReadPreference(HostPreferenceKey.AllowMovementActions, SettingValueKind.Bool);
         var allowMovement = allowMovementRead.Kind == HostPreferenceReadKind.Found ? allowMovementRead.Value.Bool : true;
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() =>
         {
-            ConfigCheckbox.Draw(App.Loc("combat.policy_allow_movement"), allowMovement, next => // 允许移动中释放能力技
+            PageUi.Check(App.Loc("combat.policy_allow_movement"), allowMovement, next => // 允许移动中释放能力技
                 ui.SetPreference(HostPreferenceKey.AllowMovementActions, SettingValue.FromBool(next)));
-            UiTooltip.ForLast(App.Loc("combat.policy_allow_movement_hint")); // 移动中释放动作说明
+            PageUi.Tip(App.Loc("combat.policy_allow_movement_hint")); // 移动中释放动作说明
         });
 
         var safetyRead = ui.ReadPreference(HostPreferenceKey.WeaveSafetyMarginMs, SettingValueKind.FiniteDouble);
         var safetyMs = safetyRead.Kind == HostPreferenceReadKind.Found ? (float)safetyRead.Value.Number : 100f;
-        UiLayout.Width(200f, () =>
+        PageUi.Width(200f, () =>
         {
-            if (UiInput.SliderFloat(App.Loc("combat.policy_weave_safety_ms"), ref safetyMs, 0f, 500f)) // 插槽安全余量（ms）
+            if (PageUi.Float(App.Loc("combat.policy_weave_safety_ms"), ref safetyMs, 0f, 500f)) // 插槽安全余量（ms）
                 ui.SetPreference(HostPreferenceKey.WeaveSafetyMarginMs, SettingValue.FromFiniteDouble(safetyMs));
         });
-        UiTooltip.ForLast(App.Loc("combat.policy_weave_safety_ms_hint")); // 插槽安全余量说明及推荐值
+        PageUi.Tip(App.Loc("combat.policy_weave_safety_ms_hint")); // 插槽安全余量说明及推荐值
 
         var switchRead = ui.ReadPreference(HostPreferenceKey.TargetSwitchDelayMs, SettingValueKind.FiniteDouble);
         var switchMs = switchRead.Kind == HostPreferenceReadKind.Found ? (float)switchRead.Value.Number : 150f;
-        UiLayout.Width(200f, () =>
+        PageUi.Width(200f, () =>
         {
-            if (UiInput.SliderFloat(App.Loc("combat.policy_target_switch_ms"), ref switchMs, 0f, 1000f)) // 目标切换延迟（ms）
+            if (PageUi.Float(App.Loc("combat.policy_target_switch_ms"), ref switchMs, 0f, 1000f)) // 目标切换延迟（ms）
                 ui.SetPreference(HostPreferenceKey.TargetSwitchDelayMs, SettingValue.FromFiniteDouble(switchMs));
         });
-        UiTooltip.ForLast(App.Loc("combat.policy_target_switch_ms_hint")); // 目标切换延迟说明及推荐值
+        PageUi.Tip(App.Loc("combat.policy_target_switch_ms_hint")); // 目标切换延迟说明及推荐值
 
-        UiLayout.Divider();
+        PageUi.Divider();
         DrawFrameworkToggle(FrameworkCombatToggle.AutoMitigation);
-        UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Burst));
-        UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Aoe));
+        PageUi.RowEnd(() => DrawFrameworkToggle(FrameworkCombatToggle.Burst));
+        PageUi.RowEnd(() => DrawFrameworkToggle(FrameworkCombatToggle.Aoe));
     }
 
     private void DrawFrameworkToggle(FrameworkCombatToggle toggle)
     {
-        ConfigCheckbox.Draw(App.Loc(toggle.LabelKey), toggle.Read(_combatRoutine), value => // 框架开关名称
+        PageUi.Check(App.Loc(toggle.LabelKey), toggle.Read(_combatRoutine), value => // 框架开关名称
             toggle.Write(_combatRoutine, value));
-        UiTooltip.ForLast(App.Loc(toggle.DescriptionKey)); // 框架开关说明
+        PageUi.Tip(App.Loc(toggle.DescriptionKey)); // 框架开关说明
     }
 
     private void SaveConfiguration() => _configuration.Save(_pluginInterface);

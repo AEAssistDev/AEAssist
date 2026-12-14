@@ -178,12 +178,12 @@ public static class IslandPanel
         using var style = ImRaii.PushStyle(ImGuiStyleVar.PopupRounding, 14f * scale);
         style.Push(ImGuiStyleVar.WindowPadding, new Vector2(paddingLogical * scale, paddingLogical * scale));
         style.Push(ImGuiStyleVar.PopupBorderSize, MathF.Max(1f, scale));
-        using var color = ImRaii.PushColor(ImGuiCol.PopupBg, UiColors.IslandSurface);
-        color.Push(ImGuiCol.Border, UiColors.IslandBorder);
-        color.Push(ImGuiCol.Text, UiColors.IslandText);
-        color.Push(ImGuiCol.Header, UiColors.IslandTile);
-        color.Push(ImGuiCol.HeaderHovered, UiColors.IslandTileHovered);
-        color.Push(ImGuiCol.HeaderActive, UiColors.IslandChipOffHovered);
+        using var color = ImRaii.PushColor(ImGuiCol.PopupBg, UiColors.ActiveIslandSurface);
+        color.Push(ImGuiCol.Border, UiColors.ActiveIslandBorder);
+        color.Push(ImGuiCol.Text, UiColors.ActiveIslandText);
+        color.Push(ImGuiCol.Header, UiColors.ActiveIslandTile);
+        color.Push(ImGuiCol.HeaderHovered, UiColors.ActiveIslandTileHovered);
+        color.Push(ImGuiCol.HeaderActive, UiColors.ActiveIslandChipOffHovered);
         if (!ImGui.BeginPopup(id))
             return;
 
@@ -247,7 +247,7 @@ public static class IslandPanel
         {
             // 毛玻璃：先把垫底后面的游戏画面模糊掉，再盖上半透明垫底，最后是跟着鼠标的一团淡光（都在内容之下）。
             UiGlass.BlurBehind(drawList, min, max, radius, prepend: false);
-            drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.IslandSurface with { W = alpha }), radius);
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.ActiveIslandSurface with { W = alpha }), radius);
             UiGlass.HoverGlow(drawList, min, max, radius, UiColors.Accent());
         }
         if (_style.Border is { } border)

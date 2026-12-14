@@ -16,7 +16,7 @@ namespace AEAssist4.ImGuiEx.Layout;
 public class Card
 {
     /// <summary>卡片强调色（标题竖条、边框高亮）。</summary>
-    public Vector4 AccentColor { get; set; } = UiColors.IslandBorder;
+    public Vector4 AccentColor { get; set; } = UiColors.ActiveIslandBorder;
 
     /// <summary>卡片背景色。</summary>
     public Vector4 BackgroundColor { get; set; } = UiColors.SurfaceCard();
@@ -86,7 +86,7 @@ public class Card
         var start = ImGui.GetCursorScreenPos() + new Vector2(0f, slide);
         var width = ImGui.GetContentRegionAvail().X;
         var drawList = ImGui.GetWindowDrawList();
-        var rounding = UiColors.RadiusMd * ImGuiHelpers.GlobalScale;
+        var rounding = UiColors.Terminal ? 1f : UiColors.RadiusMd * ImGuiHelpers.GlobalScale;
         var padX = PadX;
         var padY = PadY;
 
@@ -136,16 +136,24 @@ public class Card
         drawList.AddRectFilled(start, cardEnd, ImGui.GetColorU32(BackgroundColor with { W = AEAssist4.ImGuiEx.Effects.UiGlass.SurfaceAlpha(BackgroundColor.W, AEAssist4.ImGuiEx.Effects.UiGlass.CardSurfaceAlpha) }), rounding);
 
         // 浮岛卡片靠底色和圆角分块，描边只是一条和窗口描边同色的细线。
-        drawList.AddRect(start, cardEnd, ImGui.GetColorU32(AccentColor), rounding);
+        if (UiColors.Terminal)
+        {
+            var s = ImGuiHelpers.GlobalScale;
+            drawList.AddLine(start, new(cardEnd.X, start.Y), ImGui.GetColorU32(UiColors.ActiveIslandLine));
+            drawList.AddLine(start, start + new Vector2(28*s,0), ImGui.GetColorU32(UiColors.Ink), 2*s);
+            drawList.AddRectFilled(new(cardEnd.X-9*s,start.Y+5*s), new(cardEnd.X-5*s,start.Y+9*s), ImGui.GetColorU32(UiColors.Amber));
+        }
+        else
+            drawList.AddRect(start, cardEnd, ImGui.GetColorU32(AccentColor), rounding);
 
         if (hasLabel)
         {
             // 卡片标题：弱化色，和正文拉开层级。
-            UiFont.Text(drawList, new Vector2(start.X + padX, start.Y + padY), ImGui.GetColorU32(UiColors.TextMuted()), Label);
+            UiFont.Text(drawList, new Vector2(start.X + padX, start.Y + padY), ImGui.GetColorU32(UiColors.Terminal ? UiColors.Ink : UiColors.TextMuted()), Label);
             drawList.AddLine(
                 new Vector2(start.X + padX, dividerY),
                 new Vector2(cardEnd.X - padX, dividerY),
-                ImGui.GetColorU32(UiColors.IslandBorder));
+                ImGui.GetColorU32(UiColors.ActiveIslandBorder));
         }
 
         // 卡片画完后把光标放到卡片底边之下，并留出卡片间距：下一张卡片、窗口的内容高度都以此为准，

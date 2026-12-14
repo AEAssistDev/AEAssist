@@ -32,15 +32,19 @@ public static class UiColors
 
     /// <summary>成功/就绪状态（绿色）。</summary>
     public static readonly Vector4 Success = new(0x4A / 255f, 0xDE / 255f, 0x80 / 255f, 1f);
+    internal static Vector4 ActiveSuccess => Terminal ? new(.07f,.42f,.31f,1) : Success;
 
     /// <summary>警告/注意状态（橙色）。</summary>
     public static readonly Vector4 Warning = new(0xFB / 255f, 0xBF / 255f, 0x24 / 255f, 1f);
+    internal static Vector4 ActiveWarning => Terminal ? new(.63f,.31f,.018f,1) : Warning;
 
     /// <summary>错误/失败状态（红色）。</summary>
     public static readonly Vector4 Error = new(0xF8 / 255f, 0x71 / 255f, 0x71 / 255f, 1f);
+    internal static Vector4 ActiveError => Terminal ? new(.74f,.17f,.10f,1) : Error;
 
     /// <summary>信息/提示状态（蓝色）。</summary>
     public static readonly Vector4 Info = new(0x7D / 255f, 0xD3 / 255f, 0xFC / 255f, 1f);
+    internal static Vector4 ActiveInfo => Terminal ? new(.15f,.35f,.53f,1) : Info;
 
     /// <summary>高对比度主文本（白色）。</summary>
     public static readonly Vector4 TextPrimary = new(0xEC / 255f, 0xED / 255f, 0xEE / 255f, 1f);
@@ -53,6 +57,7 @@ public static class UiColors
 
     /// <summary>高亮指标值文本（浅青蓝）。</summary>
     public static readonly Vector4 Highlight = new(0xB4 / 255f, 0xBE / 255f, 0xFF / 255f, 1f);
+    internal static Vector4 ActiveHighlight => Terminal ? new(.63f,.31f,.018f,1) : Highlight;
 
     /// <summary>胶囊开关关闭态背景（深板岩灰）。</summary>
     public static readonly Vector4 MutedPillBg = new(0x1B / 255f, 0x1C / 255f, 0x21 / 255f, 1f);
@@ -77,6 +82,7 @@ public static class UiColors
 
     /// <summary>停止状态主色（中性灰：停止不是出错）。</summary>
     public static readonly Vector4 StateStopped = new(0x8C / 255f, 0x90 / 255f, 0x9C / 255f, 1f);
+    internal static Vector4 ActiveStateStopped => Terminal ? ActiveIslandGrip : StateStopped;
 
     /// <summary>进度条底槽背景。</summary>
     public static readonly Vector4 ProgressTrack = new(0x24 / 255f, 0x26 / 255f, 0x2C / 255f, 1f);
@@ -132,7 +138,12 @@ public static class UiColors
     public static bool IsLightColor(Vector4 backgroundColor) => ComputeLuminance(backgroundColor) > 0.5f;
 
     /// <summary>全部窗口都推入浮岛深色主题（<c>IslandTheme</c>），不再跟随宿主的浅色 / 深色样式，所以恒为 false。</summary>
-    public static bool IsLightTheme() => false;
+    public static bool IsLightTheme() => Terminal;
+
+    internal static bool Terminal { get; set; }
+    internal static readonly Vector4 Ink = new(.075f, .071f, .065f, 1);
+    internal static readonly Vector4 Paper = new(.933f, .918f, .898f, 1);
+    internal static readonly Vector4 Amber = new(.98f, .45f, .035f, 1);
 
     /// <summary>获取与指定主题匹配的主文本颜色。</summary>
     public static Vector4 TextDefault(bool isLight) => isLight ? TextDark : TextPrimary;
@@ -144,25 +155,25 @@ public static class UiColors
     public static Vector4 TextMuted(bool isLight) => isLight ? LightTextMuted : IslandGrip;
 
     /// <summary>获取当前主题下的次要弱化文本颜色。</summary>
-    public static Vector4 TextMuted() => TextMuted(IsLightTheme());
+    public static Vector4 TextMuted() => ActiveIslandGrip;
 
     /// <summary>获取与指定主题匹配的卡片容器底色。</summary>
     public static Vector4 SurfaceCard(bool isLight) => isLight ? LightSurfaceCard : DarkSurfaceCard;
 
     /// <summary>获取当前主题下的卡片容器底色。</summary>
-    public static Vector4 SurfaceCard() => SurfaceCard(IsLightTheme());
+    public static Vector4 SurfaceCard() => Terminal ? new(.978f, .969f, .957f, 1f) : DarkSurfaceCard;
 
     /// <summary>获取与指定主题匹配的次级容器底色。</summary>
     public static Vector4 SurfaceSubtle(bool isLight) => isLight ? LightSurfaceSubtle : DarkSurfaceSubtle;
 
     /// <summary>获取当前主题下的次级容器底色。</summary>
-    public static Vector4 SurfaceSubtle() => SurfaceSubtle(IsLightTheme());
+    public static Vector4 SurfaceSubtle() => Terminal ? ActiveIslandRow : DarkSurfaceSubtle;
 
     /// <summary>获取与指定主题匹配的弱边框色。</summary>
     public static Vector4 BorderSubtle(bool isLight) => isLight ? LightBorderSubtle : DarkBorderSubtle;
 
     /// <summary>获取当前主题下的弱边框色。</summary>
-    public static Vector4 BorderSubtle() => BorderSubtle(IsLightTheme());
+    public static Vector4 BorderSubtle() => Terminal ? ActiveIslandBorder : DarkBorderSubtle;
 
     /// <summary>获取与指定主题匹配的默认主题强调色。</summary>
     public static Vector4 AccentDefault(bool isLight) => isLight ? LightAccentFallback : DarkAccentFallback;
@@ -170,7 +181,7 @@ public static class UiColors
     private static Vector4 _islandAccent = DarkAccentFallback;
 
     /// <summary>当前强调色（全局唯一一个）：默认雾蓝，战斗浮层每帧把当前 ACR 布局里选的强调色写进来，其余窗口跟着用。</summary>
-    public static Vector4 Accent() => _islandAccent;
+    public static Vector4 Accent() => Terminal ? Amber : _islandAccent;
 
     /// <summary>设置全局强调色；透明度一律按不透明处理，非有限值忽略。</summary>
     public static void SetAccent(Vector4 accent)
@@ -203,27 +214,35 @@ public static class UiColors
 
     /// <summary>浮岛风格：浮层与面板的石墨灰底色（不透明度由调用方另给）。</summary>
     public static readonly Vector4 IslandSurface = new(0x12 / 255f, 0x13 / 255f, 0x16 / 255f, 1f);
+    internal static Vector4 ActiveIslandSurface => Terminal ? Paper : IslandSurface;
 
     /// <summary>浮岛风格：面板上的正文文字。</summary>
     public static readonly Vector4 IslandText = new(0xEC / 255f, 0xED / 255f, 0xEE / 255f, 1f);
+    internal static Vector4 ActiveIslandText => Terminal ? Ink : IslandText;
 
     /// <summary>浮岛风格：抓手圆点与次要文字。</summary>
     public static readonly Vector4 IslandGrip = new(0xB4 / 255f, 0xB8 / 255f, 0xC4 / 255f, 1f);
+    internal static Vector4 ActiveIslandGrip => Terminal ? new(.33f,.315f,.29f,1) : IslandGrip;
 
     /// <summary>浮岛风格：面板上的小块底色（文字热键格、图标按钮、次级按钮）。</summary>
     public static readonly Vector4 IslandTile = new(0x2D / 255f, 0x30 / 255f, 0x38 / 255f, 1f);
+    internal static Vector4 ActiveIslandTile => Terminal ? new(.869f,.849f,.817f,1) : IslandTile;
 
     /// <summary>浮岛风格：设置行与输入框的底色（比面板略亮一档）。</summary>
     public static readonly Vector4 IslandRow = new(0x26 / 255f, 0x29 / 255f, 0x30 / 255f, 1f);
+    internal static Vector4 ActiveIslandRow => Terminal ? new(.913f,.895f,.87f,1) : IslandRow;
 
     /// <summary>浮岛风格：小块悬停时的底色。</summary>
     public static readonly Vector4 IslandTileHovered = new(0x3B / 255f, 0x3F / 255f, 0x49 / 255f, 1f);
+    internal static Vector4 ActiveIslandTileHovered => Terminal ? new(.795f,.757f,.718f,1) : IslandTileHovered;
 
     /// <summary>浮岛风格：不透明面板的描边与分隔线。</summary>
     public static readonly Vector4 IslandBorder = new(0x3A / 255f, 0x3D / 255f, 0x46 / 255f, 1f);
+    internal static Vector4 ActiveIslandBorder => Terminal ? new(.76f,.74f,.71f,1) : IslandBorder;
 
     /// <summary>浮岛风格：小块上的细描边（键位角标、次级按钮）。</summary>
     public static readonly Vector4 IslandLine = new(0x4A / 255f, 0x4E / 255f, 0x59 / 255f, 1f);
+    internal static Vector4 ActiveIslandLine => Terminal ? new(.56f,.54f,.51f,1) : IslandLine;
 
     /// <summary>浮岛风格：运行中的状态色（亮绿）。</summary>
     public static readonly Vector4 IslandRunning = new(0x4A / 255f, 0xDE / 255f, 0x80 / 255f, 1f);
@@ -236,18 +255,23 @@ public static class UiColors
 
     /// <summary>浮岛风格：胶囊开关关闭态底色。</summary>
     public static readonly Vector4 IslandChipOff = new(0x1B / 255f, 0x1C / 255f, 0x21 / 255f, 1f);
+    internal static Vector4 ActiveIslandChipOff => Terminal ? new(.96f,.95f,.94f,1) : IslandChipOff;
 
     /// <summary>浮岛风格：胶囊开关关闭态悬停底色。</summary>
     public static readonly Vector4 IslandChipOffHovered = new(0x28 / 255f, 0x2A / 255f, 0x31 / 255f, 1f);
+    internal static Vector4 ActiveIslandChipOffHovered => Terminal ? ActiveIslandTileHovered : IslandChipOffHovered;
 
     /// <summary>浮岛风格：胶囊开关关闭态描边。</summary>
     public static readonly Vector4 IslandChipOffBorder = new(0x4A / 255f, 0x4E / 255f, 0x59 / 255f, 1f);
+    internal static Vector4 ActiveIslandChipOffBorder => Terminal ? ActiveIslandLine : IslandChipOffBorder;
 
     /// <summary>浮岛风格：胶囊开关关闭态文字。</summary>
     public static readonly Vector4 IslandChipOffText = new(0xB6 / 255f, 0xBA / 255f, 0xC5 / 255f, 1f);
+    internal static Vector4 ActiveIslandChipOffText => Terminal ? ActiveIslandGrip : IslandChipOffText;
 
     /// <summary>浮岛风格：胶囊开关关闭态的空心圆标记。</summary>
     public static readonly Vector4 IslandChipOffMark = new(0x8C / 255f, 0x90 / 255f, 0x9C / 255f, 1f);
+    internal static Vector4 ActiveIslandChipOffMark => Terminal ? ActiveIslandGrip : IslandChipOffMark;
 
     /// <summary>按 WCAG 2.x 公式计算 sRGB 颜色的相对亮度（先做伽马线性化，忽略透明度）。</summary>
     public static float RelativeLuminance(Vector4 color)

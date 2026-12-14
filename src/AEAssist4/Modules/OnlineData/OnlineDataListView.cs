@@ -1,6 +1,7 @@
 using System.Globalization;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 
@@ -20,7 +21,7 @@ internal sealed class OnlineDataListView(Func<uint, string?> findName, bool show
 
     public void Draw(string id, IReadOnlySet<uint> ids)
     {
-        using var scope = ImRaii.PushId(id);
+        using var scope = PageUi.Id(id);
         if (!ReferenceEquals(_displayedData, ids))
         {
             _displayedData = ids;
@@ -35,18 +36,18 @@ internal sealed class OnlineDataListView(Func<uint, string?> findName, bool show
             ApplyFilter(_page);
         }
 
-        UiLayout.Divider();
+        PageUi.Divider();
         var searchHint = showStatuses
             ? App.Loc("online_data.search_status_hint") // 搜索状态名称或 ID
             : App.Loc("online_data.search_action_hint"); // 搜索技能名称或 ID
-        if (UiSearchInput.Draw("##OnlineDataSearch", searchHint, ref _filter, 128, logicalWidth: 240f))
+        if (PageUi.Search("##OnlineDataSearch", searchHint, ref _filter, 128, logicalWidth: 240f))
             ApplyFilter(0);
 
-        UiLayout.SameLine(() => UiText.Disabled(App.Loc("online_data.entry_count", _filteredEntries.Length, _orderedEntries.Length))); // 显示 {0} / {1} 条
+        PageUi.RowEnd(() => PageUi.Muted(App.Loc("online_data.entry_count", _filteredEntries.Length, _orderedEntries.Length))); // 显示 {0} / {1} 条
 
         if (_filteredEntries.Length == 0)
         {
-            UiText.Disabled(App.Loc("online_data.no_matches")); // 没有匹配的条目
+            PageUi.Muted(App.Loc("online_data.no_matches")); // 没有匹配的条目
             return;
         }
 
@@ -58,41 +59,41 @@ internal sealed class OnlineDataListView(Func<uint, string?> findName, bool show
 
     private void DrawPagination()
     {
-        using (UiLayout.Disabled(_page == 0))
+        using (PageUi.Disabled(_page == 0))
         {
-            if (ScaledButton.Small(App.Loc("online_data.previous_page"))) // 上一页
+            if (PageUi.Small(App.Loc("online_data.previous_page"))) // 上一页
                 SelectPage(_page - 1);
         }
-        UiLayout.SameLine(() => UiText.Disabled(App.Loc("online_data.page", _page + 1, PageCount))); // 第 {0} / {1} 页
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() => PageUi.Muted(App.Loc("online_data.page", _page + 1, PageCount))); // 第 {0} / {1} 页
+        PageUi.RowEnd(() =>
         {
-            using var disabled = UiLayout.Disabled(_page + 1 >= PageCount);
-            if (ScaledButton.Small(App.Loc("online_data.next_page"))) // 下一页
+            using var disabled = PageUi.Disabled(_page + 1 >= PageCount);
+            if (PageUi.Small(App.Loc("online_data.next_page"))) // 下一页
                 SelectPage(_page + 1);
         });
     }
 
     private void DrawRows()
     {
-        using var table = ImRaii.Table("##OnlineDataRows", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH);
+        using var table = PageUi.Table("##OnlineDataRows", 2, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH);
         if (!table)
             return;
 
         var idLabel = showStatuses ? App.Loc("online_data.status_id") : App.Loc("online_data.action_id"); // 状态 ID / 技能 ID
         var nameLabel = showStatuses ? App.Loc("online_data.status_name") : App.Loc("online_data.action_name"); // 状态名称 / 技能名称
-        ImGui.TableSetupColumn(idLabel, ImGuiTableColumnFlags.WidthFixed);
-        ImGui.TableSetupColumn(nameLabel, ImGuiTableColumnFlags.WidthStretch);
-        ImGui.TableHeadersRow();
+        PageUi.Header(idLabel, ImGuiTableColumnFlags.WidthFixed);
+        PageUi.Header(nameLabel, ImGuiTableColumnFlags.WidthStretch);
+        PageUi.Headers();
         foreach (var (id, name) in _rows)
         {
-            ImGui.TableNextRow();
-            ImGui.TableNextColumn();
-            UiText.Label(id);
-            ImGui.TableNextColumn();
+            PageUi.Row();
+            PageUi.Column();
+            PageUi.Label(id);
+            PageUi.Column();
             if (string.IsNullOrWhiteSpace(name))
-                UiText.Disabled("–");
+                PageUi.Muted("–");
             else
-                UiText.Label(name);
+                PageUi.Label(name);
         }
     }
 

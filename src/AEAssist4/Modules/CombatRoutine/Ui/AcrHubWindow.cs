@@ -133,7 +133,7 @@ internal sealed class AcrHubWindow
         var rotationTitle = rotation?.DisplayName ?? session.Owner.Rotation.RotationId.Value;
         var hubTitle = App.Loc("combat.hub_window_title", rotationTitle); // ACR 总览 - {0}
         var open = true;
-        using var theme = IslandTheme.Push(OverlayItemHelper.ToVector4(layout.AccentColor), fadeId: 0xAE000003u);
+        using var theme = AEAssist4.Framework.Windows.PageUi.PushTheme(OverlayItemHelper.ToVector4(layout.AccentColor), fadeId: 0xAE000003u);
         using var window = UiWindow.Begin($"{hubTitle}###acr-hub-{session.Owner.Rotation.RotationId.Value}", ref open, ImGuiWindowFlags.NoCollapse);
         if (!open)
         {

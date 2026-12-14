@@ -10,6 +10,149 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
     private const string MainWin = "AEAssist4##MainWindow";
 
     public string Key => "host";
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern nint SendMessageW(nint hwnd, uint message, nint wparam, nint lparam);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool SetWindowPos(nint hwnd, nint z, int x, int y, int width, int height, uint flags);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ClientToScreen(nint hwnd, ref System.Drawing.Point point);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern int GetWindowRgn(nint hwnd, nint region);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(nint obj);
+
+    private static void CheckTerminalCorners(nint hwnd, int width, int height)
+    {
+        var region = CreateRectRgn(0, 0, 0, 0);
+        try
+        {
+            Require(GetWindowRgn(hwnd, region) != 0, "Missing native terminal region");
+            using var clip = System.Drawing.Region.FromHrgn(region);
+            foreach (var x in new[] { 0, width - 1 })
+            foreach (var y in new[] { 0, height - 1 })
+                Require(!clip.IsVisible(x, y), "Square corner left in native terminal");
+            Require(clip.IsVisible(width - 10, height - 10), "Resize handle must remain clickable");
+            Require(clip.IsVisible(width / 2, height / 2), "Window body must remain clickable");
+        }
+        finally { DeleteObject(region); }
+    }
+
+    private static void NativePages(UiTestSession session)
+    {
+        var main = session.MainWindow;
+        long now = 1000;
+        var board = App.Resolve<AEAssist4.Framework.Windows.HostWindowSwitchboard>();
+        void Frame()
+        {
+            if (main.SelectRenderer(session.Configuration.UseRhineLab, board))
+                main.NativeFrame(0, now += 250);
+        }
+        void Click(int x, int y)
+        {
+            // 直接发送按下消息会绕过系统命中测试，先验证该窗口能收到客户区点击。
+            var screen = new System.Drawing.Point(x, y);
+            Require(ClientToScreen(main.Surface.WindowHandle, ref screen), "Could not map native click");
+            var hit = SendMessageW(main.Surface.WindowHandle, 0x84, 0, (screen.X & 0xffff) | (screen.Y << 16));
+            Require(hit == 1, $"Expected HTCLIENT at {x},{y}, got {hit}");
+            var point = x | (y << 16);
+            SendMessageW(main.Surface.WindowHandle, 0x201, 1, point);
+            Frame();
+            SendMessageW(main.Surface.WindowHandle, 0x202, 0, point);
+            Frame();
+            Frame();
+            Frame();
+        }
+        try
+        {
+            Require(!session.Configuration.UseRhineLab, "Classic is the default for existing configurations");
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
+            session.StepFrame(20);
+            session.CaptureWindow(MainWin, "01_style_classic.png");
+            session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("config.ui_style")).SelectCombo(App.Loc("config.ui_rhine"));
+            Require(session.Configuration.UseRhineLab, "Classic style selector did not choose Rhine Lab");
+            Frame();
+            Require(board.NativeTerminal && main.SettingsShowing, "Switching styles should keep settings open");
+            CheckTerminalCorners(main.Surface.WindowHandle, 996, 686);
+            for (var i = 0; i < 8; i++)
+            {
+                Click(80, i == 7 ? 646 : 159 + i * 43);
+                using var bitmap = System.Drawing.Image.FromHbitmap(main.Surface.BackBuffer);
+                bitmap.Save(session.TerminalCapturePath(i), System.Drawing.Imaging.ImageFormat.Png);
+                if (i == 2)
+                {
+                    var config = session.Configuration.CombatRoutine;
+                    var before = config.QueueManualActions;
+                    Click(240, 126);
+                    Require(before != config.QueueManualActions, "Native checkbox must toggle once");
+                    Click(240, 126);
+                    Require(before == config.QueueManualActions, "Native checkbox must toggle back");
+                }
+            }
+            Require(main.SettingsShowing, "Native terminal should open settings");
+            SendMessageW(main.Surface.WindowHandle, 0x201, 1, 902 | (130 << 16));
+            SendMessageW(main.Surface.WindowHandle, 0x202, 0, 902 | (130 << 16));
+            SendMessageW(main.Surface.WindowHandle, 0x20A, -120 << 16, 0);
+            Frame();
+            Require(main.Surface.ScrollOffset > 0, "Native settings must scroll down");
+            SendMessageW(main.Surface.WindowHandle, 0x20A, 120 << 16, 0);
+            Frame();
+            Require(main.Surface.ScrollOffset == 0, "Native settings must scroll up");
+            Click(80, 159);
+            Require(!main.SettingsShowing, "Native terminal should return home");
+
+            Click(710,546);
+            Require(board.ArchiveOpen,"Native archive did not open");
+            for(int f=0;f<29;f++)
+            {
+                Frame();
+                if(f!=10 && f!=28) continue;
+                using var rack=System.Drawing.Image.FromHbitmap(main.Surface.BackBuffer);
+                rack.Save(session.TerminalCapturePath(f==10?8:9),System.Drawing.Imaging.ImageFormat.Png);
+            }
+            Click(493,341);
+            for(int f=0;f<27;f++)Frame();
+            using var front=System.Drawing.Image.FromHbitmap(main.Surface.BackBuffer);
+            front.Save(session.TerminalCapturePath(10),System.Drawing.Imaging.ImageFormat.Png);
+            Click(493,341);
+            for(int f=0;f<18;f++)Frame();
+            Click(960,90);
+            Require(!board.ArchiveOpen,"Native archive did not close");
+            Require(SetWindowPos(main.Surface.WindowHandle, 0, 0, 0, 660, 480, 0x16), "Could not resize native window");
+            Frame();
+            using var compact=System.Drawing.Image.FromHbitmap(main.Surface.BackBuffer);
+            Require(compact.Width == 660 && compact.Height == 480, "Native back buffer did not resize");
+            CheckTerminalCorners(main.Surface.WindowHandle, compact.Width, compact.Height);
+            compact.Save(session.TerminalCapturePath(11), System.Drawing.Imaging.ImageFormat.Png);
+            Require(main.Surface.ScrollOffset==0,"Changing pages must reset scroll");
+            SendMessageW(main.Surface.WindowHandle, 0x20A, -120 << 16, 0);
+            Frame();
+            Require(main.Surface.ScrollOffset>0,"Compact terminal should scroll to all controls");
+            Click(80, 440);
+            Require(main.SettingsShowing, "Settings must remain accessible at compact width");
+            Click(255, 140);
+            Click(255, 176);
+            Require(!session.Configuration.UseRhineLab && !board.NativeTerminal, "Rhine Lab selector did not return to Classic");
+            Require(main.SettingsShowing, "Returning to Classic should keep settings open");
+            session.StepFrame(18);
+            session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("config.ui_style")).ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
+            session.StepFrame(18);
+        }
+        finally
+        {
+            var windows=App.Resolve<AEAssist4.Framework.Windows.HostWindowSwitchboard>();
+            windows.ArchiveOpen=windows.NativeTerminal=false;
+            main.DisposeTerminal();
+        }
+    }
     public string Title => "MainWindow & Host Modules + ConfigWindow";
 
     public void Run(UiTestSession session)
@@ -58,6 +201,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
             session.StepFrame(16);
             session.CaptureWindow(MainWin, "01_home_dashboard.png");
+            NativePages(session);
 
             // 主窗导航底栏的按钮把右侧切到宿主设置页，再点一次回到模块页
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
@@ -66,6 +210,55 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##main-footer-settings").Click();
             Require(!session.MainWindow.SettingsShowing, "Footer settings button should return to the module page");
             session.StepFrame(2);
+        });
+
+        session.RecordStep("Experimental archive opens, lifts, turns and returns a file", () =>
+        {
+            var toggle = session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-archive");
+            toggle.Click();
+            session.StepFrame(5);
+            var title = App.Loc("home.archive_title"); // 职业档案实验窗
+            var stage = session.Locate(title, UiWidgetRole.Button, idContains: "##archive-stage");
+            stage.ExpectChecked(false);
+            session.StepFrame(8);
+            session.CaptureWindow(title, "01_archive_boot.png");
+            session.StepFrame(29);
+            session.CaptureWindow(title, "01_archive_sweep.png");
+            session.StepFrame(38);
+            stage.Hover();
+            session.StepFrame(36);
+            session.CaptureWindow(title, "01_archive_rack.png");
+            stage.Click();
+            session.StepFrame(32);
+            session.CaptureWindow(title, "01_archive_extract.png");
+            session.StepFrame(48);
+            stage.ExpectChecked(true);
+            session.CaptureWindow(title, "01_archive_front.png");
+            stage.Click();
+            session.StepFrame(56);
+            stage.ExpectChecked(false);
+            session.MainWindow.IsOpen = false;
+            session.StepFrame(3);
+            stage.ExpectVisible();
+            session.MainWindow.IsOpen = true;
+            session.StepFrame(3);
+            session.ArrangeWindow(title, 540f, 40f, 800f, 520f);
+            session.StepFrame(3);
+            session.Input.MoveMouse(new System.Numerics.Vector2(1311, 97));
+            session.StepFrame(2);
+            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, true);
+            session.StepFrame(2);
+            session.Input.MouseButton(Dalamud.Bindings.ImGui.ImGuiMouseButton.Left, false);
+            session.StepFrame(3);
+            stage.ExpectCount(0);
+            toggle.Click();
+            session.StepFrame(4);
+            stage.ExpectChecked(false);
+            session.ArrangeWindow(title, 1020f, 40f, 600f, 420f);
+            session.StepFrame(3);
+            toggle.Click();
+            session.StepFrame(3);
+            stage.ExpectCount(0);
         });
 
         session.RecordStep("ActionsModule checkboxes, sliders, and raise-scope combo", () =>

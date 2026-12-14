@@ -20,6 +20,9 @@ public class Configuration : IPluginConfiguration
     // 非空为显式选择（`zh-CN` / `en`）。只影响插件自己的文案，与游戏语言无关。
     public string UiLanguage { get; set; } = string.Empty;
 
+    // 缺少样式字段的旧存档继续使用经典界面。
+    public bool UseRhineLab { get; set; }
+
     internal const int DefaultDockIconSize = 48;
     internal const int MinDockIconSize = 24;
     internal const int MaxDockIconSize = 96;

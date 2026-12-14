@@ -2,6 +2,10 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
+using AEAssist4.ImGuiEx.Layout;
+using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Plugin;
 
@@ -18,65 +22,78 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
     public void DrawContent()
     {
         var settings = configuration.CombatRoutine;
-        var changed = ConfigCheckbox.Draw(App.Loc("actions.queue_manual"), settings.QueueManualActions, value => settings.QueueManualActions = value); // 手动技能插队
-        UiTooltip.ForLast(App.Loc("actions.queue_manual_hint")); // ACR 运行时，将 PvE 战斗中手动按下的热栏技能排入下一个可用窗口。地面技能保留原生操作。
-        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_tank_stance"), settings.AutoTankStance, value => settings.AutoTankStance = value); // 自动盾姿
-        UiTooltip.ForLast(App.Loc("actions.auto_tank_stance_hint")); // 启用调度后，坦克在 PvE 战斗内外自动开启盾姿，无需选择 ACR。
-        UiLayout.Spacer();
-        UiLayout.Divider();
-        UiLayout.Spacer();
-        UiText.Label(App.Loc("actions.recovery")); // 恢复
-        var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
-        UiLayout.Width(220f, () =>
+        var changed = PageUi.Check(App.Loc("actions.queue_manual"), settings.QueueManualActions, value => settings.QueueManualActions = value); // 手动技能插队
+        PageUi.Tip(App.Loc("actions.queue_manual_hint")); // ACR 运行时，将 PvE 战斗中手动按下的热栏技能排入下一个可用窗口。地面技能保留原生操作。
+        changed |= PageUi.Check(App.Loc("actions.auto_tank_stance"), settings.AutoTankStance, value => settings.AutoTankStance = value); // 自动盾姿
+        PageUi.Tip(App.Loc("actions.auto_tank_stance_hint")); // 启用调度后，坦克在 PvE 战斗内外自动开启盾姿，无需选择 ACR。
+        PageUi.Space();
+        if (PageUi.Native == null)
         {
-            if (UiInput.SliderInt(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
+            PageUi.Divider();
+            PageUi.Space();
+        }
+        PageUi.Section(0, App.Loc("actions.recovery")); // 恢复
+        var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
+        PageUi.Width(220f, () =>
+        {
+            if (PageUi.Int(App.Loc("actions.second_wind_hp"), ref hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent)) // 内丹血量阈值（%）
             {
                 settings.SecondWindHpThresholdPercent = Math.Clamp(hpThreshold, 0, CombatRoutineSettings.MaximumSecondWindHpThresholdPercent);
                 changed = true;
             }
         });
-        UiTooltip.ForLast(App.Loc("actions.second_wind_hp_hint")); // 启用战斗调度后由框架自动使用内丹，设为 0 关闭
+        PageUi.Tip(App.Loc("actions.second_wind_hp_hint")); // 启用战斗调度后由框架自动使用内丹，设为 0 关闭
 
         var mpThreshold = settings.EffectiveLucidDreamingMpThresholdPercent;
-        UiLayout.Width(220f, () =>
+        PageUi.Width(220f, () =>
         {
-            if (UiInput.SliderInt(App.Loc("actions.lucid_dreaming_mp"), ref mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent)) // 醒梦 MP 阈值（%）
+            if (PageUi.Int(App.Loc("actions.lucid_dreaming_mp"), ref mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent)) // 醒梦 MP 阈值（%）
             {
                 settings.LucidDreamingMpThresholdPercent = Math.Clamp(mpThreshold, 0, CombatRoutineSettings.MaximumLucidDreamingMpThresholdPercent);
                 changed = true;
             }
         });
-        UiTooltip.ForLast(App.Loc("actions.lucid_dreaming_mp_hint")); // 启用战斗调度后由框架按 MP 阈值自动使用醒梦，设为 0 关闭
+        PageUi.Tip(App.Loc("actions.lucid_dreaming_mp_hint")); // 启用战斗调度后由框架按 MP 阈值自动使用醒梦，设为 0 关闭
 
-        UiLayout.Spacer();
-        UiLayout.Divider();
-        UiLayout.Spacer();
-        UiText.Label(App.Loc("actions.raising")); // 复活
-        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_raise"), settings.AutoRaise, value => settings.AutoRaise = value); // 自动复活
-        UiTooltip.ForLast(App.Loc("actions.auto_raise_hint")); // 战斗内外均可按所选范围自动复活，无需选择 ACR
-        using (UiLayout.Indent())
-        using (UiLayout.Disabled(!settings.AutoRaise))
+        PageUi.Space();
+        using var grid = PageUi.Native?.BeginGrid(PageUi.Available >= 620 ? 2 : 1);
+        grid?.Column();
+        if (PageUi.Native == null)
+        {
+            PageUi.Divider();
+            PageUi.Space();
+        }
+        PageUi.Section(1, App.Loc("actions.raising")); // 复活
+        changed |= PageUi.Check(App.Loc("actions.auto_raise"), settings.AutoRaise, value => settings.AutoRaise = value); // 自动复活
+        PageUi.Tip(App.Loc("actions.auto_raise_hint")); // 战斗内外均可按所选范围自动复活，无需选择 ACR
+        using (PageUi.Indent())
+        using (PageUi.Disabled(!settings.AutoRaise))
         {
             changed |= DrawRaiseScope(settings);
-            changed |= ConfigCheckbox.Draw(App.Loc("actions.hardcast_raise"), settings.AllowHardcastRaise, value => settings.AllowHardcastRaise = value); // 允许读条复活
-            UiTooltip.ForLast(App.Loc("actions.hardcast_raise_hint")); // 瞬发不可用、停止移动且队伍血量稳定时才读条复活
+            changed |= PageUi.Check(App.Loc("actions.hardcast_raise"), settings.AllowHardcastRaise, value => settings.AllowHardcastRaise = value); // 允许读条复活
+            PageUi.Tip(App.Loc("actions.hardcast_raise_hint")); // 瞬发不可用、停止移动且队伍血量稳定时才读条复活
         }
 
-        UiLayout.Spacer();
-        UiLayout.Divider();
-        UiLayout.Spacer();
-        UiText.Label(App.Loc("actions.movement")); // 移动
-        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_peloton"), settings.AutoPeloton, value => settings.AutoPeloton = value); // 自动速行
-        UiTooltip.ForLast(App.Loc("actions.auto_peloton_hint")); // 战斗调度开启时，远敏在 PvE 非战斗移动中自动使用速行
+        grid?.Column();
+        if (PageUi.Native == null)
+        {
+            PageUi.Divider();
+            PageUi.Space();
+        }
+        PageUi.Section(2, App.Loc("actions.movement")); // 移动
+        changed |= PageUi.Check(App.Loc("actions.auto_peloton"), settings.AutoPeloton, value => settings.AutoPeloton = value); // 自动速行
+        PageUi.Tip(App.Loc("actions.auto_peloton_hint")); // 战斗调度开启时，远敏在 PvE 非战斗移动中自动使用速行
 
-        UiLayout.Spacer();
-        UiLayout.Divider();
-        UiLayout.Spacer();
-        UiText.Label(App.Loc("actions.interrupts")); // 打断
-        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_head_graze"), settings.AutoHeadGraze, value => settings.AutoHeadGraze = value); // 自动伤头
-        UiTooltip.ForLast(App.Loc("actions.auto_head_graze_hint")); // 远程物理职业用伤头打断敌人的红色读条
-        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_interject"), settings.AutoInterject, value => settings.AutoInterject = value); // 自动插言
-        UiTooltip.ForLast(App.Loc("actions.auto_interject_hint")); // 坦克用插言打断敌人的红色读条
+        if (PageUi.Native == null)
+        {
+            PageUi.Divider();
+            PageUi.Space();
+        }
+        PageUi.Section(3, App.Loc("actions.interrupts")); // 打断
+        changed |= PageUi.Check(App.Loc("actions.auto_head_graze"), settings.AutoHeadGraze, value => settings.AutoHeadGraze = value); // 自动伤头
+        PageUi.Tip(App.Loc("actions.auto_head_graze_hint")); // 远程物理职业用伤头打断敌人的红色读条
+        changed |= PageUi.Check(App.Loc("actions.auto_interject"), settings.AutoInterject, value => settings.AutoInterject = value); // 自动插言
+        PageUi.Tip(App.Loc("actions.auto_interject_hint")); // 坦克用插言打断敌人的红色读条
 
         if (changed)
             configuration.Save(pluginInterface);
@@ -86,13 +103,13 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
     {
         var selected = settings.EffectiveRaiseScope;
         var changed = false;
-        UiLayout.Width(220f, () =>
+        PageUi.Width(220f, () =>
         {
-            UiSelect.Combo(App.Loc("actions.raise_scope"), RaiseScopeLabel(selected), () => // 复活范围
+            PageUi.Combo(App.Loc("actions.raise_scope"), RaiseScopeLabel(selected), () => // 复活范围
             {
                 foreach (var scope in RaiseScopes)
                 {
-                    if (UiSelect.Selectable(RaiseScopeLabel(scope), scope == selected) && scope != selected)
+                    if (PageUi.Select(RaiseScopeLabel(scope), scope == selected) && scope != selected)
                     {
                         settings.RaiseScope = scope;
                         changed = true;

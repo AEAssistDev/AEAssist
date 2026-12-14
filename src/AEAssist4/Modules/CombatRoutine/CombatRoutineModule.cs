@@ -8,6 +8,7 @@ using AEAssist4.Framework.Services;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
 using Dalamud.Plugin;
 
 namespace AEAssist4.CombatRoutine;
@@ -38,17 +39,22 @@ public sealed class CombatRoutineModule : IModule
 
     public void DrawContent()
     {
-        _rotationPanel.DrawHeaderCard();
-        UiLayout.Spacer();
 
+        if (PageUi.Native == null)
+        {
+            _rotationPanel.DrawHeaderCard();
+            PageUi.Space();
+        }
         var tabKeys = RotationPanel.MainTabKeys;
         for (var i = 0; i < _tabLabels.Length; i++)
             _tabLabels[i] = App.Loc(tabKeys[i]); // 主页签：概览与时间轴 / 时间轴仓库 / ACR 仓库 / 开发者
 
-        var activeTab = SegmentedTabs.Draw("##combat-module-tabs", _tabLabels);
+        var activeTab = PageUi.Tabs("##combat-module-tabs", _tabLabels);
         // 切页签时下面的内容淡入并滑到位。
-        using var page = UiLayout.PageEnter("##combat-module-page", activeTab);
-        UiLayout.Spacer();
+        if (PageUi.Native != null)
+            _rotationPanel.DrawHeaderCard();
+        using var page = PageUi.Page("##combat-module-page", activeTab);
+        PageUi.Space();
 
         if (activeTab == 0)
             _rotationPanel.DrawOverview();

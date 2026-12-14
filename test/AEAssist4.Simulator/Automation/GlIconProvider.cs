@@ -11,7 +11,7 @@ namespace AEAssist4.Simulator.Automation;
 
 // 模拟器和 UI 自动化共用的 OpenGL 图标提供器：读取内嵌 Logo 和外部 ACR 自定义 PNG，
 // 并为游戏内技能与图标 ID 确定性生成高对比度程序化技能图标，使热键面板截图具备真实可读性。
-internal sealed class GlIconProvider : IMemApiIcon, IDisposable
+internal sealed class GlIconProvider : IMemApiIcon, IArchivePreview, IDisposable
 {
     private readonly Dictionary<string, GlTextureWrap> _fileTextures = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<uint, GlTextureWrap> _actionTextures = [];
@@ -195,8 +195,45 @@ internal sealed class GlIconProvider : IMemApiIcon, IDisposable
         return tex;
     }
 
+    private int _preview;
+
+    public nint Upload(int width, int height, int stride, nint rgba)
+    {
+        GL.GetInteger(GetPName.TextureBinding2D, out int previous);
+        GL.GetInteger(GetPName.UnpackRowLength, out int pitch);
+        try
+        {
+            if (_preview == 0)
+            {
+                _preview = GL.GenTexture();
+                GL.BindTexture(TextureTarget.Texture2D, _preview);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMinFilter, (int)TextureMinFilter.Linear);
+                GL.TexParameter(TextureTarget.Texture2D, TextureParameterName.TextureMagFilter, (int)TextureMagFilter.Linear);
+                GL.TexImage2D(TextureTarget.Texture2D, 0, PixelInternalFormat.Rgba8, width, height, 0, PixelFormat.Rgba, PixelType.UnsignedByte, IntPtr.Zero);
+            }
+            GL.BindTexture(TextureTarget.Texture2D, _preview);
+            GL.PixelStore(PixelStoreParameter.UnpackRowLength, stride / 4);
+            GL.TexSubImage2D(TextureTarget.Texture2D, 0, 0, 0, width, height, PixelFormat.Rgba, PixelType.UnsignedByte, rgba);
+            return _preview;
+        }
+        finally
+        {
+            GL.PixelStore(PixelStoreParameter.UnpackRowLength, pitch);
+            GL.BindTexture(TextureTarget.Texture2D, previous);
+        }
+    }
+
+    public void ReleasePreview()
+    {
+        if (_preview == 0)
+            return;
+        GL.DeleteTexture(_preview);
+        _preview = 0;
+    }
+
     public void Dispose()
     {
+        ReleasePreview();
         if (_disposed)
             return;
         _disposed = true;

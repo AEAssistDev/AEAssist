@@ -27,9 +27,9 @@ public static class UiBanner
     /// <summary>获取指定提示级别对应的语义强调色。</summary>
     public static Vector4 AccentFor(UiBannerKind kind) => kind switch
     {
-        UiBannerKind.Warning => UiColors.Warning,
-        UiBannerKind.Error => UiColors.Error,
-        _ => UiColors.Info,
+        UiBannerKind.Warning => UiColors.ActiveWarning,
+        UiBannerKind.Error => UiColors.ActiveError,
+        _ => UiColors.ActiveInfo,
     };
 
     /// <summary>绘制信息提示横幅。</summary>

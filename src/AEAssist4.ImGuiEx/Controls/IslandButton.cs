@@ -148,7 +148,7 @@ public static class IslandButton
 
         if (filled || hover > 0f)
         {
-            var fill = UiColors.Mix(UiColors.Mix(UiColors.IslandTile, UiColors.IslandTileHovered, hover), UiColors.IslandChipOffHovered, press);
+            var fill = UiColors.Mix(UiColors.Mix(UiColors.ActiveIslandTile, UiColors.ActiveIslandTileHovered, hover), UiColors.ActiveIslandChipOffHovered, press);
             if (!filled)
                 fill.W *= hover;
             if (hoverColor is { } tint)
@@ -156,7 +156,7 @@ public static class IslandButton
             drawList.AddRectFilled(min - new Vector2(squash, squash), max + new Vector2(squash, squash), ImGui.GetColorU32(fill), IconRadius * scale);
         }
 
-        var ink = filled ? UiColors.IslandText : UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, hover);
+        var ink = filled ? UiColors.ActiveIslandText : UiColors.Mix(UiColors.ActiveIslandGrip, UiColors.ActiveIslandText, hover);
         if (hoverColor is { } inkTint)
             ink = UiColors.Mix(ink, inkTint with { W = 1f }, hover);
         if (!enabled)
@@ -211,13 +211,13 @@ public static class IslandButton
         if (solid)
         {
             var fill = UiColors.ReadableFill(accent, out ink);
-            if (held) fill = UiColors.Mix(fill, UiColors.IslandSurface, 0.15f);
-            else fill = UiColors.Mix(fill, UiColors.IslandText, 0.12f * hover);
+            if (held) fill = UiColors.Mix(fill, UiColors.ActiveIslandSurface, 0.15f);
+            else fill = UiColors.Mix(fill, UiColors.ActiveIslandText, 0.12f * hover);
             if (kind == IslandButtonKind.Tab)
             {
                 // 页签切换：底色从暗底过渡到强调色，字色跟着走。
-                fill = UiColors.Mix(UiColors.Mix(UiColors.IslandTile, UiColors.IslandTileHovered, hover), fill, on);
-                ink = UiColors.Mix(UiColors.IslandText, ink, on);
+                fill = UiColors.Mix(UiColors.Mix(UiColors.ActiveIslandTile, UiColors.ActiveIslandTileHovered, hover), fill, on);
+                ink = UiColors.Mix(UiColors.ActiveIslandText, ink, on);
             }
 
             drawList.AddRectFilled(fillMin, fillMax, ImGui.GetColorU32(fill), rounding);
@@ -230,24 +230,24 @@ public static class IslandButton
                     if (hover > 0f || held)
                         drawList.AddRectFilled(fillMin, fillMax, ImGui.GetColorU32(accent with { W = held ? 0.22f : 0.12f * hover }), rounding);
                     drawList.AddRect(fillMin, fillMax, ImGui.GetColorU32(accent), rounding, ImDrawFlags.None, line);
-                    ink = UiColors.Mix(accent, UiColors.IslandText, 0.35f);
+                    ink = UiColors.Mix(accent, UiColors.ActiveIslandText, 0.35f);
                     break;
                 case IslandButtonKind.Bordered:
                     if (hover > 0f || held)
-                        drawList.AddRectFilled(fillMin, fillMax, ImGui.GetColorU32(UiColors.IslandTile with { W = held ? 1f : hover }), rounding);
-                    drawList.AddRect(fillMin, fillMax, ImGui.GetColorU32(UiColors.Mix(UiColors.IslandLine, accent, on)), rounding, ImDrawFlags.None, line);
-                    ink = UiColors.Mix(UiColors.IslandGrip, UiColors.Mix(accent, UiColors.IslandText, 0.35f), on);
+                        drawList.AddRectFilled(fillMin, fillMax, ImGui.GetColorU32(UiColors.ActiveIslandTile with { W = held ? 1f : hover }), rounding);
+                    drawList.AddRect(fillMin, fillMax, ImGui.GetColorU32(UiColors.Mix(UiColors.ActiveIslandLine, accent, on)), rounding, ImDrawFlags.None, line);
+                    ink = UiColors.Mix(UiColors.ActiveIslandGrip, UiColors.Mix(accent, UiColors.ActiveIslandText, 0.35f), on);
                     break;
                 case IslandButtonKind.Ghost:
-                    ink = held ? UiColors.IslandText : UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, hover);
+                    ink = held ? UiColors.ActiveIslandText : UiColors.Mix(UiColors.ActiveIslandGrip, UiColors.ActiveIslandText, hover);
                     break;
                 default:
                 {
-                    var fill = held ? UiColors.IslandChipOffHovered : UiColors.Mix(UiColors.IslandTile, UiColors.IslandTileHovered, hover);
+                    var fill = held ? UiColors.ActiveIslandChipOffHovered : UiColors.Mix(UiColors.ActiveIslandTile, UiColors.ActiveIslandTileHovered, hover);
                     drawList.AddRectFilled(fillMin, fillMax, ImGui.GetColorU32(fill), rounding);
                     if (kind is IslandButtonKind.Check or IslandButtonKind.Select)
-                        drawList.AddRect(fillMin, fillMax, ImGui.GetColorU32(UiColors.IslandLine), rounding, ImDrawFlags.None, line);
-                    ink = kind == IslandButtonKind.Check ? UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, on) : UiColors.IslandText;
+                        drawList.AddRect(fillMin, fillMax, ImGui.GetColorU32(UiColors.ActiveIslandLine), rounding, ImDrawFlags.None, line);
+                    ink = kind == IslandButtonKind.Check ? UiColors.Mix(UiColors.ActiveIslandGrip, UiColors.ActiveIslandText, on) : UiColors.ActiveIslandText;
                     break;
                 }
             }

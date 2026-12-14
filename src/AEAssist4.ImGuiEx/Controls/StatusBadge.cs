@@ -50,14 +50,14 @@ public static class StatusBadge
     }
 
     /// <summary>成功状态徽章。</summary>
-    public static void Success(string text) => Draw(text, UiColors.Success);
+    public static void Success(string text) => Draw(text, UiColors.ActiveSuccess);
 
     /// <summary>警告状态徽章。</summary>
-    public static void Warning(string text) => Draw(text, UiColors.Warning);
+    public static void Warning(string text) => Draw(text, UiColors.ActiveWarning);
 
     /// <summary>错误状态徽章。</summary>
-    public static void Error(string text) => Draw(text, UiColors.Error);
+    public static void Error(string text) => Draw(text, UiColors.ActiveError);
 
     /// <summary>信息状态徽章。</summary>
-    public static void Info(string text) => Draw(text, UiColors.Info);
+    public static void Info(string text) => Draw(text, UiColors.ActiveInfo);
 }

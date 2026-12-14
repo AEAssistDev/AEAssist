@@ -1,6 +1,7 @@
 using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility.Raii;
 
@@ -33,29 +34,29 @@ internal sealed partial class RotationPanel
         var snapshot = _repositoryService.Snapshot;
         var acrRoot = _rotationManager.AcrRootDirectory;
 
-        UiText.Label(App.Loc("combat.acr_root", acrRoot)); // ACR 目录：{0}
+        PageUi.Label(App.Loc("combat.acr_root", acrRoot)); // ACR 目录：{0}
 
-        if (ScaledButton.Draw(App.Loc("combat.repo_refresh_all"))) // 全部刷新
+        if (PageUi.Button(App.Loc("combat.repo_refresh_all"))) // 全部刷新
             _repositoryService.ProbeAllSources();
 
-        UiLayout.SameLine(() =>
+        PageUi.RowEnd(() =>
         {
-            if (ScaledButton.Draw(App.Loc("combat.repo_open_acr_dir"))) // 打开 ACR 目录
+            if (PageUi.Button(App.Loc("combat.repo_open_acr_dir"))) // 打开 ACR 目录
                 OpenTimelinesDirectory(acrRoot);
         });
 
-        UiLayout.Divider();
+        PageUi.Divider();
         DrawAddRepositoryForm();
-        UiLayout.Divider();
+        PageUi.Divider();
 
         if (snapshot.Sources.Count == 0)
         {
-            UiText.Disabled(App.Loc("combat.repo_empty")); // 尚未配置外部 ACR 仓库，请在上方填写 GitHub、Gitee 或清单地址。
+            PageUi.Muted(App.Loc("combat.repo_empty")); // 尚未配置外部 ACR 仓库，请在上方填写 GitHub、Gitee 或清单地址。
             return;
         }
 
-        _ = UiSearchInput.Draw("##RepoPackageSearch", App.Loc("combat.repo_search_hint"), ref _repoPackageSearch, 128, logicalWidth: 280f); // 搜索包名、职业或说明
-        UiLayout.Spacer();
+        _ = PageUi.Search("##RepoPackageSearch", App.Loc("combat.repo_search_hint"), ref _repoPackageSearch, 128, logicalWidth: 280f); // 搜索包名、职业或说明
+        PageUi.Space();
 
         var query = _repoPackageSearch.Trim();
         var shownSources = 0;
@@ -66,25 +67,25 @@ internal sealed partial class RotationPanel
         }
 
         if (query.Length > 0 && shownSources == 0)
-            UiText.Disabled(App.Loc("combat.repo_no_matches")); // 没有匹配搜索条件的 ACR 包
+            PageUi.Muted(App.Loc("combat.repo_no_matches")); // 没有匹配搜索条件的 ACR 包
     }
 
     private void DrawAddRepositoryForm()
     {
-        UiText.Label(App.Loc("combat.repo_add_title")); // 添加外部 ACR 仓库
+        PageUi.Label(App.Loc("combat.repo_add_title")); // 添加外部 ACR 仓库
 
-        UiLayout.Width(360f, () =>
+        PageUi.Width(360f, () =>
         {
-            _ = UiInput.Text(App.Loc("combat.repo_url_label") + "##ExternalAcrRepoUrl", ref _repoUrlInput, 512); // 仓库地址
+            _ = PageUi.Input(App.Loc("combat.repo_url_label") + "##ExternalAcrRepoUrl", ref _repoUrlInput, 512); // 仓库地址
         });
-        UiTooltip.ForLast(App.Loc("combat.repo_url_hint")); // 支持 GitHub、Gitee 仓库地址或直链 acr-repo.json
+        PageUi.Tip(App.Loc("combat.repo_url_hint")); // 支持 GitHub、Gitee 仓库地址或直链 acr-repo.json
 
-        UiLayout.Width(240f, () =>
+        PageUi.Width(240f, () =>
         {
-            _ = UiInput.Text(App.Loc("combat.repo_name_label") + "##ExternalAcrRepoLabel", ref _repoLabelInput, 64); // 备注名（可选）
+            _ = PageUi.Input(App.Loc("combat.repo_name_label") + "##ExternalAcrRepoLabel", ref _repoLabelInput, 64); // 备注名（可选）
         });
 
-        if (ScaledButton.Draw(App.Loc("combat.repo_add_btn"))) // 添加并探查
+        if (PageUi.Button(App.Loc("combat.repo_add_btn"))) // 添加并探查
         {
             if (_repositoryService!.AddSource(_repoUrlInput, _repoLabelInput, out var error))
             {
@@ -99,7 +100,7 @@ internal sealed partial class RotationPanel
         }
 
         if (!string.IsNullOrWhiteSpace(_repoAddError))
-            UiBanner.Error(_repoAddError);
+            PageUi.ErrorBox(_repoAddError);
     }
 
     private bool DrawRepositorySource(AcrSourceSnapshot source, AcrRepositorySnapshot snapshot, string query)
@@ -120,17 +121,17 @@ internal sealed partial class RotationPanel
             filtered = _filteredRepoPackages;
         }
 
-        using var scope = ImRaii.PushId(source.Url);
-        UiLayout.TreeNode($"{source.Label}##source-node", () =>
+        using var scope = PageUi.Id(source.Url);
+        PageUi.Tree($"{source.Label}##source-node", () =>
         {
-            UiText.Disabled(source.Url);
-            UiLayout.SameLine(() => DrawSourceStatusBadge(source));
-            using (UiLayout.Disabled(source.State == AcrSourceProbeState.Probing))
+            PageUi.Muted(source.Url);
+            PageUi.RowEnd(() => DrawSourceStatusBadge(source));
+            using (PageUi.Disabled(source.State == AcrSourceProbeState.Probing))
             {
-                if (ScaledButton.Draw(App.Loc("combat.repo_refresh"))) // 刷新
+                if (PageUi.Button(App.Loc("combat.repo_refresh"))) // 刷新
                     _repositoryService!.ProbeSource(source.Url);
             }
-            UiLayout.SameLine(() =>
+            PageUi.RowEnd(() =>
             {
                 if (DrawDangerAction(
                         _removeSourceDangerStates,
@@ -144,17 +145,17 @@ internal sealed partial class RotationPanel
             });
 
             if (source.State == AcrSourceProbeState.Failed && !string.IsNullOrWhiteSpace(source.Error))
-                StatusBadge.Error(source.Error);
+                PageUi.Error(source.Error);
 
             if (source.Manifest is not { } manifest)
                 return;
 
             if (!string.IsNullOrWhiteSpace(manifest.Name) || !string.IsNullOrWhiteSpace(manifest.Author))
-                UiText.Disabled($"{manifest.Name ?? source.Label} ({manifest.Author ?? "-"})");
+                PageUi.Muted($"{manifest.Name ?? source.Label} ({manifest.Author ?? "-"})");
 
             if (manifest.Packages.Count == 0)
             {
-                UiText.Disabled(App.Loc("combat.repo_no_packages")); // 该仓库清单中没有可用的 ACR 包。
+                PageUi.Muted(App.Loc("combat.repo_no_packages")); // 该仓库清单中没有可用的 ACR 包。
                 return;
             }
 
@@ -187,7 +188,7 @@ internal sealed partial class RotationPanel
         long nowMs)
     {
         states.TryGetValue(key, out var state);
-        var confirmed = UiDangerButton.Draw(label, confirmLabel, ref state, nowMs);
+        var confirmed = PageUi.Danger(label, confirmLabel, ref state, nowMs);
         states[key] = state;
         return confirmed;
     }
@@ -197,49 +198,49 @@ internal sealed partial class RotationPanel
         IReadOnlyList<AcrRepositoryPackage> packages,
         AcrRepositorySnapshot snapshot)
     {
-        using var table = ImRaii.Table("##RepoPackages", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp);
+        using var table = PageUi.Table("##RepoPackages", 5, ImGuiTableFlags.RowBg | ImGuiTableFlags.BordersInnerH | ImGuiTableFlags.SizingStretchProp);
         if (!table)
             return;
 
-        ImGui.TableSetupColumn(App.Loc("combat.repo_col_package")); // ACR 包
-        ImGui.TableSetupColumn(App.Loc("combat.repo_col_jobs"));    // 职业
-        ImGui.TableSetupColumn(App.Loc("combat.repo_col_version")); // 版本
-        ImGui.TableSetupColumn(App.Loc("combat.repo_col_status"));  // 状态
-        ImGui.TableSetupColumn(App.Loc("combat.repo_col_actions")); // 操作
-        ImGui.TableHeadersRow();
+        PageUi.Header(App.Loc("combat.repo_col_package")); // ACR 包
+        PageUi.Header(App.Loc("combat.repo_col_jobs"));    // 职业
+        PageUi.Header(App.Loc("combat.repo_col_version")); // 版本
+        PageUi.Header(App.Loc("combat.repo_col_status"));  // 状态
+        PageUi.Header(App.Loc("combat.repo_col_actions")); // 操作
+        PageUi.Headers();
 
         foreach (var pkg in packages)
         {
-            using var rowScope = ImRaii.PushId(pkg.FolderName);
-            ImGui.TableNextRow();
+            using var rowScope = PageUi.Id(pkg.FolderName);
+            PageUi.Row();
 
-            ImGui.TableNextColumn();
-            UiText.Label(pkg.DisplayName ?? pkg.FolderName);
+            PageUi.Column();
+            PageUi.Label(pkg.DisplayName ?? pkg.FolderName);
             if (!string.IsNullOrWhiteSpace(pkg.Description))
-                UiTooltip.ForLast(pkg.Description);
+                PageUi.Tip(pkg.Description);
 
-            ImGui.TableNextColumn();
-            UiText.Label(pkg.Jobs.Count > 0 ? string.Join(", ", pkg.Jobs) : "-");
+            PageUi.Column();
+            PageUi.Label(pkg.Jobs.Count > 0 ? string.Join(", ", pkg.Jobs) : "-");
 
-            ImGui.TableNextColumn();
+            PageUi.Column();
             var remoteVersion = string.IsNullOrWhiteSpace(pkg.Version) ? "-" : pkg.Version;
             var installed = snapshot.InstalledByFolder.TryGetValue(pkg.FolderName, out var inst) ? inst : null;
             if (installed is not null)
             {
                 var localVersion = string.IsNullOrWhiteSpace(installed.Version) ? App.Loc("combat.repo_local_unknown_ver") : installed.Version; // 本地未知版本
-                UiText.Label($"{remoteVersion} ({localVersion})");
+                PageUi.Label($"{remoteVersion} ({localVersion})");
             }
             else
             {
-                UiText.Label(remoteVersion);
+                PageUi.Label(remoteVersion);
             }
 
-            ImGui.TableNextColumn();
+            PageUi.Column();
             var compatible = AcrRepositoryManifest.IsContractCompatible(pkg.ContractVersion);
             var op = snapshot.OperationsByFolder.TryGetValue(pkg.FolderName, out var opStatus) ? opStatus : null;
             DrawPackageStatusCell(compatible, installed, pkg.Version, op);
 
-            ImGui.TableNextColumn();
+            PageUi.Column();
             DrawPackageActionCell(sourceUrl, pkg, compatible, installed, op);
         }
     }
@@ -249,16 +250,16 @@ internal sealed partial class RotationPanel
         switch (source.State)
         {
             case AcrSourceProbeState.Probing:
-                StatusBadge.Info(App.Loc("combat.repo_status_probing")); // 探查中…
+                PageUi.Info(App.Loc("combat.repo_status_probing")); // 探查中…
                 break;
             case AcrSourceProbeState.Ready:
-                StatusBadge.Success(App.Loc("combat.repo_status_ready", source.Manifest?.Packages.Count ?? 0)); // 就绪（{0} 个包）
+                PageUi.Success(App.Loc("combat.repo_status_ready", source.Manifest?.Packages.Count ?? 0)); // 就绪（{0} 个包）
                 break;
             case AcrSourceProbeState.Failed:
-                StatusBadge.Error(App.Loc("combat.repo_status_failed")); // 探查失败
+                PageUi.Error(App.Loc("combat.repo_status_failed")); // 探查失败
                 break;
             default:
-                StatusBadge.Warning(App.Loc("combat.repo_status_idle")); // 未探查
+                PageUi.Warning(App.Loc("combat.repo_status_idle")); // 未探查
                 break;
         }
     }
@@ -271,39 +272,39 @@ internal sealed partial class RotationPanel
     {
         if (op is { State: AcrPackageOperationState.Downloading })
         {
-            StatusBadge.Info(App.Loc("combat.repo_op_downloading")); // 下载中…
+            PageUi.Info(App.Loc("combat.repo_op_downloading")); // 下载中…
             return;
         }
 
         if (op is { State: AcrPackageOperationState.Installing })
         {
-            StatusBadge.Info(App.Loc("combat.repo_op_installing")); // 安装中…
+            PageUi.Info(App.Loc("combat.repo_op_installing")); // 安装中…
             return;
         }
 
         if (op is { State: AcrPackageOperationState.Uninstalling })
         {
-            StatusBadge.Info(App.Loc("combat.repo_op_uninstalling")); // 卸载中…
+            PageUi.Info(App.Loc("combat.repo_op_uninstalling")); // 卸载中…
             return;
         }
 
         if (op is { State: AcrPackageOperationState.Failed })
         {
-            StatusBadge.Error(App.Loc("combat.repo_op_failed")); // 失败
+            PageUi.Error(App.Loc("combat.repo_op_failed")); // 失败
             if (!string.IsNullOrWhiteSpace(op.Error))
-                UiTooltip.ForLast(op.Error);
+                PageUi.Tip(op.Error);
             return;
         }
 
         if (!compatible)
         {
-            StatusBadge.Error(App.Loc("combat.repo_incompatible")); // 契约不兼容
+            PageUi.Error(App.Loc("combat.repo_incompatible")); // 契约不兼容
             return;
         }
 
         if (installed is null)
         {
-            UiText.Disabled(App.Loc("combat.repo_not_installed")); // 未安装
+            PageUi.Muted(App.Loc("combat.repo_not_installed")); // 未安装
             return;
         }
 
@@ -311,11 +312,11 @@ internal sealed partial class RotationPanel
             && !string.IsNullOrWhiteSpace(installed.Version)
             && !string.Equals(remoteVersion, installed.Version, StringComparison.OrdinalIgnoreCase))
         {
-            StatusBadge.Warning(App.Loc("combat.repo_update_available")); // 可更新
+            PageUi.Warning(App.Loc("combat.repo_update_available")); // 可更新
             return;
         }
 
-        StatusBadge.Success(App.Loc("combat.repo_installed")); // 已安装
+        PageUi.Success(App.Loc("combat.repo_installed")); // 已安装
     }
 
     private void DrawPackageActionCell(
@@ -327,20 +328,20 @@ internal sealed partial class RotationPanel
     {
         var busy = op is { State: AcrPackageOperationState.Downloading or AcrPackageOperationState.Installing or AcrPackageOperationState.Uninstalling };
 
-        using (UiLayout.Disabled(busy || !compatible))
+        using (PageUi.Disabled(busy || !compatible))
         {
             var actionLabel = installed is null
                 ? App.Loc("combat.repo_download") // 下载
                 : App.Loc("combat.repo_update");  // 更新
-            if (ScaledButton.Draw(actionLabel))
+            if (PageUi.Button(actionLabel))
                 _repositoryService!.InstallPackage(sourceUrl, pkg.FolderName);
         }
 
         if (installed is not null)
         {
-            UiLayout.SameLine(() =>
+            PageUi.RowEnd(() =>
             {
-                using var disabled = UiLayout.Disabled(busy);
+                using var disabled = PageUi.Disabled(busy);
                 if (DrawDangerAction(
                         _uninstallPkgDangerStates,
                         pkg.FolderName,

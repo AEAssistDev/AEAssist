@@ -29,8 +29,8 @@ public static class UiSelect
             var half = new System.Numerics.Vector2(MathF.Floor(style.ItemSpacing.X * 0.5f), MathF.Floor(style.ItemSpacing.Y * 0.5f));
             var max = new System.Numerics.Vector2(min.X + ImGui.GetContentRegionAvail().X, min.Y + ImGui.GetTextLineHeight());
             var fill = AEAssist4.ImGuiEx.Safety.UiColors.Mix(
-                AEAssist4.ImGuiEx.Safety.UiColors.IslandTileHovered with { W = hover },
-                AEAssist4.ImGuiEx.Safety.UiColors.Mix(AEAssist4.ImGuiEx.Safety.UiColors.IslandTile, AEAssist4.ImGuiEx.Safety.UiColors.Accent(), 0.28f + 0.1f * hover),
+                AEAssist4.ImGuiEx.Safety.UiColors.ActiveIslandTileHovered with { W = hover },
+                AEAssist4.ImGuiEx.Safety.UiColors.Mix(AEAssist4.ImGuiEx.Safety.UiColors.ActiveIslandTile, AEAssist4.ImGuiEx.Safety.UiColors.Accent(), 0.28f + 0.1f * hover),
                 chosen);
             ImGui.GetWindowDrawList().AddRectFilled(min - half, max + half, ImGui.GetColorU32(fill), 6f * scale);
         }

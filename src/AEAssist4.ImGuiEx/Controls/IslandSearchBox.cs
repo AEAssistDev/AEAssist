@@ -26,9 +26,9 @@ public static class IslandSearchBox
         // 左内边距多留出放大镜的位置，文字从放大镜右边开始。
         style.Push(ImGuiStyleVar.FramePadding, new Vector2((PadX + IconSlot) * scale, PadY * scale));
         style.Push(ImGuiStyleVar.FrameBorderSize, MathF.Max(1f, scale));
-        using var color = ImRaii.PushColor(ImGuiCol.FrameBg, UiColors.IslandRow);
-        color.Push(ImGuiCol.Border, UiColors.IslandLine);
-        color.Push(ImGuiCol.TextDisabled, UiColors.IslandGrip);
+        using var color = ImRaii.PushColor(ImGuiCol.FrameBg, UiColors.ActiveIslandRow);
+        color.Push(ImGuiCol.Border, UiColors.ActiveIslandLine);
+        color.Push(ImGuiCol.TextDisabled, UiColors.ActiveIslandGrip);
 
         ImGui.SetNextItemWidth(width);
         if (focus)
@@ -40,7 +40,7 @@ public static class IslandSearchBox
             UiAutomationProbe.RecordLastItem(UiWidgetRole.TextInput, $"{hint}{id}", valueText: text);
 
         var center = new Vector2(start.X + (PadX + 7.5f) * scale, (min.Y + max.Y) * 0.5f);
-        IslandButton.DrawGlyph(ImGui.GetWindowDrawList(), IslandGlyph.Search, center, scale, ImGui.GetColorU32(UiColors.IslandGrip));
+        IslandButton.DrawGlyph(ImGui.GetWindowDrawList(), IslandGlyph.Search, center, scale, ImGui.GetColorU32(UiColors.ActiveIslandGrip));
         return changed;
     }
 }

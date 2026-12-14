@@ -38,7 +38,7 @@ public static class SegmentedStateBar
     {
         CombatControlState.Running => UiColors.StateRunning,
         CombatControlState.Paused => UiColors.StatePaused,
-        _ => UiColors.StateStopped,
+        _ => UiColors.ActiveStateStopped,
     };
 
     /// <summary>纯函数计算单个分段的宽度。</summary>
@@ -78,7 +78,7 @@ public static class SegmentedStateBar
 
             ImGui.SameLine(0f, gap);
             if (PillToggle.DrawWithRole("##state-stop", stopLabel, current == CombatControlState.Stopped,
-                    UiColors.StateStopped, new Vector2(stopW, height), UiWidgetRole.StateSegment))
+                    UiColors.ActiveStateStopped, new Vector2(stopW, height), UiWidgetRole.StateSegment))
                 next = CombatControlState.Stopped;
         }
         finally

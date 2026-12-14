@@ -69,11 +69,11 @@ public static class ChipToggle
             UiAnim.Kick(itemId);
         var bounce = UiAnim.Bounce(itemId);
         var onBg = UiColors.ScaleRgb(onFill, 1f + 0.06f * hoverT - 0.12f * pressT, 1f);
-        var offBg = UiColors.Mix(UiColors.IslandChipOff, UiColors.IslandChipOffHovered, hoverT);
+        var offBg = UiColors.Mix(UiColors.ActiveIslandChipOff, UiColors.ActiveIslandChipOffHovered, hoverT);
         var blend = age < UiFx.ColorBlendSeconds ? age / UiFx.ColorBlendSeconds : 1f;
         var bg = UiColors.Mix(isOn ? offBg : onBg, isOn ? onBg : offBg, blend);
-        var border = UiColors.Mix(isOn ? UiColors.IslandChipOffBorder : onBg, isOn ? onBg : UiColors.IslandChipOffBorder, blend);
-        var textColor = UiColors.Mix(isOn ? UiColors.IslandChipOffText : onText, isOn ? onText : UiColors.IslandChipOffText, blend);
+        var border = UiColors.Mix(isOn ? UiColors.ActiveIslandChipOffBorder : onBg, isOn ? onBg : UiColors.ActiveIslandChipOffBorder, blend);
+        var textColor = UiColors.Mix(isOn ? UiColors.ActiveIslandChipOffText : onText, isOn ? onText : UiColors.ActiveIslandChipOffText, blend);
         if (!enabled)
         {
             bg.W = 0.55f;
@@ -98,7 +98,7 @@ public static class ChipToggle
         if (isOn)
             drawList.AddCircleFilled(markCenter, markRadius * (1f + 0.6f * MathF.Max(0f, bounce)), ImGui.GetColorU32(textColor), 12);
         else
-            drawList.AddCircle(markCenter, markRadius - 0.5f * scale, ImGui.GetColorU32(enabled ? UiColors.IslandChipOffMark : UiColors.IslandChipOffMark with { W = 0.5f }), 12, MathF.Max(1f, 1.5f * scale));
+            drawList.AddCircle(markCenter, markRadius - 0.5f * scale, ImGui.GetColorU32(enabled ? UiColors.ActiveIslandChipOffMark : UiColors.ActiveIslandChipOffMark with { W = 0.5f }), 12, MathF.Max(1f, 1.5f * scale));
 
         var textSize = ImGui.CalcTextSize(label);
         var textPos = new Vector2(
@@ -111,7 +111,7 @@ public static class ChipToggle
         drawList.PopClipRect();
 
         if (effects && enabled)
-            UiFx.DrawToggleBurst(drawList, min, max, isOn ? onBg : UiColors.IslandChipOffMark, age, itemId, withParticles: isOn);
+            UiFx.DrawToggleBurst(drawList, min, max, isOn ? onBg : UiColors.ActiveIslandChipOffMark, age, itemId, withParticles: isOn);
 
         if (UiAutomationProbe.Enabled)
         {

@@ -19,12 +19,14 @@ namespace AEAssist4.Framework.Windows;
 
 // 主窗口：左侧 NavRailLayout 导航与状态页脚 + 右侧模块内容区。整扇窗口套浮岛主题（PreDraw 推入、PostDraw 释放）。
 [Service]
-internal sealed class MainWindow : Window
+internal sealed partial class MainWindow : Window
 {
     private const float RailLogicalWidth = 180f;
 
     private readonly ModuleManager _moduleManager;
     private readonly IDalamudPluginInterface _pluginInterface;
+    private readonly string _stackedVersionText;
+    public Vector2 LastSize { get; private set; }
     private readonly ICombatRoutineService _combatRoutine;
     private readonly RotationManager _rotationManager;
     private readonly IMemApiClient _client;
@@ -33,7 +35,6 @@ internal sealed class MainWindow : Window
     private enum NotesView { Closed, Recent, History }
     private NotesView _notesView;
     private readonly string _versionText;
-    private readonly string _stackedVersionText;
     private IslandTheme.Scope _theme;
     private bool _openedForSettings;
 
@@ -121,8 +122,10 @@ internal sealed class MainWindow : Window
         UiGlass.WindowBackdrop();
         if (!SettingsOpen && _releaseNotes.Pending && _notesView == NotesView.Closed)
             _notesView = NotesView.Recent;
-        NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
         LastPosition = ImGui.GetWindowPos();
+        LastSize = ImGui.GetWindowSize();
+
+        NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
     }
 
     private void DrawLeftPanel()
@@ -235,6 +238,11 @@ internal sealed class MainWindow : Window
             _ => SettingsOpen ? -2 : _moduleManager.SelectedIndex,
         };
         using var page = UiLayout.PageEnter("##main-page", pageId);
+        DrawBody();
+    }
+
+    private void DrawBody()
+    {
         if (_notesView != NotesView.Closed)
             _releaseNotes.Draw(_notesView == NotesView.Recent);
         else if (SettingsOpen)

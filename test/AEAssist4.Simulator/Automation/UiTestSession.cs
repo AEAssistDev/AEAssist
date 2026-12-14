@@ -48,6 +48,7 @@ internal sealed class UiTestSession : IDisposable
     public ICombatRoutineService CombatRoutine { get; }
     public Configuration Configuration { get; }
     internal MainWindow MainWindow { get; }
+    internal string TerminalCapturePath(int index) => Path.Combine(_screenshotsDir, $"native-{index}.png");
     public SimulatedCombatWorld World => _world;
     public MockKeyState KeyState => _host.MockKeyState;
 

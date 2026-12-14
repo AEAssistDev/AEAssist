@@ -83,7 +83,7 @@ public static class PillToggle
         // 开：强调色实底 + 按底色亮度选的字色；关：暗底细描边 + 弱化字。
         // 两态之间、悬停与按下都是渐变，不是一帧跳变。
         var fill = UiColors.ReadableFill(accentColor with { W = 1f }, out var onText);
-        var onBg = UiColors.Mix(UiColors.Mix(fill, UiColors.IslandText, 0.12f * hoverT), UiColors.IslandSurface, 0.15f * pressT);
+        var onBg = UiColors.Mix(UiColors.Mix(fill, UiColors.ActiveIslandText, 0.12f * hoverT), UiColors.ActiveIslandSurface, 0.15f * pressT);
         var offBg = UiColors.Mix(UiColors.Mix(UiColors.MutedPillBg, UiColors.MutedPillHovered, hoverT), UiColors.MutedPillActive, pressT);
         var bg = UiColors.Mix(offBg, onBg, onT);
         var border = UiColors.Mix(UiColors.MutedPillBorder, onBg, onT);

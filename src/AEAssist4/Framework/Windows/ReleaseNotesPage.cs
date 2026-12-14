@@ -3,6 +3,8 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Localization;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
+using PageUi = AEAssist4.Framework.Windows.PageUi;
+using PageBlock = AEAssist4.Framework.Windows.PageBlock;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Plugin;
 
@@ -17,7 +19,7 @@ internal sealed class ReleaseNotesPage
     private readonly ILocalization _localization;
     private readonly string _current;
     private readonly string? _previous;
-    private readonly Card[] _cards = [];
+    private readonly PageBlock[] _cards = [];
     private readonly int _unreadCount;
     private string? _headingLanguage;
     private string? _heading;
@@ -49,14 +51,14 @@ internal sealed class ReleaseNotesPage
         Pending = _unreadCount > 0;
     }
 
-    private Card CreateCard(ReleaseNotes release) => new()
+    private PageBlock CreateCard(ReleaseNotes release) => new()
     {
         Id = $"release-notes-{release.Version}",
         Label = $"v{release.Version}",
         ContentsAction = () =>
         {
             if (release.Items.Length == 0)
-                UiText.Wrapped(App.Loc("main.release_notes_maintenance")); // 此版本没有单独列出的功能变更。
+                PageUi.Wrapped(App.Loc("main.release_notes_maintenance")); // 此版本没有单独列出的功能变更。
             var chinese = _localization.CurrentLanguage.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
             // 生成器已按分类排序，不在每帧重新分组；旧日志没有分类时仍可直接展示。
             string? lastCategory = null;
@@ -75,11 +77,11 @@ internal sealed class ReleaseNotesPage
                     };
                     if (heading != null)
                     {
-                        using var color = UiColors.Push(Dalamud.Bindings.ImGui.ImGuiCol.Text, UiColors.Accent());
-                        UiText.Label(heading);
+                        using var color = PageUi.Accent();
+                        PageUi.Label(heading);
                     }
                 }
-                UiText.Bullet(chinese ? item.Zh : item.En);
+                PageUi.Bullet(chinese ? item.Zh : item.En);
             }
         },
     };
@@ -91,9 +93,9 @@ internal sealed class ReleaseNotesPage
             _headingLanguage = _localization.CurrentLanguage;
             _heading = App.Loc("main.release_notes_since", _previous, _current); // 从旧版升级到新版
         }
-        UiText.Wrapped(recentOnly ? _heading! : App.Loc("main.release_notes")); // 更新日志
+        PageUi.Wrapped(recentOnly ? _heading! : App.Loc("main.release_notes")); // 更新日志
         if (_cards.Length == 0)
-            UiText.Disabled(App.Loc("main.release_notes_empty")); // 暂无可显示的更新日志。
+            PageUi.Muted(App.Loc("main.release_notes_empty")); // 暂无可显示的更新日志。
         var count = recentOnly ? _unreadCount : _cards.Length;
         for (var i = 0; i < count; i++)
         {

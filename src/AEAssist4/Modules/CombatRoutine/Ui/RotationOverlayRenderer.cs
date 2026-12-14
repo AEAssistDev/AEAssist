@@ -302,7 +302,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             ? new IslandPanelStyle((float)windowLayout.Alpha, Radius: 14f, PaddingX: 10f, PaddingY: 8f, ExtraBottom: 4f)
             : new IslandPanelStyle((float)windowLayout.Alpha);
         using var fade = UiLayout.WithAlpha(shown);
-        using var theme = IslandTheme.Push(accent);
+        using var theme = AEAssist4.Framework.Windows.PageUi.PushTheme(accent);
         using var spacingStyle = UiLayout.WithItemSpacing(new Vector2(spacingPx, spacingPx));
         using var panelStyle = IslandPanel.PushWindowStyle(panel);
 
@@ -325,7 +325,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             {
                 var titleSize = UiFont.Measure(title, UiFont.SmallSize);
                 UiLayout.Placeholder(new Vector2(titleSize.X, titleSize.Y));
-                UiFont.Draw(ImGui.GetWindowDrawList(), UiFont.Snap(ImGui.GetItemRectMin()), ImGui.GetColorU32(UiColors.IslandGrip), title, UiFont.SmallSize);
+                UiFont.Draw(ImGui.GetWindowDrawList(), UiFont.Snap(ImGui.GetItemRectMin()), ImGui.GetColorU32(UiColors.TextMuted()), title, UiFont.SmallSize);
             }
 
             if (pane.Kind == OverlayPaneKind.Controls)
@@ -522,7 +522,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 state.PushGeometry = false;
             }
 
-            using var theme = IslandTheme.Push(OverlayItemHelper.ToVector4(layout.AccentColor));
+            using var theme = AEAssist4.Framework.Windows.PageUi.PushTheme(OverlayItemHelper.ToVector4(layout.AccentColor));
             using var panelColors = PushPanelBackground((float)current.Alpha);
             var title = App.Loc(descriptor.TitleKey); // 独立面板标题（由 ACR 声明）
             var open = true;
