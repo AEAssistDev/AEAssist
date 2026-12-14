@@ -272,7 +272,29 @@ private void ApplyRecoveredValues()
         CustomOpenerStep[]? OpenerSteps = null)
     {
         public static StoredValue From(SettingValue value) => new(value.Kind, value.Bool, value.Text, value.Number, value.Integer, value.Items?.ToArray(), value.OpenerSteps?.ToArray());
-        public bool TryValue(out SettingValue value) { try { value = Kind switch { SettingValueKind.Bool => SettingValue.FromBool(Bool), SettingValueKind.OptionKey => SettingValue.FromOptionKey(Text!), SettingValueKind.FiniteDouble => SettingValue.FromFiniteDouble(Number), SettingValueKind.Text => SettingValue.FromText(Text!), SettingValueKind.Int64 => SettingValue.FromInt64(Integer), SettingValueKind.OrderedUniqueList when Items is not null => SettingValue.FromOrderedUniqueList(Items), SettingValueKind.CustomOpenerSteps when OpenerSteps is not null => SettingValue.FromCustomOpenerSteps(OpenerSteps), _ => default }; return Enum.IsDefined(Kind) && (Kind is SettingValueKind.Bool or SettingValueKind.FiniteDouble or SettingValueKind.Int64 || Text is not null || Items is not null || OpenerSteps is not null); } catch (ArgumentException) { value = default; return false; } }
+        public bool TryValue(out SettingValue value)
+        {
+            try
+            {
+                value = Kind switch
+                {
+                    SettingValueKind.Bool => SettingValue.FromBool(Bool),
+                    SettingValueKind.OptionKey when Text is not null => SettingValue.FromOptionKey(Text),
+                    SettingValueKind.FiniteDouble => SettingValue.FromFiniteDouble(Number),
+                    SettingValueKind.Text when Text is not null => SettingValue.FromText(Text),
+                    SettingValueKind.Int64 => SettingValue.FromInt64(Integer),
+                    SettingValueKind.OrderedUniqueList when Items is not null => SettingValue.FromOrderedUniqueList(Items),
+                    SettingValueKind.CustomOpenerSteps when OpenerSteps is not null => SettingValue.FromCustomOpenerSteps(OpenerSteps),
+                    _ => default
+                };
+                return value.Kind == Kind;
+            }
+            catch (ArgumentException)
+            {
+                value = default;
+                return false;
+            }
+        }
     }
     // 内部结构：宿主偏好的默认值与校验。
     private static class Defaults

@@ -39,7 +39,7 @@ public sealed class SimulatedProcScript
     /// <summary>鹰眼接缝的证据等级；未显式指定但声明了任一通道时解析为 <see cref="SimulatedProcEvidence.CastOnlyInference"/>。</summary>
     public SimulatedProcEvidence HawksEyeEvidence { get; }
 
-    private readonly IReadOnlyDictionary<SimulatedProcKind, SimulatedStatusProcChannel> _statusProcs;
+    private readonly Dictionary<SimulatedProcKind, SimulatedStatusProcChannel> _statusProcs;
 
     /// <summary>构造只读 proc 脚本；鹰眼 1-based 序号必须 ≥ 1，传 0 或负数立即抛异常。</summary>
     public SimulatedProcScript(
@@ -121,7 +121,12 @@ public sealed class SimulatedProcScript
                 if (kind == SimulatedProcKind.None)
                     continue;
                 ArgumentNullException.ThrowIfNull(channel, nameof(statusProcs));
-                channels[kind] = channel;
+                // 调用方可能复用输入集合，脚本的触发序号在构造时固定。
+                channels[kind] = new SimulatedStatusProcChannel(
+                    channel.AfterWeaponUse.ToFrozenSet(),
+                    channel.AfterActionUse.ToFrozenDictionary(
+                        static pair => pair.Key, static pair => (IReadOnlySet<int>)pair.Value.ToFrozenSet()),
+                    channel.Evidence);
             }
         }
 
@@ -136,7 +141,7 @@ public sealed class SimulatedProcScript
                 HawksEyeEvidence);
         }
 
-        _statusProcs = new ReadOnlyDictionary<SimulatedProcKind, SimulatedStatusProcChannel>(channels);
+        _statusProcs = channels;
     }
 
     /// <summary>

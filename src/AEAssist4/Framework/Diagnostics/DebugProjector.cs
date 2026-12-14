@@ -97,10 +97,8 @@ public sealed class DebugProjector
     {
         var effective = limits ?? DebugProjectionLimits.Default;
         JsonNode current = Project(effective).Sections;
-        var keys = KeysOf(current, effective);
-
         if (string.IsNullOrEmpty(path))
-            return new(true, current, keys);
+            return new(true, current, KeysOf(current, effective));
 
         foreach (var segment in path.Split('.', StringSplitOptions.RemoveEmptyEntries))
         {
@@ -109,22 +107,25 @@ public sealed class DebugProjector
                 || next is null)
             {
                 // 报"最后成功那一层"的键，不是空列表——调用方靠它继续往下问。
-                return new(false, null, keys);
+                return new(false, null, KeysOf(current, effective));
             }
 
             current = next;
-            keys = KeysOf(current, effective);
         }
 
-        return new(true, current, keys);
+        return new(true, current, KeysOf(current, effective));
     }
 
     // 数组不给键：它没有键可枚举，长度就在响应里。给一串编造的 "#0/#1" 只会让调用方以为那是可查询的键。
-    private static IReadOnlyList<string> KeysOf(JsonNode node, DebugProjectionLimits limits) => node switch
+    private static string[] KeysOf(JsonNode node, DebugProjectionLimits limits)
     {
-        JsonObject obj => obj.Select(pair => pair.Key).Take(limits.MaxCollectionItems).ToArray(),
-        _ => []
-    };
+        if (node is not JsonObject obj || obj.Count == 0 || limits.MaxCollectionItems <= 0)
+            return [];
+        var keys = new string[Math.Min(obj.Count, limits.MaxCollectionItems)];
+        for (var i = 0; i < keys.Length; i++)
+            keys[i] = obj.GetAt(i).Key;
+        return keys;
+    }
 
     // 兜底裁剪：超过 MaxDepth 的子树砍掉、超过 MaxCollectionItems 的数组截断，
     // **两种都把标记挂在父对象上、键名 `<子键>Truncated`**（数组不能给自己挂键，这就是选父对象的原因）。

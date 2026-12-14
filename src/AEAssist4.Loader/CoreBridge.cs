@@ -113,7 +113,7 @@ public class CoreBridge
             }
 
             // 优先传实际发布版本，兼容仅接收路径或尚未接入 DTR 的旧 Core。
-            var services = _services;
+            object?[] services = _services;
             var init = entryType.GetMethod("Initialize", EntrySignatureWithReleaseVersion)
                 ?? entryType.GetMethod("Initialize", EntrySignatureWithRuntimeRoot)
                 ?? entryType.GetMethod("Initialize", EntrySignature);

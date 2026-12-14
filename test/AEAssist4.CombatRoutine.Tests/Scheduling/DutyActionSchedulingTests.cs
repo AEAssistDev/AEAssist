@@ -20,6 +20,18 @@ public sealed class DutyActionSchedulingTests
     private const uint SwordDance = 46599;
 
     [Fact]
+    public void PhantomActionSnapshotsCompareAllFiveSlots()
+    {
+        PhantomActionSlots slots = default;
+        slots[0] = Shuriken;
+        var copy = slots;
+        var snapshots = new HashSet<PhantomActionSlots> { slots };
+        Assert.Contains(copy, snapshots);
+        copy[^1] = FireScroll;
+        Assert.DoesNotContain(copy, snapshots);
+    }
+
+    [Fact]
     public void NewConfigurationAutomaticallyUsesEquippedAttacks()
     {
         var scheduler = CreateScheduler(new Configuration(), [Shuriken]);

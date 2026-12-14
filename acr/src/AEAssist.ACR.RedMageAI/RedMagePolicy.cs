@@ -392,7 +392,11 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && bladeWindow.GcdRemainingMs is { } bladeLeft && bladeLeft <= EnchantedMeleeShortRecastMs / 2
             && bladeLeft >= Math.Max(600L, bladeWindow.WeaveLockBudgetMs ?? 600)
                 + (bladeWindow.EstimatedLatencyMs ?? 0) + (bladeWindow.SafetyMarginMs ?? 0);
-        if ((!doubleWindow || thirdBlade || lateSecond)
+        // 够不到第一剑时，先开鼓励再用魔元化切到远程剑技，避免等不到第二剑。
+        var rangedBurst = doubleWindow && emboldenReady && !inCombo && Ready(frame, Manafication)
+            && !CanReach(frame, EnchantedRiposte, target, MeleeRange)
+            && CanReach(frame, RangedRiposte, target, SpellRange);
+        if ((!doubleWindow || thirdBlade || lateSecond || rangedBurst)
             && !waitForBlade && emboldenReady && !waitForAllyEmbolden && !timelineBurstHold && !downtimeBurstHold
             && fightRemainingMs > 8_000)
             return SelfAbility(Embolden, allowIdle: true);

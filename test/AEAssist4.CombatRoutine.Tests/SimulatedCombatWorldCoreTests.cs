@@ -35,6 +35,28 @@ public sealed class SimulatedCombatWorldCoreTests
         return world;
     }
 
+    [Fact]
+    public void ProcScriptKeepsDeclaredOrdinalsWhenCallerReusesInputCollections()
+    {
+        var weapons = new HashSet<int> { 3 };
+        var ordinals = new HashSet<int> { 2 };
+        var actions = new Dictionary<uint, IReadOnlySet<int>> { [10] = ordinals };
+        var channels = new Dictionary<SimulatedProcKind, SimulatedStatusProcChannel>
+        {
+            [SimulatedProcKind.HawksEye] = new(weapons, actions, SimulatedProcEvidence.CastOnlyInference)
+        };
+        var script = new SimulatedProcScript(statusProcs: channels);
+        weapons.Clear();
+        ordinals.Clear();
+        actions.Clear();
+        channels.Clear();
+
+        Assert.True(script.TryEvaluateStatusProc(SimulatedProcKind.HawksEye, 10, 2, 1));
+        Assert.True(script.TryEvaluateStatusProc(SimulatedProcKind.HawksEye, 11, 1, 3));
+        Assert.False(script.TryEvaluateStatusProc(SimulatedProcKind.HawksEye, 10, 1, 1));
+        Assert.Null(script.TryEvaluateStatusProc(SimulatedProcKind.None, 10, 2, 3));
+    }
+
     // 提交：合成动作表进世界后，提交一门已声明的 GCD 就被收下并计数。
     [Fact]
     public void SubmittedActionsComeFromTheDeclaredSyntheticTable()

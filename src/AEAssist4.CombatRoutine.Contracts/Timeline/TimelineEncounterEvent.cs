@@ -116,9 +116,10 @@ public sealed record TimelineEncounterEvent
     {
         if (ActionId == actionId)
             return true;
-        foreach (var alias in ActionIds)
+        var aliases = ActionIds;
+        for (var i = 0; i < aliases.Count; i++)
         {
-            if (alias == actionId)
+            if (aliases[i] == actionId)
                 return true;
         }
         return false;

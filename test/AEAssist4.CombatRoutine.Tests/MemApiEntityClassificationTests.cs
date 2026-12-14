@@ -2,8 +2,11 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
+using Dalamud.Game.ClientState.Buddy;
 using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Game.ClientState.Party;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
 using FFXIVClientStructs.FFXIV.Client.Game.Character;
@@ -35,6 +38,98 @@ public sealed class MemApiEntityClassificationTests
         Assert.Equal(ignore, NativeTargetMarkers.HasIgnoreMarker(controller.Markers, gameObjectId));
         Assert.Null(NativeTargetMarkers.AttackNumberOf(controller.Markers, 7));
         Assert.False(NativeTargetMarkers.HasIgnoreMarker(controller.Markers, 7));
+    }
+
+    [Fact]
+    public void DutySupportPartyIncludesOnlyPlayerAndBattleBuddiesInSpawnOrder()
+    {
+        var player = DispatchProxyStub.Create<IPlayerCharacter>((method, _) =>
+            method.Name == "get_EntityId" ? 1u : DispatchProxyStub.Default(method.ReturnType));
+        var actors = new[] { 2u, 3u, 4u, 5u }
+            .Select(id => BattleNpc(id, 1000, new(id, 0, 0), StatusFlags.None)).ToArray();
+        var buddyIds = new[] { 4u, 2u, 3u };
+        var members = Enumerable.Range(0, buddyIds.Length).Select(i =>
+            DispatchProxyStub.Create<IBuddyMember>((method, _) =>
+                method.Name == "get_EntityId" ? buddyIds[i] : DispatchProxyStub.Default(method.ReturnType))).ToArray();
+        var buddies = DispatchProxyStub.Create<IBuddyList>((method, args) => method.Name switch
+        {
+            "get_Length" => members.Length,
+            "get_Item" => members[(int)args![0]!],
+            "get_PetBuddy" or "get_CompanionBuddy" => throw new InvalidOperationException(),
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var source = Source([player, .. actors], localPlayer: player, buddies: buddies);
+        var entities = new EntitySnapshot[5];
+        var party = new PartyMemberSnapshot[8];
+
+        Assert.True(source.TryCopyEntities(entities, out _));
+        Assert.True(source.TryCopyParty(party, out var count));
+        Assert.Equal(4, count);
+        Assert.Equal(new ulong[] { 1, 4, 2, 3 }, party[..count].Select(m => m.ObjectId));
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, party[..count].Select(m => m.Slot));
+        Assert.All(party[1..count], member =>
+        {
+            Assert.False(member.IsDead);
+            Assert.True(member.IsTargetable);
+            Assert.Equal(new Vector3(member.ObjectId, 0, 0), member.PositionYalms);
+            Assert.True(source.TryReadLiveEntity(member.ObjectId, out var live));
+            Assert.Equal(CombatEntityCategory.PartyMember, live.Category);
+        });
+        Assert.All(entities[1..4], actor => Assert.Equal(CombatEntityCategory.PartyMember, actor.Category));
+        Assert.Equal(CombatEntityCategory.Friendly, entities[4].Category);
+
+        // 转场时槽位短暂重复或失效，上一帧的队员不能残留。
+        buddyIds = [2u, 2u, 0xE0000000u];
+        Assert.True(source.TryCopyEntities(entities, out _));
+        Assert.True(source.TryCopyParty(party, out count));
+        Assert.Equal(new ulong[] { 1, 2 }, party[..count].Select(m => m.ObjectId));
+        Assert.Equal(CombatEntityCategory.Friendly, entities[3].Category);
+
+        buddyIds = [0u, 0u, 0u];
+        Assert.True(source.TryCopyParty(party, out count));
+        Assert.Equal(1, count);
+        Assert.Equal(player.EntityId, party[0].ObjectId);
+    }
+
+    [Fact]
+    public void UnavailablePartyMembersDoNotDisplaceThePlayerOrOverflowBuddySlots()
+    {
+        var player = DispatchProxyStub.Create<IPlayerCharacter>((method, _) =>
+            method.Name == "get_EntityId" ? 1u : DispatchProxyStub.Default(method.ReturnType));
+        var unavailable = DispatchProxyStub.Create<IPartyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 0xE0000000u : DispatchProxyStub.Default(method.ReturnType));
+        var members = new IPartyMember?[8];
+        members[0] = unavailable;
+        var partyList = DispatchProxyStub.Create<IPartyList>((method, args) => method.Name switch
+        {
+            "get_Length" => members.Length,
+            "get_Item" => members[(int)args![0]!],
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var buddy = DispatchProxyStub.Create<IBuddyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 2u : DispatchProxyStub.Default(method.ReturnType));
+        var buddies = DispatchProxyStub.Create<IBuddyList>((method, _) => method.Name switch
+        {
+            "get_Length" => 1,
+            "get_Item" => buddy,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var unknown = BattleNpc(0xE0000000, 1000, default, StatusFlags.None);
+        var source = Source([player, unknown], localPlayer: player, buddies: buddies, party: partyList);
+        var party = new PartyMemberSnapshot[8];
+        Assert.True(source.TryCopyParty(party, out var count));
+        Assert.Equal(new ulong[] { 1, 2 }, party[..count].Select(m => m.ObjectId));
+        Assert.Equal(new byte[] { 1, 2 }, party[..count].Select(m => m.Slot));
+        Assert.True(source.TryReadLiveEntity(unknown.EntityId, out var entity));
+        Assert.Equal(CombatEntityCategory.Friendly, entity.Category);
+
+        members[0] = DispatchProxyStub.Create<IPartyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 1u : DispatchProxyStub.Default(method.ReturnType));
+        members[7] = DispatchProxyStub.Create<IPartyMember>((method, _) =>
+            method.Name == "get_EntityId" ? 8u : DispatchProxyStub.Default(method.ReturnType));
+        Assert.True(source.TryCopyParty(party, out count));
+        Assert.Equal(new ulong[] { 1, 8, 2 }, party[..count].Select(m => m.ObjectId));
+        Assert.Equal(new byte[] { 1, 8, 2 }, party[..count].Select(m => m.Slot));
     }
 
     [Fact]
@@ -238,15 +333,18 @@ public sealed class MemApiEntityClassificationTests
         public CastInfo Cast;
     }
 
-    private static MemApiCombatFrameSnapshotSource Source(IGameObject[] objects, uint? dummyId = null, uint? attackableId = null)
+    private static MemApiCombatFrameSnapshotSource Source(IGameObject[] objects, uint? dummyId = null, uint? attackableId = null,
+        IPlayerCharacter? localPlayer = null, IBuddyList? buddies = null, IPartyList? party = null)
     {
         var table = DispatchProxyStub.Create<IObjectTable>((method, args) => method.Name switch
         {
             "GetEnumerator" => ((IEnumerable<IGameObject>)objects).GetEnumerator(),
+            "get_LocalPlayer" => localPlayer,
+            "SearchByEntityId" => objects.FirstOrDefault(obj => obj.EntityId == (uint)args![0]!),
             "SearchById" => objects.FirstOrDefault(obj => obj.GameObjectId == (ulong)args![0]!),
             _ => DispatchProxyStub.Default(method.ReturnType),
         });
-        var party = DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        party ??= DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
         var combat = DispatchProxyStub.Create<IMemApiCombat>((method, args) => method.Name == "IsDummy"
             ? args?[0] is IBattleChara actor && actor.EntityId == dummyId : DispatchProxyStub.Default(method.ReturnType));
         var target = DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name == nameof(IMemApiTarget.CanAttackBattleNpc)
@@ -256,7 +354,7 @@ public sealed class MemApiEntityClassificationTests
         return new MemApiCombatFrameSnapshotSource(
             clientState: null!, playerState: null!, objectTable: table, partyList: party, targetManager: null!, condition: null!,
             jobGauges: null!, countdown: null!, duty: null!, actions: null!, combat: combat, target: target, potions: null!, clock: null!,
-            data: data);
+            data: data, buddyList: buddies);
     }
 
     private static IBattleNpc BattleNpc(uint id, uint dataId, Vector3 position, StatusFlags flags,

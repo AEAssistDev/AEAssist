@@ -133,7 +133,7 @@ internal sealed partial class RotationPanel
         }
     }
 
-    private string FormatTimelineVersion(string? version)
+    private static string FormatTimelineVersion(string? version)
         => string.IsNullOrWhiteSpace(version) ? "-" : version;
 
     private static void DrawTimelineRepositoryStatus(TimelineRepositorySourceState source)

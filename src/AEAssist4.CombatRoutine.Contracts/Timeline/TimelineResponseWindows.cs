@@ -55,14 +55,15 @@ public static class TimelineResponseWindows
         }
     }
 
-    private static IReadOnlyList<TimelineBurstWindow> ReadBurstWindows(JsonElement root, long lengthMs, string origin)
+    private static TimelineBurstWindow[] ReadBurstWindows(JsonElement root, long lengthMs, string origin)
     {
         if (!root.TryGetProperty("burstWindows", out var element))
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Response {origin} field 'burstWindows' must be an array.");
 
-        var windows = new List<TimelineBurstWindow>(element.GetArrayLength());
+        var windows = new TimelineBurstWindow[element.GetArrayLength()];
+        var index = 0;
         var previousEnd = 0L;
         foreach (var entry in element.EnumerateArray())
         {
@@ -81,7 +82,7 @@ public static class TimelineResponseWindows
                 throw new FormatException($"Response {origin} has a 'burstWindows' interval ending at {endMs}ms past lengthMs={lengthMs}.");
 
             previousEnd = endMs;
-            windows.Add(new TimelineBurstWindow(startMs, endMs, TimelineBurstMode.Allowed));
+            windows[index++] = new TimelineBurstWindow(startMs, endMs, TimelineBurstMode.Allowed);
         }
 
         return windows;

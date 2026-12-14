@@ -52,7 +52,7 @@ public static class TargetSelection
     /// </summary>
     public static TargetAdmission Admit<TFrame>(in TFrame frame, ulong objectId) where TFrame : ICombatFrame
     {
-        if (objectId == 0 || !TryFindEntity(frame, objectId, out var entity))
+        if (!TryFindEntity(frame, objectId, out var entity))
             return TargetAdmission.Missing;
         return AdmitEntity(frame, entity);
     }
@@ -62,7 +62,7 @@ public static class TargetSelection
     {
         if (!IsDungeonTrashPhase(frame.Encounter))
             return TargetAdmission.NotListed;
-        if (objectId == 0 || !TryFindEntity(frame, objectId, out var entity))
+        if (!TryFindEntity(frame, objectId, out var entity))
             return TargetAdmission.Missing;
         var admission = AdmitEntity(frame, entity);
         return admission is TargetAdmission.Admitted or TargetAdmission.NotListed
@@ -80,7 +80,7 @@ public static class TargetSelection
         entity is { Category: CombatEntityCategory.Hostile, IsHostile: true, IsBoss: false, IsDummy: false,
             CurrentHp: > 1, HasIgnoreMarker: false };
 
-    private static TargetAdmission AdmitEntity<TFrame>(in TFrame frame, in EntitySnapshot entity) where TFrame : ICombatFrame
+    private static TargetAdmission AdmitEntity<TFrame>(in TFrame frame, in EntitySnapshot entity, bool listed = false) where TFrame : ICombatFrame
     {
         var objectId = entity.ObjectId;
         if (entity.IsDead != false)
@@ -99,6 +99,8 @@ public static class TargetSelection
             return CurrentTargetAdmission(entity);
         if (entity.IsHostile != true)
             return TargetAdmission.NotHostile;
+        if (listed)
+            return TargetAdmission.Admitted;
         var enemyList = frame.EnemyList;
         if (!enemyList.IsAvailable)
             return TargetAdmission.Admitted;
@@ -143,9 +145,11 @@ public static class TargetSelection
             {
                 var entry = entries[index];
                 if (entry.ObjectId == 0) continue;
+                if (best >= 0 && !Precedes(entry, entries[best])) continue;
                 if (AlreadyCollected(destination, count, entry.ObjectId)) continue;
-                if (Admit(frame, entry.ObjectId) != TargetAdmission.Admitted) continue;
-                if (best < 0 || Precedes(entry, entries[best])) best = index;
+                if (!TryFindEntity(frame, entry.ObjectId, out var entity)
+                    || AdmitEntity(frame, entity, listed: true) != TargetAdmission.Admitted) continue;
+                best = index;
             }
 
             if (best < 0) break;
@@ -168,9 +172,9 @@ public static class TargetSelection
             {
                 var objectId = entities[index].ObjectId;
                 if (objectId == 0) continue;
+                if (found && objectId >= best) continue;
                 if (AlreadyCollected(destination, count, objectId)) continue;
                 if (Admit(frame, objectId) != TargetAdmission.Admitted) continue;
-                if (found && objectId >= best) continue;
                 best = objectId;
                 found = true;
             }
@@ -202,18 +206,7 @@ public static class TargetSelection
     /// <summary>在当前帧里按 ObjectId 找实体；找不到就返回 false，不猜、不按 DataId 兜底。</summary>
     public static bool TryFindEntity<TFrame>(in TFrame frame, ulong objectId, out EntitySnapshot entity)
         where TFrame : ICombatFrame
-    {
-        var entities = frame.Entities.Span;
-        for (var index = 0; index < entities.Length; index++)
-        {
-            if (entities[index].ObjectId != objectId) continue;
-            entity = entities[index];
-            return true;
-        }
-
-        entity = default;
-        return false;
-    }
+        => FrameQuery.TryFindEntity(frame, objectId, out entity);
 
     private static bool IsBlocked<TFrame>(in TFrame frame, ulong objectId) where TFrame : ICombatFrame
     {

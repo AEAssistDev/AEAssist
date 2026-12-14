@@ -44,7 +44,7 @@ public sealed class AcrRepositoryService : IDisposable
         IDalamudPluginInterface pluginInterface,
         RotationManager rotationManager,
         FrameworkDispatcher dispatcher)
-        : this(configuration, pluginInterface, rotationManager, dispatcher, CreateDefaultHandler(), null, null)
+        : this(configuration, pluginInterface, rotationManager, dispatcher, null, null, null)
     {
     }
 
@@ -64,7 +64,7 @@ public sealed class AcrRepositoryService : IDisposable
         IDalamudPluginInterface pluginInterface,
         RotationManager rotationManager,
         FrameworkDispatcher? dispatcher,
-        HttpMessageHandler handler,
+        HttpMessageHandler? handler,
         Action<string>? reloadOverride = null,
         Func<string, bool>? unloadOverride = null)
     {
@@ -74,16 +74,23 @@ public sealed class AcrRepositoryService : IDisposable
         _dispatcher = dispatcher;
         _reloadOverride = reloadOverride;
         _unloadOverride = unloadOverride;
-        _http = new HttpClient(handler, disposeHandler: true)
+        _http = new HttpClient(handler ?? CreateDefaultHandler(), disposeHandler: true)
         {
             Timeout = TimeSpan.FromSeconds(30),
             MaxResponseContentBufferSize = MaxHttpResponseBytes,
         };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("AEAssist4/1.0");
-        _http.DefaultRequestHeaders.Accept.ParseAdd("application/json, application/octet-stream, */*");
-
-        SyncSourcesFromConfiguration();
-        RefreshInstalledSnapshot();
+        try
+        {
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("AEAssist4/1.0");
+            _http.DefaultRequestHeaders.Accept.ParseAdd("application/json, application/octet-stream, */*");
+            SyncSourcesFromConfiguration();
+            RefreshInstalledSnapshot();
+        }
+        catch
+        {
+            DisposeTransport();
+            throw;
+        }
     }
 
     /// <summary>当前仓库、已安装元数据与操作状态的不可变快照。</summary>
@@ -308,26 +315,18 @@ public sealed class AcrRepositoryService : IDisposable
 
     private async Task<bool> InstallPackageCoreAsync(string sourceUrl, string folderName, CancellationToken cancellationToken)
     {
-        CancellationTokenSource? linkedCts = null;
-        CancellationToken effectiveToken;
+        CancellationToken shutdownToken;
         try
         {
-            linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _shutdown.Token);
-            effectiveToken = linkedCts.Token;
+            shutdownToken = _shutdown.Token;
         }
         catch (ObjectDisposedException)
         {
             return false;
         }
 
-        try
-        {
-            return await ExecuteInstallPackageAsync(sourceUrl, folderName, cancellationToken, effectiveToken).ConfigureAwait(false);
-        }
-        finally
-        {
-            linkedCts.Dispose();
-        }
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, shutdownToken);
+        return await ExecuteInstallPackageAsync(sourceUrl, folderName, cancellationToken, linkedCts.Token).ConfigureAwait(false);
     }
 
     private async Task<bool> ExecuteInstallPackageAsync(
@@ -743,7 +742,7 @@ public sealed class AcrRepositoryService : IDisposable
     private static bool IsTransientOrFormatError(Exception ex) =>
         ex is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or OperationCanceledException;
 
-    private static HttpMessageHandler CreateDefaultHandler() => new SocketsHttpHandler
+    private static SocketsHttpHandler CreateDefaultHandler() => new()
     {
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
         AllowAutoRedirect = true,

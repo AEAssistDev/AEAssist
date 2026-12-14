@@ -44,7 +44,7 @@ public sealed class TimelineRepositoryService : IDisposable
         Configuration configuration,
         IDalamudPluginInterface pluginInterface,
         RuntimePathLayout pathLayout)
-        : this(configuration, pluginInterface, pathLayout.TimelinesDirectory, CreateDefaultHandler())
+        : this(configuration, pluginInterface, pathLayout.TimelinesDirectory, null)
     {
     }
 
@@ -52,22 +52,29 @@ public sealed class TimelineRepositoryService : IDisposable
         Configuration configuration,
         IDalamudPluginInterface pluginInterface,
         string timelinesRoot,
-        HttpMessageHandler handler)
+        HttpMessageHandler? handler)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _configuration.CombatRoutine.TimelineRepositorySources ??= [];
         TimelinesRoot = Path.GetFullPath(timelinesRoot);
-        _http = new HttpClient(handler, disposeHandler: true)
+        _http = new HttpClient(handler ?? CreateDefaultHandler(), disposeHandler: true)
         {
             Timeout = TimeSpan.FromSeconds(30),
             MaxResponseContentBufferSize = MaxHttpResponseBytes,
         };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("AEAssist4/1.0");
-        _http.DefaultRequestHeaders.Accept.ParseAdd("application/json, application/zip, application/octet-stream, */*");
-
-        TimelineRepositoryInstaller.PruneStaleFolders(TimelinesRoot);
-        RebuildSnapshot();
+        try
+        {
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd("AEAssist4/1.0");
+            _http.DefaultRequestHeaders.Accept.ParseAdd("application/json, application/zip, application/octet-stream, */*");
+            TimelineRepositoryInstaller.PruneStaleFolders(TimelinesRoot);
+            RebuildSnapshot();
+        }
+        catch
+        {
+            DisposeTransport();
+            throw;
+        }
     }
 
     /// <summary>宿主运行期时间轴根目录（<c>Timelines/</c>）。</summary>
@@ -492,18 +499,8 @@ public sealed class TimelineRepositoryService : IDisposable
         if (response.Content.Headers.ContentLength is > MaxHttpResponseBytes)
             throw new HttpRequestException($"response from {uri} exceeds {MaxHttpResponseBytes} bytes");
 
-        using var content = await response.Content.ReadAsStreamAsync(requestCts.Token).ConfigureAwait(false);
-        using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        int read;
-        while ((read = await content.ReadAsync(chunk, requestCts.Token).ConfigureAwait(false)) > 0)
-        {
-            buffer.Write(chunk, 0, read);
-            if (buffer.Length > MaxHttpResponseBytes)
-                throw new HttpRequestException($"response from {uri} exceeds {MaxHttpResponseBytes} bytes");
-        }
-
-        return buffer.ToArray();
+        await response.Content.LoadIntoBufferAsync(MaxHttpResponseBytes, requestCts.Token).ConfigureAwait(false);
+        return await response.Content.ReadAsByteArrayAsync(requestCts.Token).ConfigureAwait(false);
     }
 
     internal static bool IsNewerVersion(string? remote, string? local)
@@ -534,8 +531,8 @@ public sealed class TimelineRepositoryService : IDisposable
             ? "timeline-repo"
             : $"{location.Owner}/{location.Repo}";
 
-    private static HttpMessageHandler CreateDefaultHandler()
-        => new SocketsHttpHandler
+    private static SocketsHttpHandler CreateDefaultHandler()
+        => new()
         {
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate | DecompressionMethods.Brotli,
             AllowAutoRedirect = true,
