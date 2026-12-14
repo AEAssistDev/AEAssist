@@ -27,6 +27,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly EnemyAoeRecorder? _aoeRecorder;
     private readonly DamageMarkerTracker? _damageMarkers;
     private readonly BossModRebornIpc _bossModReborn;
+    private readonly CombatRoutineIpcProvider _ipcProvider;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
     private readonly DutyActionAutomation _dutyActions;
@@ -60,7 +61,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private bool _stopped;
     private long _burstSuppressedUntilMs = long.MinValue;
     private long _lastBossModCancelCastMs = long.MinValue;
+    private long _externalNoCastingUntilMs = long.MinValue;
     private uint? _noCastingStatusId;
+    private const float MaxExternalNoCastingSeconds = 30f;
 
     [ActivatorUtilitiesConstructor]
     public CombatRoutineService(
@@ -93,6 +96,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _bossModReborn = new(pluginInterface);
+        _ipcProvider = new(pluginInterface, () => IsAutorotationActive, TriggerExternalNoCasting, EndExternalNoCasting);
         _source = source;
         _nativeSource = source as MemApiCombatFrameSnapshotSource;
         _dutyActions = new(configuration, actions, data);
@@ -196,6 +200,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         else
         {
             _hotbarPresses.Reset();
+            _externalNoCastingUntilMs = long.MinValue;
+            _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
             _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
         }
         _configuration.CombatRoutine.IsEnabled = value;
@@ -213,9 +219,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             var changed = _paused != value;
             _paused = value;
             if (changed && value)
+            {
                 _hotbarPresses.Reset();
+                _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
+            }
             // 使用帧时间而非 IClock，确保与 PlanStateMachine.Resume 处于同一时基；且每次调用均刷新以便暂停恢复对齐。
-            _execution.SetPaused(value || _noCastingStatusId.HasValue, _execution.LastFrame.Header.SampledAtMs);
+            _execution.SetPaused(value || _noCastingStatusId.HasValue || IsExternalNoCastingActive(_execution.LastFrame.Header.SampledAtMs), _execution.LastFrame.Header.SampledAtMs);
             if (changed)
                 CoreLogger.Info($"ACR state: paused={value}");
         }
@@ -233,6 +242,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             if (value)
             {
                 _hotbarPresses.Reset();
+                _externalNoCastingUntilMs = long.MinValue;
+                _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
                 _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
             }
             else
@@ -243,8 +254,15 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     public uint? NoCastingStatusId => _noCastingStatusId;
 
+    internal bool IsAutorotationActive => IsEnabled && !IsPaused && !IsStopped && _rotation is not null;
+
+    internal byte DesiredPositional => _ipcProvider?.DesiredPositional ?? MeleePositionalAdvisor.None;
+
     public CombatRoutineSnapshot Snapshot => new(SnapshotSchemaVersion, IsEnabled, IsPaused, IsStopped, _execution.Epoch, _rotation?.Key, _execution.LastWindow, _execution.Attempts.ToArray(), _execution.PlanState, _execution.LastResult, _execution.Diagnostics.ToArray(), _frames.Diagnostics, _execution.ActivePlanSnapshot, _execution.LastFrame, _execution.LastHostState, _execution.Verdicts, _targetSelectionDiagnostics)
-    { NoCastingStatusId = _noCastingStatusId };
+    {
+        NoCastingStatusId = _noCastingStatusId,
+        DesiredPositional = _ipcProvider?.DesiredPositional ?? MeleePositionalAdvisor.None
+    };
 
     private bool CanCaptureManualActions => _configuration.CombatRoutine.QueueManualActions
         && IsEnabled && !IsPaused && !IsStopped && _rotation is not null;
@@ -285,6 +303,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
                 _hotbarPresses.Reset();
+                _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
                 _execution.ResetManualActions();
                 _targetOutlineController?.Clear();
             }
@@ -295,6 +314,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         catch (Exception exception)
         {
             _hotbarPresses.Reset();
+            _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
             _execution.ResetManualActions();
             _targetOutlineController?.Clear();
             EmitPipelineFault(exception, monotonicMs);
@@ -335,8 +355,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
             && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
         var bossMod = executionEnabled && !IsPaused && !IsStopped ? _bossModReborn.Read(in frame) : default;
+        if (frame.Encounter.IsPvp == true || IsStopped)
+            _externalNoCastingUntilMs = long.MinValue;
+        var externalNoCasting = executionEnabled && !IsStopped && frame.Encounter.IsPvp != true && IsExternalNoCastingActive(frame.Header.SampledAtMs);
         _noCastingStatusId = executionEnabled && !IsStopped ? FindNoCastingStatus(frame, _onlineData?.NoCastingStatus) : null;
-        var actionsSuppressed = _noCastingStatusId.HasValue || bossMod.SuppressActions;
+        var actionsSuppressed = _noCastingStatusId.HasValue || bossMod.SuppressActions || externalNoCasting;
         var effectivePaused = IsPaused || actionsSuppressed;
         _execution.SetPaused(effectivePaused, frame.Header.SampledAtMs);
         if (actionsSuppressed)
@@ -376,6 +399,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             MaxCastTimeMs = bossMod.MaxCastTimeMs,
             ForceCancelCast = bossMod.ForceCancelCast,
             SuppressActions = bossMod.SuppressActions,
+            ExternalNoCasting = externalNoCasting,
             KnockbackAtMs = bossMod.KnockbackAtMs,
             ManualActionsEnabled = CanCaptureManualActions
         };
@@ -396,6 +420,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (finalBurstDisabled != frame.BurstDisabled)
             frame = frame with { BurstDisabled = finalBurstDisabled };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
+        var desiredPositional = executionEnabled && !effectivePaused && !IsStopped && _rotation is not null
+            ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId)
+            : MeleePositionalAdvisor.None;
+        _ipcProvider?.PublishDesiredPositional(desiredPositional);
         _targetOutlineController?.Refresh(frame, executionEnabled && !actionsSuppressed, IsPaused, IsStopped);
         if (executionEnabled && !effectivePaused && !IsStopped)
             _hotbarPresses.Advance(_actions, frame, state);
@@ -455,8 +483,23 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
+    private bool IsExternalNoCastingActive(long nowMs) => nowMs < _externalNoCastingUntilMs;
+
+    private void TriggerExternalNoCasting(float durationSeconds)
+    {
+        if (!float.IsFinite(durationSeconds) || durationSeconds <= 0f || IsStopped)
+            return;
+        var clampedMs = (long)MathF.Ceiling(Math.Clamp(durationSeconds, 0f, MaxExternalNoCastingSeconds) * 1000f);
+        var untilMs = _source.MonotonicTimeMs + clampedMs;
+        if (untilMs > _externalNoCastingUntilMs)
+            _externalNoCastingUntilMs = untilMs;
+    }
+
+    private void EndExternalNoCasting() => _externalNoCastingUntilMs = long.MinValue;
+
     public void Dispose()
     {
+        _ipcProvider?.Dispose();
         _bossModReborn.Dispose();
         _timelineCoordinator?.Dispose();
     }
@@ -472,6 +515,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _execution.UnloadPublication();
         _targetOutlineController?.Clear();
         _hotbarPresses.Reset();
+        _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
         _execution.MarkEntered(false);
         _rotation = rotation;
         // 换 rotation 就是换会话：服务侧的门控一起清掉，否则"每个 key 只报一次"这类会跨会话串。

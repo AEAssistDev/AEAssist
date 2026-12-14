@@ -17,6 +17,7 @@
 - `DamageMarkerTracker` / `IncomingDamageMitigation` — 基于在线名单识别伤害标记与敌方读条，选择团减与自身死刑减伤候选并做去重/退避。
 - `AttemptLedger`（含 `SourceSequenceWindow`）/ `GcdCycleTracker` — attempt 生命周期与 GCD 周期追踪（`GcdCycleTracker.WrapThresholdMs = 250`；GCD 队列未命中宽限 `AttemptLedger.GcdQueueMissGraceMs = 200`）。
 - `BossModRebornIpc`（`BossModRebornIpc.cs`）— 在 `DutyState.InProgress` 非 PvP 帧经 Dalamud IPC 读取 `BossModReborn` 移动（`BossMod.Movement.IsMoving`）、最大读条时间（`BossMod.Hints.MaxCastTime`）、强断读条提示（`BossMod.Hints.ForceCancelCastMechanic` / `BossMod.Hints.ForceCancelCastMechanicAI`）、特殊机制停手与关平 A 提示（`BossMod.Hints.SpecialModeType` / `BossMod.Hints.SpecialModeIn`，热病 `Pyretic` 临近 ≤1s 或生效期间）及全屏/死刑/击退倒计时（`BossMod.Timeline.NextRaidwideIn` / `NextTankbusterIn` / `NextKnockbackIn`、`BossMod.Hints.NextRaidwideDamageIn` / `NextTankbusterDamageIn` / `NextKnockbackIn`），仅保留 `ICallGateSubscriber` 句柄、不跨帧缓存预测。
+- `CombatRoutineIpcProvider` / `MeleePositionalAdvisor` — 向外部插件（如 `BossModReborn`）暴露 `AEAssist4.AutorotationActive`、`AEAssist4.GetDesiredPositional`、`AEAssist4.DesiredPositionalChanged`、`AEAssist4.TriggerNoCasting` 与 `AEAssist4.EndNoCasting` 双向 IPC 通道；`MeleePositionalAdvisor` 先采用当前 GCD 周期已决策动作的精确身位，否则基于连击/状态/量谱零分配前瞻近战下一跳身位。
 - `ICombatRoutineService` / `ICombatRoutineHost` / `CombatRoutineSnapshot` / `SchedulerDiagnostics` / `BoundedHistory` / `FrameView` / `DebugVerdicts.cs`（`DebugVerdictRegisters`、`DebugVerdictSnapshot` 及各类 `*Verdict` 值类型）。
 
 ## 每帧顺序与优先级

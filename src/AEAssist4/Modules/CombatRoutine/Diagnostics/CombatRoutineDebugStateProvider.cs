@@ -162,11 +162,13 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["safetyMarginMs"] = state.SafetyMarginMs;
         target["weaveLockBudgetMs"] = state.WeaveLockBudgetMs;
         target["actionsSuppressed"] = state.ActionsSuppressed;
+        target["desiredPositional"] = snapshot.DesiredPositional;
         target["bossMod"] = new JsonObject
         {
             ["holdCasts"] = state.HoldCasts,
             ["forceCancelCast"] = state.ForceCancelCast,
             ["suppressActions"] = state.SuppressActions,
+            ["externalNoCasting"] = state.ExternalNoCasting,
             ["maxCastTimeMs"] = state.MaxCastTimeMs,
             ["raidwideAtMs"] = state.RaidwideAtMs,
             ["tankBusterAtMs"] = state.TankBusterAtMs,

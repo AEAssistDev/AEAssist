@@ -47,6 +47,8 @@ public readonly record struct ExecutionHostState(
     internal bool ForceCancelCast { get; init; }
     // BMR 特殊机制（如热病）要求临近或生效期间全面停手并关闭自动攻击。
     internal bool SuppressActions { get; init; }
+    // 外部插件（如 BMR）经 AEAssist4.TriggerNoCasting 触发的定时停手。
+    internal bool ExternalNoCasting { get; init; }
     // BMR 从当前副本帧预测的击退命中时刻，使用帧单调毫秒。
     internal long? KnockbackAtMs { get; init; }
     // 宿主设置已启用，且热栏请求可以交给当前 ACR。

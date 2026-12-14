@@ -62,8 +62,10 @@ public sealed class DebugRpcCombatSectionsTests
         Assert.Equal(1500L, projector.Query("state.bossMod.tankBusterAtMs").Node!.GetValue<long>());
         Assert.False(projector.Query("state.bossMod.forceCancelCast").Node!.GetValue<bool>());
         Assert.False(projector.Query("state.bossMod.suppressActions").Node!.GetValue<bool>());
+        Assert.False(projector.Query("state.bossMod.externalNoCasting").Node!.GetValue<bool>());
         Assert.Equal(2500L, projector.Query("state.bossMod.knockbackAtMs").Node!.GetValue<long>());
         Assert.False(projector.Query("state.actionsSuppressed").Node!.GetValue<bool>());
+        Assert.Equal((byte)0, projector.Query("state.desiredPositional").Node!.GetValue<byte>());
         Assert.Equal("BossModCastTimeLimit", projector.Query("verdicts.lastCastBlock.reason").Node!.GetValue<string>());
         Assert.Equal(1500L, projector.Query("verdicts.lastCastBlock.castTimeMs").Node!.GetValue<long>());
     }
