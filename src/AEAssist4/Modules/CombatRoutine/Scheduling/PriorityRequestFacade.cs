@@ -102,7 +102,7 @@ internal sealed class PriorityRequestFacade
         }
         if (_priority.IsFull)
             return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Capacity);
-        _priority.Enqueue(new(id, ownerSession, epoch, _priority.NextCreationSequence(), template, intent, frozen.ActualId, frozen.Target.Value, nowMs, checked(nowMs + template.TtlMs))
+        _priority.Enqueue(new(id, ownerSession, epoch, _priority.NextCreationSequence(), template, intent, frozen, nowMs, checked(nowMs + template.TtlMs))
         { RequiresBurst = requiresBurst, IsOffensiveAoe = offensiveAoe });
         return new(PriorityRequestSubmitOutcome.Accepted, id, PriorityRequestReason.None);
     }

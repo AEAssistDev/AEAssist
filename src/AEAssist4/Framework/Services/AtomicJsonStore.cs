@@ -111,7 +111,8 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
             if (!_running)
             {
                 _running = true;
-                _writer = Task.Run(WriteLoopAsync);
+                // 取消只影响单份修订，不能取消共用的写循环。
+                _writer = Task.Run(WriteLoopAsync, CancellationToken.None);
             }
             return new(AtomicJsonSaveKind.Accepted, revision);
         }
@@ -214,6 +215,7 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
 
     private async Task CommitAsync(Candidate candidate, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var directory = Path.GetDirectoryName(_main);
         if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
         var temporary = _main + ".tmp";
@@ -225,8 +227,10 @@ public sealed class AtomicJsonStore<T> : IAsyncDisposable
         {
             await JsonSerializer.SerializeAsync(stream, envelope, _json, cancellationToken).ConfigureAwait(false);
             await stream.FlushAsync(cancellationToken).ConfigureAwait(false);
-            stream.Flush(true);
+            // FlushAsync 只排空托管缓冲区，原子替换之前仍需把数据刷到磁盘。
+            stream.Flush(flushToDisk: true);
         }
+        cancellationToken.ThrowIfCancellationRequested();
         if (File.Exists(_main)) File.Replace(temporary, _main, _backup, true);
         else File.Move(temporary, _main);
     }

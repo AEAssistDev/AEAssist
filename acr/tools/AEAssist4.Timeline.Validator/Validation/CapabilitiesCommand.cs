@@ -48,14 +48,34 @@ public static class CapabilitiesCommand
             return Directory.Exists(full) ? full : null;
         }
 
+        // 从 bin/x64/<配置> 运行时，优先匹配同配置的构建产物，避免选中残留的单职业副本。
+        var workingDirectory = Directory.GetCurrentDirectory();
+        var starts = new[] { workingDirectory, AppContext.BaseDirectory };
+        foreach (var start in starts)
+        {
+            var app = new DirectoryInfo(start);
+            if (app.Parent?.Parent is not { } bin
+                || !bin.Name.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                || !app.Parent.Name.Equals("x64", StringComparison.OrdinalIgnoreCase)
+                || !(app.Name.Equals("Debug", StringComparison.OrdinalIgnoreCase)
+                    || app.Name.Equals("Release", StringComparison.OrdinalIgnoreCase)))
+                continue;
+            for (var root = bin.Parent; root is not null; root = root.Parent)
+            {
+                var output = Path.Combine(root.FullName, "Output", app.Name, "ACR");
+                if (Directory.Exists(output) && HasAnyAcrFolder(output))
+                    return output;
+            }
+        }
+
         var candidates = new List<string>
         {
-            Path.Combine(Directory.GetCurrentDirectory(), "ACR"),
+            Path.Combine(workingDirectory, "ACR"),
             Path.Combine(AppContext.BaseDirectory, "ACR"),
             Path.Combine(AppContext.BaseDirectory, "..", "ACR"),
         };
 
-        foreach (var start in new[] { Directory.GetCurrentDirectory(), AppContext.BaseDirectory })
+        foreach (var start in starts)
         {
             var cursor = start;
             for (var i = 0; i < 8 && !string.IsNullOrEmpty(cursor); i++)

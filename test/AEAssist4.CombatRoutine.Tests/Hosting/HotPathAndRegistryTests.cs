@@ -46,6 +46,7 @@ public sealed class HotPathAndRegistryTests
         var source = new EntitySource();
         source.Entities.Add(Entity(10, 100));
         source.Entities.Add(Entity(20, 200));
+        source.Entities.Add(Entity(20, 201));
         source.Entities.Add(Entity(0, 999));
 
         var publisher = new CombatFramePublisher(source, new TargetMemory());
@@ -66,6 +67,11 @@ public sealed class HotPathAndRegistryTests
         Assert.Equal(200u, e20.DataId);
         Assert.False(FrameQuery.TryFindEntity(first, 30, out _));
         Assert.False(FrameQuery.TryFindEntity(first, 0, out _));
+        Assert.True(TargetSelection.TryFindEntity(first, 20, out var selected));
+        Assert.Equal(e20, selected);
+        Assert.False(TargetSelection.TryFindEntity(first, 0, out _));
+        Assert.Equal(TargetAdmission.Missing, TargetSelection.Admit(second, 20));
+        Assert.Equal(TargetAdmission.Admitted, TargetSelection.Admit(second, 30));
 
         Assert.True(FrameQuery.TryFindEntity(second, 30, out var e30));
         Assert.Equal(300u, e30.DataId);

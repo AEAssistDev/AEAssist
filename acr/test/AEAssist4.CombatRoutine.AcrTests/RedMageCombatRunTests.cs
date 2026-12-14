@@ -195,6 +195,16 @@ public sealed class RedMageCombatRunTests
     }
 
     [Fact]
+    public void SustainedMaxRangeDoesNotBlockTheNextEmboldenAndManafication()
+    {
+        var attempts = Run(100, 1, 165_000, countdownMs: 15_000, distance: 25f);
+        var repeat = attempts.Where(action => action.SubmittedAtMs >= 120_000).ToArray();
+        Assert.Contains(repeat, action => action.ActualId == EmboldenId);
+        Assert.Contains(repeat, action => action.ActualId == ManaficationId);
+        Assert.Contains(repeat, action => action.ActualId == 45962);
+    }
+
+    [Fact]
     public void SustainedBurstCoversTwoResolutionsAfterOpener()
     {
         var attempts = Run(100, 1, 295_000, countdownMs: 15_000);

@@ -686,8 +686,10 @@ public sealed class CombatScheduler
         if (selection is not { } action)
             return null;
 
-        foreach (var entry in rotation.ActionCatalog.Entries)
+        var entries = rotation.ActionCatalog.Entries;
+        for (var index = 0; index < entries.Count; index++)
         {
+            var entry = entries[index];
             if (entry.Key != action.ActionKey || entry.Kind != ActionKind.Ogcd)
                 continue;
             var ready = entry.TargetCompatibility == ActionTargetCompatibility.Friendly && action.Target.Kind == ActionTargetKind.ObjectId
@@ -800,14 +802,15 @@ public sealed class CombatScheduler
         };
         if (!allowed)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
-        var frozen = decision.FrozenAction ?? (decision.PrioritySource is { } source
-            ? new FrozenSubmission(ContractErrorCode.None, source.ActualId, source.Frozen) : host.Freeze(intent, frame));
+        var frozen = decision.FrozenAction ?? decision.PrioritySource?.Frozen ?? host.Freeze(intent, frame);
         if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null)
             return Fail(frozen.ErrorCode, intent);
+        // 优先请求排队期间瞬发状态可能改变，提交门和确认超时共用当前读条时长。
+        var castTimeMs = decision.FrozenAction?.ExpectedCastTimeMs;
+        if (decision.PrioritySource is not null || castGate.IsRestricted)
+            castTimeMs ??= _actions?.GetCastTimeMs(frozen.ActualId);
         if (castGate.IsRestricted && castGate.Blocks(intent.Kind,
-            decision.FrozenAction?.ExpectedCastTimeMs
-                ?? _actions?.GetCastTimeMs(frozen.ActualId)
-                ?? FrameQuery.Action(_callbackFrame, intent.ActionKey)?.CastTimeMs, intent.ActionKey, frozen.ActualId))
+            castTimeMs ?? FrameQuery.Action(_callbackFrame, intent.ActionKey)?.CastTimeMs, intent.ActionKey, frozen.ActualId))
         {
             castDeferred = true;
             return default;
@@ -841,7 +844,7 @@ public sealed class CombatScheduler
             ? frozen.Target.Value.ObjectId
             : null;
         // 地面目标把锁定下来的坐标一并记账：ObjectId 目标没有位置，报 null。
-        var expiresAt = state.NowMs + AttemptWindowMs(intent.Kind) + frozen.ExpectedCastTimeMs;
+        var expiresAt = state.NowMs + AttemptWindowMs(intent.Kind) + (castTimeMs ?? frozen.ExpectedCastTimeMs);
         var attempt = new ActionAttempt(id, state.ActorId, intent.ActionKey, intent.Kind, frozen.ActualId, intent.Lane, targetObjectId, (long)boundary, expiresAt, ActionAttemptState.Submitted, state.GcdCycle, intent.Source)
         {
             TargetLocationYalms = frozen.Target.Value.Kind == ResolvedActionTargetKind.Location ? frozen.Target.Value.Location : null,

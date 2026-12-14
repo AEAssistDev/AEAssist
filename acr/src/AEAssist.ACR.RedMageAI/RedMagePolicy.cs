@@ -260,12 +260,12 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && level >= ZwerchhauLevel && CanReachBlade(second) && CanUse(second))
             return Hit(second);
 
-        if (_countdownPull && nowMs < 10_000 && !dualcast && grandImpactLeft > 0
-            && level >= GrandImpactLevel && CanUse(GrandImpact))
+        var grandImpactReady = grandImpactLeft > 0 && level >= GrandImpactLevel && CanUse(GrandImpact);
+        if (_countdownPull && nowMs < 10_000 && !dualcast && grandImpactReady)
             return Hit(GrandImpact);
 
         // 3. 临期显贵冲击优先抢救，防止过期浪费。
-        if (grandImpactLeft is > 0 and <= UrgentProcMs && level >= GrandImpactLevel && CanUse(GrandImpact))
+        if (grandImpactReady && grandImpactLeft <= UrgentProcMs)
             return Hit(GrandImpact);
 
         // 4. 消耗连续咏唱 / 促进 / 即刻咏唱打出瞬发高威长读条魔法。
@@ -304,6 +304,9 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
         if (shouldEnterMelee)
         {
+            // 多目标的不可选中区间可能没有全局停手标记。若下一剑前所有目标都会离场，优先兑现预备。
+            if (grandImpactReady && NoTargetBeforeProcExpires(nowMs, grandImpactLeft, frame.ExecutionWindow.GcdRemainingMs ?? 0))
+                return Hit(GrandImpact);
             if (aoeMelee && canReachMoulinet && CanUse(EnchantedMoulinet))
                 return Hit(EnchantedMoulinet);
             if (CanReachBlade(first) && CanUse(first))
@@ -311,7 +314,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 6. 显贵冲击（600p 瞬发，不消耗连续咏唱且提供双插能力技窗口）。
-        if (grandImpactLeft > 0 && level >= GrandImpactLevel && CanUse(GrandImpact))
+        if (grandImpactReady)
             return Hit(GrandImpact);
 
         // 7. 移动中或终战最后时刻用魔续斩兜底，避免断 GCD。
@@ -336,6 +339,27 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             return Hit(joltSpell);
 
         return CanReach(frame, Riposte, target, MeleeRange) && CanUse(Riposte) ? Hit(Riposte) : ResolverResult.NoDecision;
+    }
+
+    private bool NoTargetBeforeProcExpires(long nowMs, long remainingMs, long gcdRemainingMs)
+    {
+        if (timelineSource?.Current?.Targets is not { Count: > 0 } targets)
+            return false;
+
+        var nextGcdInMs = gcdRemainingMs + EnchantedMeleeShortRecastMs;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            if (target.SpawnMs - nowMs >= remainingMs || target.DespawnMs - nowMs <= nextGcdInMs)
+                continue;
+            var intervals = target.Targetable;
+            if (intervals.Count == 0)
+                return false;
+            for (var j = 0; j < intervals.Count; j++)
+                if (intervals[j].StartMs - nowMs < remainingMs && intervals[j].EndMs - nowMs > nextGcdInMs)
+                    return false;
+        }
+        return true;
     }
 
     private static ResolverResult PickPrecombatGcd(ICombatFrame frame, byte level, in EntitySnapshot target, ulong? native)
@@ -392,7 +416,11 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && bladeWindow.GcdRemainingMs is { } bladeLeft && bladeLeft <= EnchantedMeleeShortRecastMs / 2
             && bladeLeft >= Math.Max(600L, bladeWindow.WeaveLockBudgetMs ?? 600)
                 + (bladeWindow.EstimatedLatencyMs ?? 0) + (bladeWindow.SafetyMarginMs ?? 0);
-        if ((!doubleWindow || thirdBlade || lateSecond)
+        // 够不到第一剑时，先开鼓励再用魔元化切到远程剑技，避免等不到第二剑。
+        var rangedBurst = doubleWindow && emboldenReady && !inCombo && Ready(frame, Manafication)
+            && !CanReach(frame, EnchantedRiposte, target, MeleeRange)
+            && CanReach(frame, RangedRiposte, target, SpellRange);
+        if ((!doubleWindow || thirdBlade || lateSecond || rangedBurst)
             && !waitForBlade && emboldenReady && !waitForAllyEmbolden && !timelineBurstHold && !downtimeBurstHold
             && fightRemainingMs > 8_000)
             return SelfAbility(Embolden, allowIdle: true);

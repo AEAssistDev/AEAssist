@@ -149,7 +149,7 @@ internal sealed partial class RotationPanel
         }
     }
 
-    private void DrawQuickLauncherStrip(LoadedRotation current)
+    private static void DrawQuickLauncherStrip(LoadedRotation current)
     {
         var ui = current.Ui;
         var layout = ui.OverlayLayout;

@@ -1,7 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 // 逐类型别名，避免把 MemApi 的 ActionKind 引进来源自 Contracts 的同名枚举歧义。
-using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
 
 namespace AEAssist4.CombatRoutine;
@@ -16,8 +15,7 @@ internal sealed record PendingPriorityRequest(
     long CreationSequence,
     PriorityRequestTemplate Template,
     ActionIntent Intent,
-    uint ActualId,
-    ResolvedActionTarget Frozen,
+    FrozenSubmission Frozen,
     long CreatedAtMs,
     long ExpiresAtMs)
 {
@@ -165,8 +163,13 @@ internal sealed class PriorityRequestQueue
         _requests.RemoveAt(index);
     }
 
-    private void Record(PendingPriorityRequest request, PriorityRequestHistoryState state, ContractErrorCode error, long nowMs) =>
-        _history.Add(new(++_historySequence, request.Id, request.Template.SourceKey, request.Template.ActionKey, state, nowMs, error, request.Frozen.Kind == ResolvedActionTargetKind.ObjectId ? request.Frozen.ObjectId : null, request.Frozen.Kind == ResolvedActionTargetKind.Location ? request.Frozen.Location : null));
+    private void Record(PendingPriorityRequest request, PriorityRequestHistoryState state, ContractErrorCode error, long nowMs)
+    {
+        var target = request.Frozen.Target;
+        _history.Add(new(++_historySequence, request.Id, request.Template.SourceKey, request.Template.ActionKey, state, nowMs, error,
+            target is { Kind: ResolvedActionTargetKind.ObjectId } obj ? obj.ObjectId : null,
+            target is { Kind: ResolvedActionTargetKind.Location } location ? location.Location : null));
+    }
 
     private static int Compare(PendingPriorityRequest left, PendingPriorityRequest right)
     {

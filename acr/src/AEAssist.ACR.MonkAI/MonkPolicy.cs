@@ -492,7 +492,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private ResolverResult PickDowntimeGcd(
+    private static ResolverResult PickDowntimeGcd(
         ICombatFrame frame,
         IResolverContext context,
         byte level,
@@ -517,7 +517,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private ResolverResult? PickPersonalDefense(ICombatFrame frame, byte level)
+    private static ResolverResult? PickPersonalDefense(ICombatFrame frame, byte level)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
@@ -743,7 +743,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return MonkBeastChakra.Coeurl;
     }
 
-    private ActionCatalogEntry? PickAoeFormGcd(ICombatFrame frame, byte level, bool hasFormless, bool useAoeFinishers, bool areaOnly)
+    private static ActionCatalogEntry? PickAoeFormGcd(ICombatFrame frame, byte level, bool hasFormless, bool useAoeFinishers, bool areaOnly)
     {
         if (!hasFormless && !areaOnly)
         {
@@ -760,7 +760,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return Ready(frame, ArmOfTheDestroyer) ? ArmOfTheDestroyer : null;
     }
 
-    private ActionCatalogEntry? PickSingleFormGcd(
+    private static ActionCatalogEntry? PickSingleFormGcd(
         ICombatFrame frame,
         byte level,
         in MonkGauge gauge,
@@ -786,7 +786,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange);
     }
 
-    private ActionCatalogEntry? PickOpoOpoSingle(
+    private static ActionCatalogEntry? PickOpoOpoSingle(
         ICombatFrame frame,
         byte level,
         in MonkGauge gauge,
@@ -798,7 +798,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return ReadyOnTarget(frame, Bootshine, target, withinMeleeRange) ? Bootshine : null;
     }
 
-    private ActionCatalogEntry? PickRaptorSingle(
+    private static ActionCatalogEntry? PickRaptorSingle(
         ICombatFrame frame,
         byte level,
         in MonkGauge gauge,
@@ -810,7 +810,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return ReadyOnTarget(frame, TrueStrike, target, withinMeleeRange) ? TrueStrike : null;
     }
 
-    private ActionCatalogEntry? PickCoeurlSingle(
+    private static ActionCatalogEntry? PickCoeurlSingle(
         ICombatFrame frame,
         byte level,
         in MonkGauge gauge,

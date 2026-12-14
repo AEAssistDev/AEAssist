@@ -195,7 +195,6 @@ public static class TimelineRepositoryInstaller
     {
         error = null;
         long totalBytes = 0;
-        var entryCount = 0;
 
         using var archive = new ZipArchive(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
         if (archive.Entries.Count > MaxArchiveEntries)
@@ -204,16 +203,9 @@ public static class TimelineRepositoryInstaller
             return;
         }
 
-        var entries = new List<ZipArchiveEntry>(archive.Entries.Count);
+        var entries = new List<(ZipArchiveEntry Entry, string Path)>(archive.Entries.Count);
         foreach (var entry in archive.Entries)
         {
-            entryCount++;
-            if (entryCount > MaxArchiveEntries)
-            {
-                error = $"archive contains more than {MaxArchiveEntries} entries";
-                return;
-            }
-
             var relativePath = NormalizeEntryPath(entry.FullName);
             if (relativePath is null)
             {
@@ -230,25 +222,18 @@ public static class TimelineRepositoryInstaller
                 return;
             }
 
-            entries.Add(entry);
+            entries.Add((entry, relativePath));
         }
 
         var prefix = ResolveRootPrefix(entries);
         var stagingRoot = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
 
-        foreach (var entry in entries)
+        foreach (var (entry, path) in entries)
         {
-            var relativePath = NormalizeEntryPath(entry.FullName)!;
-            if (prefix.Length > 0)
-            {
-                if (relativePath.Length <= prefix.Length)
-                    continue;
-                relativePath = relativePath[prefix.Length..];
-            }
-
-            if (relativePath.Length == 0 || relativePath.EndsWith('/'))
+            if (path.EndsWith('/') || !path.StartsWith(prefix, StringComparison.Ordinal))
                 continue;
 
+            var relativePath = path[prefix.Length..];
             var destination = Path.GetFullPath(Path.Combine(stagingRoot, relativePath));
             if (!destination.StartsWith(stagingRoot, StringComparison.OrdinalIgnoreCase))
             {
@@ -279,18 +264,14 @@ public static class TimelineRepositoryInstaller
         }
     }
 
-    private static string? ResolveRootPrefix(IReadOnlyList<ZipArchiveEntry> entries)
+    private static string ResolveRootPrefix(List<(ZipArchiveEntry Entry, string Path)> entries)
     {
         // GitHub/Gitee 归档会在所有条目外套一层 `<repo>-<branch>/`；清单只可能出现在根或该单层目录内。
         var firstSegments = new HashSet<string>(StringComparer.Ordinal);
         var rootsWithManifest = new List<string>();
 
-        foreach (var entry in entries)
+        foreach (var (_, path) in entries)
         {
-            var path = NormalizeEntryPath(entry.FullName);
-            if (path is null || path.Length == 0)
-                continue;
-
             var slash = path.IndexOf('/');
             if (slash < 0)
             {

@@ -78,6 +78,26 @@ public sealed class OnlineDataTests
         Assert.Equal(100u, Assert.Single(restored.Current!));
     }
 
+    [Theory]
+    [InlineData("*")]
+    [InlineData("invalid")]
+    public async Task InvalidCacheTagPreservesTheDataButRequestsAFreshCopy(string tag)
+    {
+        using var directory = new TemporaryDirectory();
+        await File.WriteAllTextAsync(Path.Combine(directory.Path, "AoeActions.json"),
+            $$$"""{"formatVersion":1,"revision":1,"payload":{"data":[100],"eTag":"{{{tag}}}"}}""", TestCancellation);
+        await using var resource = Resource(directory);
+        await resource.RestoreAsync(TestCancellation);
+        Assert.Equal(100u, Assert.Single(resource.Current!));
+        using var client = Client(request =>
+        {
+            Assert.Empty(request.Headers.IfNoneMatch);
+            return Reply(HttpStatusCode.OK, "[200]", "\"second\"");
+        });
+        Assert.True(await resource.RefreshAsync(client, TestCancellation));
+        Assert.Equal(200u, Assert.Single(resource.Current!));
+    }
+
     [Fact]
     public async Task CacheSavedBeforeDownloadTimestampsStillProvidesActions()
     {
