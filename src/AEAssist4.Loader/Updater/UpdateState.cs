@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AEAssist4.Loader.Updater;
 
-// 更新状态：记录上次发布版本、受管文件、哈希缓存与未完成的应用日志。
+// 更新状态：记录上次发布版本、各可选包版本、受管文件、哈希缓存与未完成的应用日志。
 // 放在插件配置目录，跨游戏重启保留；损坏时改名留存并从空状态开始（宁可少删，不可误删）。
 internal sealed class UpdateState
 {
@@ -21,16 +22,24 @@ internal sealed class UpdateState
 
     public List<string> ManagedFiles { get; set; } = [];
 
-    // 用户勾选的可选内容包；null = 尚未迁移，Loader 会按「本地已存在该包或清单默认勾选」初始化一次。
+    // 用户勾选/已启用的可选内容包；null = 尚未迁移，Loader 会按「本地已存在该包或清单默认勾选」初始化一次。
     public List<string>? EnabledOptionalModules { get; set; }
+
+    // 每个可选内容包各自安装的版本号（键为 module id，如 timelines / timeline-skills）。
+    public Dictionary<string, string> ModuleVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
     public Dictionary<string, LocalFileStamp> LocalFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    // Core 更新的未确认事务日志（待 Core 加载成功后确认清理，失败时回滚）。
     public PendingApply? PendingApply { get; set; }
+
+    // 可选内容包独立更新/卸载的事务日志，与 Core 的 PendingApply 互不干扰。
+    public PendingApply? PendingModuleApply { get; set; }
 
     public DateTimeOffset? LastUpdatedUtc { get; set; }
 }
 
+// 本地文件校验缓存（大小、修改时间与 SHA-256）。
 internal sealed class LocalFileStamp
 {
     public long Size { get; set; }
@@ -40,11 +49,22 @@ internal sealed class LocalFileStamp
     public string Sha256 { get; set; } = string.Empty;
 }
 
+// 待确认的原子更新事务记录：崩溃或加载失败时据此还原受管文件与先前版本信息。
 internal sealed class PendingApply
 {
+    public UpdatePlanScope Scope { get; set; } = UpdatePlanScope.All;
+
+    public string? TargetModuleId { get; set; }
+
     public string BackupDirectory { get; set; } = string.Empty;
 
     public bool HasPreviousSnapshot { get; set; }
+
+    [JsonPropertyName("applyCompleted")]
+    public bool ApplyCompleted { get; set; }
+
+    [JsonPropertyName("launchAttempted")]
+    public bool LaunchAttempted { get; set; }
 
     public string? PreviousReleaseVersion { get; set; }
 
@@ -54,9 +74,12 @@ internal sealed class PendingApply
 
     public Dictionary<string, LocalFileStamp> PreviousLocalFiles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    public Dictionary<string, string> PreviousModuleVersions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     public List<PendingApplyEntry> Entries { get; set; } = [];
 }
 
+// 事务日志中单个受管文件的还原信息。
 internal sealed class PendingApplyEntry
 {
     public string Path { get; set; } = string.Empty;
@@ -69,6 +92,7 @@ internal sealed class PendingApplyEntry
     public string? TargetPath { get; set; }
 }
 
+// `runtime-state.json` 读写与规范化。
 internal sealed class UpdateStateStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -127,24 +151,39 @@ internal sealed class UpdateStateStore
     private static UpdateState Normalize(UpdateState state)
     {
         state.ManagedFiles ??= [];
-        state.LocalFiles ??= new Dictionary<string, LocalFileStamp>(StringComparer.OrdinalIgnoreCase);
+        state.LocalFiles = NormalizeDictionary(state.LocalFiles);
+        state.ModuleVersions = NormalizeDictionary(state.ModuleVersions);
 
-        if (!ReferenceEquals(state.LocalFiles.Comparer, StringComparer.OrdinalIgnoreCase))
-        {
-            var copy = new Dictionary<string, LocalFileStamp>(StringComparer.OrdinalIgnoreCase);
-            foreach (var pair in state.LocalFiles)
-                copy[pair.Key] = pair.Value;
-            state.LocalFiles = copy;
-        }
-
-        state.PendingApply?.Entries.RemoveAll(entry => string.IsNullOrWhiteSpace(entry.Path));
-        if (state.PendingApply is not null)
-        {
-            state.PendingApply.PreviousManagedFiles ??= [];
-            state.PendingApply.PreviousLocalFiles ??= new Dictionary<string, LocalFileStamp>(StringComparer.OrdinalIgnoreCase);
-        }
+        NormalizePendingApply(state.PendingApply);
+        NormalizePendingApply(state.PendingModuleApply);
 
         return state;
+    }
+
+    private static void NormalizePendingApply(PendingApply? pending)
+    {
+        if (pending is null)
+            return;
+
+        pending.Entries ??= [];
+        pending.Entries.RemoveAll(entry => string.IsNullOrWhiteSpace(entry.Path));
+        pending.PreviousManagedFiles ??= [];
+        pending.PreviousLocalFiles = NormalizeDictionary(pending.PreviousLocalFiles);
+        pending.PreviousModuleVersions = NormalizeDictionary(pending.PreviousModuleVersions);
+    }
+
+    private static Dictionary<string, TValue> NormalizeDictionary<TValue>(Dictionary<string, TValue>? source)
+    {
+        if (source is null)
+            return new Dictionary<string, TValue>(StringComparer.OrdinalIgnoreCase);
+
+        if (ReferenceEquals(source.Comparer, StringComparer.OrdinalIgnoreCase))
+            return source;
+
+        var copy = new Dictionary<string, TValue>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in source)
+            copy[pair.Key] = pair.Value;
+        return copy;
     }
 
     private void TryQuarantine()

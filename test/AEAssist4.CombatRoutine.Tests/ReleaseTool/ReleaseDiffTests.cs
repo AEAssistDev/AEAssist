@@ -98,6 +98,46 @@ public sealed class ReleaseDiffTests
         Assert.Empty(plan.Delete);
     }
 
+    [Fact]
+    public void DiffsAndDeletesLoaderFilesAlongsideContentFiles()
+    {
+        var local = new ReleaseManifest
+        {
+            SchemaVersion = 1,
+            Files = [Entry("Core/a.dll", "core1")],
+            Loader = new ReleaseLoaderPackage
+            {
+                Version = "1.0.6",
+                Files =
+                [
+                    new ReleaseFileEntry { Path = "Loader/AEAssist4.Loader.dll", Module = "loader", Size = 1, Sha256 = "newdll" },
+                    new ReleaseFileEntry { Path = "Loader/AEAssist4.Loader.json", Module = "loader", Size = 1, Sha256 = "samejson" },
+                ],
+            },
+        };
+        var remote = new ReleaseManifest
+        {
+            SchemaVersion = 1,
+            Files = [Entry("Core/a.dll", "core1")],
+            Loader = new ReleaseLoaderPackage
+            {
+                Version = "1.0.5",
+                Files =
+                [
+                    new ReleaseFileEntry { Path = "Loader/AEAssist4.Loader.dll", Module = "loader", Size = 1, Sha256 = "olddll" },
+                    new ReleaseFileEntry { Path = "Loader/AEAssist4.Loader.json", Module = "loader", Size = 1, Sha256 = "samejson" },
+                    new ReleaseFileEntry { Path = "Loader/AEAssist4.Loader.pdb", Module = "loader", Size = 1, Sha256 = "oldpdb" },
+                ],
+            },
+        };
+
+        var plan = ReleaseDiff.Compute(local, remote, new ReleaseDiffOptions());
+
+        Assert.Equal(["Loader/AEAssist4.Loader.dll"], plan.Upload.Select(f => f.Path));
+        Assert.Equal(["Loader/AEAssist4.Loader.pdb"], plan.Delete.Select(f => f.Path));
+        Assert.Contains(plan.Unchanged, f => f.Path == "Loader/AEAssist4.Loader.json");
+    }
+
     private static ReleaseManifest Manifest(params ReleaseFileEntry[] files) => new()
     {
         SchemaVersion = 1,

@@ -28,6 +28,17 @@ internal sealed class UpdateManifest
     // 可选的按需内容包（官方时间轴数据、时间轴创作 CLI 等）：Loader 只安装用户勾选的包。
     // 旧清单没有该字段时视为全部必需，保持加法兼容。
     public List<UpdateOptionalModuleEntry>? OptionalModules { get; init; } = [];
+
+    // Loader 自举更新包（独立于 `files[]`，保持旧版 Loader 兼容；加法扩展）。
+    public UpdateLoaderPackage? Loader { get; init; }
+}
+
+// Loader 自举更新包声明。
+internal sealed class UpdateLoaderPackage
+{
+    public string Version { get; init; } = string.Empty;
+
+    public List<UpdateFileEntry> Files { get; init; } = [];
 }
 
 // 一个可选内容包：`Id` 与文件条目的 `module` 字段一一对应；体积/文件数由发布工具预先统计供 UI 展示。
@@ -67,6 +78,8 @@ internal static class UpdateManifestParser
     public const long MaxFileBytes = 512L * 1024 * 1024;
 
     public const long MaxTotalBytes = 4L * 1024 * 1024 * 1024;
+
+    public const long MaxLoaderTotalBytes = 64L * 1024 * 1024;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -232,7 +245,104 @@ internal static class UpdateManifestParser
             }
         }
 
-        return TryValidateOptionalModules(manifest, out error);
+        if (!TryValidateOptionalModules(manifest, out error))
+            return false;
+
+        return TryValidateLoaderPackage(manifest, out error);
+    }
+
+    private static bool TryValidateLoaderPackage(UpdateManifest manifest, out string? error)
+    {
+        error = null;
+        var loader = manifest.Loader;
+        if (loader is null)
+            return true;
+
+        if (!UpdateVersionNumber.TryParse(loader.Version, out _))
+        {
+            error = $"Manifest loader version '{loader.Version}' is invalid.";
+            return false;
+        }
+
+        if (loader.Files is null || loader.Files.Count == 0)
+        {
+            error = "Manifest loader package contains no files.";
+            return false;
+        }
+
+        if (loader.Files.Count > 64)
+        {
+            error = $"Manifest loader package contains too many files ({loader.Files.Count} > 64).";
+            return false;
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long totalBytes = 0;
+        var hasEntryDll = false;
+
+        foreach (var file in loader.Files)
+        {
+            if (file is null || string.IsNullOrWhiteSpace(file.Path))
+            {
+                error = "Manifest loader entry is invalid or missing 'path'.";
+                return false;
+            }
+
+            if (!UpdatePathRules.TryNormalizeLoaderPath(file.Path, out var normalized, out var pathError))
+            {
+                error = $"Invalid loader path '{file.Path}': {pathError}";
+                return false;
+            }
+
+            if (normalized != file.Path)
+            {
+                error = $"Loader path must already be normalized: '{file.Path}'.";
+                return false;
+            }
+
+            if (!seen.Add(normalized))
+            {
+                error = $"Duplicate loader path '{normalized}'.";
+                return false;
+            }
+
+            if (!string.IsNullOrWhiteSpace(file.Module)
+                && !string.Equals(file.Module, "loader", StringComparison.Ordinal))
+            {
+                error = $"Loader path '{normalized}' declares unexpected module '{file.Module}'.";
+                return false;
+            }
+
+            if (file.Size < 0 || file.Size > MaxLoaderTotalBytes)
+            {
+                error = $"Loader entry '{normalized}' has an invalid size ({file.Size}).";
+                return false;
+            }
+
+            if (!IsSha256(file.Sha256))
+            {
+                error = $"Loader entry '{normalized}' has an invalid sha256.";
+                return false;
+            }
+
+            totalBytes += file.Size;
+            if (totalBytes > MaxLoaderTotalBytes)
+            {
+                error = $"Loader package total size exceeds {MaxLoaderTotalBytes} bytes.";
+                return false;
+            }
+
+            if (string.Equals(normalized, "Loader/AEAssist4.Loader.dll", StringComparison.OrdinalIgnoreCase))
+                hasEntryDll = true;
+        }
+
+        if (!hasEntryDll)
+        {
+            error = "Manifest loader package must include 'Loader/AEAssist4.Loader.dll'.";
+            return false;
+        }
+
+        return true;
     }
 
     // 可选包声明只做形状校验：Id 必须与 `files[].module` 对应，`core`/`resources` 永远必需。
@@ -382,6 +492,38 @@ internal static class UpdateManifestParser
             long total = 0;
             int read;
             while ((read = stream.Read(rented, 0, rented.Length)) > 0)
+            {
+                total += read;
+                if (total > maxBytes)
+                    throw new InvalidDataException($"Stream exceeds the {maxBytes} byte limit.");
+                buffer.Write(rented, 0, read);
+            }
+
+            return buffer.ToArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    // 异步有界读取：响应取消与超时令牌，避免网络流挂死时阻塞后台线程。
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "AEAssist4",
+        "AEAS0010",
+        Justification = "Called by HttpContentClient on the boot-time background update task to support cancellation.")]
+    public static async System.Threading.Tasks.Task<byte[]> ReadAllBytesBoundedAsync(
+        Stream stream,
+        long maxBytes,
+        System.Threading.CancellationToken cancellationToken)
+    {
+        using var buffer = new MemoryStream();
+        var rented = ArrayPool<byte>.Shared.Rent(81920);
+        try
+        {
+            long total = 0;
+            int read;
+            while ((read = await stream.ReadAsync(rented.AsMemory(0, rented.Length), cancellationToken).ConfigureAwait(false)) > 0)
             {
                 total += read;
                 if (total > maxBytes)

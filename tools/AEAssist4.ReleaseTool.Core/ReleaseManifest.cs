@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AEAssist4.ReleaseTool.Core;
 
 // 自动更新清单（schema v1 的加法扩展）：发布工具在 OSS 清单上追加 releaseVersion/releaseId 与 ACR 条目。
@@ -20,6 +22,18 @@ public sealed class ReleaseManifest
 
     // 从 OSS 清单原样透传：可选内容包声明（Loader 只安装用户勾选的包）。
     public List<ReleaseOptionalModule> OptionalModules { get; set; } = [];
+
+    // 从 OSS 清单透传并重算发布版本：Loader 自举更新包（独立于 files[]，兼容旧版 Loader）。
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ReleaseLoaderPackage? Loader { get; set; }
+
+    public List<ReleaseFileEntry> Files { get; set; } = [];
+}
+
+// Loader 自举更新包声明：包含发布版本与 Loader 运行时文件列表。
+public sealed class ReleaseLoaderPackage
+{
+    public string Version { get; init; } = string.Empty;
 
     public List<ReleaseFileEntry> Files { get; set; } = [];
 }

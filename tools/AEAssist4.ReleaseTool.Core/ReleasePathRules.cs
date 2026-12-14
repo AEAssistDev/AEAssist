@@ -28,6 +28,15 @@ public static class ReleasePathRules
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
+    private static readonly HashSet<string> AllowedLoaderImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".ico",
+    };
+
     // 校验发布包相对路径；module 非空时同时校验前缀一致。返回 null 表示通过。
     public static string? ValidateBundlePath(string path, string? module = null)
     {
@@ -69,6 +78,37 @@ public static class ReleasePathRules
         return null;
     }
 
+    // 校验 Loader 自举更新包相对路径（仅允许白名单根目录文件与单层 images/<file>）。
+    public static string? ValidateLoaderPath(string path)
+    {
+        var error = ValidateSegments(path);
+        if (error is not null)
+            return error;
+
+        if (!path.StartsWith("Loader/", StringComparison.Ordinal))
+            return $"loader path '{path}' must start with 'Loader/'";
+
+        var relative = path["Loader/".Length..];
+        if (relative is "AEAssist4.Loader.dll" or "AEAssist4.Loader.json" or "AEAssist4.Loader.deps.json" or "AEAssist4.Loader.pdb")
+            return null;
+
+        if (relative.StartsWith("images/", StringComparison.Ordinal))
+        {
+            var fileName = relative["images/".Length..];
+            var ext = Path.GetExtension(fileName);
+            if (fileName.Length > 0
+                && !fileName.Contains('/')
+                && ext.Length > 0
+                && fileName.Length > ext.Length
+                && AllowedLoaderImageExtensions.Contains(ext))
+            {
+                return null;
+            }
+        }
+
+        return $"loader path '{path}' is not an allowed Loader runtime file";
+    }
+
     // 按顶层目录推断 module；未知前缀返回 null。
     public static string? InferModule(string path)
     {
@@ -83,6 +123,8 @@ public static class ReleasePathRules
         // 只有官方 _baseline 仓库随发布包分发；第三方仓库目录各自管理，不进清单。
         if (path.StartsWith("Timelines/_baseline/", StringComparison.Ordinal))
             return "timelines";
+        if (path.StartsWith("Loader/", StringComparison.Ordinal))
+            return "loader";
         return null;
     }
 
@@ -93,6 +135,7 @@ public static class ReleasePathRules
         "timeline-skills" => "TimelineSkills/",
         "acr" => "ACR/",
         "timelines" => "Timelines/",
+        "loader" => "Loader/",
         _ => null,
     };
 
@@ -127,7 +170,9 @@ public static class ReleasePathRules
                 return $"path segments must not end with '.': '{path}'";
             if (segment.Any(char.IsWhiteSpace))
                 return $"path segments must not contain whitespace: '{path}'";
-            if (ReservedNames.Contains(segment))
+            var dot = segment.IndexOf('.');
+            var deviceName = dot >= 0 ? segment[..dot] : segment;
+            if (ReservedNames.Contains(deviceName))
                 return $"path uses a reserved Windows name: '{path}'";
             if (segment.IndexOfAny(['"', '<', '>', '|', '?', '*']) >= 0)
                 return $"path contains an invalid character: '{path}'";

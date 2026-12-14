@@ -104,21 +104,32 @@ public sealed class Plugin : IDalamudPlugin
 
         if (!outcome.Applied)
         {
+            Interlocked.Exchange(ref _coreLoadStarted, 0);
             _updater.ReportCoreLoadFailure("Core assembly failed to load.");
             return;
         }
 
         // 刚应用的更新导致 Core 无法加载：回滚已安装内容后重试一次。
-        _updater.RollbackAndRetry(restoredVersion =>
-        {
-            if (_coreBridge.Load(outcome.RuntimeRoot, restoredVersion))
+        _updater.RollbackAndRetry(
+            restoredVersion =>
             {
-                _updater.ConfirmCoreLoaded();
-                return;
-            }
+                if (_disposed)
+                    return;
 
-            _updater.ReportCoreLoadFailure("Core assembly failed to load after rollback.");
-        });
+                if (_coreBridge.Load(outcome.RuntimeRoot, restoredVersion))
+                {
+                    _updater.ConfirmCoreLoaded();
+                    return;
+                }
+
+                Interlocked.Exchange(ref _coreLoadStarted, 0);
+                _updater.ReportCoreLoadFailure("Core assembly failed to load after rollback.");
+            },
+            onAborted: err =>
+            {
+                Interlocked.Exchange(ref _coreLoadStarted, 0);
+                _updater.ReportCoreLoadFailure(err);
+            });
     }
 
     public void Dispose()

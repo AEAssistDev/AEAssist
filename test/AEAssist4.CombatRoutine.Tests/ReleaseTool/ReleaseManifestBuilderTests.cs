@@ -168,6 +168,207 @@ public sealed class ReleaseManifestBuilderTests
         Assert.Equal(4321, module.SizeBytes);
     }
 
+    [Fact]
+    public void CarriesAndVerifiesLoaderPackageFromOssManifest()
+    {
+        using var temp = new TemporaryDirectory();
+        var oss = CreateOss(temp.Path, ("Core/a.dll", "aaa"));
+        var loaderFiles = new[]
+        {
+            ("Loader/AEAssist4.Loader.dll", "loader-dll"),
+            ("Loader/AEAssist4.Loader.json", "{}"),
+            ("Loader/images/icon.png", "png"),
+        };
+
+        var loaderEntries = new List<ReleaseFileEntry>();
+        foreach (var (relative, content) in loaderFiles)
+        {
+            var full = Path.Combine(oss, relative.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+            File.WriteAllText(full, content);
+            var info = new FileInfo(full);
+            loaderEntries.Add(new ReleaseFileEntry
+            {
+                Path = relative,
+                Module = "loader",
+                Size = info.Length,
+                Sha256 = FileHasher.Sha256Hex(full, TestContext.Current.CancellationToken),
+            });
+        }
+
+        var manifestPath = Path.Combine(oss, "manifest.json");
+        var ossManifest = ReleaseManifestJson.Read(manifestPath);
+        ossManifest.Loader = new ReleaseLoaderPackage
+        {
+            Version = "1.0.5",
+            Files = loaderEntries,
+        };
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+
+        var result = ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.6",
+            VerifyOssHashes = true,
+        }, cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.NotNull(result.Manifest.Loader);
+        Assert.Equal("1.0.6", result.Manifest.Loader.Version);
+        Assert.Equal(3, result.Manifest.Loader.Files.Count);
+        Assert.DoesNotContain(result.Manifest.Files, f => f.Path.StartsWith("Loader/", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void RejectsLoaderPackageWithDisallowedPathOrMissingEntryDll()
+    {
+        using var temp = new TemporaryDirectory();
+        var oss = CreateOss(temp.Path, ("Core/a.dll", "aaa"));
+        var jsonPath = Path.Combine(oss, "Loader", "AEAssist4.Loader.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(jsonPath)!);
+        File.WriteAllText(jsonPath, "{}");
+
+        var manifestPath = Path.Combine(oss, "manifest.json");
+        var ossManifest = ReleaseManifestJson.Read(manifestPath);
+        ossManifest.Loader = new ReleaseLoaderPackage
+        {
+            Version = "1.0.5",
+            Files =
+            [
+                new ReleaseFileEntry
+                {
+                    Path = "Loader/AEAssist4.Loader.json",
+                    Module = "loader",
+                    Size = new FileInfo(jsonPath).Length,
+                    Sha256 = FileHasher.Sha256Hex(jsonPath, TestContext.Current.CancellationToken),
+                },
+            ],
+        };
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+
+        var ex = Assert.Throws<InvalidDataException>(() => ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.6",
+        }, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("AEAssist4.Loader.dll", ex.Message);
+
+        ossManifest.Loader.Files.Add(new ReleaseFileEntry
+        {
+            Path = "Loader/evil.exe",
+            Module = "loader",
+            Size = 1,
+            Sha256 = new string('a', 64),
+        });
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+
+        Assert.Throws<InvalidDataException>(() => ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.6",
+        }, cancellationToken: TestContext.Current.CancellationToken));
+
+        // Loader/images/evil.exe 应被拒绝。
+        var evilPath = Path.Combine(oss, "Loader", "images", "evil.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(evilPath)!);
+        File.WriteAllText(evilPath, "evil");
+        var dllPath = Path.Combine(oss, "Loader", "AEAssist4.Loader.dll");
+        File.WriteAllText(dllPath, "dll");
+        ossManifest.Loader.Files =
+        [
+            new ReleaseFileEntry
+            {
+                Path = "Loader/AEAssist4.Loader.dll",
+                Module = "loader",
+                Size = new FileInfo(dllPath).Length,
+                Sha256 = FileHasher.Sha256Hex(dllPath, TestContext.Current.CancellationToken),
+            },
+            new ReleaseFileEntry
+            {
+                Path = "Loader/images/evil.exe",
+                Module = "loader",
+                Size = new FileInfo(evilPath).Length,
+                Sha256 = FileHasher.Sha256Hex(evilPath, TestContext.Current.CancellationToken),
+            },
+        ];
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+
+        Assert.Throws<InvalidDataException>(() => ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.6",
+        }, cancellationToken: TestContext.Current.CancellationToken));
+
+        // 大小写重复路径应被拒绝。
+        var iconPath = Path.Combine(oss, "Loader", "images", "icon.png");
+        File.WriteAllText(iconPath, "png");
+        ossManifest.Loader.Files =
+        [
+            new ReleaseFileEntry
+            {
+                Path = "Loader/AEAssist4.Loader.dll",
+                Module = "loader",
+                Size = new FileInfo(dllPath).Length,
+                Sha256 = FileHasher.Sha256Hex(dllPath, TestContext.Current.CancellationToken),
+            },
+            new ReleaseFileEntry
+            {
+                Path = "Loader/images/icon.png",
+                Module = "loader",
+                Size = new FileInfo(iconPath).Length,
+                Sha256 = FileHasher.Sha256Hex(iconPath, TestContext.Current.CancellationToken),
+            },
+            new ReleaseFileEntry
+            {
+                Path = "Loader/images/ICON.png",
+                Module = "loader",
+                Size = new FileInfo(iconPath).Length,
+                Sha256 = FileHasher.Sha256Hex(iconPath, TestContext.Current.CancellationToken),
+            },
+        ];
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+
+        var dupEx = Assert.Throws<InvalidDataException>(() => ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.6",
+        }, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("duplicate", dupEx.Message, StringComparison.OrdinalIgnoreCase);
+
+        // 非 3 段版本号在包含 loader 时应被拒绝。
+        ossManifest.Loader.Files = [ossManifest.Loader.Files[0]];
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+        Assert.Throws<InvalidDataException>(() => ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.6-rc1",
+        }, cancellationToken: TestContext.Current.CancellationToken));
+
+        // ossManifest.Loader.Files 为空应抛 InvalidDataException。
+        ossManifest.Loader.Files = [];
+        ReleaseManifestJson.Write(manifestPath, ossManifest);
+        var emptyEx = Assert.Throws<InvalidDataException>(() => ReleaseManifestBuilder.Build(new ReleaseBuildOptions
+        {
+            OssDirectory = oss,
+            AcrDirectory = Path.Combine(temp.Path, "ACR"),
+            ReleaseVersion = "1.0.6",
+        }, cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Equal("OSS manifest.json loader package contains no files.", emptyEx.Message);
+    }
+
+    [Fact]
+    public void ReleasePathRulesRejectsReservedDeviceNameWithExtensionAndNonImageLoaderFiles()
+    {
+        Assert.NotNull(ReleasePathRules.ValidateBundlePath("Core/CON.txt", "core"));
+        Assert.NotNull(ReleasePathRules.ValidateLoaderPath("Loader/images/evil.exe"));
+        Assert.Null(ReleasePathRules.ValidateLoaderPath("Loader/images/icon.png"));
+    }
+
     internal static string CreateOss(string root, params (string Path, string Content)[] files)
     {
         var oss = Path.Combine(root, "OssRelease");
@@ -184,7 +385,7 @@ public sealed class ReleaseManifestBuilderTests
                 Path = relative,
                 Module = ReleasePathRules.InferModule(relative)!,
                 Size = info.Length,
-                Sha256 = FileHasher.Sha256Hex(full),
+                Sha256 = FileHasher.Sha256Hex(full, TestContext.Current.CancellationToken),
             });
         }
 

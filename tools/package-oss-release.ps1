@@ -17,13 +17,19 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 }
 
 $CoreSrc = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\Core"
+$LoaderSrc = Join-Path $RepoRoot "Output\$Configuration\AEAssist4"
 $TimelineSkillsSrc = Join-Path $RepoRoot "Output\$Configuration\TimelineSkills"
 $TimelinesSrc = Join-Path $RepoRoot "acr\config\timelines\_baseline"
-$LoaderManifestPath = Join-Path $RepoRoot "Output\$Configuration\AEAssist4\AEAssist4.Loader.json"
+$LoaderManifestPath = Join-Path $LoaderSrc "AEAssist4.Loader.json"
 $ContractVersionSource = Join-Path $RepoRoot "src\AEAssist4.CombatRoutine.Contracts\Identity\PackageIdentity.cs"
+$VersionFile = if ([string]::IsNullOrWhiteSpace($env:AEAssistVersionFile)) { Join-Path $RepoRoot "version.json" } else { $env:AEAssistVersionFile }
 
 if (-not (Test-Path (Join-Path $CoreSrc "AEAssist4.dll"))) {
     throw "Core output not found: $CoreSrc. Build AEAssist4.sln ($Configuration|x64) first."
+}
+if (-not (Test-Path (Join-Path $LoaderSrc "AEAssist4.Loader.dll")) -or
+    -not (Test-Path $LoaderManifestPath)) {
+    throw "Loader output not found or incomplete: $LoaderSrc. Build AEAssist4.sln ($Configuration|x64) first."
 }
 if (-not (Test-Path (Join-Path $TimelineSkillsSrc "cli\AEAssist4.Timeline.Validator.dll")) -or
     -not (Test-Path (Join-Path $TimelineSkillsSrc "open-studio.bat"))) {
@@ -40,9 +46,31 @@ if (Test-Path $OutDir) {
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $CoreDest = Join-Path $OutDir "Core"
+$LoaderDest = Join-Path $OutDir "Loader"
 $TimelineSkillsDest = Join-Path $OutDir "TimelineSkills"
 $TimelinesDest = Join-Path $OutDir "Timelines\_baseline"
-New-Item -ItemType Directory -Force -Path $CoreDest, $TimelineSkillsDest, $TimelinesDest | Out-Null
+New-Item -ItemType Directory -Force -Path $CoreDest, $LoaderDest, $TimelineSkillsDest, $TimelinesDest | Out-Null
+
+# 0. Stage Loader self-update payload (`Loader/`, never mixed into `files[]` for legacy compatibility).
+foreach ($loaderRel in @("AEAssist4.Loader.dll", "AEAssist4.Loader.json")) {
+    Copy-Item -Path (Join-Path $LoaderSrc $loaderRel) -Destination (Join-Path $LoaderDest $loaderRel) -Force
+}
+$LoaderOptionalFiles = @("AEAssist4.Loader.deps.json", "images\icon.png")
+if ($IncludePdb) {
+    $LoaderOptionalFiles += "AEAssist4.Loader.pdb"
+}
+foreach ($loaderRel in $LoaderOptionalFiles) {
+    $srcPath = Join-Path $LoaderSrc $loaderRel
+    if (-not (Test-Path $srcPath)) {
+        continue
+    }
+    $destPath = Join-Path $LoaderDest $loaderRel
+    $destDir = Split-Path -Parent $destPath
+    if (-not (Test-Path $destDir)) {
+        New-Item -ItemType Directory -Force -Path $destDir | Out-Null
+    }
+    Copy-Item -Path $srcPath -Destination $destPath -Force
+}
 
 # 1. Stage Core runtime assemblies (excluding Resources, Loader, docs XML, deps.json, and optional PDBs).
 $AllowedExtensions = if ($IncludePdb) { @(".dll", ".pdb") } else { @(".dll") }
@@ -118,6 +146,8 @@ $RequiredFiles = @(
     "Core\AEAssist4.dll",
     "Core\AEAssist4.CombatRoutine.Contracts.dll",
     "Core\AEAssist4.Jobs.dll",
+    "Loader\AEAssist4.Loader.dll",
+    "Loader\AEAssist4.Loader.json",
     "TimelineSkills\open-studio.bat",
     "TimelineSkills\cli\AEAssist4.Timeline.Validator.dll",
     "Timelines\_baseline\timeline-repo.json"
@@ -141,13 +171,23 @@ Get-ChildItem -Path $OutDirFull -Recurse -Directory | ForEach-Object {
 }
 
 $StagedFiles = Get-ChildItem -Path $OutDirFull -Recurse -File
+$AllowedLoaderRelPaths = @("Loader\AEAssist4.Loader.dll", "Loader\AEAssist4.Loader.json", "Loader\AEAssist4.Loader.deps.json", "Loader\images\icon.png")
+if ($IncludePdb) {
+    $AllowedLoaderRelPaths += "Loader\AEAssist4.Loader.pdb"
+}
 foreach ($file in $StagedFiles) {
     $rel = $file.FullName.Substring($OutDirFull.Length).TrimStart('\', '/')
     if ($rel -match '[^\x00-\x7F]') {
         throw "Non-ASCII path is not allowed in OSS staging: $rel"
     }
+    if ($rel.StartsWith("Loader\", [System.StringComparison]::OrdinalIgnoreCase)) {
+        if ($AllowedLoaderRelPaths -notcontains $rel) {
+            throw "Unexpected file under Loader staging directory: $rel"
+        }
+        continue
+    }
     if ($file.Name -like "AEAssist4.Loader.*") {
-        throw "Loader file must not be staged in OSS payload: $rel"
+        throw "Loader file must not be staged outside Loader/ in OSS payload: $rel"
     }
     if ($file.Extension -eq ".xml") {
         throw "Unexpected XML metadata file in OSS payload: $rel"
@@ -180,10 +220,25 @@ if (Test-Path $LoaderManifestPath) {
     }
 }
 
+$LoaderReleaseVersion = "0.0.1"
+if (Test-Path $VersionFile) {
+    $parsedVersion = Get-Content -Path $VersionFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (-not [string]::IsNullOrWhiteSpace($parsedVersion.version)) {
+        $LoaderReleaseVersion = [string]$parsedVersion.version
+    }
+}
+
 $Sha256 = [System.Security.Cryptography.SHA256]::Create()
 try {
+    $ContentFiles = @($StagedFiles | Where-Object {
+        -not $_.FullName.Substring($OutDirFull.Length).TrimStart('\', '/').StartsWith("Loader\", [System.StringComparison]::OrdinalIgnoreCase)
+    })
+    $LoaderFiles = @($StagedFiles | Where-Object {
+        $_.FullName.Substring($OutDirFull.Length).TrimStart('\', '/').StartsWith("Loader\", [System.StringComparison]::OrdinalIgnoreCase)
+    })
+
     $FileEntries = @(
-        $StagedFiles |
+        $ContentFiles |
         ForEach-Object {
             $relPosix = $_.FullName.Substring($OutDirFull.Length).TrimStart('\', '/') -replace '\\', '/'
             $moduleName = if ($relPosix.StartsWith("Core/", [System.StringComparison]::Ordinal)) {
@@ -207,6 +262,28 @@ try {
             [ordered]@{
                 path   = $relPosix
                 module = $moduleName
+                size   = [int64]$_.Length
+                sha256 = $hashHex
+            }
+        } |
+        Sort-Object { [string]$_.path } -Culture ([System.Globalization.CultureInfo]::InvariantCulture)
+    )
+
+    $LoaderFileEntries = @(
+        $LoaderFiles |
+        ForEach-Object {
+            $relPosix = $_.FullName.Substring($OutDirFull.Length).TrimStart('\', '/') -replace '\\', '/'
+            $stream = [System.IO.File]::OpenRead($_.FullName)
+            try {
+                $hashBytes = $Sha256.ComputeHash($stream)
+            } finally {
+                $stream.Dispose()
+            }
+            $hashHex = ([System.BitConverter]::ToString($hashBytes) -replace '-', '').ToLowerInvariant()
+
+            [ordered]@{
+                path   = $relPosix
+                module = "loader"
                 size   = [int64]$_.Length
                 sha256 = $hashHex
             }
@@ -245,6 +322,10 @@ $Manifest = [ordered]@{
     minLoaderVersion    = $MinLoaderVersion
     runtimeIgnoredPaths = @("Log/", "OnlineData/", "CombatRoutine/", "ACR/")
     optionalModules     = $OptionalModules
+    loader              = [ordered]@{
+        version = $LoaderReleaseVersion
+        files   = $LoaderFileEntries
+    }
     files               = $FileEntries
 }
 
@@ -254,4 +335,4 @@ $ManifestPath = Join-Path $OutDirFull "manifest.json"
 
 $TotalBytes = ($StagedFiles | Measure-Object -Property Length -Sum).Sum
 $TotalMB = [math]::Round($TotalBytes / 1MB, 2)
-Write-Host ("OK   packaged OssRelease -> {0} ({1} files, {2} MB, includes Core + TimelineSkills + Timelines)" -f $OutDirFull, $FileEntries.Count, $TotalMB)
+Write-Host ("OK   packaged OssRelease -> {0} ({1} content + {2} loader files, {3} MB, includes Core + Loader + TimelineSkills + Timelines)" -f $OutDirFull, $FileEntries.Count, $LoaderFileEntries.Count, $TotalMB)

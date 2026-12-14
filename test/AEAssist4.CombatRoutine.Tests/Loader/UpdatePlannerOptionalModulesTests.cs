@@ -69,6 +69,181 @@ public sealed class UpdatePlannerOptionalModulesTests
         Assert.DoesNotContain(skillsPath, plan.EffectivePaths);
     }
 
+    [Fact]
+    public void CreateCorePlanExcludesOptionalModulesAndPreservesTheirManagedFiles()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var timelinePath = "Timelines/_baseline/jobs/savage/war/m9s.job.json";
+        var timelineTarget = UpdatePlanner.MapTarget(layout, timelinePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(timelineTarget)!);
+        File.WriteAllText(timelineTarget, "timeline");
+
+        var oldCorePath = "Core/Old.dll";
+        var oldCoreTarget = UpdatePlanner.MapTarget(layout, oldCorePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(oldCoreTarget)!);
+        File.WriteAllText(oldCoreTarget, "old-core");
+
+        var state = new UpdateState { ManagedFiles = [oldCorePath, timelinePath] };
+        var manifest = Manifest(
+            Entry("Core/AEAssist4.dll", "core"),
+            Entry(timelinePath, "timelines"),
+            Entry("TimelineSkills/cli/AEAssist4.Timeline.Validator.dll", "timeline-skills"));
+
+        var plan = UpdatePlanner.CreateCorePlan(manifest, layout, state);
+
+        Assert.Equal(UpdatePlanScope.CoreOnly, plan.Scope);
+        Assert.Single(plan.EffectiveFiles);
+        Assert.Equal("Core/AEAssist4.dll", plan.EffectiveFiles[0].Path);
+        Assert.Contains(oldCorePath, plan.StaleManagedFiles);
+        Assert.DoesNotContain(timelinePath, plan.StaleManagedFiles);
+    }
+
+    [Fact]
+    public void CreateOptionalModulePlanTargetsOnlyRequestedModule()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var oldSkill = "TimelineSkills/cli/Old.dll";
+        var oldSkillTarget = UpdatePlanner.MapTarget(layout, oldSkill);
+        Directory.CreateDirectory(Path.GetDirectoryName(oldSkillTarget)!);
+        File.WriteAllText(oldSkillTarget, "old");
+
+        var state = new UpdateState { ManagedFiles = ["Core/AEAssist4.dll", oldSkill] };
+        var manifest = Manifest(
+            Entry("Core/AEAssist4.dll", "core"),
+            Entry("Timelines/_baseline/jobs/savage/war/m9s.job.json", "timelines"),
+            Entry("TimelineSkills/cli/AEAssist4.Timeline.Validator.dll", "timeline-skills"));
+
+        var plan = UpdatePlanner.CreateOptionalModulePlan(manifest, layout, state, "timeline-skills");
+
+        Assert.Equal(UpdatePlanScope.OptionalModule, plan.Scope);
+        Assert.Equal("timeline-skills", plan.TargetModuleId);
+        Assert.Equal(["TimelineSkills/cli/AEAssist4.Timeline.Validator.dll"], plan.EffectivePaths);
+        Assert.Equal([oldSkill], plan.StaleManagedFiles);
+    }
+
+    [Fact]
+    public void CreateOptionalModuleUninstallPlanCollectsManagedAndManifestModuleFiles()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var timelinePath = "Timelines/_baseline/jobs/savage/war/m9s.job.json";
+        var target = UpdatePlanner.MapTarget(layout, timelinePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        File.WriteAllText(target, "timeline");
+
+        var manifest = Manifest(
+            Entry("Core/AEAssist4.dll", "core"),
+            Entry(timelinePath, "timelines"));
+
+        var plan = UpdatePlanner.CreateOptionalModuleUninstallPlan(manifest, layout, new UpdateState(), "timelines");
+
+        Assert.Equal(UpdatePlanScope.OptionalModuleUninstall, plan.Scope);
+        Assert.Empty(plan.ToDownload);
+        Assert.Equal([timelinePath], plan.StaleManagedFiles);
+    }
+
+    [Fact]
+    public void InspectReportsIndependentCoreAndOptionalModuleStates()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var coreBytes = "core-v2"u8.ToArray();
+        var timelineBytes = "tl-v1"u8.ToArray();
+        var timelineNewBytes = "tl-v2"u8.ToArray();
+
+        var corePath = UpdatePlanner.MapTarget(layout, "Core/AEAssist4.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(corePath)!);
+        File.WriteAllBytes(corePath, coreBytes);
+
+        var tlPath = UpdatePlanner.MapTarget(layout, "Timelines/_baseline/jobs/savage/war/m9s.job.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(tlPath)!);
+        File.WriteAllBytes(tlPath, timelineBytes);
+
+        var coreSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(coreBytes));
+        var tlNewSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(timelineNewBytes));
+
+        var manifest = new UpdateManifest
+        {
+            SchemaVersion = UpdateManifestParser.CurrentSchemaVersion,
+            ReleaseVersion = "1.0.2",
+            OptionalModules =
+            [
+                new UpdateOptionalModuleEntry
+                {
+                    Id = "timelines",
+                    DisplayKey = "updater.optional.timelines",
+                    DefaultSelected = true,
+                    FileCount = 1,
+                    SizeBytes = timelineNewBytes.Length,
+                },
+                new UpdateOptionalModuleEntry
+                {
+                    Id = "timeline-skills",
+                    DisplayKey = "updater.optional.timelineSkills",
+                    DefaultSelected = false,
+                    FileCount = 1,
+                    SizeBytes = 20,
+                },
+            ],
+            Files =
+            [
+                new UpdateFileEntry { Path = "Core/AEAssist4.dll", Module = "core", Size = coreBytes.Length, Sha256 = coreSha },
+                new UpdateFileEntry { Path = "Timelines/_baseline/jobs/savage/war/m9s.job.json", Module = "timelines", Size = timelineNewBytes.Length, Sha256 = tlNewSha },
+                Entry("TimelineSkills/cli/AEAssist4.Timeline.Validator.dll", "timeline-skills"),
+            ],
+        };
+
+        var state = new UpdateState
+        {
+            ReleaseVersion = "1.0.2",
+            ModuleVersions = { ["timelines"] = "1.0.1" },
+        };
+
+        var inspection = UpdatePlanner.Inspect(manifest, layout, state, installedCoreVersion: "1.0.2", coreAppliedInSession: true);
+
+        Assert.Equal(CoreModuleState.PendingLaunch, inspection.Core.State);
+        Assert.Equal(2, inspection.OptionalModules.Count);
+        Assert.Equal(OptionalModuleState.UpdateAvailable, inspection.OptionalModules[0].State);
+        Assert.Equal("1.0.1", inspection.OptionalModules[0].InstalledVersion);
+        Assert.Equal(OptionalModuleState.NotInstalled, inspection.OptionalModules[1].State);
+    }
+
+    [Fact]
+    public void CreateCorePlanPreservesInstalledOptionalModulesEvenWhenOldManifestOmitsOptionalModules()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var timelinePath = "Timelines/_baseline/jobs/savage/war/m9s.job.json";
+        var timelineTarget = UpdatePlanner.MapTarget(layout, timelinePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(timelineTarget)!);
+        File.WriteAllText(timelineTarget, "new-timeline");
+
+        var state = new UpdateState
+        {
+            ManagedFiles = ["Core/Old.dll", timelinePath],
+            ModuleVersions = { ["timelines"] = "1.0.6" },
+        };
+        var oldManifest = new UpdateManifest
+        {
+            SchemaVersion = UpdateManifestParser.CurrentSchemaVersion,
+            ReleaseVersion = "1.0.0",
+            OptionalModules = null,
+            Files =
+            [
+                Entry("Core/AEAssist4.dll", "core"),
+                Entry("Timelines/_baseline/jobs/savage/war/old.job.json", "timelines"),
+            ],
+        };
+
+        var plan = UpdatePlanner.CreateCorePlan(oldManifest, layout, state);
+
+        Assert.Equal(["Core/AEAssist4.dll"], plan.EffectivePaths);
+        Assert.DoesNotContain(timelinePath, plan.StaleManagedFiles);
+        Assert.DoesNotContain(plan.ToDownload, f => f.Path.StartsWith("Timelines/", StringComparison.Ordinal));
+    }
+
     private static UpdateManifest Manifest(params UpdateFileEntry[] files) => new()
     {
         SchemaVersion = UpdateManifestParser.CurrentSchemaVersion,

@@ -9,11 +9,16 @@ public static class ReleaseDiff
         ArgumentNullException.ThrowIfNull(options);
 
         var plan = new ReleasePlan { FirstPublish = remote is null };
-        var remoteByPath = (remote?.Files ?? [])
+        var remoteEntries = (remote?.Files ?? [])
+            .Concat(remote?.Loader?.Files ?? []);
+        var remoteByPath = remoteEntries
             .ToDictionary(f => f.Path, StringComparer.OrdinalIgnoreCase);
 
+        var localEntries = local.Files
+            .Concat(local.Loader?.Files ?? []);
+
         var localPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in local.Files.OrderBy(f => f.Path, StringComparer.Ordinal))
+        foreach (var file in localEntries.OrderBy(f => f.Path, StringComparer.Ordinal))
         {
             localPaths.Add(file.Path);
             if (remoteByPath.TryGetValue(file.Path, out var existing)
@@ -31,7 +36,7 @@ public static class ReleaseDiff
         if (remote is null || options.KeepStale)
             return plan;
 
-        foreach (var file in remote.Files.OrderBy(f => f.Path, StringComparer.Ordinal))
+        foreach (var file in remoteEntries.OrderBy(f => f.Path, StringComparer.Ordinal))
         {
             if (localPaths.Contains(file.Path))
                 continue;
@@ -48,7 +53,8 @@ public static class ReleaseDiff
     {
         if (path.StartsWith("Core/", StringComparison.Ordinal)
             || path.StartsWith("Resources/", StringComparison.Ordinal)
-            || path.StartsWith("TimelineSkills/", StringComparison.Ordinal))
+            || path.StartsWith("TimelineSkills/", StringComparison.Ordinal)
+            || path.StartsWith("Loader/", StringComparison.Ordinal))
         {
             return true;
         }

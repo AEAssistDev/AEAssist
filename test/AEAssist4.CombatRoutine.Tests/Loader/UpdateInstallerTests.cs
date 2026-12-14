@@ -227,6 +227,414 @@ public sealed class UpdateInstallerTests
         Assert.Null(state.PendingApply);
     }
 
+    [Fact]
+    public async Task OptionalModuleInstallAndUninstallDoNotTouchCoreOrCorePendingApply()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var tlBytes = Encoding.UTF8.GetBytes("timeline-v2");
+        var installer = CreateInstaller(
+            temp.Path,
+            new MapHandler(new Dictionary<string, byte[]> { ["Timelines/_baseline/m9s.json"] = tlBytes }));
+
+        var existingCorePending = new PendingApply
+        {
+            Scope = UpdatePlanScope.CoreOnly,
+            HasPreviousSnapshot = true,
+            PreviousReleaseVersion = "1.0.0",
+        };
+        var state = new UpdateState
+        {
+            ReleaseVersion = "1.0.1",
+            ReleaseId = "r-core",
+            ManagedFiles = ["Core/AEAssist4.dll"],
+            PendingApply = existingCorePending,
+        };
+        var manifest = new UpdateManifest
+        {
+            SchemaVersion = 1,
+            ReleaseId = "r2",
+            ReleaseVersion = "1.0.2",
+            OptionalModules =
+            [
+                new UpdateOptionalModuleEntry
+                {
+                    Id = "timelines",
+                    DisplayKey = "updater.optional.timelines",
+                    DefaultSelected = true,
+                    FileCount = 1,
+                    SizeBytes = tlBytes.Length,
+                },
+            ],
+            Files =
+            [
+                Entry("Core/AEAssist4.dll", "core", Encoding.UTF8.GetBytes("core")),
+                Entry("Timelines/_baseline/m9s.json", "timelines", tlBytes),
+            ],
+        };
+
+        var installPlan = UpdatePlanner.CreateOptionalModulePlan(manifest, layout, state, "timelines");
+        await installer.ApplyAsync(
+            installPlan,
+            state,
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("1.0.1", state.ReleaseVersion);
+        Assert.Same(existingCorePending, state.PendingApply);
+        Assert.Null(state.PendingModuleApply);
+        Assert.Equal("1.0.2", state.ModuleVersions["timelines"]);
+        Assert.Contains("Core/AEAssist4.dll", state.ManagedFiles);
+        Assert.Contains("Timelines/_baseline/m9s.json", state.ManagedFiles);
+
+        var uninstallPlan = UpdatePlanner.CreateOptionalModuleUninstallPlan(manifest, layout, state, "timelines");
+        await installer.ApplyAsync(
+            uninstallPlan,
+            state,
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken);
+
+        Assert.False(File.Exists(UpdatePlanner.MapTarget(layout, "Timelines/_baseline/m9s.json")));
+        Assert.False(state.ModuleVersions.ContainsKey("timelines"));
+        Assert.Contains("Core/AEAssist4.dll", state.ManagedFiles);
+        Assert.DoesNotContain("Timelines/_baseline/m9s.json", state.ManagedFiles);
+        Assert.Same(existingCorePending, state.PendingApply);
+        Assert.Null(state.PendingModuleApply);
+    }
+
+    [Fact]
+    public async Task CoreOnlyUpdateAndRollbackPreserveOptionalModules()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var oldCore = Encoding.UTF8.GetBytes("core-v1");
+        var newCore = Encoding.UTF8.GetBytes("core-v2");
+        var tlBytes = Encoding.UTF8.GetBytes("timeline-v1");
+
+        var coreTarget = UpdatePlanner.MapTarget(layout, "Core/AEAssist4.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(coreTarget)!);
+        File.WriteAllBytes(coreTarget, oldCore);
+
+        var tlTarget = UpdatePlanner.MapTarget(layout, "Timelines/_baseline/m9s.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(tlTarget)!);
+        File.WriteAllBytes(tlTarget, tlBytes);
+
+        var installer = CreateInstaller(
+            temp.Path,
+            new MapHandler(new Dictionary<string, byte[]> { ["Core/AEAssist4.dll"] = newCore }));
+
+        var state = new UpdateState
+        {
+            ReleaseVersion = "1.0.0",
+            ReleaseId = "r1",
+            RuntimeRoot = layout.RuntimeRoot,
+            ManagedFiles = ["Core/AEAssist4.dll", "Timelines/_baseline/m9s.json"],
+            ModuleVersions = { ["timelines"] = "1.0.0" },
+        };
+
+        var manifest = new UpdateManifest
+        {
+            SchemaVersion = 1,
+            ReleaseId = "r2",
+            ReleaseVersion = "1.0.1",
+            OptionalModules =
+            [
+                new UpdateOptionalModuleEntry
+                {
+                    Id = "timelines",
+                    DisplayKey = "updater.optional.timelines",
+                    DefaultSelected = true,
+                    FileCount = 1,
+                    SizeBytes = tlBytes.Length,
+                },
+            ],
+            Files =
+            [
+                Entry("Core/AEAssist4.dll", "core", newCore),
+                Entry("Timelines/_baseline/m9s.json", "timelines", tlBytes),
+            ],
+        };
+
+        var corePlan = UpdatePlanner.CreateCorePlan(manifest, layout, state);
+        await installer.ApplyAsync(
+            corePlan,
+            state,
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("1.0.1", state.ReleaseVersion);
+        Assert.Equal(newCore, File.ReadAllBytes(coreTarget));
+        Assert.True(File.Exists(tlTarget));
+        Assert.Equal("1.0.0", state.ModuleVersions["timelines"]);
+        Assert.Contains("Timelines/_baseline/m9s.json", state.ManagedFiles);
+
+        // 模拟同一会话内再安装了一个新可选包，随后 Core 回滚不应丢掉该可选包。
+        state.ManagedFiles.Add("TimelineSkills/cli/tool.dll");
+        state.ModuleVersions["timeline-skills"] = "1.0.1";
+
+        Assert.True(installer.Rollback(state, layout));
+        Assert.Equal("1.0.0", state.ReleaseVersion);
+        Assert.Equal(oldCore, File.ReadAllBytes(coreTarget));
+        Assert.Contains("Timelines/_baseline/m9s.json", state.ManagedFiles);
+        Assert.Contains("TimelineSkills/cli/tool.dll", state.ManagedFiles);
+        Assert.Equal("1.0.1", state.ModuleVersions["timeline-skills"]);
+    }
+
+    [Fact]
+    public async Task OptionalModuleMoveFailureRollsBackModuleWithoutTouchingCore()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var coreBytes = Encoding.UTF8.GetBytes("core-v1");
+        var oldTl1 = Encoding.UTF8.GetBytes("tl-v1");
+        var newTl1 = Encoding.UTF8.GetBytes("tl-v2-1");
+        var newTl2 = Encoding.UTF8.GetBytes("tl-v2-2");
+
+        var coreTarget = UpdatePlanner.MapTarget(layout, "Core/AEAssist4.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(coreTarget)!);
+        File.WriteAllBytes(coreTarget, coreBytes);
+
+        var tl1Target = UpdatePlanner.MapTarget(layout, "Timelines/_baseline/f1.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(tl1Target)!);
+        File.WriteAllBytes(tl1Target, oldTl1);
+
+        // 用同名目录制造第二个文件 File.Move 失败，验证可选包原子回滚。
+        var tl2Target = UpdatePlanner.MapTarget(layout, "Timelines/_baseline/f2.json");
+        Directory.CreateDirectory(tl2Target);
+
+        var existingCorePending = new PendingApply
+        {
+            Scope = UpdatePlanScope.CoreOnly,
+            HasPreviousSnapshot = true,
+            PreviousReleaseVersion = "1.0.0",
+        };
+        var state = new UpdateState
+        {
+            ReleaseVersion = "1.0.1",
+            RuntimeRoot = layout.RuntimeRoot,
+            ManagedFiles = ["Core/AEAssist4.dll", "Timelines/_baseline/f1.json"],
+            ModuleVersions = { ["timelines"] = "1.0.0" },
+            PendingApply = existingCorePending,
+        };
+
+        var manifest = new UpdateManifest
+        {
+            SchemaVersion = 1,
+            ReleaseId = "r-mod-fail",
+            ReleaseVersion = "1.0.2",
+            Files =
+            [
+                Entry("Core/AEAssist4.dll", "core", coreBytes),
+                Entry("Timelines/_baseline/f1.json", "timelines", newTl1),
+                Entry("Timelines/_baseline/f2.json", "timelines", newTl2),
+            ],
+        };
+
+        var installer = CreateInstaller(
+            temp.Path,
+            new MapHandler(new Dictionary<string, byte[]>
+            {
+                ["Timelines/_baseline/f1.json"] = newTl1,
+                ["Timelines/_baseline/f2.json"] = newTl2,
+            }));
+        var plan = UpdatePlanner.CreateOptionalModulePlan(manifest, layout, state, "timelines");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => installer.ApplyAsync(
+            plan,
+            state,
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(oldTl1, File.ReadAllBytes(tl1Target));
+        Assert.Equal("1.0.0", state.ModuleVersions["timelines"]);
+        Assert.Null(state.PendingModuleApply);
+        Assert.Equal(coreBytes, File.ReadAllBytes(coreTarget));
+        Assert.Same(existingCorePending, state.PendingApply);
+    }
+
+    [Fact]
+    public async Task CleanupBackupsPreservesUnconfirmedCoreAndLoaderBackupsAcrossOptionalOperations()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var backupRoot = Path.Combine(temp.Path, "config", "RuntimeBackup");
+        var loaderBackup = Path.Combine(backupRoot, "loader-1.0.5-20260101000000000");
+        var coreBackup = Path.Combine(backupRoot, "r-core-pending");
+        Directory.CreateDirectory(loaderBackup);
+        Directory.CreateDirectory(coreBackup);
+        File.WriteAllText(Path.Combine(loaderBackup, "marker.txt"), "loader");
+        File.WriteAllText(Path.Combine(coreBackup, "marker.txt"), "core");
+
+        var state = new UpdateState
+        {
+            ReleaseVersion = "1.0.1",
+            RuntimeRoot = layout.RuntimeRoot,
+            ManagedFiles = ["Core/AEAssist4.dll"],
+            PendingApply = new PendingApply
+            {
+                Scope = UpdatePlanScope.CoreOnly,
+                BackupDirectory = coreBackup,
+                ApplyCompleted = true,
+            },
+        };
+
+        var tlPath = "Timelines/_baseline/m9s.json";
+        for (var i = 1; i <= 5; i++)
+        {
+            var payload = Encoding.UTF8.GetBytes($"tl-v{i}");
+            var installer = CreateInstaller(
+                temp.Path,
+                new MapHandler(new Dictionary<string, byte[]> { [tlPath] = payload }));
+            var manifest = new UpdateManifest
+            {
+                SchemaVersion = 1,
+                ReleaseId = $"r-mod-{i}",
+                ReleaseVersion = $"1.0.{i}",
+                Files = [Entry(tlPath, "timelines", payload)],
+            };
+            var plan = UpdatePlanner.CreateOptionalModulePlan(manifest, layout, state, "timelines");
+            await installer.ApplyAsync(
+                plan,
+                state,
+                new LoaderConfig { KeepBackupsDays = 0 },
+                new Uri("https://updates.test/"),
+                null,
+                TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(Directory.Exists(loaderBackup));
+        Assert.True(Directory.Exists(coreBackup));
+        var moduleBackups = Directory.GetDirectories(backupRoot)
+            .Select(Path.GetFileName)
+            .Where(name => !string.Equals(name, "loader-1.0.5-20260101000000000", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(name, "r-core-pending", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        Assert.True(moduleBackups.Length <= 3);
+    }
+
+    [Fact]
+    public async Task ConcurrentDownloadFailureCancelsSiblingDownloadsImmediately()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var handler = new FailFirstCancelOthersHandler();
+        var installer = CreateInstaller(temp.Path, handler);
+
+        var entries = Enumerable.Range(1, 4)
+            .Select(i => Entry($"Core/f{i}.dll", "core", Encoding.UTF8.GetBytes($"payload-{i}")))
+            .ToArray();
+        var plan = UpdatePlanner.Create(Manifest(entries), layout, new UpdateState());
+
+        await Assert.ThrowsAsync<UpdateHttpException>(() => installer.ApplyAsync(
+            plan,
+            new UpdateState(),
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(3, handler.CancelledCount);
+    }
+
+    [Fact]
+    public async Task NonFirstConcurrentDownloadFailureThrowsUpdateExceptionAndCancelsSiblings()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var handler = new FailFirstCancelOthersHandler("f4.dll");
+        var installer = CreateInstaller(temp.Path, handler);
+
+        var entries = Enumerable.Range(1, 4)
+            .Select(i => Entry($"Core/f{i}.dll", "core", Encoding.UTF8.GetBytes($"payload-{i}")))
+            .ToArray();
+        var state = new UpdateState();
+        var plan = UpdatePlanner.Create(Manifest(entries), layout, state);
+
+        var ex = await Assert.ThrowsAsync<UpdateHttpException>(() => installer.ApplyAsync(
+            plan,
+            state,
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken));
+
+        Assert.IsAssignableFrom<UpdateException>(ex);
+        Assert.Equal(500, ex.StatusCode);
+        Assert.Equal(3, handler.CancelledCount);
+        Assert.Null(state.PendingApply);
+    }
+
+    [Fact]
+    public async Task CoreOnlyCommitAndRollbackPreserveOptionalModulesWhenOldManifestOmitsOptionalModules()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var oldCore = Encoding.UTF8.GetBytes("core-new");
+        var olderCore = Encoding.UTF8.GetBytes("core-old");
+        var tlBytes = Encoding.UTF8.GetBytes("timeline-v2");
+
+        var coreTarget = UpdatePlanner.MapTarget(layout, "Core/AEAssist4.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(coreTarget)!);
+        File.WriteAllBytes(coreTarget, oldCore);
+
+        var tlTarget = UpdatePlanner.MapTarget(layout, "Timelines/_baseline/m9s.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(tlTarget)!);
+        File.WriteAllBytes(tlTarget, tlBytes);
+
+        var installer = CreateInstaller(
+            temp.Path,
+            new MapHandler(new Dictionary<string, byte[]> { ["Core/AEAssist4.dll"] = olderCore }));
+
+        var state = new UpdateState
+        {
+            ReleaseVersion = "1.0.6",
+            ReleaseId = "r106",
+            RuntimeRoot = layout.RuntimeRoot,
+            ManagedFiles = ["Core/AEAssist4.dll", "Timelines/_baseline/m9s.json"],
+            ModuleVersions = { ["timelines"] = "1.0.6" },
+        };
+
+        var oldManifestWithoutOptionalModules = new UpdateManifest
+        {
+            SchemaVersion = 1,
+            ReleaseId = "r100",
+            ReleaseVersion = "1.0.0",
+            OptionalModules = null,
+            Files =
+            [
+                Entry("Core/AEAssist4.dll", "core", olderCore),
+                Entry("Timelines/_baseline/old.json", "timelines", Encoding.UTF8.GetBytes("old-tl")),
+            ],
+        };
+
+        var corePlan = UpdatePlanner.CreateCorePlan(oldManifestWithoutOptionalModules, layout, state);
+        await installer.ApplyAsync(
+            corePlan,
+            state,
+            new LoaderConfig(),
+            new Uri("https://updates.test/"),
+            null,
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("1.0.0", state.ReleaseVersion);
+        Assert.True(File.Exists(tlTarget));
+        Assert.Contains("Timelines/_baseline/m9s.json", state.ManagedFiles);
+        Assert.Equal("1.0.6", state.ModuleVersions["timelines"]);
+
+        Assert.True(installer.Rollback(state, layout));
+        Assert.Equal("1.0.6", state.ReleaseVersion);
+        Assert.Contains("Timelines/_baseline/m9s.json", state.ManagedFiles);
+        Assert.Equal("1.0.6", state.ModuleVersions["timelines"]);
+    }
+
     private static UpdateInstaller CreateInstaller(string root, HttpMessageHandler handler)
     {
         var configDir = Path.Combine(root, "config");
@@ -279,6 +687,52 @@ public sealed class UpdateInstallerTests
             };
             response.Content.Headers.ContentLength = bytes.Length;
             return Task.FromResult(response);
+        }
+    }
+
+    private sealed class FailFirstCancelOthersHandler : HttpMessageHandler
+    {
+        private readonly string _failingSuffix;
+        private readonly TaskCompletionSource _allFourEntered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _entered;
+        private int _cancelled;
+
+        public FailFirstCancelOthersHandler(string failingSuffix = "f1.dll")
+        {
+            _failingSuffix = failingSuffix;
+        }
+
+        public int CancelledCount => Volatile.Read(ref _cancelled);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var key = request.RequestUri?.AbsolutePath.TrimStart('/') ?? string.Empty;
+            var isFailingFile = key.EndsWith(_failingSuffix, StringComparison.OrdinalIgnoreCase);
+
+            try
+            {
+                if (Interlocked.Increment(ref _entered) == 4)
+                    _allFourEntered.TrySetResult();
+
+                await _allFourEntered.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+
+                if (isFailingFile)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        RequestMessage = request,
+                        ReasonPhrase = "Simulated failure",
+                    };
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+                return new HttpResponseMessage(HttpStatusCode.OK) { RequestMessage = request };
+            }
+            catch (OperationCanceledException) when (!isFailingFile)
+            {
+                Interlocked.Increment(ref _cancelled);
+                throw;
+            }
         }
     }
 }

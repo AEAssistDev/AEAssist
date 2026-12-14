@@ -94,10 +94,27 @@ Loader 与发布工具共用同一份 JSON；本文件是**现行公开契约**�
 | `optionalModules[].defaultSelected` | 是 | 首次安装时的默认勾选状态。 |
 | `optionalModules[].fileCount` / `sizeBytes` | 是 | 发布时统计的规模，仅用于版本选择窗口展示。 |
 
-- 勾选的包正常下载；取消勾选的包**不下载**，且其此前由 Loader 管理的文件会在本次应用时删除（即「卸载该包」）。
-- 选择持久化在 `runtime-state.json` 的 `enabledOptionalModules`；首次升级到带该字段的清单时按「本地已存在该包文件或 `defaultSelected`」迁移一次，老用户已有的内容不会被误删。
+- 每个可选内容包在 Loader 中独立管理（各自展示已装版本与体积，并支持独立安装、更新、修复与卸载），操作只影响对应 `module` 的受管文件。
+- 已安装的可选包版本持久化在 `runtime-state.json` 的 `moduleVersions`（同时保留 `enabledOptionalModules` 兼容字段）；本地已存在该包文件但无 `moduleVersions` 记录时，按当前 `releaseVersion` 迁移展示。`defaultSelected` 用作 UI 上的推荐标记。
 - 清单没有 `optionalModules`（旧清单）时所有条目都按必需下载，行为与旧版一致。
 - 每个声明的包必须在 `files` 中至少出现一次（`fileCount > 0` 时），空包声明会被拒绝。
+
+### Loader 自举更新包 `loader`
+
+为兼容存量旧版 Loader（旧版会拒绝 `files[]` 中出现 `AEAssist4.Loader*`），Loader 自身文件放在独立顶层加法字段 `loader` 中：
+
+```json
+"loader": {
+  "version": "1.0.5",
+  "files": [
+    { "path": "Loader/AEAssist4.Loader.dll", "module": "loader", "size": 246272, "sha256": "..." },
+    { "path": "Loader/AEAssist4.Loader.json", "module": "loader", "size": 519, "sha256": "..." }
+  ]
+}
+```
+
+- `loader.version` 为 `major.minor.patch`；新 Loader 仅当 `loader.version` 严格高于当前运行中 Loader 的 `AssemblyMetadata("LoaderReleaseVersion")` 时执行单向升级（永不降级）。
+- `loader.files[].path` 仅允许 `Loader/AEAssist4.Loader.dll`、`Loader/AEAssist4.Loader.json`、`Loader/AEAssist4.Loader.deps.json`、`Loader/AEAssist4.Loader.pdb` 与单层 `Loader/images/<file>`，且必须包含 `Loader/AEAssist4.Loader.dll`；文件落盘到 Loader 根目录（剥离 `Loader/` 前缀）。
 
 ## 兼容与扩展
 

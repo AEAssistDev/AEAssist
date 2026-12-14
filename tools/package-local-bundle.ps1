@@ -53,10 +53,17 @@ if (Test-Path $StageRoot) {
 }
 New-Item -ItemType Directory -Force -Path $PluginRoot | Out-Null
 
-# 1. Loader 根目录：只带运行时文件（无 pdb/xml）。
+# 1. Loader 根目录：只带运行时文件（无 pdb/xml），以及可选图标 images\icon.png。
 Get-ChildItem -Path $LoaderDir -File |
     Where-Object { $_.Extension -in @(".dll", ".json") -and $_.Name -notlike "*.pdb" } |
     Copy-Item -Destination $PluginRoot -Force
+
+$LoaderIcon = Join-Path $LoaderDir "images\icon.png"
+if (Test-Path $LoaderIcon) {
+    $ImagesDest = Join-Path $PluginRoot "images"
+    New-Item -ItemType Directory -Force -Path $ImagesDest | Out-Null
+    Copy-Item -Path $LoaderIcon -Destination (Join-Path $ImagesDest "icon.png") -Force
+}
 
 # 2. Core / TimelineSkills / Timelines 取 OSS staging，保证与发布包一致。
 foreach ($name in @("Core", "TimelineSkills", "Timelines")) {

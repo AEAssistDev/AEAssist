@@ -279,6 +279,138 @@ public sealed class UpdateManifestTests
         Assert.Contains("not represented", error);
     }
 
+    [Fact]
+    public void ParsesValidLoaderPackage()
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "loader": {
+            "version": "1.0.5",
+            "files": [
+              { "path": "Loader/AEAssist4.Loader.dll", "module": "loader", "size": 10, "sha256": "{{Sha}}" },
+              { "path": "Loader/AEAssist4.Loader.json", "module": "loader", "size": 5, "sha256": "{{Sha}}" },
+              { "path": "Loader/images/icon.png", "module": "loader", "size": 8, "sha256": "{{Sha}}" }
+            ]
+          },
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        var ok = UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out var manifest, out var error);
+
+        Assert.True(ok, error);
+        Assert.NotNull(manifest!.Loader);
+        Assert.Equal("1.0.5", manifest.Loader.Version);
+        Assert.Equal(3, manifest.Loader.Files.Count);
+    }
+
+    [Theory]
+    [InlineData("Loader/evil.exe")]
+    [InlineData("Loader/images/evil.exe")]
+    [InlineData("Loader/../AEAssist4.Loader.dll")]
+    [InlineData("Loader/images/sub/icon.png")]
+    [InlineData("Core/AEAssist4.Loader.dll")]
+    public void RejectsInvalidLoaderPackagePaths(string badPath)
+    {
+        var json = $$"""
+        {
+          "schemaVersion": 1,
+          "loader": {
+            "version": "1.0.5",
+            "files": [
+              { "path": "Loader/AEAssist4.Loader.dll", "module": "loader", "size": 10, "sha256": "{{Sha}}" },
+              { "path": "{{badPath}}", "module": "loader", "size": 5, "sha256": "{{Sha}}" }
+            ]
+          },
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(json), out _, out _));
+    }
+
+    [Fact]
+    public void RejectsLoaderDuplicatePathsExceedingLimitsAndPreservesLegacyCompatibility()
+    {
+        // 大小写重复路径。
+        var duplicateJson = $$"""
+        {
+          "schemaVersion": 1,
+          "loader": {
+            "version": "1.0.5",
+            "files": [
+              { "path": "Loader/AEAssist4.Loader.dll", "module": "loader", "size": 10, "sha256": "{{Sha}}" },
+              { "path": "Loader/images/icon.png", "module": "loader", "size": 10, "sha256": "{{Sha}}" },
+              { "path": "Loader/images/ICON.png", "module": "loader", "size": 10, "sha256": "{{Sha}}" }
+            ]
+          },
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(duplicateJson), out _, out var dupErr));
+        Assert.Contains("Duplicate", dupErr);
+
+        // 超过 64 文件上限。
+        var overFileEntries = new List<string>
+        {
+            $$"""{ "path": "Loader/AEAssist4.Loader.dll", "module": "loader", "size": 10, "sha256": "{{Sha}}" }""",
+        };
+        for (var i = 0; i < 64; i++)
+            overFileEntries.Add($$"""{ "path": "Loader/images/i{{i}}.png", "module": "loader", "size": 1, "sha256": "{{Sha}}" }""");
+        var overFilesJson = $$"""
+        {
+          "schemaVersion": 1,
+          "loader": {
+            "version": "1.0.5",
+            "files": [{{string.Join(",", overFileEntries)}}]
+          },
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(overFilesJson), out _, out var countErr));
+        Assert.Contains("64", countErr);
+
+        // 超过 64 MiB 上限。
+        var overBytesJson = $$"""
+        {
+          "schemaVersion": 1,
+          "loader": {
+            "version": "1.0.5",
+            "files": [
+              { "path": "Loader/AEAssist4.Loader.dll", "module": "loader", "size": {{UpdateManifestParser.MaxLoaderTotalBytes + 1}}, "sha256": "{{Sha}}" }
+            ]
+          },
+          "files": [
+            { "path": "Core/a.dll", "module": "core", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+        Assert.False(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(overBytesJson), out _, out var sizeErr));
+        Assert.Contains("invalid size", sizeErr);
+
+        // 旧版不含 loader 字段与未知顶层字段的清单向后兼容。
+        var legacyJson = $$"""
+        {
+          "schemaVersion": 1,
+          "legacyUnknownField": { "nested": 123 },
+          "files": [
+            { "path": "Core/a.dll", "size": 1, "sha256": "{{Sha}}" }
+          ]
+        }
+        """;
+        Assert.True(UpdateManifestParser.TryParse(Encoding.UTF8.GetBytes(legacyJson), out var legacyManifest, out var legacyErr), legacyErr);
+        Assert.Null(legacyManifest!.Loader);
+    }
+
     private static byte[] BuildManifest(string path, string module)
     {
         var json = $$"""

@@ -31,6 +31,8 @@ internal sealed class LoaderConfig
 
     public bool AutoUpdate { get; set; } = true;
 
+    public bool AutoUpdateLoader { get; set; } = true;
+
     public string IndexUrl { get; set; } = DefaultIndexUrl;
 
     public string? SelectedVersion { get; set; }
@@ -56,6 +58,7 @@ internal sealed class LoaderConfig
                 if (loaded is not null)
                 {
                     config.AutoUpdate = loaded.AutoUpdate;
+                    config.AutoUpdateLoader = loaded.AutoUpdateLoader;
                     if (!string.IsNullOrWhiteSpace(loaded.IndexUrl))
                         config.IndexUrl = loaded.IndexUrl;
                     else if (!string.IsNullOrWhiteSpace(loaded.ManifestUrl))

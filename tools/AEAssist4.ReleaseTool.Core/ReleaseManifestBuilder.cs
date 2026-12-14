@@ -32,10 +32,24 @@ public static partial class ReleaseManifestBuilder
 
         var warnings = new List<string>();
         var acrFiles = EnumerateAcrFiles(options, warnings, cancellationToken);
-        var total = ossManifest.Files.Count + acrFiles.Count;
+        var ossLoaderFiles = ossManifest.Loader?.Files ?? [];
+        if (ossManifest.Loader is not null)
+        {
+            if (ossLoaderFiles.Count == 0)
+                throw new InvalidDataException("OSS manifest.json loader package contains no files.");
+
+            if (!ReleaseSemanticVersion.TryParse(options.ReleaseVersion, out var loaderVersion)
+                || !string.Equals(options.ReleaseVersion, loaderVersion.ToString(), StringComparison.Ordinal))
+            {
+                throw new InvalidDataException(
+                    $"release version '{options.ReleaseVersion}' must match major.minor.patch (e.g. 1.0.0) when a loader package is present.");
+            }
+        }
+
+        var total = ossManifest.Files.Count + acrFiles.Count + ossLoaderFiles.Count;
         var completed = 0;
 
-        var files = new List<ReleaseFileEntry>(total);
+        var files = new List<ReleaseFileEntry>(ossManifest.Files.Count + acrFiles.Count);
         foreach (var entry in ossManifest.Files)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -77,6 +91,59 @@ public static partial class ReleaseManifestBuilder
         if (duplicate is not null)
             throw new InvalidDataException($"duplicate manifest path '{duplicate.Key}'.");
 
+        ReleaseLoaderPackage? loaderPackage = null;
+        if (ossLoaderFiles.Count > 0)
+        {
+            var loaderFiles = new List<ReleaseFileEntry>(ossLoaderFiles.Count);
+            foreach (var entry in ossLoaderFiles)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var error = ReleasePathRules.ValidateLoaderPath(entry.Path);
+                if (error is not null)
+                    throw new InvalidDataException(error);
+
+                if (!string.IsNullOrWhiteSpace(entry.Module)
+                    && !string.Equals(entry.Module, "loader", StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException($"loader path '{entry.Path}' declares unexpected module '{entry.Module}'.");
+                }
+
+                var fullPath = Path.Combine(ossDirectory, entry.Path.Replace('/', Path.DirectorySeparatorChar));
+                var info = new FileInfo(fullPath);
+                if (!info.Exists)
+                    throw new FileNotFoundException($"loader entry is missing on disk: {entry.Path}", fullPath);
+                if (info.Length != entry.Size)
+                    throw new InvalidDataException($"size mismatch for '{entry.Path}': manifest={entry.Size}, disk={info.Length}.");
+
+                var sha256 = entry.Sha256;
+                if (options.VerifyOssHashes)
+                {
+                    sha256 = FileHasher.Sha256Hex(fullPath, cancellationToken);
+                    if (!string.Equals(sha256, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException($"sha256 mismatch for '{entry.Path}'.");
+                }
+
+                loaderFiles.Add(new ReleaseFileEntry { Path = entry.Path, Module = "loader", Size = info.Length, Sha256 = sha256 });
+                progress?.Report(new ReleaseBuildProgress(++completed, total, entry.Path));
+            }
+
+            loaderFiles.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+            var duplicateLoader = loaderFiles
+                .GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(g => g.Count() > 1);
+            if (duplicateLoader is not null)
+                throw new InvalidDataException($"duplicate loader manifest path '{duplicateLoader.Key}'.");
+
+            if (!loaderFiles.Any(f => string.Equals(f.Path, "Loader/AEAssist4.Loader.dll", StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidDataException("loader package must include 'Loader/AEAssist4.Loader.dll'.");
+
+            loaderPackage = new ReleaseLoaderPackage
+            {
+                Version = options.ReleaseVersion,
+                Files = loaderFiles,
+            };
+        }
+
         var manifest = new ReleaseManifest
         {
             SchemaVersion = 1,
@@ -85,8 +152,9 @@ public static partial class ReleaseManifestBuilder
             MinLoaderVersion = ossManifest.MinLoaderVersion,
             RuntimeIgnoredPaths = ossManifest.RuntimeIgnoredPaths,
             OptionalModules = ossManifest.OptionalModules,
+            Loader = loaderPackage,
             ReleaseVersion = options.ReleaseVersion,
-            ReleaseId = ReleaseId.Compute(files),
+            ReleaseId = ReleaseId.Compute(loaderPackage is null ? files : files.Concat(loaderPackage.Files)),
             Files = files,
         };
 

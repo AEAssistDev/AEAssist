@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace AEAssist4.Loader.Updater;
 
@@ -42,6 +43,15 @@ internal static class UpdatePathRules
         "Serilog",
         "TerraFX",
     ];
+
+    private static readonly HashSet<string> AllowedLoaderImageExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".webp",
+        ".ico",
+    };
 
     public static bool TryNormalize(string? raw, out string normalized, out string? error)
     {
@@ -93,6 +103,68 @@ internal static class UpdatePathRules
         return true;
     }
 
+    // 校验 Loader 自举更新包路径：只接受 `Loader/` 下的白名单根目录文件与单层 `Loader/images/<file>`。
+    public static bool TryNormalizeLoaderPath(string? raw, out string normalized, out string? error)
+    {
+        normalized = string.Empty;
+        error = null;
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            error = "loader path is empty";
+            return false;
+        }
+
+        if (raw.Length > MaxPathLength)
+        {
+            error = $"loader path is longer than {MaxPathLength} characters";
+            return false;
+        }
+
+        if (raw.Contains('\\', StringComparison.Ordinal))
+        {
+            error = "loader path must use '/' separators";
+            return false;
+        }
+
+        if (raw[0] == '/')
+        {
+            error = "loader path must be relative";
+            return false;
+        }
+
+        var segments = raw.Split('/');
+        foreach (var segment in segments)
+        {
+            if (!TryValidateSegment(segment, out var segmentError))
+            {
+                error = segmentError;
+                return false;
+            }
+        }
+
+        if (!string.Equals(segments[0], "Loader", StringComparison.Ordinal))
+        {
+            error = "loader path must start with 'Loader/'";
+            return false;
+        }
+
+        var allowed = segments.Length == 2
+            && segments[1] is "AEAssist4.Loader.dll" or "AEAssist4.Loader.json" or "AEAssist4.Loader.deps.json" or "AEAssist4.Loader.pdb";
+        var allowedImage = segments.Length == 3
+            && string.Equals(segments[1], "images", StringComparison.Ordinal)
+            && IsAllowedLoaderImageFileName(segments[2]);
+
+        if (!allowed && !allowedImage)
+        {
+            error = $"loader path '{raw}' is not an allowed Loader runtime file";
+            return false;
+        }
+
+        normalized = raw;
+        return true;
+    }
+
     public static string? GetModuleForPath(string normalizedPath)
     {
         if (normalizedPath.StartsWith("Core/", StringComparison.Ordinal))
@@ -111,6 +183,55 @@ internal static class UpdatePathRules
             return "timelines";
 
         return null;
+    }
+
+    // 统一汇总当前已知的可选内容包 ID（合并目标清单声明、本地已记录包版本及已启用列表，排除核心作用域）。
+    public static HashSet<string> CollectOptionalModuleIds(UpdateManifest? manifest, UpdateState? state)
+    {
+        var optionalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        static void TryAdd(HashSet<string> set, string? id)
+        {
+            if (string.IsNullOrWhiteSpace(id))
+                return;
+
+            if (string.Equals(id, "core", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "resources", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "acr", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            set.Add(id);
+        }
+
+        if (manifest?.OptionalModules is { Count: > 0 } manifestModules)
+        {
+            foreach (var entry in manifestModules)
+                TryAdd(optionalIds, entry?.Id);
+        }
+
+        if (state?.ModuleVersions is { Count: > 0 } moduleVersions)
+        {
+            foreach (var key in moduleVersions.Keys)
+                TryAdd(optionalIds, key);
+        }
+
+        if (state?.EnabledOptionalModules is { Count: > 0 } enabledModules)
+        {
+            foreach (var id in enabledModules)
+                TryAdd(optionalIds, id);
+        }
+
+        return optionalIds;
+    }
+
+    private static bool IsAllowedLoaderImageFileName(string fileName)
+    {
+        var ext = Path.GetExtension(fileName);
+        return ext.Length > 0
+            && fileName.Length > ext.Length
+            && AllowedLoaderImageExtensions.Contains(ext);
     }
 
     // 官方发布包只允许写 `Timelines/_baseline/`（第三方仓库目录不归 Loader 管理）。

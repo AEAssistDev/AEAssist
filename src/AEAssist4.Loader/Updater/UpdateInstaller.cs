@@ -8,14 +8,15 @@ using System.Threading.Tasks;
 
 namespace AEAssist4.Loader.Updater;
 
+// 一次安装事务的结果摘要。
 internal sealed record ApplyResult(
     int DownloadedFiles,
     long DownloadedBytes,
     int DeletedFiles,
     string BackupDirectory);
 
-// 文件应用器：备份 → 下载（临时文件+校验）→ 原子替换 → 写状态 → 删旧受管文件。
-// 任何一步失败都按 `pendingApply` 恢复；崩溃后的恢复由服务在下次启动调用 Rollback。
+// 文件应用器：备份 → 下载（临时文件+校验）→ 原子替换 → 写作用域状态 → 删旧受管文件。
+// 任何一步失败都按作用域对应的事务日志（PendingApply / PendingModuleApply）恢复；崩溃后的恢复由服务在下次启动调用 Rollback/RollbackModule。
 [SuppressMessage(
     "AEAssist4",
     "AEAS0010",
@@ -48,15 +49,24 @@ internal sealed class UpdateInstaller
         IProgress<UpdateProgress>? progress,
         CancellationToken cancellationToken)
     {
-        var backupDirectory = Path.Combine(
-            _stateStore.ConfigDirectory,
-            "RuntimeBackup",
-            plan.Manifest.ReleaseId ?? UpdateClock.UtcDateTime.ToString("yyyyMMddHHmmss"));
+        var isModuleScope = plan.Scope is UpdatePlanScope.OptionalModule or UpdatePlanScope.OptionalModuleUninstall;
+        var previousPending = isModuleScope ? state.PendingModuleApply : state.PendingApply;
+        var backupDirectory = ResolveDistinctBackupDirectory(plan, previousPending);
 
-        EnsureFreeSpace(plan, backupDirectory, plan.Layout.RuntimeRoot);
+        EnsureFreeSpace(plan, plan.Layout.RuntimeRoot);
 
-        var pending = CreatePendingApply(plan, state, config, backupDirectory, progress, cancellationToken);
-        state.PendingApply = pending;
+        PendingApply pending;
+        try
+        {
+            pending = CreatePendingApply(plan, state, config, backupDirectory, progress, cancellationToken, previousPending);
+        }
+        catch
+        {
+            CleanupNewBackupDirectory(backupDirectory, previousPending);
+            throw;
+        }
+
+        SetPendingSlot(state, isModuleScope, pending);
         _stateStore.Save(state);
 
         var results = new DownloadedFile?[plan.ToDownload.Count];
@@ -64,172 +74,180 @@ internal sealed class UpdateInstaller
         var completedBytes = 0L;
         var totalFiles = plan.ToDownload.Count;
         var totalBytes = plan.DownloadBytes;
-        var semaphore = new SemaphoreSlim(ConcurrentDownloads, ConcurrentDownloads);
 
-        try
+        if (totalFiles > 0)
         {
-            var tasks = new Task[plan.ToDownload.Count];
-            for (var i = 0; i < plan.ToDownload.Count; i++)
+            var semaphore = new SemaphoreSlim(ConcurrentDownloads, ConcurrentDownloads);
+            using var downloadCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            progress?.Report(new UpdateProgress(
+                UpdateOperationPhase.Downloading,
+                0,
+                totalFiles,
+                0,
+                totalBytes,
+                null));
+
+            try
             {
-                var index = i;
-                var file = plan.ToDownload[i];
-                tasks[i] = Task.Run(
-                    async () =>
-                    {
-                        await semaphore.WaitAsync(cancellationToken).ConfigureAwait(false);
-                        try
+                var tasks = new Task[totalFiles];
+                for (var i = 0; i < totalFiles; i++)
+                {
+                    var index = i;
+                    var file = plan.ToDownload[i];
+                    tasks[i] = Task.Run(
+                        async () =>
                         {
-                            var target = UpdatePlanner.MapTarget(plan.Layout, file.Path);
-                            var tempPath = target + ".tmp-" + Guid.NewGuid().ToString("N");
-                            var directory = Path.GetDirectoryName(target);
-                            if (!string.IsNullOrEmpty(directory))
-                                Directory.CreateDirectory(directory);
+                            await semaphore.WaitAsync(downloadCts.Token).ConfigureAwait(false);
+                            try
+                            {
+                                var target = UpdatePlanner.MapTarget(plan.Layout, file.Path);
+                                var tempPath = target + ".tmp-" + Guid.NewGuid().ToString("N");
+                                var directory = Path.GetDirectoryName(target);
+                                if (!string.IsNullOrEmpty(directory))
+                                    Directory.CreateDirectory(directory);
 
-                            var fileUri = BuildFileUri(fileBaseUri, file.Path);
-                            var perFileProgress = new Progress<long>(_ => { });
+                                var fileUri = BuildFileUri(fileBaseUri, file.Path);
+                                progress?.Report(new UpdateProgress(
+                                    UpdateOperationPhase.Downloading,
+                                    Volatile.Read(ref completedFiles),
+                                    totalFiles,
+                                    Volatile.Read(ref completedBytes),
+                                    totalBytes,
+                                    file.Path));
 
-                            progress?.Report(new UpdateProgress(
-                                UpdateStage.Downloading,
-                                Volatile.Read(ref completedFiles),
-                                totalFiles,
-                                Volatile.Read(ref completedBytes),
-                                totalBytes,
-                                file.Path));
+                                var perFileProgress = new SyncProgress<long>(delta =>
+                                {
+                                    var written = Interlocked.Add(ref completedBytes, delta);
+                                    progress?.Report(new UpdateProgress(
+                                        UpdateOperationPhase.Downloading,
+                                        Volatile.Read(ref completedFiles),
+                                        totalFiles,
+                                        written,
+                                        totalBytes,
+                                        file.Path));
+                                });
 
-                            var bytes = await _client.DownloadToAsync(
-                                fileUri,
-                                tempPath,
-                                file.Size,
-                                file.Sha256,
-                                perFileProgress,
-                                cancellationToken).ConfigureAwait(false);
+                                var bytes = await _client.DownloadToAsync(
+                                    fileUri,
+                                    tempPath,
+                                    file.Size,
+                                    file.Sha256,
+                                    perFileProgress,
+                                    downloadCts.Token).ConfigureAwait(false);
 
-                            results[index] = new DownloadedFile(file, tempPath, bytes);
+                                results[index] = new DownloadedFile(file, tempPath, bytes);
 
-                            var files = Interlocked.Increment(ref completedFiles);
-                            var written = Interlocked.Add(ref completedBytes, bytes);
-                            progress?.Report(new UpdateProgress(
-                                UpdateStage.Downloading,
-                                files,
-                                totalFiles,
-                                written,
-                                totalBytes,
-                                file.Path));
-                        }
-                        finally
-                        {
-                            semaphore.Release();
-                        }
-                    },
-                    cancellationToken);
+                                var files = Interlocked.Increment(ref completedFiles);
+                                progress?.Report(new UpdateProgress(
+                                    UpdateOperationPhase.Downloading,
+                                    files,
+                                    totalFiles,
+                                    Volatile.Read(ref completedBytes),
+                                    totalBytes,
+                                    file.Path));
+                            }
+                            catch
+                            {
+                                downloadCts.Cancel();
+                                throw;
+                            }
+                            finally
+                            {
+                                semaphore.Release();
+                            }
+                        },
+                        downloadCts.Token);
+                }
+
+                await Task.WhenAll(tasks).ConfigureAwait(false);
             }
-
-            await Task.WhenAll(tasks).ConfigureAwait(false);
+            catch
+            {
+                DeleteTemporaryFiles(results);
+                SetPendingSlot(state, isModuleScope, previousPending);
+                _stateStore.Save(state);
+                CleanupNewBackupDirectory(backupDirectory, previousPending);
+                throw;
+            }
+            finally
+            {
+                semaphore.Dispose();
+            }
         }
-        catch
-        {
-            DeleteTemporaryFiles(results);
-            state.PendingApply = null;
-            _stateStore.Save(state);
-            throw;
-        }
-        finally
-        {
-            semaphore.Dispose();
-        }
-
-        progress?.Report(new UpdateProgress(
-            UpdateStage.Applying,
-            completedFiles,
-            totalFiles,
-            completedBytes,
-            totalBytes,
-            "applying"));
 
         var applied = new List<DownloadedFile>(results.Length);
-        try
+        if (results.Length > 0)
         {
-            foreach (var item in results)
-            {
-                if (item is null)
-                    throw new UpdateException("A download completed without producing a file.");
+            progress?.Report(new UpdateProgress(
+                UpdateOperationPhase.Applying,
+                0,
+                results.Length,
+                completedBytes,
+                totalBytes,
+                null));
 
-                var target = UpdatePlanner.MapTarget(plan.Layout, item.Entry.Path);
-                Directory.CreateDirectory(Path.GetDirectoryName(target) ?? ".");
-                File.Move(item.TempPath, target, overwrite: true);
-                applied.Add(item);
+            try
+            {
+                foreach (var item in results)
+                {
+                    if (item is null)
+                        throw new UpdateException("A download completed without producing a file.");
+
+                    var target = UpdatePlanner.MapTarget(plan.Layout, item.Entry.Path);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target) ?? ".");
+                    File.Move(item.TempPath, target, overwrite: true);
+                    applied.Add(item);
+
+                    progress?.Report(new UpdateProgress(
+                        UpdateOperationPhase.Applying,
+                        applied.Count,
+                        results.Length,
+                        completedBytes,
+                        totalBytes,
+                        item.Entry.Path));
+                }
+            }
+            catch (Exception ex)
+            {
+                _log.Error($"Apply failed, rolling back: {ex.Message}");
+                RollbackInternal(state, plan.Layout, applied, results, isModuleScope);
+                throw;
             }
         }
-        catch (Exception ex)
-        {
-            _log.Error($"Apply failed, rolling back: {ex.Message}");
-            RollbackInternal(state, plan.Layout, applied, results);
-            throw;
-        }
 
-        var deleted = DeleteStaleFiles(plan);
-        deleted += MigrateLegacyFlatCoreFiles(plan, state);
+        var deleted = DeleteStaleFiles(plan, progress, completedBytes, totalBytes);
+        if (plan.Scope is UpdatePlanScope.All or UpdatePlanScope.CoreOnly)
+            deleted += MigrateLegacyFlatCoreFiles(plan, state);
 
-        state.ReleaseVersion = plan.Manifest.ReleaseVersion;
-        state.ReleaseId = plan.Manifest.ReleaseId;
-        state.ManifestETag = plan.ManifestETag;
-        state.RuntimeRoot = plan.Layout.RuntimeRoot;
-        state.ManagedFiles = [.. plan.EffectivePaths];
-        state.LastUpdatedUtc = UpdateClock.UtcNow;
-        UpdateLocalFiles(plan, state);
+        CommitStateForScope(plan, state, config);
+        if (!isModuleScope && state.PendingApply is not null)
+            state.PendingApply.ApplyCompleted = true;
+
         _stateStore.Save(state);
 
-        progress?.Report(new UpdateProgress(
-            UpdateStage.Applying,
-            completedFiles,
-            totalFiles,
-            completedBytes,
-            totalBytes,
-            "deleting-stale"));
+        if (isModuleScope)
+            CleanupBackups(config.KeepBackupsDays, state);
 
         return new ApplyResult(plan.ToDownload.Count, plan.DownloadBytes, deleted, backupDirectory);
     }
 
-    // 恢复 `pendingApply` 记录的文件；返回 false 表示有文件恢复失败，保留日志供下次启动重试。
+    // 恢复 Core 的 `pendingApply`；返回 false 表示有文件恢复失败，保留日志供下次启动重试。
     public bool Rollback(UpdateState state, RuntimeLayoutSnapshot layout)
     {
         var pending = state.PendingApply;
         if (pending is null)
             return true;
 
-        var succeeded = true;
-        foreach (var entry in pending.Entries)
-        {
-            try
-            {
-                var target = ResolvePendingTarget(layout, entry);
-                if (entry.Existed)
-                {
-                    if (string.IsNullOrWhiteSpace(entry.BackupPath) || !File.Exists(entry.BackupPath))
-                    {
-                        // 用户关闭备份时没有可恢复副本：保留当前文件并视为已处理，避免 pendingApply 永久卡住。
-                        _log.Warn($"Rollback backup missing for {entry.Path}; leaving the current file in place.");
-                        continue;
-                    }
+        if (!RestorePendingEntries(pending, layout))
+            return false;
 
-                    Directory.CreateDirectory(Path.GetDirectoryName(target) ?? ".");
-                    File.Copy(entry.BackupPath, target, overwrite: true);
-                }
-                else if (File.Exists(target))
-                {
-                    File.Delete(target);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or UpdateException)
-            {
-                succeeded = false;
-                _log.Error($"Rollback failed for {entry.Path}: {ex.Message}");
-            }
-        }
-
-        if (succeeded)
+        if (pending.HasPreviousSnapshot)
         {
-            if (pending.HasPreviousSnapshot)
+            if (pending.Scope == UpdatePlanScope.CoreOnly)
+            {
+                RestoreCoreOnlySnapshot(state, pending);
+            }
+            else
             {
                 state.ReleaseVersion = pending.PreviousReleaseVersion;
                 state.ReleaseId = pending.PreviousReleaseId;
@@ -239,12 +257,29 @@ internal sealed class UpdateInstaller
                     pair => pair.Value,
                     StringComparer.OrdinalIgnoreCase);
             }
-
-            state.PendingApply = null;
-            _stateStore.Save(state);
         }
 
-        return succeeded;
+        state.PendingApply = null;
+        _stateStore.Save(state);
+        return true;
+    }
+
+    // 恢复可选内容包的 `pendingModuleApply`；绝不触碰 Core 的版本、受管文件与 PendingApply。
+    public bool RollbackModule(UpdateState state, RuntimeLayoutSnapshot layout)
+    {
+        var pending = state.PendingModuleApply;
+        if (pending is null)
+            return true;
+
+        if (!RestorePendingEntries(pending, layout))
+            return false;
+
+        if (pending.HasPreviousSnapshot && !string.IsNullOrWhiteSpace(pending.TargetModuleId))
+            RestoreOptionalModuleSnapshot(state, pending, pending.TargetModuleId);
+
+        state.PendingModuleApply = null;
+        _stateStore.Save(state);
+        return true;
     }
 
     public void ConfirmCoreLoaded(UpdateState state, int keepBackupsDays)
@@ -255,7 +290,7 @@ internal sealed class UpdateInstaller
             _stateStore.Save(state);
         }
 
-        CleanupBackups(keepBackupsDays);
+        CleanupBackups(keepBackupsDays, state);
     }
 
     public void CleanupTemporaryFiles(RuntimeLayoutSnapshot layout)
@@ -288,46 +323,406 @@ internal sealed class UpdateInstaller
         }
     }
 
+    private string ResolveDistinctBackupDirectory(UpdatePlan plan, PendingApply? previousPending)
+    {
+        var backupRoot = Path.Combine(_stateStore.ConfigDirectory, "RuntimeBackup");
+        var baseName = ResolveBackupFolderName(plan);
+        var candidate = Path.Combine(backupRoot, baseName);
+
+        var previousDir = !string.IsNullOrWhiteSpace(previousPending?.BackupDirectory)
+            ? NormalizeDirectoryPath(previousPending.BackupDirectory)
+            : null;
+
+        if (!string.Equals(NormalizeDirectoryPath(candidate), previousDir, StringComparison.OrdinalIgnoreCase)
+            && !Directory.Exists(candidate))
+        {
+            return candidate;
+        }
+
+        var stamp = UpdateClock.UtcDateTime.ToString("yyyyMMddHHmmssfff");
+        for (var i = 0; i < 1000; i++)
+        {
+            var suffix = i == 0 ? stamp : $"{stamp}-{i}";
+            var next = Path.Combine(backupRoot, $"{baseName}-{suffix}");
+            if (!string.Equals(NormalizeDirectoryPath(next), previousDir, StringComparison.OrdinalIgnoreCase)
+                && !Directory.Exists(next))
+            {
+                return next;
+            }
+        }
+
+        return Path.Combine(backupRoot, $"{baseName}-{Guid.NewGuid().ToString("N")[..8]}");
+    }
+
+    private static string ResolveBackupFolderName(UpdatePlan plan)
+    {
+        var baseId = plan.Manifest.ReleaseId ?? UpdateClock.UtcDateTime.ToString("yyyyMMddHHmmss");
+        return plan.Scope is UpdatePlanScope.OptionalModule or UpdatePlanScope.OptionalModuleUninstall
+            ? $"{baseId}-mod-{plan.TargetModuleId ?? "unknown"}-{UpdateClock.UtcDateTime:yyyyMMddHHmmssfff}"
+            : baseId;
+    }
+
+    private static void SetPendingSlot(UpdateState state, bool isModuleScope, PendingApply? pending)
+    {
+        if (isModuleScope)
+            state.PendingModuleApply = pending;
+        else
+            state.PendingApply = pending;
+    }
+
+    private bool RestorePendingEntries(PendingApply pending, RuntimeLayoutSnapshot layout)
+    {
+        var succeeded = true;
+        foreach (var entry in pending.Entries)
+        {
+            try
+            {
+                var target = ResolvePendingTarget(layout, entry);
+                if (entry.Existed)
+                {
+                    if (string.IsNullOrWhiteSpace(entry.BackupPath) || !File.Exists(entry.BackupPath))
+                    {
+                        // 用户关闭备份时没有可恢复副本：保留当前文件并视为已处理，避免 pendingApply 永久卡住。
+                        _log.Warn($"Rollback backup missing for {entry.Path}; leaving the current file in place.");
+                        continue;
+                    }
+
+                    Directory.CreateDirectory(Path.GetDirectoryName(target) ?? ".");
+                    File.Copy(entry.BackupPath, target, overwrite: true);
+                }
+                else if (File.Exists(target))
+                {
+                    File.Delete(target);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or UpdateException)
+            {
+                succeeded = false;
+                _log.Error($"Rollback failed for {entry.Path}: {ex.Message}");
+            }
+        }
+
+        return succeeded;
+    }
+
+    private static void RestoreCoreOnlySnapshot(UpdateState state, PendingApply pending)
+    {
+        var touchedPaths = new HashSet<string>(
+            pending.Entries.Select(static entry => entry.Path),
+            StringComparer.OrdinalIgnoreCase);
+
+        var optionalIds = UpdatePathRules.CollectOptionalModuleIds(manifest: null, state);
+        foreach (var key in pending.PreviousModuleVersions.Keys)
+        {
+            if (!string.Equals(key, "core", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(key, "resources", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(key, "acr", StringComparison.OrdinalIgnoreCase))
+            {
+                optionalIds.Add(key);
+            }
+        }
+
+        bool IsCorePath(string path)
+        {
+            if (touchedPaths.Contains(path))
+                return true;
+
+            var module = UpdatePathRules.GetModuleForPath(path);
+            return module is not null && !optionalIds.Contains(module);
+        }
+
+        state.ReleaseVersion = pending.PreviousReleaseVersion;
+        state.ReleaseId = pending.PreviousReleaseId;
+
+        var mergedManaged = state.ManagedFiles
+            .Where(path => !IsCorePath(path))
+            .ToList();
+        var seenManaged = new HashSet<string>(mergedManaged, StringComparer.OrdinalIgnoreCase);
+        foreach (var prev in pending.PreviousManagedFiles)
+        {
+            if (IsCorePath(prev) && seenManaged.Add(prev))
+                mergedManaged.Add(prev);
+        }
+        state.ManagedFiles = mergedManaged;
+
+        var mergedLocal = new Dictionary<string, LocalFileStamp>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in state.LocalFiles)
+        {
+            if (!IsCorePath(pair.Key))
+                mergedLocal[pair.Key] = pair.Value;
+        }
+        foreach (var pair in pending.PreviousLocalFiles)
+        {
+            if (IsCorePath(pair.Key))
+                mergedLocal[pair.Key] = pair.Value;
+        }
+        state.LocalFiles = mergedLocal;
+    }
+
+    private static void RestoreOptionalModuleSnapshot(UpdateState state, PendingApply pending, string moduleId)
+    {
+        bool IsTargetModulePath(string path) =>
+            string.Equals(UpdatePathRules.GetModuleForPath(path), moduleId, StringComparison.OrdinalIgnoreCase);
+
+        var mergedManaged = state.ManagedFiles
+            .Where(path => !IsTargetModulePath(path))
+            .ToList();
+        var seenManaged = new HashSet<string>(mergedManaged, StringComparer.OrdinalIgnoreCase);
+        foreach (var prev in pending.PreviousManagedFiles)
+        {
+            if (IsTargetModulePath(prev) && seenManaged.Add(prev))
+                mergedManaged.Add(prev);
+        }
+        state.ManagedFiles = mergedManaged;
+
+        var mergedLocal = new Dictionary<string, LocalFileStamp>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in state.LocalFiles)
+        {
+            if (!IsTargetModulePath(pair.Key))
+                mergedLocal[pair.Key] = pair.Value;
+        }
+        foreach (var pair in pending.PreviousLocalFiles)
+        {
+            if (IsTargetModulePath(pair.Key))
+                mergedLocal[pair.Key] = pair.Value;
+        }
+        state.LocalFiles = mergedLocal;
+
+        if (pending.PreviousModuleVersions.TryGetValue(moduleId, out var prevVersion))
+            state.ModuleVersions[moduleId] = prevVersion;
+        else
+            state.ModuleVersions.Remove(moduleId);
+    }
+
+    private static void CommitStateForScope(UpdatePlan plan, UpdateState state, LoaderConfig config)
+    {
+        switch (plan.Scope)
+        {
+            case UpdatePlanScope.All:
+                state.ReleaseVersion = plan.Manifest.ReleaseVersion;
+                state.ReleaseId = plan.Manifest.ReleaseId;
+                state.ManifestETag = plan.ManifestETag;
+                state.RuntimeRoot = plan.Layout.RuntimeRoot;
+                state.ManagedFiles = [.. plan.EffectivePaths];
+                state.LastUpdatedUtc = UpdateClock.UtcNow;
+                UpdateLocalFiles(plan, state);
+                break;
+
+            case UpdatePlanScope.CoreOnly:
+                var optionalIds = UpdatePathRules.CollectOptionalModuleIds(plan.Manifest, state);
+
+                bool IsPreservedOptional(string path)
+                {
+                    var module = UpdatePathRules.GetModuleForPath(path);
+                    return module is not null && optionalIds.Contains(module);
+                }
+
+                var nextManaged = state.ManagedFiles
+                    .Where(IsPreservedOptional)
+                    .ToList();
+                var seen = new HashSet<string>(nextManaged, StringComparer.OrdinalIgnoreCase);
+                foreach (var path in plan.EffectivePaths)
+                {
+                    if (seen.Add(path))
+                        nextManaged.Add(path);
+                }
+
+                var nextLocal = new Dictionary<string, LocalFileStamp>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pair in state.LocalFiles)
+                {
+                    if (IsPreservedOptional(pair.Key))
+                        nextLocal[pair.Key] = pair.Value;
+                }
+                foreach (var file in plan.EffectiveFiles)
+                {
+                    var target = UpdatePlanner.MapTarget(plan.Layout, file.Path);
+                    if (!FileHashing.TryReadStamp(target, out var stamp))
+                        continue;
+
+                    stamp.Size = file.Size;
+                    stamp.Sha256 = file.Sha256;
+                    nextLocal[file.Path] = stamp;
+                }
+
+                state.ReleaseVersion = plan.Manifest.ReleaseVersion;
+                state.ReleaseId = plan.Manifest.ReleaseId;
+                state.ManifestETag = plan.ManifestETag;
+                state.RuntimeRoot = plan.Layout.RuntimeRoot;
+                state.ManagedFiles = nextManaged;
+                state.LocalFiles = nextLocal;
+                state.LastUpdatedUtc = UpdateClock.UtcNow;
+                break;
+
+            case UpdatePlanScope.OptionalModule:
+                if (string.IsNullOrWhiteSpace(plan.TargetModuleId))
+                    break;
+
+                CommitOptionalModuleInstall(plan, state, plan.TargetModuleId);
+                state.PendingModuleApply = null;
+                break;
+
+            case UpdatePlanScope.OptionalModuleUninstall:
+                if (string.IsNullOrWhiteSpace(plan.TargetModuleId))
+                    break;
+
+                CommitOptionalModuleUninstall(plan, state, plan.TargetModuleId);
+                state.PendingModuleApply = null;
+                break;
+        }
+    }
+
+    private static void CommitOptionalModuleInstall(UpdatePlan plan, UpdateState state, string moduleId)
+    {
+        bool IsTarget(string path) =>
+            string.Equals(UpdatePathRules.GetModuleForPath(path), moduleId, StringComparison.OrdinalIgnoreCase);
+
+        var nextManaged = state.ManagedFiles.Where(path => !IsTarget(path)).ToList();
+        var seen = new HashSet<string>(nextManaged, StringComparer.OrdinalIgnoreCase);
+        foreach (var path in plan.EffectivePaths)
+        {
+            if (seen.Add(path))
+                nextManaged.Add(path);
+        }
+
+        foreach (var key in state.LocalFiles.Keys.Where(IsTarget).ToList())
+            state.LocalFiles.Remove(key);
+
+        foreach (var file in plan.EffectiveFiles)
+        {
+            var target = UpdatePlanner.MapTarget(plan.Layout, file.Path);
+            if (!FileHashing.TryReadStamp(target, out var stamp))
+                continue;
+
+            stamp.Size = file.Size;
+            stamp.Sha256 = file.Sha256;
+            state.LocalFiles[file.Path] = stamp;
+        }
+
+        state.ManagedFiles = nextManaged;
+        state.RuntimeRoot ??= plan.Layout.RuntimeRoot;
+        if (!string.IsNullOrWhiteSpace(plan.Manifest.ReleaseVersion))
+            state.ModuleVersions[moduleId] = plan.Manifest.ReleaseVersion;
+
+        if (state.EnabledOptionalModules is not null
+            && !state.EnabledOptionalModules.Contains(moduleId, StringComparer.OrdinalIgnoreCase))
+        {
+            state.EnabledOptionalModules.Add(moduleId);
+        }
+
+        state.LastUpdatedUtc = UpdateClock.UtcNow;
+    }
+
+    private static void CommitOptionalModuleUninstall(UpdatePlan plan, UpdateState state, string moduleId)
+    {
+        bool IsTarget(string path) =>
+            string.Equals(UpdatePathRules.GetModuleForPath(path), moduleId, StringComparison.OrdinalIgnoreCase);
+
+        state.ManagedFiles = state.ManagedFiles.Where(path => !IsTarget(path)).ToList();
+
+        foreach (var key in state.LocalFiles.Keys.Where(IsTarget).ToList())
+            state.LocalFiles.Remove(key);
+
+        state.ModuleVersions.Remove(moduleId);
+        state.EnabledOptionalModules?.RemoveAll(id => string.Equals(id, moduleId, StringComparison.OrdinalIgnoreCase));
+        state.LastUpdatedUtc = UpdateClock.UtcNow;
+    }
+
     private PendingApply CreatePendingApply(
         UpdatePlan plan,
         UpdateState state,
         LoaderConfig config,
         string backupDirectory,
         IProgress<UpdateProgress>? progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        PendingApply? previousPending)
     {
+        var isModuleScope = plan.Scope is UpdatePlanScope.OptionalModule or UpdatePlanScope.OptionalModuleUninstall;
+        var inheritPrevious = !isModuleScope && previousPending is { HasPreviousSnapshot: true };
+
         var pending = new PendingApply
         {
+            Scope = plan.Scope,
+            TargetModuleId = plan.TargetModuleId,
             BackupDirectory = backupDirectory,
             HasPreviousSnapshot = true,
-            PreviousReleaseVersion = state.ReleaseVersion,
-            PreviousReleaseId = state.ReleaseId,
-            PreviousManagedFiles = [.. state.ManagedFiles],
-            PreviousLocalFiles = state.LocalFiles.ToDictionary(
+            PreviousReleaseVersion = inheritPrevious ? previousPending!.PreviousReleaseVersion : state.ReleaseVersion,
+            PreviousReleaseId = inheritPrevious ? previousPending!.PreviousReleaseId : state.ReleaseId,
+            PreviousManagedFiles = inheritPrevious ? [.. previousPending!.PreviousManagedFiles] : [.. state.ManagedFiles],
+            PreviousLocalFiles = (inheritPrevious ? previousPending!.PreviousLocalFiles : state.LocalFiles).ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value,
+                StringComparer.OrdinalIgnoreCase),
+            PreviousModuleVersions = (inheritPrevious ? previousPending!.PreviousModuleVersions : state.ModuleVersions).ToDictionary(
                 pair => pair.Key,
                 pair => pair.Value,
                 StringComparer.OrdinalIgnoreCase),
         };
 
+        Dictionary<string, PendingApplyEntry>? previousByPath = null;
+        if (inheritPrevious)
+        {
+            previousByPath = new Dictionary<string, PendingApplyEntry>(StringComparer.OrdinalIgnoreCase);
+            foreach (var prevEntry in previousPending!.Entries)
+            {
+                if (!string.IsNullOrWhiteSpace(prevEntry.Path))
+                    previousByPath.TryAdd(prevEntry.Path, prevEntry);
+            }
+        }
+
+        var addedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var totalToBackup = plan.ToDownload.Count + plan.StaleManagedFiles.Count;
+        var backedUp = 0;
+
+        if (totalToBackup > 0)
+        {
+            progress?.Report(new UpdateProgress(
+                UpdateOperationPhase.BackingUp,
+                0,
+                totalToBackup,
+                0,
+                plan.DownloadBytes,
+                null));
+        }
+
         foreach (var file in plan.ToDownload)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            AddBackupEntry(pending, plan.Layout, config, backupDirectory, file.Path);
+            AddBackupEntry(pending, plan.Layout, config, backupDirectory, file.Path, previousByPath, addedPaths);
+            backedUp++;
+            progress?.Report(new UpdateProgress(
+                UpdateOperationPhase.BackingUp,
+                backedUp,
+                totalToBackup,
+                0,
+                plan.DownloadBytes,
+                file.Path));
         }
 
         foreach (var stale in plan.StaleManagedFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            AddBackupEntry(pending, plan.Layout, config, backupDirectory, stale);
+            AddBackupEntry(pending, plan.Layout, config, backupDirectory, stale, previousByPath, addedPaths);
+            backedUp++;
+            progress?.Report(new UpdateProgress(
+                UpdateOperationPhase.BackingUp,
+                backedUp,
+                totalToBackup,
+                0,
+                plan.DownloadBytes,
+                stale));
         }
 
-        progress?.Report(new UpdateProgress(
-            UpdateStage.Applying,
-            0,
-            plan.ToDownload.Count,
-            0,
-            plan.DownloadBytes,
-            "backing-up"));
+        if (inheritPrevious)
+        {
+            foreach (var prevEntry in previousPending!.Entries)
+            {
+                if (string.IsNullOrWhiteSpace(prevEntry.Path) || !addedPaths.Add(prevEntry.Path))
+                    continue;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                ClonePreviousBackupEntry(pending, plan.Layout, backupDirectory, prevEntry);
+            }
+        }
 
         return pending;
     }
@@ -337,12 +732,17 @@ internal sealed class UpdateInstaller
         RuntimeLayoutSnapshot layout,
         LoaderConfig config,
         string backupDirectory,
-        string path)
+        string path,
+        Dictionary<string, PendingApplyEntry>? previousByPath,
+        HashSet<string> addedPaths)
     {
-        foreach (var entry in pending.Entries)
+        if (!addedPaths.Add(path))
+            return;
+
+        if (previousByPath is not null && previousByPath.TryGetValue(path, out var prevEntry))
         {
-            if (string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase))
-                return;
+            ClonePreviousBackupEntry(pending, layout, backupDirectory, prevEntry);
+            return;
         }
 
         var target = UpdatePlanner.MapTarget(layout, path);
@@ -361,6 +761,35 @@ internal sealed class UpdateInstaller
             Path = path,
             Existed = existed,
             BackupPath = backupPath,
+            TargetPath = target,
+        });
+    }
+
+    private static void ClonePreviousBackupEntry(
+        PendingApply pending,
+        RuntimeLayoutSnapshot layout,
+        string backupDirectory,
+        PendingApplyEntry prevEntry)
+    {
+        string? newBackupPath = null;
+        if (prevEntry.Existed
+            && !string.IsNullOrWhiteSpace(prevEntry.BackupPath)
+            && File.Exists(prevEntry.BackupPath))
+        {
+            newBackupPath = Path.Combine(backupDirectory, "files", prevEntry.Path.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(newBackupPath) ?? ".");
+            File.Copy(prevEntry.BackupPath, newBackupPath, overwrite: true);
+        }
+
+        var target = !string.IsNullOrWhiteSpace(prevEntry.TargetPath)
+            ? prevEntry.TargetPath
+            : UpdatePlanner.MapTarget(layout, prevEntry.Path);
+
+        pending.Entries.Add(new PendingApplyEntry
+        {
+            Path = prevEntry.Path,
+            Existed = prevEntry.Existed,
+            BackupPath = newBackupPath,
             TargetPath = target,
         });
     }
@@ -425,11 +854,29 @@ internal sealed class UpdateInstaller
         return File.Exists(legacy) ? legacy : target;
     }
 
-    private int DeleteStaleFiles(UpdatePlan plan)
+    private int DeleteStaleFiles(
+        UpdatePlan plan,
+        IProgress<UpdateProgress>? progress,
+        long completedBytes,
+        long totalBytes)
     {
+        var totalStale = plan.StaleManagedFiles.Count;
+        if (totalStale == 0)
+            return 0;
+
+        progress?.Report(new UpdateProgress(
+            UpdateOperationPhase.Cleaning,
+            0,
+            totalStale,
+            completedBytes,
+            totalBytes,
+            null));
+
         var deleted = 0;
+        var processed = 0;
         foreach (var stale in plan.StaleManagedFiles)
         {
+            processed++;
             try
             {
                 var target = UpdatePlanner.MapTarget(plan.Layout, stale);
@@ -445,6 +892,14 @@ internal sealed class UpdateInstaller
             {
                 _log.Warn($"Could not delete stale managed file {stale}: {ex.Message}");
             }
+
+            progress?.Report(new UpdateProgress(
+                UpdateOperationPhase.Cleaning,
+                processed,
+                totalStale,
+                completedBytes,
+                totalBytes,
+                stale));
         }
 
         return deleted;
@@ -469,7 +924,8 @@ internal sealed class UpdateInstaller
         UpdateState state,
         RuntimeLayoutSnapshot layout,
         List<DownloadedFile> applied,
-        DownloadedFile?[] results)
+        DownloadedFile?[] results,
+        bool isModuleScope)
     {
         foreach (var item in applied)
         {
@@ -501,7 +957,8 @@ internal sealed class UpdateInstaller
             }
         }
 
-        if (!Rollback(state, layout))
+        var restored = isModuleScope ? RollbackModule(state, layout) : Rollback(state, layout);
+        if (!restored)
             _log.Warn("Rollback did not fully restore all files; the next launch will retry.");
     }
 
@@ -560,7 +1017,7 @@ internal sealed class UpdateInstaller
         return new Uri(fileBaseUri, string.Join('/', segments));
     }
 
-    private static void EnsureFreeSpace(UpdatePlan plan, string backupDirectory, string runtimeRoot)
+    private static void EnsureFreeSpace(UpdatePlan plan, string runtimeRoot)
     {
         try
         {
@@ -599,7 +1056,45 @@ internal sealed class UpdateInstaller
         }
     }
 
-    private void CleanupBackups(int keepBackupsDays)
+    private static void CleanupNewBackupDirectory(string backupDirectory, PendingApply? previousPending)
+    {
+        try
+        {
+            var fullBackup = NormalizeDirectoryPath(backupDirectory);
+            var fullPrevious = !string.IsNullOrWhiteSpace(previousPending?.BackupDirectory)
+                ? NormalizeDirectoryPath(previousPending.BackupDirectory)
+                : null;
+            if (string.Equals(fullBackup, fullPrevious, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            if (Directory.Exists(fullBackup))
+                Directory.Delete(fullBackup, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            // 清理临时备份目录是尽力而为。
+        }
+    }
+
+    private static void AddProtectedBackupDir(HashSet<string> set, string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        try
+        {
+            set.Add(NormalizeDirectoryPath(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // 忽略非法路径。
+        }
+    }
+
+    private static string NormalizeDirectoryPath(string path) =>
+        Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private void CleanupBackups(int keepBackupsDays, UpdateState? state = null)
     {
         try
         {
@@ -607,9 +1102,15 @@ internal sealed class UpdateInstaller
             if (!Directory.Exists(root))
                 return;
 
+            var protectedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            AddProtectedBackupDir(protectedDirs, state?.PendingApply?.BackupDirectory);
+            AddProtectedBackupDir(protectedDirs, state?.PendingModuleApply?.BackupDirectory);
+
             var directories = new DirectoryInfo(root)
                 .GetDirectories()
-                .OrderByDescending(directory => directory.CreationTimeUtc)
+                .Where(dir => !dir.Name.StartsWith("loader-", StringComparison.OrdinalIgnoreCase)
+                    && !protectedDirs.Contains(NormalizeDirectoryPath(dir.FullName)))
+                .OrderByDescending(static directory => directory.CreationTimeUtc)
                 .ToArray();
 
             var cutoff = UpdateClock.UtcDateTime.AddDays(-keepBackupsDays);

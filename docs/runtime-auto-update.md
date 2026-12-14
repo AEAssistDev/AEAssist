@@ -1,6 +1,6 @@
 # 运行时自动更新
 
-Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时，Loader 启动时先读取 COS 上的 `versions.json`，把可选版本列在启动窗口里，**默认选中最新版但不自动加载**；用户确认后只下载该版本里必需的 `Core/` 与用户勾选的可选包（默认含 `Timelines/`，不含时间轴创作 CLI `TimelineSkills/`），再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退。更新失败时窗口保留，可重试或改用已安装版本。
+Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时，Loader 启动时先读取 COS 上的 `versions.json` 与默认版本（`latest`）的 `manifest.json`，巡检本地内容后停在管理窗口里，**默认选中最新版但不自动加载**；Core（必需组件 + 内置 ACR）与每个可选内容包（如官方时间轴数据 `Timelines/`、时间轴创作 CLI `TimelineSkills/`）各自独立展示状态、独立安装/更新/卸载，用户确认启动后再加载 Core。已安装最新版时窗口仍会保留，用户可以选择旧版本回退或单独维护可选包。更新失败时窗口保留，可重试或改用已安装版本。
 
 ## 主界面版本号
 
@@ -21,20 +21,20 @@ Debug 构建始终直接加载本地 Core。Release 构建启用自动更新时�
 
 ```
 Load config + runtime state
-  → apply pending rollback (if any)
-  → GET versions.json
-  → show version chooser (latest selected; installed/latest tagged)
-  → user confirms
-  → GET <version>/manifest.json
-  → plan (compare local managed files by size+sha256)
-  → download changed files to target.tmp-<guid>, hash/size verify, move
-  → backup replaced + stale files, write pendingApply/runtime-state
-  → delete stale managed files (version switch rollback restores them)
+  → apply pending rollback (pendingModuleApply / stale pendingApply)
+  → GET versions.json + GET <selected>/manifest.json
+  → inspect Core & optional modules independently → show Ready manager window
+  → user may install/update/uninstall optional modules or update Core only (stays in Ready)
+  → user launches ("Update & Launch" / "Launch AEAssist4" / "Launch Installed")
+  → if Core changed: plan (Core scope) → backup → download (chunked progress) → verify & move → delete stale → pendingApply
   → CoreBridge.Load(runtimeRoot) + CoreEntry.Initialize(..., runtimeRoot)
-  → success: confirm pending, cleanup backups/temp; failure: keep window
+  → success: ConfirmCoreLoaded (set Completed, clear pendingApply, cleanup backups/temp)
+  → failure: rollback & retry once or return to Ready with error banner
 ```
 
-- **启用更新时先选版本再加载**：`Start()` 只探测索引，不加载 Core；窗口里的「更新并加载」/「加载已安装版本」才触发 `Complete`。
+- **启用更新时先管理再加载**：`Start()` 探测索引与清单，若检测到 `latest` 携带更高版本的 `loader` 自举包且 `autoUpdateLoader=true`，会自动完成 Loader 文件替换（Windows 锁盘时走同目录改名旁路 `*.loader-old-*` 并于下次启动清理），随后停在管理窗口；用户可在 `/xlplugins` 重载插件使新 Loader 生效。可选包操作就地完成并停在窗口；只有用户触发启动动作才加载 Core。
+- **Loader 单向自举**：`AEAssist4.Loader` 保持 `AssemblyVersion=0.0.0.1`，构建期将 `version.json` 写入 `AssemblyMetadata("LoaderReleaseVersion")`。自举更新只从 `latest` 升级、永不随回退旧版 Core 而降级。
+- **单包独立作用域**：更新或卸载可选包使用独立事务槽 `pendingModuleApply`，只更新 `moduleVersions[id]` 与该包的受管文件，不触碰 Core 版本与 `pendingApply`；`UpdateCoreOnly` 同样保留已有可选包的受管文件与版本记录。
 - **就地更新**：目标是当前解析出的运行时根（Loader 目录或 `{ConfigDir}/Runtime`），不创建 `Runtime/Staging`。
 - **目录布局与发布包一致**：新版本不再分发独立的 `Resources/`；Loader 仍兼容旧清单中的该目录。清单里的 `Core/`、`TimelineSkills/`、`Timelines/`、`ACR/` 一律落到运行时根下的同名子目录；`CoreDirectory` 在全新安装时就是 `{root}/Core`，`Core/*` 不会再平铺到 Loader 旁边。读取侧仍兼容平铺与旧 `AEAssist4/` 布局，更新成功后安装器把这些平铺受管文件迁入 `Core/`。
 - **只删受管文件**：state 记录上次成功发布的 `managedFiles`；版本切换时只删除「上次受管、本次清单没有」的文件，且限定 `Core/`、`Resources/`、`TimelineSkills/`、`Timelines/_baseline/` 与本次清单中 ACR 包目录。用户配置 `Config/`、日志 `Log/` 与第三方时间轴仓库 `Timelines/<其它仓库>/` 不受影响。
@@ -65,6 +65,7 @@ Load config + runtime state
 ```json
 {
   "autoUpdate": false,
+  "autoUpdateLoader": true,
   "indexUrl": "https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json",
   "selectedVersion": "1.0.1",
   "backupBeforeUpdate": true,
@@ -75,20 +76,18 @@ Load config + runtime state
 - Debug 构建忽略 `autoUpdate`，不创建或改写共享配置。Release 构建默认 `autoUpdate=true`，可通过配置关闭。跳过更新时不显示检查或版本选择窗口；本地 Core 加载失败仍会显示错误。
 - `selectedVersion` 记录用户上次选择的版本；每次启动仍默认选中 `latest`，用户手动切换时才写回。
 - 环境变量覆盖：`AEASSIST4_INDEX_URL`（索引地址，便于测试前缀）、`AEASSIST4_SKIP_UPDATE=1`（本次强制跳过版本选择）；旧变量 `AEASSIST4_MANIFEST_URL` 会迁移为索引地址。
-- 运行期状态：`{ConfigDir}/runtime-state.json`，记录 `runtimeRoot`、`releaseVersion`、`managedFiles`、`pendingApply`。
+- 运行期状态：`{ConfigDir}/runtime-state.json`，记录 `runtimeRoot`、`releaseVersion`、`moduleVersions`、`managedFiles`、`pendingApply`、`pendingModuleApply`。
 - 日志：`{ConfigDir}/Updater.log`（超过 2 MB 自动裁剪）；失败的详细信息同时写入 Dalamud 日志。
 
 ## 更新窗口
 
-启动窗口（纯 `ImGui` + `ImRaii`，Loader 不引用 Core / `ImGuiEx`）：
+启动管理窗口（独立 `LoaderTheme` 浮岛风格，纯 `ImGui` + `ImRaii`，不依赖 Core / `ImGuiEx`）：
 
-- 列出 `versions.json` 的版本，标记「最新」「已安装」，默认选中 `latest`；可刷新索引。
-- 「更新并加载」下载选中版本；选中的是已安装版本时显示「加载已安装版本」。
-- **可选内容包**：清单 `optionalModules` 声明的按需内容（官方时间轴数据默认勾选；时间轴创作 CLI 默认不勾，约 28 MB）以复选框列出体积与文件数。取消勾选即不下载，并删除该包此前由 Loader 管理的文件；选择记录在 `runtime-state.json`，之后重新勾选会再次下载。只装必需内容时下载量约 12 MB，装默认内容约 16 MB。
-- 「使用已安装版本」跳过下载，直接加载本地 Core（先回滚未完成的 `pendingApply`）。
-- 下载阶段显示进度、文件数与当前文件，可取消并改用已安装版本。
-- 任何失败都保留窗口，提供「重试」与（本地有 Core 时）「使用已安装版本」。
-- Core 本身加载失败时窗口保留；若刚应用过更新，Loader 自动回滚并重试一次。
+- **主程序 (Core) 卡片**：显示当前已装版本、状态胶囊（已是最新 / 可更新 / 可回退 / 待启动 / 需修复 / 未安装）、目标版本下拉框与仅 Core 差量大小；支持「仅更新主程序」停留在窗口，或底部直接「更新并启动」。
+- **可选内容包列表**：每个 `optionalModules` 条目独立成卡，展示各自已装版本、体积与差量，提供独立的「安装 / 更新 / 修复」与「卸载」按钮，操作后停留在窗口。
+- **批量更新**：当主程序与已安装可选包中有 2 项及以上存在更新时，底部显示「全部更新」（仅更新已安装组件，不自动安装未装包）。
+- **活动进度与回执**：准备/备份/下载/写入/清理阶段展示实时字节进度与当前文件，下载阶段支持取消并安全回到面板；任何错误均以红色提示卡片保留窗口，可重试或改用已安装版本继续。
+- Core 本身加载失败时保留窗口；若刚应用过更新，Loader 自动回滚并重试一次。
 - 文案键与中英文案见 `src/AEAssist4.Loader/Updater/LoaderLocalization.cs` 与 `Updater/loader-loc.json`。
 
 ## 发布工具
