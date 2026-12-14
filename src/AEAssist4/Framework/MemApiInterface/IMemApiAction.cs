@@ -100,6 +100,8 @@ public interface IMemApiAction
     uint CurrentCastingActionId();
     /// <summary>为仍匹配的本地玩家撤掉动作队列、取消当前读条并关闭自动攻击。来源不可用时跳过对应步骤。</summary>
     void SuppressCombatActions(ulong expectedPlayerId) { }
+    /// <summary>为仍匹配的本地玩家取消当前读条并清掉原生待发队列（不关闭自动攻击，忽略坐骑与任务道具读条）。实际触发取消时返回 true。</summary>
+    bool TryCancelCast(ulong expectedPlayerId) => false;
     /// <summary>动作咏唱时长毫秒; 瞬发动作是 0 (真实事实, 不是缺失)</summary>
     long GetCastTimeMs(uint spellId);
 

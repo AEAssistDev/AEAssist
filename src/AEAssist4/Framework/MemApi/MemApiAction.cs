@@ -593,6 +593,28 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             ui->WeaponState.AutoAttackState.Set(false);
     }
 
+    public unsafe bool TryCancelCast(ulong expectedPlayerId)
+    {
+        if (_objectTable.LocalPlayer is not { Address: not 0 } player || player.EntityId != expectedPlayerId)
+            return false;
+        if (NativeBattleCast.Read(player.Address) is not { IsCasting: true } cast)
+            return false;
+        if (cast.ActionType is (byte)ActionType.Mount or (byte)ActionType.EventItem)
+            return false;
+
+        var ui = UIState.Instance();
+        if (ui == null || Hotbar.MemberFunctionPointers.CancelCast == null)
+            return false;
+
+        // ActionQueued 是原生队列的有效位；先清除以免断条后立刻触发待发技能。
+        var manager = ReadableInstance();
+        if (manager != null && manager->ActionQueued)
+            manager->ActionQueued = false;
+
+        ui->Hotbar.CancelCast();
+        return true;
+    }
+
     // ── 道具 / 药水 ───────────────────────────────────────────────────
 
     // 道具不走动作采样: 复唱按 ActionType.Item 直接问复唱计时器, 不自己算 recast group,

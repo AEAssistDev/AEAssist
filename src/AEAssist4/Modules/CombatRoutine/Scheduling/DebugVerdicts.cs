@@ -23,9 +23,9 @@ public readonly record struct SubmitVerdict(
     // 发生时刻（帧时间轴）。
     long AtMs);
 
-// 新读条被 BMR 走位信号或最长读条时限暂缓。
+// 新读条被 BMR 走位信号、强断读条提示或最长读条时限暂缓。
 internal readonly record struct CastBlockVerdict(ActionCatalogKey ActionKey, uint? ActualId, long CastTimeMs,
-    long? MaxCastTimeMs, bool Movement, long AtMs);
+    long? MaxCastTimeMs, bool Movement, long AtMs, bool ForceCancelCast = false);
 
 // 最近一次提交的减伤及其触发依据，保留命中时刻与已确认的受击目标。
 internal readonly record struct MitigationVerdict(ActionCatalogKey ActionKey, uint ActualId,
@@ -206,9 +206,9 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
         Advance(atMs);
     }
 
-    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs)
+    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs, bool forceCancelCast = false)
     {
-        _castBlock = new(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs);
+        _castBlock = new(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs, forceCancelCast);
         Advance(atMs);
     }
 

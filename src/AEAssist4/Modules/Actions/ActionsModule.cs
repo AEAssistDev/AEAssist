@@ -68,6 +68,8 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
         UiText.Label(App.Loc("actions.movement")); // 移动
         changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_peloton"), settings.AutoPeloton, value => settings.AutoPeloton = value); // 自动速行
         UiTooltip.ForLast(App.Loc("actions.auto_peloton_hint")); // 战斗调度开启时，远敏在 PvE 非战斗移动中自动使用速行
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_anti_knockback"), settings.AutoAntiKnockback, value => settings.AutoAntiKnockback = value); // 自动防击退
+        UiTooltip.ForLast(App.Loc("actions.auto_anti_knockback_hint")); // 启用战斗调度且接入 BossModReborn 时，在预测击退前自动使用亲疏自行或沉稳咏唱
 
         UiLayout.Spacer();
         UiLayout.Divider();

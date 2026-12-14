@@ -37,6 +37,8 @@ public sealed class CombatRoutineSettings
     public RaiseTargetScope RaiseScope { get; set; } = RaiseTargetScope.PartyOnly;
     // 在非战斗移动时自动使用速行。
     public bool AutoPeloton { get; set; }
+    // 在副本战斗中收到 BMR 击退预测时自动使用亲疏自行或沉稳咏唱。
+    public bool AutoAntiKnockback { get; set; }
     // 在 PvE 战斗内外维持坦克盾姿。
     public bool AutoTankStance { get; set; }
     // 在 PvE 战斗中自动打断敌人的可打断读条，按当前职能读取对应开关。
