@@ -30,7 +30,9 @@ public sealed record ExtractedHandlerEffects(
     IReadOnlyList<string> IntsRead,
     IReadOnlyList<string> IntsWritten,
     bool CallsHoldBurst,
-    bool CallsReleaseBurst)
+    bool CallsReleaseBurst,
+    IReadOnlyList<string>? OnceGuardFlags = null,
+    IReadOnlyList<string>? FlagsCleared = null)
 {
     /// <summary>无副作用的空摘要实例。</summary>
     public static ExtractedHandlerEffects Empty { get; } = new(
@@ -43,7 +45,9 @@ public sealed record ExtractedHandlerEffects(
         [],
         [],
         CallsHoldBurst: false,
-        CallsReleaseBurst: false);
+        CallsReleaseBurst: false,
+        OnceGuardFlags: [],
+        FlagsCleared: []);
 }
 
 /// <summary>单个回调处理方法的源码范围与传递副作用元数据。</summary>

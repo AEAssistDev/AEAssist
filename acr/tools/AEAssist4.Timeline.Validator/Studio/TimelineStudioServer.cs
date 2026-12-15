@@ -847,6 +847,10 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
         var backupPaths = new List<string>();
         var doBackup = body.Backup ?? true;
         string? deployTempDir = null;
+        JobPlanProjection? savedProjection = null;
+        IReadOnlyList<ParseJobDiagnosticProjection>? savedParseDiagnostics = null;
+        IReadOnlyList<LoadedScriptState>? reloadedScripts = null;
+        string? reloadedJobJson = null;
 
         try
         {
@@ -954,13 +958,65 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
                     savedPaths.AddRange(deployResult.DeployedFiles);
                     backupPaths.AddRange(deployResult.BackupFiles);
                 }
+
+                // 保存/部署落盘后立即自动重载并确定性解析最新脚本与投影，省去用户再手动点重载/重新解析。
+                if (effectiveJobJson is not null)
+                {
+                    var resolvedEncPath = targetEncPath ?? currentEnc;
+                    var resolvedJobPath = targetJobPath ?? currentJob;
+                    var effectiveEncText = body.EncounterJson;
+                    if (effectiveEncText is null && resolvedEncPath is not null && File.Exists(resolvedEncPath))
+                        effectiveEncText = await File.ReadAllTextAsync(resolvedEncPath, _cts.Token).ConfigureAwait(false);
+
+                    IReadOnlyList<(string RelativePath, string Content)>? parseOverrides = scriptOverrides;
+                    if (mode == "inplace" && resolvedJobPath is not null && File.Exists(resolvedJobPath))
+                    {
+                        reloadedJobJson = await File.ReadAllTextAsync(resolvedJobPath, _cts.Token).ConfigureAwait(false);
+                        var (_, _, diskScriptPaths) = StudioWorkspaceDiscovery.TryInspectJob(reloadedJobJson);
+                        if (diskScriptPaths.Count > 0)
+                        {
+                            var jobDir = Path.GetDirectoryName(resolvedJobPath)!;
+                            var loadedList = new List<LoadedScriptState>(diskScriptPaths.Count);
+                            var diskOverrides = new List<(string RelativePath, string Content)>(diskScriptPaths.Count);
+                            foreach (var rawScript in diskScriptPaths)
+                            {
+                                if (TimelineDocumentValidator.TryValidateRelativeScriptPath(rawScript, out var cleanRel, out _)
+                                    && _pathGuard.TryResolveSafePath(cleanRel, StudioPathGuard.AllowedScriptExtensions, requireInAllowedRoots: true, jobDir, out var safeScriptPath, out _))
+                                {
+                                    var content = File.Exists(safeScriptPath)
+                                        ? await File.ReadAllTextAsync(safeScriptPath, _cts.Token).ConfigureAwait(false)
+                                        : string.Empty;
+                                    loadedList.Add(new LoadedScriptState(safeScriptPath, cleanRel, content));
+                                    diskOverrides.Add((cleanRel, content));
+                                }
+                            }
+                            reloadedScripts = loadedList;
+                            parseOverrides = diskOverrides;
+                        }
+                    }
+
+                    var jobTextToParse = reloadedJobJson ?? effectiveJobJson;
+                    var parseRes = await Task.Run(
+                        () => _discovery.ParseJobDraft(effectiveEncText, resolvedEncPath, jobTextToParse, resolvedJobPath, parseOverrides),
+                        _cts.Token).ConfigureAwait(false);
+                    savedProjection = parseRes.Projection;
+                    savedParseDiagnostics = parseRes.Diagnostics;
+                }
             }
             finally
             {
                 _validatorGate.Release();
             }
 
-            var okPayload = new SaveSuccessResponse(true, savedPaths, backupPaths, l1Report);
+            var okPayload = new SaveSuccessResponse(
+                true,
+                savedPaths,
+                backupPaths,
+                l1Report,
+                savedProjection,
+                savedParseDiagnostics,
+                reloadedScripts,
+                reloadedJobJson);
             await WriteRawJsonAsync(response, HttpStatusCode.OK, JsonSerializer.Serialize(okPayload, ReportJsonOptions))
                 .ConfigureAwait(false);
         }

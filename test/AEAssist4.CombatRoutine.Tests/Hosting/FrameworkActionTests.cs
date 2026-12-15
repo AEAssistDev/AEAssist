@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -396,26 +397,54 @@ public sealed class FrameworkActionTests
             Assert.True(dispatcher.Dispatch(new Binding(BindingKind.Mutation, FrameworkInterrupt.Enable), sessionKey).Accepted);
             Assert.True(routine.IsAutoInterruptEnabled);
 
-            var tempTimelines = Path.Combine(Path.GetTempPath(), "ae4-int-tl-" + Guid.NewGuid().ToString("N"));
-            var defaultDir = Path.Combine(tempTimelines, "default");
-            Directory.CreateDirectory(defaultDir);
+            var tempRoot = Path.Combine(Path.GetTempPath(), "ae4-int-tl-" + Guid.NewGuid().ToString("N"));
+            var tempTimelines = Path.Combine(tempRoot, "Timelines");
+            var encDir = Path.Combine(tempTimelines, "encounters", "default");
+            var defaultDir = Path.Combine(tempTimelines, "jobs", "default", "rot.int");
+            var scriptsDir = Path.Combine(defaultDir, "scripts");
+            Directory.CreateDirectory(encDir);
+            Directory.CreateDirectory(scriptsDir);
             try
             {
-                // 通过时间轴下发 interrupt.off，本轮内抑制宿主自动打断，且不覆盖用户持久化开关；随后由 interrupt.on 恢复。
-                var tlPath = Path.Combine(defaultDir, "interrupt.json");
-                File.WriteAllText(tlPath, """
+                const string encJson = """
                     {
                       "schemaVersion": 4,
+                      "kind": "encounter",
+                      "id": "interrupt-enc",
+                      "schedule": { "lengthMs": 60000 }
+                    }
+                    """;
+                File.WriteAllText(Path.Combine(encDir, "interrupt-enc.encounter.json"), encJson);
+                using var encDoc = JsonDocument.Parse(encJson);
+                var encHash = TimelineScheduleHash.Of(
+                    TimelineScheduleReader.Read(encDoc.RootElement.GetProperty("schedule"), "interrupt-enc"));
+
+                // 通过时间轴下发 interrupt.off，本轮内抑制宿主自动打断，且不覆盖用户持久化开关；随后由 interrupt.on 恢复。
+                File.WriteAllText(Path.Combine(scriptsDir, "InterruptControl.cs"), """
+                    using AEAssist4.CombatRoutine.Contracts;
+
+                    namespace TimelineScripts;
+
+                    public sealed class InterruptControlScript : ITimelineJobScript
+                    {
+                        public void Configure(ITimelineJobPlan plan)
+                        {
+                            plan.Phases("*");
+                            plan.OnPhaseEnter("*").ApplyMutation("interrupt.off");
+                            plan.AtPhaseTime("*", 200, windowMs: 200).ApplyMutation("interrupt.on");
+                        }
+                    }
+                    """);
+                var tlPath = Path.Combine(defaultDir, "interrupt.job.json");
+                File.WriteAllText(tlPath, $$"""
+                    {
+                      "schemaVersion": 4,
+                      "kind": "job",
                       "acrId": "rot.int",
-                      "variables": [],
-                      "root": {
-                        "kind": "sequence",
-                        "children": [
-                          { "kind": "action", "actions": [ { "kind": "setting", "mutationKey": "interrupt.off" } ] },
-                          { "kind": "delay", "durationMs": 200 },
-                          { "kind": "action", "actions": [ { "kind": "setting", "mutationKey": "interrupt.on" } ] }
-                        ]
-                      }
+                      "id": "interrupt-test",
+                      "encounterId": "interrupt-enc",
+                      "encounterHash": "{{encHash}}",
+                      "scripts": [ "scripts/InterruptControl.cs" ]
                     }
                     """);
                 routine.SetTimelinesDirectory(tempTimelines);
@@ -433,8 +462,8 @@ public sealed class FrameworkActionTests
             }
             finally
             {
-                if (Directory.Exists(tempTimelines))
-                    Directory.Delete(tempTimelines, recursive: true);
+                if (Directory.Exists(tempRoot))
+                    Directory.Delete(tempRoot, recursive: true);
             }
         }
         finally

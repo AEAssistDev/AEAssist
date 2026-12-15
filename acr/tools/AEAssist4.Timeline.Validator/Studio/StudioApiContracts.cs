@@ -66,12 +66,16 @@ internal sealed record SaveErrorResponse(
     [property: JsonPropertyName("error")] string Error,
     [property: JsonPropertyName("validation")] ValidationReport Validation);
 
-/// <summary>Studio 保存或部署成功响应载荷。</summary>
+/// <summary>Studio 保存或部署成功响应载荷（可选附带重读重解析后的最新脚本投影与诊断）。</summary>
 internal sealed record SaveSuccessResponse(
     [property: JsonPropertyName("ok")] bool Ok,
     [property: JsonPropertyName("savedPaths")] IReadOnlyList<string> SavedPaths,
     [property: JsonPropertyName("backupPaths")] IReadOnlyList<string> BackupPaths,
-    [property: JsonPropertyName("validation")] ValidationReport Validation);
+    [property: JsonPropertyName("validation")] ValidationReport Validation,
+    [property: JsonPropertyName("projection"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JobPlanProjection? Projection = null,
+    [property: JsonPropertyName("parseDiagnostics"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ParseJobDiagnosticProjection>? ParseDiagnostics = null,
+    [property: JsonPropertyName("scripts"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<LoadedScriptState>? Scripts = null,
+    [property: JsonPropertyName("jobJson"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? JobJson = null);
 
 /// <summary>Studio 重新解析职业脚本并构建只读计划投影的请求载荷。</summary>
 internal sealed record ParseJobRequest
@@ -131,7 +135,10 @@ internal sealed record LoadedEncounterState(string Path, string Json, string? En
 internal sealed record LoadedJobState(string Path, string Json, string? AcrId, string? EncounterId);
 
 /// <summary>当前会话已加载的 C# 扩展脚本内容。</summary>
-internal sealed record LoadedScriptState(string Path, string RelativePath, string Content);
+internal sealed record LoadedScriptState(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("relativePath")] string RelativePath,
+    [property: JsonPropertyName("content")] string Content);
 
 /// <summary>已加载的职业配置档案元信息。</summary>
 internal sealed record DiscoveredJobProfileInfo(

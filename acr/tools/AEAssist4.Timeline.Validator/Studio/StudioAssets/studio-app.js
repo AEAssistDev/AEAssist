@@ -19,26 +19,20 @@
     S.state.toastTimer = setTimeout(() => { el.classList.remove('show'); }, 3400);
   };
 
-  function showHelpForButton(btn, pin = false) {
-    const key = btn && btn.dataset && btn.dataset.help;
+  function showHelpForElement(el) {
+    const key = el && el.dataset && el.dataset.help;
     if (!key) return;
     const topics = S.HELP_TOPICS[S.state.lang] || S.HELP_TOPICS['zh-CN'];
     const pair = topics[key] || S.HELP_TOPICS['en'][key];
     if (!pair) return;
 
-    if (S.state.helpHideTimer) { clearTimeout(S.state.helpHideTimer); S.state.helpHideTimer = null; }
-    if (S.state.helpPinnedBtn && S.state.helpPinnedBtn !== btn) S.state.helpPinnedBtn.classList.remove('active');
-    if (pin) {
-      S.state.helpPinnedBtn = btn;
-      btn.classList.add('active');
-    }
-
+    S.state.helpActiveEl = el;
     const tip = $('helpTooltip');
     $('helpTooltipTitle').textContent = pair[0];
     $('helpTooltipDesc').textContent = pair[1];
     tip.classList.add('open');
 
-    const rect = btn.getBoundingClientRect(), tipRect = tip.getBoundingClientRect();
+    const rect = el.getBoundingClientRect(), tipRect = tip.getBoundingClientRect();
     let left = rect.left + rect.width / 2 - tipRect.width / 2;
     let top = rect.bottom + 8;
     if (left + tipRect.width > window.innerWidth - 10) left = window.innerWidth - tipRect.width - 10;
@@ -49,19 +43,27 @@
     tip.style.top = `${Math.round(top)}px`;
   }
 
-  function hideHelpTooltip(force = false) {
-    if (!force && S.state.helpPinnedBtn) return;
-    if (S.state.helpPinnedBtn) { S.state.helpPinnedBtn.classList.remove('active'); S.state.helpPinnedBtn = null; }
+  function scheduleHelpForElement(el) {
+    if (S.state.helpHoverTimer) { clearTimeout(S.state.helpHoverTimer); S.state.helpHoverTimer = null; }
+    if (!el || !el.dataset || !el.dataset.help) return;
+    if (S.state.helpActiveEl === el && $('helpTooltip').classList.contains('open')) return;
+    S.state.helpHoverTimer = setTimeout(() => {
+      S.state.helpHoverTimer = null;
+      if (document.contains(el)) showHelpForElement(el);
+    }, 150);
+  }
+
+  function hideHelpTooltip() {
+    if (S.state.helpHoverTimer) { clearTimeout(S.state.helpHoverTimer); S.state.helpHoverTimer = null; }
+    S.state.helpActiveEl = null;
     $('helpTooltip').classList.remove('open');
   }
 
-  S.makeHelpBtn = function (helpKey) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'help-q';
-    b.dataset.help = helpKey;
-    b.textContent = '?';
-    return b;
+  S.attachHelp = function (el, helpKey, markLabel = false) {
+    if (!el || !helpKey) return el;
+    el.dataset.help = helpKey;
+    if (markLabel) el.classList.add('has-help');
+    return el;
   };
 
   function updateHeaderIndicators() {
@@ -486,6 +488,12 @@
   async function saveChanges(mode) {
     const isEncOnly = S.state.editMode === 'encounter', sendEnc = !!S.state.encounterDoc, sendJob = !isEncOnly && !!S.state.jobDoc;
     if (!sendEnc && !sendJob) return;
+    const editorEl = $('scriptEditor');
+    const prevScriptPath = S.state.activeScriptPath;
+    const prevScrollTop = editorEl ? editorEl.scrollTop : 0;
+    const prevSelStart = editorEl ? editorEl.selectionStart : 0;
+    const prevSelEnd = editorEl ? editorEl.selectionEnd : 0;
+    const wasScriptsTab = S.state.activeTab === 'scripts';
     S.showToast(mode === 'deploy' ? t('toast.deploying') : t('toast.saving'));
     try {
       await syncEncounterHashIfNeeded();
@@ -514,12 +522,57 @@
           repository: deployRepo
         })
       });
-      if (sendEnc) S.state.encounterDirty = false; if (sendJob) S.state.jobDirty = false;
+      if (sendEnc) S.state.encounterDirty = false;
+      if (sendJob) S.state.jobDirty = false;
+      if (res.validation) { S.state.lastReport = res.validation; }
+
+      const nextSrv = await apiJson('/api/state');
+      S.state.serverState = nextSrv;
+
+      let reparsedJob = false;
+      if (sendJob) {
+        if (mode === 'inplace') {
+          const freshJobJson = res.jobJson || (nextSrv.job && nextSrv.job.json);
+          if (freshJobJson) S.state.jobDoc = JSON.parse(freshJobJson);
+          const freshScripts = Array.isArray(res.scripts) ? res.scripts : (Array.isArray(nextSrv.scripts) ? nextSrv.scripts : null);
+          if (freshScripts) {
+            S.state.scripts = freshScripts.map(s => ({ relativePath: s.relativePath, content: s.content || '', path: s.path || '' }));
+            S.state.activeScriptPath = S.state.scripts.some(s => s.relativePath === prevScriptPath)
+              ? prevScriptPath
+              : (S.state.scripts.length > 0 ? S.state.scripts[0].relativePath : '');
+          }
+        }
+        if (res.projection !== undefined || res.parseDiagnostics !== undefined || mode === 'inplace') {
+          S.state.projection = res.projection ?? (mode === 'inplace' ? nextSrv.projection : S.state.projection) ?? null;
+          S.state.parseDiagnostics = res.parseDiagnostics ?? (mode === 'inplace' ? nextSrv.parseDiagnostics : []) ?? [];
+          reparsedJob = true;
+        }
+      }
+
       updateHeaderIndicators();
-      if (res.validation) { S.state.lastReport = res.validation; renderReportTab(); }
+      S.renderAll();
+
+      if (wasScriptsTab && editorEl && S.state.activeScriptPath === prevScriptPath) {
+        requestAnimationFrame(() => {
+          editorEl.scrollTop = prevScrollTop;
+          $('scriptGutter').scrollTop = prevScrollTop;
+          $('scriptBackdrop').scrollTop = prevScrollTop;
+          try { editorEl.setSelectionRange(prevSelStart, prevSelEnd); } catch {}
+        });
+      }
+
       const savedCount = (res.savedPaths || []).length, bakCount = (res.backupPaths || []).length;
-      S.showToast(mode === 'deploy' ? t('toast.deployed', savedCount, bakCount) : t('toast.saved', savedCount, bakCount), 'ok');
-      S.state.serverState = await apiJson('/api/state');
+      const errCount = (S.state.parseDiagnostics || []).filter(d => d.severity === 'error').length;
+      if (mode === 'deploy') {
+        S.showToast(t('toast.deployed', savedCount, bakCount), 'ok');
+      } else if (reparsedJob && errCount > 0) {
+        S.openDrawerTab('scripts');
+        S.showToast(t('toast.reparsedErr', errCount), 'err');
+      } else if (reparsedJob) {
+        S.showToast(t('toast.savedAndParsed', savedCount), 'ok');
+      } else {
+        S.showToast(t('toast.saved', savedCount, bakCount), 'ok');
+      }
     } catch (err) {
       if (err.payload && err.payload.validation) { S.state.lastReport = err.payload.validation; renderReportTab(); S.openDrawerTab('report'); }
       S.showToast(err.message, 'err');
@@ -537,7 +590,7 @@
     $('morePopover').classList.remove('open'); $('rawModal').classList.add('open');
   }
 
-  window.addEventListener('scroll', () => hideHelpTooltip(true), { passive: true });
+  window.addEventListener('scroll', hideHelpTooltip, { passive: true });
   let resizeFitTimer = null;
   window.addEventListener('resize', () => {
     if (S.state.userZoomManual) return;
@@ -546,29 +599,32 @@
   });
 
   document.addEventListener('mouseover', ev => {
-    const btn = ev.target.closest && ev.target.closest('.help-q');
-    if (btn && !S.state.helpPinnedBtn) showHelpForButton(btn, false);
+    const el = ev.target && ev.target.closest && ev.target.closest('[data-help]');
+    if (!el) return;
+    scheduleHelpForElement(el);
   });
   document.addEventListener('mouseout', ev => {
-    const btn = ev.target.closest && ev.target.closest('.help-q');
-    if (btn && !S.state.helpPinnedBtn) S.state.helpHideTimer = setTimeout(() => hideHelpTooltip(false), 120);
+    const el = ev.target && ev.target.closest && ev.target.closest('[data-help]');
+    if (!el) return;
+    const toEl = ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('[data-help]');
+    if (toEl === el) return;
+    hideHelpTooltip();
   });
+  document.addEventListener('focusin', ev => {
+    const el = ev.target && ev.target.closest && ev.target.closest('[data-help]');
+    if (el) scheduleHelpForElement(el);
+  });
+  document.addEventListener('focusout', () => hideHelpTooltip());
+  document.addEventListener('mousedown', () => hideHelpTooltip());
   document.addEventListener('click', ev => {
-    const helpBtn = ev.target.closest && ev.target.closest('.help-q');
-    if (helpBtn) {
-      ev.preventDefault(); ev.stopPropagation();
-      if (S.state.helpPinnedBtn === helpBtn) hideHelpTooltip(true);
-      else showHelpForButton(helpBtn, true);
-      return;
-    }
-    if (!ev.target.closest('#helpTooltip')) hideHelpTooltip(true);
+    hideHelpTooltip();
     if (!ev.target.closest('#filePopover') && !ev.target.closest('#btnFilePicker')) $('filePopover').classList.remove('open');
     if (!ev.target.closest('#morePopover') && !ev.target.closest('#btnMoreMenu')) $('morePopover').classList.remove('open');
   });
 
   $('btnFilePicker').addEventListener('click', ev => { ev.stopPropagation(); $('morePopover').classList.remove('open'); $('filePopover').classList.toggle('open'); });
   $('btnMoreMenu').addEventListener('click', ev => { ev.stopPropagation(); $('filePopover').classList.remove('open'); $('morePopover').classList.toggle('open'); });
-  $('langSelect').addEventListener('change', () => { S.state.lang = $('langSelect').value; try { localStorage.setItem('ae4.studio.lang', S.state.lang); } catch {} hideHelpTooltip(true); S.renderAll(); });
+  $('langSelect').addEventListener('change', () => { S.state.lang = $('langSelect').value; try { localStorage.setItem('ae4.studio.lang', S.state.lang); } catch {} hideHelpTooltip(); S.renderAll(); });
 
   $('modeCombinedBtn').addEventListener('click', () => setEditMode('combined'));
   $('modeEncounterBtn').addEventListener('click', () => setEditMode('encounter'));
@@ -668,7 +724,7 @@
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !isEditable) { ev.preventDefault(); undo(); return; }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); saveChanges('inplace'); return; }
     if (ev.key === 'Escape') {
-      hideHelpTooltip(true); $('filePopover').classList.remove('open'); $('morePopover').classList.remove('open'); $('rawModal').classList.remove('open');
+      hideHelpTooltip(); $('filePopover').classList.remove('open'); $('morePopover').classList.remove('open'); $('rawModal').classList.remove('open');
       if (S.state.selected && !isEditable) S.selectItem(null);
       return;
     }

@@ -524,6 +524,135 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    public void L3SuppressesCooldownConflictForMonotonicOnceGuardInRandomPoolButFlagsUnguardedOrCleared()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            // 构造双阶段随机互转池 (pool-a <-> pool-b)，间隔仅 20s（远小于行吟/恋歌 CD）。
+            var pA = new TimelinePhase(
+                "pool-a",
+                "Pool A",
+                null,
+                [],
+                [new TimelineEncounterEvent("ev_a", 10_000, 1001, "AoE A", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "pool-a")],
+                [new TimelinePhaseTransition("pool-b", TimelinePhaseTrigger.AbilityCast(1002, occurrence: 1))],
+                [])
+            {
+                ExpectedDurationMs = 20_000,
+            };
+            var pB = new TimelinePhase(
+                "pool-b",
+                "Pool B",
+                null,
+                [],
+                [new TimelineEncounterEvent("ev_b", 10_000, 1002, "AoE B", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "pool-b")],
+                [new TimelinePhaseTransition("pool-a", TimelinePhaseTrigger.AbilityCast(1001, occurrence: 1))],
+                [])
+            {
+                ExpectedDurationMs = 20_000,
+            };
+
+            var enc = BuildEncounter("random-pool-once", 60_000, new TimelinePhaseGraph("pool-a", [pA, pB]));
+            var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(enc);
+            var encPath = Path.Combine(tempDir, "random-pool-once.encounter.json");
+            File.WriteAllText(encPath, encJson);
+
+            var profile = JobProfileLoader.Load("bard");
+            var jobPath = Path.Combine(tempDir, "random-pool-once.job.json");
+            var (jobDoc, _) = JobTimelineGenerator.GenerateFiles(
+                encJson,
+                profile,
+                jobPath,
+                new JobGenerationOptions { EncounterId = "random-pool-once" });
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+
+            // 1. 单调 false->true 门闩保护的共享回调：零 L3-CD-CONFLICT。
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "GuardedPool.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class GuardedPoolScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("pool-a", "pool-b");
+                        plan.DeclareFlag("minneUsed", false);
+                        plan.OnMechanic("pool-a", 1001, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .Run(UseMinneOnce);
+                        plan.OnMechanic("pool-b", 1002, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .Run(UseMinneOnce);
+                    }
+
+                    private static void UseMinneOnce(in CombatFrame frame, ITimelineJobContext ctx)
+                    {
+                        if (ctx.GetFlag("minneUsed"))
+                            return;
+
+                        ctx.SetFlag("minneUsed", true);
+                        ctx.InvokeCommand("mit.party.natures_minne");
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/GuardedPool.cs"] }));
+
+            var guardedReport = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L3",
+            });
+            Assert.DoesNotContain(guardedReport.Findings, static f => f.Code == "L3-CD-CONFLICT");
+
+            // 2. 其他脚本清零同一标志后，不再视为单调门闩，仍需给出 L3-CD-CONFLICT 告警。
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "GuardedPool.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class NonMonotonicPoolScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("pool-a", "pool-b");
+                        plan.DeclareFlag("minneUsed", false);
+                        plan.OnMechanic("pool-a", 1001, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .Run(UseMinneOnce);
+                        plan.OnMechanic("pool-b", 1002, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .Run(UseMinneOnce);
+                        plan.OnPhaseEnter("pool-b").Run(ResetFlag);
+                    }
+
+                    private static void UseMinneOnce(in CombatFrame frame, ITimelineJobContext ctx)
+                    {
+                        if (ctx.GetFlag("minneUsed"))
+                            return;
+
+                        ctx.SetFlag("minneUsed", true);
+                        ctx.InvokeCommand("mit.party.natures_minne");
+                    }
+
+                    private static void ResetFlag(in CombatFrame frame, ITimelineJobContext ctx)
+                        => ctx.SetFlag("minneUsed", false);
+                }
+                """);
+
+            var clearedReport = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L3",
+            });
+            Assert.Contains(clearedReport.Findings, static f => f.Level == ValidationLevel.L3 && f.Severity == ValidationSeverity.Warning && f.Code == "L3-CD-CONFLICT");
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
     public void L3RejectsDamageTypeMismatchWhenPhysicalMitigationTargetsMagicalAoe()
     {
         var tempDir = CreateTempDir();

@@ -145,7 +145,8 @@ public sealed class TimelineStudioServerTests
             Assert.Contains("/assets/studio-gantt.js", html);
             Assert.Contains("/assets/studio-inspector.js", html);
             Assert.Contains("/assets/studio-app.js", html);
-            Assert.Contains("help-q", html);
+            Assert.Contains("data-help", html);
+            Assert.Contains("helpTooltip", html);
             Assert.Contains("pane-table", html);
 
             var expectedAssets = new (string Path, string MediaType)[]
@@ -451,6 +452,13 @@ public sealed class TimelineStudioServerTests
             {
                 Assert.True(doc.RootElement.GetProperty("ok").GetBoolean());
                 Assert.NotEmpty(doc.RootElement.GetProperty("backupPaths").EnumerateArray());
+                // 保存后立即自动重载脚本并刷新投影（leadMs 更新为 3500），无需客户端再单独调 parse-job。
+                var proj = doc.RootElement.GetProperty("projection");
+                var firstWatch = proj.GetProperty("mechanicWatches")[0];
+                Assert.Equal(3500L, firstWatch.GetProperty("leadMs").GetInt64());
+                var scriptsArr = doc.RootElement.GetProperty("scripts");
+                Assert.Contains("leadMs: 3500", scriptsArr[0].GetProperty("content").GetString());
+                Assert.Contains("Studio Test Edited", doc.RootElement.GetProperty("jobJson").GetString());
             }
 
             var savedJob = JobTimelineSerializer.Deserialize(File.ReadAllText(jobPath));

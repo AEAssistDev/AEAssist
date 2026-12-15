@@ -74,41 +74,25 @@ button.xs { padding: 2px 7px; font-size: 11px; border-radius: 5px; }
 button.icon-btn { padding: 4px 7px; min-width: 28px; }
 button:disabled { opacity: 0.4; cursor: not-allowed; }
 
-/* Reusable ? Help Trigger & Smart Floating Popover */
-.help-q {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  min-width: 15px;
-  padding: 0;
-  border-radius: 50%;
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1;
-  color: var(--muted);
-  background: rgba(148, 163, 184, 0.10);
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  cursor: pointer;
-  flex-shrink: 0;
+/* Universal Hover Help Indicator & Floating Popover */
+.has-help {
+  text-decoration: underline dotted rgba(148, 163, 184, 0.45);
+  text-underline-offset: 3px;
+  cursor: help;
 }
-.help-q:hover, .help-q.active {
-  color: #f8fafc;
-  background: #0369a1;
-  border-color: var(--accent);
-}
+.track-label-main[data-help] { cursor: help; }
 .help-tooltip {
   position: fixed;
-  max-width: 310px;
+  max-width: 320px;
   padding: 9px 11px;
   border-radius: 8px;
-  background: #162238;
+  background: rgba(22, 34, 56, 0.96);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 14px 34px rgba(2, 6, 23, 0.78);
+  box-shadow: 0 14px 34px rgba(2, 6, 23, 0.82);
+  backdrop-filter: blur(8px);
   z-index: 120;
   display: none;
-  pointer-events: auto;
+  pointer-events: none;
 }
 .help-tooltip.open { display: block; }
 .help-tooltip-title {
@@ -267,6 +251,27 @@ header {
 }
 .phase-tab .dur { font-size: 10px; color: var(--dim); }
 .phase-tab.active .dur { color: #7dd3fc; }
+.phase-tab.pool-member { border-style: dashed; border-color: rgba(168, 85, 247, 0.52); }
+.phase-tab.pool-member.active { border-style: solid; border-color: #c084fc; background: rgba(168, 85, 247, 0.18); color: #f3e8ff; }
+
+.pool-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 7px; border-radius: 5px; font-size: 11px;
+  background: rgba(168, 85, 247, 0.13);
+  border: 1px dashed rgba(168, 85, 247, 0.55);
+  color: #e9d5ff;
+}
+.pool-order-select {
+  padding: 2px 7px; font-size: 11px; border-radius: 5px;
+  background: var(--surface2); border: 1px dashed rgba(168, 85, 247, 0.55);
+  color: #e9d5ff; max-width: 280px;
+}
+.flow-chip.in-pool {
+  background: rgba(168, 85, 247, 0.12);
+  border-style: dashed;
+  border-color: rgba(168, 85, 247, 0.45);
+  color: #e9d5ff;
+}
 
 .view-controls { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .zoom-group {
@@ -364,6 +369,9 @@ header {
   border: 1px solid rgba(56, 189, 248, 0.35); background: rgba(56, 189, 248, 0.10);
   color: #7dd3fc; font-size: 11px; font-weight: 600; line-height: 18px;
   padding: 0 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.phase-header-block.phase-header-pool {
+  border-style: dashed; border-color: rgba(168, 85, 247, 0.65); background: rgba(168, 85, 247, 0.14); color: #e9d5ff;
 }
 .phase-header-block:hover { background: rgba(56, 189, 248, 0.22); }
 .time-guide { position: absolute; top: 0; bottom: 0; border-left: 1px dashed rgba(236, 72, 153, 0.45); pointer-events: none; z-index: 2; }

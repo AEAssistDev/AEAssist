@@ -11,7 +11,7 @@
   <div class="header-left">
     <h1 class="brand-title">Timeline Studio</h1>
     <div class="popover-wrap">
-      <button id="btnFilePicker" class="file-picker-btn" type="button">
+      <button id="btnFilePicker" class="file-picker-btn" type="button" data-help="filePicker">
         <span class="dirty-dot" id="dirtyDot"></span>
         <span class="file-picker-text" id="filePickerLabel">Loading...</span>
         <span style="color:var(--dim);">▾</span>
@@ -35,45 +35,35 @@
   </div>
 
   <div class="header-center">
-    <div class="btn-group-help">
-      <div class="segmented" role="group">
-        <button id="modeCombinedBtn" type="button" data-i18n="mode.combined">合并编辑</button>
-        <button id="modeEncounterBtn" type="button" data-i18n="mode.encounter">仅副本轴</button>
-      </div>
-      <button type="button" class="help-q" data-help="mode">?</button>
+    <div class="segmented" role="group" data-help="mode">
+      <button id="modeCombinedBtn" type="button" data-i18n="mode.combined">合并编辑</button>
+      <button id="modeEncounterBtn" type="button" data-i18n="mode.encounter">仅副本轴</button>
     </div>
   </div>
 
   <div class="header-right">
-    <button id="btnUndo" class="icon-btn" type="button" disabled title="Ctrl+Z">↶</button>
-    <button id="btnReparseTop" type="button" data-i18n="btn.reparseTop" title="Ctrl+Enter">重新解析</button>
-    <button id="btnReloadTop" type="button" data-i18n="btn.reloadTop">重载脚本</button>
-    <div class="btn-group-help">
-      <button id="btnValidate" type="button" data-i18n="btn.validateFast">快速校验 (L1–L5)</button>
-      <button type="button" class="help-q" data-help="validate">?</button>
-    </div>
-    <button id="btnSaveInplace" class="primary" type="button" data-i18n="btn.save">保存</button>
-    <div class="btn-group-help">
-      <button id="btnDeploy" class="success" type="button" data-i18n="btn.deploy">部署</button>
-      <button type="button" class="help-q" data-help="deploy">?</button>
-    </div>
+    <button id="btnUndo" class="icon-btn" type="button" disabled data-help="undo">↶</button>
+    <button id="btnReparseTop" type="button" data-i18n="btn.reparseTop" data-help="reparse">重新解析</button>
+    <button id="btnReloadTop" type="button" data-i18n="btn.reloadTop" data-help="reloadScripts">重载脚本</button>
+    <button id="btnValidate" type="button" data-i18n="btn.validateFast" data-help="validate">快速校验 (L1–L5)</button>
+    <button id="btnSaveInplace" class="primary" type="button" data-i18n="btn.save" data-help="save">保存</button>
+    <button id="btnDeploy" class="success" type="button" data-i18n="btn.deploy" data-help="deploy">部署</button>
 
     <div class="popover-wrap">
-      <button id="btnMoreMenu" class="icon-btn" type="button">⋯</button>
+      <button id="btnMoreMenu" class="icon-btn" type="button" data-help="moreMenu">⋯</button>
       <div id="morePopover" class="popover right">
-        <button id="btnValidateFull" type="button" style="justify-content:flex-start;" data-i18n="btn.validateFull">完整多路径校验 (L1–L5)</button>
-        <button id="btnRawJson" type="button" style="justify-content:flex-start;" data-i18n="btn.rawJson">原始 JSON 编辑器</button>
+        <button id="btnValidateFull" type="button" style="justify-content:flex-start;" data-i18n="btn.validateFull" data-help="validateFull">完整多路径校验 (L1–L5)</button>
+        <button id="btnRawJson" type="button" style="justify-content:flex-start;" data-i18n="btn.rawJson" data-help="rawJson">原始 JSON 编辑器</button>
         <div class="pop-divider"></div>
-        <div class="chk-row" id="autoSyncHashWrap">
+        <div class="chk-row has-help" id="autoSyncHashWrap" data-help="autoSyncHash">
           <input id="chkAutoSyncHash" type="checkbox" checked />
           <label for="chkAutoSyncHash" style="cursor:pointer;" data-i18n="opt.autoSyncHash">自动同步副本指纹</label>
-          <button type="button" class="help-q" data-help="autoSyncHash">?</button>
         </div>
         <div class="pop-divider"></div>
         <div style="font-size:11px;font-weight:600;color:var(--muted);" data-i18n="help.shortcuts">快捷键与操作</div>
         <div class="shortcut-list">
           <span class="kbd">Ctrl+Z</span><span data-i18n="help.undo">撤销上一步</span>
-          <span class="kbd">Ctrl+S</span><span data-i18n="help.save">保存到原文件</span>
+          <span class="kbd">Ctrl+S</span><span data-i18n="help.save">保存并自动重载解析</span>
           <span class="kbd">Ctrl+Enter</span><span data-i18n="help.reparse">重新解析 C# 脚本</span>
           <span class="kbd">← / →</span><span data-i18n="help.nudge">微调选中节点 ±0.1s (Shift ±1s)</span>
           <span class="kbd">Del</span><span data-i18n="help.del">删除选中节点</span>
@@ -82,7 +72,7 @@
       </div>
     </div>
 
-    <select id="langSelect" class="lang-sel" aria-label="Language">
+    <select id="langSelect" class="lang-sel" aria-label="Language" data-help="lang">
       <option value="zh-CN">中文</option>
       <option value="en">EN</option>
       <option value="ja">日本語</option>
@@ -96,18 +86,15 @@
       <div class="phase-main-row">
         <div class="phase-tabs-scroll" id="phaseTabs"></div>
         <div class="view-controls">
-          <button id="btnAddPhase" class="xs" type="button" data-i18n="btn.addPhase">+ 阶段</button>
-          <button id="btnEditPhase" class="xs" type="button" data-i18n="btn.editPhase">✎ 阶段</button>
-          <div class="btn-group-help">
-            <select id="pathPreviewSelect" style="max-width:152px;"></select>
-            <button type="button" class="help-q" data-help="viewScope">?</button>
-          </div>
-          <div class="zoom-group">
+          <button id="btnAddPhase" class="xs" type="button" data-i18n="btn.addPhase" data-help="addPhase">+ 阶段</button>
+          <button id="btnEditPhase" class="xs" type="button" data-i18n="btn.editPhase" data-help="editPhase">✎ 阶段</button>
+          <select id="pathPreviewSelect" style="max-width:168px;" data-help="viewScope"></select>
+          <div class="zoom-group" data-help="zoom">
             <button id="btnZoomOut" class="xs ghost" type="button">-</button>
             <input id="zoomSlider" type="range" min="4" max="36" value="10" />
             <button id="btnZoomIn" class="xs ghost" type="button">+</button>
             <span id="zoomLabel" style="min-width:38px;text-align:right;">10 px/s</span>
-            <button id="btnZoomFit" class="xs" type="button" data-i18n="btn.fit">适应</button>
+            <button id="btnZoomFit" class="xs" type="button" data-i18n="btn.fit" data-help="zoomFit">适应</button>
           </div>
         </div>
       </div>
@@ -133,7 +120,7 @@
         </div>
         <div class="tab-bar-right">
           <span class="status-pill" id="drawerStatusPill" data-i18n="report.notRun">未校验</span>
-          <button id="btnToggleDrawer" class="xs ghost" type="button">▼</button>
+          <button id="btnToggleDrawer" class="xs ghost" type="button" data-help="toggleDrawer">▼</button>
         </div>
       </div>
       <div class="tab-body">
@@ -151,7 +138,7 @@
                   <th data-i18n="table.name">名称 / 动作</th>
                   <th data-i18n="table.params">关键参数</th>
                   <th data-i18n="table.state">状态</th>
-                  <th><span class="btn-group-help"><span data-i18n="table.actions">操作</span><button type="button" class="help-q" data-help="tableAction">?</button></span></th>
+                  <th><span class="has-help" data-i18n="table.actions" data-help="tableAction">操作</span></th>
                 </tr>
               </thead>
               <tbody id="timelineTableBody"></tbody>
@@ -162,7 +149,7 @@
         <div class="tab-pane" id="pane-report">
           <div class="report-toolbar">
             <div id="reportSummary" style="font-size:12px;color:var(--muted);flex:1;min-width:200px;"></div>
-            <button id="btnReportRunFull" class="xs" type="button" data-i18n="btn.validateFull">完整多路径校验 (L1–L5)</button>
+            <button id="btnReportRunFull" class="xs" type="button" data-i18n="btn.validateFull" data-help="validateFull">完整多路径校验 (L1–L5)</button>
           </div>
           <div style="overflow-x:auto;">
             <table>
@@ -183,11 +170,11 @@
         <div class="tab-pane" id="pane-scripts">
           <div class="script-toolbar">
             <select id="scriptSelect"></select>
-            <button id="btnAddScript" class="xs" type="button" data-i18n="btn.addScript">+ 新增脚本</button>
-            <button id="btnRemoveScript" class="xs danger-ghost" type="button" data-i18n="btn.delScript">移除</button>
-            <button id="btnReparseScripts" class="xs primary" type="button" data-i18n="btn.reparse" title="Ctrl+Enter">重新解析脚本 (Ctrl+Enter)</button>
-            <button id="btnReloadScripts" class="xs" type="button" data-i18n="btn.reloadParse">从磁盘重载并解析</button>
-            <span style="font-size:11px;color:var(--muted);" data-i18n="script.hint">校验与保存时会同步编译提交</span>
+            <button id="btnAddScript" class="xs" type="button" data-i18n="btn.addScript" data-help="addScript">+ 新增脚本</button>
+            <button id="btnRemoveScript" class="xs danger-ghost" type="button" data-i18n="btn.delScript" data-help="removeScript">移除</button>
+            <button id="btnReparseScripts" class="xs primary" type="button" data-i18n="btn.reparse" data-help="reparse">重新解析脚本 (Ctrl+Enter)</button>
+            <button id="btnReloadScripts" class="xs" type="button" data-i18n="btn.reloadParse" data-help="reloadScripts">从磁盘重载并解析</button>
+            <span style="font-size:11px;color:var(--muted);" data-i18n="script.hint">保存（Ctrl+S）后自动重载并重新解析</span>
           </div>
           <div id="parseDiagStrip" class="parse-diag-strip" style="display:none;"></div>
           <div class="code-editor-shell" id="scriptEditorShell">
@@ -209,9 +196,9 @@
         <span class="insp-key-pill" id="selectedBadge">-</span>
       </div>
       <div class="insp-tools">
-        <button id="btnToggleLock" class="icon-btn xs" type="button" disabled title="Lock/Unlock">🔒</button>
-        <button id="btnDeleteNode" class="icon-btn xs danger-ghost" type="button" disabled title="Delete">🗑</button>
-        <button id="btnDeselect" class="icon-btn xs ghost" type="button" style="display:none;">✕</button>
+        <button id="btnToggleLock" class="icon-btn xs" type="button" disabled data-help="lockNode">🔒</button>
+        <button id="btnDeleteNode" class="icon-btn xs danger-ghost" type="button" disabled data-help="deleteNode">🗑</button>
+        <button id="btnDeselect" class="icon-btn xs ghost" type="button" style="display:none;" data-help="deselectNode">✕</button>
       </div>
     </div>
     <div id="inspEmpty"></div>

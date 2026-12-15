@@ -78,8 +78,9 @@
     const makeFieldItem = (labelKey, inputEl, helpKey = null) => {
       const box = document.createElement('div'); box.className = 'field-item';
       const lblRow = document.createElement('div'); lblRow.className = 'field-lbl-row';
-      const span = document.createElement('span'); span.textContent = t(labelKey); lblRow.appendChild(span);
-      if (helpKey) lblRow.appendChild(S.makeHelpBtn(helpKey));
+      const span = document.createElement('span'); span.textContent = t(labelKey);
+      if (helpKey && S.attachHelp) S.attachHelp(span, helpKey, true);
+      lblRow.appendChild(span);
       box.appendChild(lblRow); box.appendChild(inputEl);
       return box;
     };
@@ -92,9 +93,11 @@
       const row = document.createElement('div'); row.className = 'field-check-row';
       const lbl = document.createElement('label'); lbl.className = 'field-check';
       const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = !!checked; cb.onchange = () => onChange(cb.checked);
-      lbl.appendChild(cb); lbl.appendChild(document.createTextNode(t(labelKey)));
+      lbl.appendChild(cb);
+      const txt = document.createElement('span'); txt.textContent = t(labelKey);
+      if (helpKey && S.attachHelp) S.attachHelp(lbl, helpKey, true);
+      lbl.appendChild(txt);
       row.appendChild(lbl);
-      if (helpKey) row.appendChild(S.makeHelpBtn(helpKey));
       parent.appendChild(row);
     };
     const addAdvancedSection = () => {

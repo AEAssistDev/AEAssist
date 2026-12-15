@@ -30,6 +30,8 @@
 
   S.estimatePhaseDuration = function (phase) {
     if (!phase) return 60000;
+    const expected = Number(phase.expectedDurationMs || 0);
+    if (expected > 0) return Math.max(5000, expected);
     let maxEv = 0;
     for (const ev of (phase.events || [])) maxEv = Math.max(maxEv, Number(ev.offsetMs || 0) + Math.max(2000, Number(ev.castMs || 0)));
     let maxWin = 0;
@@ -44,32 +46,169 @@
     return Math.max(15000, maxEv, maxWin, maxTime, maxSync);
   };
 
-  function enumerateLinearPaths(pg, durations) {
+  function detectRandomPhasePools(pg) {
+    const pools = [], poolByPhaseId = {};
+    if (!pg || !Array.isArray(pg.phases) || pg.phases.length === 0) return { pools, poolByPhaseId };
+    const phaseIndex = {}, byId = {};
+    pg.phases.forEach((p, idx) => { if (p && p.id) { phaseIndex[p.id] = idx; byId[p.id] = p; } });
+
+    let index = 0;
+    const indices = {}, lowlink = {}, onStack = {}, stack = [], rawSccs = [];
+    function strongconnect(pid) {
+      indices[pid] = index; lowlink[pid] = index; index++;
+      stack.push(pid); onStack[pid] = true;
+      const ph = byId[pid];
+      for (const tr of ((ph && ph.transitions) || [])) {
+        const w = tr && tr.targetPhaseId;
+        if (!w || !byId[w]) continue;
+        if (indices[w] === undefined) {
+          strongconnect(w);
+          lowlink[pid] = Math.min(lowlink[pid], lowlink[w]);
+        } else if (onStack[w]) {
+          lowlink[pid] = Math.min(lowlink[pid], indices[w]);
+        }
+      }
+      if (lowlink[pid] === indices[pid]) {
+        const scc = [];
+        while (stack.length > 0) {
+          const w = stack.pop();
+          onStack[w] = false;
+          scc.push(w);
+          if (w === pid) break;
+        }
+        if (scc.length >= 2) {
+          scc.sort((a, b) => phaseIndex[a] - phaseIndex[b]);
+          rawSccs.push(scc);
+        }
+      }
+    }
+    for (const p of pg.phases) {
+      if (p && p.id && indices[p.id] === undefined) strongconnect(p.id);
+    }
+    rawSccs.sort((a, b) => phaseIndex[a[0]] - phaseIndex[b[0]]);
+    rawSccs.forEach((members, idx) => {
+      const pool = { id: `pool-${idx}`, members, memberSet: new Set(members) };
+      pools.push(pool);
+      for (const m of members) poolByPhaseId[m] = pool;
+    });
+    return { pools, poolByPhaseId };
+  }
+
+  function generatePoolPermutations(members, limit = 24) {
+    const results = [];
+    const used = new Array(members.length).fill(false), cur = [];
+    function backtrack() {
+      if (results.length >= limit) return;
+      if (cur.length === members.length) { results.push(cur.slice()); return; }
+      for (let i = 0; i < members.length; i++) {
+        if (used[i]) continue;
+        used[i] = true; cur.push(members[i]);
+        backtrack();
+        cur.pop(); used[i] = false;
+      }
+    }
+    backtrack();
+    return results;
+  }
+
+  function syncPoolOrders(pools) {
+    const next = {};
+    for (const pool of pools) {
+      const prev = S.state.poolOrders && S.state.poolOrders[pool.id];
+      const valid = Array.isArray(prev)
+        && prev.length === pool.members.length
+        && pool.members.every(m => prev.includes(m));
+      next[pool.id] = valid ? prev.slice() : pool.members.slice();
+    }
+    S.state.poolOrders = next;
+  }
+
+  function enumerateLinearPaths(pg, durations, poolByPhaseId, poolOrders) {
     if (!pg || !Array.isArray(pg.phases) || pg.phases.length === 0) return [];
     const byId = {};
     for (const p of pg.phases) { if (p && p.id) byId[p.id] = p; }
     const startId = pg.initialPhaseId && byId[pg.initialPhaseId] ? pg.initialPhaseId : pg.phases[0].id;
     const seenKeys = new Set(), results = [];
 
-    function dfs(pid, path, visited) {
+    function pushResult(path, usedPools) {
+      const key = path.join('->');
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      const totalMs = path.reduce((acc, id) => acc + (durations[id] || 15000), 0);
+      const disp = [];
+      for (let i = 0; i < path.length; i++) {
+        const pid = path[i], pool = poolByPhaseId[pid];
+        if (pool && usedPools.includes(pool.id)) {
+          const members = poolOrders[pool.id] || pool.members;
+          disp.push(`[🎲 ${members.join(' → ')}]`);
+          while (i + 1 < path.length && pool.memberSet.has(path[i + 1])) i++;
+        } else {
+          disp.push(pid);
+        }
+      }
+      results.push({ phaseIds: path.slice(), poolIds: usedPools.slice(), totalMs, label: `${disp.join(' → ')} (${S.fmtSec(totalMs)})` });
+    }
+
+    function dfs(pid, path, visited, usedPools) {
       if (results.length >= 16) return;
+      const pool = poolByPhaseId[pid];
+      if (pool) {
+        const order = (poolOrders && poolOrders[pool.id]) || pool.members;
+        const added = [];
+        for (const m of order) {
+          if (!visited.has(m)) { visited.add(m); path.push(m); added.push(m); }
+        }
+        const poolPushed = !usedPools.includes(pool.id);
+        if (poolPushed) usedPools.push(pool.id);
+        const exits = [];
+        for (const m of order) {
+          const ph = byId[m]; if (!ph) continue;
+          for (const tr of (ph.transitions || [])) {
+            const nxt = tr.targetPhaseId;
+            if (nxt && byId[nxt] && !pool.memberSet.has(nxt) && !visited.has(nxt) && !exits.includes(nxt)) exits.push(nxt);
+          }
+        }
+        if (exits.length === 0) {
+          pushResult(path, usedPools);
+        } else {
+          for (const nxt of exits) {
+            visited.add(nxt); path.push(nxt);
+            dfs(nxt, path, visited, usedPools);
+            path.pop(); visited.delete(nxt);
+          }
+        }
+        if (poolPushed) usedPools.pop();
+        for (let k = added.length - 1; k >= 0; k--) { path.pop(); visited.delete(added[k]); }
+        return;
+      }
+
       const ph = byId[pid]; if (!ph) return;
       const nextTargets = [];
       for (const tr of (ph.transitions || [])) {
-        if (tr.targetPhaseId && byId[tr.targetPhaseId] && !visited.has(tr.targetPhaseId) && !nextTargets.includes(tr.targetPhaseId)) nextTargets.push(tr.targetPhaseId);
+        const nxt = tr.targetPhaseId;
+        if (!nxt || !byId[nxt] || visited.has(nxt)) continue;
+        const nxtPool = poolByPhaseId[nxt];
+        const canon = nxtPool ? nxtPool.id : nxt;
+        if (!nextTargets.some(x => x.canon === canon)) nextTargets.push({ target: nxt, canon });
       }
       if (nextTargets.length === 0) {
-        const key = path.join('->');
-        if (!seenKeys.has(key)) {
-          seenKeys.add(key);
-          const totalMs = path.reduce((acc, id) => acc + (durations[id] || 15000), 0);
-          results.push({ phaseIds: path.slice(), totalMs, label: `${path.join(' → ')} (${S.fmtSec(totalMs)})` });
-        }
+        pushResult(path, usedPools);
         return;
       }
-      for (const nxt of nextTargets) { visited.add(nxt); path.push(nxt); dfs(nxt, path, visited); path.pop(); visited.delete(nxt); }
+      for (const item of nextTargets) {
+        const nxt = item.target;
+        if (poolByPhaseId[nxt]) {
+          dfs(nxt, path, visited, usedPools);
+        } else {
+          visited.add(nxt); path.push(nxt);
+          dfs(nxt, path, visited, usedPools);
+          path.pop(); visited.delete(nxt);
+        }
+      }
     }
-    dfs(startId, [startId], new Set([startId]));
+
+    if (poolByPhaseId[startId]) dfs(startId, [], new Set(), []);
+    else dfs(startId, [startId], new Set([startId]), []);
     return results;
   }
 
@@ -79,6 +218,11 @@
     if (pg && Array.isArray(pg.phases) && pg.phases.length > 0) {
       const byId = {};
       for (const p of pg.phases) { if (p && p.id) { byId[p.id] = p; durations[p.id] = S.estimatePhaseDuration(p); } }
+      const { pools, poolByPhaseId } = detectRandomPhasePools(pg);
+      syncPoolOrders(pools);
+      S.state.phasePools = pools;
+      S.state.phasePoolByPhaseId = poolByPhaseId;
+
       const initial = pg.initialPhaseId && byId[pg.initialPhaseId] ? pg.initialPhaseId : pg.phases[0].id;
       starts[initial] = 0;
       const queue = [initial];
@@ -93,11 +237,12 @@
       }
       for (const p of pg.phases) { if (!p || !p.id) continue; if (starts[p.id] === undefined) starts[p.id] = 0; order.push(p); }
       if (!byId[S.state.activePhaseId]) S.state.activePhaseId = initial;
-      S.state.enumeratedPaths = enumerateLinearPaths(pg, durations);
+      S.state.enumeratedPaths = enumerateLinearPaths(pg, durations, poolByPhaseId, S.state.poolOrders);
       if (S.state.selectedPathIndex >= S.state.enumeratedPaths.length) { S.state.selectedPathIndex = -1; S.state.viewMode = 'phase'; }
     } else {
       starts['global'] = 0; durations['global'] = lengthMs; S.state.activePhaseId = 'global';
-      S.state.enumeratedPaths = []; S.state.selectedPathIndex = -1; S.state.viewMode = 'phase';
+      S.state.enumeratedPaths = []; S.state.phasePools = []; S.state.phasePoolByPhaseId = {}; S.state.poolOrders = {};
+      S.state.selectedPathIndex = -1; S.state.viewMode = 'phase';
     }
     S.state.nominalStarts = starts; S.state.nominalDurations = durations; S.state.phaseOrder = order;
   };
@@ -136,11 +281,18 @@
     const k = String(trig.kind || '').toLowerCase();
     if (k === 'time') return S.fmtSec(trig.atMs || 0);
     if (k === 'hp-below' || k === 'hpbelow') return `HP<${trig.hpPercent}%`;
-    if (k === 'ability-cast' || k === 'abilitycast') return `Cast ${trig.actionId}`;
+    if (k === 'ability-cast' || k === 'abilitycast') return `Cast${String(trig.stage || '').toLowerCase() === 'finish' ? 'End' : ''} ${trig.actionId}`;
     if (k === 'action-effect' || k === 'actioneffect') return `Effect ${trig.actionId}`;
     if (k === 'actor-spawn' || k === 'actorspawn') return `Spawn ${trig.nameId || trig.entityDataId}`;
+    if (k === 'actor-despawn' || k === 'actordespawn') return `Despawn ${trig.allCleared ? 'All ' : ''}${trig.nameId || trig.entityDataId || ''}`.trim();
     if (k === 'targetable-changed' || k === 'targetablechanged') return trig.targetable ? 'Target+' : 'Target-';
-    if (k === 'voice-line' || k === 'voiceline') return `"${String(trig.text || '').slice(0, 12)}"`;
+    if (k === 'voice-line' || k === 'voiceline') return trig.yellId ? `Yell #${trig.yellId}` : `"${String(trig.text || '').slice(0, 12)}"`;
+    if (k === 'status-changed' || k === 'statuschanged') return `Status${trig.gained === false ? '-' : '+'}${trig.statusId}`;
+    if (k === 'headmarker') return `Icon #${trig.iconId}`;
+    if (k === 'tether') return `Tether #${trig.tetherId}`;
+    if (k === 'map-effect' || k === 'mapeffect') return `Map[${trig.mapIndex}]=${trig.mapState}`;
+    if (k === 'director-update' || k === 'directorupdate') return `Dir #${trig.directorUpdateId}`;
+    if (k === 'action-timeline' || k === 'actiontimeline') return `Anim #${trig.actionTimelineId}`;
     if (k === 'variable') return `${trig.variableName}=${trig.variableValue ?? ''}`;
     if (k === 'all' || k === 'any') return (trig.children || trig.triggers || []).map(S.formatTriggerSummary).join(k === 'all' ? ' & ' : ' | ');
     return trig.kind || 'trigger';
@@ -182,13 +334,18 @@
     }
     $('btnAddPhase').disabled = !S.state.encounterDoc; $('btnEditPhase').disabled = !S.state.encounterDoc;
 
+    const poolMap = S.state.phasePoolByPhaseId || {};
     for (const p of phases) {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'phase-tab' + (S.state.viewMode === 'phase' && S.state.activePhaseId === p.id ? ' active' : '');
+      const inPool = !!poolMap[p.id];
+      btn.className = 'phase-tab'
+        + (inPool ? ' pool-member' : '')
+        + (S.state.viewMode === 'phase' && S.state.activePhaseId === p.id ? ' active' : '');
       const durS = Math.round((S.state.nominalDurations[p.id] || S.estimatePhaseDuration(p)) / 1000);
-      btn.innerHTML = `<span>${escapeHtml(p.id)}</span><span class="dur">${durS}s</span>`;
-      btn.title = p.name || p.id;
+      btn.innerHTML = `<span>${inPool ? '🎲 ' : ''}${escapeHtml(p.id)}</span><span class="dur">${durS}s</span>`;
+      if (inPool) btn.dataset.help = 'randomPool';
+      else if (p.name && p.name !== p.id) btn.title = p.name;
       btn.onclick = () => S.switchToPhase(p.id);
       tabsWrap.appendChild(btn);
     }
@@ -203,9 +360,44 @@
     const topoRow = $('phaseTopoRow');
     if (S.state.viewMode !== 'phase') {
       topoRow.style.display = 'flex';
+      topoRow.innerHTML = '';
       const chosen = S.state.enumeratedPaths[S.state.selectedPathIndex];
-      topoRow.innerHTML = `<div class="flow-side"><span class="flow-lbl">${escapeHtml(t('flow.pathBanner'))}</span><span>${escapeHtml(chosen ? chosen.label : '')}</span></div>
-        <div class="flow-side"><span>${escapeHtml(t('flow.pathHint'))}</span></div>`;
+      const leftSide = document.createElement('div'); leftSide.className = 'flow-side';
+      const bannerLbl = document.createElement('span'); bannerLbl.className = 'flow-lbl'; bannerLbl.textContent = t('flow.pathBanner');
+      const pathVal = document.createElement('span'); pathVal.textContent = chosen ? chosen.label : '';
+      leftSide.appendChild(bannerLbl);
+      leftSide.appendChild(pathVal);
+
+      const usedPoolIds = (chosen && chosen.poolIds) || [];
+      for (const poolId of usedPoolIds) {
+        const pool = (S.state.phasePools || []).find(pl => pl.id === poolId);
+        if (!pool) continue;
+        const orderLbl = document.createElement('span'); orderLbl.className = 'flow-lbl has-help'; orderLbl.textContent = t('pool.orderLabel'); orderLbl.dataset.help = 'poolOrder';
+        const orderSel = document.createElement('select'); orderSel.className = 'pool-order-select'; orderSel.dataset.help = 'poolOrder';
+        const perms = generatePoolPermutations(pool.members);
+        const curOrder = (S.state.poolOrders && S.state.poolOrders[pool.id]) || pool.members;
+        const curKey = curOrder.join('->');
+        for (const perm of perms) {
+          const opt = document.createElement('option');
+          opt.value = perm.join('->');
+          opt.textContent = perm.join(' → ');
+          orderSel.appendChild(opt);
+        }
+        orderSel.value = curKey;
+        orderSel.onchange = () => {
+          S.state.poolOrders[pool.id] = orderSel.value.split('->').filter(Boolean);
+          S.renderWorkspace();
+          if (!S.state.userZoomManual) requestAnimationFrame(() => S.fitZoomToViewport(true));
+        };
+        leftSide.appendChild(orderLbl);
+        leftSide.appendChild(orderSel);
+      }
+
+      const rightSide = document.createElement('div'); rightSide.className = 'flow-side';
+      const hintSpan = document.createElement('span'); hintSpan.textContent = t('flow.pathHint');
+      rightSide.appendChild(hintSpan);
+      topoRow.appendChild(leftSide);
+      topoRow.appendChild(rightSide);
       return;
     }
 
@@ -214,8 +406,15 @@
 
     topoRow.style.display = 'flex'; topoRow.innerHTML = '';
     const leftGroup = document.createElement('div'); leftGroup.className = 'flow-side';
-    const inLbl = document.createElement('span'); inLbl.className = 'flow-lbl'; inLbl.textContent = t('flow.in');
+    const inLbl = document.createElement('span'); inLbl.className = 'flow-lbl has-help'; inLbl.textContent = t('flow.in'); inLbl.dataset.help = 'phaseFlow';
     leftGroup.appendChild(inLbl);
+
+    const activePool = poolMap[activePh.id] || null;
+    if (activePool) {
+      const poolBadge = document.createElement('span'); poolBadge.className = 'pool-badge has-help'; poolBadge.dataset.help = 'randomPool';
+      poolBadge.textContent = `${t('pool.badge')} (${activePool.members.join(' / ')})`;
+      leftGroup.appendChild(poolBadge);
+    }
 
     const sched = S.getSchedule(), isInitial = sched && sched.phaseGraph && sched.phaseGraph.initialPhaseId === activePh.id;
     if (isInitial) {
@@ -245,13 +444,15 @@
     leftGroup.appendChild(durSpan);
 
     const rightGroup = document.createElement('div'); rightGroup.className = 'flow-side';
-    const outLbl = document.createElement('span'); outLbl.className = 'flow-lbl'; outLbl.textContent = t('flow.out');
+    const outLbl = document.createElement('span'); outLbl.className = 'flow-lbl has-help'; outLbl.textContent = t('flow.out'); outLbl.dataset.help = 'phaseFlow';
     rightGroup.appendChild(outLbl);
 
     (activePh.transitions || []).forEach((tr, idx) => {
       const chip = document.createElement('div'), key = `transition:${activePh.id}:${idx}`;
-      chip.className = 'flow-chip' + (S.state.selected && S.state.selected.key === key ? ' selected' : '');
-      chip.innerHTML = `<span>→ ${escapeHtml(tr.targetPhaseId)} (${escapeHtml(S.formatTriggerSummary(tr.trigger))})</span>`;
+      const isIntraPool = activePool && activePool.memberSet.has(tr.targetPhaseId);
+      chip.className = 'flow-chip' + (isIntraPool ? ' in-pool' : '') + (S.state.selected && S.state.selected.key === key ? ' selected' : '');
+      const poolPrefix = activePool ? `[${isIntraPool ? t('pool.intraTag') : t('pool.exitTag')}] ` : '';
+      chip.innerHTML = `<span>${escapeHtml(poolPrefix)}→ ${escapeHtml(tr.targetPhaseId)} (${escapeHtml(S.formatTriggerSummary(tr.trigger))})</span>`;
       chip.onclick = () => S.selectItem({ lane: 'transition', phaseId: activePh.id, index: idx, key });
       const jump = document.createElement('span'); jump.className = 'jump-mini'; jump.textContent = '↗';
       jump.onclick = ev => { ev.stopPropagation(); S.switchToPhase(tr.targetPhaseId); };
@@ -259,10 +460,9 @@
       rightGroup.appendChild(chip);
     });
 
-    const addTrBtn = document.createElement('button'); addTrBtn.type = 'button'; addTrBtn.className = 'xs'; addTrBtn.textContent = t('flow.addTrans');
+    const addTrBtn = document.createElement('button'); addTrBtn.type = 'button'; addTrBtn.className = 'xs'; addTrBtn.textContent = t('flow.addTrans'); addTrBtn.dataset.help = 'trackAdd';
     addTrBtn.onclick = () => S.addNodeByKind('transition');
     rightGroup.appendChild(addTrBtn);
-    rightGroup.appendChild(S.makeHelpBtn('phaseFlow'));
 
     topoRow.appendChild(leftGroup); topoRow.appendChild(rightGroup);
   };
@@ -319,14 +519,18 @@
     gantt.appendChild(hoverGuide);
 
     if (isPathPreview) {
+      const poolMap = S.state.phasePoolByPhaseId || {};
       const pRow = document.createElement('div'); pRow.className = 'track phase-header-track';
       pRow.innerHTML = `<div class="track-label"><div class="track-label-main"><span class="track-label-title">${escapeHtml(t('track.phaseHeader'))}</span></div></div><div class="track-lane"></div>`;
       const pLane = pRow.querySelector('.track-lane');
       for (const seg of phasesToRender) {
-        const blk = document.createElement('div'); blk.className = 'phase-header-block';
+        const inPool = !!poolMap[seg.id];
+        const blk = document.createElement('div');
+        blk.className = 'phase-header-block' + (inPool ? ' phase-header-pool' : '');
         blk.style.left = `${xOf(seg.startMs)}px`;
         blk.style.width = `${Math.max(28, xOf(seg.startMs + seg.durationMs) - xOf(seg.startMs) - 3)}px`;
-        blk.textContent = `${seg.id}${seg.phase && seg.phase.name ? ` · ${seg.phase.name}` : ''}`;
+        blk.textContent = `${inPool ? '🎲 ' : ''}${seg.id}${seg.phase && seg.phase.name ? ` · ${seg.phase.name}` : ''}`;
+        if (inPool) blk.dataset.help = 'randomPool';
         blk.onclick = () => S.switchToPhase(seg.id);
         pLane.appendChild(blk);
       }
@@ -341,15 +545,15 @@
 
     function createLane(title, subtitle, helpKey, addKind) {
       const row = document.createElement('div'); row.className = 'track';
+      const helpAttr = helpKey ? ` data-help="${escapeHtml(helpKey)}"` : '';
       row.innerHTML = `<div class="track-label">
-        <div class="track-label-main">
+        <div class="track-label-main"${helpAttr}>
           <div class="track-title-row">
-            <span class="track-label-title">${escapeHtml(title)}</span>
-            ${helpKey ? `<button type="button" class="help-q" data-help="${helpKey}">?</button>` : ''}
+            <span class="track-label-title${helpKey ? ' has-help' : ''}">${escapeHtml(title)}</span>
           </div>
           <span class="track-label-sub">${escapeHtml(subtitle)}</span>
         </div>
-        ${addKind ? `<button type="button" class="track-add-btn" title="+">+</button>` : ''}
+        ${addKind ? `<button type="button" class="track-add-btn" data-help="trackAdd">+</button>` : ''}
       </div><div class="track-lane"></div>`;
       if (addKind) row.querySelector('.track-add-btn').onclick = () => S.addNodeByKind(addKind);
       const lane = row.querySelector('.track-lane');

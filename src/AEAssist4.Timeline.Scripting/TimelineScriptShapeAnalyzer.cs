@@ -19,7 +19,7 @@ namespace AEAssist4.Timeline.Scripting;
 public static class TimelineScriptShapeAnalyzer
 {
     /// <summary>形状规则版本（参与编译缓存哈希键计算）。</summary>
-    public const string ShapeRuleVersion = "shape-v1";
+    public const string ShapeRuleVersion = "shape-v2";
 
     private static readonly HashSet<string> WatchStarterMethods = new(StringComparer.Ordinal)
     {
@@ -731,6 +731,7 @@ public static class TimelineScriptShapeAnalyzer
         var flagsWritten = new HashSet<string>(StringComparer.Ordinal);
         var intsRead = new HashSet<string>(StringComparer.Ordinal);
         var intsWritten = new HashSet<string>(StringComparer.Ordinal);
+        var flagsCleared = new HashSet<string>(StringComparer.Ordinal);
         var callsHoldBurst = false;
         var callsReleaseBurst = false;
 
@@ -768,6 +769,7 @@ public static class TimelineScriptShapeAnalyzer
                             factsRead,
                             flagsRead,
                             flagsWritten,
+                            flagsCleared,
                             intsRead,
                             intsWritten,
                             ref callsHoldBurst,
@@ -782,6 +784,9 @@ public static class TimelineScriptShapeAnalyzer
                 }
             }
         }
+
+        var handlerModel = compilation.GetSemanticModel(handlerDecl.SyntaxTree);
+        var onceGuardFlags = DetectOnceGuardFlags(handlerDecl, handlerModel, symbols, flagsCleared);
 
         var commandList = commands
             .OrderBy(static kv => kv.Key, StringComparer.Ordinal)
@@ -803,7 +808,9 @@ public static class TimelineScriptShapeAnalyzer
             SortSet(intsRead),
             SortSet(intsWritten),
             callsHoldBurst,
-            callsReleaseBurst);
+            callsReleaseBurst,
+            SortSet(onceGuardFlags),
+            SortSet(flagsCleared));
 
         return new TimelineHandlerStaticMetadata(handlerKey, handlerSpan, effects);
     }
@@ -842,6 +849,7 @@ public static class TimelineScriptShapeAnalyzer
         HashSet<string> factsRead,
         HashSet<string> flagsRead,
         HashSet<string> flagsWritten,
+        HashSet<string> flagsCleared,
         HashSet<string> intsRead,
         HashSet<string> intsWritten,
         ref bool callsHoldBurst,
@@ -904,7 +912,13 @@ public static class TimelineScriptShapeAnalyzer
 
             case nameof(ITimelineJobContext.SetFlag):
                 if (TryGetConstantStringParam(invocation, called, "name", semanticModel, out var flagW))
+                {
                     flagsWritten.Add(flagW);
+                    var valueExpr = FindArgumentExpression(invocation, called, "value");
+                    var constVal = valueExpr is not null ? semanticModel.GetConstantValue(valueExpr) : default;
+                    if (!constVal.HasValue || constVal.Value is not true)
+                        flagsCleared.Add(flagW);
+                }
                 break;
 
             case nameof(ITimelineJobContext.GetInt):
@@ -925,6 +939,198 @@ public static class TimelineScriptShapeAnalyzer
                 callsReleaseBurst = true;
                 break;
         }
+    }
+
+    private static HashSet<string> DetectOnceGuardFlags(
+        SyntaxNode handlerDecl,
+        SemanticModel semanticModel,
+        ContractSymbols symbols,
+        HashSet<string> flagsCleared)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        if (handlerDecl is not MethodDeclarationSyntax { Body: { } body })
+            return result;
+
+        var earlyReturnGuards = new HashSet<string>(StringComparer.Ordinal);
+        var setTrueTopLevel = new HashSet<string>(StringComparer.Ordinal);
+        var seenSideEffect = false;
+
+        foreach (var stmt in body.Statements)
+        {
+            if (stmt is IfStatementSyntax ifStmt && ifStmt.Else is null)
+            {
+                if (!seenSideEffect
+                    && IsSingleReturnStatement(ifStmt.Statement)
+                    && TryExtractGetFlagCall(ifStmt.Condition, semanticModel, symbols, out var guardFlag)
+                    && !flagsCleared.Contains(guardFlag))
+                {
+                    earlyReturnGuards.Add(guardFlag);
+                    continue;
+                }
+
+                if (!seenSideEffect
+                    && TryExtractNegatedGetFlagCall(ifStmt.Condition, semanticModel, symbols, out var negFlag)
+                    && !flagsCleared.Contains(negFlag)
+                    && BlockContainsUnconditionalSetFlagTrue(ifStmt.Statement, negFlag, semanticModel, symbols))
+                {
+                    result.Add(negFlag);
+                }
+            }
+
+            if (stmt is ExpressionStatementSyntax exprStmt
+                && TryExtractSetFlagTrueCall(exprStmt.Expression, semanticModel, symbols, out var setFlagName)
+                && !flagsCleared.Contains(setFlagName))
+            {
+                setTrueTopLevel.Add(setFlagName);
+                continue;
+            }
+
+            if (StatementHasActionSideEffect(stmt, semanticModel, symbols))
+                seenSideEffect = true;
+        }
+
+        foreach (var flag in earlyReturnGuards)
+        {
+            if (setTrueTopLevel.Contains(flag))
+                result.Add(flag);
+        }
+
+        return result;
+    }
+
+    private static bool IsSingleReturnStatement(StatementSyntax stmt)
+        => stmt switch
+        {
+            ReturnStatementSyntax => true,
+            BlockSyntax { Statements.Count: 1 } block => block.Statements[0] is ReturnStatementSyntax,
+            _ => false,
+        };
+
+    private static bool BlockContainsUnconditionalSetFlagTrue(
+        StatementSyntax stmt,
+        string expectedFlag,
+        SemanticModel semanticModel,
+        ContractSymbols symbols)
+    {
+        if (stmt is ExpressionStatementSyntax singleExpr)
+            return TryExtractSetFlagTrueCall(singleExpr.Expression, semanticModel, symbols, out var name)
+                && string.Equals(name, expectedFlag, StringComparison.Ordinal);
+
+        if (stmt is not BlockSyntax block)
+            return false;
+
+        foreach (var inner in block.Statements)
+        {
+            if (inner is ExpressionStatementSyntax exprStmt
+                && TryExtractSetFlagTrueCall(exprStmt.Expression, semanticModel, symbols, out var name)
+                && string.Equals(name, expectedFlag, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool StatementHasActionSideEffect(
+        StatementSyntax stmt,
+        SemanticModel semanticModel,
+        ContractSymbols symbols)
+    {
+        foreach (var inv in EnumerateInvocationsInMethodBody(stmt))
+        {
+            var called = ResolveMethodSymbol(semanticModel, inv);
+            if (called is null)
+                continue;
+
+            if (SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface))
+            {
+                if (called.Name is nameof(ITimelineJobContext.InvokeCommand)
+                    or nameof(ITimelineJobContext.ApplyMutation)
+                    or nameof(ITimelineJobContext.InvokeHotkey)
+                    or nameof(ITimelineJobContext.HoldBurst)
+                    or nameof(ITimelineJobContext.ReleaseBurst))
+                {
+                    return true;
+                }
+            }
+            else if (called.ContainingType is not null
+                     && !string.Equals(called.ContainingType.ContainingNamespace?.ToDisplayString(), "System", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool TryExtractNegatedGetFlagCall(
+        ExpressionSyntax expr,
+        SemanticModel semanticModel,
+        ContractSymbols symbols,
+        out string flagName)
+    {
+        flagName = string.Empty;
+        while (expr is ParenthesizedExpressionSyntax paren)
+            expr = paren.Expression;
+
+        if (expr is not PrefixUnaryExpressionSyntax prefix || prefix.Kind() != SyntaxKind.LogicalNotExpression)
+            return false;
+
+        return TryExtractGetFlagCall(prefix.Operand, semanticModel, symbols, out flagName);
+    }
+
+    private static bool TryExtractGetFlagCall(
+        ExpressionSyntax expr,
+        SemanticModel semanticModel,
+        ContractSymbols symbols,
+        out string flagName)
+    {
+        flagName = string.Empty;
+        while (expr is ParenthesizedExpressionSyntax paren)
+            expr = paren.Expression;
+
+        if (expr is not InvocationExpressionSyntax inv)
+            return false;
+
+        var called = ResolveMethodSymbol(semanticModel, inv);
+        if (called is null
+            || !SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface)
+            || !string.Equals(called.Name, nameof(ITimelineJobContext.GetFlag), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return TryGetConstantStringParam(inv, called, "name", semanticModel, out flagName);
+    }
+
+    private static bool TryExtractSetFlagTrueCall(
+        ExpressionSyntax expr,
+        SemanticModel semanticModel,
+        ContractSymbols symbols,
+        out string flagName)
+    {
+        flagName = string.Empty;
+        while (expr is ParenthesizedExpressionSyntax paren)
+            expr = paren.Expression;
+
+        if (expr is not InvocationExpressionSyntax inv)
+            return false;
+
+        var called = ResolveMethodSymbol(semanticModel, inv);
+        if (called is null
+            || !SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface)
+            || !string.Equals(called.Name, nameof(ITimelineJobContext.SetFlag), StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!TryGetConstantStringParam(inv, called, "name", semanticModel, out flagName))
+            return false;
+
+        var valueExpr = FindArgumentExpression(inv, called, "value");
+        var constVal = valueExpr is not null ? semanticModel.GetConstantValue(valueExpr) : default;
+        return constVal.HasValue && constVal.Value is true;
     }
 
     private static ExtractedCommandArg ExtractArgInfo(

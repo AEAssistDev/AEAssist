@@ -681,6 +681,93 @@ public sealed class TimelineScriptingTests
         Assert.Equal("cmd", Assert.Single(host.PendingCommands));
     }
 
+    [Fact]
+    public void ShapeAnalyzerDetectsMonotonicOnceGuardFlagsAndPreservesAcrossWarmCache()
+    {
+        const string src = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace TestOnceGuardScripts;
+
+            public sealed class OnceGuardScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1", "p2", "p3");
+                    plan.DeclareFlag("earlyUsed", false);
+                    plan.DeclareFlag("negUsed", false);
+                    plan.DeclareFlag("resettable", false);
+
+                    plan.OnPhaseEnter("p1").Run(EarlyReturnLatch);
+                    plan.OnPhaseEnter("p2").Run(NegatedIfLatch);
+                    plan.OnPhaseEnter("p3").Run(ClearedFlagHandler);
+                }
+
+                private static void EarlyReturnLatch(in CombatFrame frame, ITimelineJobContext ctx)
+                {
+                    if (ctx.GetFlag("earlyUsed"))
+                        return;
+
+                    ctx.SetFlag("earlyUsed", true);
+                    ctx.InvokeCommand("mit.a");
+                }
+
+                private static void NegatedIfLatch(in CombatFrame frame, ITimelineJobContext ctx)
+                {
+                    if (!ctx.GetFlag("negUsed"))
+                    {
+                        ctx.SetFlag("negUsed", true);
+                        ctx.InvokeCommand("mit.b");
+                    }
+                }
+
+                private static void ClearedFlagHandler(in CombatFrame frame, ITimelineJobContext ctx)
+                {
+                    if (ctx.GetFlag("resettable"))
+                        return;
+
+                    ctx.SetFlag("resettable", false);
+                    ctx.InvokeCommand("mit.c");
+                }
+            }
+            """;
+
+        using var dir = new TemporaryDirectory();
+        var cacheDir = Path.Combine(dir.Path, ".cache");
+        var scriptPath = Path.Combine(dir.Path, "OnceGuard.cs");
+        File.WriteAllText(scriptPath, src);
+        var sources = new[] { new TimelineScriptSource("OnceGuard.cs", scriptPath, src) };
+
+        var cold = TimelineScriptCompiler.CompileOrLoadFromCache(
+            sources, cacheDir, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(cold.Success, string.Join(" | ", cold.Diagnostics));
+        Assert.False(cold.Compiled!.FromCache);
+
+        var warm = TimelineScriptCompiler.CompileOrLoadFromCache(
+            sources, cacheDir, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(warm.Success, string.Join(" | ", warm.Diagnostics));
+        Assert.True(warm.Compiled!.FromCache);
+
+        foreach (var compiled in new[] { cold.Compiled, warm.Compiled })
+        {
+            var handlers = compiled.StaticMetadata.Handlers.ToDictionary(static h => h.HandlerKey, StringComparer.Ordinal);
+            var early = handlers["TestOnceGuardScripts.OnceGuardScript::EarlyReturnLatch"].Effects;
+            Assert.Equal(["earlyUsed"], early.OnceGuardFlags ?? []);
+            Assert.Empty(early.FlagsCleared ?? []);
+
+            var neg = handlers["TestOnceGuardScripts.OnceGuardScript::NegatedIfLatch"].Effects;
+            Assert.Equal(["negUsed"], neg.OnceGuardFlags ?? []);
+            Assert.Empty(neg.FlagsCleared ?? []);
+
+            var cleared = handlers["TestOnceGuardScripts.OnceGuardScript::ClearedFlagHandler"].Effects;
+            Assert.Empty(cleared.OnceGuardFlags ?? []);
+            Assert.Equal(["resettable"], cleared.FlagsCleared ?? []);
+        }
+
+        cold.Compiled.Dispose();
+        warm.Compiled.Dispose();
+    }
+
     private static CombatFrame MakeCombatFrame(long sampledAtMs, long elapsedMs) =>
         default(CombatFrame) with
         {
