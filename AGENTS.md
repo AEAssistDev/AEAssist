@@ -13,12 +13,12 @@
 
 ## 工具规程（Windows PowerShell 5.1）
 
-- **搜索**：`git grep -n -I "<模式>" -- <路径>`；列文件用 `git ls-files <路径>`。禁止从仓库根 `Get-ChildItem -Recurse` / `Select-String -Recurse`（不认 `.gitignore`，会扫进 `Output/`、`bin/obj`、`artifacts/`）。
-- **读代码**：先 codemap MCP（`outline` 取符号与起止行、`find` 找定义、`read` 取符号源码、`refs` 找引用；无 MCP 时用 `node .agents/scripts/codemap.mjs <op>`），再 `read_file` 带 `StartLine/EndLine`，单次 ≤200 行；超过 800 行的文件不整读。
+- **搜索**：`git grep -n -I "<模式>" -- <路径>`；列文件用 `git ls-files <路径>`。禁从根 `Get-ChildItem -Recurse` / `Select-String -Recurse`（无视 `.gitignore`，会扫 `Output/`、`bin/obj`、`artifacts/`）。
+- **读代码**：先 codemap MCP（`outline`/`find`/`read`/`refs`；无 MCP 用 `node .agents/scripts/codemap.mjs <op>`），再 `read_file` 带 `StartLine/EndLine`，单次 ≤200 行；>800 行不整读。
 - **并发**：互不依赖的读、搜、命令放在同一轮发出。
-- **命令写法**：不用 `&&`、`||`、`head`、`grep`、`VAR=x cmd`；运行仓库脚本一律 `powershell -NoProfile -ExecutionPolicy Bypass -File <ps1>`（本机执行策略拒绝未签名脚本）。长输出先 `Select-Object -First/-Last` 或 `Select-String` 过滤。
+- **命令写法**：不用 `&&`、`||`、`head`、`grep`、`VAR=x cmd`；跑仓库脚本用 `powershell -NoProfile -ExecutionPolicy Bypass -File <ps1>`（拒绝未签名脚本）。长输出用 `Select-Object -First/-Last` 或 `Select-String` 过滤。
 - **测试进程**：用 `dotnet <测试工程>.dll` 而非 apphost `.exe`（agent 沙箱直接起 exe 报 `0xC0000142`）；`dotnet test`（VSTest）本机可能 `Win32Exception (5)`。
-- **子 Agent 与会话**：宽范围调研/审计交给子 Agent，回传 ≤2 KB 结论，详情写 `artifacts/handoff/<主题>.md`。一个任务一个会话；跨会话靠交接文件，阶段边界用 `/compact`。
+- **子 Agent 与会话**：复杂任务（宽调研/跨半/多模块/契约/OpenSpec）按 `docs/conventions/agent-workflow.md` 走「主统筹+互斥子执行+独立子验收」，回传 ≤2 KB，详情写 `artifacts/handoff/<主题>.md`。一任务一会话；跨会话靠交接文件，阶段边界 `/compact`。
 
 ## 任务入口
 

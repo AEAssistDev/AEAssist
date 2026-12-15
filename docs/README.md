@@ -65,7 +65,7 @@
 
 ## 规范与图
 
-- `conventions/`：[documentation.md](conventions/documentation.md)、[comments-and-i18n.md](conventions/comments-and-i18n.md)、[testing.md](conventions/testing.md)、[diagrams-and-guides.md](conventions/diagrams-and-guides.md)。
+- `conventions/`：[documentation.md](conventions/documentation.md)、[comments-and-i18n.md](conventions/comments-and-i18n.md)、[testing.md](conventions/testing.md)、[diagrams-and-guides.md](conventions/diagrams-and-guides.md)、[agent-workflow.md](conventions/agent-workflow.md)。
 - `diagrams/`：
   - [framework-architecture.mmd](diagrams/framework-architecture.mmd) / [.svg](diagrams/framework-architecture.svg)
   - [combat-routine-frame.mmd](diagrams/combat-routine-frame.mmd) / [.svg](diagrams/combat-routine-frame.svg)
