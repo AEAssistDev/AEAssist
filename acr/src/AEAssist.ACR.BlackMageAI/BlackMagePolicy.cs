@@ -14,16 +14,23 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     private const long ThunderRefreshMs = 4_500;
     private const long PolyglotOvercapWindowMs = 6_000;
     private const long ManafontEffectGraceMs = 1_500;
+    private const long TransposeEffectGraceMs = 800;
     private const long IceMpRestorePendingMs = 2_500;
+    private const long TargetLostTransposeDebounceMs = 1_500;
+    private const long MoveThunderMaxRemainingMs = 12_000;
+    private const uint UnattributedFireIIISafeMp = 4_000;
+    private const int DungeonBossFinishHpPercent = 5;
 
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
     private long _stationarySinceMs = long.MaxValue;
+    private long _targetLostSinceMs = long.MaxValue;
     private byte _lastUmbralHearts;
     private uint? _lastCastActionId;
     private long _lastCastRemainingMs = long.MaxValue;
     private long _iceMpRestorePendingUntilMs = long.MinValue;
+    private long _transposePendingUntilMs = long.MinValue;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -47,10 +54,12 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         _stationarySinceMs = long.MaxValue;
+        _targetLostSinceMs = long.MaxValue;
         _lastUmbralHearts = 0;
         _lastCastActionId = null;
         _lastCastRemainingMs = long.MaxValue;
         _iceMpRestorePendingUntilMs = long.MinValue;
+        _transposePendingUntilMs = long.MinValue;
         PolyglotStacks = 0;
         MaxPolyglotStacks = 0;
         UmbralIceStacks = 0;
@@ -99,6 +108,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         var mp = frame.Player.CurrentMp;
         var ui = gauge?.UmbralIceStacks ?? 0;
         var uh = gauge?.UmbralHearts ?? 0;
+        if (gauge is not { InUmbralIce: true })
+            _transposePendingUntilMs = long.MinValue;
+
         if (gauge is not { InUmbralIce: true } || ui < ElementStackCap || mp >= 9_000)
         {
             _iceMpRestorePendingUntilMs = long.MinValue;
@@ -123,6 +135,16 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             _stationarySinceMs = long.MaxValue;
         else if (frame.Player.IsMoving == false && _stationarySinceMs == long.MaxValue)
             _stationarySinceMs = nowMs;
+
+        if (inCombat && !TryAttackTarget(frame, null, out _, out _))
+        {
+            if (_targetLostSinceMs == long.MaxValue)
+                _targetLostSinceMs = nowMs;
+        }
+        else
+        {
+            _targetLostSinceMs = long.MaxValue;
+        }
     }
 
     public ResolverResult Pull(ICombatFrame frame, IResolverContext? context = null)
@@ -162,7 +184,13 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal void RecordDecision(long sampledAtMs, ResolverLane lane, string ruleId, in ResolverResult result)
     {
-        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
+        if (result.Outcome != ResolverOutcome.Execute)
+            return;
+
+        if (result.Intent.ActionKey == Transpose.Key && UmbralIceStacks > 0)
+            _transposePendingUntilMs = sampledAtMs + TransposeEffectGraceMs;
+
+        if (!TraceCapturePaused)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
@@ -221,7 +249,8 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, bool forecast = false, IResolverContext? context = null)
+        int? circleHits = null, bool forecast = false, IResolverContext? context = null,
+        bool ignoreWorldMaxCastTime = false)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -229,13 +258,21 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
         {
             _timeline.Refresh(timelineSource);
-            return PickPrecombatGcd(frame, level, in gauge);
+            return PickPrecombatGcd(frame, level, in gauge, forecast, ignoreWorldMaxCastTime);
         }
 
         _timeline.Refresh(timelineSource);
         var nowMs = TimelineNowMs(frame);
         var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
         var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
+        var worldDowntimeMs = ReadWorldDowntimeMs(frame, nextDowntimeInMs, fightRemainingMs);
+        var usingWorldDowntime = worldDowntimeMs is not null;
+        if (worldDowntimeMs is { } activeWorldDowntimeMs)
+            nextDowntimeInMs = activeWorldDowntimeMs;
+        var worldMaxCastTimeMs = ignoreWorldMaxCastTime ? null : ReadWorldMaxCastTimeMs(frame);
+        long? castLimitMs = worldMaxCastTimeMs;
+        if (worldDowntimeMs is { } downtimeLimitMs)
+            castLimitMs = castLimitMs is { } limit ? Math.Min(limit, downtimeLimitMs) : downtimeLimitMs;
         var mp = frame.Player.CurrentMp;
         var moving = frame.Player.IsMoving == true;
         var thunderhead = HasStatus(frame, ThunderheadStatus);
@@ -245,9 +282,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
         bool CanUse(ActionCatalogEntry action, ulong? native = null) => Ready(frame, action, native, forecast);
         bool CanCast(ActionCatalogEntry spell, ulong? native = null) =>
-            CanUse(spell, native) && (!moving || instantReady
-                || (spell == FireIII && firestarter)
-                || FrameQuery.Action(frame, spell.Key)?.CastTimeMs is 0);
+            CanUse(spell, native) && IsCastAllowed(frame, spell, moving, instantReady, firestarter, castLimitMs);
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
         {
@@ -264,7 +299,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         var aoe = hits >= 3 && level >= BlizzardIILevel;
         var cleave2 = hits >= 2;
         var fightEnding = fightRemainingMs <= FightEndDumpMs;
-        var downtimeImminent = nextDowntimeInMs is > 0 and <= DowntimeDumpMs;
+        var downtimeImminent = usingWorldDowntime
+            ? nextDowntimeInMs is >= 0 and <= DowntimeDumpMs
+            : nextDowntimeInMs is > 0 and <= DowntimeDumpMs;
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inHighBuff = raidBuffLeft > 0;
         var dotBlacklisted = _timeline.IsDotBlacklisted(target.DataId);
@@ -277,6 +314,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         var polySpell = PolyglotFor(level, cleave2);
         var iceMpPending = gauge.UmbralIceStacks >= ElementStackCap
             && frame.Header.SampledAtMs <= _iceMpRestorePendingUntilMs;
+        var transposePending = IsTransposeEffectPending(frame, level, in gauge, iceMpPending);
         var saveBurst = ReadBoolSetting(context, BlackMageSettings.DungeonSaveBurst);
         var isDungeonTrash = IsDungeonTrash(frame, target);
         ComputeDungeonPackMetrics(frame, target, isDungeonTrash, saveBurst,
@@ -305,7 +343,13 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 && !(level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap && fightRemainingMs <= 4_500)
                 && !(isDungeonTrash && saveBurst && packDying);
             var dumpForEnd = fightRemainingMs <= 6_000 || (fightEnding && gauge.PolyglotStacks > 0 && (!gauge.InAstralFire || mp < FireIVMpCost));
-            var dumpForDowntime = downtimeImminent && maxPoly > 0 && gauge.PolyglotStacks >= maxPoly;
+            var holdPolyForImminentFlareStar = level >= FlareStarLevel
+                && gauge.AstralSoulStacks >= AstralSoulCap
+                && gauge.InAstralFire
+                && CanCast(FlareStar, native);
+            var dumpForDowntime = downtimeImminent
+                && ((maxPoly > 0 && gauge.PolyglotStacks >= maxPoly)
+                    || (usingWorldDowntime && gauge.PolyglotStacks > 0 && !holdPolyForImminentFlareStar));
             var dumpForAoeTrash = isDungeonTrash && aoe && hasHealthyPack && gauge.PolyglotStacks >= 2;
             if ((polyOvercapping || ampOvercap || dumpForBuff || dumpForEnd || dumpForDowntime || dumpForAoeTrash)
                 && CanCast(spendPoly, native))
@@ -346,13 +390,23 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             }
             else if (gauge.InUmbralIce)
             {
-                if (!iceReadyToLeave && level >= FreezeLevel && CanCast(Freeze, native))
-                    return Hit(Freeze);
-                if (level < FreezeLevel && mp < 9_000 && CanCast(BlizzardII, native))
-                    return Hit(BlizzardII);
-                if (iceReadyToLeave || fightEnding || downtimeImminent)
+                if (!iceReadyToLeave)
                 {
-                    if (shouldAoETranspose)
+                    if (gauge.UmbralIceStacks < ElementStackCap && gauge.UmbralHearts >= UmbralHeartCap && mp >= 9_000)
+                    {
+                        if (level >= HighBlizzardIILevel && CanCast(HighBlizzardII, native))
+                            return Hit(HighBlizzardII);
+                        if (level < HighBlizzardIILevel && CanCast(BlizzardII, native))
+                            return Hit(BlizzardII);
+                    }
+                    if (level >= FreezeLevel && CanCast(Freeze, native))
+                        return Hit(Freeze);
+                    if (level < FreezeLevel && mp < 9_000 && CanCast(BlizzardII, native))
+                        return Hit(BlizzardII);
+                }
+                if (iceReadyToLeave || fightEnding || downtimeImminent || transposePending)
+                {
+                    if (shouldAoETranspose || transposePending)
                     {
                         if (forecast)
                         {
@@ -372,11 +426,11 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             }
             else
             {
-                if (level >= HighFireIILevel && mp >= FireIIMpCost && CanCast(HighFireII, native))
+                if (level >= HighFireIILevel && mp >= FireIIMpCost * 2 && CanCast(HighFireII, native))
                     return Hit(HighFireII);
                 if (level >= HighBlizzardIILevel && CanCast(HighBlizzardII, native))
                     return Hit(HighBlizzardII);
-                if (level < HighFireIILevel && level >= FireIILevel && mp >= FireIIMpCost && CanCast(FireII, native))
+                if (level < HighFireIILevel && level >= FireIILevel && mp >= FireIIMpCost * 2 && CanCast(FireII, native))
                     return Hit(FireII);
                 if (level < HighBlizzardIILevel && CanCast(BlizzardII, native))
                     return Hit(BlizzardII);
@@ -395,8 +449,13 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         // 5. 单体星极火阶段。
         var nextF4Cost = gauge.UmbralHearts > 0 ? FireIVMpCost : FireIVMpCost * 2;
         var aoeOrCleave = aoe || (cleave2 && level >= FlareStarLevel);
-        // 短途移动时保留炽炎/核爆所需的 MP，改用下方的瞬发兜底。终战与停机前仍可抢绝望。
-        var preserveFireMp = moving && !instantReady && gauge.InAstralFire && !downtimeImminent && fightRemainingMs > 2_600
+        var mainFireSpell = aoeOrCleave
+            ? (level >= FlareLevel ? Flare : (level >= FireIILevel ? FireII : Fire))
+            : (level >= FireIVLevel ? FireIV : Fire);
+        var fireCastBlocked = moving
+            || (castLimitMs is not null && !IsCastAllowed(frame, mainFireSpell, moving: false, instantReady, firestarter, castLimitMs));
+        // 短途移动或世界读条上限受限时保留炽炎/核爆所需的 MP，改用下方的瞬发兜底。终战与停机前仍可抢绝望。
+        var preserveFireMp = fireCastBlocked && !instantReady && gauge.InAstralFire && !downtimeImminent && fightRemainingMs > 2_600
             && ((level >= FlareStarLevel && mp >= nextF4Cost)
                 || (aoeOrCleave && level >= FlareLevel && mp >= FlareMinMp));
         if ((!aoe || level < FireIILevel) && gauge.InAstralFire)
@@ -409,8 +468,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
             if (level >= FireIVLevel)
             {
-                // 终战临近且瞬发绝望收尾更稳时直接打绝望，避免读条绝杀前死亡空转。
-                if (fightRemainingMs <= 2_600 && level >= DespairLevel && level >= FlareStarLevel && mp >= DespairMinMp
+                // 终战或世界停手倒计时临近且瞬发绝望收尾更稳时直接打绝望，避免读条绝杀前断条空转。
+                if ((fightRemainingMs <= 2_600 || (usingWorldDowntime && nextDowntimeInMs <= 2_600))
+                    && level >= DespairLevel && level >= FlareStarLevel && mp >= DespairMinMp
                     && CanCast(Despair, native))
                     return Hit(Despair);
 
@@ -460,18 +520,34 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         // 6. 单体/2目标灵极冰阶段。
         else if ((!aoe || level < FireIILevel) && gauge.InUmbralIce)
         {
+            if (transposePending)
+            {
+                if (forecast)
+                {
+                    if (cleave2 && level >= FlareStarLevel && CanUse(Flare, native))
+                        return Hit(Flare);
+                    if (firestarter && level >= FireIIILevel && CanUse(FireIII, native))
+                        return Hit(FireIII);
+                    if (level < FireIIILevel && level >= FireLevel && CanUse(Fire, native))
+                        return Hit(Fire);
+                }
+                return ResolverResult.NoDecision;
+            }
+
             if (!iceReadyToLeave)
             {
                 if (level >= BlizzardIVLevel)
                 {
                     if ((gauge.UmbralHearts < UmbralHeartCap || (!iceMpPending && mp < 9_000)) && CanCast(BlizzardIV, native))
                         return Hit(BlizzardIV);
+                    if (gauge.UmbralIceStacks < ElementStackCap && CanCast(BlizzardIII, native))
+                        return Hit(BlizzardIII);
                 }
-                else if (mp < 9_000)
+                else
                 {
                     if (gauge.UmbralIceStacks < ElementStackCap && level >= BlizzardIIILevel && CanCast(BlizzardIII, native))
                         return Hit(BlizzardIII);
-                    if (CanCast(Blizzard, native))
+                    if (mp < 9_000 && CanCast(Blizzard, native))
                         return Hit(Blizzard);
                 }
             }
@@ -498,18 +574,18 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         // 7. 无属性起手回补。
         else
         {
-            if (level >= FireIIILevel && CanCast(FireIII, native))
+            if (level >= FireIIILevel && mp >= UnattributedFireIIISafeMp && CanCast(FireIII, native))
                 return Hit(FireIII);
             if (level >= BlizzardIIILevel && CanCast(BlizzardIII, native))
                 return Hit(BlizzardIII);
-            if (level < FireIIILevel && level >= FireLevel && mp >= FireMpCost && CanCast(Fire, native))
+            if (level < FireIIILevel && level >= FireLevel && mp >= FireMpCost * 2 && CanCast(Fire, native))
                 return Hit(Fire);
             if (level < BlizzardIIILevel && CanCast(Blizzard, native))
                 return Hit(Blizzard);
         }
 
-        // 8. 移动兜底：顺延未触发瞬发时依次消耗通晓、悖论、AF3 云砧、火苗、云砧、灵极魂与崩溃。
-        if (moving)
+        // 8. 移动或世界读条受限兜底：顺延未触发瞬发时依次消耗通晓、悖论、AF3 云砧、火苗、云砧、灵极魂与崩溃。
+        if (moving || castLimitMs is not null)
         {
             if (gauge.PolyglotStacks > 0 && polySpell is { } movePoly && CanCast(movePoly, native))
                 return Hit(movePoly);
@@ -518,7 +594,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 return Hit(Paradox);
             if (gauge.InAstralFire && gauge.AstralFireStacks >= ElementStackCap
                 && thunderhead && !dotBlacklisted && !skipDotForDyingTrash
-                && dotRemainingMs <= 12_000
+                && dotRemainingMs <= MoveThunderMaxRemainingMs
                 && thunder is { } afMoveThunder && CanUse(afMoveThunder, native))
                 return Hit(afMoveThunder);
             if (firestarter && level >= FireIIILevel
@@ -527,11 +603,16 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 && CanUse(FireIII, native))
                 return Hit(FireIII);
             if (thunderhead && !dotBlacklisted && !skipDotForDyingTrash
+                && dotRemainingMs <= MoveThunderMaxRemainingMs
                 && thunder is { } moveThunder && CanUse(moveThunder, native))
                 return Hit(moveThunder);
             if (gauge.InUmbralIce && !iceReadyToLeave && level >= UmbralSoulLevel && CanUse(UmbralSoul))
                 return SelfGcd(UmbralSoul);
+            var unattributedAwaitingInstant = !gauge.InAstralFire && !gauge.InUmbralIce && !instantReady
+                && ((level >= SwiftcastLevel && Ready(frame, Swiftcast))
+                    || (level >= TriplecastLevel && Ready(frame, Triplecast)));
             if (!preserveFireMp && !(gauge.InUmbralIce && !iceReadyToLeave)
+                && !unattributedAwaitingInstant
                 && level >= ScatheLevel && mp >= ScatheMpCost && CanUse(Scathe, native))
                 return Hit(Scathe);
         }
@@ -539,7 +620,12 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private ResolverResult PickPrecombatGcd(ICombatFrame frame, byte level, in BlackMageGauge gauge)
+    private ResolverResult PickPrecombatGcd(
+        ICombatFrame frame,
+        byte level,
+        in BlackMageGauge gauge,
+        bool forecast = false,
+        bool ignoreWorldMaxCastTime = false)
     {
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
             return ResolverResult.NoDecision;
@@ -556,52 +642,48 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         var firestarter = HasStatus(frame, FirestarterStatus);
         var thunderhead = HasStatus(frame, ThunderheadStatus);
         var dotBlacklisted = _timeline.IsDotBlacklisted(target.DataId);
+        var worldMaxCastTimeMs = ignoreWorldMaxCastTime ? null : ReadWorldMaxCastTimeMs(frame);
+        bool CanUsePrecombat(ActionCatalogEntry action) => Ready(frame, action, native, forecast);
+        bool CanCastPrecombat(ActionCatalogEntry spell) =>
+            CanUsePrecombat(spell) && IsCastAllowed(frame, spell, moving, instantReady, firestarter, worldMaxCastTimeMs);
+        var castConstrained = moving || worldMaxCastTimeMs is not null;
 
         if (gauge.InAstralFire)
         {
             if (thunderhead && !dotBlacklisted && ThunderFor(level, hits) is { } thunderAction
-                && Ready(frame, thunderAction, native))
+                && CanUsePrecombat(thunderAction))
                 return Hit(thunderAction);
 
-            if (level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap
-                && (!moving || instantReady) && Ready(frame, FlareStar, native))
+            if (level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap && CanCastPrecombat(FlareStar))
                 return Hit(FlareStar);
             if ((aoe || (cleave2 && level >= FlareStarLevel)) && level >= FlareLevel && mp >= FlareMinMp
-                && (!moving || instantReady) && Ready(frame, Flare, native))
+                && CanCastPrecombat(Flare))
                 return Hit(Flare);
-            if (gauge.PolyglotStacks > 0 && PolyglotFor(level, cleave2) is { } poly
-                && (!moving || instantReady || FrameQuery.Action(frame, poly.Key)?.CastTimeMs is 0)
-                && Ready(frame, poly, native))
+            if (gauge.PolyglotStacks > 0 && PolyglotFor(level, cleave2) is { } poly && CanCastPrecombat(poly))
                 return Hit(poly);
             if (level >= FireIVLevel && mp >= (gauge.UmbralHearts > 0 ? FireIVMpCost : FireIVMpCost * 2)
-                && (!moving || instantReady) && Ready(frame, FireIV, native))
+                && CanCastPrecombat(FireIV))
                 return Hit(FireIV);
             if (level >= ParadoxLevel && gauge.IsParadoxActive && mp >= ParadoxAfMpCost
-                && Ready(frame, Paradox, native))
+                && CanUsePrecombat(Paradox))
                 return Hit(Paradox);
-            if (level >= DespairLevel && mp >= DespairMinMp
-                && (!moving || instantReady || FrameQuery.Action(frame, Despair.Key)?.CastTimeMs is 0)
-                && Ready(frame, Despair, native))
+            if (level >= DespairLevel && mp >= DespairMinMp && CanCastPrecombat(Despair))
                 return Hit(Despair);
-            if (level < FireIVLevel && mp >= FireMpCost * 2
-                && (!moving || instantReady) && Ready(frame, Fire, native))
+            if (level < FireIVLevel && mp >= FireMpCost * 2 && CanCastPrecombat(Fire))
                 return Hit(Fire);
-            if (!moving || instantReady)
+            if (aoe)
             {
-                if (aoe)
-                {
-                    if (level >= HighBlizzardIILevel && Ready(frame, HighBlizzardII, native))
-                        return Hit(HighBlizzardII);
-                    if (level < HighBlizzardIILevel && Ready(frame, BlizzardII, native))
-                        return Hit(BlizzardII);
-                }
-                if (!aoe || level < BlizzardIILevel)
-                {
-                    if (level >= BlizzardIIILevel && Ready(frame, BlizzardIII, native))
-                        return Hit(BlizzardIII);
-                    if (level < BlizzardIIILevel && Ready(frame, Blizzard, native))
-                        return Hit(Blizzard);
-                }
+                if (level >= HighBlizzardIILevel && CanCastPrecombat(HighBlizzardII))
+                    return Hit(HighBlizzardII);
+                if (level < HighBlizzardIILevel && CanCastPrecombat(BlizzardII))
+                    return Hit(BlizzardII);
+            }
+            if (!aoe || level < BlizzardIILevel)
+            {
+                if (level >= BlizzardIIILevel && CanCastPrecombat(BlizzardIII))
+                    return Hit(BlizzardIII);
+                if (level < BlizzardIIILevel && CanCastPrecombat(Blizzard))
+                    return Hit(Blizzard);
             }
             return ResolverResult.NoDecision;
         }
@@ -609,81 +691,112 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         if (gauge.InUmbralIce)
         {
             if (thunderhead && !dotBlacklisted && ThunderFor(level, hits) is { } thunderAction
-                && Ready(frame, thunderAction, native))
+                && CanUsePrecombat(thunderAction))
                 return Hit(thunderAction);
 
             var iceReady = gauge.UmbralIceStacks >= ElementStackCap
                 && (level < BlizzardIVLevel || gauge.UmbralHearts >= UmbralHeartCap)
                 && mp >= 9_000;
+            var transposePending = IsTransposeEffectPending(frame, level, in gauge, iceMpPending: false);
+            if (transposePending)
+                return ResolverResult.NoDecision;
+
+            var shouldAoETranspose = iceReady
+                && ((aoe && level >= FlareLevel) || (cleave2 && !aoe && level >= FlareStarLevel))
+                && level >= TransposeLevel && Ready(frame, Transpose);
+
             if (!iceReady)
             {
-                if (moving && level >= UmbralSoulLevel && Ready(frame, UmbralSoul))
+                if (moving && !instantReady && level >= UmbralSoulLevel && Ready(frame, UmbralSoul, forecast: forecast))
                     return SelfGcd(UmbralSoul);
-                if (aoe && level >= FreezeLevel && (!moving || instantReady) && Ready(frame, Freeze, native))
-                    return Hit(Freeze);
-                if (!aoe && level >= BlizzardIVLevel && (!moving || instantReady) && Ready(frame, BlizzardIV, native))
-                    return Hit(BlizzardIV);
+                if (aoe)
+                {
+                    if (gauge.UmbralIceStacks < ElementStackCap && gauge.UmbralHearts >= UmbralHeartCap && mp >= 9_000)
+                    {
+                        if (level >= HighBlizzardIILevel && CanCastPrecombat(HighBlizzardII))
+                            return Hit(HighBlizzardII);
+                        if (level < HighBlizzardIILevel && CanCastPrecombat(BlizzardII))
+                            return Hit(BlizzardII);
+                    }
+                    if (level >= FreezeLevel && CanCastPrecombat(Freeze))
+                        return Hit(Freeze);
+                }
+                if (!aoe)
+                {
+                    if (level >= BlizzardIVLevel
+                        && (gauge.UmbralHearts < UmbralHeartCap || mp < 9_000)
+                        && CanCastPrecombat(BlizzardIV))
+                        return Hit(BlizzardIV);
+                    if (gauge.UmbralIceStacks < ElementStackCap && level >= BlizzardIIILevel
+                        && CanCastPrecombat(BlizzardIII))
+                        return Hit(BlizzardIII);
+                }
+                if (!moving && worldMaxCastTimeMs is not null && !instantReady
+                    && level >= UmbralSoulLevel && Ready(frame, UmbralSoul, forecast: forecast))
+                    return SelfGcd(UmbralSoul);
             }
             else
             {
                 if (aoe)
                 {
-                    if ((!moving || instantReady) && level >= HighFireIILevel && Ready(frame, HighFireII, native))
+                    if (shouldAoETranspose)
+                        return ResolverResult.NoDecision;
+                    if (level >= HighFireIILevel && CanCastPrecombat(HighFireII))
                         return Hit(HighFireII);
-                    if ((!moving || instantReady) && level < HighFireIILevel && level >= FireIILevel
-                        && Ready(frame, FireII, native))
+                    if (level < HighFireIILevel && level >= FireIILevel && CanCastPrecombat(FireII))
                         return Hit(FireII);
-                    if (gauge.PolyglotStacks > 0 && PolyglotFor(level, true) is { } aoePoly
-                        && (!moving || instantReady || FrameQuery.Action(frame, aoePoly.Key)?.CastTimeMs is 0)
-                        && Ready(frame, aoePoly, native))
+                    if (gauge.PolyglotStacks > 0 && PolyglotFor(level, true) is { } aoePoly && CanCastPrecombat(aoePoly))
                         return Hit(aoePoly);
                 }
                 else
                 {
-                    if (level >= ParadoxLevel && gauge.IsParadoxActive && Ready(frame, Paradox, native))
+                    if (cleave2 && shouldAoETranspose)
+                        return ResolverResult.NoDecision;
+                    if (level >= ParadoxLevel && gauge.IsParadoxActive
+                        && !(cleave2 && level >= FlareStarLevel && shouldAoETranspose)
+                        && CanUsePrecombat(Paradox))
                         return Hit(Paradox);
-                    if (level >= FireIIILevel && (firestarter || !moving || instantReady) && Ready(frame, FireIII, native))
+                    if (level >= FireIIILevel && CanCastPrecombat(FireIII))
                         return Hit(FireIII);
-                    if (level < FireIIILevel && level >= FireLevel && (!moving || instantReady) && Ready(frame, Fire, native))
+                    if (level < FireIIILevel && level >= FireLevel && CanCastPrecombat(Fire))
                         return Hit(Fire);
                 }
             }
 
-            if (moving && gauge.PolyglotStacks > 0 && PolyglotFor(level, cleave2) is { } movePoly
-                && (instantReady || FrameQuery.Action(frame, movePoly.Key)?.CastTimeMs is 0)
-                && Ready(frame, movePoly, native))
+            if (castConstrained && gauge.PolyglotStacks > 0 && PolyglotFor(level, cleave2) is { } movePoly
+                && CanCastPrecombat(movePoly))
                 return Hit(movePoly);
-            if (moving && level >= ParadoxLevel && gauge.IsParadoxActive && Ready(frame, Paradox, native))
+            if (castConstrained && level >= ParadoxLevel && gauge.IsParadoxActive && CanUsePrecombat(Paradox))
                 return Hit(Paradox);
             return ResolverResult.NoDecision;
         }
 
-        if (aoe && (!moving || instantReady))
+        if (aoe)
         {
-            if (level >= HighFireIILevel && mp >= FireIIMpCost && Ready(frame, HighFireII, native))
+            if (level >= HighFireIILevel && mp >= FireIIMpCost * 2 && CanCastPrecombat(HighFireII))
                 return Hit(HighFireII);
-            if (level < HighFireIILevel && level >= FireIILevel && mp >= FireIIMpCost && Ready(frame, FireII, native))
+            if (level < HighFireIILevel && level >= FireIILevel && mp >= FireIIMpCost * 2 && CanCastPrecombat(FireII))
                 return Hit(FireII);
-            if (level >= HighBlizzardIILevel && Ready(frame, HighBlizzardII, native))
+            if (level >= HighBlizzardIILevel && CanCastPrecombat(HighBlizzardII))
                 return Hit(HighBlizzardII);
-            if (level < HighBlizzardIILevel && Ready(frame, BlizzardII, native))
+            if (level < HighBlizzardIILevel && CanCastPrecombat(BlizzardII))
                 return Hit(BlizzardII);
         }
 
-        if (!moving || instantReady || firestarter)
-        {
-            if (level >= FireIIILevel && Ready(frame, FireIII, native))
-                return Hit(FireIII);
-        }
-        if (!moving || instantReady)
-        {
-            if (level < FireIIILevel && level >= FireLevel && Ready(frame, Fire, native))
-                return Hit(Fire);
-            if (level < BlizzardIIILevel && Ready(frame, Blizzard, native))
-                return Hit(Blizzard);
-        }
+        if (level >= FireIIILevel && (mp >= UnattributedFireIIISafeMp || firestarter) && CanCastPrecombat(FireIII))
+            return Hit(FireIII);
+        if (level >= BlizzardIIILevel && CanCastPrecombat(BlizzardIII))
+            return Hit(BlizzardIII);
+        if (level < FireIIILevel && level >= FireLevel && mp >= FireMpCost * 2 && CanCastPrecombat(Fire))
+            return Hit(Fire);
+        if (level < BlizzardIIILevel && CanCastPrecombat(Blizzard))
+            return Hit(Blizzard);
 
-        if (level >= ScatheLevel && mp >= ScatheMpCost && Ready(frame, Scathe, native))
+        var unattributedAwaitingInstant = castConstrained && !instantReady
+            && ((level >= SwiftcastLevel && Ready(frame, Swiftcast))
+                || (level >= TriplecastLevel && Ready(frame, Triplecast)));
+        if (castConstrained && !unattributedAwaitingInstant
+            && level >= ScatheLevel && mp >= ScatheMpCost && CanUsePrecombat(Scathe))
             return Hit(Scathe);
         return ResolverResult.NoDecision;
     }
@@ -691,19 +804,43 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
         int? circleHits = null, IResolverContext? context = null)
     {
-        if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true)
+        if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
+
+        var inCombat = frame.Encounter.InCombat == true;
+        var precombatEngaging = false;
+        if (!inCombat)
+        {
+            if (frame.IsProactiveAttack
+                || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+                || !TryAttackTarget(frame, aimedAt, out var preTarget, out _)
+                || preTarget.InCombat != true)
+                return ResolverResult.NoDecision;
+            precombatEngaging = true;
+        }
 
         _timeline.Refresh(timelineSource);
         var nowMs = TimelineNowMs(frame);
         var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
         var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
-        var downtimeImminent = nextDowntimeInMs is > 0 and <= 5_000;
+        var worldDowntimeMs = ReadWorldDowntimeMs(frame, nextDowntimeInMs, fightRemainingMs);
+        var usingWorldDowntime = worldDowntimeMs is not null;
+        if (worldDowntimeMs is { } activeWorldDowntimeMs)
+            nextDowntimeInMs = activeWorldDowntimeMs;
+        var downtimeImminent = usingWorldDowntime
+            ? nextDowntimeInMs is >= 0 and <= 5_000
+            : nextDowntimeInMs is > 0 and <= 5_000;
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
+        var worldMaxCastTimeMs = ReadWorldMaxCastTimeMs(frame);
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
         {
-            if (gauge.InAstralFire && level >= UmbralSoulLevel && gauge.AstralSoulStacks < AstralSoulCap
+            var targetLostMs = _targetLostSinceMs != long.MaxValue
+                ? Math.Max(0, frame.Header.SampledAtMs - _targetLostSinceMs)
+                : 0;
+            if (inCombat
+                && targetLostMs >= TargetLostTransposeDebounceMs
+                && gauge.InAstralFire && level >= UmbralSoulLevel && gauge.AstralSoulStacks < AstralSoulCap
                 && Ready(frame, Transpose))
                 return SelfOgcd(Transpose, allowIdle: true);
             return ResolverResult.NoDecision;
@@ -728,8 +865,14 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         ComputeDungeonPackMetrics(frame, target, isDungeonTrash, saveBurst,
             out var aliveCombatEnemies, out var packAvgHpPercent, out var targetHpPercent,
             out var hasHealthyPack, out var packDying);
+        var isUntimedDungeonBossFinish = frame.Encounter.IsDungeon == true
+            && !isDungeonTrash
+            && target.IsDummy != true
+            && fightRemainingMs == long.MaxValue
+            && targetHpPercent <= DungeonBossFinishHpPercent;
         var iceMpPending = gauge.UmbralIceStacks >= ElementStackCap
             && frame.Header.SampledAtMs <= _iceMpRestorePendingUntilMs;
+        var transposePending = IsTransposeEffectPending(frame, level, in gauge, iceMpPending);
         var iceReadyToLeave = gauge.UmbralIceStacks >= ElementStackCap
             && (level < BlizzardIVLevel || gauge.UmbralHearts >= UmbralHeartCap)
             && (mp >= 9_000 || iceMpPending);
@@ -749,7 +892,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 || (level < FireIVLevel && mp >= FireMpCost * 2))));
 
         // 1. 魔泉：星极火耗尽魔力且不覆盖 6 层星极魂时立即补满 10000 MP + 3 灵极心 + 悖论 + 云砧；副本残血小怪保留。
-        if (CanUseManafont(frame, level, gauge, mp, nextDowntimeInMs, fightRemainingMs,
+        if (inCombat && CanUseManafont(frame, level, gauge, mp, nextDowntimeInMs, fightRemainingMs,
                 isDungeonTrash, saveBurst, hits, aliveCombatEnemies, packAvgHpPercent))
             return SelfOgcd(Manafont, allowIdle: true);
 
@@ -759,8 +902,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             && Ready(frame, Transpose))
             return SelfOgcd(Transpose, allowIdle: true);
 
-        // 2. 黑魔纹：开场或团辅窗口/不溢出 2 层充能时释放，停手/终战前保留；副本小怪站定且健康波次才开启。
-        if (!frame.BurstDisabled && level >= LeyLinesLevel && !leyLinesActive && !moving
+        // 2. 黑魔纹：开场或团辅窗口/不溢出 2 层充能时释放，停手/终战前与4人本Boss极残血保留；副本小怪站定且健康波次才开启。
+        if (inCombat && !frame.BurstDisabled && !isUntimedDungeonBossFinish
+            && level >= LeyLinesLevel && !leyLinesActive && !moving
             && !timelineBurstHold && nextDowntimeInMs > 10_000 && fightRemainingMs > 10_000
             && gauge.InAstralFire
             && (hasFireCastAhead || mp >= DespairMinMp || (level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap))
@@ -788,7 +932,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 3. 详述：非满层通晓且处于星极火/灵极冰时卡 CD 释放；濒死小怪波次避免溢层浪费。
-        if (level >= AmplifierLevel && (gauge.InAstralFire || gauge.InUmbralIce)
+        if (inCombat && level >= AmplifierLevel && (gauge.InAstralFire || gauge.InUmbralIce)
             && gauge.PolyglotStacks < maxPoly && fightRemainingMs > 6_000
             && !(isDungeonTrash && saveBurst && packDying && gauge.PolyglotStacks >= maxPoly - 1)
             && Ready(frame, Amplifier))
@@ -796,63 +940,96 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
         var hasReadyInstantForMovement =
             (thunderhead && !dotBlacklisted && !skipDotForDyingTrash && dotRemainingMs <= ThunderRefreshMs
-                && ThunderFor(level, hits) is { } moveThunder && Ready(frame, moveThunder, native))
+                && ThunderFor(level, hits) is { } moveThunder && Ready(frame, moveThunder, native, forecast: true))
             || (gauge.PolyglotStacks > 0 && PolyglotFor(level, cleave2) is { } movePoly
                 && FrameQuery.Action(frame, movePoly.Key)?.CastTimeMs is 0
-                && Ready(frame, movePoly, native)
+                && Ready(frame, movePoly, native, forecast: true)
                 && !(aoe && gauge.InAstralFire && mp >= FlareMinMp && !packDying))
             || (level >= ParadoxLevel && gauge.IsParadoxActive
                 && (!gauge.InAstralFire || mp >= ParadoxAfMpCost)
-                && Ready(frame, Paradox, native))
-            || (level >= DespairLevel && FrameQuery.Action(frame, Despair.Key)?.CastTimeMs is 0
+                && Ready(frame, Paradox, native, forecast: true))
+            || (!aoeOrCleave && level >= DespairLevel && FrameQuery.Action(frame, Despair.Key)?.CastTimeMs is 0
                 && gauge.InAstralFire && level >= FlareStarLevel && mp >= DespairMinMp
                 && mp < nextF4Cost && gauge.AstralSoulStacks < AstralSoulCap
-                && Ready(frame, Despair, native))
+                && Ready(frame, Despair, native, forecast: true))
             || (level >= FireIIILevel && gauge.InAstralFire && gauge.AstralFireStacks < ElementStackCap
-                && firestarter && Ready(frame, FireIII, native))
-            || (isDungeonTrash && gauge.InUmbralIce && !iceReadyToLeave
-                && level >= UmbralSoulLevel && Ready(frame, UmbralSoul));
+                && firestarter && Ready(frame, FireIII, native, forecast: true))
+            || ((isDungeonTrash || precombatEngaging) && gauge.InUmbralIce && !iceReadyToLeave
+                && level >= UmbralSoulLevel && Ready(frame, UmbralSoul, forecast: true));
 
-        var preferSwiftOverTriple = !hasFireCastAhead && level >= SwiftcastLevel && !swift && !triple && Ready(frame, Swiftcast);
-
-        // 4. 三连咏唱：移动急需瞬发（且无现成瞬发、非小怪残血、非即刻更合适），或爆发/充能防溢出窗口。
-        if (level >= TriplecastLevel && !swift && !triple && Ready(frame, Triplecast))
+        var swiftReady = level >= SwiftcastLevel && !swift && !triple && Ready(frame, Swiftcast);
+        var tripleReady = level >= TriplecastLevel && !swift && !triple && Ready(frame, Triplecast);
+        var preferSwiftOverTriple = !hasFireCastAhead && swiftReady;
+        var nextGcdNeedsCast = false;
+        var nextGcdBlockedByMaxCastTime = false;
+        if (!moving && (swiftReady || tripleReady))
         {
-            if (moving)
+            if (inCombat)
             {
-                if (!hasReadyInstantForMovement && !(isDungeonTrash && saveBurst && packDying) && !preferSwiftOverTriple)
-                    return SelfOgcd(Triplecast, allowIdle: true);
+                var nextGcd = PickGcd(frame, target, hits, forecast: true, context: context);
+                nextGcdNeedsCast = NextGcdNeedsCast(frame, nextGcd, firestarter);
             }
-            else if (!(isDungeonTrash && saveBurst && packDying))
+
+            if (worldMaxCastTimeMs is { } maxCastLimit && !hasReadyInstantForMovement)
             {
-                var shouldBurstTriple = hasFireCastAhead
-                    && !downtimeImminent && fightRemainingMs > 6_000
-                    && (inHighBuff || leyLinesActive || IsOpening(frame)
-                        || WillCap(frame, Triplecast, 8_000)
-                        || (isDungeonTrash && aoe && hasHealthyPack));
-                if (shouldBurstTriple)
-                    return SelfOgcd(Triplecast);
+                var unconstrainedNextGcd = PickGcd(frame, target, hits, forecast: true, context: context, ignoreWorldMaxCastTime: true);
+                nextGcdBlockedByMaxCastTime = NextGcdCastTimeMs(frame, unconstrainedNextGcd, firestarter) > maxCastLimit;
             }
         }
 
-        // 5. 即刻咏唱：移动兜底或星极火中卡 CD 加速火四/耀星；不与火苗星灵移位后的瞬发爆炎冲突。
-        if (level >= SwiftcastLevel && !swift && !triple && Ready(frame, Swiftcast))
+        var castBlockedInstantNeeded = !moving && nextGcdBlockedByMaxCastTime
+            && !hasReadyInstantForMovement && !transposePending
+            && !(isDungeonTrash && saveBurst && packDying);
+
+        // 4. 三连咏唱：移动/读条受限急需瞬发（且无现成瞬发、非小怪残血、非即刻更合适），或爆发/充能防溢出窗口（核验下发确需读条）。
+        if (tripleReady)
         {
             if (moving)
             {
-                if (!hasReadyInstantForMovement && !(isDungeonTrash && saveBurst && packDying))
+                if (!hasReadyInstantForMovement && !transposePending
+                    && !(isDungeonTrash && saveBurst && packDying) && !preferSwiftOverTriple)
+                    return SelfOgcd(Triplecast, allowIdle: true);
+            }
+            else
+            {
+                if (inCombat && !(isDungeonTrash && saveBurst && packDying) && !isUntimedDungeonBossFinish)
+                {
+                    var shouldBurstTriple = hasFireCastAhead
+                        && (nextGcdNeedsCast || nextGcdBlockedByMaxCastTime)
+                        && !downtimeImminent && fightRemainingMs > 6_000
+                        && (inHighBuff || leyLinesActive || IsOpening(frame)
+                            || WillCap(frame, Triplecast, 8_000)
+                            || (isDungeonTrash && aoe && hasHealthyPack));
+                    if (shouldBurstTriple)
+                        return SelfOgcd(Triplecast, allowIdle: nextGcdBlockedByMaxCastTime);
+                }
+
+                if (castBlockedInstantNeeded && !swiftReady)
+                    return SelfOgcd(Triplecast, allowIdle: true);
+            }
+        }
+
+        // 5. 即刻咏唱：移动/读条受限兜底（含无属性开怪）或星极火中卡 CD 加速确需读条法术；不与火苗星灵移位后的瞬发爆炎冲突。
+        if (swiftReady)
+        {
+            if (moving)
+            {
+                if (!hasReadyInstantForMovement && !transposePending && !(isDungeonTrash && saveBurst && packDying))
                     return SelfOgcd(Swiftcast, allowIdle: true);
             }
-            else if (!(isDungeonTrash && saveBurst && packDying)
-                && !(gauge.InAstralFire && gauge.AstralFireStacks < ElementStackCap && firestarter))
+            else
             {
-                if (hasFireCastAhead && !downtimeImminent && fightRemainingMs > 4_000)
+                if (castBlockedInstantNeeded)
+                    return SelfOgcd(Swiftcast, allowIdle: true);
+                if (inCombat && !(isDungeonTrash && saveBurst && packDying)
+                    && !(gauge.InAstralFire && gauge.AstralFireStacks < ElementStackCap && firestarter)
+                    && hasFireCastAhead && nextGcdNeedsCast && !downtimeImminent && fightRemainingMs > 4_000)
                     return SelfOgcd(Swiftcast);
             }
         }
 
         // 5.5. 灵极冰 III 补齐灵极心、魔力并打完冰悖论后，持有火苗时用星灵移位切入星极火 I 打火苗爆炎（1.4x 增伤）。
-        if (!aoe && level >= FireIIILevel && level >= TransposeLevel
+        if (inCombat && !aoe && level >= FireIIILevel && level >= TransposeLevel
             && gauge.InUmbralIce && gauge.UmbralIceStacks >= ElementStackCap
             && mp >= 9_000 && firestarter
             && (level < BlizzardIVLevel || gauge.UmbralHearts >= UmbralHeartCap)
@@ -861,7 +1038,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             return SelfOgcd(Transpose);
 
         // 6. 低等级（Lv4–34 习得冰封/爆炎前）使用星灵移位切换火/冰并触发云砧。
-        if (level < BlizzardIIILevel && level >= TransposeLevel && Ready(frame, Transpose))
+        if (inCombat && level < BlizzardIIILevel && level >= TransposeLevel && Ready(frame, Transpose))
         {
             if (gauge.InAstralFire && mp < FireMpCost * 2)
                 return SelfOgcd(Transpose);
@@ -1042,6 +1219,64 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         }
     }
 
+    private bool IsTransposeEffectPending(ICombatFrame frame, byte level, in BlackMageGauge gauge, bool iceMpPending)
+    {
+        if (!gauge.InUmbralIce)
+            return false;
+        if (frame.Header.SampledAtMs <= _transposePendingUntilMs)
+            return true;
+        return (gauge.UmbralIceStacks >= ElementStackCap || (level < BlizzardIIILevel && frame.Player.CurrentMp >= 9_000))
+            && (frame.Player.CurrentMp >= 9_000 || iceMpPending)
+            && FrameQuery.Action(frame, Transpose.Key) is { CooldownDurationMs: > 0, CooldownRemainingMs: > 0 } tr
+            && tr.CooldownDurationMs - tr.CooldownRemainingMs <= TransposeEffectGraceMs;
+    }
+
+    private static long? ReadWorldMaxCastTimeMs(ICombatFrame frame) =>
+        frame.WorldHints is { IsAvailable: true, MaxCastTimeMs: { } maxCastTimeMs }
+            ? Math.Max(0L, maxCastTimeMs)
+            : null;
+
+    private static long? ReadWorldDowntimeMs(ICombatFrame frame, long timelineDowntimeInMs, long timelineFightRemainingMs) =>
+        timelineDowntimeInMs == long.MaxValue
+        && timelineFightRemainingMs == long.MaxValue
+        && frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: { } worldDowntimeMs and >= 0 }
+            ? worldDowntimeMs
+            : null;
+
+    private static bool IsCastAllowed(
+        ICombatFrame frame,
+        ActionCatalogEntry spell,
+        bool moving,
+        bool instantReady,
+        bool firestarter,
+        long? castLimitMs)
+    {
+        if (instantReady || (spell == FireIII && firestarter))
+            return true;
+
+        var castTimeMs = FrameQuery.Action(frame, spell.Key)?.CastTimeMs;
+        if (castTimeMs is 0)
+            return true;
+
+        if (moving)
+            return false;
+
+        return castLimitMs is not { } limit || castTimeMs is not > 0 || castTimeMs <= limit;
+    }
+
+    private static long NextGcdCastTimeMs(ICombatFrame frame, in ResolverResult nextGcd, bool firestarter)
+    {
+        if (nextGcd.Outcome != ResolverOutcome.Execute)
+            return 0;
+        var key = nextGcd.Intent.ActionKey;
+        if (firestarter && key == FireIII.Key)
+            return 0;
+        return FrameQuery.Action(frame, key)?.CastTimeMs ?? 0;
+    }
+
+    private static bool NextGcdNeedsCast(ICombatFrame frame, in ResolverResult nextGcd, bool firestarter) =>
+        NextGcdCastTimeMs(frame, nextGcd, firestarter) > 0;
+
     private static bool IsManafontEffectPending(ICombatFrame frame) =>
         FrameQuery.Action(frame, Manafont.Key) is { CooldownDurationMs: > 0, CooldownRemainingMs: > 0 } mf
         && mf.CooldownDurationMs - mf.CooldownRemainingMs <= ManafontEffectGraceMs;
@@ -1059,7 +1294,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         int aliveCombatEnemies,
         int packAvgHpPercent)
     {
-        var manafontDowntime = nextDowntimeInMs is > 0 and <= 5_000;
+        var manafontDowntime = nextDowntimeInMs is >= 0 and <= 5_000;
         var trashHold = isDungeonTrash && saveBurst
             && !(hits >= 3 && packAvgHpPercent >= 40 || aliveCombatEnemies >= 2 && packAvgHpPercent >= 50);
         return level >= ManafontLevel

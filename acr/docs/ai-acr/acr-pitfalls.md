@@ -1,12 +1,12 @@
 # ACR 实战与工程错题集
 
-本文档沉淀自生产 ACR（以 `AEAssist.ACR.BlackMageAI` 4 人本实战日志排查与全量重构为首期案例）的高频故障模式与修复范式，用于指导全仓 23 个 ACR 包的横向巡检、策略升级与回归测试建设。
+本文档沉淀自生产 ACR（以 `AEAssist.ACR.BlackMageAI` 4 人本实战日志排查、全量重构及国服 7.58 实战日志复盘为蓝本，覆盖 `P-01`–`P-15`）的高频故障模式与修复范式，用于指导全仓 23 个 ACR 包的横向巡检、策略升级与回归测试建设。
 
 规则与宿主边界参见 [strategy-optimization-playbook.md](strategy-optimization-playbook.md)、[negative-results.md](negative-results.md) 与 [acr/docs/README.md](../README.md)。
 
 ---
 
-## 一、错题条目（按五大维度归类）
+## 一、错题条目（按六大维度归类）
 
 ### 维度 A：脱战过渡与接战衔接
 
@@ -142,6 +142,56 @@
 
 ---
 
+### 维度 F：切态回包竞态、前瞻核验与状态门控
+
+#### P-12 切态 oGCD 回包宽限期未屏蔽旧态分支，导致次帧抢发旧态 GCD
+- **症状与日志特征**：在灵极冰 III（3 灵极心、满蓝）刚提交 `Transpose` 切入星极火 I，或刚交 `Manafont` / `BlizzardIV` / `Freeze` 回蓝切态后的紧邻几帧内，由于服务器回包尚未刷新客户端职业量谱与 MP，量谱仍短暂报告 `InUmbralIce` 或低 MP，导致 `PickGcd` 抢发 `HighFireII`、`Paradox` 或旧 `FireIII` 等切态前技能，打乱火阶段循环。
+- **根因模式**：状态机仅读取当前帧瞬时 `JobGauge` 分支，未针对「切态 oGCD 已提交并进入冷却、但服务器回包尚未翻转量谱」的竞态窗口做隔离；若改用无条件固定帧等待，则在能力技未真实发出或被队列拒绝时会造成卡死。
+- **修复范式**：
+  - 参照 `IsManafontEffectPending` 模式，利用冷却起转建立有界回包宽限：读取 `FrameQuery.Action(frame, action.Key) is { CooldownDurationMs: > 0, CooldownRemainingMs: > 0 } state && state.CooldownDurationMs - state.CooldownRemainingMs <= GraceMs`（或由 `Observe` 在刚提交切态后记录短时宽限，如 `500–800ms`），判定为 `IsTransposeEffectPending` 过渡中。
+  - 一旦量谱真实翻转为新姿态（如 `InAstralFire == true`）立即提前解除宽限；宽限期内屏蔽 `PickGcd` 中切态前旧冰态分支（如 `shouldAoETranspose`、单体/2 目标 `cleave2 && shouldAoETranspose` 与旧态 `Paradox` 抢发），仅等待新态落地或放行目标新态技能。
+- **适用职业**：`BlackMage`（`Transpose` UI3→AF1、`Manafont`、`BlizzardIV`/`Freeze`）、`RedMage`、`Summoner`、`Pictomancer`、`Samurai` 及所有依赖 oGCD 切换姿态或回满核心资源的职业。
+- **回归测试要点**：构造 `InUmbralIce == true`、`UmbralIceStacks == 3`、`UmbralHearts == 3`、满 MP 且 `Transpose` 刚进入冷却（处于宽限窗内）的帧，分别覆盖群体 3+ 目标与单体持 `Firestarter` 场景，断言 `PickGcd` 不抢发 `HighFireII`、`Paradox` 或 `FireIII`。
+
+#### P-13 oGCD 前瞻下一发 GCD 未传 `forecast: true` 与读条核验，导致移动抢交与站定空交瞬发
+- **症状与日志特征**：
+  1. 移动中手里已有高价值瞬发 GCD（`Xenoglossy`、`Foul`、`Paradox`、100 级瞬发 `Despair`、可用 `Thunderhead`、火苗 `FireIII` 或未满心 `UmbralSoul`），但因当前帧处于 GCD 复唱转圈期，`PickOgcd` 误判手里无可用瞬发，从而提前抢交 `Triplecast` 或 `Swiftcast`。
+  2. 站定输出时，常规循环下一发实际候选 GCD 本身无需读条（如 `Paradox`、`Xenoglossy`、`Foul`、100 级 `Despair` 或触发雷），oGCD 窗口却仍提前空交 `Swiftcast` 或 `Triplecast`。
+- **根因模式**：`PickOgcd` 中的 `hasReadyInstantForMovement` 复用默认 `forecast: false` 的 `Ready(frame, action, native)`，在 GCD 复唱期间底层对所有 GCD 报告 `IsUsable == false`，导致 `hasReadyInstantForMovement` 恒为 `false`。同时站定释放瞬发增益仅检查粗粒度标志（如 `hasFireCastAhead`），未真实前瞻下一发要出的 GCD 是否确实需要读条（`CastTimeMs > 0`）。
+- **修复范式**：
+  - `hasReadyInstantForMovement`（及所有在 oGCD 窗口探查下一发 GCD 可用性的判断）必须显式传入 `forecast: true`（调用 `Ready(frame, action, native, forecast: true)`，通过 `ActionReadyQuery.TryReadyByResolved(..., GcdRemainingMs, ...)` 前瞻 GCD 转好时刻的可用性）。
+  - 释放 `Swiftcast` / `Triplecast` 前，通过 `PickGcd(frame, target, hits, forecast: true, context: context)`（或等效零分配候选前瞻）核验下一发真实候选动作确实满足 `CastTimeMs > 0` 且非自带瞬发触发，若下一发本身为瞬发 GCD 则跳过瞬发增益。
+- **适用职业**：`BlackMage`、`Summoner`、`RedMage`、`Pictomancer` 及四治疗等在 oGCD 窗口施放即刻/三连等瞬发转化能力技的职业。
+- **回归测试要点**：构造 `GcdRemainingMs > 0`（GCD 复唱中）且下一发瞬发 `Paradox` / `Xenoglossy` 就绪的移动帧，断言不交 `Swiftcast`/`Triplecast`；构造站定且下一发真实 GCD 为瞬发技能的帧，断言 oGCD 跳过 `Swiftcast`/`Triplecast`。
+
+#### P-14 阶段中间层门控缺口导致永久 `NoDecision`，以及战斗内失目标切态缺防抖
+- **症状与日志特征**：
+  1. 处于灵极冰中间层（`UmbralIceStacks` 为 1 或 2）却已持有 3 灵极心和满 MP（如接战预热或特殊转阶段后），例程持续返回 `NoDecision` 卡死不出招。
+  2. 战斗中目标因机制短暂不可选中、瞬时超距或单帧视线遮挡时，星极火阶段当帧立即提交 `Transpose` 切冰，直接炸毁星极火与高价值层数（如 4 层 `AstralSoulStacks`）。
+- **根因模式**：
+  1. 离冰条件 `iceReadyToLeave` 要求 `UmbralIceStacks >= ElementStackCap`，而 `!iceReadyToLeave` 分支仅考虑了缺心或缺蓝时打 `BlizzardIV`/`Freeze`，遗漏了「心蓝已满但 `UmbralIceStacks < ElementStackCap`」的升层出口。
+  2. `PickOgcd` 的 `!TryAttackTarget` 分支混同了脱战跑图与战斗内失目标，未对战斗中单帧闪烁做持续时间防抖。
+- **修复范式**：
+  - 对所有多阶段/多层数状态机的 `!readyToLeave` 分支补全穷举出口：当心蓝已满但 `UmbralIceStacks < ElementStackCap` 时，58–100 级显式释放 `BlizzardIII`（低级兜底 `Blizzard`）升层，杜绝永久 `NoDecision`。
+  - 在 `Observe` 中零分配维护 `_targetLostSinceMs`：仅当 `InCombat == true` 且 `!TryAttackTarget` 时起始计时，重新锁定合法目标即复位为 `long.MaxValue` 并在 `Reset()` 清零；`PickOgcd` 战斗内失目标切态转冰须满足 `nowMs - _targetLostSinceMs >= 1_500`，明确区分「脱战 `PickPull` 即时回冰」与「战斗内瞬时闪烁」。
+- **适用职业**：`BlackMage`（冰层数出口与战斗内失目标转冰）、`Monk`、`Samurai`、`Reaper`、`Dancer` 等含阶段升层或战斗内失目标切态的职业。
+- **回归测试要点**：构造 58–100 级 UI1/UI2 且 3 灵极心、满 MP 帧，断言 `PickGcd` 返回 `BlizzardIII` 而非 `NoDecision`；构造战斗中星极火持 4 层 `AstralSoulStacks` 单帧失目标断言不切冰，连续失目标 `>= 1_500ms` 后才放行 `Transpose`。
+
+#### P-15 无属性低蓝/跑位开怪门控缺失，及冰态补雷上限与极残血长冷却浪费
+- **症状与日志特征**：
+  1. 战斗中被战复起身（无属性、低 MP 如 2,000）仍强行硬读 `FireIII`，进火即空蓝被迫切冰。
+  2. 无属性移动跟随坦克开怪时连打低威力 `Scathe`，未交可用 `Swiftcast` 进火；或接战预战斗分支在群体满冰满心时与战斗内 `Transpose → Flare` 策略不一致。
+  3. 冰态移动兜底在目标雷 DoT 仍有 20 秒时吞掉 `Thunderhead`；或无时间轴 4 人本 Boss 降至极残血（`<= 5%`）仍交出 `LeyLines` 与爆发用途 `Triplecast`。
+- **根因模式**：无属性起手未校验进火安全 MP 下限与移动开怪时的瞬发能力技联动；冰态移动兜底遗漏与火态一致的 DoT 余量上限；无时间轴 4 人本 Boss 缺极残血长冷却保留阈值。
+- **修复范式**：
+  - **战复低蓝门控**：无属性进火前校验最低安全 MP 门控（低于足以支撑进火与后续火系循环的阈值时，直接走 `BlizzardIII` → `BlizzardIV` 进冰回蓝流程）。
+  - **无属性移动开怪**：`PickOgcd` 允许在无属性移动接战时优先交出 `Swiftcast`（次选 `Triplecast`）配合 `FireIII` / `HighFireII` 进火；`PickPrecombatGcd` 禁用 `Scathe` 无脑连打（仅无瞬发增益且无法读条时兜底），并将群体满冰切火与 `PickGcd` 的 `Transpose → Flare` 对齐。
+  - **补雷上限与极残血保留**：冰态移动兜底仅在 `dotRemainingMs <= 12_000` 时消耗 `Thunderhead`；无副本时间轴 4 人本 Boss 战（`IsDungeon == true && _timeline.FightRemainingMs(...) == long.MaxValue`）当 `targetHpPercent <= 5` 时保留 `LeyLines` 与爆发用途 `Triplecast`。
+- **适用职业**：`BlackMage` 及所有含无属性进态、战复低蓝起手、触发 DoT 与无轴 Boss 收尾资源管理的职业（`Summoner`、`RedMage`、`Pictomancer`、`Bard` 等）。
+- **回归测试要点**：构造无属性 `MP = 2_000` 战复帧断言走 `BlizzardIII`；构造无属性移动开怪且 `Swiftcast` 可用帧断言优先 `Swiftcast`+进火技而非连打 `Scathe`；构造冰态移动且雷 DoT 剩 `20_000ms` 断言跳过补雷；构造无轴 4 人本 Boss `<= 5%` HP 帧断言保留 `LeyLines` 与爆发 `Triplecast`。
+
+---
+
 ## 二、ACR 双维度体检清单（巡检其他职业用）
 
 在对任意现有或新增 ACR 进行实战日志复盘与代码审查时，逐项核对以下清单：
@@ -161,6 +211,9 @@
    - [ ] 移动中交 `Triplecast` / `Swiftcast` 前是否先排除了已有可用瞬发 GCD，且单发走位优先轻量瞬发？
    - [ ] 移动兜底是否保护了阶段前置完整性（不会缺资源提前退阶段或空资源烧掉跨循环触发）？
    - [ ] 所有低阶非替换技能是否具备显式上限等级守卫？
+   - [ ] 切态 oGCD（如 `Transpose` / `Manafont`）是否具备基于冷却起转的回包宽限与量谱翻转提前解除，避免次帧抢发旧态 GCD？
+   - [ ] oGCD 探查下一发可用瞬发 GCD 或释放 `Swiftcast`/`Triplecast` 前是否传入 `forecast: true` 并核验下一发确实需读条？
+   - [ ] 多阶段中间层数（如 UI1/UI2 满心满蓝）是否具备完备升层出口，战斗内失目标切态是否具备 `>= 1,500ms` 防抖，且无属性战复低蓝/跑位开怪/极残血 Boss 门控齐全？
 4. **工程质量与测试**
    - [ ] 热路径是否保持零堆分配（无 LINQ / 集合分配），且所有帧间记忆字段均在 `Reset()` 重置？
    - [ ] UI 开关读取是否通过 `TryGetSetting` 安全回退，且无 `.cs` 中文字符串字面量（遵守 `AEAS0001`）？

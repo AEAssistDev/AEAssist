@@ -699,6 +699,457 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal(NamedCommandOutcome.Rejected, addleCmd.Outcome);
     }
 
+    [Fact]
+    public void TransposeGracePreventsOldUmbralIceAoeAndFirestarterFallbacksBeforeAstralFireLands()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var pack = BuildHostilePack(3, inCombat: true);
+        var uiGauge = new BlackMageGauge(0, 3, 0, 3, 0, 15_000, true, true, false, true);
+
+        var aoePendingFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 10_000, inCombat: true,
+            nowMs: 5_100, canSubmitGcd: true, canSubmitOgcd: false, entities: pack,
+            actionOverride: state => state.ActionKey.Value == "transpose"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 5_000, CooldownRemainingMs = 4_900 }
+                : state);
+        frozen.Update?.Invoke(aoePendingFrame, lifecycleCtx);
+        var aoeDuringGrace = frozen.ResolverHandlers["Gcd:blackmage-gcd"](aoePendingFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, aoeDuringGrace.Outcome);
+
+        var afLandedFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 0, 1, 3, 0, 15_000, false, false, true, true),
+            mp: 10_000, inCombat: true, nowMs: 5_200, canSubmitGcd: true, canSubmitOgcd: false, entities: pack);
+        frozen.Update?.Invoke(afLandedFrame, lifecycleCtx);
+        var afterAoeTranspose = frozen.ResolverHandlers["Gcd:blackmage-gcd"](afLandedFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, afterAoeTranspose.Outcome);
+        Assert.Equal("flare", afterAoeTranspose.Intent.ActionKey.Value);
+
+        var singlePendingFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 10_000, inCombat: true,
+            nowMs: 6_100, statuses: [new(1, 165, 1, 20_000, 1)], canSubmitGcd: true, canSubmitOgcd: false,
+            actionOverride: state => state.ActionKey.Value == "transpose"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 5_000, CooldownRemainingMs = 4_900 }
+                : state);
+        frozen.Update?.Invoke(singlePendingFrame, lifecycleCtx);
+        var singleDuringGrace = frozen.ResolverHandlers["Gcd:blackmage-gcd"](singlePendingFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, singleDuringGrace.Outcome);
+        AssertNotAction(singleDuringGrace, "paradox");
+        AssertNotAction(singleDuringGrace, "fire-iii");
+    }
+
+    [Theory]
+    [InlineData(58, 1)]
+    [InlineData(58, 2)]
+    [InlineData(100, 1)]
+    [InlineData(100, 2)]
+    public void IncompleteUmbralIceWithFullHeartsAndFullMpUpgradesWithBlizzardIII(byte level, byte uiStacks)
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(0, uiStacks, 0, 3, 0, 15_000, false, true, false, true);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 10_000, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, level: level);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("blizzard-iii", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void TargetLostTransposeDebouncesTransientTargetLossInCombatAndTriggersAfterThreshold()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var afGauge = new BlackMageGauge(0, 0, 3, 0, 4, 15_000, false, false, true, true);
+
+        var lostAt5000 = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, entities: []);
+        frozen.Update?.Invoke(lostAt5000, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](lostAt5000, resolverCtx), "transpose");
+
+        var lostAt6400 = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 6_400, canSubmitGcd: false, canSubmitOgcd: true, entities: []);
+        frozen.Update?.Invoke(lostAt6400, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](lostAt6400, resolverCtx), "transpose");
+
+        // 短暂恢复目标后应清零失目标计时，再次丢失须重新累计防抖窗口。
+        var recoveredAt6450 = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 6_450, canSubmitGcd: false, canSubmitOgcd: true);
+        frozen.Update?.Invoke(recoveredAt6450, lifecycleCtx);
+
+        var relostAt7000 = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 7_000, canSubmitGcd: false, canSubmitOgcd: true, entities: []);
+        frozen.Update?.Invoke(relostAt7000, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](relostAt7000, resolverCtx), "transpose");
+
+        var sustainedLossAt8500 = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 8_500, canSubmitGcd: false, canSubmitOgcd: true, entities: []);
+        frozen.Update?.Invoke(sustainedLossAt8500, lifecycleCtx);
+        var transpose = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](sustainedLossAt8500, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transpose.Outcome);
+        Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData("xenoglossy")]
+    [InlineData("high-thunder")]
+    [InlineData("paradox")]
+    [InlineData("despair")]
+    [InlineData("firestarter")]
+    public void RollingGcdForecastsInstantMovementSpellsAndSkipsSwiftcastTriplecast(string scenario)
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var gauge = scenario switch
+        {
+            "xenoglossy" => new BlackMageGauge(1, 0, 3, 0, 0, 15_000, false, false, true, true),
+            "paradox" => new BlackMageGauge(0, 0, 3, 0, 0, 15_000, true, false, true, true),
+            "despair" => new BlackMageGauge(0, 0, 3, 0, 2, 15_000, false, false, true, true),
+            "firestarter" => new BlackMageGauge(0, 0, 1, 0, 0, 15_000, false, false, true, true),
+            _ => new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true)
+        };
+        uint mp = scenario == "despair" ? 800u : 8_000u;
+        StatusSnapshot[]? statuses = scenario switch
+        {
+            "high-thunder" => [new(1, 3870, 1, 25_000, 1)],
+            "firestarter" => [new(1, 165, 1, 20_000, 1)],
+            _ => null
+        };
+
+        // 模拟 GCD 正在转动：所有 GCD 技能 IsUsable=false，冷却剩余 1_200ms <= GcdRemainingMs。
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: mp, inCombat: true,
+            statuses: statuses, canSubmitGcd: false, canSubmitOgcd: true, moving: true,
+            actionOverride: state => state.ActionKey.Value is "xenoglossy" or "foul" or "high-thunder" or "high-thunder-ii" or "paradox" or "despair"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 2_380, CooldownRemainingMs = 1_200, CastTimeMs = 0 }
+                : state.ActionKey.Value is "fire-iii"
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 2_380, CooldownRemainingMs = 1_200, CastTimeMs = 3_500 }
+                    : state.ActionKey.Value is "triplecast" or "swiftcast"
+                        ? state
+                        : state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 2_380, CooldownRemainingMs = 1_200, CastTimeMs = 2_000 });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](frame, resolverCtx);
+        AssertNotAction(decision, "triplecast");
+        AssertNotAction(decision, "swiftcast");
+    }
+
+    [Theory]
+    [InlineData("paradox")]
+    [InlineData("high-thunder")]
+    [InlineData("xenoglossy")]
+    [InlineData("despair")]
+    public void StationaryOgcdSkipsSwiftcastAndTriplecastWhenNextForecastGcdIsInstant(string scenario)
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var gauge = scenario switch
+        {
+            "paradox" => new BlackMageGauge(0, 0, 3, 0, 0, 15_000, true, false, true, true),
+            "xenoglossy" => new BlackMageGauge(3, 0, 3, 0, 0, 5_000, false, false, true, true),
+            "despair" => new BlackMageGauge(0, 0, 3, 0, 2, 15_000, false, false, true, true),
+            _ => new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true)
+        };
+        uint mp = scenario == "despair" ? 800u : 8_000u;
+        StatusSnapshot[]? statuses = scenario switch
+        {
+            "high-thunder" => [new(1, 3870, 1, 25_000, 1), new(1, 737, 1, 15_000, 1)],
+            _ => [new(1, 737, 1, 15_000, 1)]
+        };
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: mp, inCombat: true,
+            nowMs: 5_000, combatElapsedMs: 2_000, statuses: statuses,
+            canSubmitGcd: false, canSubmitOgcd: true, moving: false,
+            actionOverride: state => state.ActionKey.Value is "xenoglossy" or "foul" or "high-thunder" or "high-thunder-ii" or "paradox" or "despair"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 2_380, CooldownRemainingMs = 1_200, CastTimeMs = 0 }
+                : state.ActionKey.Value is "fire-iv" or "fire-iii" or "blizzard-iii" or "flare"
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 2_380, CooldownRemainingMs = 1_200, CastTimeMs = 2_000 }
+                    : state);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](frame, resolverCtx);
+        AssertNotAction(decision, "triplecast");
+        AssertNotAction(decision, "swiftcast");
+    }
+
+    [Fact]
+    public void UnattributedMovingOpenerWeavesSwiftcastForFireIIIOrHighFireIIWithoutScatheSpam()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var noneGauge = new BlackMageGauge(0, 0, 0, 0, 0, 0, false, false, false, false);
+
+        var precombatGcdFrame = BuildResolverFrame(frozen.ActionCatalog, noneGauge, mp: 10_000, inCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, moving: true, targetInCombat: true);
+        frozen.Update?.Invoke(precombatGcdFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:blackmage-gcd"](precombatGcdFrame, resolverCtx), "scathe");
+
+        var swiftIdle = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](precombatGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, swiftIdle.Outcome);
+        Assert.Equal("swiftcast", swiftIdle.Intent.ActionKey.Value);
+
+        var afterSwiftFrame = BuildResolverFrame(frozen.ActionCatalog, noneGauge, mp: 10_000, inCombat: false,
+            statuses: [new(1, 167, 1, 9_000, 1)], canSubmitGcd: true, canSubmitOgcd: false, moving: true, targetInCombat: true);
+        frozen.Update?.Invoke(afterSwiftFrame, lifecycleCtx);
+        var fireIII = frozen.ResolverHandlers["Gcd:blackmage-gcd"](afterSwiftFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, fireIII.Outcome);
+        Assert.Equal("fire-iii", fireIII.Intent.ActionKey.Value);
+
+        var pack = BuildHostilePack(3, inCombat: true);
+        var aoeAfterSwiftFrame = BuildResolverFrame(frozen.ActionCatalog, noneGauge, mp: 10_000, inCombat: false,
+            statuses: [new(1, 167, 1, 9_000, 1)], canSubmitGcd: true, canSubmitOgcd: false, moving: true,
+            targetInCombat: true, entities: pack);
+        frozen.Update?.Invoke(aoeAfterSwiftFrame, lifecycleCtx);
+        var highFireII = frozen.ResolverHandlers["Gcd:blackmage-gcd"](aoeAfterSwiftFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, highFireII.Outcome);
+        Assert.Equal("high-fire-ii", highFireII.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PrecombatFullUmbralIceOnAoePackTransposesIntoFlare()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var pack = BuildHostilePack(3, inCombat: true);
+        var uiGauge = new BlackMageGauge(0, 3, 0, 3, 0, 15_000, true, true, false, true);
+
+        var gcdFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 10_000, inCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, targetInCombat: true, entities: pack);
+        frozen.Update?.Invoke(gcdFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdFrame, resolverCtx).Outcome);
+
+        var transpose = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](gcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transpose.Outcome);
+        Assert.Equal("transpose", transpose.Intent.ActionKey.Value);
+
+        var afFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 0, 1, 3, 0, 15_000, false, false, true, true),
+            mp: 10_000, inCombat: false, canSubmitGcd: true, canSubmitOgcd: false, targetInCombat: true, entities: pack);
+        frozen.Update?.Invoke(afFrame, lifecycleCtx);
+        var flare = frozen.ResolverHandlers["Gcd:blackmage-gcd"](afFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, flare.Outcome);
+        Assert.Equal("flare", flare.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void RaisedLowMpUnattributedSkipsFireIIIAndStartsWithBlizzardIII()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var noneGauge = new BlackMageGauge(0, 0, 0, 0, 0, 0, false, false, false, false);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, noneGauge, mp: 2_000, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("blizzard-iii", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MovingInUmbralIceSkipsThunderRefreshWhenDotRemainingExceeds12Seconds()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var uiGauge = new BlackMageGauge(0, 2, 0, 1, 0, 15_000, false, true, false, true);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 5_000, inCombat: true,
+            statuses: [new(1, 3870, 1, 25_000, 1), new(7, 3871, 1, 20_000, 1)],
+            canSubmitGcd: true, canSubmitOgcd: false, moving: true,
+            actionOverride: state => state.ActionKey.Value is "blizzard-iv" or "blizzard-iii"
+                ? state with { CastTimeMs = 2_000 }
+                : state);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("umbral-soul", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void UntimedDungeonBossAtFivePercentHpOrLessHoldsLeyLinesAndBurstTriplecast()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var afGauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var boss5Pct = new EntitySnapshot[]
+        {
+            new(7, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 50_000, 1_000_000, 0, 0, null, IsDummy: false)
+            { IsBoss = true }
+        };
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 8_000, inCombat: true,
+            nowMs: 5_000, combatElapsedMs: 2_000, canSubmitGcd: false, canSubmitOgcd: true,
+            moving: false, isDungeon: true, inBossBattle: true, entities: boss5Pct,
+            actionOverride: state => state.ActionKey.Value is "fire-iv"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 2_380, CooldownRemainingMs = 1_200, CastTimeMs = 2_000 }
+                : state);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](frame, resolverCtx);
+        AssertNotAction(decision, "ley-lines");
+        AssertNotAction(decision, "triplecast");
+    }
+
+    [Fact]
+    public void WorldHintsMaxCastTimeWeavesInstantBuffAndSwitchesToInstantGcdWhenStationary()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var afGauge = new BlackMageGauge(0, 0, 3, 0, 1, 15_000, false, false, true, true);
+
+        ActionStateSnapshot CastProfile(ActionStateSnapshot state, bool swiftReady)
+        {
+            if (state.ActionKey.Value == "swiftcast" && !swiftReady)
+                return state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 40_000, CooldownRemainingMs = 25_000 };
+            if (state.ActionKey.Value == "triplecast")
+                return state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 40_000 };
+            if (state.ActionKey.Value is "ley-lines" or "amplifier")
+                return state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 120_000, CooldownRemainingMs = 60_000 };
+            return state with
+            {
+                CastTimeMs = state.ActionKey.Value is "xenoglossy" or "foul" or "high-thunder" or "high-thunder-ii" or "paradox" or "despair" or "scathe"
+                    ? 0
+                    : 2_000
+            };
+        }
+
+        // 1. 降级对照：WorldHints = default 与 IsAvailable = false 时维持原有标准循环，不织入爆发外三连且正常读条炽炎。
+        var baselineOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 8_000, inCombat: true,
+            nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: false, canSubmitOgcd: true, moving: false,
+            actionOverride: s => CastProfile(s, swiftReady: false));
+        frozen.Update?.Invoke(baselineOgcdFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](baselineOgcdFrame, resolverCtx), "triplecast");
+
+        var unavailableHintsOgcdFrame = baselineOgcdFrame with
+        {
+            WorldHints = new WorldHints { IsAvailable = false, MaxCastTimeMs = 800 }
+        };
+        frozen.Update?.Invoke(unavailableHintsOgcdFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](unavailableHintsOgcdFrame, resolverCtx), "triplecast");
+
+        var baselineGcdFrame = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 8_000, inCombat: true,
+            nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: true, canSubmitOgcd: false, moving: false,
+            actionOverride: s => CastProfile(s, swiftReady: false));
+        frozen.Update?.Invoke(baselineGcdFrame, lifecycleCtx);
+        var baselineGcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](baselineGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, baselineGcd.Outcome);
+        Assert.Equal("fire-iv", baselineGcd.Intent.ActionKey.Value);
+
+        // 2. 站定且 MaxCastTimeMs = 800、无现成瞬发 GCD 时：oGCD / IdleOgcd 主动提前织入三连咏唱（或即刻咏唱）。
+        var restrictedHints = new WorldHints { IsAvailable = true, MaxCastTimeMs = 800 };
+        var restrictedOgcdFrame = baselineOgcdFrame with { WorldHints = restrictedHints };
+        frozen.Update?.Invoke(restrictedOgcdFrame, lifecycleCtx);
+        var tripleOgcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](restrictedOgcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, tripleOgcd.Outcome);
+        Assert.Equal("triplecast", tripleOgcd.Intent.ActionKey.Value);
+
+        var uiGauge = new BlackMageGauge(0, 3, 0, 0, 0, 15_000, false, true, false, true);
+        var restrictedUiIdleFrame = BuildResolverFrame(frozen.ActionCatalog, uiGauge, mp: 5_000, inCombat: true,
+            nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, moving: false,
+            actionOverride: s => CastProfile(s, swiftReady: true)) with { WorldHints = restrictedHints };
+        frozen.Update?.Invoke(restrictedUiIdleFrame, lifecycleCtx);
+        var swiftIdle = frozen.ResolverHandlers["Always:blackmage-idle-ogcd"](restrictedUiIdleFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, swiftIdle.Outcome);
+        Assert.Equal("swiftcast", swiftIdle.Intent.ActionKey.Value);
+
+        // 3. 站定且 MaxCastTimeMs = 800、持有现成瞬发通晓时：oGCD 不空交瞬发增益，GCD 主动切换为异言而非长读条炽炎。
+        var polyAfGauge = new BlackMageGauge(1, 0, 3, 0, 1, 15_000, false, false, true, true);
+        var restrictedPolyOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, polyAfGauge, mp: 8_000, inCombat: true,
+            nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: false, canSubmitOgcd: true, moving: false,
+            actionOverride: s => CastProfile(s, swiftReady: true)) with { WorldHints = restrictedHints };
+        frozen.Update?.Invoke(restrictedPolyOgcdFrame, lifecycleCtx);
+        var polyOgcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](restrictedPolyOgcdFrame, resolverCtx);
+        AssertNotAction(polyOgcd, "triplecast");
+        AssertNotAction(polyOgcd, "swiftcast");
+
+        var restrictedPolyGcdFrame = BuildResolverFrame(frozen.ActionCatalog, polyAfGauge, mp: 8_000, inCombat: true,
+            nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: true, canSubmitOgcd: false, moving: false,
+            actionOverride: s => CastProfile(s, swiftReady: false)) with { WorldHints = restrictedHints };
+        frozen.Update?.Invoke(restrictedPolyGcdFrame, lifecycleCtx);
+        var polyGcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](restrictedPolyGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, polyGcd.Outcome);
+        Assert.Equal("xenoglossy", polyGcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void WorldHintsNextDowntimeWithoutTimelineHoldsLeyLinesAndDumpsPolyglot()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var afGaugeWithPoly = new BlackMageGauge(1, 0, 3, 0, 1, 20_000, false, false, true, true);
+
+        static ActionStateSnapshot CastProfile(ActionStateSnapshot state) => state with
+        {
+            CastTimeMs = state.ActionKey.Value is "xenoglossy" or "foul" or "high-thunder" or "high-thunder-ii" or "paradox" or "despair" or "scathe"
+                ? 0
+                : 2_000
+        };
+
+        // 1. 降级对照：无自定义时间轴且 WorldHints 不可用时，开场交出黑魔纹且不提前倾泻 1 层通晓。
+        var baselineOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, afGaugeWithPoly, mp: 8_000, inCombat: true,
+            nowMs: 2_000, combatElapsedMs: 2_000, canSubmitGcd: false, canSubmitOgcd: true, moving: false,
+            actionOverride: CastProfile);
+        frozen.Update?.Invoke(baselineOgcdFrame, lifecycleCtx);
+        var baselineOgcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](baselineOgcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, baselineOgcd.Outcome);
+        Assert.Equal("ley-lines", baselineOgcd.Intent.ActionKey.Value);
+
+        var baselineGcdFrame = BuildResolverFrame(frozen.ActionCatalog, afGaugeWithPoly, mp: 8_000, inCombat: true,
+            nowMs: 2_000, combatElapsedMs: 2_000, canSubmitGcd: true, canSubmitOgcd: false, moving: false,
+            actionOverride: CastProfile);
+        frozen.Update?.Invoke(baselineGcdFrame, lifecycleCtx);
+        var baselineGcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](baselineGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, baselineGcd.Outcome);
+        Assert.Equal("fire-iv", baselineGcd.Intent.ActionKey.Value);
+
+        var unavailableOgcdFrame = baselineOgcdFrame with
+        {
+            WorldHints = new WorldHints { IsAvailable = false, NextDowntimeInMs = 4_000 }
+        };
+        frozen.Update?.Invoke(unavailableOgcdFrame, lifecycleCtx);
+        Assert.Equal("ley-lines", frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](unavailableOgcdFrame, resolverCtx).Intent.ActionKey.Value);
+
+        // 2. 无自定义时间轴且 WorldHints.NextDowntimeInMs == 4000：停交黑魔纹，优先倾泻通晓。
+        var downtimeHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 4_000 };
+        var downtimeOgcdFrame = baselineOgcdFrame with { WorldHints = downtimeHints };
+        frozen.Update?.Invoke(downtimeOgcdFrame, lifecycleCtx);
+        var downtimeOgcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](downtimeOgcdFrame, resolverCtx);
+        AssertNotAction(downtimeOgcd, "ley-lines");
+        AssertNotAction(downtimeOgcd, "triplecast");
+
+        var downtimeGcdFrame = baselineGcdFrame with { WorldHints = downtimeHints };
+        frozen.Update?.Invoke(downtimeGcdFrame, lifecycleCtx);
+        var downtimeGcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](downtimeGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, downtimeGcd.Outcome);
+        Assert.Equal("xenoglossy", downtimeGcd.Intent.ActionKey.Value);
+
+        // 3. 停手前剩余 1500ms 且无通晓时，不读条超时的炽炎，改为瞬发绝望收尾。
+        var afGaugeNoPoly = new BlackMageGauge(0, 0, 3, 0, 1, 20_000, false, false, true, true);
+        var shortDowntimeGcdFrame = BuildResolverFrame(frozen.ActionCatalog, afGaugeNoPoly, mp: 8_000, inCombat: true,
+            nowMs: 2_000, combatElapsedMs: 2_000, canSubmitGcd: true, canSubmitOgcd: false, moving: false,
+            actionOverride: CastProfile) with { WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 1_500 } };
+        frozen.Update?.Invoke(shortDowntimeGcdFrame, lifecycleCtx);
+        var finisherGcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"](shortDowntimeGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, finisherGcd.Outcome);
+        Assert.Equal("despair", finisherGcd.Intent.ActionKey.Value);
+    }
+
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
     {
         public CombatFrameHeader Header => inner.Header;
@@ -726,6 +1177,7 @@ public sealed class BlackMageCombatRunTests
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+        public WorldHints WorldHints => inner.WorldHints;
     }
 
     private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
@@ -768,7 +1220,8 @@ public sealed class BlackMageCombatRunTests
         bool isDungeon = false,
         bool inBossBattle = false,
         EntitySnapshot[]? entities = null,
-        long? combatElapsedMs = null)
+        long? combatElapsedMs = null,
+        byte level = 100)
     {
         var harness = new HeadlessCombatHarness { NowMs = nowMs };
         var resolvedEntities = entities ??
@@ -779,7 +1232,7 @@ public sealed class BlackMageCombatRunTests
         ];
         var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
         harness.Player = new PlayerSnapshot(
-            1, JobId.BlackMage, 100, Vector3.Zero, 0f, 100_000, 100_000, mp, 10_000,
+            1, JobId.BlackMage, level, Vector3.Zero, 0f, 100_000, 100_000, mp, 10_000,
             IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
             IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId);
         harness.Gauge = new(JobGaugeKind.BlackMage, 1, null) { BlackMage = gauge };
