@@ -108,6 +108,9 @@ public static class SimulatorEnvironment
             Substitute: world => new MockMemApiCombat(world)),
         new(typeof(IMemApiCountdown), AdapterVerdict.RealImplementationStillLive,
             "纯内存（AgentMap / Director）",
+            "今天没有任何替身"),
+        new(typeof(IMemApiFieldMarkers), AdapterVerdict.RealImplementationStillLive,
+            "纯内存（MarkingController），脱离游戏进程时 TryGetController 安全返回 false",
             "今天没有任何替身")
     ];
 

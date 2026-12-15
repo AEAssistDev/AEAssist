@@ -16,4 +16,5 @@ public static class UpdatePriorities
     // 位置写进 `overlay-layout.json`，早一点晚一点不影响本帧任何结果。
     public const int OverlayLayoutFlush = 7;
     public const int DtrBar = 8;
+    public const int WaymarkPeerDiscovery = 9;
 }

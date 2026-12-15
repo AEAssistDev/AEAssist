@@ -111,7 +111,7 @@ public sealed class RotationManager : IDisposable
             return;
         var detail = rotation.Rotation.FaultDetail ?? string.Empty;
         CoreLogger.Error($"Rotation {rotation.Key} failed to read a setting; exiting. {detail}");
-        _chatGui.PrintError(App.Loc("combat.acr_setting_fault", rotation.Key, detail)); // ACR {0} 读设置出错，已停用；修正后请重载。{1}
+        HostChatFormatter.PrintError(_chatGui, App.Loc("combat.acr_setting_fault", rotation.Key, detail)); // ACR {0} 读设置出错，已停用；修正后请重载。{1}
         SetCurrentRotation(null);
     }
 

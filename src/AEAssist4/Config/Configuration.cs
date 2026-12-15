@@ -67,6 +67,9 @@ public class Configuration : IPluginConfiguration
     // 与 DebugRpc 同级、同在插件级：它记录的是宿主看到的世界，不属于任何一个 ACR。
     public ProbeSettings Probe { get; set; } = new();
 
+    // 标点侧信道队友发现设置（纯游戏内零外服，默认关闭自动应答）。
+    public WaymarkPeerDiscoverySettings WaymarkPeerDiscovery { get; set; } = new();
+
     // 规范化反序列化后的嵌套配置，防止 JSON 中显式写入 null 导致运行期空引用。
     public Configuration Normalize()
     {
@@ -84,6 +87,7 @@ public class Configuration : IPluginConfiguration
         DutyActions.OccultCrescentConditions ??= [];
         DebugRpc ??= new();
         Probe ??= new();
+        WaymarkPeerDiscovery ??= new();
         return this;
     }
 
