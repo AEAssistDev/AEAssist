@@ -8,7 +8,7 @@ public static class SamuraiJobFacts
     /// <summary>
     /// 稳定事实指纹：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "ea401aaa07a61397b9ab30fbb51c6338b195ccb044c88b59f3d399695834e6d5";
+    public const string FactsHash = "cb612a0479d993e7d2590f5079e3bd6f00030864e201484402cc4c7bc3f58af7";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

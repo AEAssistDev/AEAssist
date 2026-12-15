@@ -3,9 +3,16 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.DalamudMock;
+using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.DutyState;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
+using Dalamud.Plugin.Services;
+using Lumina.Excel;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -20,6 +27,7 @@ public sealed class FrameworkActionTests
     private const uint PelotonStatus = 1199;
     private const uint HeadGraze = 7551;
     private const uint Interject = 7538;
+    private const uint Esuna = 7568;
 
     [Theory]
     [InlineData(JobId.Paladin, 28u, 79u, false)]
@@ -139,6 +147,7 @@ public sealed class FrameworkActionTests
     [Theory]
     [InlineData(JobId.WhiteMage, JobRole.Healer, 8000u, null, true, false, 100, true, false, false, false, true)]
     [InlineData(JobId.RedMage, JobRole.MagicDps, 4000u, 40, true, false, 100, true, false, false, false, true)]
+    [InlineData(JobId.BlackMage, JobRole.MagicDps, 1000u, 80, true, false, 100, true, false, false, false, false)]
     [InlineData(JobId.Sage, JobRole.Healer, 0u, 80, true, false, 100, true, false, false, false, true)]
     [InlineData(JobId.WhiteMage, JobRole.Healer, 8001u, 80, true, false, 100, true, false, false, false, false)]
     [InlineData(JobId.WhiteMage, JobRole.Healer, 10_000u, 100, true, false, 100, true, false, false, false, false)]
@@ -401,6 +410,245 @@ public sealed class FrameworkActionTests
             Assert.Empty(attempts);
     }
 
+    [Theory]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, true, true, false, false, 20UL, true)]
+    [InlineData(JobId.Scholar, JobRole.Healer, true, true, false, false, 20UL, true)]
+    [InlineData(JobId.Astrologian, JobRole.Healer, true, true, false, false, 20UL, true)]
+    [InlineData(JobId.Sage, JobRole.Healer, true, true, false, false, 20UL, true)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, false, true, false, false, 20UL, false)]
+    [InlineData(JobId.BlackMage, JobRole.MagicDps, true, true, false, false, 20UL, false)]
+    [InlineData(JobId.Warrior, JobRole.Tank, true, true, false, false, 20UL, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, true, false, false, false, 20UL, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, true, true, true, false, 20UL, false)]
+    [InlineData(JobId.WhiteMage, JobRole.Healer, true, true, false, true, 20UL, false)]
+    public void AutoCleanseSchedulesEsunaForHealersWhenDispellableDebuffExists(
+        JobId job, JobRole role, bool autoCleanse, bool canDispel, bool pvp, bool targetDead, ulong expectedTargetId, bool expected)
+    {
+        var world = CleanseWorld(job, role, targetDead, canDispel);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = pvp });
+
+        var attempts = Run(world, new() { IsEnabled = true, AutoCleanse = autoCleanse, AutoRaise = false });
+        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(Esuna, attempt.ActualId);
+            Assert.Equal("host.action.esuna", attempt.ActionKey.Value);
+            Assert.Equal(expectedTargetId, attempt.TargetObjectId);
+            Assert.Equal(ActionLane.Gcd, attempt.Lane);
+            Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        }
+        else
+        {
+            Assert.Empty(attempts);
+        }
+    }
+
+    [Fact]
+    public void AutoCleanseCleansesSelfAndSkipsOutOfRangeOrLineOfSightBlockedTargets()
+    {
+        var world = CleanseWorld(JobId.WhiteMage, JobRole.Healer, targetDead: false, canDispel: true);
+        world.DeclareLineOfSightBlocked(20, true);
+        // 队友 20 被视线阻挡但玩家自身也带有可驱散减益，应转而驱散自身。
+        world.SetStatuses([
+            new(20, 9991, 99, 10_000, 1) { CanDispel = true },
+            new(world.Player.ObjectId, 9992, 99, 10_000, 1) { CanDispel = true }
+        ]);
+
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoCleanse = true }));
+        Assert.Equal(Esuna, attempt.ActualId);
+        Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+        Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AutoAutosSuppressesAutoAttackDuringCountdownOnlyWhenEnabled(bool autoAutos, bool expectedSuppressed)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player")]);
+        world.SetEncounter(world.Encounter with { InCombat = false, IsPvp = false, CountdownRemainingMs = 5_000 });
+
+        var suppressAutoCalls = new List<ulong>();
+        var suppressCombatCalls = new List<ulong>();
+        RunWithActionSpy(world, new() { IsEnabled = true, AutoAutos = autoAutos },
+            suppressAutoCalls, suppressCombatCalls, frameCount: 3);
+
+        Assert.Equal(expectedSuppressed ? 3 : 0, suppressAutoCalls.Count);
+        Assert.Empty(suppressCombatCalls);
+        if (expectedSuppressed)
+            Assert.All(suppressAutoCalls, id => Assert.Equal(world.Player.ObjectId, id));
+
+        // 倒计时结束进入正常战斗后不再抑制自动攻击。
+        suppressAutoCalls.Clear();
+        world.SetEncounter(world.Encounter with { InCombat = true, CountdownRemainingMs = null });
+        RunWithActionSpy(world, new() { IsEnabled = true, AutoAutos = autoAutos },
+            suppressAutoCalls, suppressCombatCalls, frameCount: 2);
+        Assert.Empty(suppressAutoCalls);
+    }
+
+    [Theory]
+    [InlineData(true, 1, true)]
+    [InlineData(true, 3, true)]
+    [InlineData(false, 1, false)]
+    public void AutoAutosSuppressesAutoAttackDuringPyreticOrFreezingWhenEnabled(
+        bool autoAutos, int specialModeType, bool expectedAutoAttackSuppress)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player")]);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+
+        var suppressAutoCalls = new List<ulong>();
+        var suppressCombatCalls = new List<ulong>();
+        var bmrPlugins = CreateSpecialModeBmrPlugins(specialModeType, 0.5f);
+        RunWithActionSpy(world, new() { IsEnabled = true, AutoAutos = autoAutos },
+            suppressAutoCalls, suppressCombatCalls, frameCount: 2, pluginsOverride: bmrPlugins);
+
+        Assert.Equal(2, suppressCombatCalls.Count);
+        Assert.Equal(expectedAutoAttackSuppress ? 2 : 0, suppressAutoCalls.Count);
+    }
+
+    private static SimulatedCombatWorld CleanseWorld(JobId job, JobRole role, bool targetDead, bool canDispel)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = job, Role = role, Level = 100, CurrentHp = 100, MaxHp = 100, CurrentMp = 10_000, MaxMp = 10_000 });
+        world.SetCurrentTarget(null);
+        var ally = new PartyMemberSnapshot(2, 20, JobId.Warrior, 100, targetDead ? 0u : 100u, 100, 10_000, 10_000, targetDead)
+        {
+            Role = JobRole.Tank,
+            PositionYalms = new Vector3(5, 0, 0),
+            HitboxRadiusYalms = 0.5f,
+            IsTargetable = true
+        };
+        world.SetParty([ally]);
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        Assert.True(world.TryReadLiveEntity(ally.ObjectId, out var allyEntity));
+        world.SetEntities([new(player, "Player"), new(allyEntity, "Ally")]);
+        world.SetStatuses([new(ally.ObjectId, 9991, 99, 10_000, 1) { CanDispel = canDispel }]);
+        world.DeclareRange([SimulatedActionSpec.Gcd(Esuna, rangeYalms: 30, castMs: 0) with { Level = 10, ResourceCost = 400 }]);
+        return world;
+    }
+
+    private static void RunWithActionSpy(
+        SimulatedCombatWorld world,
+        CombatRoutineSettings settings,
+        List<ulong> suppressAutoCalls,
+        List<ulong> suppressCombatCalls,
+        int frameCount,
+        IDalamudPluginInterface? pluginsOverride = null)
+    {
+        IMemApiAction api = world;
+        var spyActions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
+        {
+            nameof(IMemApiAction.SuppressAutoAttack) => Void(() => suppressAutoCalls.Add((ulong)args![0]!)),
+            nameof(IMemApiAction.SuppressCombatActions) => Void(() =>
+            {
+                suppressCombatCalls.Add((ulong)args![0]!);
+                api.SuppressCombatActions((ulong)args[0]!);
+            }),
+            nameof(IMemApiAction.IsUnlocked) => api.IsUnlocked((uint)args![0]!),
+            nameof(IMemApiAction.IsLevelEnough) => api.IsLevelEnough((uint)args![0]!),
+            nameof(IMemApiAction.IsReady) => api.IsReady((uint)args![0]!),
+            nameof(IMemApiAction.IsReadyOnTarget) => api.IsReadyOnTarget((uint)args![0]!, (ulong)args[1]!),
+            nameof(IMemApiAction.CanQueueGcd) => api.CanQueueGcd((uint)args![0]!, (float)args[1]!, (ulong)args[2]!),
+            nameof(IMemApiAction.IsActionOffCooldown) => api.IsActionOffCooldown((uint)args![0]!),
+            nameof(IMemApiAction.IsResourceSufficient) => api.IsResourceSufficient((uint)args![0]!),
+            nameof(IMemApiAction.GetGCDDurationMs) => api.GetGCDDurationMs(),
+            nameof(IMemApiAction.GetRemainingGCDMs) => api.GetRemainingGCDMs(),
+            "get_AnimationLock" => api.AnimationLock,
+            nameof(IMemApiAction.GetCooldownMs) => api.GetCooldownMs((uint)args![0]!),
+            nameof(IMemApiAction.GetCastTimeMs) => api.GetCastTimeMs((uint)args![0]!),
+            nameof(IMemApiAction.GetActionRange) => api.GetActionRange((uint)args![0]!),
+            nameof(IMemApiAction.CheckActionChange) => api.CheckActionChange((uint)args![0]!),
+            nameof(IMemApiAction.CheckActionRange) => api.CheckActionRange((uint)args![0]!, (ResolvedActionTarget)args[1]!),
+            nameof(IMemApiAction.RecastGroup) => api.RecastGroup((uint)args![0]!),
+            nameof(IMemApiAction.TryUseAction) => api.TryUseAction((uint)args![0]!, (NativeActionKind)args[1]!, (ResolvedActionTarget)args[2]!),
+            nameof(IMemApiAction.ReadActionSequence) => api.ReadActionSequence(),
+            nameof(IMemApiAction.ReadActionQueue) => api.ReadActionQueue(),
+            nameof(IMemApiAction.ReadCombo) => api.ReadCombo(),
+            nameof(IMemApiAction.ReadPhantomActions) => api.ReadPhantomActions(),
+            nameof(IMemApiAction.ReadCurrentCast) => api.ReadCurrentCast(),
+            nameof(IMemApiAction.CurrentCastingActionId) => api.CurrentCastingActionId(),
+            nameof(IMemApiAction.TryCancelCast) => api.TryCancelCast((ulong)args![0]!),
+            nameof(IMemApiAction.PulseHotbarAction) => Void(() => api.PulseHotbarAction((uint)args![0]!)),
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        ServiceRegistrar.Register(services);
+        SimulatorEnvironment.Apply(services, world);
+        services.AddSingleton(spyActions);
+        if (pluginsOverride is not null)
+            services.AddSingleton(pluginsOverride);
+        services.AddSingleton(new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = settings,
+        });
+        using var provider = services.BuildServiceProvider();
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var hotkeys = provider.GetRequiredService<CombatRoutineHotkeys>();
+        var timeline = provider.GetRequiredService<TimelineInterpreter>();
+        var dispatcher = provider.GetRequiredService<IBindingDispatcher>();
+        for (var frame = 0; frame < frameCount; frame++)
+        {
+            world.Advance(100);
+            routine.ProcessFrame(hotkeys, timeline, dispatcher);
+        }
+
+        static object? Void(Action action) { action(); return null; }
+    }
+
+    private static IDalamudPluginInterface CreateSpecialModeBmrPlugins(int specialModeType, float specialModeIn)
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var boolFalse = Gate(() => false);
+        var floatMax = Gate(() => float.MaxValue);
+        var modeTypeGate = Gate(() => specialModeType);
+        var modeInGate = Gate(() => specialModeIn);
+        return DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) => method.Name switch
+        {
+            "GetPluginConfigDirectory" => Path.GetTempPath(),
+            "get_InstalledPlugins" => new[] { plugin },
+            "GetIpcSubscriber" => args?[0] switch
+            {
+                "BossMod.Movement.IsMoving" => boolFalse,
+                "BossMod.Hints.MaxCastTime" => floatMax,
+                "BossMod.Timeline.NextRaidwideIn" => floatMax,
+                "BossMod.Hints.NextRaidwideDamageIn" => floatMax,
+                "BossMod.Timeline.NextTankbusterIn" => floatMax,
+                "BossMod.Hints.NextTankbusterDamageIn" => floatMax,
+                "BossMod.Hints.ForceCancelCastMechanic" => boolFalse,
+                "BossMod.Hints.ForceCancelCastMechanicAI" => boolFalse,
+                "BossMod.Hints.SpecialModeType" => modeTypeGate,
+                "BossMod.Hints.SpecialModeIn" => modeInGate,
+                "BossMod.Timeline.NextKnockbackIn" => floatMax,
+                "BossMod.Hints.NextKnockbackIn" => floatMax,
+                _ => throw new InvalidOperationException("Unexpected IPC.")
+            },
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+        static ICallGateSubscriber<T> Gate<T>(Func<T> invoke) =>
+            DispatchProxyStub.Create<ICallGateSubscriber<T>>((method, _) => method.Name switch
+            {
+                "get_HasFunction" => true,
+                "InvokeFunc" => invoke(),
+                _ => DispatchProxyStub.Default(method.ReturnType)
+            });
+    }
+
     private static SimEntity CastingEnemy(ulong id, long remainingMs, float distance = 2) =>
         new(new(id, (uint)id, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 0.5f, 0,
             null, true, 100, remainingMs, true, true, false, true, 100, 100, null, null, null)
@@ -500,5 +748,129 @@ public sealed class FrameworkActionTests
 
         Assert.Null(routine.Snapshot.CurrentRotationKey);
         return routine.Snapshot.Attempts.ToArray();
+    }
+
+    [Fact]
+    public void MemApiDutyReportsOverWhileInsideCompletedDutyAndResetsOnExitOrWipe()
+    {
+        var condition = new StubDutyCondition();
+        var clientState = new StubDutyClientState { TerritoryType = 1000 };
+        var dutyState = new StubDutyState();
+        using var duty = new MemApiDuty(condition, clientState, new MockDataManager(), new MockPartyList(new SimulatedCombatWorld()), dutyState);
+
+        // 非副本区域与进场前均不得报告完成。
+        Assert.False(duty.IsOver());
+
+        condition.Set(ConditionFlag.BoundByDuty, true);
+        Assert.False(duty.IsOver());
+
+        // 尾王击杀完成但玩家仍在副本内（TerritoryType != 0）时，立刻报告通关。
+        dutyState.RaiseCompleted(new StubDutyEventArgs());
+        Assert.True(duty.IsOver());
+
+        // 团灭、重新开始或新开场时清除完成态。
+        dutyState.RaiseWiped(new StubDutyEventArgs());
+        Assert.False(duty.IsOver());
+
+        dutyState.RaiseCompleted(new StubDutyEventArgs());
+        Assert.True(duty.IsOver());
+        dutyState.RaiseRecommenced(new StubDutyEventArgs());
+        Assert.False(duty.IsOver());
+
+        dutyState.RaiseCompleted(new StubDutyEventArgs());
+        Assert.True(duty.IsOver());
+        dutyState.RaiseStarted(new StubDutyEventArgs());
+        Assert.False(duty.IsOver());
+
+        // 切图离开副本后清除完成态，回到主城不误报通关。
+        dutyState.RaiseCompleted(new StubDutyEventArgs());
+        Assert.True(duty.IsOver());
+        condition.Set(ConditionFlag.BoundByDuty, false);
+        clientState.TerritoryType = 128;
+        clientState.RaiseTerritoryChanged(128);
+        Assert.False(duty.IsOver());
+    }
+
+    [Fact]
+    public void MemApiDutyIgnoresCompletionInPvpOrAfterDispose()
+    {
+        var condition = new StubDutyCondition();
+        var clientState = new StubDutyClientState { TerritoryType = 1000, IsPvP = true };
+        var dutyState = new StubDutyState();
+        var duty = new MemApiDuty(condition, clientState, new MockDataManager(), new MockPartyList(new SimulatedCombatWorld()), dutyState);
+
+        condition.Set(ConditionFlag.BoundByDuty, true);
+        dutyState.RaiseCompleted(new StubDutyEventArgs());
+        Assert.False(duty.IsOver());
+
+        clientState.IsPvP = false;
+        duty.Dispose();
+        duty.Dispose();
+        dutyState.RaiseCompleted(new StubDutyEventArgs());
+        Assert.False(duty.IsOver());
+    }
+
+    private sealed class StubDutyCondition : ICondition
+    {
+        private readonly HashSet<ConditionFlag> _flags = [];
+        public int MaxEntries => 0;
+        public nint Address => nint.Zero;
+        public bool this[int flag] => _flags.Contains((ConditionFlag)flag);
+        public bool this[ConditionFlag flag] => _flags.Contains(flag);
+        public void Set(ConditionFlag flag, bool value) { if (value) _flags.Add(flag); else _flags.Remove(flag); }
+        public IReadOnlySet<ConditionFlag> AsReadOnlySet() => _flags;
+        public bool Any() => _flags.Count > 0;
+        public bool Any(params ConditionFlag[] flags) => flags.Any(_flags.Contains);
+        public bool AnyExcept(params ConditionFlag[] except) => _flags.Any(f => !except.Contains(f));
+        public bool OnlyAny(params ConditionFlag[] other) => _flags.All(other.Contains);
+        public bool EqualTo(params ConditionFlag[] other) => _flags.SetEquals(other);
+        public event ICondition.ConditionChangeDelegate? ConditionChange { add { } remove { } }
+    }
+
+    private sealed class StubDutyClientState : IClientState
+    {
+        public bool IsLoggedIn => true;
+        public uint TerritoryType { get; set; }
+        public uint MapId => 0;
+        public uint Instance => 0;
+        public bool IsGPosing => false;
+        public bool IsPvP { get; set; }
+        public bool IsPvPExcludingDen => IsPvP;
+        public Dalamud.Game.ClientLanguage ClientLanguage => Dalamud.Game.ClientLanguage.English;
+        public event Action<Lumina.Excel.Sheets.ContentFinderCondition>? CfPop { add { } remove { } }
+        public event IClientState.ClassJobChangeDelegate? ClassJobChanged { add { } remove { } }
+        public event Action? EnterPvP { add { } remove { } }
+        public event Action<uint>? InstanceChanged { add { } remove { } }
+        public event Action? LeavePvP { add { } remove { } }
+        public event IClientState.LevelChangeDelegate? LevelChanged { add { } remove { } }
+        public event Action? Login { add { } remove { } }
+        public event IClientState.LogoutDelegate? Logout { add { } remove { } }
+        public event Action<uint>? MapIdChanged { add { } remove { } }
+        public event Action<uint>? TerritoryChanged;
+        public event Action<Dalamud.Game.ClientState.ZoneInitEventArgs>? ZoneInit { add { } remove { } }
+        public bool IsClientIdle() => true;
+        public bool IsClientIdle(out ConditionFlag blockingFlag) { blockingFlag = default; return true; }
+        public void RaiseTerritoryChanged(uint territoryId) => TerritoryChanged?.Invoke(territoryId);
+    }
+
+    private sealed class StubDutyState : IDutyState
+    {
+        public bool IsDutyStarted => true;
+        public RowRef<Lumina.Excel.Sheets.ContentFinderCondition> ContentFinderCondition => default;
+        public event IDutyState.DutyStartedDelegate? DutyStarted;
+        public event IDutyState.DutyWipedDelegate? DutyWiped;
+        public event IDutyState.DutyRecommencedDelegate? DutyRecommenced;
+        public event IDutyState.DutyCompletedDelegate? DutyCompleted;
+        public void RaiseStarted(IDutyStateEventArgs args) => DutyStarted?.Invoke(args);
+        public void RaiseCompleted(IDutyStateEventArgs args) => DutyCompleted?.Invoke(args);
+        public void RaiseWiped(IDutyStateEventArgs args) => DutyWiped?.Invoke(args);
+        public void RaiseRecommenced(IDutyStateEventArgs args) => DutyRecommenced?.Invoke(args);
+    }
+
+    private sealed class StubDutyEventArgs : IDutyStateEventArgs
+    {
+        public RowRef<Lumina.Excel.Sheets.TerritoryType> TerritoryType => default;
+        public RowRef<Lumina.Excel.Sheets.ContentFinderCondition> ContentFinderCondition => default;
+        public uint EventHandlerId => 0;
     }
 }

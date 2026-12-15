@@ -23,9 +23,31 @@ public readonly record struct SubmitVerdict(
     // 发生时刻（帧时间轴）。
     long AtMs);
 
-// 新读条被 BMR 走位信号、强断读条提示或最长读条时限暂缓。
+// 读条被打断或主动取消的归因类别。
+public enum CastCancelReason : byte
+{
+    /// <summary>玩家移动导致读条被打断。</summary>
+    Movement,
+    /// <summary>非复活读条期间目标已死亡。</summary>
+    TargetDead,
+    /// <summary>复活读条期间目标已存活或已有待确认复活状态（148/1140）。</summary>
+    DuplicateRaise,
+    /// <summary>外部机制强断或停手抑制取消读条。</summary>
+    BossModForceCancelCast,
+    /// <summary>手动取消或其他未知原因取消读条。</summary>
+    ManualOrOther
+}
+
+// 最近一次读条被打断或取消的诊断记录。
+public readonly record struct CastCancelVerdict(
+    CastCancelReason Reason,
+    uint ActionId,
+    ulong TargetObjectId,
+    long AtMs);
+
+// 新读条被 BMR 走位信号、强断读条提示、最长读条时限或断条防抖窗暂缓。
 internal readonly record struct CastBlockVerdict(ActionCatalogKey ActionKey, uint? ActualId, long CastTimeMs,
-    long? MaxCastTimeMs, bool Movement, long AtMs, bool ForceCancelCast = false);
+    long? MaxCastTimeMs, bool Movement, long AtMs, bool ForceCancelCast = false, bool CastSettleHold = false);
 
 // 最近一次提交的减伤及其触发依据，保留命中时刻与已确认的受击目标。
 internal readonly record struct MitigationVerdict(ActionCatalogKey ActionKey, uint ActualId,
@@ -160,6 +182,8 @@ public sealed record DebugVerdictSnapshot(
 {
     internal CastBlockVerdict? LastCastBlock { get; init; }
     internal MitigationVerdict? LastMitigation { get; init; }
+    /// <summary>最近一次读条被打断或取消的归因。</summary>
+    public CastCancelVerdict? LastCastCancel { get; init; }
 }
 
 // 裁决寄存器持有者：帧路径就地覆写字段，Capture 时分配快照；DiagnosticsEnabled 关闭时仅记帧心跳。
@@ -167,6 +191,7 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
 {
     private long _sequence;
     private CastBlockVerdict? _castBlock;
+    private CastCancelVerdict? _castCancel;
     private MitigationVerdict? _mitigation;
     private long _atMs;
     private long _frameSequence;
@@ -206,9 +231,15 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
         Advance(atMs);
     }
 
-    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs, bool forceCancelCast = false)
+    public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs, bool forceCancelCast = false, bool castSettleHold = false)
     {
-        _castBlock = new(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs, forceCancelCast);
+        _castBlock = new(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs, forceCancelCast, castSettleHold);
+        Advance(atMs);
+    }
+
+    public void NoteCastCancel(CastCancelReason reason, uint actionId, ulong targetObjectId, long atMs)
+    {
+        _castCancel = new(reason, actionId, targetObjectId, atMs);
         Advance(atMs);
     }
 
@@ -266,6 +297,7 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
         _submitOkCount, _submitFailureCount, _planAbortCount)
     {
         LastCastBlock = _castBlock,
+        LastCastCancel = _castCancel,
         LastMitigation = _mitigation
     };
 

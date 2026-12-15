@@ -14,7 +14,7 @@ namespace AEAssist4.CombatRoutine;
 // 复用实例对正确代码没有可观察差别：契约本来就规定作者只能在当前 callback 内读帧、不许保留引用。
 // 越界留下的引用会读到新一帧的数据，而持有一个装箱帧则会读到旧数据——两种都是错的，
 // 都不是可以依赖的行为，所以这里不为了迁就它而每帧多分配一次。
-internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
+internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, long>? onLineOfSightBlocked = null) : ICombatFrame
 {
     private const int RangeCheckCapacity = 32;
     private readonly Dictionary<(uint ActionId, ulong TargetId), bool> _rangeChecks = new(RangeCheckCapacity);
@@ -44,6 +44,7 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
     public bool BurstDisabled => _burstDisabled || IsProactiveAttack;
     public bool IsProactiveAttack { get; internal set; }
     public bool AoeDisabled { get; private set; }
+    public WorldHints WorldHints { get; private set; }
 
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId)
     {
@@ -58,7 +59,11 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
         if (_rangeChecks.Count == RangeCheckCapacity)
             return null;
 
-        reachable = actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId)) == ActionRangeCheck.Ok;
+        var rangeCheck = actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId));
+        // 仅记录 562 视线阻挡以联动选敌切离遮挡目标，不记录 566 超距以免靠近前自锁。
+        if (rangeCheck == ActionRangeCheck.LineOfSightBlocked)
+            onLineOfSightBlocked?.Invoke(targetObjectId, Header.SampledAtMs);
+        reachable = rangeCheck == ActionRangeCheck.Ok;
         _rangeChecks.Add(key, reachable);
         return reachable;
     }
@@ -94,5 +99,6 @@ internal sealed class FrameView(IMemApiAction? actions = null) : ICombatFrame
         AutoMitigationEnabled = frame.AutoMitigationEnabled;
         _burstDisabled = frame.BurstDisabled;
         AoeDisabled = frame.AoeDisabled;
+        WorldHints = frame.WorldHints;
     }
 }

@@ -89,6 +89,17 @@ internal sealed class AttemptLedger
                 continue;
             }
 
+            if (item.Kind == CombatEventKind.CastCancelled)
+            {
+                Transition(
+                    index,
+                    ActionAttemptState.Cancelled,
+                    ContractErrorCode.None,
+                    ExecutionHistoryEntry.UnknownEffectiveAtMs,
+                    onTransitioned);
+                continue;
+            }
+
             // 带错误码的事件是拒绝证据，否则是战果确认。动作事件到达即效果已发生（三时刻的第二段），
             // 与本地确认（第三段）分开记录。
             var rejected = item.ErrorCode != ContractErrorCode.None;
@@ -126,12 +137,36 @@ internal sealed class AttemptLedger
                 Transition(index, ActionAttemptState.TimedOut, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
     }
 
-    // 取消全部进行中的 attempt（stop/reload/scope 变更）。
+    // 取消全部进行中的 attempt（stop/reload/scope 变更/玩家死亡或跨区读图）。
     public void CancelSubmitted(AttemptTransitioned onTransitioned)
     {
         for (var index = 0; index < _attempts.Count; index++)
             if (_attempts[index].State == ActionAttemptState.Submitted)
                 Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+    }
+
+    // 新的 GCD 成功提交接管时，提前将之前仍处于 Submitted 的在途 GCD attempt 静默结算为 Cancelled。
+    public void CancelSubmittedGcds(AttemptTransitioned onTransitioned)
+    {
+        for (var index = 0; index < _attempts.Count; index++)
+            if (_attempts[index].State == ActionAttemptState.Submitted && _attempts[index].Lane == ActionLane.Gcd)
+                Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+    }
+
+    // 宿主主动断条或检测到移动断条时，将对应的在途读条 attempt 提前静默结算为 Cancelled。
+    public void CancelSubmittedForCast(uint actionId, ulong targetObjectId, AttemptTransitioned onTransitioned)
+    {
+        if (actionId == 0)
+            return;
+        for (var index = 0; index < _attempts.Count; index++)
+        {
+            var attempt = _attempts[index];
+            if (attempt.State != ActionAttemptState.Submitted || attempt.ActualId != actionId)
+                continue;
+            if (targetObjectId != 0 && attempt.TargetObjectId is { } attemptTarget && attemptTarget != targetObjectId)
+                continue;
+            Transition(index, ActionAttemptState.Cancelled, ContractErrorCode.None, ExecutionHistoryEntry.UnknownEffectiveAtMs, onTransitioned);
+        }
     }
 
     // fire-and-forget：提交成功当帧直接确认（不等待服务器回包；作者显式声明确认策略）。
@@ -364,15 +399,17 @@ internal sealed class AttemptLedger
         return candidate >= 0 && IsUnambiguous(attempt: _attempts[candidate], item, batch) ? candidate : -1;
     }
 
-    // 同一 batch 对同一 attempt 同时给出成功和失败证据时，不猜它到底成没成。
+    // 同一 batch 对同一 attempt 同时给出成功和失败/断条证据时，不猜它到底成没成。
     private static bool IsUnambiguous(in ActionAttempt attempt, CombatEvent item, ReadOnlySpan<CombatEvent> batch)
     {
+        var itemIsCancel = item.Kind == CombatEventKind.CastCancelled;
         for (var eventIndex = 0; eventIndex < batch.Length; eventIndex++)
         {
             var other = batch[eventIndex];
             if (other.SourceSequence <= (ulong)attempt.SubmittedAfterEventSequence || other.ActorObjectId != attempt.ActorId || other.ActionId != attempt.ActualId)
                 continue;
-            if ((other.ErrorCode != ContractErrorCode.None) != (item.ErrorCode != ContractErrorCode.None))
+            if ((other.ErrorCode != ContractErrorCode.None) != (item.ErrorCode != ContractErrorCode.None)
+                || (other.Kind == CombatEventKind.CastCancelled) != itemIsCancel)
                 return false;
         }
         return true;

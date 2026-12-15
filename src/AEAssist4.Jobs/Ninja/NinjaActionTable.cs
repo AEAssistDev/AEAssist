@@ -128,6 +128,7 @@ public static class NinjaActionTable
 
             Gcd(ForkedRaiju, RaijuLevel, 700, gcdMs, RangedReach) with
             {
+                AnimationLockMs = 800f,
                 Preconditions = [OwnsStatus(RaijuReadyStatus)],
                 ConsumedStatusStack = RaijuReadyStatus
             },

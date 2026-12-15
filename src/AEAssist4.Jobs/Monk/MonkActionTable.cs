@@ -139,6 +139,7 @@ public static class MonkActionTable
             },
             Ability(Thunderclap, ThunderclapLevel, 30_000, ThunderclapRange) with
             {
+                AnimationLockMs = 800f,
                 Charges = 2
             },
 

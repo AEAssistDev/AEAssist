@@ -22,10 +22,14 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
         UiTooltip.ForLast(App.Loc("actions.queue_manual_hint")); // ACR 运行时，将 PvE 战斗中手动按下的热栏技能排入下一个可用窗口。地面技能保留原生操作。
         changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_tank_stance"), settings.AutoTankStance, value => settings.AutoTankStance = value); // 自动盾姿
         UiTooltip.ForLast(App.Loc("actions.auto_tank_stance_hint")); // 启用调度后，坦克在 PvE 战斗内外自动开启盾姿，无需选择 ACR。
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_autos"), settings.AutoAutos, value => settings.AutoAutos = value); // 自动平 A 管理
+        UiTooltip.ForLast(App.Loc("actions.auto_autos_hint")); // 启用战斗调度后，在开怪倒计时或停手抑制期间自动关闭平 A。
         UiLayout.Spacer();
         UiLayout.Divider();
         UiLayout.Spacer();
         UiText.Label(App.Loc("actions.recovery")); // 恢复
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_cleanse"), settings.AutoCleanse, value => settings.AutoCleanse = value); // 自动康复
+        UiTooltip.ForLast(App.Loc("actions.auto_cleanse_hint")); // 启用战斗调度后，治疗职业在 PvE 中自动对持有可驱散负面状态的小队成员使用康复，无需选择 ACR。
         var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
         UiLayout.Width(220f, () =>
         {
@@ -79,6 +83,23 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
         UiTooltip.ForLast(App.Loc("actions.auto_head_graze_hint")); // 远程物理职业用伤头打断敌人的红色读条
         changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_interject"), settings.AutoInterject, value => settings.AutoInterject = value); // 自动插言
         UiTooltip.ForLast(App.Loc("actions.auto_interject_hint")); // 坦克用插言打断敌人的红色读条
+
+        UiLayout.Spacer();
+        UiLayout.Divider();
+        UiLayout.Spacer();
+        UiText.Label(App.Loc("actions.casting")); // 读条
+        var castSettleHoldMs = settings.EffectiveCastSettleHoldMs;
+        UiLayout.Width(220f, () =>
+        {
+            if (UiInput.SliderInt(App.Loc("actions.cast_settle_hold_ms"), ref castSettleHoldMs, 0, CombatRoutineSettings.MaximumCastSettleHoldMs)) // 断条防抖窗口（ms）
+            {
+                settings.CastSettleHoldMs = Math.Clamp(castSettleHoldMs, 0, CombatRoutineSettings.MaximumCastSettleHoldMs);
+                changed = true;
+            }
+        });
+        UiTooltip.ForLast(App.Loc("actions.cast_settle_hold_ms_hint")); // 战斗读条因移动被打断后暂缓新读条的时长（ms），仍允许瞬发与能力技；设为 0 关闭
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.cancel_cast_on_dead_target"), settings.CancelCastOnDeadTarget, value => settings.CancelCastOnDeadTarget = value); // 自动打断无效目标读条
+        UiTooltip.ForLast(App.Loc("actions.cancel_cast_on_dead_target_hint")); // 战斗读条期间若目标已死亡，或复活目标已存活/已有复活状态（148/1140），自动打断当前读条并清理待发队列（忽略坐骑与任务道具）
 
         if (changed)
             configuration.Save(pluginInterface);

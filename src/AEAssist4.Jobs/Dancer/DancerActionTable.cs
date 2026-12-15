@@ -229,7 +229,8 @@ public static class DancerActionTable
             Ogcd(EnAvantId, recastMs: EnAvantRecastMs, rangeYalms: 0) with
             {
                 Level = EnAvantLevel,
-                Charges = enAvantCharges
+                Charges = enAvantCharges,
+                AnimationLockMs = 800f
             },
             Ogcd(DevilmentId, recastMs: DevilmentRecastMs, rangeYalms: 0) with
             {

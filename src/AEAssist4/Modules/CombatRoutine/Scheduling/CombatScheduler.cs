@@ -1,8 +1,9 @@
+using AEAssist4.Actions;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
-using AEAssist4.Actions;
+using AEAssist4.Jobs;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
 // 逐类型别名而非整个命名空间 using：后者会把 MemApi 的 ActionKind 引进来，与契约侧同名枚举冲突。
@@ -55,6 +56,11 @@ public sealed class CombatScheduler
     private uint? _observedTerritory;
     private ulong? _observedRuntimeSession;
     private JobId? _observedJob;
+    // 刚提交的瞬发长锁动作（>600ms，如 800ms 位移技 / 1150ms 蛮荒崩裂 / 1500ms 爆发药）预计动画锁区间：
+    // 在原生 AnimationLock 尚未回包或仅报告默认短锁时补齐调度窗口与容量估算，不改写原生读数。
+    private AttemptId _pendingLockAttemptId;
+    private long _pendingLockStartMs;
+    private long _pendingLockUntilMs = long.MinValue;
     // 结算上下文：逐帧更新后由 OnAttemptTransition 读取；detach 场景下 _settleFrame 为 null。
     private long _settleAtMs;
     private IRotationCallbackHost? _settleRotation;
@@ -64,10 +70,10 @@ public sealed class CombatScheduler
 
     public CombatScheduler(bool diagnosticsEnabled = true) : this(diagnosticsEnabled, null) { }
 
-    private CombatScheduler(bool diagnosticsEnabled, IMemApiAction? actions)
+    private CombatScheduler(bool diagnosticsEnabled, IMemApiAction? actions, Action<ulong, long>? onLineOfSightBlocked = null)
     {
         _actions = actions;
-        _callbackFrame = new(actions);
+        _callbackFrame = new(actions, onLineOfSightBlocked);
         _diagnostics = new(diagnosticsEnabled);
         _plan = new(_diagnostics);
         _resolvers = new(_plan, _diagnostics);
@@ -80,8 +86,9 @@ public sealed class CombatScheduler
         bool diagnosticsEnabled = true, FrameworkActionDecision? frameworkActionDecision = null,
         Func<IReadOnlySet<uint>?>? tankBusterActions = null, DamageMarkerTracker? damageMarkers = null,
         IMemApiAction? actions = null, DutyActionAutomation? dutyActions = null,
-        Func<IReadOnlyList<TimelineEncounterEvent>?>? timelineEvents = null)
-        : this(diagnosticsEnabled, actions)
+        Func<IReadOnlyList<TimelineEncounterEvent>?>? timelineEvents = null,
+        Action<ulong, long>? onLineOfSightBlocked = null)
+        : this(diagnosticsEnabled, actions, onLineOfSightBlocked)
     {
         _settings = settings;
         _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents);
@@ -156,7 +163,9 @@ public sealed class CombatScheduler
         _observedJob = null;
         _lastGcdActionId = 0;
         _lastGcdCycle = -1;
+        ClearPendingAnimationLock();
         _pullWindow.Reset();
+        _diagnostics.SetCastSettleHoldOnly(false);
         _diagnostics.ResetGates();
         _epoch++;
     }
@@ -232,6 +241,8 @@ public sealed class CombatScheduler
         _stopped = true;
         _lastGcdActionId = 0;
         _lastGcdCycle = -1;
+        ClearPendingAnimationLock();
+        _diagnostics.SetCastSettleHoldOnly(false);
         _manualActions.Reset();
         BeginDetachedSettlement();
         _attempts.CancelSubmitted(_onAttemptTransition);
@@ -268,6 +279,8 @@ public sealed class CombatScheduler
         _stopped = true;
         _lastGcdActionId = 0;
         _lastGcdCycle = -1;
+        ClearPendingAnimationLock();
+        _diagnostics.SetCastSettleHoldOnly(false);
         _manualActions.Reset();
         _settleAtMs = frame.Header.SampledAtMs;
         _settleRotation = rotation;
@@ -289,6 +302,7 @@ public sealed class CombatScheduler
         if (!_stopped) return;
         _stopped = false;
         _pausedAt = null;
+        ClearPendingAnimationLock();
         _plan.ClearActivation();
         _attempts.Reset();
         _diagnostics.ResetGates();
@@ -300,14 +314,30 @@ public sealed class CombatScheduler
 
     public void InterruptPlan(long nowMs) => _plan.Interrupt(nowMs);
 
+    internal void SetCastSettleHold(bool castSettleHold, bool bossModHoldCasts)
+        => _diagnostics.SetCastSettleHoldOnly(castSettleHold && !bossModHoldCasts);
+
+    internal void NotifyCastCancelled(CastCancelReason reason, uint actionId, ulong targetObjectId, long nowMs,
+        in CombatFrame frame, IRotationCallbackHost? rotation, bool deliver)
+    {
+        _diagnostics.NoteCastCancel(reason, actionId, targetObjectId, nowMs);
+        _settleAtMs = frame.Header.SampledAtMs;
+        _settleRotation = rotation;
+        _settleFrame = frame;
+        _settleDeliver = deliver;
+        _attempts.CancelSubmittedForCast(actionId, targetObjectId, _onAttemptTransition);
+        _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
+    }
+
     internal bool TryQueueManualAction(ManualActionPress press) => _manualActions.TryEnqueue(press);
 
     internal void ResetManualActions() => _manualActions.Reset();
 
     public ExecutionWindow CalculateWindow(ExecutionHostState state, long? prePullOpenMs = null)
     {
+        var effectiveAnimationLockMs = EffectiveAnimationLockMs(in state);
         // 复唱、动画锁与咏唱全部归零后，排队 GCD 才真正具备立刻触发条件；仍在动画锁或咏唱中不能提前判定排队丢失。
-        var gcdExecutable = state.GcdRemainingMs <= 0 && state.AnimationLockMs <= 0 && !state.IsCasting;
+        var gcdExecutable = state.GcdRemainingMs <= 0 && effectiveAnimationLockMs <= 0 && !state.IsCasting;
         var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, gcdExecutable);
         // 无 GCD 周期或预拉窗口内按策略上限放开；读不到 GCD 时 remaining 为 600 哨兵值，不放行。
         var policyMaximum = state.AllowTripleWeave ? Math.Max(state.MaxWeaves, 3) : Math.Min(state.MaxWeaves, 2);
@@ -316,7 +346,7 @@ public sealed class CombatScheduler
         // 最后一插需预留自身锁 + 延迟 + 安全余量。
         var weavesThatFit = state.ActionsSuppressed ? 0 : noGcdCycle ? policyMaximum
             : state.WeaveLockBudgetMs <= 0 ? 0
-            : Math.Max(0, (int)((state.GcdRemainingMs - state.AnimationLockMs - state.LatencyMs - state.SafetyMarginMs) / state.WeaveLockBudgetMs));
+            : Math.Max(0, (int)((state.GcdRemainingMs - effectiveAnimationLockMs - state.LatencyMs - state.SafetyMarginMs) / state.WeaveLockBudgetMs));
         var usedWeaves = confirmedWeaves + submittedOgcd;
         // RemainingWeaveCapacity 供提交门使用，AllowedWeaves 为本周期总容量；已预约 GCD 时先按 0 计算。
         var remainingWeaves = submittedGcd
@@ -327,7 +357,7 @@ public sealed class CombatScheduler
         var closed = state.GcdRemainingMs > ActionQueueWindowMs && _plan.IsCycleClosed(state.GcdCycle);
         var canGcd = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && !submittedGcd && state.GcdRemainingMs <= ActionQueueWindowMs;
         // 在途 oGCD 通过 usedWeaves 扣减容量，不因单发未确认动作阻塞整个 oGCD 通道。
-        var ogcdQueueOpen = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && state.AnimationLockMs <= 0;
+        var ogcdQueueOpen = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && effectiveAnimationLockMs <= 0;
         var canOgcd = ogcdQueueOpen && remainingWeaves > 0;
         // 后半段相位：GCD 后半段开始（如 2.5s GCD 在剩 (2.5-0.5)/2 = 1.0s 时开启）。
         var secondHalfOpen = state.GcdDurationMs > 0
@@ -338,7 +368,7 @@ public sealed class CombatScheduler
             (long)state.GcdDurationMs,
             (long)state.GcdRemainingMs,
             (long)ActionQueueWindowMs,
-            (long)state.AnimationLockMs,
+            (long)effectiveAnimationLockMs,
             (long)state.LatencyMs,
             (long)state.SafetyMarginMs,
             (long)state.WeaveLockBudgetMs,
@@ -420,7 +450,8 @@ public sealed class CombatScheduler
             TryActivateOpener(in frame);
         Settle(in frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
         _priority.Queue.Expire(hostState.NowMs);
-        LastWindow = CalculateWindow(hostState, PrePullOpenMsOf(in frame));
+        var effectiveHostState = WithEffectiveAnimationLock(in hostState);
+        LastWindow = CalculateWindow(effectiveHostState, PrePullOpenMsOf(in frame));
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
         if (frame.BurstDisabled || frame.AoeDisabled)
             _priority.Queue.CancelDisabledActions(hostState.NowMs, frame.BurstDisabled, frame.AoeDisabled);
@@ -431,7 +462,7 @@ public sealed class CombatScheduler
         // ObserveScope 的 detach 结算）唯一的时间来源，也是 `LastFrame.Header.SampledAtMs` 的同一个值。
         _lastFrameMs = packageFrame.Header.SampledAtMs;
         _diagnostics.NoteFrame(packageFrame.Header.SampledAtMs);
-        RunLifecycle(in packageFrame, hostState, rotation, enabled, paused);
+        RunLifecycle(in packageFrame, effectiveHostState, rotation, enabled, paused);
         // plan 状态变化探测器放在生命周期之后：这一帧里 plan 可能被激活、推进、中止或取消，
         // 位置放到最后才能一次看全，而不必在七八个变化入口各插一条。
         if (_diagnostics.Enabled)
@@ -440,14 +471,14 @@ public sealed class CombatScheduler
             return LastResult;
 
         var castGate = new CastSubmissionGate(hostState.HoldCasts, hostState.MaxCastTimeMs, _diagnostics, hostState.NowMs, hostState.ForceCancelCast);
-        var decision = SelectIntent(in frame, in packageFrame, hostState, host, rotation, castGate);
+        var decision = SelectIntent(in frame, in packageFrame, effectiveHostState, host, rotation, castGate);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {
             if (_diagnostics.Enabled && decision.Intent is null)
-                _diagnostics.EmitNoDecision(frame, hostState, decision.StopFrame, LastWindow, _plan.ActivePlan, _priority.Session);
+                _diagnostics.EmitNoDecision(frame, effectiveHostState, decision.StopFrame, LastWindow, _plan.ActivePlan, _priority.Session);
             return LastResult;
         }
-        return Commit(decision, intent, in packageFrame, hostState, host, rotation, castGate);
+        return Commit(decision, intent, in packageFrame, effectiveHostState, host, rotation, castGate);
     }
 
     // 帧内意图决策结果：来源决定提交后的反馈路径（仅 Plan 来源能推进/失败 plan；优先级请求需记账）。
@@ -830,11 +861,18 @@ public sealed class CombatScheduler
 
         if (intent.Lane == ActionLane.Gcd)
         {
+            _settleAtMs = frame.Header.SampledAtMs;
+            _settleRotation = rotation;
+            _settleFrame = frame;
+            _settleDeliver = true;
+            _attempts.CancelSubmittedGcds(_onAttemptTransition);
+            _plan.ActivePlan?.Observe(_attempts.Attempts, state.NowMs);
             _lastGcdActionId = frozen.ActualId;
             _lastGcdCycle = state.GcdCycle;
         }
 
         var id = new AttemptId(_epoch, _attempts.NextSequence());
+        RecordPendingAnimationLock(id, intent.Lane, frozen.ActualId, frozen.ExpectedCastTimeMs, in state);
         var boundary = frame.Events.Events.Length > 0 ? frame.Events.Events.Span[^1].SourceSequence : 0;
         // attempt 只保留锁定后的对象 ID；位置目标没有后续事件关联键。
         ulong? targetObjectId = frozen.Target.Value.Kind == ResolvedActionTargetKind.ObjectId
@@ -899,6 +937,12 @@ public sealed class CombatScheduler
         // 道具/药水没有动作事件，改看道具自己的复唱有没有起转——那是"喝下去了"的唯一证据。
         _attempts.ConfirmItems(frame, _onAttemptTransition);
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
+        // 玩家死亡或跨区读图时，在途尚未确认的 attempt 无法再成立，提前静默结算为 Cancelled。
+        if (frame.Player.IsDead == true || frame.Encounter.IsBetweenAreas == true)
+        {
+            _attempts.CancelSubmitted(_onAttemptTransition);
+            _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
+        }
         _attempts.Expire(nowMs, _onAttemptTransition);
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
     }
@@ -916,6 +960,17 @@ public sealed class CombatScheduler
     private void OnAttemptTransition(int index, ActionAttemptState state, ContractErrorCode evidence)
     {
         var attempt = _attempts.Attempts[index];
+        if (attempt.Id == _pendingLockAttemptId)
+        {
+            if (state is ActionAttemptState.Rejected or ActionAttemptState.TimedOut or ActionAttemptState.Cancelled)
+                ClearPendingAnimationLock();
+            else if (state == ActionAttemptState.Confirmed && _settleAtMs < _pendingLockStartMs)
+            {
+                var duration = _pendingLockUntilMs - _pendingLockStartMs;
+                _pendingLockStartMs = _settleAtMs;
+                _pendingLockUntilMs = _settleAtMs + duration;
+            }
+        }
         var requestId = _priority.Queue.TakeBound(attempt.Id);
         if (requestId is { } bound)
             _priority.Queue.RecordAttemptTerminal(bound, state, _settleAtMs);
@@ -973,6 +1028,7 @@ public sealed class CombatScheduler
             _dutyActions?.Reset();
             // 换 scope 也把开怪窗口作废：上一张图的倒计时不是这一张图的"马上开打"。
             _pullWindow.Reset();
+            ClearPendingAnimationLock();
             _diagnostics.ResetGates();
             // 换 scope 会取消 plan、清空优先级请求、终止在途 attempt，记一条 Info 留痕。
             if (_diagnostics.Enabled)
@@ -1085,5 +1141,57 @@ public sealed class CombatScheduler
         var values = names.ToArray();
         if (values.Any(string.IsNullOrWhiteSpace) || values.Distinct(StringComparer.Ordinal).Count() != values.Length)
             throw new ArgumentException($"Duplicate or empty {kind}.");
+    }
+
+    private void ClearPendingAnimationLock()
+    {
+        _pendingLockAttemptId = default;
+        _pendingLockStartMs = 0;
+        _pendingLockUntilMs = long.MinValue;
+    }
+
+    private float PendingAnimationLockRemainingMs(long nowMs)
+    {
+        if (_pendingLockUntilMs == long.MinValue)
+            return 0f;
+        if (nowMs >= _pendingLockUntilMs)
+        {
+            ClearPendingAnimationLock();
+            return 0f;
+        }
+        return nowMs < _pendingLockStartMs ? 0f : _pendingLockUntilMs - nowMs;
+    }
+
+    private float EffectiveAnimationLockMs(in ExecutionHostState state)
+    {
+        var pending = PendingAnimationLockRemainingMs(state.NowMs);
+        return pending > state.AnimationLockMs ? pending : state.AnimationLockMs;
+    }
+
+    private ExecutionHostState WithEffectiveAnimationLock(in ExecutionHostState state)
+    {
+        var effective = EffectiveAnimationLockMs(in state);
+        return effective > state.AnimationLockMs
+            ? state with { AnimationLockMs = effective }
+            : state;
+    }
+
+    private void RecordPendingAnimationLock(AttemptId attemptId, ActionLane lane, uint actualId, long expectedCastTimeMs, in ExecutionHostState state)
+    {
+        if (expectedCastTimeMs > 0
+            || !JobCatalog.TryGetAnimationLockMs(actualId, out var intrinsicLockMs)
+            || intrinsicLockMs <= Math.Max(state.WeaveLockBudgetMs, SimulatedActionTiming.DefaultAnimationLockMs))
+            return;
+
+        var lockStartMs = lane == ActionLane.Gcd
+            ? state.NowMs + (long)MathF.Ceiling(Math.Max(0f, state.GcdRemainingMs))
+            : state.NowMs;
+        var lockUntilMs = lockStartMs + (long)MathF.Ceiling(intrinsicLockMs);
+        if (lockUntilMs <= _pendingLockUntilMs)
+            return;
+
+        _pendingLockAttemptId = attemptId;
+        _pendingLockStartMs = lockStartMs;
+        _pendingLockUntilMs = lockUntilMs;
     }
 }

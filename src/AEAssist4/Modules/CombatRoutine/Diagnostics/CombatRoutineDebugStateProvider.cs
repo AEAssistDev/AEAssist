@@ -260,12 +260,24 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["lastCastBlock"] = verdicts.LastCastBlock is { } block
             ? new JsonObject
             {
-                ["reason"] = block.ForceCancelCast ? "BossModForceCancelCast" : block.Movement ? "BossModMovement" : "BossModCastTimeLimit",
+                ["reason"] = block.ForceCancelCast ? "BossModForceCancelCast"
+                    : block.CastSettleHold ? "CastSettleHold"
+                    : block.Movement ? "BossModMovement"
+                    : "BossModCastTimeLimit",
                 ["actionKey"] = block.ActionKey.Value,
                 ["actualId"] = block.ActualId,
                 ["castTimeMs"] = block.CastTimeMs,
                 ["maxCastTimeMs"] = block.MaxCastTimeMs,
                 ["atMs"] = block.AtMs
+            }
+            : null;
+        target["lastCastCancel"] = verdicts.LastCastCancel is { } cancel
+            ? new JsonObject
+            {
+                ["reason"] = cancel.Reason.ToString(),
+                ["actionId"] = cancel.ActionId,
+                ["targetObjectId"] = cancel.TargetObjectId,
+                ["atMs"] = cancel.AtMs
             }
             : null;
         target["lastMitigation"] = verdicts.LastMitigation is { } mitigation
@@ -364,6 +376,8 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["selectedRotationKey"] = settings.SelectedRotationKey;
         target["verboseLog"] = settings.VerboseLog;
         target["allowTripleWeave"] = settings.AllowTripleWeave;
+        target["castSettleHoldMs"] = settings.EffectiveCastSettleHoldMs;
+        target["cancelCastOnDeadTarget"] = settings.CancelCastOnDeadTarget;
     }
 
     private static JsonObject? Block(PlanBlockVerdict? verdict) => verdict is { } value

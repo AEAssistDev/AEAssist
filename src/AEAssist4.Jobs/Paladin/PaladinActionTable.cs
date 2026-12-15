@@ -143,7 +143,8 @@ public static class PaladinActionTable
             Ability(Intervene, InterveneLevel, 30, RangedReach) with
             {
                 Potency = IntervenePotency,
-                Charges = 2
+                Charges = 2,
+                AnimationLockMs = 800f
             },
             Ability(IronWill, IronWillLevel, 2) with
             {

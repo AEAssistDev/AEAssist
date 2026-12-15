@@ -173,10 +173,12 @@ public static class DragoonActionTable
             },
             Ability(ElusiveJump, ElusiveJumpLevel, ElusiveJumpRecastMs, group: 6) with
             {
+                AnimationLockMs = 800f,
                 AppliedStatuses = [SelfStatus(EnhancedPiercingTalonStatus, EnhancedPiercingTalonDurationMs)]
             },
             Ability(WingedGlide, WingedGlideLevel, WingedGlideRecastMs, DiveRange, group: 20) with
             {
+                AnimationLockMs = 800f,
                 Charges = level >= EnhancedWingedGlideLevel ? (byte)2 : (byte)1
             },
             Splash(Ability(DragonfireDive, DragonfireDiveLevel, DragonfireDiveRecastMs, DiveRange,

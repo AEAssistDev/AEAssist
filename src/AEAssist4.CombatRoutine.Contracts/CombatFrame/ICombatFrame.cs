@@ -55,4 +55,6 @@ public interface ICombatFrame
     bool AoeDisabled => false;
     /// <summary>双方脱战且宿主授权当前目标的常规决策。仅在常规解析器回调期间为真，不改变战斗事实或计时。</summary>
     bool IsProactiveAttack => false;
+    /// <summary>外部世界机制提示；来源不可用时保持默认安全降级。</summary>
+    WorldHints WorldHints => default;
 }

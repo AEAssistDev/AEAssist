@@ -173,9 +173,10 @@ public static class SamuraiActionTable
                 AoeRadiusYalms = CircleRadius,
                 AoeFromSelf = true
             },
-            Ogcd(Gyoten.CanonicalId, GyotenLevel, 5000, 100, GyotenRange),
+            Ogcd(Gyoten.CanonicalId, GyotenLevel, 5000, 100, GyotenRange) with { AnimationLockMs = 800f },
             Ogcd(Yaten.CanonicalId, YatenLevel, 10_000, 100, YatenRange) with
             {
+                AnimationLockMs = 800f,
                 AppliedStatuses = [SelfStatus(EnhancedEnpiStatus, EnhancedEnpiDurationMs)]
             },
             Ogcd(Hagakure.CanonicalId, HagakureLevel, 5000, 0, 0),

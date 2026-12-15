@@ -13,6 +13,7 @@ using AEAssist4.TargetSelector;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
@@ -1027,6 +1028,104 @@ public sealed class TargetSelectorIntegrationTests
         Assert.True(source.TryReadUserTargetObservation(out var selectedAgain));
         Assert.Equal(TargetObservationOrigin.User, selectedAgain.Origin);
         Assert.Equal(12UL, selectedAgain.ObjectId);
+    }
+
+    [Fact]
+    public void ReachabilityProbeLineOfSightBlockedRecordsRejectionAndBypassesThrottle()
+    {
+        const uint spellId = 142;
+        var spellKey = new ActionCatalogKey("test.fire");
+        var world = World();
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
+        world.Declare(SimulatedActionSpec.Gcd(spellId, rangeYalms: 25));
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+        InstallReachabilityProbeRotation(routine, spellKey, spellId);
+
+        // 第 0 帧选中最近目标 11，开启 150ms 节流窗。
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        // 仅推进 16ms（远小于 150ms 节流）并给目标 11 设置视线阻挡：包侧 IsActionTargetReachable 观测到 562 后立即写入拒绝记忆。
+        world.Advance(16);
+        world.DeclareLineOfSightBlocked(11, true);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        // 再推进 16ms（累计 32ms < 150ms）：BlockedTargets 上帧并旁路 150ms 节流，立即切离 11 选中 12。
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(12UL, world.CurrentTargetObjectId);
+        Assert.Contains(routine.Snapshot.LastFrame.BlockedTargets.ToArray(), blocked => blocked.ObjectId == 11UL);
+    }
+
+    [Fact]
+    public void ReachabilityProbeOutOfRangeDoesNotRecordBlockedTargets()
+    {
+        const uint shortRangeSpellId = 142;
+        var spellKey = new ActionCatalogKey("test.short");
+        var world = new SimulatedCombatWorld();
+        world.SetCurrentTarget(null);
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
+        world.SetEntities([
+            new(EnemyTargetRankerTests.Enemy(11, 15) with { InCombat = true }, "OutOfRangeTarget"),
+            new(EnemyTargetRankerTests.Enemy(12, 20) with { InCombat = true }, "FurtherTarget")
+        ]);
+        world.SetEnemyList([11, 12]);
+        world.SetEncounter(default(EncounterSnapshot) with { InCombat = true, IsPvp = false });
+        world.Declare(SimulatedActionSpec.Gcd(shortRangeSpellId, rangeYalms: 5));
+        using var provider = Services(world);
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        provider.GetRequiredService<Configuration>().TargetSelector.Enabled = true;
+        InstallReachabilityProbeRotation(routine, spellKey, shortRangeSpellId);
+
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+
+        world.Advance(16);
+        Publish(provider, routine);
+        Assert.Equal(11UL, world.CurrentTargetObjectId);
+        Assert.Empty(routine.Snapshot.LastFrame.BlockedTargets.ToArray());
+    }
+
+    private static void InstallReachabilityProbeRotation(CombatRoutineService service, ActionCatalogKey spellKey, uint spellId)
+    {
+        var sessionKey = PackageSessionKey.Create("los-probe");
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, () => { });
+        var catalog = new ActionCatalog([
+            new(spellKey, ContractActionKind.Gcd, spellId, ActionTargetCompatibility.Hostile, false)
+        ]);
+        ResolverCallback resolve = (frame, _) =>
+        {
+            if (frame.CurrentTarget.ObjectId is { } targetId)
+                frame.IsActionTargetReachable(spellKey, targetId);
+            return ResolverResult.NoDecision;
+        };
+        var frozen = AEAssist4.CombatRoutine.Contracts.Rotation.Create()
+            .ActionCatalog(catalog)
+            .Resolver(ResolverLane.Gcd, "probe", resolve)
+            .Freeze();
+        var metadata = new RotationMetadata(
+            new RotationIdentity(new PackageId("los.probe"), new RotationId("los.probe.rot")),
+            "los-probe",
+            "test",
+            [JobId.BlackMage],
+            1,
+            100,
+            "Combat",
+            ResolverRegistrations: frozen.Resolvers,
+            ActionCatalog: catalog);
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal) { ["Gcd:probe"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve) },
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
+        var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("los-probe", "los-probe.dll", proxy, ui, metadata.Identity, sessionKey));
     }
 
     private static SimulatedCombatWorld World(bool inCombat = true)

@@ -8,6 +8,8 @@ public sealed class CombatRoutineSettings
     internal const int MaximumSecondWindHpThresholdPercent = 90;
     internal const int DefaultLucidDreamingMpThresholdPercent = 80;
     internal const int MaximumLucidDreamingMpThresholdPercent = 100;
+    internal const int DefaultCastSettleHoldMs = 500;
+    internal const int MaximumCastSettleHoldMs = 2_000;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
     public string SelectedRotationKey { get; set; } = string.Empty;
@@ -44,6 +46,14 @@ public sealed class CombatRoutineSettings
     // 在 PvE 战斗中自动打断敌人的可打断读条，按当前职能读取对应开关。
     public bool AutoHeadGraze { get; set; }
     public bool AutoInterject { get; set; }
+    // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）。
+    public bool AutoCleanse { get; set; }
+    // 开启后在开怪倒计时与机制停手抑制期自动关闭自动攻击（不取消读条）。
+    public bool AutoAutos { get; set; }
+    // 读条因移动被打断后的防抖窗口时长（ms）；未设置时使用默认值 500，设为 0 关闭。
+    public int? CastSettleHoldMs { get; set; }
+    // 读条期间目标死亡、或复活目标已存活/已有复活状态（148/1140）时自动打断当前读条。
+    public bool CancelCastOnDeadTarget { get; set; } = true;
     // 战斗浮层布局设置独立持久化在 overlay-layout.json（见 Framework/Windows/OverlayLayout.cs）。
     // 用户为每种主属性选定的爆发药物品 id（0 或缺失表示还没选）。这是全局偏好，与具体 ACR 无关；
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。
@@ -59,6 +69,8 @@ public sealed class CombatRoutineSettings
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
     internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(
         LucidDreamingMpThresholdPercent ?? DefaultLucidDreamingMpThresholdPercent, 0, MaximumLucidDreamingMpThresholdPercent);
+    internal int EffectiveCastSettleHoldMs => Math.Clamp(
+        CastSettleHoldMs ?? DefaultCastSettleHoldMs, 0, MaximumCastSettleHoldMs);
 
     internal RaiseTargetScope EffectiveRaiseScope => RaiseScope is RaiseTargetScope.PartyAndAlliance or RaiseTargetScope.AllPlayers
         ? RaiseScope : RaiseTargetScope.PartyOnly;

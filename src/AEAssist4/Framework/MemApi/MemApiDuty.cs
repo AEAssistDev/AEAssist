@@ -1,5 +1,6 @@
 using AEAssist4.Framework.Di;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.DutyState;
 using Dalamud.Plugin.Services;
 using Lumina.Excel.Sheets;
 
@@ -7,7 +8,7 @@ namespace AEAssist4.Framework.MemApi;
 
 // 副本信息 MemApi 适配器。
 [Service(typeof(IMemApiDuty))]
-public sealed class MemApiDuty : IMemApiDuty
+public sealed class MemApiDuty : IMemApiDuty, IDisposable
 {
     private readonly ICondition _condition;
     private readonly IClientState _clientState;
@@ -18,6 +19,9 @@ public sealed class MemApiDuty : IMemApiDuty
     private ContentFinderCondition? _cachedDutyInfo;
     private uint? _cachedHighEndTerritoryId;
     private bool _cachedHighEndDuty;
+    private bool _dutyCompleted;
+    private uint _completedTerritoryId;
+    private bool _disposed;
 
     public MemApiDuty(
         ICondition condition,
@@ -31,19 +35,69 @@ public sealed class MemApiDuty : IMemApiDuty
         _dataManager = dataManager;
         _partyList = partyList;
         _dutyState = dutyState;
+        _dutyState.DutyCompleted += OnDutyCompleted;
+        _dutyState.DutyStarted += OnDutyReset;
+        _dutyState.DutyWiped += OnDutyReset;
+        _dutyState.DutyRecommenced += OnDutyReset;
+        _clientState.TerritoryChanged += OnTerritoryChanged;
     }
 
     public bool IsBoundByDuty() =>
         _condition[ConditionFlag.BoundByDuty];
 
+    private bool IsInDutyCondition() =>
+        IsBoundByDuty() || _condition[ConditionFlag.BoundByDuty56] || _condition[ConditionFlag.BoundByDuty95];
+
     // 与 Dalamud 副本服务识别的绑定条件一致，包含副本使用的其他绑定标志。
     public bool? IsDutyStarted() =>
-        IsBoundByDuty() || _condition[ConditionFlag.BoundByDuty56] || _condition[ConditionFlag.BoundByDuty95]
+        IsInDutyCondition()
             ? _dutyState.IsDutyStarted
             : null;
 
-    public bool IsOver() =>
-        !IsBoundByDuty() && _clientState.TerritoryType == 0;
+    public bool IsOver()
+    {
+        if (!_dutyCompleted)
+            return false;
+
+        var territoryId = _clientState.TerritoryType;
+        if (!IsInDutyCondition() || territoryId == 0 || _clientState.IsPvP
+            || (_completedTerritoryId != 0 && _completedTerritoryId != territoryId))
+        {
+            ClearCompleted();
+            return false;
+        }
+
+        return true;
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _dutyState.DutyCompleted -= OnDutyCompleted;
+        _dutyState.DutyStarted -= OnDutyReset;
+        _dutyState.DutyWiped -= OnDutyReset;
+        _dutyState.DutyRecommenced -= OnDutyReset;
+        _clientState.TerritoryChanged -= OnTerritoryChanged;
+    }
+
+    private void OnDutyCompleted(IDutyStateEventArgs args)
+    {
+        var territoryId = args?.TerritoryType.RowId ?? 0;
+        _completedTerritoryId = territoryId != 0 ? territoryId : _clientState.TerritoryType;
+        _dutyCompleted = true;
+    }
+
+    private void OnDutyReset(IDutyStateEventArgs args) => ClearCompleted();
+
+    private void OnTerritoryChanged(uint territoryId) => ClearCompleted();
+
+    private void ClearCompleted()
+    {
+        _dutyCompleted = false;
+        _completedTerritoryId = 0;
+    }
 
     public bool InBossBattle() =>
         _condition[ConditionFlag.InCombat] &&

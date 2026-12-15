@@ -13,6 +13,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint SecondWindId = 7541;
     private const uint LucidDreamingId = 7562;
     private const uint LucidDreamingStatusId = 1204;
+    private const uint EsunaId = 7568;
+    private const uint SwiftcastStatusId = 167;
     private const uint PelotonId = 7557;
     private const uint PelotonStatusId = 1199;
     private const uint ArmsLengthId = 7548;
@@ -23,9 +25,11 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint DiamondbackStatusId = 1722;
     private const uint LostManawallStatusId = 2345;
     private const long AntiKnockbackApplicationMarginMs = 650;
+    private const long EsunaEffectGraceMs = 1_000;
     private const long RetryDelayMs = 250;
     private static readonly ActionCatalogKey SecondWindKey = new("host.action.second-wind");
     private static readonly ActionCatalogKey LucidDreamingKey = new("host.action.lucid-dreaming");
+    private static readonly ActionCatalogKey EsunaKey = new("host.action.esuna");
     private static readonly ActionCatalogKey PelotonKey = new("host.action.peloton");
     private static readonly ActionCatalogKey TankStanceKey = new("host.action.tank-stance");
     private static readonly ActionCatalogKey ArmsLengthKey = new("host.action.arms-length");
@@ -34,12 +38,13 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private readonly FrameworkInterruptDecision _interrupt = new(settings, actions);
     private long _secondWindRetryAtMs = long.MinValue;
     private long _lucidDreamingRetryAtMs = long.MinValue;
+    private long _esunaRetryAtMs = long.MinValue;
     private long _pelotonRetryAtMs = long.MinValue;
     private long _tankStanceRetryAtMs = long.MinValue;
     private long _antiKnockbackRetryAtMs = long.MinValue;
 
     public static bool OwnsKey(ActionCatalogKey key) =>
-        key == SecondWindKey || key == LucidDreamingKey || key == PelotonKey || IsTankStance(key)
+        key == SecondWindKey || key == LucidDreamingKey || key == EsunaKey || key == PelotonKey || IsTankStance(key)
         || key == ArmsLengthKey || key == SurecastKey
         || FrameworkRaiseDecision.OwnsKey(key) || FrameworkInterruptDecision.OwnsKey(key);
 
@@ -52,6 +57,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             _secondWindRetryAtMs = nowMs + RetryDelayMs;
         else if (key == LucidDreamingKey)
             _lucidDreamingRetryAtMs = nowMs + RetryDelayMs;
+        else if (key == EsunaKey)
+            _esunaRetryAtMs = nowMs + RetryDelayMs;
         else if (key == PelotonKey)
             _pelotonRetryAtMs = nowMs + RetryDelayMs;
         else if (key == TankStanceKey)
@@ -68,6 +75,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     {
         _secondWindRetryAtMs = long.MinValue;
         _lucidDreamingRetryAtMs = long.MinValue;
+        _esunaRetryAtMs = long.MinValue;
         _pelotonRetryAtMs = long.MinValue;
         _tankStanceRetryAtMs = long.MinValue;
         _antiKnockbackRetryAtMs = long.MinValue;
@@ -82,8 +90,12 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         if (canUseOgcd && (SelectAntiKnockback(frame, knockbackAtMs, hasSubmittedAction) ?? _interrupt.Select(frame) ?? SelectSecondWind(frame)) is { } immediate)
             return immediate;
         var raise = _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts);
-        return raise is not null || holdFrame || !canUseOgcd
-            ? raise : SelectLucidDreaming(frame) ?? SelectPeloton(frame);
+        if (raise is not null || holdFrame)
+            return raise;
+        if (SelectCleanse(frame, holdCasts) is { } cleanse)
+            return cleanse;
+        return !canUseOgcd
+            ? null : SelectLucidDreaming(frame) ?? SelectPeloton(frame);
     }
 
     public FrameworkActionChoice? SelectTankStance(in CombatFrame frame)
@@ -127,7 +139,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     {
         var threshold = settings.EffectiveLucidDreamingMpThresholdPercent;
         if (threshold == 0 || frame.Header.SampledAtMs < _lucidDreamingRetryAtMs || frame.Encounter.IsPvp != false
-            || frame.Player is not { Role: JobRole.Healer or JobRole.MagicDps, InCombat: true, IsDead: false,
+            || frame.Player is not { Role: JobRole.Healer or JobRole.MagicDps, JobId: not JobId.BlackMage, InCombat: true, IsDead: false,
                 CurrentMp: { } mp, MaxMp: > 0 and var maxMp }
             || mp >= maxMp || mp * 100L > maxMp * (long)threshold
             || FrameQuery.Status(frame, frame.Player.ObjectId, LucidDreamingStatusId) is { RemainingMs: null or > 0 }
@@ -190,6 +202,77 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         }
         return false;
     }
+
+    private FrameworkActionChoice? SelectCleanse(in CombatFrame frame, bool holdCasts)
+    {
+        var window = frame.ExecutionWindow;
+        if (!settings.AutoCleanse || frame.Header.SampledAtMs < _esunaRetryAtMs || frame.Encounter.IsPvp != false
+            || !window.CanSubmitGcd
+            || frame.Player is not { Role: JobRole.Healer, IsDead: false, ObjectId: > 0 and var playerId }
+            || FrameQuery.RecentlyUsedAction(frame, EsunaKey, EsunaEffectGraceMs))
+            return null;
+
+        var hasDispellable = false;
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            if (status.CanDispel == true)
+            {
+                hasDispellable = true;
+                break;
+            }
+        }
+        if (!hasDispellable)
+            return null;
+
+        if (!actions.IsUnlocked(EsunaId) || !actions.IsLevelEnough(EsunaId) || !actions.IsResourceSufficient(EsunaId))
+            return null;
+
+        var gcdRemaining = window.GcdRemainingMs ?? 0;
+        var cooldown = actions.GetCooldownMs(EsunaId);
+        if (!(cooldown <= gcdRemaining + 1))
+            return null;
+
+        var instant = FrameQuery.Status(frame, playerId, SwiftcastStatusId) is { RemainingMs: null or > 0 };
+        var castTimeMs = instant ? 0L : actions.GetCastTimeMs(EsunaId);
+        if (castTimeMs > 0 && (holdCasts || frame.Player.IsMoving == true))
+            return null;
+
+        var range = actions.GetActionRange(EsunaId);
+        if (FrameQuery.HasDispellableDebuff(in frame, playerId)
+            && ResolveCleanseTarget(in frame, playerId, range, cooldown) is { } selfTarget)
+            return EsunaChoice(selfTarget, castTimeMs);
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == 0 || member.ObjectId == playerId || member is not { IsDead: false, IsTargetable: true })
+                continue;
+            if (FrameQuery.HasDispellableDebuff(in frame, member.ObjectId)
+                && ResolveCleanseTarget(in frame, member.ObjectId, range, cooldown) is { } partyTarget)
+                return EsunaChoice(partyTarget, castTimeMs);
+        }
+
+        return null;
+    }
+
+    private ResolvedActionTarget? ResolveCleanseTarget(in CombatFrame frame, ulong targetId, float range, float cooldown)
+    {
+        if (!TargetSelection.TryFindEntity(frame, targetId, out var entity)
+            || entity.IsTargetable != true || entity.IsDead != false)
+            return null;
+        if (range > 0 && (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not { } distance || distance > range))
+            return null;
+        var target = ActionTargetResolver.FreezeEntity(entity);
+        if (actions.CheckActionRange(EsunaId, target) != ActionRangeCheck.Ok)
+            return null;
+        return (actions.IsReady(EsunaId) && actions.IsReadyOnTarget(EsunaId, targetId))
+            || actions.CanQueueGcd(EsunaId, cooldown, targetId)
+            ? target
+            : null;
+    }
+
+    private static FrameworkActionChoice EsunaChoice(ResolvedActionTarget target, long castTimeMs) =>
+        new(new(EsunaKey, ContractActionKind.Gcd, ActionLane.Gcd, ActionTarget.ForObjectId(target.ObjectId), Source: "host.action"),
+            EsunaId, castTimeMs, target);
 
     private bool CanUse(uint actionId) => actions.IsUnlocked(actionId) && actions.IsLevelEnough(actionId) && actions.IsReady(actionId);
 

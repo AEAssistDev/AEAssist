@@ -52,6 +52,8 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     private PlanCancellationReason _observedPlanCancel = PlanCancellationReason.None;
     private long _observedPlanActivation;
     private long _observedPlanProgress;
+    // 当仅由宿主断条防抖窗驱动 HoldCasts（而非 BMR 走位）时置位，防止把 CastSettleHold 误归类为 BMR 移动。
+    private bool _castSettleHoldOnly;
 
     public bool Enabled => enabled;
 
@@ -72,10 +74,21 @@ internal sealed class SchedulerDiagnostics(bool enabled)
     public void NoteSubmitOk(in ActionIntent intent, uint actualId, in ExecutionHostState state, long atMs)
         => _verdicts.NoteSubmitOk(intent, actualId, state, atMs);
 
+    public void SetCastSettleHoldOnly(bool active) => _castSettleHoldOnly = active;
+
     public void NoteCastBlock(ActionCatalogKey key, uint? actualId, long castTimeMs, long? maxCastTimeMs, bool movement, long atMs, bool forceCancelCast = false)
     {
         if (enabled)
-            _verdicts.NoteCastBlock(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs, forceCancelCast);
+            _verdicts.NoteCastBlock(key, actualId, castTimeMs, maxCastTimeMs, movement, atMs, forceCancelCast, _castSettleHoldOnly && !forceCancelCast);
+    }
+
+    public void NoteCastCancel(CastCancelReason reason, uint actionId, ulong targetObjectId, long atMs)
+    {
+        if (!enabled)
+            return;
+        _verdicts.NoteCastCancel(reason, actionId, targetObjectId, atMs);
+        RecordEntry(new DiagnosticEntry(DiagnosticKind.CastCancelled, (int)reason, actionId, (long)targetObjectId, string.Empty, string.Empty));
+        CoreLogger.Info($"ACR cast cancelled: reason={reason} action={actionId} target={targetObjectId}");
     }
 
     public void NoteMitigation(ActionCatalogKey key, uint actualId, IncomingMitigation incoming, bool isPreparation, long atMs)
@@ -344,6 +357,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
         ExecutionEventError,
         SubmitError,
         ExternalAction,
+        CastCancelled,
     }
 
     private readonly struct DiagnosticEntry(
@@ -378,6 +392,7 @@ internal sealed class SchedulerDiagnostics(bool enabled)
             DiagnosticKind.ExecutionEventError => $"ExecutionEventError:{Key1}",
             DiagnosticKind.SubmitError => $"Error:{(ContractErrorCode)Code}:{Key1}:{Key2}",
             DiagnosticKind.ExternalAction => $"External:{(uint)Value1}",
+            DiagnosticKind.CastCancelled => $"CastCancelled:{(CastCancelReason)Code}:{Value1}:{(ulong)Value2}",
             _ => string.Empty,
         };
     }

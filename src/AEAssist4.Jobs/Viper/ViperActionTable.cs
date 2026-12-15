@@ -92,7 +92,11 @@ public static class ViperActionTable
             SplashAbility(UncoiledTwinblood, UncoiledTwinLevel, 1000, RangedReach, 120),
 
             // 突进与蛇灵气
-            Ability(Slither, SlitherLevel, 30_000, RangedReach) with { Charges = (byte)(level >= MeleeMasteryIILevel ? 3 : 2) },
+            Ability(Slither, SlitherLevel, 30_000, RangedReach) with
+            {
+                AnimationLockMs = 800f,
+                Charges = (byte)(level >= MeleeMasteryIILevel ? 3 : 2)
+            },
             Ability(SerpentsIre, SerpentsIreLevel, SerpentsIreRecastMs, 0) with { Preconditions = [InCombat()] },
 
             // 近战职能技能

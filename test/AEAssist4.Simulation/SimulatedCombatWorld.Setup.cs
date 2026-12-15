@@ -147,6 +147,7 @@ public sealed partial class SimulatedCombatWorld
         _nextExclusiveRecastGroup = (ushort)(_timing.GcdRecastGroup + 1);
         _animationLockMs = 0f;
         _castingActionId = 0;
+        _castingTargetObjectId = 0;
         _castRemainingMs = 0;
         _comboActionId = 0;
         _comboExpiresAtMs = 0;

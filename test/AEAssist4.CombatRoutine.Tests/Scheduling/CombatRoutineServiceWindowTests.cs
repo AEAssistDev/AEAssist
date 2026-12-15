@@ -7,6 +7,7 @@ using AEAssist4.Simulation;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Xunit;
+using static AEAssist4.CombatRoutine.Tests.SchedulerScaffold;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
@@ -373,6 +374,108 @@ public sealed class CombatRoutineServiceWindowTests
         });
     }
 
+    [Theory]
+    [InlineData(7419u, 800f)]   // 黑魔：魔纹步
+    [InlineData(155u, 800f)]    // 黑魔：以太步
+    [InlineData(7386u, 800f)]   // 战士：猛攻
+    [InlineData(25753u, 1150f)] // 战士：蛮荒崩裂
+    [InlineData(16461u, 800f)]  // 骑士：干预突进（调停）
+    [InlineData(36926u, 800f)]  // 暗黑骑士：暗影步
+    [InlineData(36934u, 800f)]  // 绝枪战士：弹道突进
+    [InlineData(92u, 800f)]     // 龙骑士：跳跃（CanonicalId）
+    [InlineData(16478u, 800f)]  // 龙骑士：高跳
+    [InlineData(94u, 800f)]     // 龙骑士：回避跳跃
+    [InlineData(36951u, 800f)]  // 龙骑士：飞龙滑翔
+    [InlineData(25762u, 800f)]  // 武僧：疾风极意突进（Thunderclap）
+    [InlineData(25777u, 800f)]  // 忍者：月影雷兽爪
+    [InlineData(7492u, 800f)]   // 武士：必杀剑·晓天
+    [InlineData(7493u, 800f)]   // 武士：必杀剑·夜天
+    [InlineData(24401u, 800f)]  // 钐镰客：地狱入境
+    [InlineData(24402u, 800f)]  // 钐镰客：地狱出境
+    [InlineData(24403u, 800f)]  // 钐镰客：回退
+    [InlineData(34646u, 800f)]  // 蝰蛇剑士：蛇行
+    [InlineData(16010u, 800f)]  // 舞者：速行步
+    [InlineData(7506u, 800f)]   // 赤魔法师：短兵相接
+    [InlineData(7515u, 800f)]   // 赤魔法师：移转
+    [InlineData(16527u, 600f)]  // 赤魔法师：交剑（原地技能保持 600ms）
+    [InlineData(25835u, 800f)]  // 召唤师：深红旋风
+    [InlineData(18325u, 800f)]  // 青魔法师：正义飞踢
+    [InlineData(49235u, 1500f)] // 诗人：4级巧力之宝药
+    public void JobCatalogExposesIntrinsicAnimationLockForMovementAndSpecialActions(uint actionId, float expectedLockMs)
+    {
+        Assert.True(JobCatalog.TryGetAnimationLockMs(actionId, out var lockMs));
+        Assert.Equal(expectedLockMs, lockMs);
+    }
+
+    [Fact]
+    public void MovementOgcdWith800MsAnimationLockClosesSubsequentWeaveWindowUntilFullLockElapses()
+    {
+        const uint betweenTheLinesId = 7419u;
+        const uint followupOgcdId = 25796u;
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var betweenTheLines = Intent(betweenTheLinesId);
+        var followup = Intent(followupOgcdId);
+
+        using var rotation = new ScriptedRotation(
+            [new("ogcd", ResolverLane.Ogcd)],
+            [
+                ResolverResult.Execute(betweenTheLines),
+                ResolverResult.Execute(followup),
+                ResolverResult.Execute(followup),
+                ResolverResult.Execute(followup)
+            ]);
+
+        // 100ms 提交魔纹步（固有锁 800ms），此时剩余 GCD 1500ms。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 1_500, animationLock: 0), host, rotation, true, false), nowMs: 100);
+        Assert.Single(scheduler.Attempts);
+        Assert.Equal(betweenTheLinesId, scheduler.Attempts[0].ActualId);
+
+        // 切换到后续 oGCD；即便游戏读数尚未回包（0）或只报 600ms，调度窗口仍按 800ms 剩余锁（790ms）估算：
+        // (1490 - 790 - 80 - 100) / 600 = 0，不允许误开第二插或放行后续请求。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(110, gcd: 1_490, animationLock: 600), host, rotation, true, false), nowMs: 110);
+        Assert.Equal(790L, scheduler.LastWindow.AnimationLockRemainingMs);
+        Assert.Equal(0, scheduler.LastWindow.WeavesThatFit);
+        Assert.False(scheduler.LastWindow.OgcdQueueOpen);
+        Assert.False(scheduler.LastWindow.CanSubmitOgcd);
+        Assert.Equal(600f, scheduler.LastHostState.AnimationLockMs);
+        Assert.Single(scheduler.Attempts);
+
+        // 700ms（已过 600ms，客户读数已归 0）：距 800ms 仍差 200ms，不能提前放行后续请求。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(700, gcd: 900, animationLock: 0), host, rotation, true, false), nowMs: 700);
+        Assert.Equal(200L, scheduler.LastWindow.AnimationLockRemainingMs);
+        Assert.False(scheduler.LastWindow.OgcdQueueOpen);
+        Assert.False(scheduler.LastWindow.CanSubmitOgcd);
+        Assert.Equal(0f, scheduler.LastHostState.AnimationLockMs);
+        Assert.Single(scheduler.Attempts);
+
+        // 900ms（800ms 锁已满）且下一轮有足够 GCD 余量（1100ms）：窗口恢复开放并顺利提交后续能力技。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(900, gcd: 1_100, animationLock: 0), host, rotation, true, false), nowMs: 900);
+        Assert.Equal(0L, scheduler.LastWindow.AnimationLockRemainingMs);
+        Assert.True(scheduler.LastWindow.OgcdQueueOpen);
+        Assert.Equal(2, scheduler.Attempts.Count);
+        Assert.Equal(followupOgcdId, scheduler.Attempts[1].ActualId);
+    }
+
+    [Fact]
+    public void RejectedMovementOgcdClearsPredictedAnimationLockImmediately()
+    {
+        const uint betweenTheLinesId = 7419u;
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var betweenTheLines = Intent(betweenTheLinesId);
+        using var rotation = new TestRotation(betweenTheLines);
+
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 2_000, animationLock: 0), host, rotation, true, false), nowMs: 100);
+        Assert.Equal(700L, scheduler.CalculateWindow(State(200, gcd: 1_900, animationLock: 0)).AnimationLockRemainingMs);
+
+        // 服务端拒绝该次请求后，预测锁立即释放，后续帧不继续阻塞。
+        var rejected = new CombatEvent(CombatEventKind.ActionRejected, 7, betweenTheLinesId, 210, 2, 1, ErrorCode: ContractErrorCode.RequestNotAccepted);
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(210, gcd: 1_890, animationLock: 0), host, null, true, false), [rejected], 210);
+        Assert.Equal(0L, scheduler.LastWindow.AnimationLockRemainingMs);
+        Assert.True(scheduler.LastWindow.OgcdQueueOpen);
+    }
+
     private static ICallGateSubscriber<T> Gate<T>(Func<T> invoke) =>
         DispatchProxyStub.Create<ICallGateSubscriber<T>>((method, _) => method.Name switch
         {
@@ -380,4 +483,404 @@ public sealed class CombatRoutineServiceWindowTests
             "InvokeFunc" => invoke(),
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
+
+    [Fact]
+    public void MovementCastInterruptActivatesCastSettleHoldBlocksCastsAllowsInstantsAndResumesAfterHold()
+    {
+        const uint castSpellId = 90001u;
+        const uint instantSpellId = 90002u;
+        const uint ogcdSpellId = 90003u;
+        const ulong enemyId = 7UL;
+
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.BlackMage, Role = JobRole.MagicDps, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        var enemy = CombatRoutineServiceFixture.Enemy(enemyId, 100) with { InCombat = true, PositionYalms = new(1, 0, 0) };
+        world.SetEntities([new(player, "Player"), new(enemy, "Boss")]);
+        world.SetCurrentTarget(enemyId);
+        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([
+            SimulatedActionSpec.Gcd(castSpellId, castMs: 1_500, recastMs: 2_500, rangeYalms: 25),
+            SimulatedActionSpec.Gcd(instantSpellId, castMs: 0, recastMs: 2_500, rangeYalms: 25, animationLockMs: 50f),
+            SimulatedActionSpec.Ogcd(ogcdSpellId, recastMs: 30_000, rangeYalms: 25)
+        ]);
+
+        BattleCastRead? activeCast = new BattleCastRead(castSpellId, 1, enemyId, false);
+        long? castRemainingMs = 1_500;
+        var moving = false;
+        var queuedDecision = 0; // 0=cast, 1=instant, 2=ogcd
+
+        var actions = WrapWorldActionWithCast(world, () => activeCast, _ => true);
+        var source = new OverrideSnapshotSource(world, () => activeCast, () => castRemainingMs, () => moving);
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
+        };
+        var plugins = CreateBmrPlugins(() => false, () => false, () => 0, () => float.MaxValue);
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            actions, auras, CombatRoutineServiceStubs.Client(), source, config, plugins,
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras));
+
+        var catalog = new ActionCatalog([
+            new(new("cast"), ContractActionKind.Gcd, castSpellId, ActionTargetCompatibility.Hostile, false),
+            new(new("instant"), ContractActionKind.Gcd, instantSpellId, ActionTargetCompatibility.Hostile, false),
+            new(new("ogcd"), ContractActionKind.Ogcd, ogcdSpellId, ActionTargetCompatibility.Hostile, false)
+        ]);
+        using var rotation = InstallTestRotation(
+            service,
+            catalog,
+            (_, _) => queuedDecision switch
+            {
+                0 => ResolverResult.Execute(new(new("cast"), ContractActionKind.Gcd, ActionLane.Gcd, ActionTarget.CurrentTarget, Source: "test")),
+                1 => ResolverResult.Execute(new(new("instant"), ContractActionKind.Gcd, ActionLane.Gcd, ActionTarget.CurrentTarget, Source: "test")),
+                _ => ResolverResult.NoDecision
+            },
+            (_, _) => queuedDecision == 2
+                ? ResolverResult.Execute(new(new("ogcd"), ContractActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.CurrentTarget, Source: "test"))
+                : ResolverResult.NoDecision);
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        // t=100: 玩家处于读条中。
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.True(service.Snapshot.PublishDiagnostics.PublishedFrames == 1,
+            $"Frame 1 skipped={service.Snapshot.PublishDiagnostics.SkippedFrames} noPlayer={service.Snapshot.PublishDiagnostics.SkippedNoPlayer} sampler={service.Snapshot.PublishDiagnostics.SkippedActionSamplerFault} src={service.Snapshot.PublishDiagnostics.SkippedSourceFault}");
+        Assert.True(service.Snapshot.HostState.IsCasting, "Frame 1 should be casting");
+        Assert.False(service.Snapshot.HostState.HoldCasts);
+
+        // t=200: 移动打断读条 -> 立即激活 500ms CastSettleHold（至 700ms），记录 Movement 归因，暂缓新读条。
+        activeCast = null;
+        castRemainingMs = null;
+        moving = true;
+        queuedDecision = 0;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.True(service.Snapshot.PublishDiagnostics.PublishedFrames == 2,
+            $"Frame 2 skipped={service.Snapshot.PublishDiagnostics.SkippedFrames} noPlayer={service.Snapshot.PublishDiagnostics.SkippedNoPlayer} sampler={service.Snapshot.PublishDiagnostics.SkippedActionSamplerFault} src={service.Snapshot.PublishDiagnostics.SkippedSourceFault}");
+        Assert.True(service.Snapshot.HostState.HoldCasts,
+            $"HoldCasts=false nowMs={service.Snapshot.HostState.NowMs} cancel={service.Snapshot.Verdicts.LastCastCancel} diag={string.Join(';', service.Snapshot.Diagnostics)}");
+        Assert.Equal(CastCancelReason.Movement, service.Snapshot.Verdicts.LastCastCancel?.Reason);
+        Assert.Equal(castSpellId, service.Snapshot.Verdicts.LastCastCancel?.ActionId);
+        Assert.Equal(enemyId, service.Snapshot.Verdicts.LastCastCancel?.TargetObjectId);
+        Assert.Equal(0, world.ActionRequests);
+        Assert.True(service.Snapshot.Verdicts.LastCastBlock?.CastSettleHold);
+
+        // t=250（窗口内，已停步）：新读条仍受阻，但瞬发 GCD 放行。
+        moving = false;
+        queuedDecision = 1;
+        world.Advance(50);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.True(service.Snapshot.HostState.HoldCasts);
+        Assert.Equal(1, world.ActionRequests);
+        Assert.Equal(instantSpellId, world.LastActionId);
+
+        // t=350（窗口内，动画锁已解、GCD 转动中）：oGCD 放行。
+        queuedDecision = 2;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.True(service.Snapshot.HostState.HoldCasts);
+        Assert.Equal(2, world.ActionRequests);
+        Assert.Equal(ogcdSpellId, world.LastActionId);
+
+        // t=650（窗口尚未到期）仍保持 HoldCasts；t=700 防抖窗恰好到期解除。
+        queuedDecision = 0;
+        world.Advance(300);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.True(service.Snapshot.HostState.HoldCasts);
+        world.Advance(50);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.HoldCasts);
+
+        // t=2800（GCD 也已转好）：恢复允许读条。
+        world.Advance(2_100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.HoldCasts);
+        Assert.Equal(3, world.ActionRequests);
+        Assert.Equal(castSpellId, world.LastActionId);
+
+        // 坐骑/任务道具被打断不触发防抖窗与断条归因。
+        activeCast = new BattleCastRead(1, 13, 0, IsMountOrEventItem: true);
+        castRemainingMs = 1_500;
+        moving = false;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+
+        activeCast = null;
+        castRemainingMs = null;
+        moving = true;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.HoldCasts);
+        Assert.Equal(CastCancelReason.Movement, service.Snapshot.Verdicts.LastCastCancel?.Reason);
+        Assert.Equal(castSpellId, service.Snapshot.Verdicts.LastCastCancel?.ActionId);
+
+        // CastSettleHoldMs = 0 时关闭防抖窗；自然完成（已过结束时间）也不触发防抖窗。
+        config.CombatRoutine.CastSettleHoldMs = 0;
+        activeCast = new BattleCastRead(castSpellId, 1, enemyId, false);
+        castRemainingMs = 1_500;
+        moving = false;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+
+        activeCast = null;
+        castRemainingMs = null;
+        moving = true;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.HoldCasts);
+
+        config.CombatRoutine.CastSettleHoldMs = 500;
+        activeCast = new BattleCastRead(castSpellId, 1, enemyId, false);
+        castRemainingMs = 200;
+        moving = false;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+
+        activeCast = null;
+        castRemainingMs = null;
+        moving = true;
+        world.Advance(250);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.False(service.Snapshot.HostState.HoldCasts);
+    }
+
+    [Fact]
+    public void CancelCastOnDeadTargetCancelsNonRaiseOnDeadTargetAndDuplicateRaiseWith148Or1140()
+    {
+        const uint fire4Id = 3577u;
+        const uint whmRaiseId = 125u;
+        const uint rdmVerraiseId = 7523u;
+        const ulong enemyId = 7UL;
+        const ulong allyId = 8UL;
+
+        var world = new SimulatedCombatWorld();
+        var cancelCalls = new List<ulong>();
+        BattleCastRead? activeCast = null;
+        var actions = WrapWorldActionWithCast(world, () => activeCast, id =>
+        {
+            cancelCalls.Add(id);
+            return true;
+        });
+
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, CancelCastOnDeadTarget = true }
+        };
+        var plugins = CreateBmrPlugins(() => false, () => false, () => 0, () => float.MaxValue);
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            actions, auras, CombatRoutineServiceStubs.Client(), world, config, plugins,
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras));
+        service.IsEnabled = true;
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        // 1. 非复活读条期间目标死亡 -> 打断，归因 TargetDead。
+        var deadEnemy = CombatRoutineServiceFixture.Enemy(enemyId, 100) with { IsDead = true, CurrentHp = 0 };
+        var deadAlly = CombatRoutineServiceFixture.Member(allyId, 0) with { IsDead = true, CurrentHp = 0 };
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player"), new(deadEnemy, "DeadEnemy"), new(deadAlly, "DeadAlly")]);
+        activeCast = new BattleCastRead(fire4Id, 1, enemyId, false);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Single(cancelCalls);
+        Assert.Equal(CastCancelReason.TargetDead, service.Snapshot.Verdicts.LastCastCancel?.Reason);
+        Assert.Equal(fire4Id, service.Snapshot.Verdicts.LastCastCancel?.ActionId);
+
+        // 2. 复活读条目标仍死亡且无 148/1140 -> 不打断。
+        activeCast = new BattleCastRead(whmRaiseId, 1, allyId, false);
+        world.Advance(10);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Single(cancelCalls);
+
+        // 3. 复活读条期间目标获得状态 148 -> 打断，归因 DuplicateRaise。
+        world.SetStatuses([new(allyId, 148, 99, 60_000, 0)]);
+        world.Advance(10);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(2, cancelCalls.Count);
+        Assert.Equal(CastCancelReason.DuplicateRaise, service.Snapshot.Verdicts.LastCastCancel?.Reason);
+
+        // 4. 赤魔复活读条期间目标持有副本特殊复活状态 1140 -> 打断，归因 DuplicateRaise。
+        world.SetStatuses([new(allyId, 1140, 99, 60_000, 0)]);
+        activeCast = new BattleCastRead(rdmVerraiseId, 1, allyId, false);
+        world.Advance(10);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(3, cancelCalls.Count);
+        Assert.Equal(CastCancelReason.DuplicateRaise, service.Snapshot.Verdicts.LastCastCancel?.Reason);
+
+        // 5. 复活读条期间目标已恢复存活（IsDead == false）-> 打断，归因 DuplicateRaise。
+        world.SetStatuses([]);
+        var aliveAlly = deadAlly with { IsDead = false, CurrentHp = 50_000 };
+        world.SetEntities([new(player, "Player"), new(deadEnemy, "DeadEnemy"), new(aliveAlly, "AliveAlly")]);
+        activeCast = new BattleCastRead(whmRaiseId, 1, allyId, false);
+        world.Advance(250);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(4, cancelCalls.Count);
+
+        // 6. 坐骑 / 任务道具读条指向死目标不误断、不覆盖归因。
+        activeCast = new BattleCastRead(whmRaiseId, 13, enemyId, IsMountOrEventItem: true);
+        world.Advance(250);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(4, cancelCalls.Count);
+
+        // 7. 关闭 CancelCastOnDeadTarget 后不触发断条。
+        config.CombatRoutine.CancelCastOnDeadTarget = false;
+        activeCast = new BattleCastRead(fire4Id, 1, enemyId, false);
+        world.Advance(250);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(4, cancelCalls.Count);
+    }
+
+    [Fact]
+    public void SimulatedCombatWorldRecordsCastTargetObjectIdInReadCurrentCast()
+    {
+        var world = new SimulatedCombatWorld();
+        const uint castSpellId = 3577u;
+        const ulong targetId = 7UL;
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        var enemy = CombatRoutineServiceFixture.Enemy(targetId, 100) with { InCombat = true, PositionYalms = new(1, 0, 0) };
+        world.SetEntities([new(player, "Player"), new(enemy, "Boss")]);
+        world.DeclareRange([SimulatedActionSpec.Gcd(castSpellId, castMs: 1_500, recastMs: 2_500, rangeYalms: 25)]);
+        var result = world.TryUseAction(castSpellId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(targetId));
+
+        Assert.True(result.Succeeded, result.FailureReason);
+        var cast = world.ReadCurrentCast();
+        Assert.NotNull(cast);
+        Assert.Equal(castSpellId, cast.Value.ActionId);
+        Assert.Equal(targetId, cast.Value.TargetObjectId);
+        Assert.False(cast.Value.IsMountOrEventItem);
+    }
+
+    private static IMemApiAction WrapWorldActionWithCast(
+        SimulatedCombatWorld world,
+        Func<BattleCastRead?> readCast,
+        Func<ulong, bool> onTryCancelCast)
+    {
+        IMemApiAction api = world;
+        return DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
+        {
+            nameof(IMemApiAction.ReadCurrentCast) => readCast(),
+            nameof(IMemApiAction.CurrentCastingActionId) => readCast()?.ActionId ?? 0u,
+            nameof(IMemApiAction.TryCancelCast) => onTryCancelCast((ulong)args![0]!),
+            nameof(IMemApiAction.IsUnlocked) => api.IsUnlocked((uint)args![0]!),
+            nameof(IMemApiAction.IsLevelEnough) => api.IsLevelEnough((uint)args![0]!),
+            nameof(IMemApiAction.IsReady) => api.IsReady((uint)args![0]!),
+            nameof(IMemApiAction.IsReadyOnTarget) => api.IsReadyOnTarget((uint)args![0]!, (ulong)args[1]!),
+            nameof(IMemApiAction.CanQueueGcd) => api.CanQueueGcd((uint)args![0]!, (float)args[1]!, (ulong)args[2]!),
+            nameof(IMemApiAction.IsActionOffCooldown) => api.IsActionOffCooldown((uint)args![0]!),
+            nameof(IMemApiAction.IsResourceSufficient) => api.IsResourceSufficient((uint)args![0]!),
+            nameof(IMemApiAction.GetGCDDurationMs) => api.GetGCDDurationMs(),
+            nameof(IMemApiAction.GetRemainingGCDMs) => api.GetRemainingGCDMs(),
+            "get_AnimationLock" => api.AnimationLock,
+            nameof(IMemApiAction.GetCooldownMs) => api.GetCooldownMs((uint)args![0]!),
+            nameof(IMemApiAction.GetCastTimeMs) => api.GetCastTimeMs((uint)args![0]!),
+            nameof(IMemApiAction.GetActionRange) => api.GetActionRange((uint)args![0]!),
+            nameof(IMemApiAction.CheckActionChange) => api.CheckActionChange((uint)args![0]!),
+            nameof(IMemApiAction.CheckActionRange) => api.CheckActionRange((uint)args![0]!, (ResolvedActionTarget)args[1]!),
+            nameof(IMemApiAction.RecastGroup) => api.RecastGroup((uint)args![0]!),
+            nameof(IMemApiAction.TryUseAction) => api.TryUseAction((uint)args![0]!, (NativeActionKind)args[1]!, (ResolvedActionTarget)args[2]!),
+            nameof(IMemApiAction.ReadActionSequence) => api.ReadActionSequence(),
+            nameof(IMemApiAction.ReadActionQueue) => api.ReadActionQueue(),
+            nameof(IMemApiAction.ReadCombo) => api.ReadCombo(),
+            nameof(IMemApiAction.ReadPhantomActions) => api.ReadPhantomActions(),
+            nameof(IMemApiAction.SuppressCombatActions) => Void(() => api.SuppressCombatActions((ulong)args![0]!)),
+            nameof(IMemApiAction.PulseHotbarAction) => Void(() => api.PulseHotbarAction((uint)args![0]!)),
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+        static object? Void(Action action) { action(); return null; }
+    }
+
+    private sealed class OverrideSnapshotSource(
+        SimulatedCombatWorld inner,
+        Func<BattleCastRead?> readCast,
+        Func<long?> readCastRemaining,
+        Func<bool> readMoving) : ICombatFrameSnapshotSource
+    {
+        public long MonotonicTimeMs => inner.MonotonicTimeMs;
+        public CombatFrameHeader ReadHeader(long sampledAtMs) => inner.ReadHeader(sampledAtMs);
+
+        public PlayerSnapshot? ReadPlayer()
+        {
+            var player = inner.ReadPlayer();
+            var cast = readCast();
+            return player is { } p
+                ? p with
+                {
+                    IsMoving = readMoving(),
+                    IsCasting = cast is not null,
+                    CastActionId = cast?.ActionId,
+                    CastRemainingMs = readCastRemaining()
+                }
+                : null;
+        }
+
+        public bool TryReadCurrentTarget(out CurrentTargetSnapshot target) => inner.TryReadCurrentTarget(out target);
+        public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count) => inner.TryCopyEntities(destination, out count);
+        public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) => inner.TryCopyParty(destination, out count);
+        public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) => inner.TryCopyStatuses(destination, out count);
+        public bool TryReadGauge(out JobGaugePayload gauge) => inner.TryReadGauge(out gauge);
+        public bool TryReadEncounter(out EncounterSnapshot encounter) => inner.TryReadEncounter(out encounter);
+        public bool TryCopyActionStates(ReadOnlySpan<ActionSamplerEntry> entries, Span<ActionStateSnapshot> destination, out int count)
+            => inner.TryCopyActionStates(entries, destination, out count);
+        public bool SupportsEnemyList => inner.SupportsEnemyList;
+        public bool TryCopyEnemyList(Span<EnemyListEntry> destination, out int count) => inner.TryCopyEnemyList(destination, out count);
+        public void OnPublished() => inner.OnPublished();
+        public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss)
+            => inner.CopyEvents(windowStartMs, windowEndMs, destination, out loss);
+        public bool TryReadLiveEntity(ulong objectId, out EntitySnapshot entity) => inner.TryReadLiveEntity(objectId, out entity);
+    }
+
+    private static IDisposable InstallTestRotation(
+        CombatRoutineService service,
+        ActionCatalog catalog,
+        ResolverCallback resolveGcd,
+        ResolverCallback resolveOgcd)
+    {
+        var sessionKey = PackageSessionKey.Create("cast-test");
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, () => { });
+        var frozen = AEAssist4.CombatRoutine.Contracts.Rotation.Create()
+            .ActionCatalog(catalog)
+            .Resolver(ResolverLane.Gcd, "gcd", resolveGcd)
+            .Resolver(ResolverLane.Ogcd, "ogcd", resolveOgcd)
+            .Freeze();
+        var metadata = new RotationMetadata(
+            new RotationIdentity(new PackageId("cast.test.package"), new RotationId("cast.test.rotation")),
+            "cast-test",
+            "test",
+            [JobId.BlackMage],
+            1,
+            100,
+            "Combat",
+            ResolverRegistrations: frozen.Resolvers,
+            ActionCatalog: catalog);
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            {
+                ["Gcd:gcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveGcd),
+                ["Ogcd:ogcd"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolveOgcd)
+            },
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], new TimelineInterpreter()));
+        var ui = DispatchProxyStub.Create<IRotationUiSession>((method, _) => method.Name switch
+        {
+            "get_Definition" => RotationUi.Empty,
+            "get_ContractSettings" => new Dictionary<string, SettingValue>(),
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("cast-test", "cast-test.dll", proxy, ui, metadata.Identity, sessionKey));
+        return proxy;
+    }
 }

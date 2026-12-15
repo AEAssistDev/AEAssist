@@ -98,8 +98,12 @@ public interface IMemApiAction
 
     /// <summary>当前正在咏唱的技能 ID, 0 表示无</summary>
     uint CurrentCastingActionId();
+    /// <summary>读取当前读条动作、类别与目标；未读条时返回 null。</summary>
+    BattleCastRead? ReadCurrentCast() => CurrentCastingActionId() is var id and > 0 ? new BattleCastRead(id, 1, 0, false) : null;
     /// <summary>为仍匹配的本地玩家撤掉动作队列、取消当前读条并关闭自动攻击。来源不可用时跳过对应步骤。</summary>
     void SuppressCombatActions(ulong expectedPlayerId) { }
+    /// <summary>为仍匹配的本地玩家关闭自动攻击（不取消读条、不清空队列）。来源不可用时跳过。</summary>
+    void SuppressAutoAttack(ulong expectedPlayerId) { }
     /// <summary>为仍匹配的本地玩家取消当前读条并清掉原生待发队列（不关闭自动攻击，忽略坐骑与任务道具读条）。实际触发取消时返回 true。</summary>
     bool TryCancelCast(ulong expectedPlayerId) => false;
     /// <summary>动作咏唱时长毫秒; 瞬发动作是 0 (真实事实, 不是缺失)</summary>
@@ -126,6 +130,9 @@ public interface IMemApiAction
     /// <summary>执行动作</summary>
     ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target);
 }
+
+/// <summary>当前本地玩家原生读条快照（零分配纯值）。</summary>
+public readonly record struct BattleCastRead(uint ActionId, byte ActionType, ulong TargetObjectId, bool IsMountOrEventItem);
 
 /// <summary>射程/视线检查结果。</summary>
 public enum ActionRangeCheck : byte

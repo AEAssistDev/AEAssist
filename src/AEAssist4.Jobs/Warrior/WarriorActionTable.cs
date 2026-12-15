@@ -81,7 +81,7 @@ public static class WarriorActionTable
             },
             Ability(Upheaval, 64, 30, MeleeRange) with { Potency = UpheavalPotency(level), RecastGroup = SharedDamageRecast },
             Ability(Orogeny, 86, 30) with { Potency = OrogenyPotency, AoeRadiusYalms = CircleRadius, RecastGroup = SharedDamageRecast },
-            Ability(Onslaught, 62, 30, RangedReach) with { Potency = 150, Charges = level >= 88 ? (byte)3 : (byte)2 },
+            Ability(Onslaught, 62, 30, RangedReach) with { Potency = 150, Charges = level >= 88 ? (byte)3 : (byte)2, AnimationLockMs = 800f },
             Ability(Defiance, 10, 2) with
             {
                 // 模拟状态使用毫秒倒计时，永久姿态在单场模拟内留存。

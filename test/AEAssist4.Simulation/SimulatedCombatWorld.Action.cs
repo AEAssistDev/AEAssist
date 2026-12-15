@@ -88,7 +88,13 @@ public sealed partial class SimulatedCombatWorld
 
     public ushort? RecastGroup(uint spellId) => TryFindSpec(spellId, out var spec) ? spec.RecastGroup : null;
 
+    private ulong _castingTargetObjectId;
+
     public uint CurrentCastingActionId() => _castingActionId;
+
+    public BattleCastRead? ReadCurrentCast() => _castingActionId == 0
+        ? null
+        : new BattleCastRead(_castingActionId, 1, _castingTargetObjectId, false);
 
     public long GetCastTimeMs(uint spellId) => TryFindSpec(spellId, out var spec) ? EffectiveCastMs(spec) : 0;
 
@@ -239,6 +245,7 @@ public sealed partial class SimulatedCombatWorld
         if (castMs > 0)
         {
             _castingActionId = actionId;
+            _castingTargetObjectId = target.Kind == ResolvedActionTargetKind.ObjectId ? target.ObjectId : 0UL;
             _castRemainingMs = castMs;
         }
 

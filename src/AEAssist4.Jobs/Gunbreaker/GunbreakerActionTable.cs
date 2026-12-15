@@ -147,7 +147,8 @@ public static class GunbreakerActionTable
             },
             Ability(Trajectory, TrajectoryLevel, 30, RangedReach) with
             {
-                Charges = 2
+                Charges = 2,
+                AnimationLockMs = 800f
             },
             Ability(JugularRip, ContinuationLevel, 1, MeleeRange) with
             {

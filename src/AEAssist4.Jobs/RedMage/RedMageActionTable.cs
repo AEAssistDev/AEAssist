@@ -257,9 +257,15 @@ public static class RedMageActionTable
                 AppliedStatuses = [new(RaisePendingStatus, 60_000)]
             },
 
-            Ability(CorpsACorps, CorpsACorpsLevel, CorpsACorpsRecastMs, potency: 130, charges: 2, group: CorpsACorpsGroup),
+            Ability(CorpsACorps, CorpsACorpsLevel, CorpsACorpsRecastMs, potency: 130, charges: 2, group: CorpsACorpsGroup) with
+            {
+                AnimationLockMs = 800f
+            },
             Ability(Engagement, EngagementLevel, EngagementRecastMs, potency: 180, charges: 2, group: EngagementDisplacementGroup, range: MeleeRange),
-            Ability(Displacement, DisplacementLevel, EngagementRecastMs, potency: 180, charges: 2, group: EngagementDisplacementGroup, range: DisplacementRange),
+            Ability(Displacement, DisplacementLevel, EngagementRecastMs, potency: 180, charges: 2, group: EngagementDisplacementGroup, range: DisplacementRange) with
+            {
+                AnimationLockMs = 800f
+            },
             Ability(Fleche, FlecheLevel, FlecheRecastMs, potency: flechePotency),
             Ability(ContreSixte, ContreSixteLevel, contreSixteRecast, potency: contreSixtePotency, aoeRadius: ContreSixteRadius),
             Ability(Acceleration, AccelerationLevel, AccelerationRecastMs, charges: accelCharges, group: AccelerationGroup) with

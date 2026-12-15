@@ -136,7 +136,8 @@ public static class DarkKnightActionTable
             },
             Ability(Shadowstride, ShadowstrideLevel, 30, RangedReach) with
             {
-                Charges = 2
+                Charges = 2,
+                AnimationLockMs = 800f
             },
             Ability(Grit, GritLevel, 2) with
             {

@@ -226,10 +226,17 @@ public static class ReaperActionTable
             {
                 AppliedStatuses = [new(CrestOfTimeBorrowedStatus, ArcaneCrestDurationMs, Side: SimulatedStatusSide.Self)]
             },
-            Ability(HellsIngressId, HellsIngressLevel, HellsGateRecastMs, 0, 0, HellsGateRecastGroup),
-            Ability(HellsEgressId, HellsIngressLevel, HellsGateRecastMs, 0, 0, HellsGateRecastGroup),
+            Ability(HellsIngressId, HellsIngressLevel, HellsGateRecastMs, 0, 0, HellsGateRecastGroup) with
+            {
+                AnimationLockMs = 800f
+            },
+            Ability(HellsEgressId, HellsIngressLevel, HellsGateRecastMs, 0, 0, HellsGateRecastGroup) with
+            {
+                AnimationLockMs = 800f
+            },
             Ability(RegressId, RegressLevel, RegressRecastMs, 30f, 0, RegressRecastGroup) with
             {
+                AnimationLockMs = 800f,
                 ConsumedStatuses = [ThresholdStatus]
             },
 

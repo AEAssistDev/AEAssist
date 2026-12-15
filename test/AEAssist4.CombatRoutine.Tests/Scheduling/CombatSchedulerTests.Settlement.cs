@@ -597,4 +597,81 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[1].State);
         Assert.Equal(11u, scheduler.Attempts[1].ActualId);
     }
+
+    [Fact]
+    public void NewGcdSubmissionSilentlyCancelsPreviousInFlightGcdWithoutTimeoutWarning()
+    {
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var rotation = new ScriptedRotation(
+            [new("gcd", ResolverLane.Gcd)],
+            [ResolverResult.Execute(Intent(10, ActionLane.Gcd)), ResolverResult.Execute(Intent(11, ActionLane.Gcd))]);
+
+        // 100ms 提交第一发 GCD（10）。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, duration: 2_500), host, rotation, true, false), nowMs: 100);
+        Assert.Single(scheduler.Attempts);
+        Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[0].State);
+
+        // 超过 GcdQueueMissGraceMs（200ms）后仍未确认，窗口再次允许 GCD；新 GCD（11）成功提交并提前静默结案旧 GCD。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(350, gcd: 0, duration: 2_500), host, rotation, true, false), nowMs: 350);
+        Assert.Equal(2, scheduler.Attempts.Count);
+        Assert.Equal(ActionAttemptState.Cancelled, scheduler.Attempts[0].State);
+        Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[1].State);
+        Assert.DoesNotContain(scheduler.Diagnostics, entry => entry.StartsWith("TimedOut:", StringComparison.Ordinal));
+
+        // 晚到的旧 GCD（10）事件与超时推进不得改写其 Cancelled 终态。
+        var lateEffect = new CombatEvent(CombatEventKind.ActionEffect, 7, 10, 4_000, 1, 1);
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(4_000, gcd: 0, duration: 2_500), host, null, true, false), [lateEffect], 4_000);
+        Assert.Equal(ActionAttemptState.Cancelled, scheduler.Attempts[0].State);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void PlayerDeathAndBetweenAreasSilentlyCancelInFlightAttempts(bool isDead, bool betweenAreas)
+    {
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var rotation = new ScriptedRotation([new("gcd", ResolverLane.Gcd)], [ResolverResult.Execute(Intent(10, ActionLane.Gcd))]);
+
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, duration: 2_500), host, rotation, true, false), nowMs: 100);
+        Assert.Equal(ActionAttemptState.Submitted, Assert.Single(scheduler.Attempts).State);
+
+        WithFrame(frame => scheduler.ExecuteFrame(
+            frame with
+            {
+                Player = frame.Player with { IsDead = isDead },
+                Encounter = frame.Encounter with { IsBetweenAreas = betweenAreas }
+            },
+            State(120, gcd: 0, duration: 2_500),
+            host,
+            null,
+            true,
+            false), nowMs: 120);
+
+        Assert.Equal(ActionAttemptState.Cancelled, scheduler.Attempts[0].State);
+        Assert.DoesNotContain(scheduler.Diagnostics, entry => entry.StartsWith("TimedOut:", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void CastCancelledEventInFrameSilentlyCancelsInFlightAttemptAndReleasesGcdReservation()
+    {
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var rotation = new ScriptedRotation(
+            [new("gcd", ResolverLane.Gcd)],
+            [ResolverResult.Execute(Intent(10, ActionLane.Gcd)), ResolverResult.Execute(Intent(11, ActionLane.Gcd))]);
+
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 0, duration: 2_500), host, rotation, true, false), nowMs: 100);
+        Assert.Equal(ActionAttemptState.Submitted, Assert.Single(scheduler.Attempts).State);
+
+        // 110ms（早于 200ms 宽限与 3000ms 超时）收到 CastCancelled：当帧即静默结案并释放 GCD 预留，同帧可立即重提交新 GCD。
+        var cancelled = new CombatEvent(CombatEventKind.CastCancelled, 7, 10, 110, 1, 1);
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(110, gcd: 0, duration: 2_500), host, rotation, true, false), [cancelled], 110);
+
+        Assert.Equal(2, scheduler.Attempts.Count);
+        Assert.Equal(ActionAttemptState.Cancelled, scheduler.Attempts[0].State);
+        Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[1].State);
+        Assert.DoesNotContain(scheduler.Diagnostics, entry => entry.StartsWith("TimedOut:", StringComparison.Ordinal));
+    }
 }

@@ -1,5 +1,7 @@
+using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Services;
@@ -54,5 +56,68 @@ public sealed class ActionSettingsTests
 
         Assert.Equal(["second", "first"], session.ContractSettings["ban"].Items);
         Assert.False(session.SetControl("ban", oldValue));
+    }
+
+    [Fact]
+    public void CastStabilitySettingsExposeSafeDefaultsBoundsAndBilingualLocKeys()
+    {
+        var defaults = new CombatRoutineSettings();
+        Assert.Null(defaults.CastSettleHoldMs);
+        Assert.Equal(CombatRoutineSettings.DefaultCastSettleHoldMs, defaults.EffectiveCastSettleHoldMs);
+        Assert.True(defaults.CancelCastOnDeadTarget);
+
+        defaults.CastSettleHoldMs = 0;
+        Assert.Equal(0, defaults.EffectiveCastSettleHoldMs);
+        defaults.CastSettleHoldMs = -100;
+        Assert.Equal(0, defaults.EffectiveCastSettleHoldMs);
+        defaults.CastSettleHoldMs = 99_999;
+        Assert.Equal(CombatRoutineSettings.MaximumCastSettleHoldMs, defaults.EffectiveCastSettleHoldMs);
+
+        string[] requiredKeys =
+        [
+            "actions.casting",
+            "actions.cast_settle_hold_ms",
+            "actions.cast_settle_hold_ms_hint",
+            "actions.cancel_cast_on_dead_target",
+            "actions.cancel_cast_on_dead_target_hint"
+        ];
+        var assembly = typeof(CombatRoutineSettings).Assembly;
+        using var zhStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.zh-cn.json")!;
+        using var enStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.en.json")!;
+        var zh = JsonSerializer.Deserialize<Dictionary<string, string>>(zhStream)!;
+        var en = JsonSerializer.Deserialize<Dictionary<string, string>>(enStream)!;
+
+        foreach (var key in requiredKeys)
+        {
+            Assert.True(zh.TryGetValue(key, out var zhValue) && !string.IsNullOrWhiteSpace(zhValue), $"Missing zh-cn loc key: {key}");
+            Assert.True(en.TryGetValue(key, out var enValue) && !string.IsNullOrWhiteSpace(enValue), $"Missing en loc key: {key}");
+        }
+    }
+
+    [Fact]
+    public void CleanseAndAutoAttackSettingsExposeDefaultsAndBilingualLocKeys()
+    {
+        var defaults = new CombatRoutineSettings();
+        Assert.False(defaults.AutoCleanse);
+        Assert.False(defaults.AutoAutos);
+
+        string[] requiredKeys =
+        [
+            "actions.auto_cleanse",
+            "actions.auto_cleanse_hint",
+            "actions.auto_autos",
+            "actions.auto_autos_hint"
+        ];
+        var assembly = typeof(CombatRoutineSettings).Assembly;
+        using var zhStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.zh-cn.json")!;
+        using var enStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.en.json")!;
+        var zh = JsonSerializer.Deserialize<Dictionary<string, string>>(zhStream)!;
+        var en = JsonSerializer.Deserialize<Dictionary<string, string>>(enStream)!;
+
+        foreach (var key in requiredKeys)
+        {
+            Assert.True(zh.TryGetValue(key, out var zhValue) && !string.IsNullOrWhiteSpace(zhValue), $"Missing zh-cn loc key: {key}");
+            Assert.True(en.TryGetValue(key, out var enValue) && !string.IsNullOrWhiteSpace(enValue), $"Missing en loc key: {key}");
+        }
     }
 }

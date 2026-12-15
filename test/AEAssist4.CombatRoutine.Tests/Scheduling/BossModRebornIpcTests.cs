@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
@@ -26,10 +27,10 @@ public sealed class BossModRebornIpcTests
         var ipc = harness.Ipc;
         var frame = DutyFrame();
 
-        Assert.Equal(((long?)2_400, true, (long?)2_750, (long?)1_250, false, false, (long?)null), ipc.Read(frame));
+        AssertScalarHints(ipc.Read(frame), 2_400, true, 2_750, 1_250, false, false, null);
         // 缓存命中时不再每帧枚举 InstalledPlugins。
         Assert.Equal(1, harness.InstalledPluginQueries);
-        Assert.Equal(((long?)2_400, true, (long?)2_750, (long?)1_250, false, false, (long?)null), ipc.Read(frame));
+        AssertScalarHints(ipc.Read(frame), 2_400, true, 2_750, 1_250, false, false, null);
         Assert.Equal(1, harness.InstalledPluginQueries);
 
         var outside = frame with { Encounter = frame.Encounter with { DutyState = DutyState.None } };
@@ -47,13 +48,15 @@ public sealed class BossModRebornIpcTests
         maxCastTime = 0;
         forceCancel = true;
         harness.NotifyPluginsChanged();
-        Assert.Equal(((long?)3_400, false, (long?)3_750, (long?)0, true, false, (long?)null), ipc.Read(frame with { Header = new(2_000, 1, 1) }));
+        AssertScalarHints(ipc.Read(frame with { Header = new(2_000, 1, 1) }), 3_400, false, 3_750, 0, true, false, null);
         Assert.Equal(3, harness.InstalledPluginQueries);
 
         maxCastTime = float.NaN;
         Assert.Null(ipc.Read(frame).MaxCastTimeMs);
+        Assert.Null(ipc.Read(frame).WorldHints.MaxCastTimeMs);
         maxCastTime = float.MaxValue;
         Assert.Null(ipc.Read(frame).MaxCastTimeMs);
+        Assert.Null(ipc.Read(frame).WorldHints.MaxCastTimeMs);
         Assert.Equal(3, harness.InstalledPluginQueries);
 
         ipc.Dispose();
@@ -75,11 +78,11 @@ public sealed class BossModRebornIpcTests
         var ipc = harness.Ipc;
         var frame = DutyFrame();
 
-        Assert.Equal(((long?)null, true, (long?)null, (long?)null, false, false, (long?)null), ipc.Read(frame));
+        AssertScalarHints(ipc.Read(frame), null, true, null, null, false, false, null);
         predicted = -0.2f;
-        Assert.Equal(((long?)null, true, (long?)null, (long?)null, false, false, (long?)null), ipc.Read(frame));
+        AssertScalarHints(ipc.Read(frame), null, true, null, null, false, false, null);
         predicted = 1.25f;
-        Assert.Equal(((long?)2_250, true, (long?)null, (long?)null, false, false, (long?)null), ipc.Read(frame));
+        AssertScalarHints(ipc.Read(frame), 2_250, true, null, null, false, false, null);
     }
 
     [Fact]
@@ -157,13 +160,17 @@ public sealed class BossModRebornIpcTests
         modeIn = -1.5f;
         Assert.True(ipc.Read(inCombat).SuppressActions);
 
-        // 非 Pyretic 模式（0=Normal, 2=NoMovement, 3=Freezing）不触发停手。
+        // 仅 Pyretic (1) 与 Freezing (3) 触发停手；Normal (0)、NoMovement (2) 与未知枚举值不触发整体停手。
         modeIn = 0.2f;
-        foreach (var other in new[] { 0, 2, 3, 4 })
+        foreach (var other in new[] { 0, 2, 4 })
         {
             modeType = other;
             Assert.False(ipc.Read(inCombat).SuppressActions);
         }
+        modeType = 3;
+        var freezingHints = ipc.Read(inCombat);
+        Assert.True(freezingHints.SuppressActions);
+        Assert.Equal(WorldSpecialMode.Freezing, freezingHints.WorldHints.ImminentSpecialMode);
 
         // 无效时间值或通道异常不触发停手。
         modeType = 1;
@@ -248,6 +255,176 @@ public sealed class BossModRebornIpcTests
         Assert.Equal(default, ipc.Read(DutyFrame()));
     }
 
+    [Fact]
+    public void ExtendedTimelineAndHintsPopulateWorldHintsInOrOutOfCombatInsideDuty()
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var downtimeIn = 8.5f;
+        var downtimeEndIn = 14.25f;
+        var vulnerableIn = 3.2f;
+        var vulnerableEndIn = 11.0f;
+        var shouldCleanse = true;
+        var forbiddenDirections = 2;
+        var queriedPos = Vector3.Zero;
+        var positionSafe = true;
+        var dashSafe = true;
+        var fixedDashSafe = false;
+        var backdashSafe = true;
+
+        using var harness = CreateIpc(plugin, Gate(() => false), Gate(() => float.MaxValue), Gate(() => float.MaxValue),
+            maxCastTime: Gate(() => 2.5f),
+            downtimeIn: Gate(() => downtimeIn),
+            downtimeEndIn: Gate(() => downtimeEndIn),
+            vulnerableIn: Gate(() => vulnerableIn),
+            vulnerableEndIn: Gate(() => vulnerableEndIn),
+            shouldCleansePlayers: Gate(() => shouldCleanse),
+            forbiddenDirectionsCount: Gate(() => forbiddenDirections),
+            isPositionSafe: Gate<Vector3, bool>(pos => { queriedPos = pos; return positionSafe; }),
+            isDashSafe: Gate(() => dashSafe),
+            isFixedDashSafe: Gate(() => fixedDashSafe),
+            isBackdashSafe: Gate(() => backdashSafe));
+        var ipc = harness.Ipc;
+        var playerPos = new Vector3(12f, 0f, -4f);
+        var inCombat = DutyFrame() with { Player = default(PlayerSnapshot) with { PositionYalms = playerPos } };
+        var outOfCombat = inCombat with { Encounter = inCombat.Encounter with { InCombat = false } };
+
+        var hints = ipc.Read(inCombat);
+        Assert.Equal(playerPos, queriedPos);
+        Assert.True(hints.WorldHints.IsAvailable);
+        Assert.Equal(2_500L, hints.WorldHints.MaxCastTimeMs);
+        Assert.Equal(8_500L, hints.WorldHints.NextDowntimeInMs);
+        Assert.Equal(14_250L, hints.WorldHints.NextDowntimeEndInMs);
+        Assert.Equal(3_200L, hints.WorldHints.NextVulnerableInMs);
+        Assert.Equal(11_000L, hints.WorldHints.NextVulnerableEndInMs);
+        Assert.Equal(WorldSpecialMode.None, hints.WorldHints.ImminentSpecialMode);
+        Assert.True(hints.WorldHints.ForbiddenDirectionsActive);
+        Assert.True(hints.WorldHints.ShouldCleansePlayers);
+        Assert.True(hints.WorldHints.IsPositionSafe);
+        Assert.True(hints.WorldHints.IsDashSafe);
+        Assert.False(hints.WorldHints.IsFixedDashSafe);
+        Assert.True(hints.WorldHints.IsBackdashSafe);
+
+        // 副本进行中暂未进战时，WorldHints 仍应透传且 IsAvailable 为 true；战斗内伤害倒计时保持为 null。
+        var oocHints = ipc.Read(outOfCombat);
+        Assert.Null(oocHints.RaidwideAtMs);
+        Assert.Null(oocHints.TankBusterAtMs);
+        Assert.Null(oocHints.KnockbackAtMs);
+        Assert.True(oocHints.WorldHints.IsAvailable);
+        Assert.Equal(2_500L, oocHints.WorldHints.MaxCastTimeMs);
+        Assert.Equal(8_500L, oocHints.WorldHints.NextDowntimeInMs);
+        Assert.True(oocHints.WorldHints.ShouldCleansePlayers);
+
+        // 无效时间轴值（<= 0 / NaN / Infinity / MaxValue）与 0 禁区退化为 null / false。
+        downtimeIn = 0f;
+        downtimeEndIn = -1f;
+        vulnerableIn = float.NaN;
+        vulnerableEndIn = float.MaxValue;
+        shouldCleanse = false;
+        forbiddenDirections = 0;
+        positionSafe = false;
+        var invalidHints = ipc.Read(inCombat);
+        Assert.True(invalidHints.WorldHints.IsAvailable);
+        Assert.Null(invalidHints.WorldHints.NextDowntimeInMs);
+        Assert.Null(invalidHints.WorldHints.NextDowntimeEndInMs);
+        Assert.Null(invalidHints.WorldHints.NextVulnerableInMs);
+        Assert.Null(invalidHints.WorldHints.NextVulnerableEndInMs);
+        Assert.False(invalidHints.WorldHints.ShouldCleansePlayers);
+        Assert.False(invalidHints.WorldHints.ForbiddenDirectionsActive);
+        Assert.False(invalidHints.WorldHints.IsPositionSafe);
+
+        // PvP 或非进行中副本整体退化为 default（IsAvailable == false）。
+        Assert.Equal(default, ipc.Read(inCombat with { Encounter = inCombat.Encounter with { IsPvp = true } }));
+        Assert.Equal(default, ipc.Read(inCombat with { Encounter = inCombat.Encounter with { DutyState = DutyState.None } }));
+    }
+
+    [Fact]
+    public void NoMovementSpecialModeDisablesDashFlagsWithoutSuppressingActions()
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var modeType = 2;
+        var modeIn = 0.8f;
+        using var harness = CreateIpc(plugin, Gate(() => false), Gate(() => float.MaxValue), Gate(() => float.MaxValue),
+            specialModeType: Gate(() => modeType),
+            specialModeIn: Gate(() => modeIn),
+            isDashSafe: Gate(() => true),
+            isFixedDashSafe: Gate(() => true),
+            isBackdashSafe: Gate(() => true));
+        var ipc = harness.Ipc;
+        var frame = DutyFrame();
+
+        var noMove = ipc.Read(frame);
+        Assert.False(noMove.SuppressActions);
+        Assert.Equal(WorldSpecialMode.NoMovement, noMove.WorldHints.ImminentSpecialMode);
+        Assert.False(noMove.WorldHints.IsDashSafe);
+        Assert.False(noMove.WorldHints.IsFixedDashSafe);
+        Assert.False(noMove.WorldHints.IsBackdashSafe);
+
+        // 超过提前窗时恢复原有安全判定。
+        modeIn = 2.0f;
+        var safeAgain = ipc.Read(frame);
+        Assert.Equal(WorldSpecialMode.None, safeAgain.WorldHints.ImminentSpecialMode);
+        Assert.True(safeAgain.WorldHints.IsDashSafe);
+        Assert.True(safeAgain.WorldHints.IsFixedDashSafe);
+        Assert.True(safeAgain.WorldHints.IsBackdashSafe);
+
+        // Freezing (3) 在阈值内触发停手并暴露 Freezing 模式。
+        modeType = 3;
+        modeIn = 0.5f;
+        var freezing = ipc.Read(frame);
+        Assert.True(freezing.SuppressActions);
+        Assert.Equal(WorldSpecialMode.Freezing, freezing.WorldHints.ImminentSpecialMode);
+    }
+
+    [Fact]
+    public void MissingOrFailingExtendedChannelsDegradeIndependently()
+    {
+        var plugin = DispatchProxyStub.Create<IExposedPlugin>((method, _) => method.Name switch
+        {
+            "get_InternalName" => "BossModReborn",
+            "get_IsLoaded" => true,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        using var harness = CreateIpc(plugin, Gate(() => false), Gate(() => float.MaxValue), Gate(() => float.MaxValue),
+            downtimeIn: Gate<float>(() => throw new InvalidOperationException("Missing timeline.")),
+            vulnerableIn: Gate(() => 5.0f),
+            shouldCleansePlayers: Gate<bool>(() => throw new InvalidOperationException("Missing cleanse.")),
+            forbiddenDirectionsCount: Gate(() => 1));
+        var ipc = harness.Ipc;
+
+        var hints = ipc.Read(DutyFrame());
+        Assert.True(hints.WorldHints.IsAvailable);
+        Assert.Null(hints.WorldHints.NextDowntimeInMs);
+        Assert.Equal(5_000L, hints.WorldHints.NextVulnerableInMs);
+        Assert.False(hints.WorldHints.ShouldCleansePlayers);
+        Assert.True(hints.WorldHints.ForbiddenDirectionsActive);
+        Assert.Null(hints.WorldHints.IsPositionSafe);
+        Assert.Null(hints.WorldHints.IsDashSafe);
+    }
+
+    private static void AssertScalarHints(BossModFrameHints actual, long? raidwideAtMs, bool holdCasts, long? tankBusterAtMs,
+        long? maxCastTimeMs, bool forceCancelCast, bool suppressActions, long? knockbackAtMs)
+    {
+        Assert.Equal(raidwideAtMs, actual.RaidwideAtMs);
+        Assert.Equal(holdCasts, actual.HoldCasts);
+        Assert.Equal(tankBusterAtMs, actual.TankBusterAtMs);
+        Assert.Equal(maxCastTimeMs, actual.MaxCastTimeMs);
+        Assert.Equal(forceCancelCast, actual.ForceCancelCast);
+        Assert.Equal(suppressActions, actual.SuppressActions);
+        Assert.Equal(knockbackAtMs, actual.KnockbackAtMs);
+        Assert.Equal(maxCastTimeMs, actual.WorldHints.MaxCastTimeMs);
+        Assert.True(actual.WorldHints.IsAvailable);
+    }
+
     private static CombatFrame DutyFrame() => default(CombatFrame) with
     {
         Header = new(1_000, 1, 1),
@@ -263,8 +440,20 @@ public sealed class BossModRebornIpcTests
         ICallGateSubscriber<int>? specialModeType = null,
         ICallGateSubscriber<float>? specialModeIn = null,
         ICallGateSubscriber<float>? knockbackTimeline = null,
-        ICallGateSubscriber<float>? knockbackPrediction = null) =>
-        new(plugin, movement, timeline, prediction, tankTimeline, tankPrediction, maxCastTime, forceCancelCast, forceCancelCastAi, specialModeType, specialModeIn, knockbackTimeline, knockbackPrediction);
+        ICallGateSubscriber<float>? knockbackPrediction = null,
+        ICallGateSubscriber<float>? downtimeIn = null,
+        ICallGateSubscriber<float>? downtimeEndIn = null,
+        ICallGateSubscriber<float>? vulnerableIn = null,
+        ICallGateSubscriber<float>? vulnerableEndIn = null,
+        ICallGateSubscriber<bool>? shouldCleansePlayers = null,
+        ICallGateSubscriber<int>? forbiddenDirectionsCount = null,
+        ICallGateSubscriber<Vector3, bool>? isPositionSafe = null,
+        ICallGateSubscriber<bool>? isDashSafe = null,
+        ICallGateSubscriber<bool>? isFixedDashSafe = null,
+        ICallGateSubscriber<bool>? isBackdashSafe = null) =>
+        new(plugin, movement, timeline, prediction, tankTimeline, tankPrediction, maxCastTime, forceCancelCast, forceCancelCastAi,
+            specialModeType, specialModeIn, knockbackTimeline, knockbackPrediction, downtimeIn, downtimeEndIn, vulnerableIn, vulnerableEndIn,
+            shouldCleansePlayers, forbiddenDirectionsCount, isPositionSafe, isDashSafe, isFixedDashSafe, isBackdashSafe);
 
     private sealed class IpcHarness : IDisposable
     {
@@ -279,7 +468,17 @@ public sealed class BossModRebornIpcTests
             ICallGateSubscriber<int>? specialModeType,
             ICallGateSubscriber<float>? specialModeIn,
             ICallGateSubscriber<float>? knockbackTimeline,
-            ICallGateSubscriber<float>? knockbackPrediction)
+            ICallGateSubscriber<float>? knockbackPrediction,
+            ICallGateSubscriber<float>? downtimeIn,
+            ICallGateSubscriber<float>? downtimeEndIn,
+            ICallGateSubscriber<float>? vulnerableIn,
+            ICallGateSubscriber<float>? vulnerableEndIn,
+            ICallGateSubscriber<bool>? shouldCleansePlayers,
+            ICallGateSubscriber<int>? forbiddenDirectionsCount,
+            ICallGateSubscriber<Vector3, bool>? isPositionSafe,
+            ICallGateSubscriber<bool>? isDashSafe,
+            ICallGateSubscriber<bool>? isFixedDashSafe,
+            ICallGateSubscriber<bool>? isBackdashSafe)
         {
             var plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) =>
             {
@@ -309,6 +508,16 @@ public sealed class BossModRebornIpcTests
                             "BossMod.Hints.SpecialModeIn" => specialModeIn,
                             "BossMod.Timeline.NextKnockbackIn" => knockbackTimeline,
                             "BossMod.Hints.NextKnockbackIn" => knockbackPrediction,
+                            "BossMod.Timeline.NextDowntimeIn" => downtimeIn,
+                            "BossMod.Timeline.NextDowntimeEndIn" => downtimeEndIn,
+                            "BossMod.Timeline.NextVulnerableIn" => vulnerableIn,
+                            "BossMod.Timeline.NextVulnerableEndIn" => vulnerableEndIn,
+                            "BossMod.Hints.ShouldCleansePlayers" => shouldCleansePlayers,
+                            "BossMod.Hints.ForbiddenDirectionsCount" => forbiddenDirectionsCount,
+                            "BossMod.Hints.IsPositionSafe" => isPositionSafe,
+                            "BossMod.Hints.IsDashSafe" => isDashSafe,
+                            "BossMod.Hints.IsFixedDashSafe" => isFixedDashSafe,
+                            "BossMod.Hints.IsBackdashSafe" => isBackdashSafe,
                             _ => throw new InvalidOperationException("Unexpected IPC.")
                         };
                     default:
@@ -332,6 +541,14 @@ public sealed class BossModRebornIpcTests
         {
             "get_HasFunction" => true,
             "InvokeFunc" => invoke(),
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+
+    private static ICallGateSubscriber<TArg, T> Gate<TArg, T>(Func<TArg, T> invoke) =>
+        DispatchProxyStub.Create<ICallGateSubscriber<TArg, T>>((method, args) => method.Name switch
+        {
+            "get_HasFunction" => true,
+            "InvokeFunc" => invoke((TArg)args![0]!),
             _ => DispatchProxyStub.Default(method.ReturnType)
         });
 }

@@ -172,6 +172,66 @@ public sealed class AttemptLedgerTests
         Assert.Equal(1L, ledger.SubmittedCount);
     }
 
+    [Fact]
+    public void CastCancelledEventTerminatesInFlightAttemptWithoutOverwritingByLateEvents()
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var attempt = Attempt(actualId: 800);
+        ledger.Add(attempt);
+        ledger.RecordSubmitted(attempt, occurredAtMs: 1_000);
+
+        var transitions = new List<(ActionAttemptState State, ErrorCode Evidence)>();
+        var cancelBatch = new CombatEventBatch(
+            WindowStartMs: 1_050,
+            WindowEndMs: 1_100,
+            Loss: new EventLoss(EventLossKind.Complete, null),
+            Events: new[]
+            {
+                new CombatEvent(CombatEventKind.CastCancelled, ActorObjectId, 800, 1_100, 1, 60, ActorObjectId)
+            });
+
+        ledger.Correlate(cancelBatch, Epoch, (_, state, evidence) => transitions.Add((state, evidence)));
+
+        Assert.Equal([(ActionAttemptState.Cancelled, ErrorCode.None)], transitions);
+        Assert.Equal(ActionAttemptState.Cancelled, ledger.Attempts[0].State);
+
+        // 晚到的成功、拒绝与超时不得改写已终结的 Cancelled 状态，也不得再追加终态记录。
+        ledger.Correlate(Batch(actionId: 800, sequence: 61, windowEndMs: 1_400, error: ErrorCode.None), Epoch, (_, state, evidence) => transitions.Add((state, evidence)));
+        ledger.Correlate(Batch(actionId: 800, sequence: 62, windowEndMs: 1_500, error: ErrorCode.ActionUnavailable), Epoch, (_, state, evidence) => transitions.Add((state, evidence)));
+        ledger.Expire(nowMs: 10_000, (_, state, evidence) => transitions.Add((state, evidence)));
+
+        Assert.Single(transitions);
+        Assert.Equal(ActionAttemptState.Cancelled, ledger.Attempts[0].State);
+        var terminal = Assert.Single(Terminals(ledger.Snapshot().Entries.Span, attempt.Id));
+        Assert.Equal(ExecutionHistoryState.Cancelled, terminal.State);
+        Assert.Equal(ExecutionEvidenceKind.HostCancellation, terminal.Evidence);
+    }
+
+    [Fact]
+    public void EarlyCancellationHelpersOnlyCancelMatchingInFlightAttempts()
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var confirmedGcd = Attempt(actualId: 901) with { Id = new AttemptId(Epoch, 1) };
+        var submittedGcd = Attempt(actualId: 902) with { Id = new AttemptId(Epoch, 2), TargetObjectId = 20 };
+        var submittedOgcd = Attempt(actualId: 903) with { Id = new AttemptId(Epoch, 3), ActionKind = ActionKind.Ogcd, Lane = ActionLane.Ogcd, TargetObjectId = 20 };
+        ledger.Add(confirmedGcd);
+        ledger.Correlate(Batch(actionId: 901, sequence: 70, windowEndMs: 1_050, error: ErrorCode.None), Epoch, static (_, _, _) => { });
+        ledger.Add(submittedGcd);
+        ledger.Add(submittedOgcd);
+
+        ledger.CancelSubmittedGcds(static (_, _, _) => { });
+
+        Assert.Equal(ActionAttemptState.Confirmed, ledger.Attempts[0].State);
+        Assert.Equal(ActionAttemptState.Cancelled, ledger.Attempts[1].State);
+        Assert.Equal(ActionAttemptState.Submitted, ledger.Attempts[2].State);
+
+        ledger.CancelSubmittedForCast(actionId: 903, targetObjectId: 99, static (_, _, _) => { });
+        Assert.Equal(ActionAttemptState.Submitted, ledger.Attempts[2].State);
+
+        ledger.CancelSubmittedForCast(actionId: 903, targetObjectId: 20, static (_, _, _) => { });
+        Assert.Equal(ActionAttemptState.Cancelled, ledger.Attempts[2].State);
+    }
+
     private static int Count(ReadOnlySpan<ExecutionHistoryEntry> entries, AttemptId id, ExecutionHistoryState state)
     {
         var found = 0;

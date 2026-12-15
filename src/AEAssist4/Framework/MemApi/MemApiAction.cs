@@ -573,6 +573,27 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 当前咏唱动作 ID（0 表示未读条）；由 NativeBattleCast 守卫无效地址。
     public uint CurrentCastingActionId() => NativeBattleCast.Read(_objectTable.LocalPlayer?.Address ?? 0)?.ActionId ?? 0u;
 
+    // 读取当前读条动作、类别与已转换的目标 EntityId；排除坐骑与任务道具以便宿主服务层准确归因与防抖。
+    public unsafe BattleCastRead? ReadCurrentCast()
+    {
+        if (NativeBattleCast.Read(_objectTable.LocalPlayer?.Address ?? 0) is not { IsCasting: true } cast || cast.ActionId == 0)
+            return null;
+
+        var targetId = 0UL;
+        if ((ulong)cast.TargetId is not (0 or 0xE000_0000))
+        {
+            targetId = _objectTable.SearchById(cast.TargetId) is { EntityId: > 0 and not 0xE000_0000 and var entityId }
+                ? entityId
+                : 0UL;
+        }
+
+        return new BattleCastRead(
+            cast.ActionId,
+            cast.ActionType,
+            targetId,
+            cast.ActionType is (byte)ActionType.Mount or (byte)ActionType.EventItem);
+    }
+
     public unsafe void SuppressCombatActions(ulong expectedPlayerId)
     {
         if (_objectTable.LocalPlayer is not { Address: not 0 } player || player.EntityId != expectedPlayerId)
@@ -589,6 +610,19 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
         if (Hotbar.MemberFunctionPointers.CancelCast != null && NativeBattleCast.Read(player.Address) is { IsCasting: true })
             ui->Hotbar.CancelCast();
+        if (ui->WeaponState.AutoAttackState.IsAutoAttacking && AutoAttackState.MemberFunctionPointers.Set != null)
+            ui->WeaponState.AutoAttackState.Set(false);
+    }
+
+    public unsafe void SuppressAutoAttack(ulong expectedPlayerId)
+    {
+        if (_objectTable.LocalPlayer is not { Address: not 0 } player || player.EntityId != expectedPlayerId)
+            return;
+
+        var ui = UIState.Instance();
+        if (ui == null)
+            return;
+
         if (ui->WeaponState.AutoAttackState.IsAutoAttacking && AutoAttackState.MemberFunctionPointers.Set != null)
             ui->WeaponState.AutoAttackState.Set(false);
     }

@@ -60,12 +60,12 @@ public static class BlackMageActionTable
                 AppliedStatuses = [SelfStatus(SurecastStatus, SurecastDurationMs)]
             },
             DotSpell(ThunderIII, ThunderIIILevel, 120, ThunderIIIStatus, 50, ThunderIIIDurationMs),
-            Ability(AetherialManipulation, AetherialManipulationLevel, 10_000, group: 3),
+            Ability(AetherialManipulation, AetherialManipulationLevel, 10_000, group: 3) with { AnimationLockMs = 800f },
             AreaSpell(Flare, FlareLevel, 240, castMs: 2000, mp: FlareMinMp, secondary: FlareSecondaryMultiplier),
             Ability(LeyLines, LeyLinesLevel, 120_000, charges: 2, group: 20),
             Spell(BlizzardIV, BlizzardIVLevel, 300, castMs: 2000),
             Spell(FireIV, FireIVLevel, 300, castMs: 2000, mp: FireIVMpCost),
-            Ability(BetweenTheLines, BetweenTheLinesLevel, 3000, group: 1),
+            Ability(BetweenTheLines, BetweenTheLinesLevel, 3000, group: 1) with { AnimationLockMs = 800f },
             AreaDotSpell(ThunderIV, ThunderIVLevel, 80, ThunderIVStatus, 35, ThunderIVDurationMs),
             Ability(Triplecast, TriplecastLevel, 60_000, charges: 2, group: 19) with
             {

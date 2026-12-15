@@ -56,4 +56,7 @@ public readonly record struct CombatFrame(
 
     /// <summary>实体索引（宿主每帧原址重建）。默认值表示这一帧没有索引，查询方回退线扫。</summary>
     public EntityIndex EntityIndex { get; init; }
+
+    /// <summary>外部世界机制提示（来源不可用时为默认值；新增字段须用具名 <c>init</c>，不修改主构造签名）。</summary>
+    public WorldHints WorldHints { get; init; }
 }

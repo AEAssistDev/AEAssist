@@ -22,6 +22,8 @@ internal sealed class TargetSelectorService(
     private readonly Func<IReadOnlySet<uint>?>? _invincibleStatus = onlineData is null ? null : () => onlineData.InvincibleStatus;
     private HashSet<ulong> _excludedTargets = [];
     private HashSet<ulong> _nextExcludedTargets = [];
+    private HashSet<ulong> _blockedTargets = new(16);
+    private HashSet<ulong> _nextBlockedTargets = new(16);
     private (uint TerritoryId, ulong RuntimeSessionId, ulong PlayerId)? _scope;
     private ulong? _observedTarget;
     private (ulong ObjectId, uint DataId)? _automaticTarget;
@@ -58,6 +60,7 @@ internal sealed class TargetSelectorService(
             || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
         {
             _scope = null;
+            _blockedTargets.Clear();
             _aoeDecision = default;
             return false;
         }
@@ -120,10 +123,13 @@ internal sealed class TargetSelectorService(
             _excludedTargets.Clear();
             exclusionsChanged = true;
         }
+        var blockedChanged = RefreshBlockedTargets(frame, now);
+        var currentBlocked = !settings.KeepCurrentTarget && current is > 0 and var currentId && _blockedTargets.Contains(currentId);
+        var aoeTargetBlocked = _aoeDecision.IsValid && _blockedTargets.Contains(_aoeDecision.ObjectId);
         var automaticTargetDisengaged = inDeepDungeon && !settings.KeepCurrentTarget
             && _automaticTarget is { } tracked && tracked.ObjectId == current && !IsEngaged(frame, tracked.ObjectId);
-        // 副本状态变化可能在节流期内使上一帧的AoE主目标失效。
-        if (!exclusionsChanged && !automaticTargetDisengaged && now < _nextEvaluationAtMs
+        // 副本状态变化或视线拒绝记忆更新可能在节流期内使当前目标或 AoE 主目标失效。
+        if (!exclusionsChanged && !blockedChanged && !currentBlocked && !aoeTargetBlocked && !automaticTargetDisengaged && now < _nextEvaluationAtMs
             && (!_aoeDecision.IsValid
                 || (!inDeepDungeon || IsEngaged(frame, _aoeDecision.ObjectId))
                     && _ranker.IsAllowedByDuty(frame, _aoeDecision.ObjectId)))
@@ -208,6 +214,20 @@ internal sealed class TargetSelectorService(
             return false;
 
         (_excludedTargets, _nextExcludedTargets) = (_nextExcludedTargets, _excludedTargets);
+        return true;
+    }
+
+    private bool RefreshBlockedTargets(in CombatFrame frame, long now)
+    {
+        _nextBlockedTargets.Clear();
+        foreach (ref readonly var entry in frame.BlockedTargets.Span)
+            if (entry.ExpiresAtMs > now)
+                _nextBlockedTargets.Add(entry.ObjectId);
+
+        if (_blockedTargets.SetEquals(_nextBlockedTargets))
+            return false;
+
+        (_blockedTargets, _nextBlockedTargets) = (_nextBlockedTargets, _blockedTargets);
         return true;
     }
 }

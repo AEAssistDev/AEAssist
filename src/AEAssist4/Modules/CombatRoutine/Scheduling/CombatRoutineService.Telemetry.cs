@@ -119,7 +119,7 @@ public sealed partial class CombatRoutineService
 
         CoreLogger.Info(
             $"ACR heartbeat: frames=+{published}pub/+{skipped}skip attempts=+{attemptDelta}{drift} skipReason={skipReason} "
-            + $"enabled={IsEnabled} paused={IsPaused} stopped={IsStopped} dead={_client.IsDead} betweenAreas={_auras.IsBetweenAreas()} inCombat={_auras.IsInCombat()} "
+            + $"enabled={IsEnabled} paused={IsPaused} stopped={IsStopped} suppressed={_execution.LastHostState.ActionsSuppressed} dead={_client.IsDead} betweenAreas={_auras.IsBetweenAreas()} inCombat={_auras.IsInCombat()} "
             + $"rotation={_rotation?.Key ?? "<none>"} epoch={_execution.Epoch} "
             + $"plan={plan?.State.ToString() ?? "Idle"}/{plan?.PlanKey ?? "-"} step={plan?.StepKey ?? "-"}#{plan?.StepIndex ?? -1} abort={plan?.AbortReason.ToString() ?? "-"} "
             + $"window[{windowText}] last={lastText} lastError={_execution.LastResult.ErrorCode} "

@@ -1,4 +1,6 @@
 using System.Text.Json.Nodes;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework.Diagnostics;
 using Xunit;
 
@@ -130,6 +132,71 @@ public sealed class DebugRpcProjectionTests
         Assert.True(array.Found);
         Assert.Equal(3, array.Node!.AsArray().Count);
         Assert.Empty(array.AvailableKeys);
+    }
+
+    [Fact]
+    public void VerdictsAndStateProjectCastCancelAttributionCastSettleHoldAndSuppression()
+    {
+        var scheduler = new CombatScheduler();
+        var castSpell = SchedulerScaffold.Intent(10, ActionLane.Gcd);
+        using var rotation = new ScriptedRotation([new("spell", ResolverLane.Gcd)], [ResolverResult.Execute(castSpell)]);
+        SchedulerScaffold.WithFrame(frame =>
+        {
+            scheduler.SetCastSettleHold(castSettleHold: true, bossModHoldCasts: false);
+            scheduler.NotifyCastCancelled(CastCancelReason.Movement, 3577, 7, 1_100, in frame, rotation, deliver: false);
+            scheduler.ExecuteFrame(
+                frame with { ActionStates = new[] { SchedulerScaffold.ItemState(castSpell.ActionKey, 0) with { CastTimeMs = 1500 } } },
+                SchedulerScaffold.State(1_100, gcd: 0) with { HoldCasts = true, ActionsSuppressed = true },
+                new Host(),
+                rotation,
+                true,
+                false);
+        }, nowMs: 1_100);
+
+        var config = new Configuration();
+        var provider = new CombatRoutineDebugStateProvider(new SnapshotOnlyService(scheduler), config);
+        var projector = new DebugProjector([provider]);
+
+        Assert.True(projector.Query("state.actionsSuppressed").Node!.GetValue<bool>());
+        Assert.Equal("Movement", projector.Query("verdicts.lastCastCancel.reason").Node!.GetValue<string>());
+        Assert.Equal(3577u, projector.Query("verdicts.lastCastCancel.actionId").Node!.GetValue<uint>());
+        Assert.Equal(7UL, projector.Query("verdicts.lastCastCancel.targetObjectId").Node!.GetValue<ulong>());
+        Assert.Equal(1_100L, projector.Query("verdicts.lastCastCancel.atMs").Node!.GetValue<long>());
+
+        // 模拟未被 ActionsSuppressed 暂停时的 CastSettleHold 拦截。
+        SchedulerScaffold.WithFrame(frame =>
+        {
+            scheduler.SetCastSettleHold(castSettleHold: true, bossModHoldCasts: false);
+            scheduler.ExecuteFrame(
+                frame with { ActionStates = new[] { SchedulerScaffold.ItemState(castSpell.ActionKey, 0) with { CastTimeMs = 1500 } } },
+                SchedulerScaffold.State(1_200, gcd: 0) with { HoldCasts = true },
+                new Host(),
+                rotation,
+                true,
+                false);
+        }, nowMs: 1_200);
+        provider = new CombatRoutineDebugStateProvider(new SnapshotOnlyService(scheduler), config);
+        projector = new DebugProjector([provider]);
+        Assert.Equal("CastSettleHold", projector.Query("verdicts.lastCastBlock.reason").Node!.GetValue<string>());
+        Assert.Equal(config.CombatRoutine.EffectiveCastSettleHoldMs, projector.Query("config.castSettleHoldMs").Node!.GetValue<int>());
+        Assert.Equal(config.CombatRoutine.CancelCastOnDeadTarget, projector.Query("config.cancelCastOnDeadTarget").Node!.GetValue<bool>());
+    }
+
+    private sealed class SnapshotOnlyService(CombatScheduler scheduler) : ICombatRoutineService
+    {
+        public bool IsEnabled { get; set; }
+        public bool IsPaused { get; set; }
+        public bool IsStopped { get; set; }
+        public bool IsAutoMitigationEnabled { get; set; }
+        public bool IsBurstEnabled { get; set; } = true;
+        public bool IsAoeEnabled { get; set; } = true;
+        public bool IsProactiveAttackEnabled { get; set; }
+        public CombatRoutineSnapshot Snapshot { get; } = new(
+            7, true, false, false, scheduler.Epoch, null, scheduler.LastWindow, scheduler.Attempts.ToArray(),
+            scheduler.PlanState, scheduler.LastResult, scheduler.Diagnostics.ToArray(), default,
+            scheduler.ActivePlanSnapshot, scheduler.LastFrame, scheduler.LastHostState, scheduler.Verdicts);
+        public ActionExecutionResult RequestSprint(string source = "ui-sprint") => default;
+        public bool InvokeNamedCommand(string name, string? invokerKey = null) => false;
     }
 
     // 假 provider：section 名 + 往 target 里写什么。`published: false` 冒充"这个 section 现在没内容"。

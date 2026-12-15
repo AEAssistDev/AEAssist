@@ -1,8 +1,20 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 
 namespace AEAssist4.CombatRoutine;
+
+// BossModReborn 单帧提示快照：保留既有标量字段并同步提供零分配 WorldHints 供宿主与包侧消费。
+internal readonly record struct BossModFrameHints(
+    long? RaidwideAtMs,
+    bool HoldCasts,
+    long? TankBusterAtMs,
+    long? MaxCastTimeMs,
+    bool ForceCancelCast,
+    bool SuppressActions,
+    long? KnockbackAtMs,
+    WorldHints WorldHints = default);
 
 // 在当前副本帧读取 BMR 提示；只保留 IPC 句柄与加载状态缓存，预测本身不跨帧缓存。
 internal sealed class BossModRebornIpc : IDisposable
@@ -10,14 +22,39 @@ internal sealed class BossModRebornIpc : IDisposable
     private const int StateUnknown = 0;
     private const int StateNotLoaded = 1;
     private const int StateLoaded = 2;
-    // BMR AIHints.SpecialMode.Pyretic = 1（热病 / 加速度炸弹类：停手并关闭自动攻击）。
+    // BMR AIHints.SpecialMode：1=Pyretic（热病），2=NoMovement（禁移动），3=Freezing（冻结）。
     private const int SpecialModePyretic = 1;
+    private const int SpecialModeNoMovement = 2;
+    private const int SpecialModeFreezing = 3;
+    private const int ChannelMovement = 0;
+    private const int ChannelTimelineRaidwide = 1;
+    private const int ChannelPredictedRaidwide = 2;
+    private const int ChannelTimelineTankBuster = 3;
+    private const int ChannelPredictedTankBuster = 4;
+    private const int ChannelMaxCastTime = 5;
+    private const int ChannelForceCancelCast = 6;
+    private const int ChannelForceCancelCastAi = 7;
+    private const int ChannelSpecialModeType = 8;
+    private const int ChannelSpecialModeIn = 9;
+    private const int ChannelTimelineKnockback = 10;
+    private const int ChannelPredictedKnockback = 11;
+    private const int ChannelTimelineDowntimeIn = 12;
+    private const int ChannelTimelineDowntimeEndIn = 13;
+    private const int ChannelTimelineVulnerableIn = 14;
+    private const int ChannelTimelineVulnerableEndIn = 15;
+    private const int ChannelShouldCleansePlayers = 16;
+    private const int ChannelForbiddenDirectionsCount = 17;
+    private const int ChannelIsPositionSafe = 18;
+    private const int ChannelIsDashSafe = 19;
+    private const int ChannelIsFixedDashSafe = 20;
+    private const int ChannelIsBackdashSafe = 21;
     // 与 BMR 默认热病保护阈值（1.0s）对齐；<= 0 表示机制已生效，同样需持续停手。
     internal const float PyreticSuppressLeadSeconds = 1f;
     internal const long KnockbackLeadMs = 3_000;
 
     private readonly IDalamudPluginInterface _plugins;
     private int _bmrLoadedState;
+    private uint _unavailableChannels;
     private bool _subscribed;
     private bool _disposed;
     private ICallGateSubscriber<bool>? _movement;
@@ -32,6 +69,16 @@ internal sealed class BossModRebornIpc : IDisposable
     private ICallGateSubscriber<float>? _specialModeIn;
     private ICallGateSubscriber<float>? _timelineKnockback;
     private ICallGateSubscriber<float>? _predictedKnockback;
+    private ICallGateSubscriber<float>? _timelineDowntimeIn;
+    private ICallGateSubscriber<float>? _timelineDowntimeEndIn;
+    private ICallGateSubscriber<float>? _timelineVulnerableIn;
+    private ICallGateSubscriber<float>? _timelineVulnerableEndIn;
+    private ICallGateSubscriber<bool>? _shouldCleansePlayers;
+    private ICallGateSubscriber<int>? _forbiddenDirectionsCount;
+    private ICallGateSubscriber<Vector3, bool>? _isPositionSafe;
+    private ICallGateSubscriber<bool>? _isDashSafe;
+    private ICallGateSubscriber<bool>? _isFixedDashSafe;
+    private ICallGateSubscriber<bool>? _isBackdashSafe;
 
     public BossModRebornIpc(IDalamudPluginInterface plugins)
     {
@@ -47,34 +94,86 @@ internal sealed class BossModRebornIpc : IDisposable
         }
     }
 
-    public (long? RaidwideAtMs, bool HoldCasts, long? TankBusterAtMs, long? MaxCastTimeMs, bool ForceCancelCast, bool SuppressActions, long? KnockbackAtMs) Read(in CombatFrame frame)
+    public BossModFrameHints Read(in CombatFrame frame)
     {
         if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
             return default;
 
-        var holdCasts = Read(ref _movement, "BossMod.Movement.IsMoving") == true;
-        var forceCancelCast = Read(ref _forceCancelCast, "BossMod.Hints.ForceCancelCastMechanic") == true
-            || Read(ref _forceCancelCastAi, "BossMod.Hints.ForceCancelCastMechanicAI") == true;
-        var suppressActions = Read(ref _specialModeType, "BossMod.Hints.SpecialModeType") == SpecialModePyretic
-            && Read(ref _specialModeIn, "BossMod.Hints.SpecialModeIn") is { } specialModeIn
-            && float.IsFinite(specialModeIn)
-            && specialModeIn <= PyreticSuppressLeadSeconds;
-        var castTime = Read(ref _maxCastTime, "BossMod.Hints.MaxCastTime") * 1000f;
+        var holdCasts = Read(ref _movement, "BossMod.Movement.IsMoving", ChannelMovement) == true;
+        var forceCancelCast = Read(ref _forceCancelCast, "BossMod.Hints.ForceCancelCastMechanic", ChannelForceCancelCast) == true
+            || Read(ref _forceCancelCastAi, "BossMod.Hints.ForceCancelCastMechanicAI", ChannelForceCancelCastAi) == true;
+        var specialModeType = Read(ref _specialModeType, "BossMod.Hints.SpecialModeType", ChannelSpecialModeType);
+        var specialModeIn = Read(ref _specialModeIn, "BossMod.Hints.SpecialModeIn", ChannelSpecialModeIn);
+        var imminentSpecialMode = WorldSpecialMode.None;
+        if (specialModeIn is { } modeIn && float.IsFinite(modeIn) && modeIn <= PyreticSuppressLeadSeconds)
+        {
+            imminentSpecialMode = specialModeType switch
+            {
+                SpecialModePyretic => WorldSpecialMode.Pyretic,
+                SpecialModeNoMovement => WorldSpecialMode.NoMovement,
+                SpecialModeFreezing => WorldSpecialMode.Freezing,
+                _ => WorldSpecialMode.None
+            };
+        }
+        var suppressActions = imminentSpecialMode is WorldSpecialMode.Pyretic or WorldSpecialMode.Freezing;
+        var castTime = Read(ref _maxCastTime, "BossMod.Hints.MaxCastTime", ChannelMaxCastTime) * 1000f;
         // float.MaxValue 表示不限制，0 表示只允许瞬发。向下取整，避免放行超过时限的读条。
         long? maxCastTimeMs = castTime is >= 0 and < long.MaxValue
             ? (long)MathF.Floor(castTime.Value)
             : null;
+        var nextDowntimeInMs = NormalizeSecondsToMs(Read(ref _timelineDowntimeIn, "BossMod.Timeline.NextDowntimeIn", ChannelTimelineDowntimeIn));
+        var nextDowntimeEndInMs = NormalizeSecondsToMs(Read(ref _timelineDowntimeEndIn, "BossMod.Timeline.NextDowntimeEndIn", ChannelTimelineDowntimeEndIn));
+        var nextVulnerableInMs = NormalizeSecondsToMs(Read(ref _timelineVulnerableIn, "BossMod.Timeline.NextVulnerableIn", ChannelTimelineVulnerableIn));
+        var nextVulnerableEndInMs = NormalizeSecondsToMs(Read(ref _timelineVulnerableEndIn, "BossMod.Timeline.NextVulnerableEndIn", ChannelTimelineVulnerableEndIn));
+        var shouldCleansePlayers = Read(ref _shouldCleansePlayers, "BossMod.Hints.ShouldCleansePlayers", ChannelShouldCleansePlayers) == true;
+        var forbiddenDirectionsActive = Read(ref _forbiddenDirectionsCount, "BossMod.Hints.ForbiddenDirectionsCount", ChannelForbiddenDirectionsCount) > 0;
+        var isPositionSafe = frame.Player.PositionYalms is { } playerPos
+            ? Read(ref _isPositionSafe, "BossMod.Hints.IsPositionSafe", playerPos, ChannelIsPositionSafe)
+            : null;
+        bool? isDashSafe;
+        bool? isFixedDashSafe;
+        bool? isBackdashSafe;
+        if (imminentSpecialMode == WorldSpecialMode.NoMovement)
+        {
+            isDashSafe = false;
+            isFixedDashSafe = false;
+            isBackdashSafe = false;
+        }
+        else
+        {
+            isDashSafe = Read(ref _isDashSafe, "BossMod.Hints.IsDashSafe", ChannelIsDashSafe);
+            isFixedDashSafe = Read(ref _isFixedDashSafe, "BossMod.Hints.IsFixedDashSafe", ChannelIsFixedDashSafe);
+            isBackdashSafe = Read(ref _isBackdashSafe, "BossMod.Hints.IsBackdashSafe", ChannelIsBackdashSafe);
+        }
+
+        var worldHints = new WorldHints
+        {
+            IsAvailable = true,
+            MaxCastTimeMs = maxCastTimeMs,
+            NextDowntimeInMs = nextDowntimeInMs,
+            NextDowntimeEndInMs = nextDowntimeEndInMs,
+            NextVulnerableInMs = nextVulnerableInMs,
+            NextVulnerableEndInMs = nextVulnerableEndInMs,
+            ImminentSpecialMode = imminentSpecialMode,
+            ForbiddenDirectionsActive = forbiddenDirectionsActive,
+            ShouldCleansePlayers = shouldCleansePlayers,
+            IsPositionSafe = isPositionSafe,
+            IsDashSafe = isDashSafe,
+            IsFixedDashSafe = isFixedDashSafe,
+            IsBackdashSafe = isBackdashSafe
+        };
+
         if (frame.Encounter.InCombat != true)
-            return (null, holdCasts, null, maxCastTimeMs, forceCancelCast, suppressActions, null);
+            return new(null, holdCasts, null, maxCastTimeMs, forceCancelCast, suppressActions, null, worldHints);
 
         var now = frame.Header.SampledAtMs;
-        var raidwide = ImpactAt(now, Read(ref _timelineRaidwide, "BossMod.Timeline.NextRaidwideIn"),
-            Read(ref _predictedRaidwide, "BossMod.Hints.NextRaidwideDamageIn"), IncomingDamageMitigation.LeadMs);
-        var tankBuster = ImpactAt(now, Read(ref _timelineTankBuster, "BossMod.Timeline.NextTankbusterIn"),
-            Read(ref _predictedTankBuster, "BossMod.Hints.NextTankbusterDamageIn"), IncomingDamageMitigation.TankBusterLeadMs);
-        var knockback = ImpactAt(now, Read(ref _timelineKnockback, "BossMod.Timeline.NextKnockbackIn"),
-            Read(ref _predictedKnockback, "BossMod.Hints.NextKnockbackIn"), KnockbackLeadMs);
-        return (raidwide, holdCasts, tankBuster, maxCastTimeMs, forceCancelCast, suppressActions, knockback);
+        var raidwide = ImpactAt(now, Read(ref _timelineRaidwide, "BossMod.Timeline.NextRaidwideIn", ChannelTimelineRaidwide),
+            Read(ref _predictedRaidwide, "BossMod.Hints.NextRaidwideDamageIn", ChannelPredictedRaidwide), IncomingDamageMitigation.LeadMs);
+        var tankBuster = ImpactAt(now, Read(ref _timelineTankBuster, "BossMod.Timeline.NextTankbusterIn", ChannelTimelineTankBuster),
+            Read(ref _predictedTankBuster, "BossMod.Hints.NextTankbusterDamageIn", ChannelPredictedTankBuster), IncomingDamageMitigation.TankBusterLeadMs);
+        var knockback = ImpactAt(now, Read(ref _timelineKnockback, "BossMod.Timeline.NextKnockbackIn", ChannelTimelineKnockback),
+            Read(ref _predictedKnockback, "BossMod.Hints.NextKnockbackIn", ChannelPredictedKnockback), KnockbackLeadMs);
+        return new(raidwide, holdCasts, tankBuster, maxCastTimeMs, forceCancelCast, suppressActions, knockback, worldHints);
     }
 
     public void Dispose()
@@ -95,10 +194,14 @@ internal sealed class BossModRebornIpc : IDisposable
             }
         }
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
+        Volatile.Write(ref _unavailableChannels, 0);
     }
 
-    private void OnActivePluginsChanged(IActivePluginsChangedEventArgs _) =>
+    private void OnActivePluginsChanged(IActivePluginsChangedEventArgs _)
+    {
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
+        Volatile.Write(ref _unavailableChannels, 0);
+    }
 
     private bool IsLoaded()
     {
@@ -122,11 +225,28 @@ internal sealed class BossModRebornIpc : IDisposable
         return loaded;
     }
 
-    private T? Read<T>(ref ICallGateSubscriber<T>? subscriber, string channel) where T : struct
+    private T? Read<T>(ref ICallGateSubscriber<T>? subscriber, string channel, int channelIndex) where T : struct
     {
+        var mask = 1u << channelIndex;
+        if ((Volatile.Read(ref _unavailableChannels) & mask) != 0)
+            return null;
+
+        if (subscriber is null)
+        {
+            try
+            {
+                subscriber = _plugins.GetIpcSubscriber<T>(channel);
+            }
+            catch (Exception)
+            {
+                // 通道缺失或签名不匹配时记住直至插件变化，避免稳态帧反复抛异常造成堆分配。
+                Volatile.Write(ref _unavailableChannels, Volatile.Read(ref _unavailableChannels) | mask);
+                return null;
+            }
+        }
+
         try
         {
-            subscriber ??= _plugins.GetIpcSubscriber<T>(channel);
             return subscriber is { HasFunction: true } ? subscriber.InvokeFunc() : null;
         }
         catch (Exception)
@@ -134,6 +254,44 @@ internal sealed class BossModRebornIpc : IDisposable
             // 插件重载、缺接口或外部回调失败时丢弃该提示。
             return null;
         }
+    }
+
+    private T? Read<TArg, T>(ref ICallGateSubscriber<TArg, T>? subscriber, string channel, TArg arg, int channelIndex) where T : struct
+    {
+        var mask = 1u << channelIndex;
+        if ((Volatile.Read(ref _unavailableChannels) & mask) != 0)
+            return null;
+
+        if (subscriber is null)
+        {
+            try
+            {
+                subscriber = _plugins.GetIpcSubscriber<TArg, T>(channel);
+            }
+            catch (Exception)
+            {
+                Volatile.Write(ref _unavailableChannels, Volatile.Read(ref _unavailableChannels) | mask);
+                return null;
+            }
+        }
+
+        try
+        {
+            return subscriber is { HasFunction: true } ? subscriber.InvokeFunc(arg) : null;
+        }
+        catch (Exception)
+        {
+            // 插件重载、缺接口或外部回调失败时丢弃该提示。
+            return null;
+        }
+    }
+
+    private static long? NormalizeSecondsToMs(float? seconds)
+    {
+        if (seconds is not { } value || !float.IsFinite(value) || value <= 0f || value >= long.MaxValue / 1000f)
+            return null;
+        var ms = Math.Round(value * 1000d);
+        return ms >= long.MaxValue ? null : (long)ms;
     }
 
     private static long Normalize(float? seconds, long leadMs) =>

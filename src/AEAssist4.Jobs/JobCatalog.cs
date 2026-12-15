@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Jobs;
@@ -35,6 +36,7 @@ public static class JobCatalog
 
     private static readonly IJobDefinition?[] ByJob = Index(job => (int)job.Job);
     private static readonly IJobDefinition?[] ByGauge = Index(job => (int)job.GaugeKind);
+    private static readonly FrozenDictionary<uint, float> AnimationLocksByActionId = IndexAnimationLocks();
 
     /// <summary>按游戏职业查询，未支持的职业返回 null。</summary>
     public static IJobDefinition? For(JobId job) => (uint)job < ByJob.Length ? ByJob[(int)job] : null;
@@ -44,6 +46,16 @@ public static class JobCatalog
 
     /// <summary>按量谱类型查询，未知类型返回 null。</summary>
     public static IJobDefinition? ForGauge(JobGaugeKind kind) => (uint)kind < ByGauge.Length ? ByGauge[(int)kind] : null;
+
+    /// <summary>按动作或道具 ID 查询职业定义声明的固有动画锁（毫秒）；未收录时返回 false。</summary>
+    public static bool TryGetAnimationLockMs(uint actionId, out float animationLockMs)
+    {
+        if (actionId != 0 && AnimationLocksByActionId.TryGetValue(actionId, out animationLockMs))
+            return true;
+
+        animationLockMs = 0f;
+        return false;
+    }
 
     private static IJobDefinition?[] Index(Func<IJobDefinition, int> key)
     {
@@ -56,5 +68,39 @@ public static class JobCatalog
             entries[index] = job;
         }
         return entries;
+    }
+
+    private static FrozenDictionary<uint, float> IndexAnimationLocks()
+    {
+        var map = new Dictionary<uint, float>();
+        foreach (var job in All)
+        {
+            var actions = job.World.Actions;
+            for (var index = 0; index < actions.Count; index++)
+                RecordAnimationLock(map, actions[index]);
+
+            if (job.World.Potion is { } potion)
+                RecordAnimationLock(map, potion);
+        }
+
+        return map.ToFrozenDictionary();
+    }
+
+    private static void RecordAnimationLock(Dictionary<uint, float> map, in SimulatedActionSpec spec)
+    {
+        if (spec.AnimationLockMs <= 0f)
+            return;
+
+        Record(map, spec.ActionId, spec.AnimationLockMs);
+        Record(map, spec.CanonicalId, spec.AnimationLockMs);
+        Record(map, spec.ReplacementInto, spec.AnimationLockMs);
+
+        static void Record(Dictionary<uint, float> map, uint id, float lockMs)
+        {
+            if (id == 0)
+                return;
+            if (!map.TryGetValue(id, out var existing) || lockMs > existing)
+                map[id] = lockMs;
+        }
     }
 }
