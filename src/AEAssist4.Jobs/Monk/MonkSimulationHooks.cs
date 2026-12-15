@@ -95,6 +95,10 @@ internal sealed class MonkSimulationHooks : IJobSimulationHooks
                 mutator.ApplyPlayerStatus(FormlessFistStatus, FormDurationMs);
                 return;
 
+            case PerfectBalanceId:
+                ClearForms(mutator);
+                return;
+
             case FiresReplyId:
                 ClearForms(mutator);
                 mutator.ApplyPlayerStatus(FormlessFistStatus, FormDurationMs);
