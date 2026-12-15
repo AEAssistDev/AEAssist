@@ -17,6 +17,16 @@ internal static class ReaperSettings
     public const string HotkeyTrueNorth = ReaperCommands.CommandUtilTrueNorth;
     public const string HotkeyArmsLength = ReaperCommands.CommandUtilAntiKb;
 
+    public const string MutCountdownPullOn = "mut.countdown_pull.on";
+    public const string MutCountdownPullOff = "mut.countdown_pull.off";
+    public const string MutAutoSoulsowOn = "mut.auto_soulsow.on";
+    public const string MutPotionOff = "mut.potion.off";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
+
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
 
@@ -87,6 +97,30 @@ internal static class ReaperSettings
                 new Binding(BindingKind.Command, HotkeyArmsLength),
                 iconActionId: ArmsLength.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutCountdownPullOn, CountdownPull, SettingValue.FromBool(true), "Enable countdown Harpe pull on boss targets")
+            .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable countdown Harpe pull")
+            .AddMutation(MutAutoSoulsowOn, AutoSoulsow, SettingValue.FromBool(true), "Enable out-of-combat Soulsow preparation")
+            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutCountdownPullOn,
+                MutAutoSoulsowOn,
+                MutDungeonSaveBurstOff)
+            .AddPreset(
+                PresetDungeon,
+                MutCountdownPullOff,
+                MutAutoSoulsowOn,
+                MutDungeonSaveBurstOn,
+                MutPotionOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.rpr.changelog.4_2_0.title",
+                "ai.rpr.changelog.4_2_0.burst",
+                "ai.rpr.changelog.4_2_0.dungeon",
+                "ai.rpr.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

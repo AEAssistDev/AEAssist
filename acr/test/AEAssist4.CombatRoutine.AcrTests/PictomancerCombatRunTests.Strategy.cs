@@ -1,6 +1,8 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Jobs.Pictomancer;
 using AEAssist4.Simulation;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static AEAssist4.Jobs.Pictomancer.PictomancerJobFacts;
 
@@ -251,5 +253,102 @@ public sealed partial class PictomancerCombatRunTests
         var bossDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](bossFrame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, bossDecision.Outcome);
         Assert.Equal("starry-muse", bossDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonTrashMotionSettledGuardAppliesEvenWithSaveBurstDisabledWhileBossIsExempt()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var disabledBurstCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["dungeon-save-burst"] = SettingValue.FromBool(false)
+        });
+        var healthyPack = BuildHostilePack(3, inCombat: true, hp: 100_000, maxHp: 100_000);
+        var gauge = new PictomancerGauge(0, 0,
+            PictomancerCanvasFlags.Wing | PictomancerCanvasFlags.Weapon | PictomancerCanvasFlags.Landscape,
+            PictomancerCreatureFlags.None);
+
+        var movingFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 1_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: true,
+            isDungeon: true, inBossBattle: false, entities: healthyPack);
+        frozen.Update?.Invoke(movingFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](movingFrame, disabledBurstCtx), "starry-muse");
+
+        var stopStartFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 2_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
+            isDungeon: true, inBossBattle: false, entities: healthyPack);
+        frozen.Update?.Invoke(stopStartFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](stopStartFrame, disabledBurstCtx), "starry-muse");
+
+        var settledFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 3_500,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
+            isDungeon: true, inBossBattle: false, entities: healthyPack);
+        frozen.Update?.Invoke(settledFrame, lifecycleCtx);
+        var settledDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](settledFrame, disabledBurstCtx);
+        Assert.Equal(ResolverOutcome.Execute, settledDecision.Outcome);
+        Assert.Equal("starry-muse", settledDecision.Intent.ActionKey.Value);
+
+        // Boss 战不受小怪停稳计时限制，刚停步当帧即可释放星空。
+        frozen.Update?.Invoke(movingFrame, lifecycleCtx);
+        var bossTarget = new[]
+        {
+            new EntitySnapshot(Dummy, 1, CombatEntityCategory.Hostile, new System.Numerics.Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 1_000_000, 1_000_000, 0, 0, null, IsDummy: false)
+            { IsBoss = true }
+        };
+        var bossFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, nowMs: 2_000,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true, moving: false,
+            isDungeon: true, inBossBattle: true, entities: bossTarget);
+        frozen.Update?.Invoke(bossFrame, lifecycleCtx);
+        var bossDecision = frozen.ResolverHandlers["Ogcd:pictomancer-ogcd"](bossFrame, disabledBurstCtx);
+        Assert.Equal(ResolverOutcome.Execute, bossDecision.Outcome);
+        Assert.Equal("starry-muse", bossDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DualPresetsSwitchSettingsAndAffectDungeonTrashBurstBehavior()
+    {
+        Run(100, enemyCount: 1, duration: 0, inspectRotation: (rotation, epoch) =>
+        {
+            var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+            var burstGauge = new PictomancerGauge(0, 0,
+                PictomancerCanvasFlags.Wing | PictomancerCanvasFlags.Weapon | PictomancerCanvasFlags.Landscape,
+                PictomancerCreatureFlags.MadeenPortrait);
+
+            var settleFrame = BuildResolverFrame(rotation.ActionCatalog, burstGauge, inCombat: true, nowMs: 1_000,
+                canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+                isDungeon: true, inBossBattle: false, entities: dyingPack);
+            rotation.OnUpdate(settleFrame, epoch);
+
+            var dyingOgcdFrame = BuildResolverFrame(rotation.ActionCatalog, burstGauge, inCombat: true, nowMs: 3_000,
+                canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+                isDungeon: true, inBossBattle: false, entities: dyingPack);
+            rotation.OnUpdate(dyingOgcdFrame, epoch);
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            loaded.Ui.PublishFrame();
+            Assert.True(loaded.Ui.ContractSettings["countdown-pull"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-paint"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var highEndDecision = rotation.Resolve(dyingOgcdFrame, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, highEndDecision.Outcome);
+            Assert.Equal("starry-muse", highEndDecision.Intent.ActionKey.Value);
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["countdown-pull"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-paint"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var dungeonDecision = rotation.Resolve(dyingOgcdFrame, ogcdKey, epoch);
+            AssertNotAction(dungeonDecision, "starry-muse");
+        });
     }
 }

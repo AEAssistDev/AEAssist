@@ -10,6 +10,17 @@ internal static class SamuraiSettings
     public const string Potion = "potion";
     public const string CountdownPull = "countdown-pull";
     public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string HoldGyotenWhileMoving = "hold-gyoten-moving";
+
+    public const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
+    public const string MutPotionOff = "mut.potion.off";
+    public const string MutCountdownPullOff = "mut.countdown_pull.off";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutHoldGyotenMovingOn = "mut.hold_gyoten_moving.on";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string OverlayPaneControls = "controls";
 
@@ -51,6 +62,37 @@ internal static class SamuraiSettings
                 sectionKey: "ai.sam.section.dungeon", // 副本与日随
                 descriptionKey: "ai.sam.dungeon_save_burst_hint",
                 includeInOverlay: true)
+            .AddToggleSetting(
+                HoldGyotenWhileMoving,
+                "ai.sam.hold_gyoten_moving", // 移动时暂缓必杀剑·晓天突进
+                defaultValue: true,
+                sectionKey: "ai.sam.section.combat", // 战斗控制
+                descriptionKey: "ai.sam.hold_gyoten_moving_hint")
+            .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable automatic True North for Gekko and Kasha positionals")
+            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
+            .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable automatic countdown Enpi pull")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and Higanbana on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddMutation(MutHoldGyotenMovingOn, HoldGyotenWhileMoving, SettingValue.FromBool(true), "Hold Gyoten while moving")
+            .AddPreset(
+                PresetHighEnd,
+                MutAutoTrueNorthOn,
+                MutDungeonSaveBurstOff,
+                MutHoldGyotenMovingOn)
+            .AddPreset(
+                PresetDungeon,
+                MutAutoTrueNorthOn,
+                MutDungeonSaveBurstOn,
+                MutHoldGyotenMovingOn,
+                MutPotionOff,
+                MutCountdownPullOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.sam.changelog.4_2_0.title",
+                "ai.sam.changelog.4_2_0.safety",
+                "ai.sam.changelog.4_2_0.dungeon",
+                "ai.sam.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

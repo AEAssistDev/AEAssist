@@ -69,6 +69,8 @@ public sealed class ReaperCombatRunTests
     private const uint ArcaneCircleStatus = 2599;
     private const uint EnhancedHarpeStatus = 2859;
     private const uint ExecutionerStatus = 3858;
+    private const uint PerfectioParataStatus = 3860;
+    private const uint IdealHostStatus = 3905;
     private const uint FeintStatus = 1195;
 
     [Fact]
@@ -675,6 +677,192 @@ public sealed class ReaperCombatRunTests
             statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
             actionOverride: state => ConfigureStates(state, 1, 20_000));
         Assert.Equal("arcane-circle", ogcd(bossOgcdFrame, emptyCtx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void CommunioAndPerfectioProtectAgainstMovingConsumptionAndEnshroudOverwrite()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 夜游魂 1 层且站定：即使目标缺少死亡烙印，也优先打出团契而非补死亡之影。
+        var communioOverDdFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 1, 10_000),
+            distance: 2.5f,
+            moving: false,
+            statuses: new[] { new StatusSnapshot(1, EnshroudedStatus, 1, 10_000, 1) },
+            actionOverride: state => state.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId
+                ? state with { IsUsable = false }
+                : state);
+        var communioResult = gcd(communioOverDdFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, communioResult.Outcome);
+        Assert.Equal("communio", communioResult.Intent.ActionKey.Value);
+
+        // 2. 夜游魂 1 层且移动中（非临期）：即使处于近战范围内，也禁止用虚空/交错收割吃掉最后 1 层导致失去团契。
+        var movingMeleeLastStackFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 1, 10_000),
+            distance: 2.5f,
+            moving: true,
+            statuses: new[]
+            {
+                new StatusSnapshot(1, EnshroudedStatus, 1, 10_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            },
+            actionOverride: state => state.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId
+                ? state with { IsUsable = false }
+                : state);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(movingMeleeLastStackFrame, ctx).Outcome);
+
+        // 3. 持有完人预备且死亡烙印处于续期窗口（<=5.5s）或持有夜游魂衣预备时：先出完人；神秘环冷却中时阻塞夜游魂衣/暴食/隐匿防顶完人。
+        var perfectioProtectionStatuses = new[]
+        {
+            new StatusSnapshot(1, PerfectioParataStatus, 1, 20_000, 1),
+            new StatusSnapshot(1, IdealHostStatus, 1, 20_000, 1),
+            new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 3_000, 1)
+        };
+        var perfectioGcdFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(80, 50, 0, 0, 0),
+            distance: 2.5f,
+            statuses: perfectioProtectionStatuses,
+            actionOverride: state => state.CanonicalId == ArcaneCircleId
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : state);
+        var perfectioResult = gcd(perfectioGcdFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, perfectioResult.Outcome);
+        Assert.Equal("perfectio", perfectioResult.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(perfectioGcdFrame, ctx).Outcome);
+
+        // 4. 远离近战（10m）且目标无死亡烙印：立即优先打出 25m 完人，不空等近战补死亡之影而退化为勾刃。
+        var rangedPerfectioFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 10f,
+            statuses: new[] { new StatusSnapshot(1, PerfectioParataStatus, 1, 20_000, 1) },
+            actionOverride: state => state.CanonicalId is PlentifulHarvestId or HarvestMoonId
+                ? state with { IsUsable = false }
+                : state);
+        var rangedPerfectioResult = gcd(rangedPerfectioFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, rangedPerfectioResult.Outcome);
+        Assert.Equal("perfectio", rangedPerfectioResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void GluttonyPrioritizesOverBloodStalkUnlessSoulAtCapAndPoolsPreBurstShroud()
+    {
+        var frozen = FreezeReaperRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 暴食就绪且神秘环未临近时，暴食优先于隐匿挥割。
+        var gluttonyReadyFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(80, 20, 0, 0, 0),
+            statuses: new[] { new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1) },
+            actionOverride: state => state.CanonicalId == ArcaneCircleId
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 15_000 }
+                : state);
+        Assert.Equal("gluttony", ogcd(gluttonyReadyFrame, ctx).Intent.ActionKey.Value);
+
+        // 2. 暴食冷却 <= 4.5s 且红魂 80 未满时，隐匿挥割让路等待暴食；红魂满 100 时立即泄魂防溢出。
+        var gluttonySoonHoldFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(80, 20, 0, 0, 0),
+            statuses: new[] { new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1) },
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 15_000 },
+                GluttonyId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_000 },
+                _ => state
+            });
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(gluttonySoonHoldFrame, ctx).Outcome);
+
+        var soulAtCapFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(100, 20, 0, 0, 0),
+            statuses: new[] { new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1) },
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 15_000 },
+                GluttonyId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_000 },
+                _ => state
+            });
+        Assert.Equal("blood-stalk", ogcd(soulAtCapFrame, ctx).Intent.ActionKey.Value);
+
+        // 3. 神秘环前 10s 保留 50 魂衣用于双附体；临近神秘环 <= 3.5s 时提前进入第一次夜游魂衣。
+        var holdShroudFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(30, 50, 0, 0, 0),
+            statuses: new[] { new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1) },
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 10_000 },
+                GluttonyId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 10_000 },
+                _ => state
+            });
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(holdShroudFrame, ctx).Outcome);
+
+        var preBurstEnshroudFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(30, 50, 0, 0, 0),
+            statuses: new[] { new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1) },
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 3_000 },
+                GluttonyId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 10_000 },
+                _ => state
+            });
+        Assert.Equal("enshroud", ogcd(preBurstEnshroudFrame, ctx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DualPresetsAndDungeonSaveBurstToggleWorkWithoutExtraHotkeys()
+    {
+        var frozen = FreezeReaperRotation();
+        var ui = Assert.IsType<RotationUi>(frozen.Ui);
+        Assert.Equal(4, ui.Hotkeys.Count);
+        Assert.Equal("4.2.0", ui.Changelog[0].Version);
+
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
+        var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
+
+        Assert.Contains("mut.dungeon_save_burst.off", highEnd.MutationKeys);
+        Assert.Contains("mut.countdown_pull.on", highEnd.MutationKeys);
+        Assert.False(mutations["mut.dungeon_save_burst.off"].Value.Bool);
+        Assert.True(mutations["mut.countdown_pull.on"].Value.Bool);
+
+        Assert.Contains("mut.dungeon_save_burst.on", dungeon.MutationKeys);
+        Assert.Contains("mut.countdown_pull.off", dungeon.MutationKeys);
+        Assert.Contains("mut.potion.off", dungeon.MutationKeys);
+        Assert.True(mutations["mut.dungeon_save_burst.on"].Value.Bool);
+        Assert.False(mutations["mut.countdown_pull.off"].Value.Bool);
+        Assert.False(mutations["mut.potion.off"].Value.Bool);
+
+        // 显式关闭 dungeon-save-burst（对应 preset.high_end）时，低血量副本目标允许补死亡烙印，验证 SettingQuery 读取生效。
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var dyingFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            actionOverride: state => state.CanonicalId is PerfectioId or PlentifulHarvestId or CommunioId
+                ? state with { IsUsable = false }
+                : state);
+
+        var highEndCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["dungeon-save-burst"] = SettingValue.FromBool(false)
+        });
+        Assert.Equal("shadow-of-death", gcd(dyingFrame, highEndCtx).Intent.ActionKey.Value);
     }
 
     private static FrozenRotation FreezeReaperRotation()

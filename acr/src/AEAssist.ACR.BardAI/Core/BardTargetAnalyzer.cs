@@ -82,11 +82,9 @@ public static class BardTargetAnalyzer
                     continue;
                 if (candidate.IsHostile != true || candidate.IsTargetable != true || candidate.IsDead != false)
                     continue;
-                if (FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is { } dist && dist > WeaponRangeYalms)
-                    continue;
-                if (!TargetQuery.IsReachableOrUnknown(frame, stormKey, id)
-                    || !TargetQuery.IsReachableOrUnknown(frame, causticKey, id)
-                    || !TargetQuery.IsReachableOrUnknown(frame, ironJawsKey, id))
+                if (!TargetQuery.CanReach(frame, stormKey, in candidate, WeaponRangeYalms)
+                    || !TargetQuery.CanReach(frame, causticKey, in candidate, WeaponRangeYalms)
+                    || !TargetQuery.CanReach(frame, ironJawsKey, in candidate, WeaponRangeYalms))
                     continue;
                 if (timeline.IsDotBlacklisted(candidate.DataId) || IsDyingTarget(in candidate, timeline, timelineNowMs))
                     continue;
@@ -142,12 +140,13 @@ public static class BardTargetAnalyzer
     private static int CountConeHits(ICombatFrame frame, in EntitySnapshot primary, ReadOnlySpan<EntitySnapshot> entities)
     {
         var coneKey = BardActions.EntryOf(BardAction.Ladonsbite).Key;
-        if (!TargetQuery.IsReachableOrUnknown(frame, coneKey, primary.ObjectId))
-            return 0;
-
         var player = frame.Player;
         if (player.PositionYalms is not { } origin || primary.PositionYalms is not { } targetPos)
-            return primary.IsHostile == true ? 1 : 0;
+        {
+            return primary.IsHostile == true && TargetQuery.IsReachableOrUnknown(frame, coneKey, primary.ObjectId)
+                ? 1
+                : 0;
+        }
 
         var delta = targetPos - origin;
         var facing = delta.X != 0f || delta.Z != 0f
@@ -155,7 +154,7 @@ public static class BardTargetAnalyzer
             : player.FacingRadians ?? 0f;
 
         var cone = new AoeCone(origin, facing, AoeConeRangeYalms, AoeConeHalfAngleRadians);
-        if (!cone.Contains(primary))
+        if (!TargetQuery.CanReach(frame, coneKey, primary.ObjectId, cone.Contains(primary)))
             return 0;
 
         var count = 0;

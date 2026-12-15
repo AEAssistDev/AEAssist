@@ -15,7 +15,7 @@ internal static class BeastmasterPolicy
     private const long KinshipSpendGuardMs = 1_500;
     private const float PreQueueRangeBufferYalms = 0.75f;
 
-    public static ResolverResult Always(ICombatFrame frame, IResolverContext context)
+    public static ResolverResult Always(ICombatFrame frame, IResolverContext? context)
     {
         var window = frame.ExecutionWindow;
         var prePull = frame.Encounter.InCombat != true;
@@ -24,7 +24,7 @@ internal static class BeastmasterPolicy
 
         if ((!window.CanSubmitOgcd && !window.CanSubmitIdleOgcd)
             || !TryLevel(frame, out _)
-            || !context.ReadBool(BeastmasterSettings.AutoSummonBattlehorn)
+            || !SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.AutoSummonBattlehorn, true)
             || frame.JobGauge?.Beastmaster is not { ActiveBattlehorn: 0 }
             || !Ready(frame, Battlehorn1))
         {
@@ -37,7 +37,7 @@ internal static class BeastmasterPolicy
 
     public static ResolverResult Gcd(
         ICombatFrame frame,
-        IResolverContext context,
+        IResolverContext? context,
         BeastmasterDefense defense,
         AcrTimelineView? timeline = null,
         TimelineSchedule? schedule = null)
@@ -66,19 +66,20 @@ internal static class BeastmasterPolicy
         var effectiveCaptureRange = applyPreQueueMargin ? MathF.Max(0.5f, CaptureRange - PreQueueRangeBufferYalms) : CaptureRange;
         var withinMeleeRange = distance is { } meleeDistance && meleeDistance <= effectiveMeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
+        var packDying = IsDyingDungeonPack(frame, context, target);
 
-        if (!frame.IsProactiveAttack && context.ReadBool(BeastmasterSettings.AutoCapture)
+        if (!frame.IsProactiveAttack && SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.AutoCapture, false)
             && target is { IsBoss: not true, IsDummy: not true }
             && FrameQuery.HpPercent(target.Value) is <= 30
             && FrameQuery.Status(frame, target.Value.ObjectId, CapturableDebuffStatus) is null
-            && ReadyOnTarget(frame, Capture, target, distance is { } capDist && capDist <= effectiveCaptureRange, allowFallbackReach: !applyPreQueueMargin))
+            && ReadyOnTarget(frame, Capture, target, distance is { } capDist && capDist <= effectiveCaptureRange))
         {
             return IntentBuild.Gcd(Capture.Key, hostile);
         }
 
         var gauge = frame.JobGauge?.Beastmaster;
-        if (!frame.IsProactiveAttack && gauge is { TpGauge: >= TpCost }
-            && PickInstinctualAxe(frame, level, gauge.Value.CurrentAffinity, target, withinMeleeRange, allowFallbackReach: !applyPreQueueMargin) is { } axe)
+        if (!frame.IsProactiveAttack && !packDying && gauge is { TpGauge: >= TpCost }
+            && PickInstinctualAxe(frame, level, gauge.Value.CurrentAffinity, target, withinMeleeRange) is { } axe)
         {
             return IntentBuild.Gcd(axe.Key, hostile);
         }
@@ -88,27 +89,27 @@ internal static class BeastmasterPolicy
             && combo == 0
             && target is not null
             && withinMeleeRange
-            && context.ReadBool(BeastmasterSettings.AutoBeastTech)
+            && SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.AutoBeastTech, false)
             && defense.CanUseAutoBeastTech(frame)
             && Ready(frame, BeastTech))
         {
             return IntentBuild.Gcd(BeastTech.Key, ActionTarget.Self);
         }
 
-        if (combo == Bite.CanonicalId && ReadyOnTarget(frame, ShieldSplitter, target, withinMeleeRange, allowFallbackReach: queueLeadMs == 0))
+        if (combo == Bite.CanonicalId && ReadyOnTarget(frame, ShieldSplitter, target, withinMeleeRange))
             return IntentBuild.Gcd(ShieldSplitter.Key, hostile);
 
-        if (combo == Smash.CanonicalId && ReadyOnTarget(frame, Bite, target, withinMeleeRange, allowFallbackReach: queueLeadMs == 0))
+        if (combo == Smash.CanonicalId && ReadyOnTarget(frame, Bite, target, withinMeleeRange))
             return IntentBuild.Gcd(Bite.Key, hostile);
 
-        return ReadyOnTarget(frame, Smash, target, withinMeleeRange, allowFallbackReach: queueLeadMs == 0)
+        return ReadyOnTarget(frame, Smash, target, withinMeleeRange)
             ? IntentBuild.Gcd(Smash.Key, hostile)
             : ResolverResult.NoDecision;
     }
 
     public static ResolverResult Ogcd(
         ICombatFrame frame,
-        IResolverContext context,
+        IResolverContext? context,
         AcrTimelineView? timeline = null,
         TimelineSchedule? schedule = null)
     {
@@ -122,7 +123,8 @@ internal static class BeastmasterPolicy
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var melee = CanReach(frame, Smash, target, distance is <= MeleeRange);
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
-        var hits = NearbyTargets(frame);
+        var hits = NearbyTargets(frame, target);
+        var packDying = IsDyingDungeonPack(frame, context, target);
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
@@ -143,24 +145,26 @@ internal static class BeastmasterPolicy
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
 
         if (canTargetHostileOgcd
+            && !packDying
             && hasFamiliar
             && gauge is { PetTpGauge: >= PetTpCost }
-            && ReadyOnTarget(frame, SignatureMove, target, distance is { } sigDist && sigDist <= SignatureMoveRange - rangeMargin, allowFallbackReach: !applyPreQueueMargin))
+            && ReadyOnTarget(frame, SignatureMove, target, distance is { } sigDist && sigDist <= SignatureMoveRange - rangeMargin))
         {
             return IntentBuild.Ogcd(SignatureMove.Key, target: hostile);
         }
 
         if (!frame.BurstDisabled
+            && !packDying
             && melee
             && target is ({ IsBoss: true } or { IsDummy: true })
             && (raid.RemainingMs > ProcMarginMs || BeastmasterPartyBurst.Phase(frame) is <= 22_000)
-            && context.ReadBool(BeastmasterSettings.Potion)
+            && SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.Potion, false)
             && FrameQuery.ActionReady(frame, Potion.Key))
         {
             return IntentBuild.Potion(Potion.Key);
         }
 
-        if (hasFamiliar && Ready(frame, Cheering))
+        if (!packDying && hasFamiliar && Ready(frame, Cheering))
         {
             var natural = gauge?.NaturalInstinct ?? 0;
             var petTp = gauge?.PetTpGauge ?? 0;
@@ -172,7 +176,7 @@ internal static class BeastmasterPolicy
                 return SelfOgcd(Cheering);
         }
 
-        if (Ready(frame, Encouragement))
+        if (!packDying && Ready(frame, Encouragement))
         {
             var mastered = gauge?.MasteredInstinct ?? 0;
             var tp = gauge?.TpGauge ?? 0;
@@ -195,10 +199,11 @@ internal static class BeastmasterPolicy
             return SelfOgcd(Borrow);
         }
 
-        if (canSpendKinship && Ready(frame, Release))
+        if (!packDying && canSpendKinship && Ready(frame, Release))
             return SelfOgcd(Release);
 
-        if (canSpendKinship
+        if (!packDying
+            && canSpendKinship
             && !BeastmasterDefense.HasAnyBorrowedInstinct(frame)
             && Ready(frame, Borrow))
         {
@@ -206,17 +211,19 @@ internal static class BeastmasterPolicy
         }
 
         if (canTargetHostileOgcd
-            && ReadyOnTarget(frame, ShieldBash, target, distance is { } bashDist && bashDist <= ShieldBashRange - rangeMargin, allowFallbackReach: !applyPreQueueMargin)
+            && !packDying
+            && ReadyOnTarget(frame, ShieldBash, target, distance is { } bashDist && bashDist <= ShieldBashRange - rangeMargin)
             && (distance is > MeleeRange || hits >= 2 || raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd || !expectedSoon))
         {
             return IntentBuild.Ogcd(ShieldBash.Key, target: hostile);
         }
 
         if (canTargetHostileOgcd
-            && context.ReadBool(BeastmasterSettings.UseFinalSting)
+            && !packDying
+            && SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.UseFinalSting, false)
             && hasFamiliar
             && fightRemainingMs <= 2 * gcdMs
-            && ReadyOnTarget(frame, FinalSting, target, distance is { } stingDist && stingDist <= FinalStingRange - rangeMargin, allowFallbackReach: !applyPreQueueMargin))
+            && ReadyOnTarget(frame, FinalSting, target, distance is { } stingDist && stingDist <= FinalStingRange - rangeMargin))
         {
             return IntentBuild.Ogcd(FinalSting.Key, target: hostile);
         }
@@ -229,8 +236,7 @@ internal static class BeastmasterPolicy
         byte level,
         BeastmasterAffinity gaugeAffinity,
         EntitySnapshot? target,
-        bool withinMeleeRange,
-        bool allowFallbackReach = true)
+        bool withinMeleeRange)
     {
         var activeAffinity = ResolveAffinity(frame, gaugeAffinity);
         // 满技力时用与协作技二式相反的属性接三式，优先不附带突进的两招。
@@ -238,10 +244,10 @@ internal static class BeastmasterPolicy
         {
             var finishLife = HasStatus(frame, CollaborationRuinStatus) || activeAffinity == BeastmasterAffinity.Moonstalker;
             var finisher = finishLife ? SpinningAxe : GaleAxe;
-            if (ReadyOnTarget(frame, finisher, target, withinMeleeRange, allowFallbackReach))
+            if (ReadyOnTarget(frame, finisher, target, withinMeleeRange))
                 return finisher;
             var alternate = finishLife ? MountainBuster : ColdWind;
-            if (ReadyOnTarget(frame, alternate, target, withinMeleeRange, allowFallbackReach))
+            if (ReadyOnTarget(frame, alternate, target, withinMeleeRange))
                 return alternate;
         }
         var preferred = activeAffinity switch
@@ -253,16 +259,16 @@ internal static class BeastmasterPolicy
             _ => level >= GaleAxeLevel ? GaleAxe : MountainBuster
         };
 
-        if (ReadyOnTarget(frame, preferred, target, withinMeleeRange, allowFallbackReach))
+        if (ReadyOnTarget(frame, preferred, target, withinMeleeRange))
             return preferred;
 
-        if (ReadyOnTarget(frame, GaleAxe, target, withinMeleeRange, allowFallbackReach))
+        if (ReadyOnTarget(frame, GaleAxe, target, withinMeleeRange))
             return GaleAxe;
-        if (ReadyOnTarget(frame, SpinningAxe, target, withinMeleeRange, allowFallbackReach))
+        if (ReadyOnTarget(frame, SpinningAxe, target, withinMeleeRange))
             return SpinningAxe;
-        if (ReadyOnTarget(frame, ColdWind, target, withinMeleeRange, allowFallbackReach))
+        if (ReadyOnTarget(frame, ColdWind, target, withinMeleeRange))
             return ColdWind;
-        if (ReadyOnTarget(frame, MountainBuster, target, withinMeleeRange, allowFallbackReach))
+        if (ReadyOnTarget(frame, MountainBuster, target, withinMeleeRange))
             return MountainBuster;
 
         return null;
@@ -353,23 +359,26 @@ internal static class BeastmasterPolicy
         return remaining;
     }
 
+    private static bool IsDyingDungeonPack(ICombatFrame frame, IResolverContext? context, EntitySnapshot? target) =>
+        target is { } packTarget
+        && SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.DungeonSaveBurst, true)
+        && DungeonTrashQuery.Measure(frame, packTarget).IsDyingPack();
+
     private static bool ReadyOnTarget(
         ICombatFrame frame,
         in ActionCatalogEntry action,
         EntitySnapshot? target,
-        bool withinRange,
-        bool allowFallbackReach = true) =>
-        Ready(frame, action) && CanReach(frame, action, target, withinRange, allowFallbackReach);
+        bool withinRange) =>
+        Ready(frame, action) && CanReach(frame, action, target, withinRange);
 
     private static bool CanReach(
         ICombatFrame frame,
         in ActionCatalogEntry action,
         EntitySnapshot? target,
-        bool withinRange,
-        bool allowFallbackReach = true) =>
+        bool withinRange) =>
         target is { } enemy
         && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
-        && (withinRange || (allowFallbackReach && frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true));
+        && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange);
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
@@ -380,19 +389,12 @@ internal static class BeastmasterPolicy
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
 
-    private static int NearbyTargets(ICombatFrame frame)
+    private static int NearbyTargets(ICombatFrame frame, EntitySnapshot? target)
     {
-        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
+        if (frame.AoeDisabled)
             return 0;
 
-        var circle = new AoeCircle(position, ShieldBashRadius);
-        var hits = 0;
-        foreach (ref readonly var entity in frame.Entities.Span)
-        {
-            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
-                hits++;
-        }
-
-        return hits;
+        var center = target?.PositionYalms ?? frame.Player.PositionYalms;
+        return TargetQuery.CountHostileInCircle(frame.Entities.Span, center, ShieldBashRadius);
     }
 }

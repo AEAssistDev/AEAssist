@@ -89,69 +89,73 @@ internal sealed class ScholarPolicy
         SeraphismActive = HasStatus(frame, frame.Player.ObjectId, SeraphismStatus);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion = null)
     {
-        var result = ResolveGcdCore(frame, context);
+        var result = ResolveGcdCore(frame, context, motion);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "sch-gcd", result.Intent.ActionKey);
         return result;
     }
 
-    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext context)
+    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
         var allies = new ScholarParty(frame);
-        var heal = context.ReadBool(ScholarSettings.Heal);
+        var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
+        var esuna = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Esuna, true);
+        var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
+        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Scholar;
         var timelineNowMs = GetTimelineNowMs(frame);
 
-        if (frame.ExecutionWindow.CanSubmitOgcd && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs) is not null)
+        if (frame.ExecutionWindow.CanSubmitOgcd && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is not null)
             return ResolverResult.NoDecision;
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
             && heal
-            && allies.Lowest is { Hp: <= 35 }
-            && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } urgentIdleHeal)
+            && (allies.Lowest is { Hp: <= 35 } || ScholarHealing.HasAnyWalkingDead(frame))
+            && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is { Outcome: ResolverOutcome.Execute } urgentIdleHeal)
             return ResolverResult.Execute(urgentIdleHeal.Intent with { AllowIdleOgcd = true });
         if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
-        if (context.ReadBool(ScholarSettings.Esuna) && ScholarCleanse.Select(frame, allies) is { } cleanse)
+        if (esuna && ScholarCleanse.Select(frame, allies) is { } cleanse)
             return cleanse;
-        if (context.ReadBool(ScholarSettings.AutoFairy) && IsFairyMissing(frame, level, gauge) && CanCast(frame, SummonEos))
+        if (autoFairy && IsFairyMissing(frame, level, gauge) && CanCast(frame, SummonEos))
             return IntentBuild.Gcd(SummonEos.Key, ActionTarget.Self);
         if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        if (ScholarDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
+        if (ScholarDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
         return ResolverResult.NoDecision;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
+    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, MotionStateTracker? motion = null)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
         var allies = new ScholarParty(frame);
-        var heal = context.ReadBool(ScholarSettings.Heal);
+        var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
+        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Scholar;
         var timelineNowMs = GetTimelineNowMs(frame);
 
-        var result = ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs)
-            ?? ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs);
+        var result = ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion)
+            ?? ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs, dungeonSaveBurst);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sch-ogcd", result.Intent.ActionKey);
         return result;

@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -21,6 +22,7 @@ public sealed class BlueMageCombatRunTests
     private const ulong Enemy = 10;
     private const ulong FirstAlly = 20;
     private const string PackageFolder = "BlueMageAI";
+    private const string PackageAssembly = "BlueMageAI.dll";
     private const string RotationKey = "AEAssist.ACR.BlueMageAI::ai.blu";
 
     private const uint WaterCannonId = 11385;
@@ -273,6 +275,348 @@ public sealed class BlueMageCombatRunTests
             Assert.Equal(NamedCommandOutcome.Execute, rotation.InvokeNamedCommand(frame, "util.anti_kb", epoch).Outcome);
             return true;
         });
+    }
+
+    [Fact]
+    public void EmptyResolverContextAndMovementSwiftcastAndReachabilityFollowPitfalls()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var emptyResolverCtx = new ResolverContext(1, default);
+
+        // 1. P-10: 空 ResolverContext 构造下 Pull/Always/Gcd/Ogcd 均应安全回退默认值，不得抛出 SettingAccessException。
+        var standardGcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true, canSubmitGcd: true, canSubmitOgcd: false);
+        frozen.Update?.Invoke(standardGcdFrame, lifecycleCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](standardGcdFrame, emptyResolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+
+        var pullFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: false, canSubmitGcd: true, canSubmitOgcd: false);
+        frozen.Update?.Invoke(pullFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:blue-mage-pull"](pullFrame, emptyResolverCtx).Outcome);
+
+        // 2. P-06 / P-13: 移动且近战可打瞬发哥布林乱拳时，oGCD（含复唱期前瞻）不应恐慌抢交即刻咏唱；超近战距且无瞬发 GCD 时由 Always 空闲通道触发即刻。
+        var movingMeleeOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, moving: true, distanceYalms: 2f,
+            actionOverride: state => state.ActionKey.Value is "moon-flute" or "nightbloom" or "both-ends" or "sea-shanty" or "being-mortal" or "phantom-flurry" or "surpanakha" or "shock-strike" or "glass-dance" or "quasar" or "j-kick" or "eruption" or "feather-rain"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000, CurrentCharges = 0 }
+                : state);
+        frozen.Update?.Invoke(movingMeleeOgcdFrame, lifecycleCtx);
+        var movingMeleeOgcd = frozen.ResolverHandlers["Ogcd:blue-mage-ogcd"](movingMeleeOgcdFrame, emptyResolverCtx);
+        AssertNotAction(movingMeleeOgcd, "swiftcast");
+
+        var movingMeleeGcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, moving: true, distanceYalms: 2f,
+            actionOverride: state => state.ActionKey.Value is "moon-flute" or "nightbloom" or "both-ends" or "sea-shanty" or "being-mortal" or "phantom-flurry" or "surpanakha" or "shock-strike" or "glass-dance" or "quasar" or "j-kick" or "eruption" or "feather-rain"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000, CurrentCharges = 0 }
+                : state);
+        frozen.Update?.Invoke(movingMeleeGcdFrame, lifecycleCtx);
+        var movingMeleeGcd = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](movingMeleeGcdFrame, emptyResolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, movingMeleeGcd.Outcome);
+        Assert.Equal("goblin-punch", movingMeleeGcd.Intent.ActionKey.Value);
+
+        var movingDistantIdleFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, moving: true, distanceYalms: 10f,
+            actionOverride: state => state.ActionKey.Value is "eruption" or "feather-rain" or "shock-strike" or "glass-dance" or "quasar" or "j-kick" or "surpanakha" or "nightbloom" or "both-ends" or "sea-shanty" or "being-mortal" or "phantom-flurry"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000, CurrentCharges = 0 }
+                : state);
+        frozen.Update?.Invoke(movingDistantIdleFrame, lifecycleCtx);
+        var idleSwift = frozen.ResolverHandlers["Always:blue-mage-idle-ogcd"](movingDistantIdleFrame, emptyResolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, idleSwift.Outcome);
+        Assert.Equal("swiftcast", idleSwift.Intent.ActionKey.Value);
+        Assert.True(idleSwift.Intent.AllowIdleOgcd);
+
+        // 3. P-11: 原生 IsActionTargetReachable 返回 false 拦截近战锋利菜刀时，即使距离 2m 也应立即降级到音爆，不得死锁。
+        var meleeBlockedFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, distanceYalms: 2f,
+            actionOverride: state => state.ActionKey.Value is "sharpened-knife" or "sonic-boom"
+                ? state
+                : state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000, CurrentCharges = 0 });
+        var spyFrame = new ReachabilitySpyFrame(meleeBlockedFrame, (key, _) => key.Value == "sharpened-knife" ? false : null);
+        frozen.Update?.Invoke(spyFrame, lifecycleCtx);
+        var fallbackGcd = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](spyFrame, emptyResolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, fallbackGcd.Outcome);
+        Assert.Equal("sonic-boom", fallbackGcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonDyingTrashHoldsBurstAndDotsWhileBossAndHighEndPass()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var defaultCtx = new ResolverContext(1, default);
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+
+        // 1. 4 人本小怪残血波次（默认 dungeon-save-burst = true）：保留月之笛、长跳 DoT 与 90s/120s 蛮神大招/穿甲散弹/鬼宿脚。
+        var dyingTrashGcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: false, entities: dyingPack);
+        frozen.Update?.Invoke(dyingTrashGcdFrame, lifecycleCtx);
+        var trashGcd = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](dyingTrashGcdFrame, defaultCtx);
+        AssertNotAction(trashGcd, "moon-flute");
+        AssertNotAction(trashGcd, "breath-of-magic");
+        AssertNotAction(trashGcd, "mortal-flame");
+        AssertNotAction(trashGcd, "song-of-torment");
+        AssertNotAction(trashGcd, "matra-magic");
+        AssertNotAction(trashGcd, "triple-trident");
+
+        var dyingTrashOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: false, entities: dyingPack,
+            actionOverride: state => state.ActionKey.Value is "eruption" or "feather-rain"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : state);
+        frozen.Update?.Invoke(dyingTrashOgcdFrame, lifecycleCtx);
+        var trashOgcd = frozen.ResolverHandlers["Ogcd:blue-mage-ogcd"](dyingTrashOgcdFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, trashOgcd.Outcome);
+
+        // 2. 4 人本 Boss 战（即便同样 20% 血量）：自动放行月之笛与月下彼岸花等爆发技能。
+        var bossEntity = new EntitySnapshot[]
+        {
+            new(7, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 2), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 20_000, 100_000, 0, 0, null)
+            {
+                IsBoss = true
+            }
+        };
+        var bossGcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: true, entities: bossEntity,
+            actionOverride: state => state.ActionKey.Value is "breath-of-magic" or "mortal-flame"
+                ? state with { Availability = Availability.Unavailable, IsUnlocked = false, IsUsable = false }
+                : state.ActionKey.Value == "triple-trident"
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                    : state);
+        frozen.Update?.Invoke(bossGcdFrame, lifecycleCtx);
+        var bossGcd = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](bossGcdFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, bossGcd.Outcome);
+        Assert.Equal("moon-flute", bossGcd.Intent.ActionKey.Value);
+
+        var bossOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: true, entities: bossEntity,
+            statuses: new[] { new StatusSnapshot(1, WaxingNocturneStatus, 1, 12_000, 1) });
+        frozen.Update?.Invoke(bossOgcdFrame, lifecycleCtx);
+        var bossOgcd = frozen.ResolverHandlers["Ogcd:blue-mage-ogcd"](bossOgcdFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, bossOgcd.Outcome);
+        Assert.Equal("nightbloom", bossOgcd.Intent.ActionKey.Value);
+
+        // 3. 显式关闭 dungeon-save-burst（对应 preset.high_end）：残血波次不再扣留月之笛与月下彼岸花。
+        var highEndCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["dungeon-save-burst"] = SettingValue.FromBool(false)
+        });
+        var highEndGcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: false, entities: dyingPack,
+            actionOverride: state => state.ActionKey.Value is "breath-of-magic" or "mortal-flame"
+                ? state with { Availability = Availability.Unavailable, IsUnlocked = false, IsUsable = false }
+                : state.ActionKey.Value == "triple-trident"
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                    : state);
+        frozen.Update?.Invoke(highEndGcdFrame, lifecycleCtx);
+        var highEndGcd = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](highEndGcdFrame, highEndCtx);
+        Assert.Equal(ResolverOutcome.Execute, highEndGcd.Outcome);
+        Assert.Equal("moon-flute", highEndGcd.Intent.ActionKey.Value);
+
+        var highEndOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: false, entities: dyingPack,
+            statuses: new[] { new StatusSnapshot(1, WaxingNocturneStatus, 1, 12_000, 1) },
+            actionOverride: state => state.ActionKey.Value is "eruption" or "feather-rain"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : state);
+        frozen.Update?.Invoke(highEndOgcdFrame, lifecycleCtx);
+        var highEndOgcd = frozen.ResolverHandlers["Ogcd:blue-mage-ogcd"](highEndOgcdFrame, highEndCtx);
+        Assert.Equal(ResolverOutcome.Execute, highEndOgcd.Outcome);
+        Assert.Equal("nightbloom", highEndOgcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DualPresetsAndChangelogConfigureHighEndAndDungeonModes()
+    {
+        var frozen = LoadFrozenRotation();
+        var ui = Assert.IsType<RotationUi>(frozen.Ui);
+        Assert.Equal("4.2.0", ui.Changelog[0].Version);
+        Assert.Equal(5, ui.Hotkeys.Count);
+
+        var controlsPane = Assert.Single(ui.Panes, p => p.Key == "controls");
+        Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
+
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
+        var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
+
+        Assert.Contains("mut.moon_flute.on", highEnd.MutationKeys);
+        Assert.Contains("mut.heal.on", highEnd.MutationKeys);
+        Assert.Contains("mut.cleanse.on", highEnd.MutationKeys);
+        Assert.Contains("mut.final_sting.off", highEnd.MutationKeys);
+        Assert.Contains("mut.dungeon_save_burst.off", highEnd.MutationKeys);
+        Assert.False(mutations["mut.dungeon_save_burst.off"].Value.Bool);
+
+        Assert.Contains("mut.moon_flute.on", dungeon.MutationKeys);
+        Assert.Contains("mut.dungeon_save_burst.on", dungeon.MutationKeys);
+        Assert.True(mutations["mut.dungeon_save_burst.on"].Value.Bool);
+
+        var world = CreateBlueMageWorld(80);
+        InRotation(world, mitigate: false, heal: true, (_, _, _) =>
+        {
+            var session = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(session.ApplyPreset("preset.high_end"));
+            Assert.True(session.ApplyPreset("preset.dungeon"));
+            return true;
+        });
+    }
+
+    private static FrozenRotation LoadFrozenRotation()
+    {
+        var assemblyPath = Path.Combine(BuiltPackageDirectory(), PackageAssembly);
+        Assert.True(File.Exists(assemblyPath), $"Built package assembly not found: {assemblyPath}");
+        var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
+        var packageType = assembly.GetTypes()
+            .Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        return package.CreateRotation(info.RotationId).Freeze();
+    }
+
+    private static EntitySnapshot[] BuildHostilePack(int count, bool inCombat, uint hp = 10_000_000, uint maxHp = 10_000_000) =>
+        Enumerable.Range(0, count).Select(i => new EntitySnapshot(
+            (ulong)(7 + i), (uint)(1 + i), CombatEntityCategory.Hostile, new Vector3(i, 0, 2), 0.5f, 0f,
+            false, false, null, null, true, true, false, inCombat, hp, maxHp, 0, 0, null, IsDummy: false)).ToArray();
+
+    private static CombatFrame BuildResolverFrame(
+        ActionCatalog catalog,
+        bool inCombat,
+        long nowMs = 5_000,
+        StatusSnapshot[]? statuses = null,
+        bool canSubmitGcd = true,
+        bool canSubmitOgcd = false,
+        bool moving = false,
+        bool? ogcdQueueOpen = null,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        float distanceYalms = 2f,
+        EntitySnapshot[]? entities = null,
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = nowMs };
+        var resolvedEntities = entities ?? new[]
+        {
+            new EntitySnapshot(
+                7, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, distanceYalms), 0.5f, 0f,
+                false, false, null, null, true, true, false, inCombat, 10_000_000, 10_000_000, 0, 0, null)
+        };
+        var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
+        harness.Player = new PlayerSnapshot(
+            1, JobId.BlueMage, 80, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
+        harness.CurrentTarget = targetId is { } tid ? new CurrentTargetSnapshot(tid) : default;
+        harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? nowMs : null, null, 1, 1,
+            DutyState.InProgress, 1, false, !isDungeon, false, 80)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.Entities.Clear();
+        harness.Entities.AddRange(resolvedEntities);
+        harness.Statuses.Clear();
+        if (statuses is not null)
+            harness.Statuses.AddRange(statuses);
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+
+        var catalogByKey = catalog.Entries.ToDictionary(static e => e.Key, static e => e);
+        var overridden = captured.ActionStates.ToArray();
+        for (var i = 0; i < overridden.Length; i++)
+        {
+            var entry = catalogByKey[overridden[i].ActionKey];
+            var isGcd = entry.Kind == ActionKind.Gcd;
+            var castTimeMs = entry.Kind == ActionKind.Ogcd || entry.Key.Value == "goblin-punch"
+                ? 0L
+                : entry.Key.Value is "sonic-boom" or "sharpened-knife" or "bristle" or "whistle" or "winged-reprobation"
+                    or "magic-hammer" or "candy-cane" or "off-guard" or "peculiar-light"
+                    ? 1_000L
+                    : 2_000L;
+            var charges = entry.Key.Value == "surpanakha" ? (byte)4 : (byte)1;
+            var state = overridden[i] with
+            {
+                Availability = Availability.Available,
+                IsUnlocked = true,
+                IsUsable = !(isGcd && !canSubmitGcd),
+                IsOffCooldown = true,
+                CooldownRemainingMs = 0,
+                IsResourceSufficient = true,
+                CastTimeMs = castTimeMs,
+                CurrentCharges = charges,
+                MaximumCharges = charges,
+            };
+            overridden[i] = actionOverride is not null ? actionOverride(state) : state;
+        }
+
+        return captured with
+        {
+            ActionStates = overridden,
+            ExecutionWindow = BuildExecutionWindow(canSubmitGcd, canSubmitOgcd, ogcdQueueOpen)
+        };
+    }
+
+    private static ExecutionWindow BuildExecutionWindow(bool canSubmitGcd, bool canSubmitOgcd, bool? ogcdQueueOpen = null) =>
+        new(
+            GcdCycle: 1,
+            GcdDurationMs: 2_500,
+            GcdRemainingMs: canSubmitGcd ? 0 : 1_200,
+            GcdQueueOpenMs: 500,
+            AnimationLockRemainingMs: 0,
+            EstimatedLatencyMs: 50,
+            SafetyMarginMs: 100,
+            WeaveLockBudgetMs: 600,
+            WeavesThatFit: canSubmitOgcd ? 2 : 0,
+            AllowedWeaves: canSubmitOgcd ? 2 : 0,
+            ConfirmedWeaveCount: 0,
+            SubmittedWeaveReservations: 0,
+            SubmittedReservations: 0,
+            RemainingWeaveCapacity: canSubmitOgcd ? 2 : 0,
+            CanSubmitGcd: canSubmitGcd,
+            OgcdQueueOpen: ogcdQueueOpen ?? canSubmitOgcd,
+            CanSubmitOgcd: canSubmitOgcd,
+            SecondHalfOpen: false,
+            ClosedForCycle: false);
+
+    private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
+    {
+        if (decision.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(unexpectedKey, decision.Intent.ActionKey.Value);
+    }
+
+    private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+        public WorldHints WorldHints => inner.WorldHints;
     }
 
     private static SimulatedCombatWorld CreateBlueMageWorld(

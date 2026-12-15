@@ -35,6 +35,7 @@ public sealed class DancerPackageEntry : IRoutinePackage, ICombatRoutinePackageH
             .Command("mit.party.improvisation", DancerCommands.MitPartyImprovisation, DancerCommands.SpecImprovisation)
             .Command("mit.party.curing_waltz", DancerCommands.MitPartyCuringWaltz, DancerCommands.SpecCuringWaltz)
             .Command("util.anti_kb", DancerCommands.UtilAntiKb, DancerCommands.SpecArmsLength)
+            .Command("util.interrupt", DancerCommands.UtilInterrupt, DancerCommands.SpecInterrupt)
             .Plans([DancerOpener.Build()])
             .AoeTargeting(targeting.Select)
             .Mitigation(DancerMitigation.Select)

@@ -35,6 +35,5 @@ internal static class RedMageMitigation
         TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
         && TargetSelection.TryFindEntity(frame, caster, out var entity)
         && RedMagePolicy.Ready(frame, Addle, entity.IsHostile == true ? null : caster)
-        && (frame.IsActionTargetReachable(Addle.Key, caster)
-            ?? FrameQuery.HitboxDistanceYalms(frame.Player, entity) is <= SpellRange);
+        && TargetQuery.CanReach(frame, Addle.Key, entity, SpellRange);
 }

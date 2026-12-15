@@ -13,8 +13,17 @@ internal readonly ref struct AstrologianParty
     public AstrologianParty(ICombatFrame frame)
     {
         _frame = frame;
-        Lowest = ReadSelf(frame);
-        LowestTank = Lowest is { Role: JobRole.Tank } selfTank ? selfTank : null;
+        var self = ReadSelf(frame);
+        Lowest = self;
+        LowestHeal = self is { } s && !HealerStatusQuery.HasLivingDead(frame, s.Id) ? s : null;
+        LowestTank = self is { Role: JobRole.Tank } selfTank ? selfTank : null;
+        var walkingRemainingMs = long.MaxValue;
+        WalkingDead = self is { } selfWd && HealerStatusQuery.HasWalkingDead(frame, selfWd.Id, out walkingRemainingMs)
+            ? selfWd
+            : null;
+        if (WalkingDead is null)
+            walkingRemainingMs = long.MaxValue;
+
         foreach (ref readonly var member in frame.Party.Span)
         {
             if (!TryRead(frame, member, out var ally))
@@ -23,11 +32,29 @@ internal readonly ref struct AstrologianParty
                 Lowest = ally;
             if (ally.Role == JobRole.Tank && (LowestTank is not { } prevTank || ally.Hp < prevTank.Hp))
                 LowestTank = ally;
+
+            if (HealerStatusQuery.HasWalkingDead(frame, ally.Id, out var memberWdMs))
+            {
+                if (WalkingDead is not { } prevWd
+                    || memberWdMs < walkingRemainingMs
+                    || (memberWdMs == walkingRemainingMs && ally.Hp < prevWd.Hp))
+                {
+                    WalkingDead = ally;
+                    walkingRemainingMs = memberWdMs;
+                }
+            }
+            else if (!HealerStatusQuery.HasLivingDead(frame, ally.Id))
+            {
+                if (LowestHeal is not { } prevHeal || ally.Hp < prevHeal.Hp)
+                    LowestHeal = ally;
+            }
         }
     }
 
     public Ally? Lowest { get; }
+    public Ally? LowestHeal { get; }
     public Ally? LowestTank { get; }
+    public Ally? WalkingDead { get; }
 
     public int HurtNearPlayer(float radius, int hp) => HurtAround(_frame.Player.PositionYalms, radius, hp, _frame.Player.ObjectId);
 

@@ -27,8 +27,10 @@ internal static class AstrologianHealing
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
-        var lowest = party.Lowest;
-        if (lowest is { Hp: <= EmergencyGcdHp } emergency)
+        var lowestHeal = party.LowestHeal;
+        if (party.WalkingDead is { } walkingDead)
+            return Single(frame, walkingDead);
+        if (lowestHeal is { Hp: <= EmergencyGcdHp } emergency)
             return Single(frame, emergency);
         if (emergencyOnly)
             return null;
@@ -50,11 +52,11 @@ internal static class AstrologianHealing
         var hasStrongHot = HasStatus(frame, self, CelestialOppositionStatus)
             || HasStatus(frame, self, WheelOfFortuneStatus)
             || HasStatus(frame, self, GiantDominanceStatus);
-        var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowest is { Hp: <= SingleGcdHp };
+        var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowestHeal is { Hp: <= SingleGcdHp };
 
         if (hurtCount >= GroupSize && (heavyGroupHurt || !hasStrongHot))
         {
-            if (lowest is { Hp: <= SingleGcdHp } && Ready(frame, Macrocosmos)
+            if (lowestHeal is { Hp: <= SingleGcdHp } && Ready(frame, Macrocosmos)
                 && !HasStatus(frame, self, MacrocosmosStatus))
             {
                 return IntentBuild.Gcd(Macrocosmos.Key, ActionTarget.Self);
@@ -80,7 +82,7 @@ internal static class AstrologianHealing
             return IntentBuild.Gcd(AspectedHelios.Key, ActionTarget.Self);
         }
 
-        if (lowest is { Hp: <= SingleGcdHp } single)
+        if (lowestHeal is { Hp: <= SingleGcdHp } single)
             return Single(frame, single);
 
         return null;
@@ -92,23 +94,32 @@ internal static class AstrologianHealing
         bool heal,
         AstrologianStar star,
         AcrTimelineView? timeline = null,
-        long timelineNowMs = 0)
+        long timelineNowMs = 0,
+        bool holdDungeonBurst = false)
     {
         var mitigate = frame.AutoMitigationEnabled;
         if (!heal && !mitigate)
             return null;
 
         var self = frame.Player.ObjectId;
-        var lowest = party.Lowest;
+        var lowestHeal = party.LowestHeal;
         var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 12_000, out var partyImpactMs, out var partyKind, out var partySeverity);
         var imminentParty = incomingParty && partyImpactMs <= 4_500;
         var hurt = party.HurtNearPlayer(GroupHealRadius, GroupAbilityHp);
         var heavyHurt = party.HurtNearPlayer(GroupHealRadius, GroupGcdHp);
-        var emergencyGroup = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowest is { Hp: <= CriticalHp };
+        var emergencyGroup = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowestHeal is { Hp: <= CriticalHp };
 
         if (heal)
         {
-            if (lowest is { Hp: <= CriticalHp } critical && Ready(frame, EssentialDignity))
+            if (party.WalkingDead is { } walkingDead)
+            {
+                if (Ready(frame, EssentialDignity))
+                    return IntentBuild.Ogcd(EssentialDignity.Key, target: walkingDead.Target(frame));
+                if (Ready(frame, CelestialIntersection) && !HasStatus(frame, walkingDead.Id, CelestialIntersectionStatus))
+                    return IntentBuild.Ogcd(CelestialIntersection.Key, target: walkingDead.Target(frame));
+            }
+
+            if (lowestHeal is { Hp: <= CriticalHp } critical && Ready(frame, EssentialDignity))
                 return IntentBuild.Ogcd(EssentialDignity.Key, target: critical.Target(frame));
 
             // 临近到期的大宇宙优先引爆，避免浪费蓄积治疗量。
@@ -132,8 +143,8 @@ internal static class AstrologianHealing
                 return detonateHoroscope;
             if (HasStatus(frame, self, MacrocosmosStatus) && Ready(frame, Microcosmos))
             {
-                var criticalNeed = lowest is { Hp: <= CriticalHp } || party.HurtNearPlayer(MacrocosmosRadius, CriticalGroupHp) >= GroupSize;
-                var safeGroupPop = (party.HurtNearPlayer(MacrocosmosRadius, GroupGcdHp) >= GroupSize || lowest is { Hp: <= SingleGcdHp })
+                var criticalNeed = lowestHeal is { Hp: <= CriticalHp } || party.HurtNearPlayer(MacrocosmosRadius, CriticalGroupHp) >= GroupSize;
+                var safeGroupPop = (party.HurtNearPlayer(MacrocosmosRadius, GroupGcdHp) >= GroupSize || lowestHeal is { Hp: <= SingleGcdHp })
                     && (!incomingParty || partyImpactMs > MicrocosmosHoldMarginMs);
                 if (criticalNeed || safeGroupPop)
                     return IntentBuild.Ogcd(Microcosmos.Key, target: ActionTarget.Self);
@@ -149,12 +160,12 @@ internal static class AstrologianHealing
             {
                 if (CanActivateHoroscope(frame))
                     return IntentBuild.Ogcd(Horoscope.Key, target: ActionTarget.Self);
-                if (!star.Linked && AstrologianStar.CanPlace(frame) && AstrologianStar.TargetPosition(frame, star.WaitOnTrash) is { } starPos)
+                if (!holdDungeonBurst && !star.Linked && AstrologianStar.CanPlace(frame) && AstrologianStar.TargetPosition(frame, star.WaitOnTrash) is { } starPos)
                     return IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(starPos));
             }
         }
 
-        if (heal && lowest is { Hp: <= SingleGcdHp } injured)
+        if (heal && lowestHeal is { Hp: <= SingleGcdHp } injured)
         {
             if (HasStatus(frame, self, MacrocosmosStatus) && Ready(frame, Microcosmos)
                 && (!incomingParty || partyImpactMs > MicrocosmosHoldMarginMs))
@@ -168,7 +179,7 @@ internal static class AstrologianHealing
         }
 
         // 普通模式下可为团伤预放，所有地星都落在当前敌人脚下。
-        if (heal && !star.Linked && incomingParty && partyImpactMs is >= 3_500 and <= 12_000
+        if (heal && !holdDungeonBurst && !star.Linked && incomingParty && partyImpactMs is >= 3_500 and <= 12_000
             && AstrologianStar.CanPlace(frame) && AstrologianStar.TargetPosition(frame, star.WaitOnTrash) is { } ground)
             return IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(ground));
 
@@ -179,7 +190,7 @@ internal static class AstrologianHealing
             var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
             if (Ready(frame, Exaltation) && !HasStatus(frame, tbTankId, ExaltationStatus))
                 return IntentBuild.Ogcd(Exaltation.Key, target: tbTarget);
-            if (Ready(frame, CelestialIntersection) && !HasStatus(frame, tbTankId, CelestialIntersectionStatus))
+            if (Ready(frame, CelestialIntersection) && !HealerStatusQuery.HasLivingDead(frame, tbTankId) && !HasStatus(frame, tbTankId, CelestialIntersectionStatus))
                 return IntentBuild.Ogcd(CelestialIntersection.Key, target: tbTarget);
         }
 
@@ -187,7 +198,7 @@ internal static class AstrologianHealing
         {
             if (HasStatus(frame, self, SuntouchedStatus) && Ready(frame, SunSign) && !HasStatus(frame, self, SunSignStatus))
                 return IntentBuild.Ogcd(SunSign.Key, target: ActionTarget.Self);
-            if ((lowest is { Hp: <= GroupGcdHp } || (imminentParty && partySeverity >= TimelineEventSeverity.High))
+            if ((lowestHeal is { Hp: <= GroupGcdHp } || (imminentParty && partySeverity >= TimelineEventSeverity.High))
                 && Ready(frame, CollectiveUnconscious)
                 && !HasStatus(frame, self, CollectiveUnconsciousMitStatus))
             {
@@ -199,12 +210,13 @@ internal static class AstrologianHealing
         {
             if (tank.Hp <= SingleGcdHp && Ready(frame, Exaltation) && !HasStatus(frame, tank.Id, ExaltationStatus))
                 return IntentBuild.Ogcd(Exaltation.Key, target: tank.Target(frame));
-            if (tank.Hp <= SingleGcdHp && Ready(frame, CelestialIntersection) && !HasStatus(frame, tank.Id, CelestialIntersectionStatus))
+            if (tank.Hp <= SingleGcdHp && !HealerStatusQuery.HasLivingDead(frame, tank.Id)
+                && Ready(frame, CelestialIntersection) && !HasStatus(frame, tank.Id, CelestialIntersectionStatus))
                 return IntentBuild.Ogcd(CelestialIntersection.Key, target: tank.Target(frame));
             if (TryPlaySupportCard(frame, tank) is { } tankCard)
                 return tankCard;
         }
-        else if (heal && lowest is { Hp: <= SingleGcdHp } hurtAlly && TryPlaySupportCard(frame, hurtAlly) is { } allyCard)
+        else if (heal && lowestHeal is { Hp: <= SingleGcdHp } hurtAlly && TryPlaySupportCard(frame, hurtAlly) is { } allyCard)
         {
             return allyCard;
         }

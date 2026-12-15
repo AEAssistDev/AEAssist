@@ -13,13 +13,54 @@ internal readonly ref struct WhiteMageParty
     public WhiteMageParty(ICombatFrame frame)
     {
         _frame = frame;
-        Lowest = ReadSelf(frame);
+        Lowest = null;
+        LowestWithoutLivingDead = null;
+        WalkingDead = null;
+        var bestWalkingDeadRemain = long.MaxValue;
+
+        if (ReadSelf(frame) is { } self)
+        {
+            Lowest = self;
+            if (HealerStatusQuery.HasWalkingDead(frame, self.Id, out var selfWdRemain))
+            {
+                WalkingDead = self;
+                bestWalkingDeadRemain = selfWdRemain;
+            }
+            else if (!HealerStatusQuery.HasLivingDead(frame, self.Id))
+            {
+                LowestWithoutLivingDead = self;
+            }
+        }
+
         foreach (ref readonly var member in frame.Party.Span)
-            if (TryRead(frame, member, out var ally) && (Lowest is not { } previous || ally.Hp < previous.Hp))
+        {
+            if (!TryRead(frame, member, out var ally))
+                continue;
+
+            if (Lowest is not { } previous || ally.Hp < previous.Hp)
                 Lowest = ally;
+
+            if (HealerStatusQuery.HasWalkingDead(frame, ally.Id, out var wdRemain))
+            {
+                if (WalkingDead is not { } prevWd
+                    || wdRemain < bestWalkingDeadRemain
+                    || (wdRemain == bestWalkingDeadRemain && ally.Hp < prevWd.Hp))
+                {
+                    WalkingDead = ally;
+                    bestWalkingDeadRemain = wdRemain;
+                }
+            }
+            else if (!HealerStatusQuery.HasLivingDead(frame, ally.Id)
+                && (LowestWithoutLivingDead is not { } prevNormal || ally.Hp < prevNormal.Hp))
+            {
+                LowestWithoutLivingDead = ally;
+            }
+        }
     }
 
     public Ally? Lowest { get; }
+    public Ally? LowestWithoutLivingDead { get; }
+    public Ally? WalkingDead { get; }
 
     public int HurtNearPlayer(float radius, int hp) => HurtAround(_frame.Player.PositionYalms, radius, hp, _frame.Player.ObjectId);
 

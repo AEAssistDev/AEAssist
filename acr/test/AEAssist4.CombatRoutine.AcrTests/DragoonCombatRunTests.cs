@@ -621,6 +621,281 @@ public sealed class DragoonCombatRunTests
         Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](combatFrame, emptyCtx).Outcome);
     }
 
+    [Fact]
+    public void FeintCommandRespectsNativeReachability()
+    {
+        var frozen = LoadFrozenRotation();
+        var emptyCtx = new NamedCommandContext(0, default);
+        var gauge = new DragoonGauge(0, 0, false, 0);
+
+        var closeEntity = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null);
+        var closeFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, entities: new[] { closeEntity });
+        var blockedFrame = new ReachabilityFrame(closeFrame, (key, _) => key.Value == "feint" ? false : null);
+        Assert.Equal(NamedCommandOutcome.Rejected, frozen.CommandHandlers["mit.party.feint"](blockedFrame, emptyCtx).Outcome);
+
+        var farEntity = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 15f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null);
+        var farFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true, entities: new[] { farEntity });
+        var allowedFrame = new ReachabilityFrame(farFrame, (key, _) => key.Value == "feint" ? true : null);
+        var executed = frozen.CommandHandlers["mit.party.feint"](allowedFrame, emptyCtx);
+        Assert.Equal(NamedCommandOutcome.Execute, executed.Outcome);
+        Assert.Equal("feint", executed.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MovementProtectionHoldsJumpsWhileMovingAndEnforcesStardiverSingleWeave()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var defaultCtx = new ResolverContext(1, default);
+        var allowJumpMovingCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["hold-jump-moving"] = SettingValue.FromBool(false)
+        });
+
+        static ActionStateSnapshot CoreBuffsOnCooldown(ActionStateSnapshot s) =>
+            s.ActionKey.Value is "lance-charge" or "battle-litany" or "geirskogul"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+                : s;
+
+        var movingFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, true, 15_000),
+            inCombat: true, nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(1, LanceChargeStatus, 1, 15_000, 1),
+                new(1, BattleLitanyStatus, 1, 15_000, 1)
+            },
+            actionOverride: CoreBuffsOnCooldown,
+            isMoving: true);
+        frozen.Update?.Invoke(movingFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](movingFrame, defaultCtx).Outcome);
+
+        var allowMovingDecision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](movingFrame, allowJumpMovingCtx);
+        Assert.Equal(ResolverOutcome.Execute, allowMovingDecision.Outcome);
+        Assert.Equal("stardiver", allowMovingDecision.Intent.ActionKey.Value);
+
+        var expiringLifeMovingFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, true, 4_000),
+            inCombat: true, nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, PowerSurgeStatus, 1, 20_000, 1) },
+            actionOverride: CoreBuffsOnCooldown,
+            isMoving: true);
+        frozen.Update?.Invoke(expiringLifeMovingFrame, lifecycleCtx);
+        var rescueDecision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](expiringLifeMovingFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, rescueDecision.Outcome);
+        Assert.Equal("stardiver", rescueDecision.Intent.ActionKey.Value);
+
+        // 2nd weave slot holds Stardiver; slot 2 after Stardiver holds non-urgent oGCDs for single-weave safety.
+        var secondSlotFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, true, 15_000),
+            inCombat: true, nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(1, LanceChargeStatus, 1, 15_000, 1),
+                new(1, BattleLitanyStatus, 1, 15_000, 1)
+            },
+            actionOverride: s => s.ActionKey.Value is "dragonfire-dive" or "jump"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+                : CoreBuffsOnCooldown(s),
+            confirmedWeaveCount: 1);
+        frozen.Update?.Invoke(secondSlotFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](secondSlotFrame, defaultCtx).Outcome);
+
+        const uint nastrondReadyStatus = 3844;
+        var postStardiverFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, true, 15_000),
+            inCombat: true, nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(1, LanceChargeStatus, 1, 15_000, 1),
+                new(1, BattleLitanyStatus, 1, 15_000, 1),
+                new(1, nastrondReadyStatus, 1, 15_000, 1)
+            },
+            actionOverride: s =>
+            {
+                if (s.ActionKey.Value == "stardiver")
+                    return s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 29_200 };
+                return CoreBuffsOnCooldown(s);
+            },
+            confirmedWeaveCount: 1);
+        frozen.Update?.Invoke(postStardiverFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](postStardiverFrame, defaultCtx).Outcome);
+    }
+
+    [Fact]
+    public void CoreBuffWaitAndMirageDiveAlignToLanceChargeAndGeirskogulWindows()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        const uint diveReadyStatus = 1243;
+        const uint nastrondReadyStatus = 3844;
+
+        var waitLitanyFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, true, 18_000),
+            inCombat: true, nowMs: 3_000, combatElapsedMs: 3_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 28_000, 1),
+                new(1, LanceChargeStatus, 1, 18_000, 1),
+                new(1, nastrondReadyStatus, 1, 18_000, 1)
+            },
+            actionOverride: s => s.ActionKey.Value is "lance-charge" or "geirskogul"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 58_000 }
+                : s);
+        frozen.Update?.Invoke(waitLitanyFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](waitLitanyFrame, resolverCtx).Outcome);
+
+        var alignMirageFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 53_000, combatElapsedMs: 53_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(1, diveReadyStatus, 1, 14_000, 1)
+            },
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "lance-charge" or "geirskogul" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 7_000 },
+                "battle-litany" or "dragonfire-dive" or "jump" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 },
+                _ => s
+            });
+        frozen.Update?.Invoke(alignMirageFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](alignMirageFrame, resolverCtx).Outcome);
+
+        var urgentMirageFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 53_000, combatElapsedMs: 53_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(1, diveReadyStatus, 1, 4_000, 1)
+            },
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "lance-charge" or "geirskogul" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 7_000 },
+                "battle-litany" or "dragonfire-dive" or "jump" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 50_000 },
+                _ => s
+            });
+        frozen.Update?.Invoke(urgentMirageFrame, lifecycleCtx);
+        var mirageDecision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](urgentMirageFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, mirageDecision.Outcome);
+        Assert.Equal("mirage-dive", mirageDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void OffTargetChaoticSpringAppliesDotWithoutSwitchingMainTarget()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new DragoonGauge(0, 0, false, 0);
+        const uint chaoticSpringStatus = 2719;
+
+        var twoBosses = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 500_000, 500_000, 0, 0, null) { IsBoss = true },
+            new(8, 8, CombatEntityCategory.Hostile, new Vector3(1.5f, 0f, 2f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 500_000, 500_000, 0, 0, null) { IsBoss = true }
+        };
+
+        var branchFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 15_000, combatElapsedMs: 15_000, canSubmitGcd: true, canSubmitOgcd: false,
+            entities: twoBosses,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 20_000, 1),
+                new(7, chaoticSpringStatus, 1, 18_000, 1)
+            },
+            comboLastActionId: RaidenThrustId);
+        frozen.Update?.Invoke(branchFrame, lifecycleCtx);
+        var branchDecision = frozen.ResolverHandlers["Gcd:dragoon-gcd"](branchFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, branchDecision.Outcome);
+        Assert.Equal("disembowel", branchDecision.Intent.ActionKey.Value);
+
+        var dotFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 17_500, combatElapsedMs: 17_500, canSubmitGcd: true, canSubmitOgcd: false,
+            entities: twoBosses,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PowerSurgeStatus, 1, 27_000, 1),
+                new(7, chaoticSpringStatus, 1, 15_500, 1)
+            },
+            comboLastActionId: SpiralBlowId);
+        frozen.Update?.Invoke(dotFrame, lifecycleCtx);
+        var dotDecision = frozen.ResolverHandlers["Gcd:dragoon-gcd"](dotFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, dotDecision.Outcome);
+        Assert.Equal("chaos-thrust", dotDecision.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(8), dotDecision.Intent.Target);
+    }
+
+    [Fact]
+    public void DungeonDyingPackHoldsWyrmwindThrustUnlessNextComboGrantsFocus()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new DragoonGauge(0, 2, false, 0);
+        var dyingPack = BuildLineHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+
+        static ActionStateSnapshot OnlyWyrmwindReady(ActionStateSnapshot s) =>
+            s.ActionKey.Value == "wyrmwind-thrust"
+                ? s
+                : s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 };
+
+        var holdFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            statuses: new StatusSnapshot[] { new(1, PowerSurgeStatus, 1, 20_000, 1) },
+            comboLastActionId: VorpalThrustId,
+            actionOverride: OnlyWyrmwindReady);
+        frozen.Update?.Invoke(holdFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](holdFrame, resolverCtx).Outcome);
+
+        var overcapFrame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            statuses: new StatusSnapshot[] { new(1, PowerSurgeStatus, 1, 20_000, 1) },
+            comboLastActionId: DrakesbaneId,
+            actionOverride: OnlyWyrmwindReady);
+        frozen.Update?.Invoke(overcapFrame, lifecycleCtx);
+        var overcapDecision = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](overcapFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, overcapDecision.Outcome);
+        Assert.Equal("wyrmwind-thrust", overcapDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PresetsApplyHighEndAndDungeonSettingsWithoutExpandingHotkeys()
+    {
+        var result = InRotation(World(), mitigate: false, (_, _, _) =>
+        {
+            var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
+            var controlsPane = Assert.Single(loaded.Ui.Definition.Panes, p => p.Kind == OverlayPaneKind.Controls);
+            var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+            Assert.Contains(loaded.Ui.Definition.Changelog, c => c.Version == "4.2.0");
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["hold-jump-moving"].Bool);
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            loaded.Ui.PublishFrame();
+            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["hold-jump-moving"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
+
+            return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
+        });
+
+        Assert.Equal(new[] { "countdown-pull", "potion", "dungeon-save-burst" }, result.Item1);
+        Assert.Equal(new[] { "mit.party.feint", "util.true_north", "util.anti_kb" }, result.Item2);
+    }
+
     private static FrozenRotation LoadFrozenRotation()
     {
         var assemblyPath = Path.Combine(PackageDirectory(), "DragoonAI.dll");
@@ -651,7 +926,9 @@ public sealed class DragoonCombatRunTests
         bool inBossBattle = false,
         EntitySnapshot[]? entities = null,
         long? combatElapsedMs = null,
-        uint comboLastActionId = 0)
+        uint comboLastActionId = 0,
+        bool isMoving = false,
+        int confirmedWeaveCount = 0)
     {
         var harness = new HeadlessCombatHarness { NowMs = nowMs };
         var resolvedEntities = entities ??
@@ -663,7 +940,7 @@ public sealed class DragoonCombatRunTests
         var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
         harness.Player = new PlayerSnapshot(
             1, JobId.Dragoon, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
-            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsMoving: isMoving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
             IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId)
         {
             Combo = comboLastActionId > 0 ? new ComboSnapshot(comboLastActionId, 20_000) : null
@@ -708,10 +985,10 @@ public sealed class DragoonCombatRunTests
                 WeaveLockBudgetMs: 600,
                 WeavesThatFit: canSubmitOgcd ? 2 : 0,
                 AllowedWeaves: canSubmitOgcd ? 2 : 0,
-                ConfirmedWeaveCount: 0,
+                ConfirmedWeaveCount: confirmedWeaveCount,
                 SubmittedWeaveReservations: 0,
-                SubmittedReservations: 0,
-                RemainingWeaveCapacity: canSubmitOgcd ? 2 : 0,
+                SubmittedReservations: confirmedWeaveCount,
+                RemainingWeaveCapacity: canSubmitOgcd ? Math.Max(0, 2 - confirmedWeaveCount) : 0,
                 CanSubmitGcd: canSubmitGcd,
                 OgcdQueueOpen: canSubmitOgcd,
                 CanSubmitOgcd: canSubmitOgcd,

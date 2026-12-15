@@ -43,7 +43,8 @@ internal static class BlueMageCommands
     {
         if (!BlueMagePolicy.TryLevel(frame, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
+            || !TargetQuery.CanReach(frame, Addle.Key, in target, AttackRange))
         {
             return NamedCommandResult.Rejected;
         }

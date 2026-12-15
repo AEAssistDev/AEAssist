@@ -9,6 +9,7 @@ internal static class AstrologianSettings
 {
     public const string Heal = "heal";
     public const string Esuna = "esuna";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string DivinationStar = "divination_star";
     public const string HotkeyDetonateStar = "ast.detonate_star";
@@ -16,6 +17,16 @@ internal static class AstrologianSettings
     public const string HotkeyNeutralSect = "mit.party.neutral_sect";
     public const string HotkeyExaltation = "mit.ally.exaltation";
     public const string HotkeySurecast = "util.anti_kb";
+
+    public const string MutHealOn = "mut.heal.on";
+    public const string MutEsunaOn = "mut.esuna.on";
+    public const string MutDivinationStarOn = "mut.divination_star.on";
+    public const string MutDivinationStarOff = "mut.divination_star.off";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
@@ -50,6 +61,14 @@ internal static class AstrologianSettings
                 defaultValue: false,
                 sectionKey: "ai.ast.section.healing", // 治疗与驱散
                 descriptionKey: "ai.ast.divination_star_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.ast.dungeon_save_burst", // 四人本残血波次保留爆发
+                "ai.ast.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.ast.section.combat", // 战斗控制
+                descriptionKey: "ai.ast.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
                 HotkeyCollectiveUnconscious,
@@ -87,6 +106,31 @@ internal static class AstrologianSettings
                 iconActionId: AstrologianActions.StellarDetonation.CanonicalId,
                 combatOnly: false, // 倒计时预放后也允许主动引爆；命令自身校验两阶段状态。
                 includeInOverlay: true)
+            .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic healing")
+            .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna")
+            .AddMutation(MutDivinationStarOn, DivinationStar, SettingValue.FromBool(true), "Align Earthly Star with Divination")
+            .AddMutation(MutDivinationStarOff, DivinationStar, SettingValue.FromBool(false), "Use Earthly Star flexibly for damage and healing")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutHealOn,
+                MutEsunaOn,
+                MutDungeonSaveBurstOff,
+                MutDivinationStarOff)
+            .AddPreset(
+                PresetDungeon,
+                MutHealOn,
+                MutEsunaOn,
+                MutDungeonSaveBurstOn,
+                MutDivinationStarOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.ast.changelog.4_2_0.title",
+                "ai.ast.changelog.4_2_0.dungeon",
+                "ai.ast.changelog.4_2_0.safety",
+                "ai.ast.changelog.4_2_0.fixes")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

@@ -1,0 +1,76 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace AEAssist4.ACR.Common;
+
+/// <summary>跨帧零分配追踪玩家静止/移动持续时长与战斗内失目标持续时长。</summary>
+public sealed class MotionStateTracker
+{
+    private long _stationarySinceMs = long.MaxValue;
+    private long _movingSinceMs = long.MaxValue;
+    private long _targetLostSinceMs = long.MaxValue;
+
+    /// <summary>重置所有时间锚点（进入副本或切换循环时调用）。</summary>
+    public void Reset()
+    {
+        _stationarySinceMs = long.MaxValue;
+        _movingSinceMs = long.MaxValue;
+        _targetLostSinceMs = long.MaxValue;
+    }
+
+    /// <summary>在每帧更新时观察玩家移动状态与当前战斗目标是否有效。</summary>
+    public void Observe(ICombatFrame frame, bool hasAttackTarget)
+    {
+        var nowMs = frame.Header.SampledAtMs;
+
+        if (frame.Player.IsMoving == true)
+        {
+            _stationarySinceMs = long.MaxValue;
+            if (_movingSinceMs == long.MaxValue)
+                _movingSinceMs = nowMs;
+        }
+        else if (frame.Player.IsMoving == false)
+        {
+            _movingSinceMs = long.MaxValue;
+            if (_stationarySinceMs == long.MaxValue)
+                _stationarySinceMs = nowMs;
+        }
+
+        if (frame.Encounter.InCombat == true && !hasAttackTarget)
+        {
+            if (_targetLostSinceMs == long.MaxValue)
+                _targetLostSinceMs = nowMs;
+        }
+        else
+        {
+            _targetLostSinceMs = long.MaxValue;
+        }
+    }
+
+    /// <summary>返回当前已连续静止的毫秒数；若离线未采样移动状态且从未移动则返回 <see cref="long.MaxValue"/>。</summary>
+    public long StationaryDurationMs(ICombatFrame frame)
+    {
+        if (frame.Player.IsMoving == true)
+            return 0;
+
+        if (_stationarySinceMs != long.MaxValue)
+            return Math.Max(0, frame.Header.SampledAtMs - _stationarySinceMs);
+
+        return frame.Player.IsMoving is null && _movingSinceMs == long.MaxValue ? long.MaxValue : 0;
+    }
+
+    /// <summary>判断玩家当前是否已停稳且连续静止达到指定阈值（兼容未采样 <c>IsMoving</c> 的离线测试帧）。</summary>
+    public bool IsSettled(ICombatFrame frame, long minStationaryMs) =>
+        frame.Player.IsMoving != true && StationaryDurationMs(frame) >= minStationaryMs;
+
+    /// <summary>返回当前已连续移动的毫秒数。</summary>
+    public long MovingDurationMs(ICombatFrame frame) =>
+        frame.Player.IsMoving == true && _movingSinceMs != long.MaxValue
+            ? Math.Max(0, frame.Header.SampledAtMs - _movingSinceMs)
+            : 0;
+
+    /// <summary>返回当前战斗内连续失去可攻击目标的毫秒数。</summary>
+    public long TargetLostDurationMs(ICombatFrame frame) =>
+        frame.Encounter.InCombat == true && _targetLostSinceMs != long.MaxValue
+            ? Math.Max(0, frame.Header.SampledAtMs - _targetLostSinceMs)
+            : 0;
+}

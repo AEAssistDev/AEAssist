@@ -66,6 +66,25 @@ internal static class PaladinDefense
         return null;
     }
 
+    public static ResolverResult? TrashMitigation(ICombatFrame frame, bool isSettled)
+    {
+        var set = new TankTrashMitigationSet
+        {
+            MajorAction = Sentinel,
+            MajorStatuses = MajorStatuses,
+            RampartAction = Rampart,
+            RampartStatus = RampartStatus,
+            ArmsLengthAction = ArmsLength,
+            ArmsLengthStatus = ArmsLengthStatus,
+            SecondaryAction = Bulwark,
+            SecondaryStatus = BulwarkStatus,
+            ReprisalAction = Reprisal,
+            ReprisalStatus = ReprisalStatus,
+            InvulnStatuses = InvulnStatuses
+        };
+        return TankMitigationPlanner.TrashMitigation(frame, in set, isSettled);
+    }
+
     public static ResolverResult? AllyEmergency(ICombatFrame frame, byte level)
     {
         if (!frame.AutoMitigationEnabled || !CanUseIntervention(frame, level))

@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Astrologian;
 
@@ -23,6 +24,8 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
 
         var policy = new AstrologianPolicy(_host?.Services.Get<ICombatTimeline>());
         var debugPanel = new AstrologianDebugPanel(policy);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
         return Rotation.Create()
             .ActionCatalog(AstrologianActions.Catalog)
             .Ui(AstrologianSettings.Ui)
@@ -36,11 +39,22 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
             .Command("mit.ally.celestial_intersection", AstrologianCommands.MitAllyCelestialIntersection, AstrologianCommands.SpecCelestialIntersection)
             .Command("util.anti_kb", AstrologianCommands.UtilAntiKb, AstrologianCommands.SpecSurecast)
             .Mitigation(AstrologianHealing.Mitigation)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.ObserveFrame(frame))
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                motion.Reset();
+                motionObserved = false;
+            })
+            .OnUpdate((frame, lifecycle) =>
+            {
+                _ = lifecycle;
+                policy.ObserveFrame(frame);
+                motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
+                motionObserved = true;
+            })
             .Resolver(ResolverLane.Always, "astrologian-countdown", policy.Countdown)
-            .Resolver(ResolverLane.Gcd, "astrologian-gcd", policy.Gcd)
-            .Resolver(ResolverLane.Ogcd, "astrologian-ogcd", policy.Ogcd);
+            .Resolver(ResolverLane.Gcd, "astrologian-gcd", (frame, context) => policy.Gcd(frame, context, motionObserved ? motion : null))
+            .Resolver(ResolverLane.Ogcd, "astrologian-ogcd", (frame, context) => policy.Ogcd(frame, context, motionObserved ? motion : null));
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

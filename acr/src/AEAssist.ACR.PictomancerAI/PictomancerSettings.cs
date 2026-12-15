@@ -10,6 +10,16 @@ internal static class PictomancerSettings
     public const string AutoPull = PictomancerOpener.AutoPull;
     public const string AutoPaint = "auto-paint";
     public const string DungeonSaveBurst = "dungeon-save-burst";
+
+    public const string MutAutoPullOn = "mut.countdown_pull.on";
+    public const string MutAutoPullOff = "mut.countdown_pull.off";
+    public const string MutAutoPaintOn = "mut.auto_paint.on";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
+
     public const string HotkeyAddle = PictomancerCommands.CommandMitPartyAddle;
     public const string HotkeyTemperaGrassa = PictomancerCommands.CommandMitPartyTemperaGrassa;
     public const string HotkeyTemperaCoat = PictomancerCommands.CommandMitSelfTemperaCoat;
@@ -77,6 +87,27 @@ internal static class PictomancerSettings
                 new Binding(BindingKind.Command, HotkeySurecast),
                 iconActionId: PictomancerCommands.Surecast.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown Rainbow Drip precast")
+            .AddMutation(MutAutoPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown Rainbow Drip precast")
+            .AddMutation(MutAutoPaintOn, AutoPaint, SettingValue.FromBool(true), "Enable out-of-combat automatic motif painting")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst, muses, and motifs on dying dungeon trash")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutAutoPullOn,
+                MutAutoPaintOn,
+                MutDungeonSaveBurstOff)
+            .AddPreset(
+                PresetDungeon,
+                MutAutoPullOff,
+                MutAutoPaintOn,
+                MutDungeonSaveBurstOn)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.pct.changelog.4_2_0.title",
+                "ai.pct.changelog.4_2_0.motion",
+                "ai.pct.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

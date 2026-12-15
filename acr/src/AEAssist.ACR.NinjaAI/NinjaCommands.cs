@@ -41,7 +41,8 @@ internal static class NinjaCommands
             || NinjaPolicy.HasStatus(frame, MudraStatus)
             || NinjaPolicy.HasStatus(frame, TenChiJinStatus)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, FeintRange))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
+            || !TargetQuery.CanReach(frame, Feint.Key, target, FeintRange))
         {
             return NamedCommandResult.Rejected;
         }

@@ -42,6 +42,8 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
         _timeline.Refresh(_timelineSource);
         var debugState = new PaladinDebugState();
         var debugPanel = new PaladinDebugPanel(debugState);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
 
         return Rotation.Create()
             .ActionCatalog(PaladinActions.Catalog)
@@ -59,17 +61,23 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("mit.ally.intervention", PaladinCommands.MitAllyIntervention, PaladinCommands.SpecMitAllyIntervention)
             .Command("mit.ally.cover", PaladinCommands.MitAllyCover, PaladinCommands.SpecMitAllyCover)
             .Command("util.anti_kb", PaladinCommands.UtilAntiKb, PaladinCommands.SpecUtilAntiKb)
+            .Command("util.interrupt", PaladinCommands.UtilInterrupt, PaladinCommands.SpecUtilInterrupt)
             .Mitigation(PaladinDefense.Mitigation)
             .TankBusterMitigation(PaladinDefense.TankBusterMitigation, includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                motion.Reset();
+                motionObserved = false;
             })
-            .OnUpdate((frame, _) =>
+            .OnUpdate((frame, lifecycle) =>
             {
+                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
+                motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
+                motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "paladin-pull", (frame, context) =>
             {
@@ -91,13 +99,13 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             })
             .Resolver(ResolverLane.Gcd, "paladin-gcd", (frame, context) =>
             {
-                var result = PaladinPolicy.Gcd(frame, context, _timeline, out var ruleId);
+                var result = PaladinPolicy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "pld-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "paladin-ogcd", (frame, context) =>
             {
-                var result = PaladinPolicy.Ogcd(frame, context, _timeline, out var ruleId);
+                var result = PaladinPolicy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "pld-ogcd", in result);
                 return result;
             });

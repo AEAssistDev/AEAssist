@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Pictomancer;
 
@@ -26,6 +27,8 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
         var policy = new PictomancerPolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new PictomancerTargeting(policy);
         var debugPanel = new PictomancerDebugPanel(policy);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
         return Rotation.Create()
             .ActionCatalog(PictomancerCommands.Catalog)
             .Ui(PictomancerSettings.Ui)
@@ -37,8 +40,18 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
             .Plans([PictomancerOpener.Build()])
             .AoeTargeting(targeting.Select)
             .Mitigation(PictomancerMitigation.Select)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                motion.Reset();
+                motionObserved = false;
+            })
+            .OnUpdate((frame, _) =>
+            {
+                policy.Observe(frame);
+                motion.Observe(frame, PictomancerPolicy.HasAttackTarget(frame));
+                motionObserved = true;
+            })
             .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, context) =>
             {
                 var result = policy.PickGcd(frame, context: context);
@@ -50,9 +63,9 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
             })
             .Resolver(ResolverLane.Always, "pictomancer-idle-ogcd", (frame, context) =>
                 frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
+                    ? policy.IdleOgcd(frame, context, motionObserved ? motion : null) : ResolverResult.NoDecision)
             .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, context) => policy.Ogcd(frame, context, motionObserved ? motion : null));
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

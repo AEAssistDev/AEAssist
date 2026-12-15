@@ -37,6 +37,7 @@ public sealed class SamuraiCombatRunTests
     private const uint HiganbanaId = 7489;
     private const uint ShintenId = 7490;
     private const uint KyutenId = 7491;
+    private const uint GyotenId = 7492;
     private const uint HagakureId = 7495;
     private const uint GurenId = 7496;
     private const uint ThirdEyeId = 7498;
@@ -61,6 +62,7 @@ public sealed class SamuraiCombatRunTests
     private const uint TendoKaeshiSetsugekkaId = 36968;
 
     private const uint HiganbanaStatus = 1228;
+    private const uint MeditateStatus = 1231;
     private const uint FugetsuStatus = 1298;
     private const uint FukaStatus = 1299;
     private const uint FeintStatus = 1195;
@@ -307,6 +309,14 @@ public sealed class SamuraiCombatRunTests
         Assert.Contains(ui.Controls, c => c.Key == "auto-true-north");
         Assert.Contains(ui.Controls, c => c.Key == "potion");
         Assert.Contains(ui.Controls, c => c.Key == "countdown-pull");
+        Assert.Contains(ui.Controls, c => c.Key == "dungeon-save-burst");
+        var holdGyotenSetting = Assert.Single(ui.Settings, s => s.Key == "hold-gyoten-moving");
+        Assert.True(holdGyotenSetting.DefaultValue.Bool);
+        Assert.Empty(ui.Hotkeys);
+        Assert.Single(ui.Panes);
+        Assert.Contains(ui.Presets, p => p.Key == "preset.high_end");
+        Assert.Contains(ui.Presets, p => p.Key == "preset.dungeon");
+        Assert.Contains(ui.Changelog, c => c.Version == "4.2.0");
         Assert.NotEmpty(ui.Changelog);
 
         var panel = Assert.Single(frozen.StandalonePanels);
@@ -581,13 +591,200 @@ public sealed class SamuraiCombatRunTests
             targetHp: 15_000,
             targetMaxHp: 100_000,
             statuses:
-            [
+            new[]
+            {
                 new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
                 new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
-            ],
+            },
             actionOverride: state => TrashActionStates(state, 1, 40_000, true));
         Assert.Equal("higanbana", gcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
         Assert.Equal("ikishoten", ogcd(bossFrame, emptyCtx).Intent.ActionKey.Value);
+
+        // 4. 4 人本中等偏低血量小怪（35% HP）跳过 60s 彼岸花；关闭 dungeon-save-burst（高难预设口径）时放行。
+        var midLowTrashFrame = dyingTrashGcdFrame with
+        {
+            Entities = new[]
+            {
+                new EntitySnapshot(
+                    Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 0.5f, 0f,
+                    false, false, null, null, true, true, false, true, 35_000, 100_000, 0, 0, null, IsDummy: false)
+                {
+                    IsBoss = false
+                }
+            }
+        };
+        Assert.NotEqual("higanbana", gcd(midLowTrashFrame, emptyCtx).Intent.ActionKey.Value);
+        var highEndCtx = new ResolverContext(
+            1,
+            default,
+            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+            {
+                ["dungeon-save-burst"] = SettingValue.FromBool(false)
+            });
+        Assert.Equal("higanbana", gcd(midLowTrashFrame, highEndCtx).Intent.ActionKey.Value);
+
+        // 5. 低等级单层充能明镜止水（MaximumCharges == 1）在残血小怪上同样保留。
+        var lowChargeDyingTrash = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses: new[]
+            {
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            },
+            actionOverride: state =>
+            {
+                var updated = TrashActionStates(state, 1, 0, false);
+                if (updated.CanonicalId == MeikyoShisuiId)
+                    return updated with { MaximumCharges = 1 };
+                return updated.CanonicalId is SeneiId or GurenId ? updated with { IsUsable = false } : updated;
+            });
+        Assert.NotEqual("meikyo-shisui", ogcd(lowChargeDyingTrash, emptyCtx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MeditateChannelingHoldsGcdAndOgcdWithStopLane()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:samurai-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        var channelingFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(50, 0, SamuraiSen.Setsu | SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None),
+            statuses: new[]
+            {
+                new StatusSnapshot(1, MeditateStatus, 1, 10_000, 1),
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            });
+
+        Assert.Equal(ResolverOutcome.StopLane, gcd(channelingFrame, emptyCtx).Outcome);
+        Assert.Equal(ResolverOutcome.StopLane, ogcd(channelingFrame, emptyCtx).Outcome);
+
+        var resumedFrame = channelingFrame with
+        {
+            Statuses = new[]
+            {
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            }
+        };
+        Assert.Equal(ResolverOutcome.Execute, gcd(resumedFrame, emptyCtx).Outcome);
+        Assert.Equal(ResolverOutcome.Execute, ogcd(resumedFrame, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void MovingHoldsGyotenWhileStationaryDisabledToggleAndBurstTailReleaseAndRespectsReachability()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+        var allowMovingCtx = new ResolverContext(
+            1,
+            default,
+            new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+            {
+                ["hold-gyoten-moving"] = SettingValue.FromBool(false)
+            });
+
+        ActionStateSnapshot GyotenOnlyStates(ActionStateSnapshot state) =>
+            state.CanonicalId is IkishotenId or MeikyoShisuiId or SeneiId or GurenId
+                or ZanshinId or ShohaId or HagakureId or ShintenId or KyutenId
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : state;
+
+        // 1. 移动中（distance=8y，15 剑气）：默认 HoldGyotenWhileMoving=true 阻断晓天；关闭开关则放行。
+        var movingOutOfMelee = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(15, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 8f,
+            moving: true,
+            statuses: new[]
+            {
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+            },
+            actionOverride: GyotenOnlyStates);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(movingOutOfMelee, emptyCtx).Outcome);
+
+        var movingWithOverride = ogcd(movingOutOfMelee, allowMovingCtx);
+        Assert.Equal(ResolverOutcome.Execute, movingWithOverride.Outcome);
+        Assert.Equal("gyoten", movingWithOverride.Intent.ActionKey.Value);
+
+        // 2. 静止站桩（IsMoving=false）在 8y 正常放行晓天；若原生 IsActionTargetReachable==false 则拦截（P-11）。
+        var stationaryOutOfMelee = movingOutOfMelee with
+        {
+            Player = movingOutOfMelee.Player with { IsMoving = false }
+        };
+        var stationaryResult = ogcd(stationaryOutOfMelee, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, stationaryResult.Outcome);
+        Assert.Equal("gyoten", stationaryResult.Intent.ActionKey.Value);
+
+        var unreachableGyoten = ogcd(
+            new ReachabilityFrame(stationaryOutOfMelee, (key, _) => key.Value == "gyoten" ? false : null),
+            emptyCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, unreachableGyoten.Outcome);
+
+        // 3. 近战位团辅终窗（141 战斗之声余 1.5s）且剑气 15（不够震天 25）：静止时用晓天倾泻，移动时保留。
+        var burstTailFrame = BuildSamuraiFrame(
+            frozen.ActionCatalog,
+            new SamuraiGauge(15, 0, SamuraiSen.None, SamuraiKaeshi.None),
+            distance: 2.5f,
+            moving: false,
+            isBoss: true,
+            statuses: new[]
+            {
+                new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, FukaStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, 141 /* Battle Voice */, 2, 1_500, 1)
+            },
+            actionOverride: GyotenOnlyStates);
+        var tailResult = ogcd(burstTailFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, tailResult.Outcome);
+        Assert.Equal("gyoten", tailResult.Intent.ActionKey.Value);
+
+        var movingTailFrame = burstTailFrame with
+        {
+            Player = burstTailFrame.Player with { IsMoving = true }
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(movingTailFrame, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void DualPresetsIsolateHighEndAndDungeonDefaultsWithoutExtraHotkeys()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var ui = Assert.IsType<RotationUi>(frozen.Ui);
+        var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
+
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
+
+        var highEndValues = highEnd.MutationKeys.ToDictionary(
+            k => mutations[k].SettingKey,
+            k => mutations[k].Value.Bool,
+            StringComparer.Ordinal);
+        Assert.False(highEndValues["dungeon-save-burst"]);
+        Assert.True(highEndValues["auto-true-north"]);
+        Assert.True(highEndValues["hold-gyoten-moving"]);
+
+        var dungeonValues = dungeon.MutationKeys.ToDictionary(
+            k => mutations[k].SettingKey,
+            k => mutations[k].Value.Bool,
+            StringComparer.Ordinal);
+        Assert.True(dungeonValues["dungeon-save-burst"]);
+        Assert.True(dungeonValues["auto-true-north"]);
+        Assert.True(dungeonValues["hold-gyoten-moving"]);
+        Assert.False(dungeonValues["potion"]);
+        Assert.False(dungeonValues["countdown-pull"]);
     }
 
     [Fact]

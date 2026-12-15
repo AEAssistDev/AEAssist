@@ -325,6 +325,161 @@ public sealed class BeastmasterCombatRunTests
         Assert.Contains(enabledAttempts, a => a.ActualId == FinalStingId);
     }
 
+    [Fact]
+    public void EmptyResolverContextFallsBackToDeclaredDefaultsWithoutThrowing()
+    {
+        var (_, _, frozen, _) = LoadPackageAndExport();
+        var always = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Always).Key];
+        var gcd = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcd = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Ogcd).Key];
+        var emptyCtx = new ResolverContext(1, default);
+
+        var summonFrame = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(0, 0, 0, 0, 0, BeastmasterAffinity.None, 0, 0, 0),
+            window: default(ExecutionWindow) with { CanSubmitOgcd = true, OgcdQueueOpen = true, GcdRemainingMs = 0 });
+        var summon = always(summonFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, summon.Outcome);
+        Assert.Equal("battlehorn-1", summon.Intent.ActionKey.Value);
+
+        // 非首领残血非副本目标下空上下文不得抛 SettingAccessException，且遵循默认开关（AutoCapture=false、AutoBeastTech=false、DungeonSaveBurst=true）。
+        var gcdFrame = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(250, 0, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0),
+            targetHp: 20_000,
+            targetMaxHp: 100_000,
+            statuses: new[] { new StatusSnapshot(1, InstinctBeastStatusId, 1, 30_000, 1) },
+            window: default(ExecutionWindow) with { CanSubmitGcd = true });
+        var gcdResult = gcd(gcdFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdResult.Outcome);
+        Assert.Equal("gale-axe", gcdResult.Intent.ActionKey.Value);
+
+        var ogcdFrame = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(0, 150, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0),
+            window: default(ExecutionWindow) with { CanSubmitOgcd = true });
+        var ogcdResult = ogcd(ogcdFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogcdResult.Outcome);
+        Assert.Equal("signature-move", ogcdResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void NativeUnreachableFalseBlocksMeleeEvenWithinRangeAndFallsBackToRangedOgcd()
+    {
+        var (_, _, frozen, _) = LoadPackageAndExport();
+        var gcd = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcd = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Ogcd).Key];
+        var emptyCtx = new ResolverContext(1, default);
+
+        // 目标几何距离 2.5m（在 3m 近战圈内），但原生返回 false 时近战 GCD 必须被拦截，不得被几何距离短路放行。
+        var closeFrame = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(150, 150, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0),
+            distance: 2.5f,
+            window: default(ExecutionWindow) with { CanSubmitGcd = true, CanSubmitOgcd = true });
+        var blockedMelee = new ReachabilityFrame(closeFrame, (action, targetId) =>
+        {
+            if (targetId != Enemy)
+                return null;
+            return action.Value is "smash" or "bite" or "shield-splitter"
+                or "mountain-buster" or "cold-wind" or "spinning-axe" or "gale-axe"
+                ? false
+                : null;
+        });
+
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(blockedMelee, emptyCtx).Outcome);
+
+        var rangedOgcd = ogcd(blockedMelee, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, rangedOgcd.Outcome);
+        Assert.Equal("signature-move", rangedOgcd.Intent.ActionKey.Value);
+
+        // 大体型目标几何距离 8m 超出 3m，但原生判定可达（true）时允许出手。
+        var farFrame = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(0, 0, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0),
+            distance: 8f,
+            window: default(ExecutionWindow) with { CanSubmitGcd = true });
+        var largeHitbox = new ReachabilityFrame(farFrame, (action, targetId) =>
+            targetId == Enemy && action.Value == "smash" ? true : null);
+        var farGcd = gcd(largeHitbox, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, farGcd.Outcome);
+        Assert.Equal("smash", farGcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonSaveBurstHoldsBurstAndFinishersOnDyingTrashAndDualPresetsSwitchBehavior()
+    {
+        var (_, _, frozen, _) = LoadPackageAndExport();
+        var ui = Assert.IsType<RotationUi>(frozen.Ui);
+        Assert.Equal("4.2.0", ui.Changelog[0].Version);
+        Assert.Equal(2, ui.Panes.Count);
+        Assert.Equal(4, ui.Hotkeys.Count);
+        Assert.Equal(4, frozen.Commands.Count);
+
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
+        var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
+        Assert.False(mutations["mut.dungeon_save_burst.off"].Value.Bool);
+        Assert.True(mutations["mut.dungeon_save_burst.on"].Value.Bool);
+        Assert.Contains("mut.dungeon_save_burst.off", highEnd.MutationKeys);
+        Assert.Contains("mut.dungeon_save_burst.on", dungeon.MutationKeys);
+        Assert.Contains("mut.potion.off", dungeon.MutationKeys);
+        Assert.Contains("mut.final_sting.off", dungeon.MutationKeys);
+
+        var gcd = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcd = frozen.ResolverHandlers[Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Ogcd).Key];
+        var defaultCtx = new ResolverContext(1, default);
+        var highEndCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["dungeon-save-burst"] = SettingValue.FromBool(false)
+        });
+
+        // 4 人本非首领残血小怪（15% HP）：默认/四人本预设下保留大招、声援/鼓劲/释放/盾牌冲击与强化斧。
+        var dyingTrash = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(150, 150, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0x0F),
+            isDungeon: true,
+            inBossBattle: false,
+            isBoss: false,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses: new[] { new StatusSnapshot(1, KinshipStatusId, 1, 30_000, 1) },
+            window: default(ExecutionWindow) with { CanSubmitGcd = true, CanSubmitOgcd = true });
+
+        Assert.Equal("smash", gcd(dyingTrash, defaultCtx).Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(dyingTrash, defaultCtx).Outcome);
+
+        // 关闭 dungeon-save-burst（对应 preset.high_end）后正常打出强化斧与大招。
+        Assert.Equal("gale-axe", gcd(dyingTrash, highEndCtx).Intent.ActionKey.Value);
+        Assert.Equal("signature-move", ogcd(dyingTrash, highEndCtx).Intent.ActionKey.Value);
+
+        // 4 人本首领战即使血量 <= 15% 也不触发小怪保留，正常倾泻大招与强化斧。
+        var dungeonBoss = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(150, 150, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0x0F),
+            isDungeon: true,
+            inBossBattle: true,
+            isBoss: true,
+            isDummy: false,
+            targetHp: 15_000,
+            targetMaxHp: 100_000,
+            statuses: new[] { new StatusSnapshot(1, KinshipStatusId, 1, 30_000, 1) },
+            window: default(ExecutionWindow) with { CanSubmitGcd = true, CanSubmitOgcd = true });
+
+        Assert.Equal("gale-axe", gcd(dungeonBoss, defaultCtx).Intent.ActionKey.Value);
+        Assert.Equal("signature-move", ogcd(dungeonBoss, defaultCtx).Intent.ActionKey.Value);
+
+        // 验证宿主旋转 UI 会话内可正常应用双预设。
+        var world = World();
+        InRotation(world, (_, loaded) =>
+        {
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            return 0;
+        });
+    }
+
     private static string PackageSourceDir =>
         Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
 
@@ -524,6 +679,101 @@ public sealed class BeastmasterCombatRunTests
         CombatFrame captured = default;
         Assert.True(harness.Publish(frame => captured = frame));
         return captured;
+    }
+
+    private static CombatFrame BuildScenarioFrame(
+        ActionCatalog catalog,
+        BeastmasterGauge gauge,
+        float distance = 2.5f,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        bool isBoss = false,
+        bool isDummy = false,
+        uint targetHp = 100_000,
+        uint targetMaxHp = 100_000,
+        StatusSnapshot[]? statuses = null,
+        ExecutionWindow? window = null)
+    {
+        var harness = new HeadlessCombatHarness { NowMs = 5_000 };
+        harness.Player = new PlayerSnapshot(
+            1, JobId.Beastmaster, 50, Vector3.Zero, 0f, 10_000, 10_000, 10_000, 10_000,
+            IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+            IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
+        harness.CurrentTarget = new CurrentTargetSnapshot(Enemy);
+        harness.Encounter = new EncounterSnapshot(
+            true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, !isDungeon, false, 50)
+        {
+            IsDungeon = isDungeon,
+            InBossBattle = inBossBattle
+        };
+        harness.Gauge = new JobGaugePayload(JobGaugeKind.Beastmaster, 1, null)
+        {
+            Beastmaster = gauge
+        };
+        harness.Entities.Clear();
+        harness.Entities.Add(new EntitySnapshot(
+            Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 0.5f, 0,
+            null, false, null, null, true, true, false, true, targetHp, targetMaxHp, 0, 0, null, IsDummy: isDummy)
+        {
+            IsBoss = isBoss
+        });
+        harness.Party.Clear();
+        harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.Beastmaster, 50, 10_000, 10_000, 10_000, 10_000, false)
+        {
+            Role = JobRole.MeleeDps,
+            PositionYalms = Vector3.Zero,
+            HitboxRadiusYalms = 0.5f,
+            IsTargetable = true
+        });
+        harness.Statuses.Clear();
+        if (statuses is not null)
+        {
+            foreach (var status in statuses)
+                harness.Statuses.Add(status);
+        }
+
+        harness.ConfigureActions(catalog.Entries.Select(static e =>
+            new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());
+
+        CombatFrame captured = default;
+        Assert.True(harness.Publish(frame => captured = frame));
+        return window is { } customWindow
+            ? captured with { ExecutionWindow = customWindow }
+            : captured;
+    }
+
+    /// <summary>覆盖原生可达性查询的只读帧包装器。</summary>
+    private sealed class ReachabilityFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+        public WorldHints WorldHints => ((ICombatFrame)inner).WorldHints;
     }
 
     /// <summary>测试用职业量谱来源替身。</summary>

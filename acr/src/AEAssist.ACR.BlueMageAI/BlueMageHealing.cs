@@ -127,7 +127,8 @@ internal static class BlueMageHealing
                 || member.IsDead != true
                 || member.IsTargetable != true
                 || PartyQuery.IsBlocked(frame, member.ObjectId)
-                || FrameQuery.HitboxDistanceYalms(frame.Player, member) is not <= AngelWhisperRange
+                || !TargetQuery.CanReach(frame, AngelWhisper.Key, member.ObjectId,
+                    FrameQuery.HitboxDistanceYalms(frame.Player, member) is <= AngelWhisperRange)
                 || FrameQuery.Status(frame, member.ObjectId, RaisePendingStatus) is not null)
             {
                 continue;
@@ -151,5 +152,5 @@ internal static class BlueMageHealing
     }
 
     private static bool CanReachAlly(ICombatFrame frame, in BlueMageParty.Ally ally) =>
-        ally.Id == frame.Player.ObjectId || frame.IsActionTargetReachable(PomCure.Key, ally.Id) != false;
+        ally.Id == frame.Player.ObjectId || TargetQuery.IsReachableOrUnknown(frame, PomCure.Key, ally.Id);
 }

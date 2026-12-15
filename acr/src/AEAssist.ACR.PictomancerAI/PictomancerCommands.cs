@@ -47,7 +47,8 @@ internal static class PictomancerCommands
     {
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Pictomancer, MinLevel, MaxLevel, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
+            || !TargetQuery.CanReach(frame, Addle.Key, target, AttackRange))
         {
             return NamedCommandResult.Rejected;
         }

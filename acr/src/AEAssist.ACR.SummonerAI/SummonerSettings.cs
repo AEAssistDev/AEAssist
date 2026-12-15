@@ -12,9 +12,23 @@ internal static class SummonerSettings
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string AutoCrimsonCyclone = "auto-crimson-cyclone";
     public const string CrimsonCycloneMeleeOnly = "crimson-cyclone-melee-only";
+    public const string HoldCrimsonCycloneWhileMoving = "hold-crimson-cyclone-moving";
     public const string HotkeyAddle = "mit.party.addle";
     public const string HotkeyRadiantAegis = "mit.self.radiant_aegis";
     public const string HotkeySurecast = "util.anti_kb";
+
+    public const string MutCountdownPullOn = "mut.countdown_pull.on";
+    public const string MutCountdownPullOff = "mut.countdown_pull.off";
+    public const string MutAutoCarbuncleOn = "mut.auto_carbuncle.on";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutAutoCrimsonCycloneOn = "mut.auto_crimson_cyclone.on";
+    public const string MutCrimsonCycloneMeleeOnlyOff = "mut.crimson_cyclone_melee_only.off";
+    public const string MutHoldCrimsonCycloneMovingOn = "mut.hold_crimson_cyclone_moving.on";
+    public const string MutHoldCrimsonCycloneMovingOff = "mut.hold_crimson_cyclone_moving.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
@@ -66,6 +80,12 @@ internal static class SummonerSettings
                 sectionKey: "ai.smn.section.combat", // 战斗与蛮神
                 descriptionKey: "ai.smn.crimson_cyclone_melee_only_hint",
                 includeInOverlay: true)
+            .AddToggleSetting(
+                HoldCrimsonCycloneWhileMoving,
+                "ai.smn.hold_crimson_cyclone_moving", // 移动时暂停深红旋风突进
+                defaultValue: true,
+                sectionKey: "ai.smn.section.combat", // 战斗与蛮神
+                descriptionKey: "ai.smn.hold_crimson_cyclone_moving_hint")
             .AddHotkey(
                 HotkeyAddle,
                 "ai.smn.hotkey.addle", // 昏乱
@@ -87,6 +107,38 @@ internal static class SummonerSettings
                 new Binding(BindingKind.Command, HotkeySurecast),
                 iconActionId: SummonerActions.Surecast.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutCountdownPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown precast Ruin opener")
+            .AddMutation(MutCountdownPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown precast Ruin opener")
+            .AddMutation(MutAutoCarbuncleOn, AutoCarbuncle, SettingValue.FromBool(true), "Enable out-of-combat auto Carbuncle summon")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon trash and dying dungeon bosses")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon hold")
+            .AddMutation(MutAutoCrimsonCycloneOn, AutoCrimsonCyclone, SettingValue.FromBool(true), "Enable automatic Crimson Cyclone gap-closer")
+            .AddMutation(MutCrimsonCycloneMeleeOnlyOff, CrimsonCycloneMeleeOnly, SettingValue.FromBool(false), "Allow Crimson Cyclone from caster range when safe")
+            .AddMutation(MutHoldCrimsonCycloneMovingOn, HoldCrimsonCycloneWhileMoving, SettingValue.FromBool(true), "Hold Crimson Cyclone while moving when Ifrit favor is not urgent")
+            .AddMutation(MutHoldCrimsonCycloneMovingOff, HoldCrimsonCycloneWhileMoving, SettingValue.FromBool(false), "Allow Crimson Cyclone while moving")
+            .AddPreset(
+                PresetHighEnd,
+                MutCountdownPullOn,
+                MutAutoCarbuncleOn,
+                MutDungeonSaveBurstOff,
+                MutAutoCrimsonCycloneOn,
+                MutCrimsonCycloneMeleeOnlyOff,
+                MutHoldCrimsonCycloneMovingOn)
+            .AddPreset(
+                PresetDungeon,
+                MutCountdownPullOff,
+                MutAutoCarbuncleOn,
+                MutDungeonSaveBurstOn,
+                MutAutoCrimsonCycloneOn,
+                MutCrimsonCycloneMeleeOnlyOff,
+                MutHoldCrimsonCycloneMovingOn)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.smn.changelog.4_2_0.title",
+                "ai.smn.changelog.4_2_0.movement",
+                "ai.smn.changelog.4_2_0.pitfalls",
+                "ai.smn.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

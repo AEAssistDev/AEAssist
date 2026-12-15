@@ -11,8 +11,21 @@ internal static class DancerSettings
     public const string AutoPull = DancerOpener.AutoPull;
     public const string AutoPartner = "auto-partner";
     public const string AutoImprovisation = "auto-improvisation";
+    public const string AutoInterrupt = "auto-interrupt";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string AutoPreDance = "auto-pre-dance";
+
+    public const string MutAutoPullOn = "mut.auto_pull.on";
+    public const string MutAutoPreDanceOn = "mut.auto_pre_dance.on";
+    public const string MutAutoPreDanceOff = "mut.auto_pre_dance.off";
+    public const string MutAutoPartnerOn = "mut.auto_partner.on";
+    public const string MutAutoImprovisationOn = "mut.auto_improvisation.on";
+    public const string MutAutoInterruptOn = "mut.auto_interrupt.on";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string HotkeyShieldSamba = "mit.party.shield_samba";
     public const string HotkeyImprovisation = "mit.party.improvisation";
@@ -62,6 +75,14 @@ internal static class DancerSettings
                 descriptionKey: "ai.dnc.auto_improvisation_hint",
                 includeInOverlay: true)
             .AddToggle(
+                AutoInterrupt,
+                "ai.dnc.auto_interrupt", // 自动打断可打断读条（伤头）
+                "ai.dnc.short.auto_interrupt", // 自动打断
+                defaultValue: true,
+                sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
+                descriptionKey: "ai.dnc.auto_interrupt_hint",
+                includeInOverlay: true)
+            .AddToggle(
                 DungeonSaveBurst,
                 "ai.dnc.dungeon_save_burst", // 副本道中保留爆发
                 "ai.dnc.short.dungeon_save_burst", // 道中留爆发
@@ -97,6 +118,36 @@ internal static class DancerSettings
                 new Binding(BindingKind.Command, HotkeyArmsLength),
                 iconActionId: ArmsLength.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown Double Standard Finish pull")
+            .AddMutation(MutAutoPreDanceOn, AutoPreDance, SettingValue.FromBool(true), "Enable out-of-combat Standard Step prep")
+            .AddMutation(MutAutoPreDanceOff, AutoPreDance, SettingValue.FromBool(false), "Disable out-of-combat Standard Step prep")
+            .AddMutation(MutAutoPartnerOn, AutoPartner, SettingValue.FromBool(true), "Enable automatic Closed Position partner selection")
+            .AddMutation(MutAutoImprovisationOn, AutoImprovisation, SettingValue.FromBool(true), "Enable automatic Improvisation weave and finish")
+            .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Head Graze on interruptible casts")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst dances and cooldowns on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutAutoPullOn,
+                MutAutoPreDanceOff,
+                MutAutoPartnerOn,
+                MutAutoImprovisationOn,
+                MutAutoInterruptOn,
+                MutDungeonSaveBurstOff)
+            .AddPreset(
+                PresetDungeon,
+                MutAutoPreDanceOn,
+                MutAutoPartnerOn,
+                MutAutoImprovisationOn,
+                MutAutoInterruptOn,
+                MutDungeonSaveBurstOn)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.dnc.changelog.4_2_0.title",
+                "ai.dnc.changelog.4_2_0.interrupt",
+                "ai.dnc.changelog.4_2_0.rotation",
+                "ai.dnc.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

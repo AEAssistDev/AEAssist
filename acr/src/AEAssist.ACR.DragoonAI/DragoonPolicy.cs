@@ -16,6 +16,9 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     private const long OpenerLitanyMinElapsedMs = 4_500;
     private const long PowerSurgeRefreshThresholdMs = 16_000;
     private const long DotRefreshThresholdMs = 11_000;
+    private const long SecondaryDotRefreshThresholdMs = 5_000;
+    private const long CoreBuffWaitMs = 2_500;
+    private const long StardiverMinGcdRemainingMs = 1_200;
 
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
@@ -217,9 +220,8 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 近战范围内优先维持单体 5 段交替连击
-        if (CanReach(frame, TrueThrust, target, distance, MeleeRange)
-            || CanReach(frame, FangAndClaw, target, distance, MeleeRange)
-            || CanReach(frame, Drakesbane, target, distance, MeleeRange))
+        var meleeEntry = comboAction == 0 && draconianFire && level >= RaidenThrustLevel ? RaidenThrust : TrueThrust;
+        if (CanReach(frame, meleeEntry, target, distance, MeleeRange))
         {
             if (comboAction is FangAndClawId or WheelingThrustId && level >= DrakesbaneLevel
                 && ReadyOnTarget(frame, Drakesbane, target, distance, MeleeRange, native, forecast))
@@ -237,15 +239,28 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
                 && ReadyOnTarget(frame, FullThrust, target, distance, MeleeRange, native, forecast))
                 return HostileGcd(FullThrust, target);
 
-            if (comboAction is DisembowelId or SpiralBlowId && level >= ChaosThrustLevel
-                && ReadyOnTarget(frame, ChaosThrust, target, distance, MeleeRange, native, forecast))
+            if (comboAction is DisembowelId or SpiralBlowId && level >= ChaosThrustLevel)
             {
-                return HostileGcd(ChaosThrust, target);
+                var dotStatusId = level >= ChaoticSpringLevel ? ChaoticSpringStatus : ChaosThrustStatus;
+                var primaryDot = FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, dotStatusId) ?? 0;
+                if (aimedAt is null
+                    && (primaryDot > DotRefreshThresholdMs || _timeline.IsDotBlacklisted(target.DataId))
+                    && fightRemainingMs >= FightEndDumpMs
+                    && downtimeInMs >= 10_000
+                    && TryFindSecondaryDotTarget(frame, target.ObjectId, level, saveBurst,
+                        DotRefreshThresholdMs, forecast, out var secondaryTarget))
+                {
+                    return HostileGcd(ChaosThrust, secondaryTarget);
+                }
+
+                if (ReadyOnTarget(frame, ChaosThrust, target, distance, MeleeRange, native, forecast))
+                    return HostileGcd(ChaosThrust, target);
             }
 
             if (comboAction is TrueThrustId or RaidenThrustId)
             {
-                if (ShouldTakeDisembowelBranch(frame, target, level, gcdMs, nowMs, fightRemainingMs, downtimeInMs, saveBurst)
+                if (ShouldTakeDisembowelBranch(frame, target, level, gcdMs, nowMs, fightRemainingMs, downtimeInMs,
+                        saveBurst, allowSecondaryDot: aimedAt is null, forecast)
                     && ReadyOnTarget(frame, Disembowel, target, distance, MeleeRange, native, forecast))
                     return HostileGcd(Disembowel, target);
 
@@ -263,7 +278,11 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 远离近战时：若主目标在 10 米内且龙枪临期则以死天枪→音速刺续龙枪，否则使用贯穿尖过渡
-        if (aimedAt is null && !frame.AoeDisabled && level >= SonicThrustLevel && distance is <= DoomSpikeLineLength)
+        var lineCheckEntry = comboAction is DoomSpikeId or DraconianFuryId
+            ? SonicThrust
+            : (draconianFire && level >= DraconianFuryLevel ? DraconianFury : DoomSpike);
+        if (aimedAt is null && !frame.AoeDisabled && level >= SonicThrustLevel
+            && CanReach(frame, lineCheckEntry, target, distance, DoomSpikeLineLength))
         {
             var powerSurgeLeft = Remaining(frame, PowerSurgeStatus);
             if (comboAction is DoomSpikeId or DraconianFuryId
@@ -330,17 +349,30 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
 
         var lanceChargeCd = Cooldown(frame, LanceCharge);
         var battleLitanyCd = Cooldown(frame, BattleLitany);
+        var geirskogulCd = Cooldown(frame, Geirskogul);
+        var hasPartyLitany = HasStatus(frame, BattleLitanyStatus);
         var lifeSurgeLeft = Remaining(frame, LifeSurgeStatus);
         var starcrossLeft = Remaining(frame, StarcrossReadyStatus);
         var nastrondLeft = Remaining(frame, NastrondReadyStatus);
         var dragonsFlightLeft = Remaining(frame, DragonsFlightStatus);
         var diveReadyLeft = Remaining(frame, DiveReadyStatus);
 
-        // 1. 临期预备抢救（防止过期）
+        var moving = frame.Player.IsMoving == true;
+        var holdJumpMoving = moving && SettingQuery.ReadBoolOrDefault(context, DragoonSettings.HoldJumpWhileMoving, true);
+        var stardiverCd = Cooldown(frame, Stardiver);
+        var elapsedInCurrentGcdMs = Math.Max(0, GcdDuration(frame) - (frame.ExecutionWindow.GcdRemainingMs ?? 0));
+        var stardiverSingleWeaveBusy = frame.ExecutionWindow.ConfirmedWeaveCount > 0
+            && stardiverCd < long.MaxValue
+            && (StardiverRecastMs - stardiverCd) <= elapsedInCurrentGcdMs;
+
+        // 1. 临期预备与即将过期的苍天龙血坠星冲抢救（防止过期）
         if (starcrossLeft is > 0 and <= UrgentProcMs && ReadyOnTarget(frame, Starcross, target, distance, DiveRange, native))
             return HostileOgcd(Starcross, target);
         if (nastrondLeft is > 0 and <= UrgentProcMs && ReadyOnTarget(frame, Nastrond, target, distance, DragonLineLength, native))
             return HostileOgcd(Nastrond, target);
+        if (level >= StardiverLevel && lifeLeft is > 0 and <= UrgentProcMs
+            && ReadyOnTarget(frame, Stardiver, target, distance, DiveRange, native))
+            return HostileOgcd(Stardiver, target);
         if (dragonsFlightLeft is > 0 and <= UrgentProcMs && ReadyOnTarget(frame, RiseOfTheDragon, target, distance, DiveRange, native))
             return HostileOgcd(RiseOfTheDragon, target);
         if (diveReadyLeft is > 0 and <= UrgentProcMs && ReadyOnTarget(frame, MirageDive, target, distance, DiveRange, native))
@@ -365,7 +397,6 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             && Ready(frame, LanceCharge))
             return SelfOgcd(LanceCharge);
 
-        var hasPartyLitany = HasStatus(frame, BattleLitanyStatus);
         if (level >= BattleLitanyLevel && !frame.BurstDisabled && !holdLongTrashBurst && !openerWaitingPowerSurge && !openerEarlyForLitany
             && !litanyBurstHold && !downtimeBurstHold && !hasPartyLitany
             && fightRemainingMs > 8_000
@@ -380,6 +411,22 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             && ReadyOnTarget(frame, Geirskogul, target, distance, DragonLineLength, native))
             return HostileOgcd(Geirskogul, target);
 
+        // 核心 Buff（猛枪 / 战斗连祷 / 武神枪）即将就位时短暂等待齐开，避免高威能力技提前空泄。
+        var lanceChargeImminent = level >= LanceChargeLevel && !frame.BurstDisabled && !holdShortTrashBurst
+            && !downtimeBurstHold && !shortBurstHold && !waitForLitany && fightRemainingMs > 6_000
+            && lanceChargeLeft == 0 && lanceChargeCd <= CoreBuffWaitMs;
+        var battleLitanyWaitUntilReadyMs = openerEarlyForLitany && frame.Encounter.CombatElapsedMs is { } elapsedMs
+            ? Math.Max(battleLitanyCd, OpenerLitanyMinElapsedMs - elapsedMs)
+            : battleLitanyCd;
+        var battleLitanyImminent = level >= BattleLitanyLevel && !frame.BurstDisabled && !holdLongTrashBurst
+            && !downtimeBurstHold && !litanyBurstHold && !hasPartyLitany && fightRemainingMs > 8_000
+            && battleLitanyLeft == 0 && battleLitanyWaitUntilReadyMs <= CoreBuffWaitMs;
+        var geirskogulImminent = level >= GeirskogulLevel && !frame.BurstDisabled && !holdShortTrashBurst
+            && !downtimeBurstHold && !waitForLanceCharge && fightRemainingMs > 6_000
+            && lifeLeft == 0 && geirskogulCd <= CoreBuffWaitMs;
+        var waitForCoreBuffs = !fightEnding && !downtimeImminent
+            && (lanceChargeImminent || battleLitanyImminent || geirskogulImminent);
+
         // 4. 龙剑按下一发战技的射程判断，直线群攻不要求贴身；88+ 四人本小怪留 1 层给 Boss。
         var lifeSurgeState = FrameQuery.Action(frame, LifeSurge.Key);
         var lifeSurgeAllowedInTrash = !trashSave
@@ -388,6 +435,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
                     || (lifeSurgeState?.MaximumCharges ?? 1) < 2
                     || NearChargeCap(lifeSurgeState, 3 * GcdDuration(frame))));
         if (level >= LifeSurgeLevel && lifeSurgeLeft == 0 && !openerWaitingPowerSurge
+            && !stardiverSingleWeaveBusy
             && lifeSurgeAllowedInTrash
             && (aoe ? CanReach(frame, DoomSpike, target, distance, DoomSpikeLineLength)
                     : CanReach(frame, TrueThrust, target, distance, MeleeRange))
@@ -395,50 +443,75 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             && Ready(frame, LifeSurge))
             return SelfOgcd(LifeSurge);
 
-        // 5. 天龙点睛防溢出：2 层时在下一发龙眼雷电/龙眼苍穹前必泄，或在爆发/终战/停手前打出
+        // 5. 天龙点睛防溢出：2 层时在下一发龙眼雷电/龙眼苍穹前必泄，或在爆发/终战/停手前打出；四人本残血小怪不溢出时留层。
         var nextGrantsFocus = comboAction is DrakesbaneId or CoerthanTormentId
             || (comboAction == 0 && Remaining(frame, DraconianFireStatus) > 0);
         if (level >= WyrmwindThrustLevel && gauge.FirstmindsFocus >= WyrmwindFocusCost
-            && (inHighBuff || fightEnding || downtimeImminent || nextGrantsFocus || lanceChargeCd > 12_500 || frame.BurstDisabled)
+            && !stardiverSingleWeaveBusy
+            && (!holdShortTrashBurst || nextGrantsFocus)
+            && (nextGrantsFocus
+                || (!waitForCoreBuffs
+                    && (inHighBuff || fightEnding || downtimeImminent || lanceChargeCd > 12_500 || frame.BurstDisabled)))
             && ReadyOnTarget(frame, WyrmwindThrust, target, distance, DragonLineLength, native))
             return HostileOgcd(WyrmwindThrust, target);
 
-        // 6. 爆发期高威能力技倾泻：渡星冲 -> 死者之岸 -> 坠星冲 -> 龙炎升
+        // 6. 爆发期高威能力技倾泻：渡星冲 -> 死者之岸 -> 坠星冲（高动画锁单插） -> 龙炎冲 -> 龙炎升
         if (level >= StarcrossLevel && starcrossLeft > 0
+            && !stardiverSingleWeaveBusy
+            && (!waitForCoreBuffs || starcrossLeft <= 6_000 || fightEnding || downtimeImminent)
             && ReadyOnTarget(frame, Starcross, target, distance, DiveRange, native))
             return HostileOgcd(Starcross, target);
 
         if (level >= NastrondLevel && nastrondLeft > 0
+            && !stardiverSingleWeaveBusy
+            && (!waitForCoreBuffs || nastrondLeft <= 6_000 || fightEnding || downtimeImminent)
             && ReadyOnTarget(frame, Nastrond, target, distance, DragonLineLength, native))
             return HostileOgcd(Nastrond, target);
 
+        var stardiverCleanWeave = frame.ExecutionWindow is { ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0 }
+            && frame.ExecutionWindow.GcdRemainingMs is null or 0 or >= StardiverMinGcdRemainingMs;
+        var stardiverUrgent = lifeLeft <= 6_000 || fightEnding || downtimeImminent;
         if (level >= StardiverLevel && lifeLeft > 0
+            && (stardiverUrgent || (!waitForCoreBuffs && !holdJumpMoving && stardiverCleanWeave))
             && ReadyOnTarget(frame, Stardiver, target, distance, DiveRange, native))
             return HostileOgcd(Stardiver, target);
 
         if (level >= DragonfireDiveLevel && !frame.BurstDisabled && !holdLongTrashBurst && !openerWaitingPowerSurge
-            && !litanyBurstHold && !downtimeBurstHold
+            && !litanyBurstHold && !downtimeBurstHold && !waitForCoreBuffs && !stardiverSingleWeaveBusy
+            && (!holdJumpMoving || fightEnding || downtimeImminent)
             && (inHighBuff || fightEnding || (battleLitanyCd > 15_000 && lanceChargeCd > 15_000))
             && ReadyOnTarget(frame, DragonfireDive, target, distance, DiveRange, native))
             return HostileOgcd(DragonfireDive, target);
 
         if (level >= RiseOfTheDragonLevel && dragonsFlightLeft > 0
-            && (inHighBuff || fightEnding || downtimeImminent || dragonsFlightLeft <= 8_000)
+            && !stardiverSingleWeaveBusy
+            && (dragonsFlightLeft <= 8_000 || fightEnding || downtimeImminent || (!waitForCoreBuffs && inHighBuff))
             && ReadyOnTarget(frame, RiseOfTheDragon, target, distance, DiveRange, native))
             return HostileOgcd(RiseOfTheDragon, target);
 
-        // 7. 高跳 / 跳跃（30s CD 对齐循环）与 幻象冲
-        var holdJumpForBurst = !frame.BurstDisabled && !fightEnding
-            && ((lanceChargeCd is > 0 and <= 3_000 && lanceChargeLeft == 0)
-                || (battleLitanyCd is > 0 and <= 3_000 && battleLitanyLeft == 0 && !litanyBurstHold));
-        if (level >= JumpLevel && !openerWaitingPowerSurge && !holdJumpForBurst && !downtimeImminent
+        // 7. 高跳 / 跳跃（30s CD 对齐循环）与 双幻象冲（向猛枪 / 武神枪爆发窗对齐）
+        var holdJumpForBurst = !frame.BurstDisabled && !fightEnding && !downtimeImminent
+            && ((lanceChargeCd is > 0 and <= 3_000 && lanceChargeLeft == 0 && !shortBurstHold)
+                || (battleLitanyWaitUntilReadyMs is > 0 and <= 3_000 && battleLitanyLeft == 0 && !litanyBurstHold && !hasPartyLitany && !holdLongTrashBurst)
+                || (level >= GeirskogulLevel && !holdShortTrashBurst && lifeLeft == 0 && geirskogulCd is > 0 and <= 3_000));
+        if (level >= JumpLevel && !openerWaitingPowerSurge && !holdJumpForBurst && !stardiverSingleWeaveBusy
+            && (!holdJumpMoving || fightEnding || downtimeImminent)
+            && !downtimeImminent
             && ReadyOnTarget(frame, Jump, target, distance, DiveRange, native))
             return HostileOgcd(Jump, target);
 
-        var holdMirageForBurst = !frame.BurstDisabled && !fightEnding && diveReadyLeft > 6_000
-            && ((lanceChargeCd is > 0 and <= 3_500 && lanceChargeLeft == 0)
-                || (battleLitanyCd is > 0 and <= 3_500 && battleLitanyLeft == 0 && !litanyBurstHold));
+        var burstWindowDelayMs = Math.Max(
+            level >= LanceChargeLevel && lanceChargeLeft == 0 && !shortBurstHold ? lanceChargeCd : 0,
+            level >= GeirskogulLevel && lifeLeft == 0 && !holdShortTrashBurst ? geirskogulCd : 0);
+        var holdMirageForBurst = !frame.BurstDisabled && !fightEnding && !downtimeImminent && diveReadyLeft > 6_000
+            && ((burstWindowDelayMs is > 0 and <= 9_000
+                    && diveReadyLeft > burstWindowDelayMs + 4_500
+                    && fightRemainingMs > burstWindowDelayMs + 2_500
+                    && downtimeInMs > burstWindowDelayMs + 2_500)
+                || (battleLitanyWaitUntilReadyMs is > 0 and <= 3_500 && battleLitanyLeft == 0 && !litanyBurstHold && !hasPartyLitany && !holdLongTrashBurst)
+                || waitForCoreBuffs);
         if (level >= MirageDiveLevel && diveReadyLeft > 0 && !holdMirageForBurst
+            && !stardiverSingleWeaveBusy
             && ReadyOnTarget(frame, MirageDive, target, distance, DiveRange, native))
             return HostileOgcd(MirageDive, target);
 
@@ -468,7 +541,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     }
 
     private bool ShouldTakeDisembowelBranch(ICombatFrame frame, in EntitySnapshot target, byte level, long gcdMs,
-        long nowMs, long fightRemainingMs, long downtimeInMs, bool saveBurst)
+        long nowMs, long fightRemainingMs, long downtimeInMs, bool saveBurst, bool allowSecondaryDot, bool forecast)
     {
         if (level < DisembowelLevel)
             return false;
@@ -488,12 +561,66 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             && (downtimeInMs is > 0 and <= 6_000 || AllTargetsUntargetableSoon(nowMs, 6_000)))
             return true;
 
-        if (_timeline.IsDotBlacklisted(target.DataId) || fightRemainingMs < 12_000 || downtimeInMs < 10_000)
+        if (fightRemainingMs < 12_000 || downtimeInMs < 10_000)
             return false;
 
         var dotStatusId = level >= ChaoticSpringLevel ? ChaoticSpringStatus : ChaosThrustStatus;
-        var dotRemaining = FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, dotStatusId) ?? 0;
-        return dotRemaining <= DotRefreshThresholdMs;
+        if (!_timeline.IsDotBlacklisted(target.DataId))
+        {
+            var dotRemaining = FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, dotStatusId) ?? 0;
+            if (dotRemaining <= DotRefreshThresholdMs)
+                return true;
+        }
+
+        return allowSecondaryDot
+            && TryFindSecondaryDotTarget(frame, target.ObjectId, level, saveBurst,
+                SecondaryDotRefreshThresholdMs, forecast, out _);
+    }
+
+    private bool TryFindSecondaryDotTarget(ICombatFrame frame, ulong primaryId, byte level, bool saveBurst,
+        long refreshThresholdMs, bool forecast, out EntitySnapshot secondaryTarget)
+    {
+        Span<ulong> candidateIds = stackalloc ulong[8];
+        var count = TargetSelection.Collect(frame, candidateIds);
+        if (count <= 1)
+        {
+            secondaryTarget = default;
+            return false;
+        }
+
+        var dotStatusId = level >= ChaoticSpringLevel ? ChaoticSpringStatus : ChaosThrustStatus;
+        var bestRemaining = long.MaxValue;
+        secondaryTarget = default;
+        var found = false;
+
+        for (var i = 0; i < count; i++)
+        {
+            var id = candidateIds[i];
+            if (id == 0 || id == primaryId)
+                continue;
+            if (!FrameQuery.TryFindEntity(frame, id, out var candidate)
+                || candidate is not { IsHostile: true, IsTargetable: true, IsDead: false }
+                || _timeline.IsDotBlacklisted(candidate.DataId))
+                continue;
+
+            var candPack = DungeonTrashQuery.Measure(frame, candidate);
+            if (candPack.IsDungeonTrash && saveBurst && !candPack.HasHealthyPack())
+                continue;
+
+            var candDistance = FrameQuery.HitboxDistanceYalms(frame.Player, candidate);
+            if (!ReadyOnTarget(frame, ChaosThrust, candidate, candDistance, MeleeRange, native: null, forecast))
+                continue;
+
+            var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
+            if (remaining > refreshThresholdMs || remaining >= bestRemaining)
+                continue;
+
+            bestRemaining = remaining;
+            secondaryTarget = candidate;
+            found = true;
+        }
+
+        return found;
     }
 
     private bool AllTargetsUntargetableSoon(long nowMs, long windowMs)

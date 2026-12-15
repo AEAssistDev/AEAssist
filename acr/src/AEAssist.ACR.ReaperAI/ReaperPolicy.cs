@@ -249,44 +249,48 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
                 return GcdIntent(communio, hostile);
             }
 
-            if (coneHits >= 3
-                && PickReplacement(frame, GrimReaping, Guillotine, native, forecast) is { } grimReaping
-                && CanReach(frame, grimReaping, target, distance is <= ConeRange))
+            var reserveLastStackForCommunio = level >= CommunioLevel && !frame.AoeDisabled && gauge.LemureShroud <= 1;
+            if (!reserveLastStackForCommunio)
             {
-                return GcdIntent(grimReaping, hostile);
-            }
+                if (coneHits >= 3
+                    && PickReplacement(frame, GrimReaping, Guillotine, native, forecast) is { } grimReaping
+                    && CanReach(frame, grimReaping, target, distance is <= ConeRange))
+                {
+                    return GcdIntent(grimReaping, hostile);
+                }
 
-            if (HasStatus(frame, EnhancedCrossReapingStatus)
-                && PickReplacement(frame, CrossReaping, Gallows, native, forecast) is { } cross
-                && CanReach(frame, cross, target, withinMelee))
-            {
-                return GcdIntent(cross, hostile);
-            }
+                if (HasStatus(frame, EnhancedCrossReapingStatus)
+                    && PickReplacement(frame, CrossReaping, Gallows, native, forecast) is { } cross
+                    && CanReach(frame, cross, target, withinMelee))
+                {
+                    return GcdIntent(cross, hostile);
+                }
 
-            if (HasStatus(frame, EnhancedVoidReapingStatus)
-                && PickReplacement(frame, VoidReaping, Gibbet, native, forecast) is { } @void
-                && CanReach(frame, @void, target, withinMelee))
-            {
-                return GcdIntent(@void, hostile);
-            }
+                if (HasStatus(frame, EnhancedVoidReapingStatus)
+                    && PickReplacement(frame, VoidReaping, Gibbet, native, forecast) is { } @void
+                    && CanReach(frame, @void, target, withinMelee))
+                {
+                    return GcdIntent(@void, hostile);
+                }
 
-            if (PickReplacement(frame, VoidReaping, Gibbet, native, forecast) is { } defaultVoid
-                && CanReach(frame, defaultVoid, target, withinMelee))
-            {
-                return GcdIntent(defaultVoid, hostile);
-            }
+                if (PickReplacement(frame, VoidReaping, Gibbet, native, forecast) is { } defaultVoid
+                    && CanReach(frame, defaultVoid, target, withinMelee))
+                {
+                    return GcdIntent(defaultVoid, hostile);
+                }
 
-            if (PickReplacement(frame, CrossReaping, Gallows, native, forecast) is { } defaultCross
-                && CanReach(frame, defaultCross, target, withinMelee))
-            {
-                return GcdIntent(defaultCross, hostile);
-            }
+                if (PickReplacement(frame, CrossReaping, Gallows, native, forecast) is { } defaultCross
+                    && CanReach(frame, defaultCross, target, withinMelee))
+                {
+                    return GcdIntent(defaultCross, hostile);
+                }
 
-            if (!frame.AoeDisabled
-                && PickReplacement(frame, GrimReaping, Guillotine, native, forecast) is { } fallbackGrim
-                && CanReach(frame, fallbackGrim, target, distance is <= ConeRange))
-            {
-                return GcdIntent(fallbackGrim, hostile);
+                if (!frame.AoeDisabled
+                    && PickReplacement(frame, GrimReaping, Guillotine, native, forecast) is { } fallbackGrim
+                    && CanReach(frame, fallbackGrim, target, distance is <= ConeRange))
+                {
+                    return GcdIntent(fallbackGrim, hostile);
+                }
             }
 
             return PickRangedFallback(frame, target, withinRanged, native, forecast, moving,
@@ -373,10 +377,12 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
                 moving, packDying, nextGcdMs, ddRemaining, recentlyAppliedDd, fightRemainingMs);
         }
 
-        // 4. 完人（Lv100 1300 威力）：先确保死亡烙印+10%在身（除非完人预备即将过期）
+        // 4. 完人（Lv100 1300 威力）：先确保死亡烙印+10%在身（若完人预备即将过期、残血小怪或远离无法补烙印则立即打出）
         var perfectioLeft = Remaining(frame, PerfectioParataStatus);
         if (perfectioLeft > nextGcdMs && !frame.AoeDisabled
-            && (ddRemaining > 0 || recentlyAppliedDd || fightRemainingMs <= 4_000 || perfectioLeft <= UrgentProcMs)
+            && (ddRemaining > 0 || recentlyAppliedDd || packDying || fightRemainingMs <= 4_000
+                || perfectioLeft <= UrgentProcMs
+                || PickDeathsDesign(frame, target, withinMelee, circleHits, native, forecast) is null)
             && PickReplacement(frame, Perfectio, Communio, native, forecast) is { } perfectio
             && CanReach(frame, perfectio, target, withinRanged))
         {
@@ -423,8 +429,8 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         // 9. 灵魂切割 / 灵魂钐割（+50 灵魂）：防溢出同时在 2 分钟爆发前短暂留 1 层；4 人本小怪双充能满层/临溢出交 1 留 1。
         if (gauge.Soul <= SoulCap - SoulActionGain)
         {
-            var soulAction = FrameQuery.Action(frame, circleHits >= 3 ? SoulScythe.Key : SoulSlice.Key)
-                ?? FrameQuery.Action(frame, SoulSlice.Key);
+            var useSoulScythe = level >= SoulScytheLevel && circleHits >= 3;
+            var soulAction = FrameQuery.Action(frame, useSoulScythe ? SoulScythe.Key : SoulSlice.Key);
             var nearCap = NearChargeCap(soulAction, 6_000);
             var gluttonyNeedsSoul = level >= GluttonyLevel && !frame.AoeDisabled
                 && FrameQuery.ActionReadySoon(frame, Gluttony.Key, 2_500)
@@ -435,7 +441,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
 
             if (!poolSoulCharge && !saveTrashSoulCharge)
             {
-                if (circleHits >= 3 && Ready(frame, SoulScythe, forecast: forecast))
+                if (useSoulScythe && Ready(frame, SoulScythe, forecast: forecast))
                     return SelfGcd(SoulScythe);
                 if (ReadyOnTarget(frame, SoulSlice, target, withinMelee, native, forecast))
                     return GcdIntent(SoulSlice, hostile);
@@ -716,7 +722,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
     {
         var perfectioLeft = Remaining(frame, PerfectioParataStatus);
         if (perfectioLeft > nextGcdMs && !frame.AoeDisabled
-            && (ddRemaining > 0 || recentlyAppliedDd || fightRemainingMs <= 4_000 || perfectioLeft <= UrgentProcMs)
+            && (ddRemaining > 0 || recentlyAppliedDd || packDying || fightRemainingMs <= 4_000 || perfectioLeft <= UrgentProcMs)
             && PickReplacement(frame, Perfectio, Communio, native, forecast) is { } perfectio
             && CanReach(frame, perfectio, target, withinRanged))
         {

@@ -43,6 +43,8 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
         var policy = new NinjaPolicy();
         var debugState = new NinjaDebugState();
         var debugPanel = new NinjaDebugPanel(debugState);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
 
         return Rotation.Create()
             .ActionCatalog(NinjaActions.Catalog)
@@ -58,12 +60,17 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
                 _timeline.Refresh(_timelineSource);
                 policy.Reset();
                 debugState.Reset();
+                motion.Reset();
+                motionObserved = false;
             })
-            .OnUpdate((frame, _) =>
+            .OnUpdate((frame, lifecycle) =>
             {
+                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 policy.Observe(frame);
                 debugState.Observe(frame);
+                motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
+                motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "ninja-pull", (frame, context) =>
             {
@@ -73,13 +80,13 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
             })
             .Resolver(ResolverLane.Gcd, "ninja-gcd", (frame, context) =>
             {
-                var result = policy.Gcd(frame, context, _timeline);
+                var result = policy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "nin-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "ninja-ogcd", (frame, context) =>
             {
-                var result = policy.Ogcd(frame, context, _timeline);
+                var result = policy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "nin-ogcd", in result);
                 return result;
             });

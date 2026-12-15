@@ -12,6 +12,17 @@ internal static class BeastmasterSettings
     public const string UseFinalSting = "use-final-sting";
     public const string AutoBeastTech = "auto-beast-tech";
     public const string Potion = "potion";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
+
+    public const string MutAutoSummonOn = "mut.auto_summon.on";
+    public const string MutAutoCaptureOff = "mut.auto_capture.off";
+    public const string MutUseFinalStingOff = "mut.final_sting.off";
+    public const string MutPotionOff = "mut.potion.off";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     private const string HotkeyBattlehorn1 = "summon-battlehorn-1";
     private const string HotkeyBattlehorn2 = "summon-battlehorn-2";
@@ -68,6 +79,14 @@ internal static class BeastmasterSettings
                 sectionKey: "ai.bst.section.combat", // 战斗控制
                 descriptionKey: "ai.bst.potion_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.bst.dungeon_save_burst", // 四人本残血小怪保留大招/号角与终结技
+                "ai.bst.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.bst.section.dungeon", // 副本与日随
+                descriptionKey: "ai.bst.dungeon_save_burst_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeyBattlehorn1,
                 "ai.bst.hotkey.battlehorn_1", // 召唤一号兽笛
@@ -96,6 +115,29 @@ internal static class BeastmasterSettings
                 new Binding(BindingKind.Command, BeastmasterCommands.CommandMitSelfBorrow),
                 iconActionId: BeastmasterActions.Borrow.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutAutoSummonOn, AutoSummonBattlehorn, SettingValue.FromBool(true), "Auto-summon Battlehorn I when no familiar is active")
+            .AddMutation(MutAutoCaptureOff, AutoCapture, SettingValue.FromBool(false), "Disable automatic Capture during high-end encounters")
+            .AddMutation(MutUseFinalStingOff, UseFinalSting, SettingValue.FromBool(false), "Disable automatic Final Sting in dungeon trash")
+            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Hold Signature Move, horn cooldowns, and finishers on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst and finishers normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutAutoSummonOn,
+                MutDungeonSaveBurstOff,
+                MutAutoCaptureOff)
+            .AddPreset(
+                PresetDungeon,
+                MutAutoSummonOn,
+                MutDungeonSaveBurstOn,
+                MutPotionOff,
+                MutUseFinalStingOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.bst.changelog.4_2_0.title",
+                "ai.bst.changelog.4_2_0.dungeon",
+                "ai.bst.changelog.4_2_0.fixes")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

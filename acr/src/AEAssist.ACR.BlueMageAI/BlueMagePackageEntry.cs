@@ -40,6 +40,10 @@ public sealed class BlueMagePackageEntry : IRoutinePackage, ICombatRoutinePackag
             .Mitigation(policy.Mitigation.Select)
             .OnEnter(_ => policy.Reset())
             .OnUpdate((frame, _) => policy.Observe(frame))
+            .Resolver(ResolverLane.Pull, "blue-mage-pull", policy.Pull)
+            .Resolver(ResolverLane.Always, "blue-mage-idle-ogcd", (frame, context) =>
+                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
+                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
             .Resolver(ResolverLane.Gcd, "blue-mage-gcd", policy.Gcd)
             .Resolver(ResolverLane.Ogcd, "blue-mage-ogcd", policy.Ogcd);
     }

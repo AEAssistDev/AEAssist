@@ -60,10 +60,14 @@ internal sealed class WhiteMageHealing
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
-        var lowest = party.Lowest;
         var hasLily = gauge is { Lily: > 0 };
         var bloodFull = gauge is { BloodLily: >= LilyCap };
 
+        // 暗骑「死而不僵」列为最高优先级单奶急救，优先于常规血线阈值判断。
+        if (party.WalkingDead is { } walkingDead && Single(frame, walkingDead, hasLily) is { } walkingDeadHeal)
+            return walkingDeadHeal;
+
+        var lowest = party.LowestWithoutLivingDead;
         if (lowest is { Hp: <= EmergencyGcdHp } emergency)
             return Single(frame, emergency, hasLily);
         if (emergencyOnly)
@@ -124,9 +128,17 @@ internal sealed class WhiteMageHealing
 
         if (heal)
         {
-            if (party.Lowest is { Hp: <= CriticalHp } critical && Ready(frame, Benediction))
+            if (party.WalkingDead is { } walkingDead)
+            {
+                if (Ready(frame, Benediction))
+                    return IntentBuild.Ogcd(Benediction.Key, target: walkingDead.Target(frame));
+                if (Ready(frame, Tetra))
+                    return IntentBuild.Ogcd(Tetra.Key, target: walkingDead.Target(frame));
+            }
+
+            if (party.LowestWithoutLivingDead is { Hp: <= CriticalHp } critical && Ready(frame, Benediction))
                 return IntentBuild.Ogcd(Benediction.Key, target: critical.Target(frame));
-            if (party.Lowest is { Hp: <= SingleGcdHp } injured && Ready(frame, Tetra))
+            if (party.LowestWithoutLivingDead is { Hp: <= SingleGcdHp } injured && Ready(frame, Tetra))
                 return IntentBuild.Ogcd(Tetra.Key, target: injured.Target(frame));
         }
 
@@ -187,7 +199,7 @@ internal sealed class WhiteMageHealing
                 return IntentBuild.Ogcd(Benison.Key, target: tbTarget);
         }
 
-        if (mitigate && party.Lowest is { Role: JobRole.Tank, Hp: <= SingleGcdHp } tank)
+        if (mitigate && party.LowestWithoutLivingDead is { Role: JobRole.Tank, Hp: <= SingleGcdHp } tank)
         {
             if (Ready(frame, Aquaveil) && !HasStatus(frame, tank.Id, AquaveilStatus))
                 return IntentBuild.Ogcd(Aquaveil.Key, target: tank.Target(frame));
@@ -208,7 +220,7 @@ internal sealed class WhiteMageHealing
 
         // 第二段必须在节制的防重复检查之前处理，且须等神爱抚的前置状态实际生效。
         var multiStack = request.MarkerKind == DamageMarkerKind.MultiHitStack;
-        var delayCaress = multiStack && context.ReadBool(WhiteMageSettings.DelayCaress);
+        var delayCaress = multiStack && SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
         if (multiStack && CanFollowStackTemperance(frame, delayCaress))
             return new(Caress.Key, ActionTarget.Self);
 
@@ -218,8 +230,9 @@ internal sealed class WhiteMageHealing
             || (!multiStack && request.IsMultiHit && _asylum?.Covers(frame, request.EnemyActionId, request.ImpactAtMs) == true))
             return null;
 
+        var autoHeal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         if ((stack || multiStack || request.IsMultiHit)
-            && context.ReadBool(WhiteMageSettings.Heal)
+            && autoHeal
             && (stack ? CanPlaceAsylum(frame) : CanPlaceBell(frame))
             && GroundHealCenter(frame, request.MarkerTargetObjectId) is { } center)
         {
@@ -250,7 +263,7 @@ internal sealed class WhiteMageHealing
         // 全大赦 60s（-10%/10s），节制 120s（-10%/20s）；低威胁或近落点优先用短 CD 全大赦，留节制给重伤害或长窗。
         if (impact < 10_000 && Ready(frame, Plenary))
         {
-            if (stackWithoutBell && OnCooldown(frame, Temperance) && context.ReadBool(WhiteMageSettings.Heal))
+            if (stackWithoutBell && OnCooldown(frame, Temperance) && autoHeal)
                 StackPlenary.Begin(frame, request.ImpactAtMs);
             return new(Plenary.Key, ActionTarget.Self);
         }
@@ -269,7 +282,9 @@ internal sealed class WhiteMageHealing
         if (incomingParty && partyImpactMs <= bellRemaining.Value)
             return null;
 
-        if (party.HurtNearPlayer(BellRadius, GroupAbilityHp) < GroupSize && party.Lowest is not { Hp: <= SingleGcdHp })
+        if (party.HurtNearPlayer(BellRadius, GroupAbilityHp) < GroupSize
+            && party.WalkingDead is null
+            && party.LowestWithoutLivingDead is not { Hp: <= SingleGcdHp })
             return null;
 
         if (ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, Bell.Key), Bell, frame.AoeDisabled, out var resolved)

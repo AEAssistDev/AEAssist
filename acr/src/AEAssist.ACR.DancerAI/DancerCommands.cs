@@ -28,6 +28,11 @@ internal static class DancerCommands
         Category: "utility",
         UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
 
+    public static readonly CommandSpec SpecInterrupt = new(
+        "Interrupt the current or nearest interruptible hostile cast with Head Graze within 25 yalms.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
+
     public static NamedCommandResult MitPartyShieldSamba(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, ShieldSamba);
 
@@ -57,6 +62,13 @@ internal static class DancerCommands
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, ArmsLength);
+
+    public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
+        DancerPolicy.TryState(frame, out var level, out _)
+        && level >= HeadGrazeLevel
+        && InterruptQuery.TryInterrupt(frame, HeadGraze, AttackRange) is { Outcome: ResolverOutcome.Execute } interrupt
+            ? NamedCommandResult.Execute(interrupt.Intent)
+            : NamedCommandResult.Rejected;
 
     private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
     {

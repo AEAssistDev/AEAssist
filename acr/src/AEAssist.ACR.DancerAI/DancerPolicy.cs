@@ -94,7 +94,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var autoPartner = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true);
         var autoImprovisation = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
-        var result = PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation, allowIdle: true, saveBurst: saveBurst);
+        var result = PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation, autoInterrupt: false, allowIdle: true, saveBurst: saveBurst);
         if (result.Outcome != ResolverOutcome.Execute || !result.Intent.AllowIdleOgcd)
             return ResolverResult.NoDecision;
 
@@ -107,13 +107,13 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var autoPartner = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true);
         var autoImprovisation = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
-        var result = TrySuggested(frame, ActionKind.Gcd, autoPartner, autoImprovisation, saveBurst, out var suggested)
+        var result = TrySuggested(frame, ActionKind.Gcd, autoPartner, autoImprovisation, autoInterrupt: false, saveBurst, out var suggested)
             ? suggested
             : PickGcd(frame, saveBurst: saveBurst);
         if (result.Outcome == ResolverOutcome.NoDecision
             && frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            var idle = PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation, allowIdle: true, saveBurst: saveBurst);
+            var idle = PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation, autoInterrupt: false, allowIdle: true, saveBurst: saveBurst);
             if (idle.Outcome == ResolverOutcome.Execute)
                 result = ResolverResult.Execute(idle.Intent with { AllowIdleOgcd = true });
         }
@@ -126,20 +126,14 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     {
         var autoPartner = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true);
         var autoImprovisation = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true);
+        var autoInterrupt = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoInterrupt, true);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
-        var result = TrySuggested(frame, ActionKind.Ogcd, autoPartner, autoImprovisation, saveBurst, out var suggested)
+        var result = TrySuggested(frame, ActionKind.Ogcd, autoPartner, autoImprovisation, autoInterrupt, saveBurst, out var suggested)
             ? suggested
-            : PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation, saveBurst: saveBurst);
+            : PickOgcd(frame, autoPartner: autoPartner, autoImprovisation: autoImprovisation, autoInterrupt: autoInterrupt, saveBurst: saveBurst);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "dnc-ogcd", in result);
         return result;
     }
-
-    internal static bool ReadBoolSetting(ICallbackContext? context, string key, bool fallback = true) =>
-        context is IResolverContext resolver
-            ? SettingQuery.ReadBoolOrDefault(resolver, key, fallback)
-            : context is not null && context.TryGetSetting(key, out var value) && value.Kind == SettingValueKind.Bool
-                ? value.Bool
-                : fallback;
 
     internal void RecordDecision(long sampledAtMs, ResolverLane lane, string ruleId, in ResolverResult result)
     {
@@ -147,7 +141,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, bool autoPartner, bool autoImprovisation, bool saveBurst, out ResolverResult result)
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, bool autoPartner, bool autoImprovisation, bool autoInterrupt, bool saveBurst, out ResolverResult result)
     {
         result = ResolverResult.NoDecision;
         var advice = frame.AoeTargeting;
@@ -162,7 +156,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         var decision = kind == ActionKind.Gcd
             ? PickGcd(frame, candidate, saveBurst: saveBurst)
-            : PickOgcd(frame, candidate, autoPartner, autoImprovisation, saveBurst: saveBurst);
+            : PickOgcd(frame, candidate, autoPartner, autoImprovisation, autoInterrupt, saveBurst: saveBurst);
         if (decision.Outcome != ResolverOutcome.Execute || decision.Intent.ActionKey != advice.ActionKey)
             return false;
 
@@ -181,6 +175,9 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         {
             return ResolverResult.NoDecision;
         }
+
+        if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.DancerImprovisationStatus) is { } channelHold)
+            return channelHold;
 
         if (SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true)
             && level >= ClosedPositionLevel
@@ -232,14 +229,13 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (gauge.IsDancing)
             return PickDanceGcd(frame, gauge, forecast);
 
-        // 即兴表演通道开启期间留出即兴表演结束窗口，避免普通战技直接顶掉护盾。
-        if (!forecast && Remaining(frame, ImprovisationStatus) > 0 && PickImprovisedFinish(frame) is not null
-            && (frame.ExecutionWindow.CanSubmitOgcd
-                || frame.ExecutionWindow.CanSubmitIdleOgcd
-                || frame.ExecutionWindow.AnimationLockRemainingMs > 0
-                || frame.ExecutionWindow.GcdRemainingMs > 0))
+        // 即兴表演通道引导期间：若可经空闲能力技收尾则让位 IdleOgcd；否则阻断常规战技避免打断引导。
+        if (!forecast && ChannelGuard.HoldIfChanneling(frame, ChannelGuard.DancerImprovisationStatus) is { } channelHold)
         {
-            return ResolverResult.NoDecision;
+            return PickImprovisedFinish(frame) is not null
+                && frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
+                    ? ResolverResult.NoDecision
+                    : channelHold;
         }
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
@@ -266,11 +262,11 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var selfHits = frame.AoeDisabled ? 1 : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius);
         var aoeFiller = !frame.AoeDisabled && level >= WindmillLevel && selfHits >= 2;
         var pack = DungeonTrashQuery.Measure(frame, in target);
-        var saveDyingTrash = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
+        var saveDying = IsDyingDungeonPackOrBoss(frame, in target, in pack, saveBurst, fightRemainingMs);
 
         // 2. 临期高威预备抢救（防止 proc 过期）
         var starfallLeft = Remaining(frame, FlourishingStarfallStatus);
-        if (starfallLeft > nextGcdMs && starfallLeft <= UrgentProcMs && Ready(frame, StarfallDance, native, forecast))
+        if (starfallLeft > nextGcdMs && starfallLeft <= UrgentProcMs && ReadyOnTarget(frame, StarfallDance, in target, native, forecast))
             return Hit(StarfallDance);
 
         var tillanaLeft = Remaining(frame, FlourishingFinishStatus);
@@ -281,7 +277,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var dawnLeft = DanceOfTheDawnRemaining(frame);
         if (level >= DanceOfTheDawnLevel && gauge.Esprit >= EspritCost
             && dawnLeft > nextGcdMs && dawnLeft <= UrgentProcMs
-            && PickDanceOfTheDawn(frame, native, forecast) is { } urgentDawn)
+            && PickDanceOfTheDawn(frame, in target, native, forecast) is { } urgentDawn)
             return Hit(urgentDawn);
 
         var finishingMoveLeft = Remaining(frame, FinishingMoveReadyStatus);
@@ -290,11 +286,11 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return SelfGcd(urgentFinishing);
 
         var lastDanceLeft = Remaining(frame, LastDanceReadyStatus);
-        if (lastDanceLeft > nextGcdMs && lastDanceLeft <= UrgentProcMs && Ready(frame, LastDance, native, forecast))
+        if (lastDanceLeft > nextGcdMs && lastDanceLeft <= UrgentProcMs && ReadyOnTarget(frame, LastDance, in target, native, forecast))
             return Hit(LastDance);
 
         // 3. 技巧舞步（120s 团辅）：存在可用目标、场上无同职技巧舞步结束覆盖且未受时间轴/停手/残血小怪抑制时优先开启
-        if (!frame.BurstDisabled && !frame.AoeDisabled && !timelineBurstHold && !downtimeDanceHold && !saveDyingTrash
+        if (!frame.BurstDisabled && !frame.AoeDisabled && !timelineBurstHold && !downtimeDanceHold && !saveDying
             && fightRemainingMs > 12_000 && targetInFinishRange
             && !HasActivePartyTechnicalFinish(frame)
             && CanStartTechnicalStep(frame, forecast))
@@ -302,7 +298,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         // 4. 满级爆发期核心循环：拂晓舞 -> 提拉纳（防灵光溢出） -> 流星舞 -> 结束动作 -> 剑舞 -> 落幕舞
         if (level >= DanceOfTheDawnLevel && gauge.Esprit >= EspritCost && dawnLeft > nextGcdMs
-            && PickDanceOfTheDawn(frame, native, forecast) is { } dawn)
+            && PickDanceOfTheDawn(frame, in target, native, forecast) is { } dawn)
             return Hit(dawn);
 
         if (tillanaLeft > nextGcdMs && targetInFinishRange
@@ -310,22 +306,22 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             && PickTillana(frame, forecast) is { } tillana)
             return SelfGcd(tillana);
 
-        if (starfallLeft > nextGcdMs && Ready(frame, StarfallDance, native, forecast))
+        if (starfallLeft > nextGcdMs && ReadyOnTarget(frame, StarfallDance, in target, native, forecast))
             return Hit(StarfallDance);
 
-        if (tillanaLeft > nextGcdMs && gauge.Esprit >= EspritCost && PickSaberDance(frame, native, forecast) is { } preTillanaSaber)
+        if (tillanaLeft > nextGcdMs && gauge.Esprit >= EspritCost && PickSaberDance(frame, in target, native, forecast) is { } preTillanaSaber)
             return Hit(preTillanaSaber);
 
         if (tillanaLeft > nextGcdMs && targetInFinishRange && PickTillana(frame, forecast) is { } tillanaFallback)
             return SelfGcd(tillanaFallback);
 
-        if (finishingMoveLeft > nextGcdMs && targetInFinishRange
+        if (finishingMoveLeft > nextGcdMs && targetInFinishRange && !saveDying
             && (inBurst || fightEnding || downtimeImminent || techCd > StandardHoldBeforeTechMs || frame.BurstDisabled)
             && PickFinishingMove(frame, forecast) is { } finishingMove)
         {
             // 结束动作会重新授予落幕舞。先消耗上一次标准舞步留下的预备，临期抢救仍走上方分支。
             if (lastDanceLeft > nextGcdMs && Math.Min(fightRemainingMs, nextDowntimeInMs) > nextGcdMs + BaseGcdMs
-                && Ready(frame, LastDance, native, forecast))
+                && ReadyOnTarget(frame, LastDance, in target, native, forecast))
                 return Hit(LastDance);
             return SelfGcd(finishingMove);
         }
@@ -334,18 +330,18 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (level >= SaberDanceLevel && gauge.Esprit >= EspritCost
             && (gauge.Esprit >= EspritSpendOutsideBurst || inBurst || fightEnding || downtimeImminent
                 || frame.BurstDisabled && gauge.Esprit >= 70)
-            && PickSaberDance(frame, native, forecast) is { } saber)
+            && PickSaberDance(frame, in target, native, forecast) is { } saber)
             return Hit(saber);
 
         // 6. 落幕舞：优先留在团辅内，或不覆盖下次标准舞步/结束动作
         if (lastDanceLeft > nextGcdMs
             && (inBurst || fightEnding || downtimeImminent || frame.BurstDisabled
                 || techCd > StandardHoldBeforeTechMs + 2_500 || lastDanceLeft <= techCd + 7_000)
-            && Ready(frame, LastDance, native, forecast))
+            && ReadyOnTarget(frame, LastDance, in target, native, forecast))
             return Hit(LastDance);
 
-        // 7. 标准舞步（30s）：不挤占即将到来的技巧舞步、终战前有足够时间跳完时使用
-        if (!frame.AoeDisabled && targetInFinishRange && finishingMoveLeft <= nextGcdMs
+        // 7. 标准舞步（30s）：不挤占即将到来的技巧舞步、不砸在残血小怪/极残血四人本 Boss 上且终战前有足够时间跳完时使用
+        if (!frame.AoeDisabled && targetInFinishRange && finishingMoveLeft <= nextGcdMs && !saveDying
             && fightRemainingMs > 6_500 && (nextDowntimeInMs == long.MaxValue || nextDowntimeInMs > 6_500)
             && (frame.BurstDisabled || techCd > StandardHoldBeforeTechMs || fightRemainingMs <= 12_000)
             && CanStartStandardStep(frame, forecast))
@@ -358,7 +354,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         {
             if (aoeFiller && Ready(frame, Bloodshower, null, forecast))
                 return SelfGcd(Bloodshower);
-            if (Ready(frame, Fountainfall, native, forecast))
+            if (ReadyOnTarget(frame, Fountainfall, in target, native, forecast))
                 return Hit(Fountainfall);
         }
 
@@ -366,12 +362,12 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         {
             if (aoeFiller && Ready(frame, RisingWindmill, null, forecast))
                 return SelfGcd(RisingWindmill);
-            if (Ready(frame, ReverseCascade, native, forecast))
+            if (ReadyOnTarget(frame, ReverseCascade, in target, native, forecast))
                 return Hit(ReverseCascade);
         }
 
         if (ComboRemainingMs(frame, nextGcdMs) is > 0 and <= ComboUrgentMs
-            && PickComboFinisher(frame, aoeFiller, selfHits, native, forecast) is { } urgentCombo)
+            && PickComboFinisher(frame, aoeFiller, selfHits, in target, native, forecast) is { } urgentCombo)
             return urgentCombo.TargetCompatibility == ActionTargetCompatibility.Self ? SelfGcd(urgentCombo) : Hit(urgentCombo);
 
         // 9. 常规触发（高威力优先）与 1-2 连击填充
@@ -379,7 +375,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         {
             if (aoeFiller && Ready(frame, Bloodshower, null, forecast))
                 return SelfGcd(Bloodshower);
-            if (Ready(frame, Fountainfall, native, forecast))
+            if (ReadyOnTarget(frame, Fountainfall, in target, native, forecast))
                 return Hit(Fountainfall);
         }
 
@@ -387,21 +383,21 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         {
             if (aoeFiller && Ready(frame, RisingWindmill, null, forecast))
                 return SelfGcd(RisingWindmill);
-            if (Ready(frame, ReverseCascade, native, forecast))
+            if (ReadyOnTarget(frame, ReverseCascade, in target, native, forecast))
                 return Hit(ReverseCascade);
         }
 
-        if (PickComboFinisher(frame, aoeFiller, selfHits, native, forecast) is { } combo)
+        if (PickComboFinisher(frame, aoeFiller, selfHits, in target, native, forecast) is { } combo)
             return combo.TargetCompatibility == ActionTargetCompatibility.Self ? SelfGcd(combo) : Hit(combo);
 
         if (aoeFiller && Ready(frame, Windmill, null, forecast))
             return SelfGcd(Windmill);
 
-        return Ready(frame, Cascade, native, forecast) ? Hit(Cascade) : ResolverResult.NoDecision;
+        return ReadyOnTarget(frame, Cascade, in target, native, forecast) ? Hit(Cascade) : ResolverResult.NoDecision;
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        bool autoPartner = true, bool autoImprovisation = true, bool allowIdle = false, bool saveBurst = true)
+        bool autoPartner = true, bool autoImprovisation = true, bool autoInterrupt = true, bool allowIdle = false, bool saveBurst = true)
     {
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -413,14 +409,6 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (gauge.IsDancing)
             return ResolverResult.NoDecision;
 
-        // 1. 战斗中未指定舞伴时优先补上闭式舞姿
-        if (autoPartner && level >= ClosedPositionLevel && !HasStatus(frame, ClosedPositionStatus)
-            && FrameQuery.ActionReadyForExplicitTarget(frame, ClosedPosition.Key) && BestPartner(frame) is { } partnerId)
-        {
-            return ResolverResult.Execute(
-                IntentBuild.Ogcd(ClosedPosition.Key, target: ActionTarget.ForObjectId(partnerId)).Intent with { AllowIdleOgcd = true });
-        }
-
         var improvisationLeft = Remaining(frame, ImprovisationStatus);
         var hasTarget = TryAttackTarget(frame, aimedAt, out var target, out var native);
 
@@ -431,6 +419,27 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         {
             return ResolverResult.Execute(
                 IntentBuild.Ogcd(improvisedFinish.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
+        }
+
+        // 仍处于即兴表演引导中且尚不能/尚未决定收尾时，阻断其他能力技防止打断引导。
+        if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.DancerImprovisationStatus) is { } channelHold)
+            return channelHold;
+
+        // 1. 战斗中未指定舞伴时优先补上闭式舞姿
+        if (autoPartner && level >= ClosedPositionLevel && !HasStatus(frame, ClosedPositionStatus)
+            && FrameQuery.ActionReadyForExplicitTarget(frame, ClosedPosition.Key) && BestPartner(frame) is { } partnerId)
+        {
+            return ResolverResult.Execute(
+                IntentBuild.Ogcd(ClosedPosition.Key, target: ActionTarget.ForObjectId(partnerId)).Intent with { AllowIdleOgcd = true });
+        }
+
+        // 2. 自动打断敌对可打断读条（25m 伤头）
+        if (autoInterrupt
+            && (!allowIdle || frame.ExecutionWindow.CanSubmitOgcd)
+            && level >= HeadGrazeLevel
+            && InterruptQuery.TryInterrupt(frame, HeadGraze, AttackRange) is { } interrupt)
+        {
+            return interrupt;
         }
 
         _timeline.Refresh(timelineSource);
@@ -458,7 +467,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
 
         var pack = DungeonTrashQuery.Measure(frame, in target);
-        var saveDyingTrash = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
+        var saveDying = IsDyingDungeonPackOrBoss(frame, in target, in pack, saveBurst, fightRemainingMs);
 
         var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
         var fightEnding = fightRemainingMs <= FightEndDumpMs;
@@ -470,10 +479,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var rawTechCd = TechnicalCooldown(frame);
         var techCd = EffectiveTechnicalCooldown(rawTechCd, nowMs, fightRemainingMs);
         var techReadySoon = level >= TechnicalStepLevel && !frame.BurstDisabled && !frame.AoeDisabled
-            && !timelineBurstHold && !downtimeBurstHold && !saveDyingTrash && rawTechCd <= 4_500 && fightRemainingMs > 12_000;
+            && !timelineBurstHold && !downtimeBurstHold && !saveDying && rawTechCd <= 4_500 && fightRemainingMs > 12_000;
 
-        // 2. 进攻之探戈：70 级以上严格绑定在技巧舞步结束后的爆发窗内使用
-        if (!frame.BurstDisabled && !downtimeBurstHold && !timelineBurstHold && !saveDyingTrash && fightRemainingMs > 10_000
+        // 3. 进攻之探戈：70 级以上严格绑定在技巧舞步结束后的爆发窗内使用
+        if (!frame.BurstDisabled && !downtimeBurstHold && !timelineBurstHold && !saveDying && fightRemainingMs > 10_000
             && Ready(frame, Devilment))
         {
             var canDevilment = level < TechnicalStepLevel || frame.AoeDisabled || techBuffLeft > 0 || rawTechCd > 95_000;
@@ -481,47 +490,48 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
                 return SelfOgcd(Devilment);
         }
 
-        // 3. 百花争艳会覆盖已有的扇舞·急预备，先消耗可用的触发。
+        // 4. 百花争艳会覆盖已有的扇舞·急预备，先消耗可用的触发。
         var fanDanceReady = Remaining(frame, ThreefoldFanDanceStatus) > 0
             && TargetQuery.CanReach(frame, FanDanceIII.Key, in target, AttackRange)
             && Ready(frame, FanDanceIII, native);
-        if (!frame.BurstDisabled && !downtimeImminent && !timelineBurstHold && !saveDyingTrash && fightRemainingMs > 8_000
+        if (!frame.BurstDisabled && !downtimeImminent && !timelineBurstHold && !saveDying && fightRemainingMs > 8_000
             && !techReadySoon && Ready(frame, Flourish))
             return fanDanceReady ? StrikeOgcd(FanDanceIII) : SelfOgcd(Flourish);
 
-        // 4. 扇舞·终：高威扇形（15m），超距或原生不可达时跳过并走 25m 扇舞，避免 oGCD 队列饿死。
+        // 5. 扇舞·终：临期抢救优先；高威扇形（15m），超距或原生不可达时跳过。
         var inBurst = techBuffLeft > 0 || Remaining(frame, DevilmentStatus) > 0
             || RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true) > 0;
         var fourfoldLeft = Remaining(frame, FourfoldFanDanceStatus);
-        if (fourfoldLeft > 0 && !frame.AoeDisabled
+        var fanDanceFourReady = fourfoldLeft > 0 && !frame.AoeDisabled
             && (inBurst || fightEnding || downtimeImminent || fourfoldLeft <= UrgentProcMs
                 || frame.BurstDisabled || techCd > 10_000 || fourfoldLeft <= techCd + 7_000)
             && TargetQuery.CanReach(frame, FanDanceIV.Key, in target, FanDanceIVRange)
-            && Ready(frame, FanDanceIV, native))
+            && Ready(frame, FanDanceIV, native);
+        if (fanDanceFourReady && fourfoldLeft <= UrgentProcMs)
             return StrikeOgcd(FanDanceIV);
 
-        // 5. 扇舞·急：先于扇舞·序/破消耗，防止后续幻扇覆盖预备状态
+        // 6. 扇舞·急：先于扇舞·序/破消耗，防止后续幻扇覆盖预备状态
         if (fanDanceReady)
             return StrikeOgcd(FanDanceIII);
 
-        // 6. 扇舞·序 / 扇舞·破：爆发期或满层防溢出
-        // 技巧舞步解锁后，平稳期留三扇，第四扇才防溢出；低等级仍可直接消耗。
-        if (gauge.Feathers > 0 && (gauge.Feathers >= FeatherCap || inBurst || fightEnding || downtimeImminent
-            || frame.BurstDisabled || frame.AoeDisabled || level < TechnicalStepLevel))
-        {
-            if (!frame.AoeDisabled && level >= FanDanceIILevel
-                && TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius) >= 2
-                && Ready(frame, FanDanceII))
-                return SelfOgcd(FanDanceII);
-            if (TargetQuery.CanReach(frame, FanDance.Key, in target, AttackRange)
-                && Ready(frame, FanDance, native))
-                return StrikeOgcd(FanDance);
-        }
+        // 7. 4 羽毛防溢出优先倾泻：避免下一发触发战技浪费 50% 幻扇概率
+        if (gauge.Feathers >= FeatherCap && PickFeatherSpender(frame, level, in target, native) is { } overcapFan)
+            return overcapFan;
 
-        // 7. 即兴表演（120s）：在非爆发且静止的干净双插填充窗自动开启，随后由第 2 插槽立刻转为即兴表演结束套团盾
+        // 8. 常规扇舞·终
+        if (fanDanceFourReady)
+            return StrikeOgcd(FanDanceIV);
+
+        // 9. 扇舞·序 / 扇舞·破：爆发期或低等级消耗（技巧舞步解锁后平稳期留三扇）
+        if (gauge.Feathers > 0 && (inBurst || fightEnding || downtimeImminent
+            || frame.BurstDisabled || frame.AoeDisabled || level < TechnicalStepLevel)
+            && PickFeatherSpender(frame, level, in target, native) is { } fanSpender)
+            return fanSpender;
+
+        // 10. 即兴表演（120s）：在非爆发且静止的干净双插填充窗自动开启，随后由第 2 插槽立刻转为即兴表演结束套团盾
         if (autoImprovisation && !frame.BurstDisabled && level >= ImprovisationLevel
             && frame.Player.IsMoving != true
-            && !inBurst && !techReadySoon && techCd > 8_000 && !fightEnding && !downtimeImminent && !saveDyingTrash
+            && !inBurst && !techReadySoon && techCd > 8_000 && !fightEnding && !downtimeImminent && !saveDying
             && improvisationLeft <= 0 && Remaining(frame, ImprovisedFinishStatus) <= 0
             && frame.ExecutionWindow is
             {
@@ -537,6 +547,41 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         }
 
         return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult? PickFeatherSpender(ICombatFrame frame, byte level, in EntitySnapshot target, ulong? native)
+    {
+        if (!frame.AoeDisabled && level >= FanDanceIILevel
+            && TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius) >= 2
+            && Ready(frame, FanDanceII))
+        {
+            return SelfOgcd(FanDanceII);
+        }
+
+        if (TargetQuery.CanReach(frame, FanDance.Key, in target, AttackRange)
+            && Ready(frame, FanDance, native))
+        {
+            return StrikeOgcd(FanDance);
+        }
+
+        return null;
+    }
+
+    private static bool IsDyingDungeonPackOrBoss(
+        ICombatFrame frame, in EntitySnapshot target, in DungeonPackMetrics pack, bool saveBurst, long fightRemainingMs)
+    {
+        if (!saveBurst)
+            return false;
+
+        if (pack.IsDungeonTrash)
+            return pack.IsDyingPack();
+
+        return frame.Encounter.IsDungeon == true
+            && fightRemainingMs == long.MaxValue
+            && target.IsDummy != true
+            && target.CurrentHp is { } hp
+            && target.MaxHp is > 0 and var maxHp
+            && hp * 100L <= maxHp * 5L;
     }
 
     private static ResolverResult PickDanceGcd(ICombatFrame frame, DancerGauge gauge, bool forecast)
@@ -670,34 +715,35 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             : null;
     }
 
-    private static ActionCatalogEntry? PickDanceOfTheDawn(ICombatFrame frame, ulong? native, bool forecast)
+    private static ActionCatalogEntry? PickDanceOfTheDawn(ICombatFrame frame, in EntitySnapshot target, ulong? native, bool forecast)
     {
-        if (Ready(frame, DanceOfTheDawn, native, forecast))
+        if (ReadyOnTarget(frame, DanceOfTheDawn, in target, native, forecast))
             return DanceOfTheDawn;
         var state = FrameQuery.Action(frame, SaberDance.Key);
         return state is { Availability: Availability.Available, IsUnlocked: true, IsUsable: true, ResolvedId: DanceOfTheDawnId }
             && ActionReadyQuery.AcceptsNativeTarget(state, native)
+            && TargetQuery.CanReach(frame, SaberDance.Key, target.ObjectId, FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > AttackRange)
             ? SaberDance
             : null;
     }
 
-    private static ActionCatalogEntry? PickSaberDance(ICombatFrame frame, ulong? native, bool forecast)
+    private static ActionCatalogEntry? PickSaberDance(ICombatFrame frame, in EntitySnapshot target, ulong? native, bool forecast)
     {
-        if (!Ready(frame, SaberDance, native, forecast))
+        if (!ReadyOnTarget(frame, SaberDance, in target, native, forecast))
             return null;
         return FrameQuery.Action(frame, SaberDance.Key)?.ResolvedId is SaberDanceId or DanceOfTheDawnId
             ? SaberDance
             : null;
     }
 
-    private static ActionCatalogEntry? PickComboFinisher(ICombatFrame frame, bool aoeFiller, int selfHits, ulong? native, bool forecast)
+    private static ActionCatalogEntry? PickComboFinisher(ICombatFrame frame, bool aoeFiller, int selfHits, in EntitySnapshot target, ulong? native, bool forecast)
     {
         if (frame.Player.Combo is not { RemainingMs: > 0, LastActionId: var lastActionId })
             return null;
 
         if (aoeFiller && lastActionId == WindmillId && Ready(frame, Bladeshower, null, forecast))
             return Bladeshower;
-        if (lastActionId == CascadeId && (!aoeFiller || selfHits < 3) && Ready(frame, Fountain, native, forecast))
+        if (lastActionId == CascadeId && (!aoeFiller || selfHits < 3) && ReadyOnTarget(frame, Fountain, in target, native, forecast))
             return Fountain;
 
         return null;
@@ -764,6 +810,12 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return RoutineGuard.TryActiveLevel(frame, JobId.Dancer, MinLevel, MaxLevel, out level)
             && frame.JobGauge?.Dancer is not null;
     }
+
+    internal static bool ReadyOnTarget(
+        ICombatFrame frame, in ActionCatalogEntry action, in EntitySnapshot target, ulong? native = null, bool forecast = false, float maxRange = AttackRange) =>
+        TargetQuery.CanReach(frame, action.Key, target.ObjectId,
+            FrameQuery.HitboxDistanceYalms(frame.Player, target) is not { } distance || distance <= maxRange)
+        && Ready(frame, action, native, forecast);
 
     internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, ulong? native = null, bool forecast = false)
     {

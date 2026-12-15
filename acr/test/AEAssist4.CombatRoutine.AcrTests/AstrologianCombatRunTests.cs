@@ -785,6 +785,321 @@ public sealed class AstrologianCombatRunTests
     }
 
     [Fact]
+    public void ChannelingCollectiveUnconsciousStopsGcdAndOgcdLanes()
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var countdownKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Always).Key;
+            var ally = Ally(FirstAlly, 2, 20, 4, JobId.Paladin, JobRole.Tank);
+
+            var baseFrame = WithStarTarget(default(CombatFrame) with
+            {
+                Header = new(5_000, 1, 1),
+                Player = new PlayerSnapshot(1, JobId.Astrologian, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy)
+                {
+                    HitboxRadiusYalms = 0.5f
+                },
+                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 10_000 },
+                Party = new[] { ally },
+                ActionStates = rotation.ActionCatalog.Entries.Select(e => default(ActionStateSnapshot) with
+                {
+                    ActionKey = e.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = e.CanonicalId,
+                    ResolvedId = e.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = true,
+                    IsOffCooldown = true,
+                    IsResourceSufficient = true
+                }).ToArray(),
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            });
+
+            var normalGcd = rotation.Resolve(baseFrame, gcdKey, combat.Snapshot.Epoch);
+            var normalOgcd = rotation.Resolve(baseFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual(ResolverOutcome.StopLane, normalGcd.Outcome);
+            Assert.Equal(ResolverOutcome.Execute, normalOgcd.Outcome);
+
+            var channeling = baseFrame with
+            {
+                Statuses = new[] { new StatusSnapshot(1, 848u, 1, 12_000, 1) }
+            };
+            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(channeling, gcdKey, combat.Snapshot.Epoch).Outcome);
+            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(channeling, ogcdKey, combat.Snapshot.Epoch).Outcome);
+
+            var countdownChanneling = channeling with
+            {
+                Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 4_000 },
+                Statuses = new[] { new StatusSnapshot(1, 848u, 1, 12_000, 1) }
+            };
+            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(countdownChanneling, countdownKey, combat.Snapshot.Epoch).Outcome);
+            return true;
+        }, linked: true);
+    }
+
+    [Fact]
+    public void WalkingDeadPrioritizesRescueWhileLivingDeadDefersSingleHeals()
+    {
+        InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var drk = Ally(FirstAlly, 2, 60, 4, JobId.DarkKnight, JobRole.Tank);
+            var hurtDps = Ally(FirstAlly + 1, 3, 25, 5, JobId.Dragoon, JobRole.MeleeDps);
+            var enemy = default(EntitySnapshot) with
+            {
+                ObjectId = Enemy,
+                Category = CombatEntityCategory.Hostile,
+                IsHostile = true,
+                IsDead = false,
+                IsTargetable = true,
+                PositionYalms = new Vector3(8, 0, 0)
+            };
+
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(5_000, 1, 1),
+                Player = new PlayerSnapshot(1, JobId.Astrologian, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy)
+                {
+                    HitboxRadiusYalms = 0.5f
+                },
+                CurrentTarget = new(Enemy),
+                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 15_000 },
+                Entities = new[] { enemy, PartyEntity(drk).Snapshot, PartyEntity(hurtDps).Snapshot },
+                ActionStates = rotation.ActionCatalog.Entries.Select(e => default(ActionStateSnapshot) with
+                {
+                    ActionKey = e.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = e.CanonicalId,
+                    ResolvedId = e.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = true,
+                    IsOffCooldown = true,
+                    IsResourceSufficient = true
+                }).ToArray(),
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+
+            // 死而不僵（811）激活时优先抢救暗骑（即使其他队友血量更低）。
+            var walkingDeadFrame = baseFrame with
+            {
+                Party = new[] { drk, hurtDps },
+                Statuses = new[] { new StatusSnapshot(drk.ObjectId, 811u, drk.ObjectId, 6_000, 1) }
+            };
+            var edDecision = rotation.Resolve(walkingDeadFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, edDecision.Outcome);
+            Assert.Equal("essential-dignity", edDecision.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(drk.ObjectId), edDecision.Intent.Target);
+
+            var withoutEd = walkingDeadFrame with
+            {
+                ActionStates = walkingDeadFrame.ActionStates.ToArray()
+                    .Select(s => s.CanonicalId == EssentialDignityId ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 } : s)
+                    .ToArray()
+            };
+            var intersectionDecision = rotation.Resolve(withoutEd, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, intersectionDecision.Outcome);
+            Assert.Equal("celestial-intersection", intersectionDecision.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(drk.ObjectId), intersectionDecision.Intent.Target);
+
+            var withoutOgcdHeals = withoutEd with
+            {
+                ActionStates = withoutEd.ActionStates.ToArray()
+                    .Select(s => s.CanonicalId == CelestialIntersectionId ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 } : s)
+                    .ToArray(),
+                ExecutionWindow = withoutEd.ExecutionWindow with { CanSubmitOgcd = false }
+            };
+            var gcdHeal = rotation.Resolve(withoutOgcdHeals, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, gcdHeal.Outcome);
+            Assert.Equal("benefic-ii", gcdHeal.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(drk.ObjectId), gcdHeal.Intent.Target);
+
+            // 行尸走肉（810）待触发期间暂缓高价值单奶，避免触发前浪费。
+            var lowDrk = Ally(FirstAlly, 2, 15, 4, JobId.DarkKnight, JobRole.Tank);
+            var livingDeadFrame = baseFrame with
+            {
+                Party = new[] { lowDrk },
+                Entities = new[] { enemy, PartyEntity(lowDrk).Snapshot },
+                Statuses = new[] { new StatusSnapshot(lowDrk.ObjectId, 810u, lowDrk.ObjectId, 8_000, 1) }
+            };
+            var ogcdLivingDead = rotation.Resolve(livingDeadFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual("essential-dignity", ogcdLivingDead.Intent.ActionKey.Value);
+            Assert.NotEqual("celestial-intersection", ogcdLivingDead.Intent.ActionKey.Value);
+
+            var gcdLivingDead = rotation.Resolve(livingDeadFrame with
+            {
+                ExecutionWindow = livingDeadFrame.ExecutionWindow with { CanSubmitOgcd = false }
+            }, gcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual("benefic-ii", gcdLivingDead.Intent.ActionKey.Value);
+            Assert.NotEqual("benefic", gcdLivingDead.Intent.ActionKey.Value);
+            Assert.NotEqual("aspected-benefic", gcdLivingDead.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void DungeonTrashEarthlyStarRequiresMotionSettledWhileBossBypasses()
+    {
+        var trashWorld = World();
+        trashWorld.SetEncounter(trashWorld.Encounter with
+        {
+            InCombat = true,
+            CombatElapsedMs = 30_000,
+            IsDungeon = true,
+            IsHighEndDuty = false,
+            InBossBattle = false
+        });
+        trashWorld.SetEntities([Self(), Hostile(Enemy, 5, dummy: false) with
+        {
+            Snapshot = Hostile(Enemy, 5, dummy: false).Snapshot with { IsBoss = false }
+        }]);
+        trashWorld.SetPlayer(trashWorld.Player with { IsMoving = true });
+        trashWorld.SetStatuses([new StatusSnapshot(Enemy, CombustIIIStatus, trashWorld.Player.ObjectId, 25_000, 1)]);
+
+        InRotation(trashWorld, mitigate: false, heal: true, (host, combat, _) =>
+        {
+            combat.IsAoeEnabled = true;
+            combat.IsBurstEnabled = false;
+            combat.IsEnabled = true;
+
+            for (var ms = 0; ms < 4_500; ms += 100)
+            {
+                trashWorld.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.DoesNotContain(combat.Snapshot.Attempts, a => a.ActualId == EarthlyStarId);
+
+            // 停稳不足 1s 时仍不放置地星，站稳满 1.5s 后才放置。
+            trashWorld.SetPlayer(trashWorld.Player with { IsMoving = false });
+            for (var ms = 0; ms < 800; ms += 100)
+            {
+                trashWorld.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.DoesNotContain(combat.Snapshot.Attempts, a => a.ActualId == EarthlyStarId);
+
+            for (var ms = 0; ms < 2_500; ms += 100)
+            {
+                trashWorld.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+            Assert.Contains(combat.Snapshot.Attempts, a => a.ActualId == EarthlyStarId && a.State == ActionAttemptState.Confirmed);
+            return true;
+        });
+
+        var bossWorld = World();
+        bossWorld.SetEncounter(bossWorld.Encounter with { InCombat = true, CombatElapsedMs = 30_000, IsDungeon = true, InBossBattle = true });
+        bossWorld.SetEntities([Self(), Hostile(Enemy, 5, dummy: false) with
+        {
+            Snapshot = Hostile(Enemy, 5, dummy: false).Snapshot with { IsBoss = true }
+        }]);
+        bossWorld.SetPlayer(bossWorld.Player with { IsMoving = true });
+        bossWorld.SetStatuses([new StatusSnapshot(Enemy, CombustIIIStatus, bossWorld.Player.ObjectId, 25_000, 1)]);
+        var bossRun = Run(bossWorld, 6_000, burstEnabled: false);
+        Assert.Contains(bossRun, a => a.ActualId == EarthlyStarId);
+    }
+
+    [Fact]
+    public void DungeonSaveBurstHoldsBurstAndDotOnDyingPackAndDualPresetsSwitchBehavior()
+    {
+        InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
+            var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
+            var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+            Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
+            Assert.Equal(5, hotkeysPane.ItemKeys.Count);
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var dyingTrash1 = default(EntitySnapshot) with
+            {
+                ObjectId = Enemy,
+                Category = CombatEntityCategory.Hostile,
+                IsHostile = true,
+                InCombat = true,
+                IsDead = false,
+                IsTargetable = true,
+                IsBoss = false,
+                IsDummy = false,
+                CurrentHp = 20_000,
+                MaxHp = 100_000,
+                PositionYalms = new Vector3(8, 0, 0)
+            };
+            var dyingTrash2 = dyingTrash1 with { ObjectId = Enemy + 1, PositionYalms = new Vector3(9, 0, 0) };
+
+            var frame = default(CombatFrame) with
+            {
+                Header = new(10_000, 1, 1),
+                Player = new PlayerSnapshot(1, JobId.Astrologian, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy)
+                {
+                    IsMoving = false,
+                    HitboxRadiusYalms = 0.5f
+                },
+                CurrentTarget = new(Enemy),
+                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 30_000, IsDungeon = true, InBossBattle = false },
+                Entities = new[] { dyingTrash1, dyingTrash2 },
+                ActionStates = rotation.ActionCatalog.Entries.Select(e => default(ActionStateSnapshot) with
+                {
+                    ActionKey = e.Key,
+                    Availability = Availability.Available,
+                    CanonicalId = e.CanonicalId,
+                    ResolvedId = e.CanonicalId,
+                    IsUnlocked = true,
+                    IsUsable = true,
+                    IsOffCooldown = true,
+                    IsResourceSufficient = true
+                }).ToArray(),
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+
+            // 未挂载设置字典时 P-10 安全回退默认 true，残血小怪波次保留占卜/光速/地星与低余量焚灼。
+            rotation.SettingsValues = null;
+            var ogcdDying = rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual("divination", ogcdDying.Intent.ActionKey.Value);
+            Assert.NotEqual("lightspeed", ogcdDying.Intent.ActionKey.Value);
+            Assert.NotEqual("earthly-star", ogcdDying.Intent.ActionKey.Value);
+
+            var gcdDying = rotation.Resolve(frame, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, gcdDying.Outcome);
+            Assert.Equal("malefic", gcdDying.Intent.ActionKey.Value);
+
+            // Boss 战即使血量 <= 25% 仍放行占卜。
+            var bossFrame = frame with
+            {
+                Encounter = frame.Encounter with { InBossBattle = true },
+                Entities = new[] { dyingTrash1 with { IsBoss = true } }
+            };
+            var bossOgcd = rotation.Resolve(bossFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, bossOgcd.Outcome);
+            Assert.Equal("divination", bossOgcd.Intent.ActionKey.Value);
+
+            // 切换双预设验证设置联动。
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.Equal("divination", rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.NotEqual("divination", rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
     public void BuiltPackageDirectoryContainsOnlySelfContainedArtifactsAndNoForbiddenHostFiles()
     {
         var packageDir = PackageDirectory();

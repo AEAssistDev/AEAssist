@@ -17,6 +17,7 @@
 - **时间轴前瞻与团辅感知**：通过 `ICombatRoutinePackageHost` 接入 `ICombatTimeline`，使用 `AcrTimelineView` 按引用对比零分配刷新。遵守副本 `BurstWindows`（临近允许爆发窗时顺延 `StarryMuse` 并对齐蓄能阈值）；临近停手（`NextDowntimeInMs <= 10s`）不开启整轮星空；临近终战（`FightRemainingMs <= 12s`）跳过无法兑现的彩绘并倾泻瞬发高威（`Comet`、`Hammer`、`Holy`、肖像与构想）。同步接入 `RaidBuffQuery.ActiveRemainingMs(..., excludePlayerSource: true)`，在队友高增伤团辅期间优先兑现 `Comet`、肖像与 `Living Muse`。
 - **临期预备抢救与充能防溢出**：将 `Star Prism`（`PrismReady <= 4.5s`）与 `Rainbow Drip`（`RainbowReady <= 4.5s`）设为高优先级抢救规则以维持 `ExpiredProcs == 0`；扩大 `Living Muse` 防溢出彩绘窗口与即将满层能力技优先级，在不浪费星空覆盖的前提下消解充能溢出；在 Lv86+ 消耗不挤占下轮星空的第二层 `Hammer Muse` 充能（`starryCd > 30s && WillCap`），使星空内平均 GCD 稳定在 8.6–9.0。
 - **2+ / 3+ 目标顺劈收益边界**：在 `AoeDisabled == false` 下，对 2 目标顺劈在颜料富余时启用 `Holy in White`（570p + 35% 溅射 = 769.5p），在 3+ 目标下于幻景加速期间也让 `Holy in White` 优于普通范围减色。
+- **4 人本小怪停稳、残血保留与双预设隔离**：在 `PictomancerPackageEntry` 接入 `MotionStateTracker`，4 人本非 Boss 小怪波次（`pack.IsDungeonTrash`）施放 `StarryMuse` 要求连续静止 `>= 1.5s`（`motion.IsSettled(frame, 1_500)`），避免拉怪跑图途中空下星空阵；开启 `dungeon-save-burst` 时对残血收尾小怪保留星空、生物/肖像构想、重锤与战内读条作画，并对双充能生物构想常驻留 1 层给 Boss；Boss / 高难 / 木桩场景自动放行。面板提供 `preset.high_end`（开启倒计时预读与自动补画，关闭道中留爆发）与 `preset.dungeon`（关闭倒计时预读，开启自动补画与道中留爆发）一键切换，全部设置读取与可达性判定分别统一走 `SettingQuery` 与 `TargetQuery.CanReach`。
 
 ## 多轴基准快照（`eval-acr --job pct --seeds 1,2,3`）
 

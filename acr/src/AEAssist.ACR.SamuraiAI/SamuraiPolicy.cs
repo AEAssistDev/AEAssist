@@ -21,6 +21,9 @@ internal static class SamuraiPolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
+        if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.SamuraiMeditateStatus) is { } channelHold)
+            return channelHold;
+
         var target = AttackTarget(frame);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMelee = distance is <= MeleeRange;
@@ -69,6 +72,8 @@ internal static class SamuraiPolicy
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.DungeonSaveBurst, true);
         var pack = target is { } packTarget ? DungeonTrashQuery.Measure(frame, packTarget) : default;
         var packDying = target is not null && pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
+        var skipTrashHiganbana = target is not null && pack.IsDungeonTrash && saveBurst
+            && pack.IsDyingPack(maxSingleHp: 40f, maxPackAvgHp: 45f);
 
         var (circleHits, gokenHits) = NearbyTargets(frame);
         if (target is null && circleHits == 0 && gokenHits == 0)
@@ -152,7 +157,7 @@ internal static class SamuraiPolicy
         }
 
         // 4. 1 闪彼岸花 DoT：确保风月快照、尊重时间轴黑名单/离场/停手且避免打断明镜三闪，4 人本残血小怪跳过。
-        var needsHiganbana = !packDying && target is { } higanTarget
+        var needsHiganbana = !skipTrashHiganbana && target is { } higanTarget
             && NeedsHiganbana(frame, higanTarget, level, timeline, timelineNowMs,
                 fightRemainingMs, downtimeInMs, gcdMs, raid.RemainingMs, !frame.AoeDisabled && gokenHits >= 3);
         if (!moving && senCount == 1 && !hasMeikyo && hasFugetsu && needsHiganbana
@@ -187,6 +192,9 @@ internal static class SamuraiPolicy
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
+
+        if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.SamuraiMeditateStatus) is { } channelHold)
+            return channelHold;
 
         if (PersonalDefense(frame, level) is { } defense)
             return defense;
@@ -229,10 +237,11 @@ internal static class SamuraiPolicy
         var pack = target is { } packTarget ? DungeonTrashQuery.Measure(frame, packTarget) : default;
         var saveTrashBurst = pack.IsDungeonTrash && saveBurst;
         var packDying = saveTrashBurst && pack.IsDyingPack();
+        var skipTrashHiganbana = saveTrashBurst && pack.IsDyingPack(maxSingleHp: 40f, maxPackAvgHp: 45f);
 
         // 1. 意气冲天：剑气 <= 50 且非禁止爆发时优先开启，生成奥义斩浪与残心预备（残血小怪保留）。
         var ikishotenState = FrameQuery.Action(frame, Ikishoten.Key);
-        var ikishotenSoon = !frame.BurstDisabled && level >= IkishotenLevel
+        var ikishotenSoon = !frame.BurstDisabled && !packDying && level >= IkishotenLevel
             && ikishotenState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var ikiCd } && ikiCd <= 2 * gcdMs;
         if (!frame.BurstDisabled && !packDying && hasUptime && kenki <= KenkiCap - IkishotenKenkiGain
             && fightRemainingMs > 2 * gcdMs && downtimeInMs > 5_000 && Ready(frame, Ikishoten)
@@ -241,11 +250,12 @@ internal static class SamuraiPolicy
             return SelfOgcd(Ikishoten);
         }
 
-        // 2. 刚力爆发药（可选开关，偶数分钟或自身爆发窗内）。
+        // 2. 刚力爆发药（可选开关，偶数分钟或自身爆发窗内，需双插余裕防卡读条后摇）。
         if (!frame.BurstDisabled && melee && hasFugetsu && downtimeInMs > 15_000
             && (inOwnBurst || raid.RemainingMs > ProcMarginMs)
             && target is ({ IsBoss: true } or { IsDummy: true })
             && SamuraiPartyBurst.Phase(frame) is <= 22_000
+            && frame.ExecutionWindow.RemainingWeaveCapacity >= 2
             && SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.Potion, false)
             && FrameQuery.ActionReady(frame, Potion.Key))
         {
@@ -254,7 +264,7 @@ internal static class SamuraiPolicy
 
         // 3. 明镜止水：不在连击中段、无现成明镜/天道时，防满层溢出或对齐团辅开启；
         //    若双 buff 已在身且急需补 1 闪彼岸花，优先让 2 段雪风补齐 DoT 再交第二层明镜；
-        //    4 人本小怪双充能仅满 2 层或临近溢出交 1 留 1 给 Boss。
+        //    4 人本小怪双充能仅满 2 层或临近溢出交 1 留 1 给 Boss，残血小怪全等级保留。
         var lastCombo = frame.Player.Combo is { RemainingMs: > 0 } activeCombo ? activeCombo.LastActionId : 0;
         var midBranchCombo = lastCombo == Jinpu.CanonicalId || lastCombo == Shifu.CanonicalId;
         var meikyoState = FrameQuery.Action(frame, MeikyoShisui.Key);
@@ -262,7 +272,7 @@ internal static class SamuraiPolicy
             || meikyoState is { CurrentCharges: >= 1, MaximumCharges: 1 };
         var ikiCooldownMs = ikishotenState?.CooldownRemainingMs ?? long.MaxValue;
         var waitForHiganbana = !nearMeikyoCap
-            && !packDying
+            && !skipTrashHiganbana
             && target is { } enemyTarget
             && senCount <= 1
             && (circleHits < 3 || frame.AoeDisabled)
@@ -270,8 +280,8 @@ internal static class SamuraiPolicy
             && (level < ShifuLevel || HasStatus(frame, FukaStatus))
             && NeedsHiganbana(frame, enemyTarget, level, timeline, timelineNowMs,
                 fightRemainingMs, downtimeInMs, gcdMs, raid.RemainingMs, !frame.AoeDisabled && gokenHits >= 3);
-        var meikyoWindowReady = saveTrashBurst && meikyoState is { MaximumCharges: > 1 }
-            ? !packDying && nearMeikyoCap
+        var meikyoWindowReady = saveTrashBurst
+            ? !packDying && (meikyoState is not { MaximumCharges: > 1 } || nearMeikyoCap)
             : nearMeikyoCap || raid.RemainingMs > ProcMarginMs || (!expectedSoon && ikiCooldownMs > 55_000);
         if (!frame.BurstDisabled && hasUptime && !hasMeikyo && !hasTendo && !midBranchCombo
             && senCount < 3 && fightRemainingMs > 2 * gcdMs && downtimeInMs > 4_000
@@ -282,11 +292,17 @@ internal static class SamuraiPolicy
             return SelfOgcd(MeikyoShisui);
         }
 
-        // 4. 必杀剑·闪影 / 必杀剑·红莲（共享复唱，等待风月增伤，残血小怪保留）。
+        // 4. 必杀剑·闪影 / 必杀剑·红莲（共享复唱，等待风月增伤，残血小怪保留；若残心临期且剑气不足兼顾则先打残心）。
+        var zanshinRemaining = Remaining(frame, ZanshinReadyStatus);
+        var urgentZanshinBeforeSenei = hasZanshinReady
+            && zanshinRemaining <= 6_000
+            && kenki is >= ZanshinCost and < ZanshinCost + SeneiGurenCost
+            && ReadyOnTarget(frame, Zanshin, target, distance is <= ConeRadius);
         var useAoeKenki = !frame.AoeDisabled && circleHits >= 3;
         var seneiReady = ReadyOnTarget(frame, Senei, target, withinMelee);
         var gurenReady = ReadyOnTarget(frame, Guren, target, distance is <= LineLength);
-        if (!frame.BurstDisabled && !packDying && hasUptime && (hasFugetsu || dumpBeforeFightEnd) && kenki >= SeneiGurenCost
+        if (!frame.BurstDisabled && !packDying && !urgentZanshinBeforeSenei && hasUptime
+            && (hasFugetsu || dumpBeforeFightEnd) && kenki >= SeneiGurenCost
             && (raid.RemainingMs > ProcMarginMs || !expectedSoon || dumpBeforeFightEnd))
         {
             if (!frame.AoeDisabled && gurenReady && target is { } aim && GurenHitsAnotherEnemy(frame, aim))
@@ -298,7 +314,6 @@ internal static class SamuraiPolicy
         }
 
         // 5. 残心（Lv96+，50 剑气，优先落在团辅或防过期）。
-        var zanshinRemaining = Remaining(frame, ZanshinReadyStatus);
         if (hasZanshinReady && kenki >= ZanshinCost
             && ReadyOnTarget(frame, Zanshin, target, distance is <= ConeRadius)
             && (raid.RemainingMs > ProcMarginMs || !expectedSoon || zanshinRemaining <= 6_000
@@ -329,7 +344,7 @@ internal static class SamuraiPolicy
 
         // 9. 震天 / 九天：为残心与闪影留足剑气，并防 100 剑气及意气冲天溢出。
         var zanshinReserve = hasZanshinReady ? ZanshinCost : 0;
-        var seneiSoon = !frame.BurstDisabled && level >= GurenLevel
+        var seneiSoon = !frame.BurstDisabled && !packDying && level >= GurenLevel
             && FrameQuery.Action(frame, level >= SeneiLevel ? Senei.Key : Guren.Key) is
                 { IsUnlocked: true, CooldownRemainingMs: >= 0 and <= 5_000 };
         var seneiReserve = seneiSoon ? SeneiGurenCost : 0;
@@ -351,6 +366,29 @@ internal static class SamuraiPolicy
             {
                 return SelfOgcd(Kyuten);
             }
+        }
+
+        // 10. 必杀剑·晓天：移动中按 HoldGyotenWhileMoving 禁突进；
+        //     静止时用于团辅终窗/停手/终战前倾泻 10–24 剑气，或单目标离开近战时突进追击（避开读条后摇紧单插窗）。
+        var holdGyotenMoving = frame.Player.IsMoving == true
+            && SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.HoldGyotenWhileMoving, true);
+        var gyotenWeaveSafe = dumpBeforeFightEnd
+            || downtimeSoon
+            || frame.ExecutionWindow.RemainingWeaveCapacity >= 2
+            || frame.ExecutionWindow.GcdRemainingMs is null or 0 or >= 850;
+        var gyotenBurstTailDump = (raid.RemainingMs > ProcMarginMs && raid.RemainingMs <= gcdMs)
+            || dumpBeforeFightEnd
+            || downtimeSoon;
+        var gyotenGapClose = !melee && !packDying && hasFugetsu
+            && (circleHits <= 1 || distance is > CircleRadius || frame.AoeDisabled);
+        if (!holdGyotenMoving
+            && !frame.IsProactiveAttack
+            && gyotenWeaveSafe
+            && kenki >= GyotenCost + reserve
+            && (gyotenBurstTailDump || mustDumpForCap || gyotenGapClose)
+            && ReadyOnTarget(frame, Gyoten, target, distance is <= GyotenRange))
+        {
+            return IntentBuild.Ogcd(Gyoten.Key, target: hostile);
         }
 
         return ResolverResult.NoDecision;

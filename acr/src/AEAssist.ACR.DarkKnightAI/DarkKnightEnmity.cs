@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.DarkKnight.DarkKnightActions;
 using static AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts;
@@ -59,7 +60,8 @@ internal static class DarkKnightEnmity
     }
 
     private static bool Enabled(ICombatFrame frame, IResolverContext context) =>
-        context.ReadBool(DarkKnightSettings.AutoPull) && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
+        SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.AutoPull, false)
+        && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
 
     private static ResolverResult PickGcd(ICombatFrame frame, byte level)
     {

@@ -42,6 +42,8 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
         _timeline.Refresh(_timelineSource);
         var debugState = new GunbreakerDebugState();
         var debugPanel = new GunbreakerDebugPanel(debugState);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
 
         return Rotation.Create()
             .ActionCatalog(GunbreakerActions.Catalog)
@@ -59,17 +61,23 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             .Command("mit.ally.heart_of_corundum", GunbreakerCommands.MitAllyHeartOfCorundum, GunbreakerCommands.SpecMitAllyHeartOfCorundum)
             .Command("mit.ally.aurora", GunbreakerCommands.MitAllyAurora, GunbreakerCommands.SpecMitAllyAurora)
             .Command("util.anti_kb", GunbreakerCommands.UtilAntiKb, GunbreakerCommands.SpecUtilAntiKb)
+            .Command("util.interrupt", GunbreakerCommands.UtilInterrupt, GunbreakerCommands.SpecUtilInterrupt)
             .Mitigation(GunbreakerDefense.Mitigation)
             .TankBusterMitigation(GunbreakerDefense.TankBusterMitigation, includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                motion.Reset();
+                motionObserved = false;
             })
-            .OnUpdate((frame, _) =>
+            .OnUpdate((frame, lifecycle) =>
             {
+                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
+                motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
+                motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "gunbreaker-pull", (frame, context) =>
             {
@@ -91,13 +99,13 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             })
             .Resolver(ResolverLane.Gcd, "gunbreaker-gcd", (frame, context) =>
             {
-                var result = GunbreakerPolicy.Gcd(frame, context, _timeline);
+                var result = GunbreakerPolicy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "gnb-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "gunbreaker-ogcd", (frame, context) =>
             {
-                var result = GunbreakerPolicy.Ogcd(frame, context, _timeline);
+                var result = GunbreakerPolicy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "gnb-ogcd", in result);
                 return result;
             });

@@ -12,6 +12,14 @@ internal static class ViperSettings
     public const string DungeonSaveBurst = "dungeon-save-burst";
     private const string HotkeyTrueNorth = "hotkey-true-north";
 
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutPotionOff = "mut.potion.off";
+    public const string MutCountdownPullOff = "mut.countdown_pull.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
+
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
 
@@ -53,6 +61,25 @@ internal static class ViperSettings
                 new Binding(BindingKind.Command, ViperCommands.CommandUtilTrueNorth),
                 iconActionId: ViperActions.TrueNorth.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save Reawaken, Serpent's Ire, and Uncoiled Fury on dying dungeon trash")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst dexterity potion")
+            .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable countdown Writhing Snap pull")
+            .AddPreset(
+                PresetHighEnd,
+                MutDungeonSaveBurstOff)
+            .AddPreset(
+                PresetDungeon,
+                MutDungeonSaveBurstOn,
+                MutPotionOff,
+                MutCountdownPullOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.vpr.changelog.4_2_0.title",
+                "ai.vpr.changelog.4_2_0.followup",
+                "ai.vpr.changelog.4_2_0.dungeon",
+                "ai.vpr.changelog.4_2_0.ranged")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

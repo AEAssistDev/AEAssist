@@ -23,6 +23,7 @@ internal static class WhiteMageDamage
     private const long MinDotLifeFightEndMs = 12_000;
     private const long MinDotLifeDowntimeMs = 9_000;
     private const int DyingTrashHpPercent = 5;
+    private const int DyingDungeonTargetHpPercent = 25;
     private const uint LucidDreamingStatus = 1204;
 
     private static readonly PriorityRule<DamageContext>[] GcdRules =
@@ -65,7 +66,8 @@ internal static class WhiteMageDamage
         WhiteMageGauge? gauge,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool allowLilyForDamage)
+        bool allowLilyForDamage,
+        bool dungeonSaveBurst = true)
     {
         var self = frame.Player.ObjectId;
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
@@ -119,16 +121,18 @@ internal static class WhiteMageDamage
         var gcdLeadMs = Math.Max(0L, frame.ExecutionWindow.GcdRemainingMs ?? 0);
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
+        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var saveBurstOnDyingTrash = dungeonSaveBurst && pack.IsDyingPack();
         var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || !canHoly)
             && dot.HasValue
-            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, dungeonSaveBurst, in pack);
         var shouldRefreshPrimaryDot = maintainPrimaryDot
             && dotRemaining <= DotRefreshMs + gcdLeadMs
             && CanCastOnTarget(frame, Dot, nativeTarget);
 
         ulong secondaryDotId = 0;
         if (!shouldRefreshPrimaryDot && !canHoly && dotStatusId != 0 && CanCast(frame, Dot))
-            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, dungeonSaveBurst, in pack);
 
         var hasPartySupport = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId) > 0;
         var hasPresenceBuff = HasStatus(frame, self, PresenceStatus);
@@ -162,7 +166,8 @@ internal static class WhiteMageDamage
             && CanCastOnTarget(frame, Dot, nativeTarget);
         var hasAlternativeGcd = canCastFiller || canHoly || shouldRefreshPrimaryDot || shouldRefreshMovementDot || glareValue > 0;
         var holdMisery = miseryValue > 0
-            && ShouldHoldMisery(frame, in target, gauge, timeline, timelineNowMs, gcdMs, gcdLeadMs, canHoly, hasAlternativeGcd);
+            && (saveBurstOnDyingTrash
+                || ShouldHoldMisery(frame, in target, gauge, timeline, timelineNowMs, gcdMs, gcdLeadMs, canHoly, hasAlternativeGcd));
 
         var ctx = new DamageContext(
             frame,
@@ -187,9 +192,20 @@ internal static class WhiteMageDamage
         ICombatFrame frame,
         byte level,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool dungeonSaveBurst = true)
     {
-        if (!frame.BurstDisabled && AttackTarget(frame, out var target, out _) && Ready(frame, Presence)
+        var hasTarget = AttackTarget(frame, out var target, out _);
+        var saveBurstOnDyingTrash = false;
+        if (dungeonSaveBurst)
+        {
+            if (hasTarget)
+                saveBurstOnDyingTrash = DungeonTrashQuery.Measure(frame, in target).IsDyingPack();
+            else if (TryFindDungeonTrashHostile(frame, out var fallbackTarget))
+                saveBurstOnDyingTrash = DungeonTrashQuery.Measure(frame, in fallbackTarget).IsDyingPack();
+        }
+
+        if (!frame.BurstDisabled && hasTarget && !saveBurstOnDyingTrash && Ready(frame, Presence)
             && !HasStatus(frame, frame.Player.ObjectId, SacredSightStatus)
             && timeline.IsBurstAllowed(timelineNowMs)
             && timeline.FightRemainingMs(timelineNowMs) > 2000
@@ -198,9 +214,32 @@ internal static class WhiteMageDamage
                 || frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerPresenceMs)))
             return IntentBuild.Ogcd(Presence.Key, target: ActionTarget.Self);
 
-        if (Ready(frame, Assize) && CountHits(frame, frame.Player.PositionYalms, AssizeRadius) > 0)
+        if (!saveBurstOnDyingTrash && Ready(frame, Assize) && CountHits(frame, frame.Player.PositionYalms, AssizeRadius) > 0)
             return IntentBuild.Ogcd(Assize.Key, target: ActionTarget.Self);
         return ResolverResult.NoDecision;
+    }
+
+    private static bool TryFindDungeonTrashHostile(ICombatFrame frame, out EntitySnapshot enemy)
+    {
+        enemy = default;
+        if (frame.Encounter.IsDungeon != true || frame.Encounter.InBossBattle == true)
+            return false;
+
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.IsHostile == true
+                && entity.IsTargetable == true
+                && entity.IsDead != true
+                && entity.InCombat == true
+                && entity.IsBoss != true
+                && entity.IsDummy != true)
+            {
+                enemy = entity;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static bool ShouldHoldMisery(
@@ -326,7 +365,9 @@ internal static class WhiteMageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
-        long nextDowntimeInMs)
+        long nextDowntimeInMs,
+        bool dungeonSaveBurst,
+        in DungeonPackMetrics pack)
     {
         if (timeline.IsDotBlacklisted(target.DataId))
             return false;
@@ -343,6 +384,10 @@ internal static class WhiteMageDamage
         if (timeline.TargetDespawnMs(target.DataId) is { } despawn && despawn - timelineNowMs < MinDotLifeFightEndMs)
             return false;
 
+        if (dungeonSaveBurst && pack.IsDungeonTrash
+            && (pack.IsDyingPack() || FrameQuery.HpPercent(in target) is <= DyingDungeonTargetHpPercent))
+            return false;
+
         if (target.IsBoss != true && target.IsDummy != true && FrameQuery.HpPercent(in target) is <= DyingTrashHpPercent)
             return false;
 
@@ -357,7 +402,9 @@ internal static class WhiteMageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
-        long nextDowntimeInMs)
+        long nextDowntimeInMs,
+        bool dungeonSaveBurst,
+        in DungeonPackMetrics pack)
     {
         Span<ulong> candidateIds = stackalloc ulong[8];
         var candidateCount = TargetSelection.Collect(frame, candidateIds);
@@ -379,7 +426,7 @@ internal static class WhiteMageDamage
             var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
             if (remaining > DotRefreshMs + gcdLeadMs)
                 continue;
-            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs))
+            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, dungeonSaveBurst, in pack))
                 continue;
 
             return candidate.ObjectId;

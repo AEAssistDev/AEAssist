@@ -15,6 +15,8 @@
 
 - **时间轴前瞻与团辅感知**：通过 `ICombatRoutinePackageHost` 接入 `ICombatTimeline` 与 `AcrTimelineView`，按引用对比零分配刷新。遵守副本 `BurstWindows`、停手窗口与终战窗口（`FightRemainingMs <= 12s`）；`NextDowntimeInMs <= 10s` 时保留 `黑魔纹`，无目标停机期间自动转冰并使用 `灵极魂` 补满灵极冰 III、灵极心与魔力。同步接入 `RaidBuffQuery.ActiveRemainingMs(..., excludePlayerSource: true)`，在队友团辅期间倾泻 `异言`/`秽浊`、对齐 `黑魔纹` 与 `三连咏唱`。
 - **Idle oGCD 魔泉接管**：当星极火耗尽魔力（`< 800`）且 `魔泉` 就绪时，经 `ResolverLane.Always`（`AllowIdleOgcd`）与转冰守卫确保不误切 `冰封` 丢失星极火。
+- **公共原语复用与异常保护**：`BlackMagePolicy` 复用 `MotionStateTracker` 追踪连续静止停稳（四人本小怪 `黑魔纹` 需停稳 `>= 1500ms`）与战斗内失目标防抖（`>= 1500ms` 后才转冰）；统一使用 `SettingQuery.ReadBoolOrDefault`、`DungeonTrashQuery.IsDungeonTrash` 与 `TargetQuery.CanReach`。针对异常低蓝星极火状态（`< 800 MP` 且魔泉冷却）保护 `火苗` 不被低蓝消耗，并立即回转 `冰封` 恢复魔力。
+- **双模式预设（`4.3.0`）**：通过 `AddMutation` + `AddPreset` 提供 `preset.high_end`（开启 `countdown-pull` 与 `auto-umbral-soul`，关闭 `dungeon-save-burst` 以在高难环境无条件倾泻爆发与 DoT）与 `preset.dungeon`（全开 `countdown-pull`、`auto-umbral-soul` 与 `dungeon-save-burst` 迷宫便利开关）。
 
 ## 基准观测快照（`BlackMageStrategyBenchmarkTests`，Seed 1）
 

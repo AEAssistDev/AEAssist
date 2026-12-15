@@ -22,12 +22,19 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool _autoDisplace;
     private bool _reserveCorps;
     private bool _reserveDisplace;
+    private bool _holdDisplacementWhileMoving = true;
     private bool _autoHeal;
     private int _healHpThreshold = (int)RedMageSettings.DefaultHealThreshold;
 
-    public void SetActions(bool corps, bool engage, bool displace, bool reserveCorps, bool reserveDisplace) =>
-        (_autoCorps, _autoEngage, _autoDisplace, _reserveCorps, _reserveDisplace) =
-            (corps, engage, displace, reserveCorps, reserveDisplace);
+    public void SetActions(
+        bool corps,
+        bool engage,
+        bool displace,
+        bool reserveCorps,
+        bool reserveDisplace,
+        bool holdDisplacementWhileMoving = true) =>
+        (_autoCorps, _autoEngage, _autoDisplace, _reserveCorps, _reserveDisplace, _holdDisplacementWhileMoving) =
+            (corps, engage, displace, reserveCorps, reserveDisplace, holdDisplacementWhileMoving);
 
     /// <summary>更新自动治疗开关与血量阈值（百分比，已由滑块约束在 1–100）。</summary>
     public void SetHeal(bool heal, double thresholdPercent)
@@ -564,13 +571,15 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             if (level >= ContreSixteLevel && Ready(frame, ContreSixte, native)) return Strike(ContreSixte);
         }
 
-        // 3. 荆棘环绕（鼓励附带）与光芒四射（魔元化附带）。
+        // 3. 荆棘环绕（鼓励附带）与光芒四射（魔元化附带）：四人本残血收尾且余量充足时留给下一波怪群。
         var thornedLeft = Remaining(frame, ThornedFlourishStatus);
-        if (thornedLeft > 0 && level >= ViceOfThornsLevel && Ready(frame, ViceOfThorns, native))
+        if (thornedLeft > 0 && level >= ViceOfThornsLevel && Ready(frame, ViceOfThorns, native)
+            && (!holdDungeonBurst || thornedLeft <= 6_000))
             return Strike(ViceOfThorns);
 
         var prefulgenceLeft = Remaining(frame, PrefulgenceReadyStatus);
         if (prefulgenceLeft > 0 && level >= PrefulgenceLevel && Ready(frame, Prefulgence, native)
+            && (!dyingDungeonTrash || prefulgenceLeft <= 6_000)
             && (inBurst || downtimeImminent || prefulgenceLeft <= 6_000 || emboldenCd > 10_000 || fightRemainingMs <= 6_000))
             return Strike(Prefulgence);
 
@@ -591,11 +600,23 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
 
         // 5. 促进：不覆盖已有促进/显贵冲击/连续咏唱，防满层溢出或服务爆发/移动。
+        var moving = frame.Player.IsMoving == true;
+        var holdDisplacementWhileMoving = SettingQuery.ReadBoolOrDefault(
+            context, RedMageSettings.HoldDisplacementWhileMoving, _holdDisplacementWhileMoving);
+        var blockMovementDisplacement = moving && holdDisplacementWhileMoving;
+        var gcdLeadMs = Math.Max(0L, bladeWindow.GcdRemainingMs ?? 0L);
         var dualcast = HasStatus(frame, DualcastStatus);
+        var swiftActive = HasStatus(frame, SwiftcastStatus);
         var accelActive = HasStatus(frame, AccelerationStatus);
         var grandImpactActive = HasStatus(frame, GrandImpactReadyStatus);
+        var dualcastReadyForNextGcd = Remaining(frame, DualcastStatus) > gcdLeadMs;
+        var swiftReadyForNextGcd = Remaining(frame, SwiftcastStatus) > gcdLeadMs;
+        var accelReadyForNextGcd = Remaining(frame, AccelerationStatus) > gcdLeadMs;
+        var grandImpactReadyForNextGcd = Remaining(frame, GrandImpactReadyStatus) > gcdLeadMs
+            && level >= GrandImpactLevel
+            && Ready(frame, GrandImpact, native, forecast: true);
         var manaficationRange = HasStatus(frame, ManaficationStatus);
-        var swordplayLeft = Remaining(frame, MagickedSwordplayStatus);
+        var swordplayLeft = Math.Max(0L, Remaining(frame, MagickedSwordplayStatus) - gcdLeadMs);
         var firstBlade = manaficationRange ? RangedRiposte : EnchantedRiposte;
         var secondBladeAction = manaficationRange ? RangedZwerchhau : EnchantedZwerchhau;
         var thirdBladeAction = manaficationRange ? RangedRedoublement : EnchantedRedoublement;
@@ -604,29 +625,34 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var canEnterMeleeNow = ShouldEnterMelee(frame, level, gauge.WhiteMana, gauge.BlackMana, swordplay,
                 swordplayLeft, manaficationRange, dualcast, emboldenLeft, emboldenCd, raidBuffLeft,
                 meleeWindowActive, fightEnding, downtimeImminent, inBurst, holdDungeonBurst)
-            && ((aoeMelee && CanReach(frame, EnchantedMoulinet, target, MoulinetRange) && Ready(frame, EnchantedMoulinet, native))
+            && ((aoeMelee && CanReach(frame, EnchantedMoulinet, target, MoulinetRange)
+                    && Ready(frame, EnchantedMoulinet, native, forecast: true))
                 || (CanReach(frame, firstBlade, target, manaficationRange ? SpellRange : MeleeRange)
-                    && Ready(frame, firstBlade, native)));
+                    && Ready(frame, firstBlade, native, forecast: true)));
         var hasReadyInstantForMovement =
-            (combo == Scorch.CanonicalId && level >= ResolutionLevel && Ready(frame, Resolution, native))
+            dualcastReadyForNextGcd
+            || swiftReadyForNextGcd
+            || accelReadyForNextGcd
+            || grandImpactReadyForNextGcd
+            || (combo == Scorch.CanonicalId && level >= ResolutionLevel && Ready(frame, Resolution, native, forecast: true))
             || ((combo == Verflare.CanonicalId || combo == Verholy.CanonicalId)
-                && level >= ScorchLevel && Ready(frame, Scorch, native))
+                && level >= ScorchLevel && Ready(frame, Scorch, native, forecast: true))
             || (gauge.ManaStacks >= ManaStacksCap && level >= VerflareLevel
-                && (Ready(frame, Verflare, native) || (level >= VerholyLevel && Ready(frame, Verholy, native))))
+                && (Ready(frame, Verflare, native, forecast: true) || (level >= VerholyLevel && Ready(frame, Verholy, native, forecast: true))))
             || (combo == EnchantedMoulinetDeux.CanonicalId
                 && CanReach(frame, EnchantedMoulinetTrois, target, MoulinetRange)
-                && Ready(frame, EnchantedMoulinetTrois, native))
+                && Ready(frame, EnchantedMoulinetTrois, native, forecast: true))
             || (combo == EnchantedMoulinet.CanonicalId
                 && CanReach(frame, EnchantedMoulinetDeux, target, MoulinetRange)
-                && Ready(frame, EnchantedMoulinetDeux, native))
+                && Ready(frame, EnchantedMoulinetDeux, native, forecast: true))
             || ((combo == EnchantedZwerchhau.CanonicalId || combo == Zwerchhau.CanonicalId)
                 && level >= RedoublementLevel
                 && CanReach(frame, thirdBladeAction, target, manaficationRange ? SpellRange : MeleeRange)
-                && Ready(frame, thirdBladeAction, native))
+                && Ready(frame, thirdBladeAction, native, forecast: true))
             || ((combo == EnchantedRiposte.CanonicalId || combo == Riposte.CanonicalId)
                 && level >= ZwerchhauLevel
                 && CanReach(frame, secondBladeAction, target, manaficationRange ? SpellRange : MeleeRange)
-                && Ready(frame, secondBladeAction, native))
+                && Ready(frame, secondBladeAction, native, forecast: true))
             || canEnterMeleeNow;
         var entryMana = MeleeEntryManaCost(level);
         var holdMeleeForEmbolden = doubleWindow
@@ -636,7 +662,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
                 && Math.Min(gauge.WhiteMana, gauge.BlackMana) < 82 && Math.Max(gauge.WhiteMana, gauge.BlackMana) < 92;
         var nextGcdEntersMelee = Math.Min(gauge.WhiteMana, gauge.BlackMana) >= entryMana && !holdMeleeForEmbolden;
         var canShift = sustained && !inCombo && swordplay == 0 && !dualcast && !accelActive
-            && !grandImpactActive && !HasStatus(frame, SwiftcastStatus) && !downtimeImminent
+            && !grandImpactActive && !swiftActive && !downtimeImminent
             && !reserveThirdBladeDoubleWeave && !nextGcdEntersMelee;
         if (canShift && !holdDungeonBurst && NeedsInstantWindow(frame, level))
         {
@@ -650,7 +676,6 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && Ready(frame, Acceleration))
         {
             var needProc = !HasStatus(frame, VerfireReadyStatus) && !HasStatus(frame, VerstoneReadyStatus);
-            var moving = frame.Player.IsMoving == true;
             var safeBeforeDowntime = nextDowntimeInMs <= 0 || nextDowntimeInMs > 16_000;
             var aoe2 = CircleHits(frame, target, circleHits) >= 2 && !inCombo && swordplay == 0 && !nextGcdEntersMelee;
             var capSoon = WillCap(frame, Acceleration, 2_500);
@@ -663,35 +688,41 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
                 return SelfAbility(Acceleration, allowIdle: moving && !hasReadyInstantForMovement);
         }
 
-        // 6. 交剑与短兵相接：爆发期/终战倾泻，平时保留一层防溢出。
+        // 6. 交剑、移转与短兵相接：爆发期/终战倾泻，平时保留一层防溢出；移动中默认锁住带强制位移的短兵相接与移转，原地交剑照常释放。
         var canEngage = _autoEngage && level >= EngagementLevel && Ready(frame, Engagement, native)
             && CanSpendCharge(frame, Engagement, _reserveDisplace)
             && CanReach(frame, Engagement, target, MeleeRange);
         if (canEngage && (inBurst || downtimeImminent || WillCap(frame, Engagement, ChargeOvercapBufferMs)))
             return Strike(Engagement);
 
-        if (_autoDisplace && Ready(frame, Displacement, native)
+        if (_autoDisplace && !blockMovementDisplacement && Ready(frame, Displacement, native)
             && CanSpendCharge(frame, Displacement, _reserveDisplace)
             && CanReach(frame, Displacement, target, DisplacementRange)
             && (inBurst || downtimeImminent || WillCap(frame, Displacement, ChargeOvercapBufferMs)))
             return Strike(Displacement);
 
-        var canCorps = _autoCorps && level >= CorpsACorpsLevel && Ready(frame, CorpsACorps, native)
+        var canCorps = _autoCorps && !blockMovementDisplacement && level >= CorpsACorpsLevel && Ready(frame, CorpsACorps, native)
             && CanSpendCharge(frame, CorpsACorps, _reserveCorps)
             && CanReach(frame, CorpsACorps, target, SpellRange);
         if (canCorps && (inBurst || downtimeImminent || WillCap(frame, CorpsACorps, ChargeOvercapBufferMs)))
             return Strike(CorpsACorps);
 
-        // 7. 即刻咏唱：移动救场或将 360p 激荡转化为 440p 赤暴雷/赤暴风（有短冷却技能时留给窗口对齐与爆发）。
+        // 7. 即刻咏唱：移动救场或将 360p 激荡转化为 440p 赤暴雷/赤暴风（站定前瞻下一发确需读条才释放）。
         if (!(doubleWindow && (emboldenLeft > 0 || emboldenCd <= 8_000))
             && !dyingDungeonTrash
             && level >= SwiftcastLevel && !dualcast && !accelActive && !grandImpactActive
             && gauge.ManaStacks < ManaStacksCap && combo == 0
-            && Remaining(frame, SwiftcastStatus) == 0 && Ready(frame, Swiftcast))
+            && !swiftActive && Ready(frame, Swiftcast))
         {
-            var moving = frame.Player.IsMoving == true;
+            var nextGcdNeedsCast = true;
+            if (!moving)
+            {
+                var nextGcd = PickGcd(frame, aimedAt, circleHits, forecast: true, context: context);
+                nextGcdNeedsCast = !IsForecastGcdInstant(frame, nextGcd);
+            }
             if (!(moving && hasReadyInstantForMovement)
-                && ((moving && !hasReadyInstantForMovement) || inBurst || (!_countdownPull && !sustained && level < FlecheLevel && emboldenCd > 40_000)))
+                && ((moving && !hasReadyInstantForMovement)
+                    || (nextGcdNeedsCast && (inBurst || (!_countdownPull && !sustained && level < FlecheLevel && emboldenCd > 40_000)))))
                 return SelfAbility(Swiftcast, allowIdle: moving && !hasReadyInstantForMovement);
         }
 
@@ -757,12 +788,26 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         return nextIn <= 35_000 && (fightRemainingMs == long.MaxValue || fightRemainingMs > nextIn + 10_000);
     }
 
+    private static bool IsForecastGcdInstant(ICombatFrame frame, in ResolverResult nextGcd)
+    {
+        if (nextGcd.Outcome != ResolverOutcome.Execute)
+            return true;
+
+        var key = nextGcd.Intent.ActionKey;
+        if (FrameQuery.Action(frame, key)?.CastTimeMs is { } castMs)
+            return castMs <= 0;
+
+        return key == GrandImpact.Key
+            || key == EnchantedRiposte.Key || key == RangedRiposte.Key || key == Riposte.Key
+            || key == EnchantedZwerchhau.Key || key == RangedZwerchhau.Key || key == Zwerchhau.Key
+            || key == EnchantedRedoublement.Key || key == RangedRedoublement.Key || key == Redoublement.Key
+            || key == EnchantedMoulinet.Key || key == EnchantedMoulinetDeux.Key || key == EnchantedMoulinetTrois.Key || key == Moulinet.Key
+            || key == Verflare.Key || key == Verholy.Key || key == Scorch.Key || key == Resolution.Key
+            || key == EnchantedReprise.Key || key == Reprise.Key;
+    }
+
     internal static bool ReadBoolSetting(ICallbackContext? context, string key, bool fallback = true) =>
-        context is IResolverContext resolver
-            ? SettingQuery.ReadBoolOrDefault(resolver, key, fallback)
-            : context is not null && context.TryGetSetting(key, out var value) && value.Kind == SettingValueKind.Bool
-                ? value.Bool
-                : fallback;
+        SettingQuery.ReadBoolOrDefault(context, key, fallback);
 
     internal static double ReadFloatSetting(ICallbackContext? context, string key, double fallback) =>
         context is not null

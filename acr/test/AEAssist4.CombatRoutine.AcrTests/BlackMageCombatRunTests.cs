@@ -1154,6 +1154,146 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal("despair", finisherGcd.Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void MotionStateTrackerResetClearsStationaryAndTargetLostTimers()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var healthyPack = BuildHostilePack(3, inCombat: true, hp: 100_000, maxHp: 100_000);
+        var afGauge = new BlackMageGauge(3, 0, 3, 0, 0, 15_000, false, false, true, true);
+        static ActionStateSnapshot TwoChargeLeyLines(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "ley-lines"
+                ? state with { CurrentCharges = 2, MaximumCharges = 2 }
+                : state;
+
+        // 停稳 1600ms 后允许落黑魔纹；触发 OnEnter 重置 MotionStateTracker 后须重新累计 1500ms。
+        var startStationary = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 10_000, inCombat: true,
+            nowMs: 1_000, canSubmitGcd: false, canSubmitOgcd: true, moving: false, isDungeon: true,
+            entities: healthyPack, actionOverride: TwoChargeLeyLines);
+        frozen.Update?.Invoke(startStationary, lifecycleCtx);
+        var settled = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 10_000, inCombat: true,
+            nowMs: 2_600, canSubmitGcd: false, canSubmitOgcd: true, moving: false, isDungeon: true,
+            entities: healthyPack, actionOverride: TwoChargeLeyLines);
+        frozen.Update?.Invoke(settled, lifecycleCtx);
+        Assert.Equal("ley-lines", frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](settled, resolverCtx).Intent.ActionKey.Value);
+
+        frozen.Enter?.Invoke(lifecycleCtx);
+        var afterResetFirst = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 10_000, inCombat: true,
+            nowMs: 3_000, canSubmitGcd: false, canSubmitOgcd: true, moving: false, isDungeon: true,
+            entities: healthyPack, actionOverride: TwoChargeLeyLines);
+        frozen.Update?.Invoke(afterResetFirst, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](afterResetFirst, resolverCtx), "ley-lines");
+
+        var afterResetSettled = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 10_000, inCombat: true,
+            nowMs: 4_500, canSubmitGcd: false, canSubmitOgcd: true, moving: false, isDungeon: true,
+            entities: healthyPack, actionOverride: TwoChargeLeyLines);
+        frozen.Update?.Invoke(afterResetSettled, lifecycleCtx);
+        Assert.Equal("ley-lines", frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](afterResetSettled, resolverCtx).Intent.ActionKey.Value);
+
+        // 失目标累计 1400ms 时触发 OnEnter 重置，不应立即放行星灵移位，须在重置后重新满足 1500ms 防抖窗口。
+        frozen.Enter?.Invoke(lifecycleCtx);
+        var lost1 = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, entities: new EntitySnapshot[0]);
+        frozen.Update?.Invoke(lost1, lifecycleCtx);
+        var lost2 = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 6_400, canSubmitGcd: false, canSubmitOgcd: true, entities: new EntitySnapshot[0]);
+        frozen.Update?.Invoke(lost2, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](lost2, resolverCtx), "transpose");
+
+        frozen.Enter?.Invoke(lifecycleCtx);
+        var lostAfterReset = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 6_500, canSubmitGcd: false, canSubmitOgcd: true, entities: new EntitySnapshot[0]);
+        frozen.Update?.Invoke(lostAfterReset, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](lostAfterReset, resolverCtx), "transpose");
+
+        var lostSustained = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 4_000, inCombat: true,
+            nowMs: 8_000, canSubmitGcd: false, canSubmitOgcd: true, entities: new EntitySnapshot[0]);
+        frozen.Update?.Invoke(lostSustained, lifecycleCtx);
+        Assert.Equal("transpose", frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](lostSustained, resolverCtx).Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DualPresetsAndChangelogConfigureHighEndAndDungeonModes()
+    {
+        var frozen = LoadFrozenRotation();
+        var ui = Assert.IsType<RotationUi>(frozen.Ui);
+        Assert.Equal(3, ui.Hotkeys.Count);
+        Assert.Equal("4.3.0", ui.Changelog[0].Version);
+
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
+        var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
+
+        Assert.Contains("mut.countdown_pull.on", highEnd.MutationKeys);
+        Assert.Contains("mut.auto_umbral_soul.on", highEnd.MutationKeys);
+        Assert.Contains("mut.dungeon_save_burst.off", highEnd.MutationKeys);
+        Assert.True(mutations["mut.countdown_pull.on"].Value.Bool);
+        Assert.True(mutations["mut.auto_umbral_soul.on"].Value.Bool);
+        Assert.False(mutations["mut.dungeon_save_burst.off"].Value.Bool);
+
+        Assert.Contains("mut.countdown_pull.on", dungeon.MutationKeys);
+        Assert.Contains("mut.auto_umbral_soul.on", dungeon.MutationKeys);
+        Assert.Contains("mut.dungeon_save_burst.on", dungeon.MutationKeys);
+        Assert.True(mutations["mut.dungeon_save_burst.on"].Value.Bool);
+
+        // 验证对应高难预设（dungeon-save-burst = false）时，残血小怪不再扣留魔泉与高震雷。
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var highEndCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["dungeon-save-burst"] = SettingValue.FromBool(false)
+        });
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+        var afZeroMpGauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, afZeroMpGauge, mp: 0, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, isDungeon: true, inBossBattle: false,
+            entities: dyingPack);
+        frozen.Update?.Invoke(ogcdFrame, lifecycleCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](ogcdFrame, highEndCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogcdDecision.Outcome);
+        Assert.Equal("manafont", ogcdDecision.Intent.ActionKey.Value);
+
+        var afMpGauge = new BlackMageGauge(0, 0, 3, 0, 0, 15_000, false, false, true, true);
+        var gcdFrame = BuildResolverFrame(frozen.ActionCatalog, afMpGauge, mp: 8_000, inCombat: true,
+            nowMs: 5_000, statuses: new StatusSnapshot[] { new(1, 3870, 1, 25_000, 1) },
+            canSubmitGcd: true, canSubmitOgcd: false, isDungeon: true, inBossBattle: false,
+            entities: dyingPack);
+        frozen.Update?.Invoke(gcdFrame, lifecycleCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](gcdFrame, highEndCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+        Assert.Equal("high-thunder-ii", gcdDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void AbnormalLowMpInPartialAstralFirePreservesFirestarterAndRecoversToBlizzardIII()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var lowMpAf1Gauge = new BlackMageGauge(0, 0, 1, 0, 0, 15_000, false, false, true, true);
+        static ActionStateSnapshot ManafontOnCooldown(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "manafont"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 100_000, CooldownRemainingMs = 50_000 }
+                : state.ActionKey.Value is "blizzard-iii"
+                    ? state with { CastTimeMs = 2_000 }
+                    : state;
+
+        var stationaryFrame = BuildResolverFrame(frozen.ActionCatalog, lowMpAf1Gauge, mp: 0, inCombat: true,
+            statuses: new StatusSnapshot[] { new(1, 165, 1, 20_000, 1) },
+            canSubmitGcd: true, canSubmitOgcd: false, moving: false, actionOverride: ManafontOnCooldown);
+        frozen.Update?.Invoke(stationaryFrame, lifecycleCtx);
+        var recoverDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](stationaryFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, recoverDecision.Outcome);
+        Assert.Equal("blizzard-iii", recoverDecision.Intent.ActionKey.Value);
+
+        var movingFrame = BuildResolverFrame(frozen.ActionCatalog, lowMpAf1Gauge, mp: 0, inCombat: true,
+            statuses: new StatusSnapshot[] { new(1, 165, 1, 20_000, 1) },
+            canSubmitGcd: true, canSubmitOgcd: false, moving: true, actionOverride: ManafontOnCooldown);
+        frozen.Update?.Invoke(movingFrame, lifecycleCtx);
+        var movingDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](movingFrame, resolverCtx);
+        AssertNotAction(movingDecision, "fire-iii");
+    }
+
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
     {
         public CombatFrameHeader Header => inner.Header;

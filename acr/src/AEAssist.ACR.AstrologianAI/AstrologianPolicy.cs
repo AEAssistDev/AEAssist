@@ -9,6 +9,7 @@ namespace AEAssist.ACR.AstrologianAI;
 internal sealed class AstrologianPolicy
 {
     private const long TrashStandstillMs = 1_500;
+    private const long TrashDungeonSettledMs = 1_000;
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
@@ -42,23 +43,43 @@ internal sealed class AstrologianPolicy
 
     private bool WaitOnTrash => _stationarySinceMs is not { } since || _lastObservedSampledAtMs - since < TrashStandstillMs;
 
-    private AstrologianStar Star(ICallbackContext context) =>
-        new(context.ReadBool(AstrologianSettings.DivinationStar), _giantRemainingMs, WaitOnTrash);
+    private AstrologianStar Star(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion) =>
+        new(
+            SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DivinationStar, false),
+            _giantRemainingMs,
+            ShouldWaitOnTrash(frame, motion));
+
+    private bool ShouldWaitOnTrash(ICombatFrame frame, MotionStateTracker? motion)
+    {
+        if (frame.Encounter.IsHighEndDuty == true || frame.Encounter.InBossBattle == true)
+            return false;
+
+        if (WaitOnTrash)
+            return true;
+
+        return motion is not null
+            && TargetQuery.TryAttackTarget(frame, out var target, out _, HealRange)
+            && DungeonTrashQuery.IsDungeonTrash(frame, in target)
+            && !motion.IsSettled(frame, TrashDungeonSettledMs);
+    }
 
     public NamedCommandResult PlaceOrDetonateStar(ICombatFrame frame, INamedCommandContext context)
     {
         ObserveFrame(frame);
-        return AstrologianCommands.MitPartyEarthlyStar(frame, context, WaitOnTrash);
+        return AstrologianCommands.MitPartyEarthlyStar(frame, context, waitOnTrash: false);
     }
 
     public ResolverResult Countdown(ICombatFrame frame, IResolverContext context)
     {
         var countdown = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs ?? 0;
         if (countdown is <= 0 or > 10_000 || frame.Encounter.InCombat == true
-            || !context.ReadBool(AstrologianSettings.DivinationStar))
+            || !SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DivinationStar, false))
             return ResolverResult.NoDecision;
 
         ObserveFrame(frame);
+        if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.AstrologianCollectiveUnconsciousStatus) is { } channelHold)
+            return channelHold;
+
         var cooldown = FrameQuery.Action(frame, Divination.Key)?.CooldownRemainingMs ?? 0;
         return AstrologianStar.Preplace(frame, _timeline, 0, Math.Max(AstrologianDamage.OpenerDivinationMs, cooldown - countdown), countdown)
             ?? ResolverResult.NoDecision;
@@ -132,64 +153,80 @@ internal sealed class AstrologianPolicy
         LightspeedRemainingMs = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, self, LightspeedStatus) ?? 0);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion = null)
     {
-        var result = ResolveGcdCore(frame, context);
+        var result = ResolveGcdCore(frame, context, motion);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "ast-gcd", result.Intent.ActionKey);
         return result;
     }
 
-    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext context)
+    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
+        if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.AstrologianCollectiveUnconsciousStatus) is { } channelHold)
+            return channelHold;
+
         var allies = new AstrologianParty(frame);
-        var star = Star(context);
-        var heal = context.ReadBool(AstrologianSettings.Heal);
+        var star = Star(frame, context, motion);
+        var heal = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Heal, true);
+        var saveDungeonBurst = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DungeonSaveBurst, true);
+        var holdDungeonBurst = IsDyingDungeonPack(frame, saveDungeonBurst);
         var timelineNowMs = GetTimelineNowMs(frame);
 
-        if (frame.ExecutionWindow.CanSubmitOgcd && AstrologianHealing.Ogcd(frame, allies, heal, star, _timeline, timelineNowMs) is not null)
+        if (frame.ExecutionWindow.CanSubmitOgcd && AstrologianHealing.Ogcd(frame, allies, heal, star, _timeline, timelineNowMs, holdDungeonBurst) is not null)
             return ResolverResult.NoDecision;
         if (heal && AstrologianHealing.Gcd(frame, allies, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
-        if (context.ReadBool(AstrologianSettings.Esuna) && AstrologianCleanse.Select(frame, allies) is { } cleanse)
+        if (SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Esuna, true) && AstrologianCleanse.Select(frame, allies) is { } cleanse)
             return cleanse;
         if (heal && AstrologianHealing.Gcd(frame, allies, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        if (AstrologianDamage.Gcd(frame, level, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
+        if (AstrologianDamage.Gcd(frame, level, _timeline, timelineNowMs, saveDungeonBurst) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (AstrologianHealing.Ogcd(frame, allies, heal, star, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (AstrologianHealing.Ogcd(frame, allies, heal, star, _timeline, timelineNowMs, holdDungeonBurst) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (AstrologianDamage.Ogcd(frame, star, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (AstrologianDamage.Ogcd(frame, star, level, _timeline, timelineNowMs, saveDungeonBurst) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
         return ResolverResult.NoDecision;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
+    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, MotionStateTracker? motion = null)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
+        if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.AstrologianCollectiveUnconsciousStatus) is { } channelHold)
+            return channelHold;
+
         var allies = new AstrologianParty(frame);
         var timelineNowMs = GetTimelineNowMs(frame);
-        var star = Star(context);
-        var result = AstrologianHealing.Ogcd(frame, allies, context.ReadBool(AstrologianSettings.Heal), star, _timeline, timelineNowMs)
-            ?? AstrologianDamage.Ogcd(frame, star, level, _timeline, timelineNowMs);
+        var star = Star(frame, context, motion);
+        var heal = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Heal, true);
+        var saveDungeonBurst = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DungeonSaveBurst, true);
+        var holdDungeonBurst = IsDyingDungeonPack(frame, saveDungeonBurst);
+        var result = AstrologianHealing.Ogcd(frame, allies, heal, star, _timeline, timelineNowMs, holdDungeonBurst)
+            ?? AstrologianDamage.Ogcd(frame, star, level, _timeline, timelineNowMs, saveDungeonBurst);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "ast-ogcd", result.Intent.ActionKey);
         return result;
     }
+
+    private static bool IsDyingDungeonPack(ICombatFrame frame, bool saveDungeonBurst) =>
+        saveDungeonBurst
+        && TargetQuery.TryAttackTarget(frame, out var target, out _, HealRange)
+        && DungeonTrashQuery.Measure(frame, in target).IsDyingPack();
 
     private long GetTimelineNowMs(ICombatFrame frame)
     {

@@ -42,6 +42,8 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
         _timeline.Refresh(_timelineSource);
         var debugState = new DarkKnightDebugState();
         var debugPanel = new DarkKnightDebugPanel(debugState);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
 
         return Rotation.Create()
             .ActionCatalog(DarkKnightActions.Catalog)
@@ -59,17 +61,23 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
             .Command("mit.ally.blackest_night", DarkKnightCommands.MitAllyBlackestNight, DarkKnightCommands.SpecMitAllyBlackestNight)
             .Command("mit.ally.oblation", DarkKnightCommands.MitAllyOblation, DarkKnightCommands.SpecMitAllyOblation)
             .Command("util.anti_kb", DarkKnightCommands.UtilAntiKb, DarkKnightCommands.SpecUtilAntiKb)
+            .Command("util.interrupt", DarkKnightCommands.UtilInterrupt, DarkKnightCommands.SpecUtilInterrupt)
             .Mitigation(DarkKnightDefense.Mitigation)
             .TankBusterMitigation(DarkKnightDefense.TankBusterMitigation, includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                motion.Reset();
+                motionObserved = false;
             })
-            .OnUpdate((frame, _) =>
+            .OnUpdate((frame, lifecycle) =>
             {
+                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
+                motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
+                motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "darkknight-pull", (frame, context) =>
             {
@@ -91,13 +99,13 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
             })
             .Resolver(ResolverLane.Gcd, "darkknight-gcd", (frame, context) =>
             {
-                var result = DarkKnightPolicy.Gcd(frame, context, _timeline);
+                var result = DarkKnightPolicy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "drk-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "darkknight-ogcd", (frame, context) =>
             {
-                var result = DarkKnightPolicy.Ogcd(frame, context, _timeline);
+                var result = DarkKnightPolicy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "drk-ogcd", in result);
                 return result;
             });

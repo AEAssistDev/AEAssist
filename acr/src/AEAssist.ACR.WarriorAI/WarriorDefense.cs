@@ -65,6 +65,25 @@ internal static class WarriorDefense
         return null;
     }
 
+    public static ResolverResult? TrashMitigation(ICombatFrame frame, bool isSettled)
+    {
+        var set = new TankTrashMitigationSet
+        {
+            MajorAction = Vengeance,
+            MajorStatuses = MajorStatuses,
+            RampartAction = Rampart,
+            RampartStatus = RampartStatus,
+            ArmsLengthAction = ArmsLength,
+            ArmsLengthStatus = ArmsLengthStatus,
+            SecondaryAction = Thrill,
+            SecondaryStatus = ThrillStatus,
+            ReprisalAction = Reprisal,
+            ReprisalStatus = ReprisalStatus,
+            InvulnStatuses = InvulnStatuses
+        };
+        return TankMitigationPlanner.TrashMitigation(frame, in set, isSettled);
+    }
+
     public static ResolverResult? AllyEmergency(ICombatFrame frame, byte level)
     {
         if (!frame.AutoMitigationEnabled || !CanUseNascentFlash(frame, level))

@@ -25,6 +25,7 @@ internal static class AstrologianDamage
     private const long FightEndDumpMs = 18_000;
     private const long DowntimeDumpMs = 15_000;
     private const int DyingTrashHpPercent = 5;
+    private const int DungeonDyingDotHpPercent = 25;
     private const int GravityMinTargets = 3;
 
     private static readonly PriorityRule<GcdContext>[] GcdRules =
@@ -87,10 +88,15 @@ internal static class AstrologianDamage
         ICombatFrame frame,
         byte level,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool saveDungeonBurst = true)
     {
         if (!AttackTarget(frame, out var target, out var nativeTarget))
             return ResolverResult.NoDecision;
+
+        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var saveDungeonTrash = saveDungeonBurst && pack.IsDungeonTrash;
+        var holdDungeonDot = saveDungeonBurst && pack.IsDyingPack();
 
         var filler = AstrologianActionTable.Resolve(Filler, level);
         var gravity = CanCastOnTarget(frame, Gravity, nativeTarget) ? AstrologianActionTable.Resolve(Gravity, level) : null;
@@ -108,16 +114,17 @@ internal static class AstrologianDamage
 
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
-        var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || !canGravity)
+        var maintainPrimaryDot = !holdDungeonDot
+            && (target.IsBoss == true || target.IsDummy == true || !canGravity)
             && dot.HasValue
-            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, saveDungeonTrash);
         var shouldRefreshPrimaryDot = maintainPrimaryDot
             && dotRemaining <= DotRefreshMs
             && CanCastOnTarget(frame, Dot, nativeTarget);
 
         ulong secondaryDotId = 0;
-        if (!shouldRefreshPrimaryDot && !canGravity && dotStatusId != 0 && CanCast(frame, Dot))
-            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs);
+        if (!holdDungeonDot && !shouldRefreshPrimaryDot && !canGravity && dotStatusId != 0 && CanCast(frame, Dot))
+            secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, saveDungeonTrash);
 
         var canCastFiller = CanCastOnTarget(frame, Filler, nativeTarget);
         var shouldRefreshMovementDot = frame.Player.IsMoving == true
@@ -142,7 +149,8 @@ internal static class AstrologianDamage
         AstrologianStar star,
         byte level,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool saveDungeonBurst = true)
     {
         var gauge = frame.JobGauge?.Astrologian;
         var drawState = FrameQuery.Action(frame, AstralDraw.Key);
@@ -161,6 +169,9 @@ internal static class AstrologianDamage
                 : ResolverResult.NoDecision;
         }
 
+        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var holdDungeonBurst = saveDungeonBurst && pack.IsDyingPack();
+
         var self = frame.Player.ObjectId;
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
@@ -174,7 +185,7 @@ internal static class AstrologianDamage
         var openerReady = target is not ({ IsBoss: true } or { IsDummy: true })
             || frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerDivinationMs);
 
-        if (star.Linked)
+        if (star.Linked && !holdDungeonBurst)
         {
             var openerDelay = openerReady ? 0 : OpenerDivinationMs - (frame.Encounter.CombatElapsedMs ?? 0);
             if (AstrologianStar.Preplace(frame, timeline, timelineNowMs, Math.Max(divinationCd, openerDelay)) is { } placement)
@@ -182,6 +193,7 @@ internal static class AstrologianDamage
         }
 
         var shouldDivination = !frame.BurstDisabled
+            && !holdDungeonBurst
             && !divinationActive
             && divinationReady
             && timeline.IsBurstAllowed(timelineNowMs)
@@ -192,6 +204,7 @@ internal static class AstrologianDamage
         var lightspeedState = FrameQuery.Action(frame, Lightspeed.Key);
         var hasLightspeed = HasStatus(frame, self, LightspeedStatus);
         var shouldLightspeed = Ready(frame, Lightspeed)
+            && !holdDungeonBurst
             && !hasLightspeed
             && fightRemainingMs > 4_000
             && ((!frame.BurstDisabled
@@ -243,7 +256,8 @@ internal static class AstrologianDamage
         }
 
         Vector3? starLocation = null;
-        if (!star.Linked && !frame.AoeDisabled
+        if (!holdDungeonBurst
+            && !star.Linked && !frame.AoeDisabled
             && AstrologianStar.CanPlace(frame)
             && fightRemainingMs >= 4_000
             && nextDowntimeInMs >= 4_000
@@ -407,7 +421,8 @@ internal static class AstrologianDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
-        long nextDowntimeInMs)
+        long nextDowntimeInMs,
+        bool saveDungeonTrash)
     {
         if (timeline.IsDotBlacklisted(target.DataId))
             return false;
@@ -424,7 +439,11 @@ internal static class AstrologianDamage
         if (timeline.TargetDespawnMs(target.DataId) is { } despawn && despawn - timelineNowMs < MinDotLifeFightEndMs)
             return false;
 
-        if (target.IsBoss != true && target.IsDummy != true && FrameQuery.HpPercent(in target) is <= DyingTrashHpPercent)
+        var hpPercent = FrameQuery.HpPercent(in target);
+        if (target.IsBoss != true && target.IsDummy != true && hpPercent is <= DyingTrashHpPercent)
+            return false;
+
+        if (saveDungeonTrash && target.IsBoss != true && target.IsDummy != true && hpPercent is <= DungeonDyingDotHpPercent)
             return false;
 
         return true;
@@ -437,7 +456,8 @@ internal static class AstrologianDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
-        long nextDowntimeInMs)
+        long nextDowntimeInMs,
+        bool saveDungeonTrash)
     {
         Span<ulong> candidateIds = stackalloc ulong[8];
         var candidateCount = TargetSelection.Collect(frame, candidateIds);
@@ -459,7 +479,7 @@ internal static class AstrologianDamage
             var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
             if (remaining > DotRefreshMs)
                 continue;
-            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs))
+            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, saveDungeonTrash))
                 continue;
 
             return candidate.ObjectId;

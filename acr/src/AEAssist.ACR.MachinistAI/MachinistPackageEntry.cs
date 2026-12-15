@@ -34,6 +34,7 @@ public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Command("mit.party.tactician", MachinistCommands.MitPartyTactician, MachinistCommands.SpecTactician)
             .Command("mit.party.dismantle", MachinistCommands.MitPartyDismantle, MachinistCommands.SpecDismantle)
             .Command("util.anti_kb", MachinistCommands.UtilAntiKb, MachinistCommands.SpecAntiKb)
+            .Command("util.interrupt", MachinistCommands.UtilInterrupt, MachinistCommands.SpecUtilInterrupt)
             .AoeTargeting(targeting.Select)
             .Mitigation(MachinistMitigation.Select)
             .Plans([opener.Build()])

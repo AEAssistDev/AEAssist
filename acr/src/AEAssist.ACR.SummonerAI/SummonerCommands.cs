@@ -28,7 +28,7 @@ internal static class SummonerCommands
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Summoner, MinLevel, MaxLevel, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
             || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
-            || !TargetQuery.IsReachableOrUnknown(frame, Addle.Key, target.ObjectId))
+            || !TargetQuery.CanReach(frame, Addle.Key, target, AttackRange))
         {
             return NamedCommandResult.Rejected;
         }

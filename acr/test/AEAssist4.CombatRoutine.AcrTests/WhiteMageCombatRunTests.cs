@@ -1,5 +1,7 @@
 using AEAssist4.Jobs;
 using System.Numerics;
+using System.Reflection;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -1050,6 +1052,241 @@ public sealed class WhiteMageCombatRunTests
 
         Assert.Contains(run, a => a.ActualId == 16534u && a.TargetObjectId == world.Player.ObjectId);
     }
+
+    [Fact]
+    public void LivingDeadHoldsSingleTargetHealsWhileWalkingDeadRescuesFirst()
+    {
+        // 行尸走肉（810）待触发期间暂缓天赐、神名与单奶，转而救治其他低血量队友。
+        var drkLivingDead = Ally(FirstAlly, 2, 15, 4) with { JobId = JobId.DarkKnight };
+        var injuredDps = Ally(FirstAlly + 1, 3, 28, 5) with { JobId = JobId.Monk, Role = JobRole.MeleeDps };
+        var livingDeadWorld = World(100, drkLivingDead, injuredDps);
+        livingDeadWorld.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 10_000) });
+        livingDeadWorld.SetStatuses([new StatusSnapshot(drkLivingDead.ObjectId, HealerStatusQuery.DarkKnightLivingDeadStatus, drkLivingDead.ObjectId, 8_000, 1)]);
+
+        var livingDeadRun = Run(livingDeadWorld, 2_000);
+        Assert.DoesNotContain(livingDeadRun, a => a.TargetObjectId == drkLivingDead.ObjectId);
+        Assert.Contains(livingDeadRun, a => a.ActualId is 3570u or 16531u or 135u && a.TargetObjectId == injuredDps.ObjectId);
+
+        // 死而不僵（811）列为最高优先级单奶急救（即使血量高于常规 25%/35% 阈值且存在更低血量队友），优先交天赐/神名/安慰之心。
+        var drkWalkingDead = Ally(FirstAlly, 2, 50, 4) with { JobId = JobId.DarkKnight };
+        var criticalDps = Ally(FirstAlly + 1, 3, 22, 5) with { JobId = JobId.Monk, Role = JobRole.MeleeDps };
+        var walkingDeadWorld = World(100, drkWalkingDead, criticalDps);
+        walkingDeadWorld.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 10_000) });
+        walkingDeadWorld.SetStatuses([new StatusSnapshot(drkWalkingDead.ObjectId, HealerStatusQuery.DarkKnightWalkingDeadStatus, drkWalkingDead.ObjectId, 5_000, 1)]);
+
+        var walkingDeadRun = Run(walkingDeadWorld, 1_500);
+        var benediction = Assert.Single(walkingDeadRun, a => a.ActualId == 140u);
+        Assert.Equal(drkWalkingDead.ObjectId, benediction.TargetObjectId);
+
+        // 天赐冷却时优先用神名，不可插槽时用安慰之心（有百合）或救疗（无百合）抢救死而不僵。
+        InRotation(World(100, drkWalkingDead, criticalDps), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var epoch = combat.Snapshot.Epoch;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var baseStates = BuildLevel100States(rotation.ActionCatalog);
+
+            var frame = default(CombatFrame) with
+            {
+                Header = new(1_000, 1, 1),
+                Encounter = default(EncounterSnapshot) with { InCombat = true },
+                Player = new PlayerSnapshot(1, JobId.WhiteMage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000,
+                    false, false, null, null, false, true, Enemy) { HitboxRadiusYalms = 0.5f },
+                CurrentTarget = new(Enemy),
+                Party = new[] { drkWalkingDead, criticalDps },
+                Entities = new[] { Self().Snapshot, Hostile(Enemy, 3, dummy: true).Snapshot, PartyEntity(drkWalkingDead).Snapshot, PartyEntity(criticalDps).Snapshot },
+                Statuses = new[] { new StatusSnapshot(drkWalkingDead.ObjectId, HealerStatusQuery.DarkKnightWalkingDeadStatus, drkWalkingDead.ObjectId, 4_000, 1) },
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 10_000) },
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false),
+                ActionStates = baseStates
+            };
+
+            var solace = rotation.Resolve(frame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, solace.Outcome);
+            Assert.Equal("afflatus-solace", solace.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(drkWalkingDead.ObjectId), solace.Intent.Target);
+
+            var noLilyFrame = frame with
+            {
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 0, 10_000) }
+            };
+            var cureII = rotation.Resolve(noLilyFrame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, cureII.Outcome);
+            Assert.Equal("cure-ii", cureII.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(drkWalkingDead.ObjectId), cureII.Intent.Target);
+
+            var tetraFrame = frame with
+            {
+                ExecutionWindow = new ExecutionWindow(1_200, 2_500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false),
+                ActionStates = baseStates.Select(s => s.CanonicalId == 140u
+                    ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 90_000 }
+                    : s).ToArray()
+            };
+            var tetra = rotation.Resolve(tetraFrame, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, tetra.Outcome);
+            Assert.Equal("tetragrammaton", tetra.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(drkWalkingDead.ObjectId), tetra.Intent.Target);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(false, false, false, true, true)]
+    [InlineData(true, true, false, true, true)]
+    public void DungeonSaveBurstHoldsBurstAndLowHpDotOnDyingTrashButBypassesBossAndEmergencyAssize(
+        bool dungeonSaveBurst, bool isBossBattle, bool hurtParty, bool expectAssize, bool expectBurstAndDot)
+    {
+        var hp = hurtParty ? 75u : 100u;
+        var allies = new[]
+        {
+            Ally(FirstAlly, 2, hp, 4),
+            Ally(FirstAlly + 1, 3, hp, 5) with { JobId = JobId.Monk, Role = JobRole.MeleeDps },
+            Ally(FirstAlly + 2, 4, hp, 6) with { JobId = JobId.Bard, Role = JobRole.RangedDps }
+        };
+        var world = World(100, allies);
+        var enemySnapshot = Hostile(Enemy, 3, dummy: false).Snapshot with
+        {
+            CurrentHp = 2_000_000,
+            MaxHp = 10_000_000,
+            IsBoss = isBossBattle,
+            InCombat = true
+        };
+        world.SetEntities([Self(), new SimEntity(enemySnapshot, "DungeonEnemy"), .. allies.Select(PartyEntity)]);
+        world.SetEncounter(world.Encounter with
+        {
+            IsDungeon = true,
+            InBossBattle = isBossBattle,
+            InCombat = true,
+            CombatElapsedMs = 6_000
+        });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 3, 20_000) });
+
+        var run = InRotation(world, mitigate: false, heal: true, (host, combat, _) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetControl("dungeon-save-burst", SettingValue.FromBool(dungeonSaveBurst)));
+            ui.PublishFrame();
+            host.MockFramework.TriggerFrame();
+
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 4_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            return combat.Snapshot.Attempts
+                .Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
+                .ToArray();
+        });
+
+        Assert.Equal(expectAssize, run.Any(a => a.ActualId == 3571u));
+        Assert.Equal(expectBurstAndDot, run.Any(a => a.ActualId == 136u));
+        Assert.Equal(expectBurstAndDot, run.Any(a => a.ActualId == 16535u));
+        Assert.Equal(expectBurstAndDot, run.Any(a => a.ActualId == 16532u));
+        if (!expectBurstAndDot)
+            Assert.Contains(run, a => a.ActualId == 25859u && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void DualPresetsIsolateHighEndAndDungeonAndSafeSettingReadHandlesEmptyContext()
+    {
+        InRotation(World(), mitigate: false, heal: true, (_, _, _) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            Assert.True(ui.ApplyPreset("preset.high_end"));
+            ui.PublishFrame();
+            Assert.False(ui.ContractSettings["heal"].Bool);
+            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.False(ui.ContractSettings["moving_lily"].Bool);
+            Assert.False(ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.False(ui.ContractSettings["delay_caress"].Bool);
+
+            Assert.True(ui.ApplyPreset("preset.dungeon"));
+            ui.PublishFrame();
+            Assert.True(ui.ContractSettings["heal"].Bool);
+            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.True(ui.ContractSettings["moving_lily"].Bool);
+            Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.False(ui.ContractSettings["delay_caress"].Bool);
+            return true;
+        });
+
+        // P-10 回归：未挂载任何设置字典的 ResolverContext(1, default) 下调用 GCD / oGCD / Mitigation 不得抛 SettingAccessException。
+        var entryPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", "WhiteMageAI", "WhiteMageAI.dll");
+        var alc = new PackageAssemblyLoadContext(entryPath, PackageSessionKey.Create("whm-p10-test"));
+        try
+        {
+            var assembly = alc.ResolveManagedAssembly(new AssemblyName("WhiteMageAI"))!;
+            var packageType = assembly.GetTypes().Single(t => !t.IsAbstract && typeof(IRoutinePackage).IsAssignableFrom(t));
+            var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+            var info = Assert.Single(package.GetRotations());
+            var frozen = package.CreateRotation(info.RotationId).Freeze();
+            try
+            {
+                var gcdReg = Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Gcd);
+                var ogcdReg = Assert.Single(frozen.Resolvers, r => r.Lane == ResolverLane.Ogcd);
+                var frame = default(CombatFrame) with
+                {
+                    Header = new(1_000, 1, 1),
+                    AutoMitigationEnabled = true,
+                    Encounter = default(EncounterSnapshot) with { InCombat = true },
+                    Player = new PlayerSnapshot(1, JobId.WhiteMage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000,
+                        false, false, null, null, false, true, Enemy) { HitboxRadiusYalms = 0.5f },
+                    CurrentTarget = new(Enemy),
+                    Entities = new[] { Self().Snapshot, Hostile(Enemy, 3, dummy: true).Snapshot },
+                    JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 0, 20_000) },
+                    ExecutionWindow = new ExecutionWindow(0, 2_500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, true, false, false, false),
+                    ActionStates = BuildLevel100States(frozen.ActionCatalog)
+                };
+                var emptyContext = new ResolverContext(1, default);
+
+                var gcdResult = frozen.ResolverHandlers[gcdReg.Key](frame, emptyContext);
+                Assert.Equal(ResolverOutcome.Execute, gcdResult.Outcome);
+                var ogcdResult = frozen.ResolverHandlers[ogcdReg.Key](frame, emptyContext);
+                Assert.Equal(ResolverOutcome.Execute, ogcdResult.Outcome);
+                var mitResult = frozen.Mitigation!(frame, emptyContext, new MitigationRequest(0, 0, 3_000) { MarkerKind = DamageMarkerKind.MultiHitStack });
+                Assert.NotNull(mitResult);
+            }
+            finally
+            {
+                frozen.ClearDelegates();
+            }
+        }
+        finally
+        {
+            alc.Unload();
+        }
+    }
+
+    private static ActionStateSnapshot[] BuildLevel100States(ActionCatalog catalog) =>
+        catalog.Entries.Select(e => default(ActionStateSnapshot) with
+        {
+            ActionKey = e.Key,
+            Availability = Availability.Available,
+            CanonicalId = e.CanonicalId,
+            ResolvedId = e.CanonicalId switch
+            {
+                119u => 25859u,
+                121u => 16532u,
+                139u => 25860u,
+                133u => 37010u,
+                _ => e.CanonicalId
+            },
+            IsUnlocked = true,
+            IsUsable = true,
+            IsOffCooldown = true,
+            RangeYalms = e.TargetCompatibility == ActionTargetCompatibility.Hostile ? 25f : 30f
+        }).ToArray();
 
     private static WhiteMageGauge Gauge(SimulatedCombatWorld world)
     {

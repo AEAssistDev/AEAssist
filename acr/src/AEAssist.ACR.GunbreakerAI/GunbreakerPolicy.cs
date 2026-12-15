@@ -14,8 +14,13 @@ internal static class GunbreakerPolicy
     private const long NoMercyHoldWindowMs = 5_000;
     private const long TimelineBurstHoldLimitMs = 10_000;
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public static ResolverResult Gcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null)
     {
+        _ = motion;
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
@@ -27,7 +32,7 @@ internal static class GunbreakerPolicy
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
         {
             return countdown <= LightningShotLeadMs && target is ({ IsBoss: true } or { IsDummy: true })
-                && context.ReadBool(GunbreakerSettings.CountdownPull)
+                && SettingQuery.ReadBoolOrDefault(context, GunbreakerSettings.CountdownPull, false)
                 && ReadyOnTarget(frame, LightningShot, target, distance is <= RangedReach)
                 ? IntentBuild.Gcd(LightningShot.Key, hostile, prePull: true)
                 : ResolverResult.NoDecision;
@@ -175,7 +180,11 @@ internal static class GunbreakerPolicy
             : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public static ResolverResult Ogcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -198,12 +207,16 @@ internal static class GunbreakerPolicy
             return urgentContinuation;
         }
 
+        var isSettled = motion?.IsSettled(frame, 1_000) ?? (frame.Player.IsMoving != true);
         if (GunbreakerDefense.Personal(frame) is { } defense)
             return defense;
         if (GunbreakerDefense.AllyEmergency(frame, level) is { } allyDefense)
             return allyDefense;
-        if (TankMitigationPlanner.TrashMitigation(frame, Rampart, RampartStatus, Reprisal, ReprisalStatus) is { } trash)
+        if (GunbreakerDefense.TrashMitigation(frame, isSettled) is { } trash)
             return trash;
+        if (SettingQuery.ReadBoolOrDefault(context, GunbreakerSettings.AutoInterrupt, true)
+            && InterruptQuery.TryInterrupt(frame, Interject, MeleeRange) is { } interrupt)
+            return interrupt;
         if (GunbreakerEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
             return enmity;
 
@@ -246,9 +259,12 @@ internal static class GunbreakerPolicy
             && timeline.NextAllowedBurstInMs(timelineNowMs) <= TimelineBurstHoldLimitMs
             && (fightRemainingMs == long.MaxValue || fightRemainingMs > timeline.NextAllowedBurstInMs(timelineNowMs) + TimelineBurstHoldLimitMs);
         var downtimeBurstHold = downtimeInMs is > 0 and <= TimelineBurstHoldLimitMs;
+        var pack = target is { } targetEntity ? DungeonTrashQuery.Measure(frame, in targetEntity) : default;
+        var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, GunbreakerSettings.DungeonSaveBurst, true)
+            && pack.IsDyingPack();
 
         // 2. 60 秒核心爆发：无情（默认在 GCD 后半插以覆盖最多高威 GCD）。
-        if (!frame.BurstDisabled && hasUptime && !inNoMercy && !openerWaitingForRaidBuff && !waitingForImminentRaidBuff
+        if (!frame.BurstDisabled && !holdBurstForDyingTrash && hasUptime && !inNoMercy && !openerWaitingForRaidBuff && !waitingForImminentRaidBuff
             && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000
             && Ready(frame, NoMercy))
         {
@@ -262,14 +278,14 @@ internal static class GunbreakerPolicy
         // 3. 爆发药（开启开关、偶数分钟无情窗口、Boss/木桩目标）。
         if (!frame.BurstDisabled && melee && inNoMercy && target is ({ IsBoss: true } or { IsDummy: true })
             && GunbreakerPartyBurst.Phase(frame) is <= 22_000
-            && context.ReadBool(GunbreakerSettings.Potion)
+            && SettingQuery.ReadBoolOrDefault(context, GunbreakerSettings.Potion, false)
             && FrameQuery.ActionReady(frame, Potion.Key))
         {
             return IntentBuild.Potion(Potion.Key);
         }
 
         // 4. 血壤：临时增加 2/3 档容量并补充相同数量，无需提前清空。
-        if (!frame.BurstDisabled && !readyToReign && !timelineBurstHold
+        if (!frame.BurstDisabled && !holdBurstForDyingTrash && !readyToReign && !timelineBurstHold
             && ReadyOnTarget(frame, Bloodfest, target, distance is <= BloodfestRange)
             && (inNoMercy || dumpBeforeFightEnd || (noMercyCd <= gcdMs && !openerWaitingForRaidBuff)))
         {
@@ -374,7 +390,7 @@ internal static class GunbreakerPolicy
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         target is { } enemy
         && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
-        && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
+        && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange);
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);

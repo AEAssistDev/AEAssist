@@ -37,7 +37,7 @@ internal static class SummonerOpener
             return PlanStepResult.Execute(IntentBuild.Gcd(SummonCarbuncle.Key, ActionTarget.Self, prePull: true).Intent);
         }
 
-        if (!SummonerPolicy.ReadBoolSetting(context, AutoPull)
+        if (!SettingQuery.ReadBoolOrDefault(context, AutoPull, true)
             || frame.Player.IsMoving == true || frame.Player.IsCasting == true
             || !TargetQuery.TryAttackTarget(frame, out _, out var target, AttackRange)
             || !ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, Ruin.Key), Ruin, frame.AoeDisabled, out _)

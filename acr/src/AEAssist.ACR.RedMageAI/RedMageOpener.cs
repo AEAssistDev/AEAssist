@@ -45,6 +45,8 @@ internal static class RedMageOpener
                 return PlanStepResult.Wait;
             var action = Sequence[index];
             if ((action.Key == CorpsACorps.Key && (!RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Corps)
+                    || (frame.Player.IsMoving == true
+                        && RedMagePolicy.ReadBoolSetting(context, RedMageSettings.HoldDisplacementWhileMoving, true))
                     || !RedMagePolicy.CanSpendCharge(frame, action, RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveCorps, false))))
                 || (action.Key == Engagement.Key && (!RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Engage)
                     || !RedMagePolicy.CanSpendCharge(frame, action, RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveDisplace, false)))))
@@ -68,6 +70,8 @@ internal static class RedMageOpener
             var self = index is 4 or 6 or 7;
             var gcd = index is 0 or 2 or 5 or 8 or 10 or 12 or 13 or 16 or 19;
             if (!TargetQuery.TryAttackTarget(frame, out var aimed, out var enemy, SpellRange)) return PlanStepResult.Complete;
+            if (action.Key == CorpsACorps.Key && !RedMagePolicy.CanReach(frame, action, aimed, SpellRange))
+                return PlanStepResult.Skip;
             if (action.Key == Engagement.Key && !RedMagePolicy.CanReach(frame, action, aimed, MeleeRange))
                 return PlanStepResult.Skip;
             if (index is 8 or 10 or 12

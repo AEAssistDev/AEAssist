@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Warrior.WarriorActions;
 using static AEAssist4.Jobs.Warrior.WarriorJobFacts;
@@ -59,7 +60,8 @@ internal static class WarriorEnmity
     }
 
     private static bool Enabled(ICombatFrame frame, IResolverContext context) =>
-        context.ReadBool(WarriorSettings.AutoPull) && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
+        SettingQuery.ReadBoolOrDefault(context, WarriorSettings.AutoPull, false)
+        && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
 
     private static ResolverResult PickGcd(ICombatFrame frame, byte level)
     {

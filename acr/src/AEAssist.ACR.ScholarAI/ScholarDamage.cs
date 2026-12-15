@@ -18,6 +18,7 @@ internal static class ScholarDamage
     private const long MinDotLifeFightEndMs = 12_000;
     private const long MinDotLifeDowntimeMs = 9_000;
     private const int DyingTrashHpPercent = 5;
+    private const int DyingSaveBurstTrashHpPercent = 25;
     private const int DissipationHealthyHp = 85;
     private const int AoeDotCutoverCount = 5;
 
@@ -48,7 +49,8 @@ internal static class ScholarDamage
         byte level,
         ScholarGauge? gauge,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool dungeonSaveBurst = true)
     {
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
         var filler = ScholarActionTable.Resolve(Filler, level);
@@ -63,6 +65,10 @@ internal static class ScholarDamage
                 return IntentBuild.Gcd(ArtOfWar.Key, ActionTarget.Self);
             return ResolverResult.NoDecision;
         }
+
+        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var holdBurstForDyingTrash = dungeonSaveBurst && pack.IsDyingPack();
+        var holdLowHpTrashDot = dungeonSaveBurst && pack.IsDungeonTrash;
 
         var self = frame.Player.ObjectId;
         var dot = ScholarActionTable.Resolve(Dot, level);
@@ -81,17 +87,18 @@ internal static class ScholarDamage
             minDotLife = Math.Max(minDotLife, ((long)(artPotency / effects[0].Potency) + 1) * 3_000);
             dotWorthwhile &= minDotLife <= effects[0].DurationMs;
         }
-        var maintainPrimaryDot = dotWorthwhile
+        var maintainPrimaryDot = !holdBurstForDyingTrash
+            && dotWorthwhile
             && dot.HasValue
-            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLife);
+            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLife, holdLowHpTrashDot);
         var shouldRefreshPrimaryDot = maintainPrimaryDot
             && dotRemaining <= DotRefreshMs
             && CanCastOnTarget(frame, Dot, nativeTarget);
 
         ulong secondaryDotId = 0;
-        if (!shouldRefreshPrimaryDot && dotWorthwhile && dotStatusId != 0 && CanCast(frame, Dot))
+        if (!holdBurstForDyingTrash && !shouldRefreshPrimaryDot && dotWorthwhile && dotStatusId != 0 && CanCast(frame, Dot))
             secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs,
-                fightRemainingMs, nextDowntimeInMs, minDotLife, canArtOfWar ? AoeDotCutoverCount - 1 : 2);
+                fightRemainingMs, nextDowntimeInMs, minDotLife, canArtOfWar ? AoeDotCutoverCount - 1 : 2, holdLowHpTrashDot);
 
         var isMoving = frame.Player.IsMoving == true;
         var mp = frame.Player.CurrentMp ?? 0u;
@@ -131,7 +138,8 @@ internal static class ScholarDamage
         in ScholarParty allies,
         bool heal,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool dungeonSaveBurst = true)
     {
         var self = frame.Player.ObjectId;
         var aetherflow = gauge?.Aetherflow ?? 0;
@@ -143,6 +151,9 @@ internal static class ScholarDamage
         if (!AttackTarget(frame, out var target, out var nativeTarget))
             return ResolverResult.NoDecision;
 
+        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var holdBurstForDyingTrash = dungeonSaveBurst && pack.IsDyingPack();
+
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
         var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(frame);
@@ -150,8 +161,9 @@ internal static class ScholarDamage
             && (target.IsBoss == true || target.IsDummy == true)
             && frame.Encounter.CombatElapsedMs is >= 0 and < OpenerChainMs;
 
-        // 2. 连环计：对齐 2m 团辅与时间轴允许爆发窗。
+        // 2. 连环计：对齐 2m 团辅与时间轴允许爆发窗；四人本残血小怪波次保留。
         if (!frame.BurstDisabled
+            && !holdBurstForDyingTrash
             && Ready(frame, ChainStratagem)
             && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, ChainStratagem.Key), nativeTarget)
             && timeline.IsBurstAllowed(timelineNowMs)
@@ -206,6 +218,7 @@ internal static class ScholarDamage
             && HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 20_000, out _, out var dKind, out var dSeverity, TimelineEventSeverity.Medium)
             && (dSeverity >= TimelineEventSeverity.High || dKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed);
         if (!frame.BurstDisabled
+            && !holdBurstForDyingTrash
             && frame.Encounter.InCombat == true
             && level >= 60
             && aetherflow == 0
@@ -232,7 +245,8 @@ internal static class ScholarDamage
         long timelineNowMs,
         long fightRemainingMs,
         long nextDowntimeInMs,
-        long minDotLife)
+        long minDotLife,
+        bool holdLowHpTrashDot)
     {
         if (timeline.IsDotBlacklisted(target.DataId))
             return false;
@@ -250,7 +264,8 @@ internal static class ScholarDamage
         if (timeline.TargetDespawnMs(target.DataId) is { } despawn && despawn - timelineNowMs < minDotLife)
             return false;
 
-        if (target.IsBoss != true && target.IsDummy != true && FrameQuery.HpPercent(in target) is <= DyingTrashHpPercent)
+        var dyingThreshold = holdLowHpTrashDot ? DyingSaveBurstTrashHpPercent : DyingTrashHpPercent;
+        if (target.IsBoss != true && target.IsDummy != true && FrameQuery.HpPercent(in target) is { } hp && hp <= dyingThreshold)
             return false;
 
         return true;
@@ -265,7 +280,8 @@ internal static class ScholarDamage
         long fightRemainingMs,
         long nextDowntimeInMs,
         long minDotLife,
-        int maxTargets)
+        int maxTargets,
+        bool holdLowHpTrashDot)
     {
         Span<ulong> candidateIds = stackalloc ulong[8];
         var candidateCount = TargetSelection.Collect(frame, candidateIds);
@@ -287,7 +303,7 @@ internal static class ScholarDamage
             var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
             if (remaining > DotRefreshMs)
                 continue;
-            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLife))
+            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLife, holdLowHpTrashDot))
                 continue;
 
             return candidate.ObjectId;

@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -502,6 +503,280 @@ public sealed class SageCombatRunTests
             });
     }
 
+    [Fact]
+    public void ScholarGalvanizeBlocksEukrasianSingleAndGroupShields()
+    {
+        var tank = Ally(FirstAlly, 2, 45, 4);
+        var ally2 = Ally(FirstAlly + 1, 3, 55, 5);
+        var ally3 = Ally(FirstAlly + 2, 4, 55, 6);
+
+        InRotation(World(100, tank, ally2, ally3), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            rotation.SettingsValues = ui.ContractSettings;
+
+            // 单体目标已有学者鼓舞盾且玩家移动时，不施放均衡/均衡诊断顶盾；站定时改用裸诊断术。
+            var singleMovingShielded = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: true,
+                allies: new[] { tank },
+                enemies: Array.Empty<EntitySnapshot>(),
+                statuses: new[] { new StatusSnapshot(tank.ObjectId, HealerStatusQuery.ScholarGalvanizeStatus, 99, 10_000, 1) },
+                gauge: new SageGauge(0, 0, false, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false,
+                currentTargetId: null);
+            var singleMovingDecision = rotation.Resolve(singleMovingShielded, gcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual("eukrasia", singleMovingDecision.Intent.ActionKey.Value);
+            Assert.NotEqual("eukrasian-diagnosis", singleMovingDecision.Intent.ActionKey.Value);
+
+            var singleStandingShielded = singleMovingShielded with
+            {
+                Player = singleMovingShielded.Player with { IsMoving = false }
+            };
+            var singleStandingDecision = rotation.Resolve(singleStandingShielded, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, singleStandingDecision.Outcome);
+            Assert.Equal("diagnosis", singleStandingDecision.Intent.ActionKey.Value);
+
+            var singleEukrasiaActive = singleMovingShielded with
+            {
+                JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new(0, 0, true, 15_000) }
+            };
+            var singleEukrasiaDecision = rotation.Resolve(singleEukrasiaActive, gcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual("eukrasian-diagnosis", singleEukrasiaDecision.Intent.ActionKey.Value);
+
+            // 无护盾且移动时允许触发均衡准备给低血坦克套盾。
+            var singleUnshielded = singleMovingShielded with { Statuses = Array.Empty<StatusSnapshot>() };
+            var unshieldedDecision = rotation.Resolve(singleUnshielded, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, unshieldedDecision.Outcome);
+            Assert.Equal("eukrasia", unshieldedDecision.Intent.ActionKey.Value);
+
+            // 群体受伤但自身已有学者鼓舞盾时，跳过均衡预后并回退裸预后纯抬血。
+            var groupShielded = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: new[] { tank, ally2, ally3 },
+                enemies: Array.Empty<EntitySnapshot>(),
+                statuses: new[]
+                {
+                    new StatusSnapshot(1, HealerStatusQuery.ScholarGalvanizeStatus, 99, 10_000, 1),
+                    new StatusSnapshot(1, SageJobFacts.PhysisIIStatus, 1, 10_000, 1)
+                },
+                gauge: new SageGauge(0, 0, false, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false,
+                currentTargetId: null);
+            var groupDecision = rotation.Resolve(groupShielded, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, groupDecision.Outcome);
+            Assert.Equal("prognosis", groupDecision.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void WalkingDeadTriggersUrgentHealAndLivingDeadHoldsCoreSingleHeals()
+    {
+        var walkingTank = Ally(FirstAlly, 2, 55, 4);
+        var livingTank = Ally(FirstAlly, 2, 15, 4);
+
+        InRotation(World(100, walkingTank), mitigate: true, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            rotation.SettingsValues = ui.ContractSettings;
+
+            // 死而不僵（55% HP，高于常规急诊线）仍优先急救：oGCD 交白牛清汁，GCD 交诊断术。
+            var walkingOgcdFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: new[] { walkingTank },
+                enemies: Array.Empty<EntitySnapshot>(),
+                statuses: new[] { new StatusSnapshot(walkingTank.ObjectId, HealerStatusQuery.DarkKnightWalkingDeadStatus, walkingTank.ObjectId, 4_500, 1) },
+                gauge: new SageGauge(1, 0, false, 15_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true,
+                currentTargetId: null);
+            var wdOgcd = rotation.Resolve(walkingOgcdFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, wdOgcd.Outcome);
+            Assert.Equal("taurochole", wdOgcd.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(walkingTank.ObjectId), wdOgcd.Intent.Target);
+
+            var wdGcd = rotation.Resolve(walkingOgcdFrame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false)
+            }, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, wdGcd.Outcome);
+            Assert.Equal("diagnosis", wdGcd.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(walkingTank.ObjectId), wdGcd.Intent.Target);
+
+            // 行尸走肉待触发期间（15% HP）暂缓白牛/灵橡/输血/智慧之爱及单奶诊断术。
+            var livingOgcdFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: new[] { livingTank },
+                enemies: Array.Empty<EntitySnapshot>(),
+                statuses: new[] { new StatusSnapshot(livingTank.ObjectId, HealerStatusQuery.DarkKnightLivingDeadStatus, livingTank.ObjectId, 6_000, 1) },
+                gauge: new SageGauge(2, 0, false, 15_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true,
+                currentTargetId: null,
+                onCooldownActionKeys: new[] { "rhizomata" });
+            var ldOgcd = rotation.Resolve(livingOgcdFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.NoDecision, ldOgcd.Outcome);
+
+            var ldGcd = rotation.Resolve(livingOgcdFrame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false)
+            }, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.NoDecision, ldGcd.Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void AddersgallOvercapAndLowMpUsesDruocholeUnlessDyingTrash()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4);
+        InRotation(World(100, tank), mitigate: true, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            rotation.SettingsValues = ui.ContractSettings;
+
+            // 2 豆即将溢出且 MP=80%：优先交灵橡清汁给最低血坦克回蓝，而非浪费坚角清汁。
+            var nearCapFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 8_000,
+                isMoving: false,
+                allies: new[] { tank },
+                enemies: new[] { Hostile(Enemy, 10, dummy: true).Snapshot },
+                statuses: Array.Empty<StatusSnapshot>(),
+                gauge: new SageGauge(2, 0, false, 3_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true,
+                onCooldownActionKeys: new[] { "psyche" });
+            var nearCapDecision = rotation.Resolve(nearCapFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, nearCapDecision.Outcome);
+            Assert.Equal("druochole", nearCapDecision.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(tank.ObjectId), nearCapDecision.Intent.Target);
+
+            // 4 人本小怪残血收尾（20% HP）：即使 3 豆且 MP=80% 也保留白豆进下一波/Boss。
+            var dyingTrash = Hostile(Enemy, 10).Snapshot with { CurrentHp = 20_000, MaxHp = 100_000, InCombat = true };
+            var dyingTrashFrame = nearCapFrame with
+            {
+                Entities = new[] { Self().Snapshot, dyingTrash, PartyEntity(tank).Snapshot },
+                JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new(3, 0, false, 0) },
+                Encounter = nearCapFrame.Encounter with { IsDungeon = true, InBossBattle = false }
+            };
+            var dyingDecision = rotation.Resolve(dyingTrashFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.NoDecision, dyingDecision.Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void DungeonDyingTrashHoldsPsychePneumaAndDotsWhileBossProceeds()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4);
+        InRotation(World(100, tank), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            rotation.SettingsValues = ui.ContractSettings;
+
+            var dyingTrash = Hostile(Enemy, 10).Snapshot with { CurrentHp = 20_000, MaxHp = 100_000, InCombat = true };
+            var trashOgcdFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: new[] { tank },
+                enemies: new[] { dyingTrash },
+                statuses: Array.Empty<StatusSnapshot>(),
+                gauge: new SageGauge(1, 0, false, 15_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true,
+                isDungeon: true,
+                inBossBattle: false,
+                onCooldownActionKeys: new[] { "rhizomata" });
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(trashOgcdFrame, ogcdKey, combat.Snapshot.Epoch).Outcome);
+
+            var trashGcdFrame = trashOgcdFrame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, false, false, false, false)
+            };
+            var trashGcd = rotation.Resolve(trashGcdFrame, gcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, trashGcd.Outcome);
+            Assert.NotEqual("pneuma", trashGcd.Intent.ActionKey.Value);
+            Assert.NotEqual("eukrasia", trashGcd.Intent.ActionKey.Value);
+
+            // 同血量 Boss 战正常交出心神风息。
+            var bossEntity = dyingTrash with { IsBoss = true };
+            var bossFrame = trashOgcdFrame with
+            {
+                Entities = new[] { Self().Snapshot, bossEntity, PartyEntity(tank).Snapshot },
+                Encounter = trashOgcdFrame.Encounter with { InBossBattle = true }
+            };
+            var bossOgcd = rotation.Resolve(bossFrame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, bossOgcd.Outcome);
+            Assert.Equal("psyche", bossOgcd.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void DualPresetsAndEmptySettingsFallbackWorkSafely()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 4);
+        InRotation(World(100, tank), mitigate: false, heal: true, autoKardia: true, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            Assert.True(ui.ApplyPreset("preset.high_end"));
+            ui.PublishFrame();
+            Assert.False(ui.ContractSettings["heal"].Bool);
+            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.True(ui.ContractSettings["auto_kardia"].Bool);
+            Assert.False(ui.ContractSettings["dungeon-save-burst"].Bool);
+
+            Assert.True(ui.ApplyPreset("preset.dungeon"));
+            ui.PublishFrame();
+            Assert.True(ui.ContractSettings["heal"].Bool);
+            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.True(ui.ContractSettings["auto_kardia"].Bool);
+            Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
+
+            // P-10：空设置字典（未声明设置键）下求值不抛 SettingAccessException。
+            rotation.SettingsValues = null;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var frame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: new[] { tank },
+                enemies: new[] { Hostile(Enemy, 10, dummy: true).Snapshot },
+                statuses: Array.Empty<StatusSnapshot>(),
+                gauge: new SageGauge(1, 0, false, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: true);
+            Assert.Equal(ResolverOutcome.Execute, rotation.Resolve(frame, gcdKey, combat.Snapshot.Epoch).Outcome);
+            Assert.Equal(ResolverOutcome.Execute, rotation.Resolve(frame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            }, ogcdKey, combat.Snapshot.Epoch).Outcome);
+            return true;
+        });
+    }
+
     private static ActionAttempt[] Run(
         SimulatedCombatWorld world,
         int duration,
@@ -599,6 +874,92 @@ public sealed class SageCombatRunTests
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(source, target, overwrite: true);
         }
+    }
+
+    private static CombatFrame BuildResolveFrame(
+        ActionCatalog catalog,
+        uint playerMp,
+        bool isMoving,
+        PartyMemberSnapshot[] allies,
+        EntitySnapshot[] enemies,
+        StatusSnapshot[] statuses,
+        SageGauge gauge,
+        bool canSubmitGcd,
+        bool canSubmitOgcd,
+        bool isDungeon = false,
+        bool inBossBattle = false,
+        ulong? currentTargetId = Enemy,
+        string[]? onCooldownActionKeys = null)
+    {
+        var states = new ActionStateSnapshot[catalog.Entries.Count];
+        for (var i = 0; i < catalog.Entries.Count; i++)
+        {
+            var entry = catalog.Entries[i];
+            var onCooldown = onCooldownActionKeys is not null && Array.IndexOf(onCooldownActionKeys, entry.Key.Value) >= 0;
+            var spec = SageActionTable.Resolve(entry, 100);
+            states[i] = default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key,
+                Availability = Availability.Available,
+                CanonicalId = entry.CanonicalId,
+                ResolvedId = spec?.ActionId ?? entry.CanonicalId,
+                CastTimeMs = spec?.CastMs ?? 0,
+                IsUnlocked = true,
+                IsUsable = !onCooldown,
+                IsOffCooldown = !onCooldown,
+                CooldownRemainingMs = onCooldown ? 15_000 : 0,
+                IsResourceSufficient = true,
+                CurrentCharges = entry.Key.Value == "phlegma" ? (byte)2 : (byte)1,
+                MaximumCharges = entry.Key.Value == "phlegma" ? (byte)2 : (byte)1,
+                NativeAcceptedTargetObjectId = entry.TargetCompatibility == ActionTargetCompatibility.Hostile ? currentTargetId : null
+            };
+        }
+
+        var entities = new EntitySnapshot[1 + enemies.Length + allies.Length];
+        entities[0] = Self().Snapshot;
+        for (var i = 0; i < enemies.Length; i++)
+            entities[1 + i] = enemies[i];
+        for (var i = 0; i < allies.Length; i++)
+            entities[1 + enemies.Length + i] = PartyEntity(allies[i]).Snapshot;
+
+        return default(CombatFrame) with
+        {
+            Header = new(500, 1, 1),
+            Player = new PlayerSnapshot(
+                1,
+                JobId.Sage,
+                100,
+                Vector3.Zero,
+                0f,
+                100,
+                100,
+                playerMp,
+                10_000,
+                isMoving,
+                false,
+                null,
+                null,
+                false,
+                true,
+                currentTargetId)
+            {
+                Role = JobRole.Healer,
+                HitboxRadiusYalms = 0.5f
+            },
+            CurrentTarget = new(currentTargetId),
+            Party = allies,
+            Entities = entities,
+            Statuses = statuses,
+            JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = gauge },
+            ActionStates = states,
+            Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 0, false, !isDungeon, false, null)
+            {
+                IsDungeon = isDungeon,
+                InBossBattle = inBossBattle
+            },
+            ExecutionWindow = new ExecutionWindow(0, 2500, canSubmitGcd ? 0 : 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, canSubmitGcd, canSubmitOgcd, canSubmitOgcd, false, false),
+            AutoMitigationEnabled = true
+        };
     }
 
     private static PartyMemberSnapshot Ally(ulong id, byte slot, uint hp, float x) =>

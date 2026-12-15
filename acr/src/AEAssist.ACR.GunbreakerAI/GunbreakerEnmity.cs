@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Gunbreaker.GunbreakerActions;
 using static AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts;
@@ -67,7 +68,8 @@ internal static class GunbreakerEnmity
     }
 
     private static bool Enabled(ICombatFrame frame, IResolverContext context) =>
-        context.ReadBool(GunbreakerSettings.AutoPull) && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
+        SettingQuery.ReadBoolOrDefault(context, GunbreakerSettings.AutoPull, false)
+        && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
 
     private static ResolverResult PickGcd(ICombatFrame frame, byte level)
     {

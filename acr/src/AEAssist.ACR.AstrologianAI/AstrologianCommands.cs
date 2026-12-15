@@ -71,7 +71,7 @@ internal static class AstrologianCommands
         if (!AstrologianPolicy.TryLevel(frame, out _))
             return NamedCommandResult.Rejected;
 
-        if (context.TryGetSetting(AstrologianSettings.DivinationStar, out _) && context.ReadBool(AstrologianSettings.DivinationStar))
+        if (SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DivinationStar, false))
             return NamedCommandResult.Rejected;
         if (AstrologianHealing.HasStarStatus(frame))
             return AstrologianPolicy.HasStatus(frame, frame.Player.ObjectId, GiantDominanceStatus)

@@ -40,13 +40,13 @@ internal static class MachinistAoe
     public static MachinistConeCoverage MeasureCone(ICombatFrame frame, in EntitySnapshot target,
         ReadOnlySpan<EntitySnapshot> enemies, in AoeCone cone, bool measureDots)
     {
-        // 当前目标也必须在 12m 扇形内且未被原生拒绝，不能因近处杂怪而向远处/隔墙目标提交短射程技能。
-        if (!TargetQuery.IsReachableOrUnknown(frame, MachinistActions.Spread.Key, target.ObjectId)
+        // 当前目标也必须在 12m 扇形内且可达，不能因近处杂怪而向远处/隔墙目标提交短射程技能。
+        if (!TargetQuery.CanReach(frame, MachinistActions.Spread.Key, in target, MachinistJobFacts.AoeRangeYalms)
             || !cone.Contains(target))
             return default;
 
         var canMeasureDots = measureDots
-            && TargetQuery.IsReachableOrUnknown(frame, MachinistActions.Bioblaster.Key, target.ObjectId);
+            && TargetQuery.CanReach(frame, MachinistActions.Bioblaster.Key, in target, MachinistJobFacts.AoeRangeYalms);
         var hits = 0;
         var includesTarget = false;
         long missingDotMs = 0;

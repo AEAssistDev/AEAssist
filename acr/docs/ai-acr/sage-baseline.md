@@ -8,10 +8,10 @@
 |---|---|
 | 包入口与时间轴 | `SagePackageEntry` 实现 `ICombatRoutinePackageHost`，将宿主 `ICombatTimeline` 注入 `SagePolicy` 并在 `OnEnter` / `OnUpdate` 零分配刷新 `AcrTimelineView`；注册 8 条带 `CommandSpec` 的命名命令与 `SageDebugPanel` |
 | 职业事实与模拟钩子 | `SageActionTable` 声明 7.58 国服 1–100 级动作、威力、DoT 与状态；`SageGaugeModel` 维护蛇胆（20 秒充能）/蛇刺/均衡与 4 项自定义时间轴字段；`SageSimulationHooks` 结算均衡变招、蛇胆/蛇刺消耗、根素回复、拯救与活化 |
-| 输出与时机 | `SageDamage` 以 `PriorityChain` + `readonly ref struct` 零分配求值：结合 `AcrTimelineView`（终战/停手/爆发窗/DoT 黑名单）、`RaidBuffQuery`（2m 团辅对齐）、`发炎III` 充能防溢出与团辅双层蓄能、`心神风息` 60 秒对齐、`魂灵风息` 120 秒调度、`均衡注药III`/`均衡失衡` 维护及移动 `箭毒II` |
-| 治疗、心关与减伤 | `SageHealing` 分级处理紧急/群体/单体治疗、蛇胆防溢出与低蓝回蓝（`坚角清汁` / `白牛清汁` / `寄生清汁` / `灵橡清汁` + `根素`）、能力技织入窗自动 `心关` 挂给存活坦克，以及多段分摊/团伤机制回调 |
+| 输出与时机 | `SageDamage` 以 `PriorityChain` + `readonly ref struct` 零分配求值：结合 `AcrTimelineView`（终战/停手/爆发窗/DoT 黑名单）、`RaidBuffQuery`（2m 团辅对齐）、`DungeonTrashQuery`（4 人本残血小怪波次保留 `心神风息`、`魂灵风息` 与低余量 DoT）、`TargetQuery.CanReach`（原生可达性校验）、`发炎III` 充能防溢出与团辅双层蓄能、`心神风息` 60 秒对齐、`魂灵风息` 120 秒调度、`均衡注药III`/`均衡失衡` 维护及移动 `箭毒II` |
+| 治疗、心关与减伤 | `SageHealing` 接入 `HealerStatusQuery`（`均衡诊断`/`均衡预后` 施放前防顶学者鼓舞与未到期均衡盾；优先急救 `死而不僵`，`行尸走肉` 期间暂缓核心单奶/死刑单保），分级处理紧急/群体/单体治疗、蛇胆 3 豆或 2 豆临溢出且 `MP <= 90%` 优先 `灵橡清汁` 回蓝 + `根素` 充能（残血停手保留）、能力技织入窗自动 `心关` 挂给存活坦克，以及多段分摊/团伤机制回调 |
 | 驱散 | `SageCleanse` 以 `康复` 驱散射程内队员可净化减益状态 |
-| 玩家控制 | `SageSettings` 提供 `heal`（自动治疗）、`esuna`（自动康复）与 `auto_kardia`（自动心关）开关及 4 组减伤热键 |
+| 玩家控制 | `SageSettings` 提供 `heal`（自动治疗）、`esuna`（自动康复）、`auto_kardia`（自动心关）与 `dungeon-save-burst`（道中留爆发，默认开）开关、4 组减伤热键及 `preset.high_end` / `preset.dungeon` 双预设；全部设置通过 `SettingQuery.ReadBoolOrDefault` 零分配安全读取 |
 
 - **决策优先级（`SagePolicy`）**：紧急治疗能力技窗口让渡 → 紧急治疗 GCD → `康复` 驱散 → 常规治疗 GCD → 输出 GCD（`eukrasian-dyskrasia-finish` → `eukrasian-dosis-finish` → `phlegma-burst-or-cap` → `pneuma-burst` → `eukrasia-aoe-dot` → `eukrasia-dot-primary` → `eukrasia-dot-secondary` → `toxikon-aoe-or-dump` → `dyskrasia-aoe` → `pneuma-filler` → `dosis-filler` → `toxikon-movement` → `eukrasia-movement-dot` → `dyskrasia-movement`）→ 空闲 oGCD（`AllowIdleOgcd`）；oGCD lane 优先治疗/减伤与蛇胆防溢出，空余插槽交 `心神风息`。
 - **时间轴字段**：蛇胆/蛇刺/均衡在 `jobGauge` 中公开 `addersgall`（0–3）、`addersting`（0–3）、`eukrasia`（0–1）、`addersgallTimerMs`（0–20000，满蛇胆时为 0）。

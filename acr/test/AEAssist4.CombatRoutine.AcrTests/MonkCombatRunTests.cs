@@ -59,10 +59,13 @@ public sealed class MonkCombatRunTests
     private const uint OpoOpoFormStatus = 107;
     private const uint RaptorFormStatus = 108;
     private const uint CoeurlFormStatus = 109;
+    private const uint PerfectBalanceStatus = 110;
     private const uint RiddleOfEarthStatus = 1179;
     private const uint RiddleOfFireStatus = 1181;
     private const uint FeintStatus = 1195;
     private const uint FormlessFistStatus = 2513;
+    private const uint WindsRuminationStatus = 3842;
+    private const uint FiresRuminationStatus = 3843;
 
     [Theory]
     [InlineData(5, new uint[] { BootshineId, TrueStrikeId, BootshineId }, false)]
@@ -682,6 +685,173 @@ public sealed class MonkCombatRunTests
         frozen.Update?.Invoke(combatFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Gcd:monk-gcd"](combatFrame, emptyCtx).Outcome);
         Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Ogcd:monk-ogcd"](combatFrame, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void ProtectPerfectBalanceAndBlitzRemainingGuardAvoidReplyOverwrites()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var baseGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        // 震脚生效期间即使乾坤/绝空临期，也不得打断三枚兽形查克拉构建
+        var duringPbFrame = BuildResolverFrame(frozen.ActionCatalog, baseGauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, PerfectBalanceStatus, 1, 15_000, 2),
+                new(1, FiresRuminationStatus, 1, 2_000, 1),
+                new(1, WindsRuminationStatus, 1, 2_000, 1)
+            });
+        frozen.Update?.Invoke(duringPbFrame, lifecycleCtx);
+        var duringPbDecision = frozen.ResolverHandlers["Gcd:monk-gcd"](duringPbFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, duringPbDecision.Outcome);
+        Assert.Equal("dragon-kick", duringPbDecision.Intent.ActionKey.Value);
+
+        // 刚释放震脚 1s 窗口内（状态尚未回包前）阻止抢发乾坤/绝空
+        var postPbGraceFrame = BuildResolverFrame(frozen.ActionCatalog, baseGauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000,
+            statuses: new StatusSnapshot[] { new(1, FiresRuminationStatus, 1, 18_000, 1) },
+            actionOverride: s => s.ActionKey.Value == "perfect-balance"
+                ? s with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 39_500 }
+                : s);
+        frozen.Update?.Invoke(postPbGraceFrame, lifecycleCtx);
+        var postPbGraceDecision = frozen.ResolverHandlers["Gcd:monk-gcd"](postPbGraceFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, postPbGraceDecision.Outcome);
+        Assert.Equal("dragon-kick", postPbGraceDecision.Intent.ActionKey.Value);
+
+        // 必杀技剩余时间未耗尽前不得重复开启震脚或抢发回应战技
+        var pendingBlitzGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 15_000);
+        var pendingBlitzOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, pendingBlitzGauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, RiddleOfFireStatus, 1, 15_000, 1) },
+            actionOverride: s => s.ActionKey.Value is "brotherhood" or "riddle-of-fire" or "riddle-of-wind"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 45_000 }
+                : s);
+        frozen.Update?.Invoke(pendingBlitzOgcdFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:monk-ogcd"](pendingBlitzOgcdFrame, resolverCtx).Outcome);
+
+        var pendingBlitzGcdFrame = BuildResolverFrame(frozen.ActionCatalog, pendingBlitzGauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000,
+            statuses: new StatusSnapshot[] { new(1, FiresRuminationStatus, 1, 18_000, 1) });
+        frozen.Update?.Invoke(pendingBlitzGcdFrame, lifecycleCtx);
+        var pendingBlitzGcdDecision = frozen.ResolverHandlers["Gcd:monk-gcd"](pendingBlitzGcdFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, pendingBlitzGcdDecision.Outcome);
+        Assert.Equal("dragon-kick", pendingBlitzGcdDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void FullChakraYieldsWhenRiddleOfFireOrBrotherhoodIsWithinOneSecond()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var fullChakra = new MonkGauge(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        static ActionStateSnapshot BurstCooldown(ActionStateSnapshot state, long rofCdMs) =>
+            state.ActionKey.Value switch
+            {
+                "riddle-of-fire" => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = rofCdMs },
+                "brotherhood" or "riddle-of-wind" or "perfect-balance" =>
+                    state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 45_000 },
+                _ => state
+            };
+
+        var imminentRofFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakra, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => BurstCooldown(s, 800));
+        frozen.Update?.Invoke(imminentRofFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:monk-ogcd"](imminentRofFrame, resolverCtx).Outcome);
+
+        var laterRofFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakra, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => BurstCooldown(s, 1_500));
+        frozen.Update?.Invoke(laterRofFrame, lifecycleCtx);
+        var dumpDecision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](laterRofFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, dumpDecision.Outcome);
+        Assert.Equal("steel-peak", dumpDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DungeonBossNearlyDeadAndMovingThunderclapHoldRespectSettings()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var emptyCtx = new ResolverContext(1, default);
+        var emptyGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        // 无时间轴四人本 Boss 极残血（<= 5%）保留长冷却爆发与震脚
+        var dyingBoss = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 40_000, 1_000_000, 0, 0, null)
+            { IsBoss = true }
+        };
+        var dyingBossFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: true, entities: dyingBoss);
+        frozen.Update?.Invoke(dyingBossFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:monk-ogcd"](dyingBossFrame, emptyCtx).Outcome);
+
+        // 移动中倒计时开怪默认暂缓轻身步法突进，关闭开关后放行
+        var distantBoss = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(10f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, false, 1_000_000, 1_000_000, 0, 0, null)
+            { IsBoss = true }
+        };
+        var basePullFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: false,
+            entities: distantBoss);
+        var movingPullFrame = basePullFrame with
+        {
+            Player = basePullFrame.Player with { IsMoving = true },
+            ExecutionWindow = basePullFrame.ExecutionWindow with { PrePullOpenMs = 300 }
+        };
+        var pullHoldCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["countdown-pull"] = SettingValue.FromBool(true)
+        });
+        frozen.Update?.Invoke(movingPullFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:monk-pull"](movingPullFrame, pullHoldCtx).Outcome);
+
+        var pullAllowCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["countdown-pull"] = SettingValue.FromBool(true),
+            ["hold-thunderclap-moving"] = SettingValue.FromBool(false)
+        });
+        var dashDecision = frozen.ResolverHandlers["Pull:monk-pull"](movingPullFrame, pullAllowCtx);
+        Assert.Equal(ResolverOutcome.Execute, dashDecision.Outcome);
+        Assert.Equal("thunderclap", dashDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PresetsApplyHighEndAndDungeonSettingsWithoutExpandingHotkeys()
+    {
+        InRotation(World(100), (_, loaded) =>
+        {
+            var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+            Assert.Equal(5, hotkeysPane.ItemKeys.Count);
+
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            loaded.Ui.PublishFrame();
+            Assert.True(loaded.Ui.ContractSettings["auto-meditation"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-form-shift"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["hold-thunderclap-moving"].Bool);
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            loaded.Ui.PublishFrame();
+            Assert.True(loaded.Ui.ContractSettings["auto-meditation"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-form-shift"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["hold-thunderclap-moving"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
+            return true;
+        });
     }
 
     private static FrozenRotation LoadFrozenRotation()

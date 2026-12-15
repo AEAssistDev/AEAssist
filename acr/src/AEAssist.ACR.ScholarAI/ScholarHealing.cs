@@ -27,7 +27,10 @@ internal static class ScholarHealing
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
-        var lowest = party.Lowest;
+        if (FindWalkingDead(frame) is { } walkingDead)
+            return Single(frame, walkingDead);
+
+        var lowest = FindLowestHealable(frame);
         if (lowest is { Hp: <= EmergencyGcdHp } emergency)
             return Single(frame, emergency);
         if (emergencyOnly)
@@ -38,7 +41,7 @@ internal static class ScholarHealing
         if (incomingParty
             && (partyKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || partySeverity >= TimelineEventSeverity.High)
             && CanCast(frame, Succor)
-            && !HasStatus(frame, self, GalvanizeStatus, partyImpactMs))
+            && !HealerStatusQuery.HasShieldBarrier(frame, self, Math.Max(2_500, partyImpactMs)))
         {
             return IntentBuild.Gcd(Succor.Key, ActionTarget.Self);
         }
@@ -50,7 +53,7 @@ internal static class ScholarHealing
             || HasStatus(frame, self, SeraphismStatus);
 
         if (hurt >= GroupSize && (heavyGroupHurt || !hasActiveHot) && CanCast(frame, Succor)
-            && (!HasStatus(frame, self, GalvanizeStatus, 2500)
+            && (!HealerStatusQuery.HasShieldBarrier(frame, self, 2_500)
                 || HasStatus(frame, self, EmergencyTacticsStatus)))
         {
             return IntentBuild.Gcd(Succor.Key, ActionTarget.Self);
@@ -68,7 +71,8 @@ internal static class ScholarHealing
         ScholarGauge? gauge,
         bool heal,
         AcrTimelineView? timeline = null,
-        long timelineNowMs = 0)
+        long timelineNowMs = 0,
+        MotionStateTracker? motion = null)
     {
         var mitigate = frame.AutoMitigationEnabled;
         if (!heal && !mitigate)
@@ -78,7 +82,27 @@ internal static class ScholarHealing
         var seraphActive = gauge is { SeraphRemainingMs: > 0 };
         var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs, out _, out var partySeverity);
 
-        if (heal && party.Lowest is { Hp: <= EmergencyGcdHp } emergency)
+        if (heal && FindWalkingDead(frame) is { } walkingDead)
+        {
+            var wdTarget = walkingDead.Target(frame);
+            if (!HasStatus(frame, walkingDead.Id, ExcogitationStatus))
+            {
+                if (Ready(frame, Excogitation))
+                    return IntentBuild.Ogcd(Excogitation.Key, target: wdTarget);
+                if (CanPairRecitation(frame, self, Excogitation))
+                    return IntentBuild.Ogcd(Recitation.Key, target: ActionTarget.Self);
+            }
+            if (Ready(frame, Lustrate))
+                return IntentBuild.Ogcd(Lustrate.Key, target: wdTarget);
+            if (mitigate && Ready(frame, Protraction) && !HasStatus(frame, walkingDead.Id, ProtractionStatus))
+                return IntentBuild.Ogcd(Protraction.Key, target: wdTarget);
+            if (!seraphActive && gauge is { FairyGauge: >= 20 } && Ready(frame, Aetherpact)
+                && !HasStatus(frame, walkingDead.Id, FeyUnionTargetStatus))
+                return IntentBuild.Ogcd(Aetherpact.Key, target: wdTarget);
+        }
+
+        var lowest = FindLowestHealable(frame);
+        if (heal && lowest is { Hp: <= EmergencyGcdHp } emergency)
         {
             if (!HasStatus(frame, emergency.Id, ExcogitationStatus))
             {
@@ -91,10 +115,11 @@ internal static class ScholarHealing
                 return IntentBuild.Ogcd(Lustrate.Key, target: emergency.Target(frame));
         }
 
-        // 高压团伤前瞻：即将命中前预下野战治疗阵（-10% 减伤 + HoT）。
+        // 高压团伤前瞻：即将命中前预下野战治疗阵（-10% 减伤 + HoT；四人本小怪需停稳）。
         if (mitigate && incomingParty && partyImpactMs <= 5_000 && partySeverity >= TimelineEventSeverity.Medium
             && Ready(frame, SacredSoil)
-            && !HasSacredSoil(frame, self))
+            && !HasSacredSoil(frame, self)
+            && IsSoilSettled(frame, motion))
         {
             var soilTarget = party.BestCenter(SacredSoilRadius, 100, 1)?.Position ?? frame.Player.PositionYalms;
             if (soilTarget is { } soilPos && Geometry.IsFinite(soilPos))
@@ -131,15 +156,17 @@ internal static class ScholarHealing
         if (mitigate && (heavyGroupHurt >= GroupSize || (hurt >= GroupSize && !hasActiveHot))
             && Ready(frame, SacredSoil)
             && !HasSacredSoil(frame, self)
+            && IsSoilSettled(frame, motion)
             && party.BestCenter(SacredSoilRadius, GroupAbilityHp, GroupSize) is { Position: { } groupSoilPos }
             && Geometry.IsFinite(groupSoilPos))
         {
             return IntentBuild.Ogcd(SacredSoil.Key, target: ActionTarget.ForLocation(groupSoilPos));
         }
 
-        // 死刑前瞻单保：读条或时间轴死刑在 5s 内落地时预挂深谋远虑/生命回生法。
+        // 死刑前瞻单保：读条或时间轴死刑在 5s 内落地时预挂深谋远虑/生命回生法（行尸走肉期间不抢奶）。
         if ((heal || mitigate)
-            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 5_000, HealRange, out var tbTankId, out _, out _))
+            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 5_000, HealRange, out var tbTankId, out _, out _)
+            && !HealerStatusQuery.HasLivingDead(frame, tbTankId))
         {
             var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
             if (heal && !HasStatus(frame, tbTankId, ExcogitationStatus))
@@ -153,7 +180,7 @@ internal static class ScholarHealing
                 return IntentBuild.Ogcd(Protraction.Key, target: tbTarget);
         }
 
-        if (party.LowestTank is { Hp: <= TankSustainHp } tank)
+        if (FindLowestHealableTank(frame) is { Hp: <= TankSustainHp } tank)
         {
             if (heal && !HasStatus(frame, tank.Id, ExcogitationStatus))
             {
@@ -169,7 +196,7 @@ internal static class ScholarHealing
                 return IntentBuild.Ogcd(Aetherpact.Key, target: tank.Target(frame));
         }
 
-        if (heal && party.Lowest is { Hp: <= LustrateEmergencyHp } injured && Ready(frame, Lustrate))
+        if (heal && lowest is { Hp: <= LustrateEmergencyHp } injured && Ready(frame, Lustrate))
             return IntentBuild.Ogcd(Lustrate.Key, target: injured.Target(frame));
 
         return null;
@@ -189,10 +216,13 @@ internal static class ScholarHealing
         var seraphActive = gauge is { SeraphRemainingMs: > 0 };
         var isMultiHit = request.IsMultiHit || request.MarkerKind == DamageMarkerKind.MultiHitStack;
         var allowFeyIllum = request.DamageType != TimelineDamageType.Physical;
+        var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true)
+            && TargetQuery.TryAttackTarget(frame, out var trashTarget, out _)
+            && DungeonTrashQuery.Measure(frame, in trashTarget).IsDyingPack();
 
         if (isMultiHit)
         {
-            if (impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
+            if (!holdBurstForDyingTrash && impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
                 return PrepareSeraph(frame, impact);
             if (impact < 15_000 && seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus, impact))
                 return new(Consolation.Key, ActionTarget.Self);
@@ -203,7 +233,7 @@ internal static class ScholarHealing
                 return new(Expedient.Key, ActionTarget.Self);
             if (allowFeyIllum && impact < 18_000 && Ready(frame, FeyIllumination) && !HasStatus(frame, self, FeyIlluminationStatus, impact))
                 return new(FeyIllumination.Key, ActionTarget.Self);
-            if (impact < 18_000 && Ready(frame, Seraphism) && !HasStatus(frame, self, SeraphismStatus, impact))
+            if (!holdBurstForDyingTrash && impact < 18_000 && Ready(frame, Seraphism) && !HasStatus(frame, self, SeraphismStatus, impact))
                 return new(Seraphism.Key, ActionTarget.Self);
         }
 
@@ -221,7 +251,7 @@ internal static class ScholarHealing
             return new(FeyIllumination.Key, ActionTarget.Self);
         if (request.Severity != TimelineEventSeverity.Low && impact < 18_000 && Ready(frame, Expedient))
             return new(Expedient.Key, ActionTarget.Self);
-        if (impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
+        if (!holdBurstForDyingTrash && impact < 18_000 && !seraphActive && Ready(frame, SummonSeraph))
             return PrepareSeraph(frame, impact);
         if (impact < 15_000 && seraphActive && Ready(frame, Consolation) && !HasStatus(frame, self, SeraphicVeilStatus, impact))
             return new(Consolation.Key, ActionTarget.Self);
@@ -251,14 +281,93 @@ internal static class ScholarHealing
 
     private static ResolverResult? Single(ICombatFrame frame, ScholarParty.Ally ally)
     {
+        var self = frame.Player.ObjectId;
         var target = ally.Target(frame);
-        if (CanCast(frame, Adloquium) && !HasStatus(frame, ally.Id, GalvanizeStatus, 2500))
+        var allowOverrideShield = HasStatus(frame, self, EmergencyTacticsStatus);
+        if (CanCast(frame, Adloquium) && (allowOverrideShield || !HealerStatusQuery.HasShieldBarrier(frame, ally.Id, 2_500)))
             return IntentBuild.Gcd(Adloquium.Key, target);
         if (CanCast(frame, Physick))
             return IntentBuild.Gcd(Physick.Key, target);
-        if (CanCast(frame, Adloquium))
-            return IntentBuild.Gcd(Adloquium.Key, target);
         return null;
+    }
+
+    internal static bool HasAnyWalkingDead(ICombatFrame frame) => FindWalkingDead(frame) is not null;
+
+    private static ScholarParty.Ally? FindWalkingDead(ICombatFrame frame)
+    {
+        ScholarParty.Ally? best = null;
+        var bestRemaining = long.MaxValue;
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (!ScholarParty.TryRead(frame, member, out var ally)
+                || !HealerStatusQuery.HasWalkingDead(frame, ally.Id, out var remainingMs))
+            {
+                continue;
+            }
+
+            if (best is not { } current
+                || remainingMs < bestRemaining
+                || (remainingMs == bestRemaining && ally.Hp < current.Hp))
+            {
+                best = ally;
+                bestRemaining = remainingMs;
+            }
+        }
+
+        return best;
+    }
+
+    private static ScholarParty.Ally? FindLowestHealable(ICombatFrame frame)
+    {
+        var lowest = ScholarParty.ReadSelf(frame);
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (!ScholarParty.TryRead(frame, member, out var ally)
+                || HealerStatusQuery.HasLivingDead(frame, ally.Id))
+            {
+                continue;
+            }
+
+            if (lowest is not { } previous || ally.Hp < previous.Hp)
+                lowest = ally;
+        }
+
+        return lowest;
+    }
+
+    private static ScholarParty.Ally? FindLowestHealableTank(ICombatFrame frame)
+    {
+        ScholarParty.Ally? lowestTank = null;
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (!ScholarParty.TryRead(frame, member, out var ally)
+                || ally.Role != JobRole.Tank
+                || HealerStatusQuery.HasLivingDead(frame, ally.Id))
+            {
+                continue;
+            }
+
+            if (lowestTank is not { } previous || ally.Hp < previous.Hp)
+                lowestTank = ally;
+        }
+
+        return lowestTank;
+    }
+
+    private static bool IsSoilSettled(ICombatFrame frame, MotionStateTracker? motion)
+    {
+        if (frame.Encounter.IsDungeon != true || frame.Encounter.InBossBattle == true)
+            return true;
+
+        if (TargetQuery.TryAttackTarget(frame, out var target, out _)
+            && (target.IsBoss == true || target.IsDummy == true))
+        {
+            return true;
+        }
+
+        return motion is not null
+            ? motion.IsSettled(frame, 1_000)
+            : frame.Player.IsMoving != true;
     }
 
     private static bool HasSacredSoil(ICombatFrame frame, ulong target, long afterMs = 0) =>

@@ -22,9 +22,9 @@ internal sealed class DancerTargeting(DancerPolicy policy)
             return default;
         }
 
-        var autoPartner = DancerPolicy.ReadBoolSetting(context, DancerSettings.AutoPartner);
-        var autoImprovisation = DancerPolicy.ReadBoolSetting(context, DancerSettings.AutoImprovisation);
-        var saveBurst = DancerPolicy.ReadBoolSetting(context, DancerSettings.DungeonSaveBurst);
+        var autoPartner = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true);
+        var autoImprovisation = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true);
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
         var actions = DancerActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
             && BestTarget(frame, targets, actions, weave: true, autoPartner, autoImprovisation, saveBurst) is { IsValid: true } ogcd)
@@ -46,7 +46,7 @@ internal sealed class DancerTargeting(DancerPolicy policy)
                 continue;
 
             var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity, autoPartner, autoImprovisation, saveBurst: saveBurst)
+                ? policy.PickOgcd(frame, candidate.Entity, autoPartner, autoImprovisation, autoInterrupt: false, saveBurst: saveBurst)
                 : policy.PickGcd(frame, candidate.Entity, forecast: true, saveBurst: saveBurst);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id

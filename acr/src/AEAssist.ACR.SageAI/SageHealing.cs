@@ -20,6 +20,8 @@ internal static class SageHealing
     private const int SoteriaHp = 80;
     private const int GroupSize = 3;
     private const long AddersgallNearCapMs = 5500;
+    private const long ShieldBarrierGuardMs = 2_500;
+    private const int MpOvercapDumpPercent = 90;
     private const uint EukrasianHealMpCost = 900;
 
     public static ResolverResult? Gcd(
@@ -37,17 +39,27 @@ internal static class SageHealing
         if (eukrasia)
         {
             if (party.HurtNearPlayer(PrognosisRadius, GroupGcdHp) >= GroupSize
+                && !HealerStatusQuery.HasShieldBarrier(frame, frame.Player.ObjectId, ShieldBarrierGuardMs)
                 && CastEukrasianPrognosis(frame) is { } eProg)
             {
                 return eProg;
             }
+            if (party.WalkingDeadTarget is { } eukrasiaWalkingDead
+                && !HealerStatusQuery.HasShieldBarrier(frame, eukrasiaWalkingDead.Id, ShieldBarrierGuardMs)
+                && CastEukrasianDiagnosis(frame, eukrasiaWalkingDead.Target(frame)) is { } eWdDiag)
+            {
+                return eWdDiag;
+            }
             if (lowest is { Hp: <= SingleGcdHp } singleTarget
+                && !HealerStatusQuery.HasShieldBarrier(frame, singleTarget.Id, ShieldBarrierGuardMs)
                 && CastEukrasianDiagnosis(frame, singleTarget.Target(frame)) is { } eDiag)
             {
                 return eDiag;
             }
         }
 
+        if (party.WalkingDeadTarget is { } walkingDead)
+            return SingleGcd(frame, level, walkingDead, eukrasia);
         if (lowest is { Hp: <= EmergencyGcdHp } emergency)
             return SingleGcd(frame, level, emergency, eukrasia);
         if (emergencyOnly)
@@ -58,6 +70,7 @@ internal static class SageHealing
         if (incomingParty
             && (partyKind is TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed || partySeverity >= TimelineEventSeverity.High)
             && level >= EukrasiaLevel
+            && !HealerStatusQuery.HasShieldBarrier(frame, self, ShieldBarrierGuardMs)
             && !HasStatus(frame, self, EukrasianPrognosisStatus, partyImpactMs))
         {
             if (eukrasia && CastEukrasianPrognosis(frame) is { } ePrep)
@@ -86,6 +99,7 @@ internal static class SageHealing
             if (level >= EukrasiaLevel
                 && !eukrasia
                 && HasMpForEukrasianHeal(frame)
+                && !HealerStatusQuery.HasShieldBarrier(frame, self, ShieldBarrierGuardMs)
                 && !HasStatus(frame, self, EukrasianPrognosisStatus, 3000)
                 && CanCast(frame, Eukrasia))
             {
@@ -110,7 +124,8 @@ internal static class SageHealing
         bool autoKardia,
         bool urgentOnly,
         AcrTimelineView? timeline = null,
-        long timelineNowMs = 0)
+        long timelineNowMs = 0,
+        bool dungeonSaveBurst = true)
     {
         var mitigate = frame.AutoMitigationEnabled;
         var self = frame.Player.ObjectId;
@@ -122,6 +137,20 @@ internal static class SageHealing
 
         if (heal)
         {
+            if (party.WalkingDeadTarget is { } walkingDead)
+            {
+                if (hasGall && Ready(frame, Taurochole))
+                    return IntentBuild.Ogcd(Taurochole.Key, target: walkingDead.Target(frame));
+                if (hasGall && Ready(frame, Druochole))
+                    return IntentBuild.Ogcd(Druochole.Key, target: walkingDead.Target(frame));
+                if (Ready(frame, Krasis) && !HasStatus(frame, walkingDead.Id, KrasisStatus))
+                    return IntentBuild.Ogcd(Krasis.Key, target: walkingDead.Target(frame));
+                if (mitigate && Ready(frame, Haima) && !HasStatus(frame, walkingDead.Id, HaimaStatus))
+                    return IntentBuild.Ogcd(Haima.Key, target: walkingDead.Target(frame));
+                if (!hasGall && Ready(frame, Rhizomata))
+                    return IntentBuild.Ogcd(Rhizomata.Key, target: ActionTarget.Self);
+            }
+
             if (party.Lowest is { Hp: <= CriticalHp } critical)
             {
                 if (hasGall && Ready(frame, Taurochole))
@@ -205,9 +234,10 @@ internal static class SageHealing
             return IntentBuild.Ogcd(Kerachole.Key, target: ActionTarget.Self);
         }
 
-        // 死刑前瞻单保：读条或时间轴死刑在 4.5s 内落地时预挂白牛清汁/输血/智慧之爱。
+        // 死刑前瞻单保：读条或时间轴死刑在 4.5s 内落地时预挂白牛清汁/输血/智慧之爱（行尸走肉期间暂缓）。
         if ((heal || mitigate)
-            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 4_500, HealRange, out var tbTankId, out _, out _))
+            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 4_500, HealRange, out var tbTankId, out _, out _)
+            && (!HealerStatusQuery.HasLivingDead(frame, tbTankId) || HealerStatusQuery.HasWalkingDead(frame, tbTankId, out _)))
         {
             var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
             if (mitigate && hasGall && Ready(frame, Taurochole)
@@ -251,44 +281,62 @@ internal static class SageHealing
             return IntentBuild.Ogcd(Soteria.Key, target: ActionTarget.Self);
         }
 
-        // 蛇胆防溢出泄层与回蓝 + 根素充能（低蓝无法读 GCD 或满层停表时立即泄胆回蓝）。
+        // 蛇胆防溢出与回蓝 + 根素充能：满 3 豆或 2 豆临近溢出且 MP <= 90% 时优先灵橡清汁给受伤队友或最低血坦克回蓝，残血停手时保留。
         if (frame.Encounter.InCombat == true && level >= AddersgallLevel)
         {
-            var lowMpRescue = (frame.Player.CurrentMp ?? 10_000) < EukrasianHealMpCost;
-            var nearCap = addersgall >= AddersgallCap
-                || (addersgall == AddersgallCap - 1 && addersgallTimerMs <= AddersgallNearCapMs);
-            if (hasGall && ((nearCap && inWeaveWindow) || addersgall >= AddersgallCap || lowMpRescue))
-            {
-                if (Ready(frame, Kerachole) && !HasStatus(frame, self, KeracholeStatus))
-                    return IntentBuild.Ogcd(Kerachole.Key, target: ActionTarget.Self);
+            var currentMp = frame.Player.CurrentMp ?? 10_000u;
+            var mpPercent = FrameQuery.MpPercent(frame.Player) ?? 100;
+            var lowMpRescue = currentMp < EukrasianHealMpCost;
+            var lowMpNeed = mpPercent <= MpOvercapDumpPercent;
+            var atCap = addersgall >= AddersgallCap;
+            var nearCap = addersgall == AddersgallCap - 1 && addersgallTimerMs <= AddersgallNearCapMs;
+            var holdForStopping = !lowMpRescue && IsStoppingOrDying(frame, timeline, timelineNowMs, dungeonSaveBurst);
 
-                var dumpTarget = party.LowestTank ?? party.Lowest;
-                if (dumpTarget is { } targetAlly)
-                {
-                    if (Ready(frame, Taurochole) && !HasStatus(frame, self, KeracholeStatus))
-                        return IntentBuild.Ogcd(Taurochole.Key, target: targetAlly.Target(frame));
-                    if (Ready(frame, Ixochole))
-                        return IntentBuild.Ogcd(Ixochole.Key, target: ActionTarget.Self);
-                    if (Ready(frame, Druochole))
-                        return IntentBuild.Ogcd(Druochole.Key, target: targetAlly.Target(frame));
-                }
-                else
-                {
-                    if (Ready(frame, Ixochole))
-                        return IntentBuild.Ogcd(Ixochole.Key, target: ActionTarget.Self);
-                    if (Ready(frame, Druochole))
-                        return IntentBuild.Ogcd(Druochole.Key, target: ActionTarget.Self);
-                }
+            if (hasGall && !holdForStopping && (atCap || (nearCap && inWeaveWindow && lowMpNeed) || lowMpRescue))
+            {
+                var dumpTarget = party.Lowest is { Hp: < 100 } injuredAlly
+                    ? injuredAlly
+                    : (party.LowestTank ?? party.Lowest);
+                var target = dumpTarget is { } targetAlly ? targetAlly.Target(frame) : ActionTarget.Self;
+
+                if (Ready(frame, Druochole))
+                    return IntentBuild.Ogcd(Druochole.Key, target: target);
+                if ((heal || mitigate) && Ready(frame, Kerachole) && !HasStatus(frame, self, KeracholeStatus))
+                    return IntentBuild.Ogcd(Kerachole.Key, target: ActionTarget.Self);
+                if ((heal || mitigate) && Ready(frame, Taurochole) && !HasStatus(frame, self, KeracholeStatus))
+                    return IntentBuild.Ogcd(Taurochole.Key, target: target);
+                if (heal && Ready(frame, Ixochole))
+                    return IntentBuild.Ogcd(Ixochole.Key, target: ActionTarget.Self);
             }
 
             var safeForRhizomata = addersgall == 0
                 || (addersgall == 1 && addersgallTimerMs > 4500)
                 || (addersgall == AddersgallCap - 1 && addersgallTimerMs > AddersgallNearCapMs + 3000);
-            if ((inWeaveWindow || lowMpRescue) && safeForRhizomata && Ready(frame, Rhizomata))
+            if ((inWeaveWindow || lowMpRescue) && !holdForStopping && safeForRhizomata && Ready(frame, Rhizomata))
                 return IntentBuild.Ogcd(Rhizomata.Key, target: ActionTarget.Self);
         }
 
         return null;
+    }
+
+    private static bool IsStoppingOrDying(
+        ICombatFrame frame,
+        AcrTimelineView? timeline,
+        long timelineNowMs,
+        bool dungeonSaveBurst)
+    {
+        if (timeline is not null
+            && (timeline.FightRemainingMs(timelineNowMs) <= 2_500
+                || timeline.NextDowntimeInMs(timelineNowMs) <= 2_500))
+        {
+            return true;
+        }
+
+        return dungeonSaveBurst
+            && frame.Encounter.IsDungeon == true
+            && frame.Encounter.InBossBattle != true
+            && TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
+            && DungeonTrashQuery.Measure(frame, in target).IsDyingPack();
     }
 
     private static float GroupHealRadiusOrDefault() => IxocholeRadius;
@@ -337,17 +385,32 @@ internal static class SageHealing
 
     private static ResolverResult? SingleGcd(ICombatFrame frame, byte level, in SageParty.Ally ally, bool eukrasia)
     {
+        if (HealerStatusQuery.HasLivingDead(frame, ally.Id) && !HealerStatusQuery.HasWalkingDead(frame, ally.Id, out _))
+            return null;
+
         var target = ally.Target(frame);
+        var hasBarrier = HealerStatusQuery.HasShieldBarrier(frame, ally.Id, ShieldBarrierGuardMs);
         if (eukrasia)
-            return CastEukrasianDiagnosis(frame, target);
+            return !hasBarrier ? CastEukrasianDiagnosis(frame, target) : null;
 
         var canAffordEukrasianHeal = HasMpForEukrasianHeal(frame);
-        if (frame.Player.IsMoving == true && level >= EukrasiaLevel && canAffordEukrasianHeal && CanCast(frame, Eukrasia))
+        if (frame.Player.IsMoving == true
+            && level >= EukrasiaLevel
+            && canAffordEukrasianHeal
+            && !hasBarrier
+            && CanCast(frame, Eukrasia))
+        {
             return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
+        }
         if (CanCast(frame, Diagnosis))
             return IntentBuild.Gcd(Diagnosis.Key, target);
-        if (level >= EukrasiaLevel && canAffordEukrasianHeal && !HasStatus(frame, ally.Id, EukrasianDiagnosisStatus, 2500) && CanCast(frame, Eukrasia))
+        if (level >= EukrasiaLevel
+            && canAffordEukrasianHeal
+            && !hasBarrier
+            && CanCast(frame, Eukrasia))
+        {
             return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
+        }
 
         return null;
     }

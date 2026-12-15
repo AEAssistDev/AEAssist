@@ -10,6 +10,17 @@ internal static class ScholarSettings
     public const string Heal = "heal";
     public const string Esuna = "esuna";
     public const string AutoFairy = "auto_fairy";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
+
+    public const string MutHealOn = "mut.heal.on";
+    public const string MutHealOff = "mut.heal.off";
+    public const string MutEsunaOn = "mut.esuna.on";
+    public const string MutAutoFairyOn = "mut.auto_fairy.on";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string HotkeySacredSoil = "mit.party.sacred_soil";
     public const string HotkeyExpedient = "mit.party.expedient";
@@ -54,6 +65,14 @@ internal static class ScholarSettings
                 sectionKey: "ai.sch.section.healing", // 治疗、妖精与驱散
                 descriptionKey: "ai.sch.auto_fairy_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.sch.dungeon_save_burst", // 四人本残血波次保留爆发
+                "ai.sch.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.sch.section.dungeon", // 副本与日随
+                descriptionKey: "ai.sch.dungeon_save_burst_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeySacredSoil,
                 "ai.sch.hotkey.sacred_soil", // 野战治疗阵
@@ -89,6 +108,31 @@ internal static class ScholarSettings
                 new Binding(BindingKind.Command, HotkeySurecast),
                 iconActionId: ScholarActions.Surecast.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic healing")
+            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Silence automatic healing for high-end timeline play")
+            .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna cleanse")
+            .AddMutation(MutAutoFairyOn, AutoFairy, SettingValue.FromBool(true), "Enable automatic Summon Eos")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and DoT on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutHealOff,
+                MutEsunaOn,
+                MutAutoFairyOn,
+                MutDungeonSaveBurstOff)
+            .AddPreset(
+                PresetDungeon,
+                MutHealOn,
+                MutEsunaOn,
+                MutAutoFairyOn,
+                MutDungeonSaveBurstOn)
+            .AddChangelog(
+                "4.1.0",
+                "2026-12-15",
+                "ai.sch.changelog.4_1_0.title",
+                "ai.sch.changelog.4_1_0.healer",
+                "ai.sch.changelog.4_1_0.dungeon",
+                "ai.sch.changelog.4_1_0.fixes")
             .AddChangelog(
                 "4.0.0",
                 "2026-12-11",

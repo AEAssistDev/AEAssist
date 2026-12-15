@@ -22,6 +22,11 @@ internal static class MachinistCommands
         Category: "utility",
         UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
 
+    public static readonly CommandSpec SpecUtilInterrupt = new(
+        "Interrupt the current or nearest interruptible hostile cast with Head Graze within the next oGCD weave window.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
+
     public static NamedCommandResult MitPartyTactician(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, MachinistActions.Tactician);
 
@@ -29,7 +34,8 @@ internal static class MachinistCommands
     {
         if (!MachinistPolicy.TryReadLevel(frame, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, MachinistActions.Dismantle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, MachinistJobFacts.WeaponRangeYalms))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _, MachinistJobFacts.WeaponRangeYalms)
+            || !TargetQuery.CanReach(frame, MachinistActions.Dismantle.Key, in target, MachinistJobFacts.WeaponRangeYalms))
         {
             return NamedCommandResult.Rejected;
         }
@@ -40,6 +46,12 @@ internal static class MachinistCommands
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, MachinistActions.ArmsLength);
+
+    public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
+        MachinistPolicy.TryReadLevel(frame, out _)
+        && InterruptQuery.TryInterrupt(frame, MachinistActions.HeadGraze, MachinistJobFacts.WeaponRangeYalms) is { Outcome: ResolverOutcome.Execute } interrupt
+            ? NamedCommandResult.Execute(interrupt.Intent)
+            : NamedCommandResult.Rejected;
 
     private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
     {

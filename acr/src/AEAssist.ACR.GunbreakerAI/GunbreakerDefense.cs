@@ -10,6 +10,7 @@ namespace AEAssist.ACR.GunbreakerAI;
 internal static class GunbreakerDefense
 {
     private const int AllyEmergencyHp = 50;
+    private const long AllyProtectLockMs = 1_500;
 
     private static readonly uint[] ShortStatuses = [HeartOfStoneStatus, HeartOfCorundumStatus, ClarityOfCorundumStatus];
     private static readonly uint[] MajorStatuses = [NebulaStatus, GreatNebulaStatus];
@@ -80,6 +81,25 @@ internal static class GunbreakerDefense
         return null;
     }
 
+    public static ResolverResult? TrashMitigation(ICombatFrame frame, bool isSettled)
+    {
+        var set = new TankTrashMitigationSet
+        {
+            MajorAction = Nebula,
+            MajorStatuses = MajorStatuses,
+            RampartAction = Rampart,
+            RampartStatus = RampartStatus,
+            ArmsLengthAction = ArmsLength,
+            ArmsLengthStatus = ArmsLengthStatus,
+            SecondaryAction = Camouflage,
+            SecondaryStatus = CamouflageStatus,
+            ReprisalAction = Reprisal,
+            ReprisalStatus = ReprisalStatus,
+            InvulnStatuses = InvulnStatuses
+        };
+        return TankMitigationPlanner.TrashMitigation(frame, in set, isSettled);
+    }
+
     public static ResolverResult? AllyEmergency(ICombatFrame frame, byte level)
     {
         if (!frame.AutoMitigationEnabled)
@@ -99,12 +119,8 @@ internal static class GunbreakerDefense
                 || FrameQuery.HpPercent(member) is not { } hp
                 || hp > lowestHp
                 || (hp == lowestHp && target is { } best && member.Slot >= best.Slot)
-                || !PartyQuery.IsAllyReachable(frame, member, FriendlyRange))
-                continue;
-
-            var eligibleCorundum = canCorundum && CanProtectAllyWithCorundum(frame, member, 0);
-            var eligibleAurora = canAurora && FrameQuery.Status(frame, member.ObjectId, AuroraStatus) is null;
-            if (!eligibleCorundum && !eligibleAurora)
+                || !PartyQuery.IsAllyReachable(frame, member, FriendlyRange)
+                || HasAllyEmergencyProtection(frame, member.ObjectId))
                 continue;
 
             target = member;
@@ -114,10 +130,10 @@ internal static class GunbreakerDefense
         if (target is not { } ally)
             return null;
 
-        if (canCorundum && CanProtectAllyWithCorundum(frame, ally, 0))
+        if (canCorundum)
             return IntentBuild.Ogcd(HeartOfStone.Key, target: ActionTarget.ForObjectId(ally.ObjectId));
 
-        return canAurora && FrameQuery.Status(frame, ally.ObjectId, AuroraStatus) is null
+        return canAurora
             ? IntentBuild.Ogcd(Aurora.Key, target: ActionTarget.ForObjectId(ally.ObjectId))
             : null;
     }
@@ -190,4 +206,33 @@ internal static class GunbreakerDefense
     private static bool CanProtectAllyWithCorundum(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
         !TankMitigationQuery.HasAnyStatusCoveringImpact(frame, member.ObjectId, ShortStatuses, untilImpact)
         && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact);
+
+    private static bool HasAllyEmergencyProtection(ICombatFrame frame, ulong allyObjectId) =>
+        TankMitigationQuery.HasAnyTankInvulnCovering(frame, allyObjectId, 0)
+        || TankMitigationQuery.HasAnyStatusCoveringImpact(frame, allyObjectId, ShortStatuses, 0)
+        || TankMitigationQuery.HasStatusCoveringImpact(frame, allyObjectId, AuroraStatus, 0)
+        || RecentlyProtectedAlly(frame, HeartOfStone.Key, allyObjectId, AllyProtectLockMs)
+        || RecentlyProtectedAlly(frame, Aurora.Key, allyObjectId, AllyProtectLockMs);
+
+    private static bool RecentlyProtectedAlly(ICombatFrame frame, ActionCatalogKey actionKey, ulong allyObjectId, long windowMs)
+    {
+        var since = frame.Header.SampledAtMs - windowMs;
+        ExecutionHistoryEntry? submitted = null;
+        ExecutionHistoryEntry? confirmed = null;
+        foreach (ref readonly var entry in frame.ExecutionHistory.Entries.Span)
+        {
+            if (entry.ActionKey != actionKey || entry.OccurredAtMs < since)
+                continue;
+            if (entry.TargetObjectId is > 0 and var targetId && targetId != allyObjectId)
+                continue;
+
+            if (entry.State == ExecutionHistoryState.Submitted && (submitted is null || entry.Sequence > submitted.Value.Sequence))
+                submitted = entry;
+            if (entry.State == ExecutionHistoryState.Confirmed && (confirmed is null || entry.Sequence > confirmed.Value.Sequence))
+                confirmed = entry;
+        }
+
+        return (submitted is not null && (confirmed is null || confirmed.Value.Sequence < submitted.Value.Sequence))
+            || confirmed is not null;
+    }
 }

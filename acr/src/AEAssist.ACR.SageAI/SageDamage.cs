@@ -90,11 +90,14 @@ internal static class SageDamage
         byte level,
         SageGauge? gauge,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool dungeonSaveBurst = true)
     {
         var self = frame.Player.ObjectId;
         var hasTarget = TargetQuery.TryAttackTarget(frame, out var target, out var nativeTarget, AttackRange);
         var eukrasia = IsEukrasiaActive(frame, gauge);
+        var pack = hasTarget ? DungeonTrashQuery.Measure(frame, in target) : default;
+        var dyingPack = dungeonSaveBurst && pack.IsDyingPack();
 
         var dosisSpec = SageActionTable.Resolve(Dosis, level);
         var dyskrasiaSpec = !frame.AoeDisabled ? SageActionTable.Resolve(Dyskrasia, level) : null;
@@ -108,7 +111,7 @@ internal static class SageDamage
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
         // 均衡时基础失衡不可用，变招按自身范围判断，即使此时已丢失主目标。
-        var canUseAoeDot = (hasTarget || eukrasia) && !frame.AoeDisabled && level >= EukrasianDyskrasiaLevel
+        var canUseAoeDot = (hasTarget || eukrasia) && !dyingPack && !frame.AoeDisabled && level >= EukrasianDyskrasiaLevel
             && fightRemainingMs >= MinDotLifeLowMs
             && nextDowntimeInMs >= MinDotLifeDowntimeMs
             && SageActionTable.Resolve(EukrasianDyskrasia, level) is { } eDyskArea
@@ -138,13 +141,14 @@ internal static class SageDamage
             ? FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, dotStatusId) ?? 0
             : 0;
 
-        var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || dyskrasiaHits < 3)
+        var maintainPrimaryDot = !dyingPack
+            && (target.IsBoss == true || target.IsDummy == true || dyskrasiaHits < 3)
             && dotStatusId != 0
             && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs);
         var shouldRefreshPrimaryDot = maintainPrimaryDot && dotRemaining <= DotRefreshMs + gcdLeadMs;
 
         ulong secondaryDotId = 0;
-        if (!shouldRefreshPrimaryDot && !canUseAoeDot && dotStatusId != 0)
+        if (!dyingPack && !shouldRefreshPrimaryDot && !canUseAoeDot && dotStatusId != 0)
         {
             secondaryDotId = FindSecondaryDotTarget(
                 frame, target.ObjectId, dotStatusId, gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs);
@@ -170,8 +174,8 @@ internal static class SageDamage
         var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, inTimelineBurst, waitingForCycleSupport, gcdLeadMs);
 
         // 发炎：2 层充能 40s，入团辅吃双层增伤，平时只在满层或即将满层时泄 1 层防溢出。
-        var phlegmaReady = !frame.AoeDisabled
-            && (FrameQuery.HitboxDistanceYalms(frame.Player, target) is not { } phlegmaDist || phlegmaDist <= PhlegmaRange);
+        var phlegmaWithinRange = FrameQuery.HitboxDistanceYalms(frame.Player, target) is not { } phlegmaDist || phlegmaDist <= PhlegmaRange;
+        var phlegmaReady = !frame.AoeDisabled && TargetQuery.CanReach(frame, Phlegma.Key, target.ObjectId, phlegmaWithinRange);
         var phlegmaUsable = !eukrasia && phlegmaReady && CanCastOnTarget(frame, Phlegma, nativeTarget);
         var phlegmaState = FrameQuery.Action(frame, Phlegma.Key);
         var phlegmaCharges = phlegmaState?.CurrentCharges ?? (phlegmaUsable ? (byte)1 : (byte)0);
@@ -191,8 +195,8 @@ internal static class SageDamage
             fightRemainingMs,
             nextDowntimeInMs);
 
-        // 魂灵风息：90 级起 120s 直线，多目标高收益或对齐 2m 团辅；单目标与注药III同威但带群抬。
-        var pneumaUsable = !eukrasia && level >= PneumaLevel && CanCastOnTarget(frame, Pneuma, nativeTarget);
+        // 魂灵风息：90 级起 120s 直线，多目标高收益或对齐 2m 团辅；四人本残血小怪保留，单目标与注药III同威但带群抬。
+        var pneumaUsable = !eukrasia && !dyingPack && level >= PneumaLevel && CanCastOnTarget(frame, Pneuma, nativeTarget);
         var pneumaSpec = pneumaUsable ? SageActionTable.Resolve(Pneuma, level) : null;
         var pneumaHits = pneumaSpec is { } pSpec ? CountPneumaHits(frame, target, pSpec) : 0;
         // 单体与注药 III 同威力，保留给治疗侧处理群伤。
@@ -252,12 +256,15 @@ internal static class SageDamage
         ICombatFrame frame,
         byte level,
         AcrTimelineView timeline,
-        long timelineNowMs)
+        long timelineNowMs,
+        bool dungeonSaveBurst = true)
     {
         if (level < PsycheLevel || frame.BurstDisabled || !Ready(frame, Psyche))
             return ResolverResult.NoDecision;
 
         if (!TargetQuery.TryAttackTarget(frame, out var target, out var nativeTarget, AttackRange))
+            return ResolverResult.NoDecision;
+        if (dungeonSaveBurst && DungeonTrashQuery.Measure(frame, in target).IsDyingPack())
             return ResolverResult.NoDecision;
         if (!ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Psyche.Key), nativeTarget))
             return ResolverResult.NoDecision;
@@ -454,6 +461,8 @@ internal static class SageDamage
         foreach (ref readonly var entity in frame.Entities.Span)
         {
             if (!TargetQuery.CanBeHitByAoe(entity) || !circle.Contains(entity))
+                continue;
+            if (entity.IsBoss != true && entity.IsDummy != true && FrameQuery.HpPercent(in entity) is <= DyingTrashHpPercent)
                 continue;
             if (timeline.IsDotBlacklisted(entity.DataId))
                 continue;

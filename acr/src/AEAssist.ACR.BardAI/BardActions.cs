@@ -34,6 +34,7 @@ public enum BardAction : byte
     WardensPaean,
     SecondWind,
     ArmsLength,
+    HeadGraze,
 }
 
 /// <summary>动作分类标签：用于控制面过滤、目录爆发标注与 AoE 判定。</summary>
@@ -72,7 +73,7 @@ public static class BardActions
     private const ActionTargetCompatibility Self = ActionTargetCompatibility.Self;
 
     /// <summary>动作槽位编译期容量（= <see cref="BardAction"/> 成员数）。</summary>
-    public const int SlotCapacity = 28;
+    public const int SlotCapacity = 29;
 
     /// <summary>爆发药目录键：物品 ID 由宿主按玩家设置解析（<c>CanonicalId = 0</c>）。</summary>
     public static readonly ActionCatalogKey PotionKey = new("potion");
@@ -109,6 +110,7 @@ public static class BardActions
         Ogcd(BardAction.WardensPaean, "wardens-paean", BardActionIds.WardensPaean, 45_000f, 1, Friendly, BardActionTag.Defensive),
         Ogcd(BardAction.SecondWind, "second-wind", BardActionIds.SecondWind, 120_000f, 1, Self, BardActionTag.Defensive),
         Ogcd(BardAction.ArmsLength, "arms-length", BardActionIds.ArmsLength, 120_000f, 1, Self, BardActionTag.Defensive),
+        Ogcd(BardAction.HeadGraze, "head-graze", BardActionIds.HeadGraze, 30_000f, 1, Hostile, BardActionTag.Defensive),
     ];
 
     private static readonly ActionCatalogEntry PotionEntry = new(

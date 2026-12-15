@@ -10,6 +10,7 @@ namespace AEAssist.ACR.DarkKnightAI;
 internal static class DarkKnightDefense
 {
     private const int AllyEmergencyHp = 50;
+    private const int EmergencyAllyTbnHp = 30;
     private const long DefensiveDedupWindowMs = 1_500;
 
     private static readonly uint[] ShortStatuses = [TheBlackestNightStatus];
@@ -62,18 +63,44 @@ internal static class DarkKnightDefense
         return null;
     }
 
-    /// <summary>为 30 码内低血量存活队友提供至黑之夜与献奉急救。</summary>
-    public static ResolverResult? AllyEmergency(ICombatFrame frame, byte level)
+    /// <summary>4 人本小怪停稳后按 120s 大减 → 铁壁 → 亲疏自行 → 献奉 → 雪仇互斥轮转。</summary>
+    public static ResolverResult? TrashMitigation(ICombatFrame frame, bool isSettled)
+    {
+        var set = new TankTrashMitigationSet
+        {
+            MajorAction = ShadowWall,
+            MajorStatuses = MajorStatuses,
+            RampartAction = Rampart,
+            RampartStatus = RampartStatus,
+            ArmsLengthAction = ArmsLength,
+            ArmsLengthStatus = ArmsLengthStatus,
+            SecondaryAction = Oblation,
+            SecondaryStatus = OblationStatus,
+            ReprisalAction = Reprisal,
+            ReprisalStatus = ReprisalStatus,
+            InvulnStatuses = InvulnStatuses
+        };
+        return TankMitigationPlanner.TrashMitigation(frame, in set, isSettled);
+    }
+
+    /// <summary>为 30 码内低血量存活队友提供至黑之夜与献奉急救（开启紧急破低保且队友 HP ≤ 30% 时可破 6000 MP 保留）。</summary>
+    public static ResolverResult? AllyEmergency(ICombatFrame frame, byte level, IResolverContext? context = null)
     {
         if (!frame.AutoMitigationEnabled)
             return null;
 
-        var canTbn = level >= TheBlackestNightLevel
-            && FrameQuery.ActionReadyForExplicitTarget(frame, TheBlackestNight.Key)
-            && FrameQuery.HpPercent(frame.Player) is null or > 65;
+        var tbnReady = level >= TheBlackestNightLevel
+            && FrameQuery.ActionReadyForExplicitTarget(frame, TheBlackestNight.Key);
+        var mp = frame.Player.CurrentMp;
+        var canRegularTbn = tbnReady
+            && FrameQuery.HpPercent(frame.Player) is null or > 65
+            && mp is null or >= 2 * DarkArtsMpCost;
+        var canEmergencyTbn = tbnReady
+            && SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.EmergencyAllyTbn, false)
+            && mp is >= DarkArtsMpCost;
         var canOblation = level >= OblationLevel
             && FrameQuery.ActionReadyForExplicitTarget(frame, Oblation.Key);
-        if (!canTbn && !canOblation)
+        if (!canRegularTbn && !canEmergencyTbn && !canOblation)
             return null;
 
         PartyMemberSnapshot? target = null;
@@ -88,9 +115,11 @@ internal static class DarkKnightDefense
                 continue;
             }
 
-            var eligible = (canTbn && !TankMitigationQuery.HasStatusCoveringImpact(frame, member.ObjectId, TheBlackestNightStatus, 0))
-                || (canOblation && !TankMitigationQuery.HasStatusCoveringImpact(frame, member.ObjectId, OblationStatus, 0));
-            if (!eligible)
+            var tbnAllowed = (canRegularTbn || (canEmergencyTbn && hp <= EmergencyAllyTbnHp))
+                && !TankMitigationQuery.HasStatusCoveringImpact(frame, member.ObjectId, TheBlackestNightStatus, 0);
+            var oblationAllowed = canOblation
+                && !TankMitigationQuery.HasStatusCoveringImpact(frame, member.ObjectId, OblationStatus, 0);
+            if (!tbnAllowed && !oblationAllowed)
                 continue;
 
             target = member;
@@ -100,7 +129,8 @@ internal static class DarkKnightDefense
         if (target is not { } ally)
             return null;
 
-        if (canTbn && !TankMitigationQuery.HasStatusCoveringImpact(frame, ally.ObjectId, TheBlackestNightStatus, 0))
+        if ((canRegularTbn || (canEmergencyTbn && lowestHp <= EmergencyAllyTbnHp))
+            && !TankMitigationQuery.HasStatusCoveringImpact(frame, ally.ObjectId, TheBlackestNightStatus, 0))
             return IntentBuild.Ogcd(TheBlackestNight.Key, target: ActionTarget.ForObjectId(ally.ObjectId));
 
         return canOblation && !TankMitigationQuery.HasStatusCoveringImpact(frame, ally.ObjectId, OblationStatus, 0)

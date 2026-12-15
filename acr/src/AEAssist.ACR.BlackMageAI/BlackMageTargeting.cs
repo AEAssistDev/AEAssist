@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.BlackMage;
@@ -79,6 +80,5 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
 
     internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key) =>
         TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && (frame.IsActionTargetReachable(key, candidate.ObjectId)
-            ?? FrameQuery.HitboxDistanceYalms(frame.Player, candidate) is <= AttackRange);
+        && TargetQuery.CanReach(frame, key, candidate, AttackRange);
 }

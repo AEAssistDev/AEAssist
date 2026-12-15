@@ -615,6 +615,254 @@ public sealed class RedMageCombatRunTests
         AssertNotAction(gcdDecision, "enchanted-moulinet");
     }
 
+    [Fact]
+    public void MovingHoldsCorpsAndDisplacementWhileAllowingEngagement()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var emptyCtx = new ResolverContext(1, default);
+        var allowMovingCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["hold-displacement-moving"] = SettingValue.FromBool(false)
+        });
+
+        // 1. 移动中且在近战距离内：默认 hold-displacement-moving=true，原地交剑仍可正常释放。
+        var movingWithEngageFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, targetDistance: 2f, moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, EmboldenSelfStatus, 1, 15_000, 1) },
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "acceleration" or "swiftcast"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(movingWithEngageFrame, lifecycleCtx);
+        var engageDecision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](movingWithEngageFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, engageDecision.Outcome);
+        Assert.Equal("engagement", engageDecision.Intent.ActionKey.Value);
+
+        // 2. 交剑在冷却、短兵相接与移转就绪时：移动中默认同时锁住短兵相接与移转。
+        var movingDashOnlyFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, targetDistance: 2f, moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, EmboldenSelfStatus, 1, 15_000, 1) },
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "acceleration" or "swiftcast" or "engagement"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(movingDashOnlyFrame, lifecycleCtx);
+        var heldDecision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](movingDashOnlyFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, heldDecision.Outcome);
+
+        // 3. 关闭 hold-displacement-moving 私有开关后，移动中允许释放短兵相接。
+        var allowedDecision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](movingDashOnlyFrame, allowMovingCtx);
+        Assert.Equal(ResolverOutcome.Execute, allowedDecision.Outcome);
+        Assert.Equal("corps-a-corps", allowedDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MovementForecastAndStationaryInstantGcdSkipAccelerationAndSwiftcast()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gcdKeys = frozen.ActionCatalog.Entries
+            .Where(e => e.Kind == ActionKind.Gcd)
+            .Select(e => e.Key.Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        ActionStateSnapshot GcdOnRecastOnlyMobilityBuffsReady(ActionStateSnapshot state) =>
+            gcdKeys.Contains(state.ActionKey.Value)
+                ? state with
+                {
+                    IsUsable = false,
+                    IsOffCooldown = false,
+                    CooldownDurationMs = 2_380,
+                    CooldownRemainingMs = 1_200,
+                    CastTimeMs = state.ActionKey.Value is "enchanted-riposte" or "ranged-riposte" or "resolution" or "grand-impact" ? 0 : 2_000
+                }
+                : state.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                    or "engagement" or "displacement" or "corps-a-corps"
+                    ? state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                    : state;
+
+        // 1. P-13：GCD 复唱转圈中（IsUsable=false, CooldownRemainingMs=1200）移动且下一发是瞬发决断，不抢交促进/即刻。
+        var finisherRecastFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(50, 50, 0),
+            inCombat: true, moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            combo: new ComboSnapshot(ScorchId, 20_000),
+            statuses: new StatusSnapshot[] { new(1, EmboldenSelfStatus, 1, 15_000, 1) },
+            actionOverride: GcdOnRecastOnlyMobilityBuffsReady);
+        frozen.Update?.Invoke(finisherRecastFrame, lifecycleCtx);
+        var finisherOgcd = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](finisherRecastFrame, resolverCtx);
+        AssertNotAction(finisherOgcd, "acceleration");
+        AssertNotAction(finisherOgcd, "swiftcast");
+
+        // 2. P-06：移动中已持有连续咏唱，不抢交促进/即刻。
+        var dualcastMovingFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, DualcastStatus, 1, 15_000, 1), new(1, EmboldenSelfStatus, 1, 15_000, 1) },
+            actionOverride: GcdOnRecastOnlyMobilityBuffsReady);
+        frozen.Update?.Invoke(dualcastMovingFrame, lifecycleCtx);
+        var dualcastOgcd = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](dualcastMovingFrame, resolverCtx);
+        AssertNotAction(dualcastOgcd, "acceleration");
+        AssertNotAction(dualcastOgcd, "swiftcast");
+
+        // 3. P-13：站定且下一发预测 GCD 本身是瞬发魔回刺（CastTimeMs=0），oGCD 不空交即刻咏唱。
+        var stationaryMeleeFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(60, 60, 0),
+            inCombat: true, targetDistance: 2f, moving: false, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, EmboldenSelfStatus, 1, 15_000, 1) },
+            actionOverride: s => s.ActionKey.Value == "acceleration"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 55_000 }
+                : GcdOnRecastOnlyMobilityBuffsReady(s));
+        frozen.Update?.Invoke(stationaryMeleeFrame, lifecycleCtx);
+        var stationaryOgcd = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](stationaryMeleeFrame, resolverCtx);
+        AssertNotAction(stationaryOgcd, "swiftcast");
+    }
+
+    [Fact]
+    public void DungeonTrashDyingPackHoldsViceOfThornsAndPrefulgenceUnlessHealthyOrHighEnd()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var emptyCtx = new ResolverContext(1, default);
+        var highEndCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["dungeon-save-burst"] = SettingValue.FromBool(false)
+        });
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+
+        ActionStateSnapshot OnlyProcsReady(ActionStateSnapshot state) =>
+            state.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                ? state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : state;
+
+        var dyingFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: false, entities: dyingPack,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, ThornedFlourishStatus, 1, 20_000, 1),
+                new(1, PrefulgenceReadyStatus, 1, 20_000, 1)
+            },
+            actionOverride: OnlyProcsReady);
+        frozen.Update?.Invoke(dyingFrame, lifecycleCtx);
+
+        var held = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](dyingFrame, emptyCtx);
+        AssertNotAction(held, "vice-of-thorns");
+        AssertNotAction(held, "prefulgence");
+
+        var highEndRelease = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](dyingFrame, highEndCtx);
+        Assert.Equal(ResolverOutcome.Execute, highEndRelease.Outcome);
+        Assert.Equal("vice-of-thorns", highEndRelease.Intent.ActionKey.Value);
+
+        var bossFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, canSubmitGcd: false, canSubmitOgcd: true,
+            isDungeon: true, inBossBattle: true, entities: dyingPack,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, ThornedFlourishStatus, 1, 20_000, 1),
+                new(1, PrefulgenceReadyStatus, 1, 20_000, 1)
+            },
+            actionOverride: OnlyProcsReady);
+        frozen.Update?.Invoke(bossFrame, lifecycleCtx);
+        var bossRelease = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](bossFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, bossRelease.Outcome);
+        Assert.Equal("vice-of-thorns", bossRelease.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void NativeUnreachableBlocksMeleeEntryAndEngagementWhileFallingBackToRanged()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // 1. 距离仅 2m，但原生返回魔回刺不可达：拦截近战并退回远程常规魔法激荡。
+        var gcdFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(60, 60, 0),
+            inCombat: true, targetDistance: 2f, canSubmitGcd: true, canSubmitOgcd: false);
+        var unreachableBladeFrame = new ReachabilitySpyFrame(gcdFrame, (key, _) => key.Value == "enchanted-riposte" ? false : null);
+        frozen.Update?.Invoke(unreachableBladeFrame, lifecycleCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:redmage-gcd"](unreachableBladeFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+        Assert.Equal("jolt-iii", gcdDecision.Intent.ActionKey.Value);
+
+        // 2. 交剑原生不可达时（即使距目标 2m）不提交交剑。
+        var ogcdFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, targetDistance: 2f, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, EmboldenSelfStatus, 1, 15_000, 1) },
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "acceleration" or "swiftcast" or "corps-a-corps" or "displacement"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        var unreachableEngageFrame = new ReachabilitySpyFrame(ogcdFrame, (key, _) => key.Value == "engagement" ? false : null);
+        frozen.Update?.Invoke(unreachableEngageFrame, lifecycleCtx);
+        var ogcdDecision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](unreachableEngageFrame, resolverCtx);
+        AssertNotAction(ogcdDecision, "engagement");
+    }
+
+    [Fact]
+    public void DualPresetsAndSettingsIsolateHighEndDungeonAndMovementHold()
+    {
+        var frozen = LoadFrozenRotation();
+        var ui = Assert.IsType<RotationUi>(frozen.Ui);
+        Assert.Equal("7.58.2", ui.Changelog[0].Version);
+
+        var holdSetting = Assert.Single(ui.Settings, s => s.Key == "hold-displacement-moving");
+        Assert.True(holdSetting.DefaultValue.Bool);
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "hold-displacement-moving");
+
+        var mutations = ui.Mutations.ToDictionary(m => m.Key, StringComparer.Ordinal);
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
+
+        var highEndValues = highEnd.MutationKeys.ToDictionary(
+            k => mutations[k].SettingKey,
+            k => mutations[k].Value.Bool,
+            StringComparer.Ordinal);
+        Assert.True(highEndValues["countdown-pull"]);
+        Assert.True(highEndValues["custom-opener"]);
+        Assert.True(highEndValues["hold-displacement-moving"]);
+        Assert.False(highEndValues["dungeon-save-burst"]);
+        Assert.False(highEndValues["heal"]);
+
+        var dungeonValues = dungeon.MutationKeys.ToDictionary(
+            k => mutations[k].SettingKey,
+            k => mutations[k].Value.Bool,
+            StringComparer.Ordinal);
+        Assert.False(dungeonValues["countdown-pull"]);
+        Assert.False(dungeonValues["custom-opener"]);
+        Assert.True(dungeonValues["hold-displacement-moving"]);
+        Assert.True(dungeonValues["dungeon-save-burst"]);
+        Assert.False(dungeonValues["heal"]);
+    }
+
+    private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
+    {
+        public CombatFrameHeader Header => inner.Header;
+        public PlayerSnapshot Player => inner.Player;
+        public CurrentTargetSnapshot CurrentTarget => inner.CurrentTarget;
+        public ReadOnlyMemory<PartyMemberSnapshot> Party => inner.Party;
+        public ReadOnlyMemory<EntitySnapshot> Entities => inner.Entities;
+        public ReadOnlyMemory<StatusSnapshot> Statuses => inner.Statuses;
+        public JobGaugePayload? JobGauge => inner.JobGauge;
+        public ReadOnlyMemory<ActionStateSnapshot> ActionStates => inner.ActionStates;
+        public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId) => reachability(action, targetObjectId);
+        public EncounterSnapshot Encounter => inner.Encounter;
+        public ExecutionWindow ExecutionWindow => inner.ExecutionWindow;
+        public CombatEventBatch Events => inner.Events;
+        public ExecutionHistory ExecutionHistory => inner.ExecutionHistory;
+        public PriorityRequestHistory PriorityRequestHistory => inner.PriorityRequestHistory;
+        public TargetMemorySnapshot TargetMemory => inner.TargetMemory;
+        public ActionStateIndex ActionIndex => inner.ActionIndex;
+        public StatusIndex StatusIndex => inner.StatusIndex;
+        public EntityIndex EntityIndex => inner.EntityIndex;
+        public EnemyListSnapshot EnemyList => inner.EnemyList;
+        public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
+        public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
+        public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool BurstDisabled => inner.BurstDisabled;
+        public bool AoeDisabled => inner.AoeDisabled;
+        public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
+        public WorldHints WorldHints => inner.WorldHints;
+    }
+
     private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
     {
         if (decision.Outcome == ResolverOutcome.Execute)

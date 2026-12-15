@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Scholar;
 
@@ -23,6 +24,8 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
 
         var policy = new ScholarPolicy(_host?.Services.Get<ICombatTimeline>());
         var debugPanel = new ScholarDebugPanel(policy);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
         return Rotation.Create()
             .ActionCatalog(ScholarActions.Catalog)
             .Ui(ScholarSettings.Ui)
@@ -36,10 +39,21 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("mit.ally.protraction", ScholarCommands.MitAllyProtraction, ScholarCommands.SpecProtraction)
             .Command("util.anti_kb", ScholarCommands.UtilAntiKb, ScholarCommands.SpecSurecast)
             .Mitigation(ScholarHealing.Mitigation)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.ObserveFrame(frame))
-            .Resolver(ResolverLane.Gcd, "scholar-gcd", policy.Gcd)
-            .Resolver(ResolverLane.Ogcd, "scholar-ogcd", policy.Ogcd);
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                motion.Reset();
+                motionObserved = false;
+            })
+            .OnUpdate((frame, lifecycle) =>
+            {
+                _ = lifecycle;
+                policy.ObserveFrame(frame);
+                motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
+                motionObserved = true;
+            })
+            .Resolver(ResolverLane.Gcd, "scholar-gcd", (frame, context) => policy.Gcd(frame, context, motionObserved ? motion : null))
+            .Resolver(ResolverLane.Ogcd, "scholar-ogcd", (frame, context) => policy.Ogcd(frame, context, motionObserved ? motion : null));
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

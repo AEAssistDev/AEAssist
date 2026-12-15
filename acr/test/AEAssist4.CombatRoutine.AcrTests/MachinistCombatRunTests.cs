@@ -1833,6 +1833,206 @@ public sealed class MachinistCombatRunTests
         Assert.True(bossOgcd.Intent.ActionKey.Value is "barrel-stabilizer" or "wildfire" or "automaton-queen" or "hypercharge");
     }
 
+    [Fact]
+    public void FlamethrowerChannelGuardStopsGcdAndOgcdLanes()
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        var world = new SimulatedCombatWorld();
+        Seed(world, MaxLevel);
+        world.PutOnRecast(SplitShot, BaseGcdMs);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        world.SetEntities(new[] { PlayerEntity(), EnemyEntity(DummyId, new Vector3(0, 0, 3)) });
+        var playerId = SimulatedPlayer.Default.ObjectId;
+        world.SetStatuses(new[] { new StatusSnapshot(playerId, 1205u, playerId, 5_000, 0) });
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult gcdWhileChanneling = ResolverResult.NoDecision;
+        ResolverResult ogcdWhileChanneling = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            var emptyCtx = new ResolverContext(1, default);
+            gcdWhileChanneling = gcdHandler(framed, emptyCtx);
+            ogcdWhileChanneling = ogcdHandler(framed, emptyCtx);
+        }));
+
+        Assert.Equal(ResolverOutcome.StopLane, gcdWhileChanneling.Outcome);
+        Assert.Equal(ResolverOutcome.StopLane, ogcdWhileChanneling.Outcome);
+
+        world.Advance(100);
+        world.SetStatuses(Array.Empty<StatusSnapshot>());
+        ResolverResult gcdAfterChannel = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            gcdAfterChannel = gcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, gcdAfterChannel.Outcome);
+    }
+
+    [Fact]
+    public void AutoInterruptHeadGrazeAndUtilInterruptCommandRespectSettingAndTargetability()
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        var world = new SimulatedCombatWorld();
+        Seed(world, MaxLevel);
+        world.Declare(SimulatedActionSpec.Ogcd(7551, recastMs: 30_000, rangeYalms: 25f) with { Level = 24 });
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        var castingEnemy = EnemyEntity(DummyId, new Vector3(0, 0, 3)).Snapshot with
+        {
+            InCombat = true,
+            IsCasting = true,
+            IsCastInterruptible = true,
+            CastActionId = 1000,
+            CastRemainingMs = 2_000,
+        };
+        world.SetEntities(new[] { PlayerEntity(), new SimEntity(castingEnemy, "Casting Enemy") });
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult defaultOgcd = ResolverResult.NoDecision;
+        ResolverResult disabledOgcd = ResolverResult.NoDecision;
+        NamedCommandResult commandOk = NamedCommandResult.Rejected;
+        NamedCommandResult commandRejected = NamedCommandResult.Rejected;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            defaultOgcd = ogcdHandler(framed, new ResolverContext(1, default));
+
+            var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+            {
+                ["auto-interrupt"] = SettingValue.FromBool(false),
+            });
+            disabledOgcd = ogcdHandler(framed, disabledCtx);
+
+            commandOk = frozen.CommandHandlers["util.interrupt"](framed, new NamedCommandContext(1, default));
+            var nonInterruptible = framed with
+            {
+                Entities = new[]
+                {
+                    framed.Entities.Span[0],
+                    framed.Entities.Span[1] with { IsCastInterruptible = false },
+                },
+            };
+            commandRejected = frozen.CommandHandlers["util.interrupt"](nonInterruptible, new NamedCommandContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, defaultOgcd.Outcome);
+        Assert.Equal("head-graze", defaultOgcd.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(DummyId), defaultOgcd.Intent.Target);
+
+        Assert.NotEqual("head-graze", disabledOgcd.Intent.ActionKey.Value);
+
+        Assert.Equal(NamedCommandOutcome.Execute, commandOk.Outcome);
+        Assert.Equal("head-graze", commandOk.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(DummyId), commandOk.Intent.Target);
+
+        Assert.Equal(NamedCommandOutcome.Rejected, commandRejected.Outcome);
+    }
+
+    [Fact]
+    public void BioblasterSkipsDyingDungeonTrashPackUpToThirtyFivePercentHp()
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+
+        var world = new SimulatedCombatWorld();
+        Seed(world, MaxLevel);
+        world.PutOnRecast(SplitShot, BaseGcdMs);
+        world.SetEncounter(world.Encounter with { IsDungeon = true, InBossBattle = false, InCombat = true, CombatElapsedMs = 15_000 });
+        world.SetEntities(new[]
+        {
+            PlayerEntity(),
+            TrashEnemy(DummyId, new Vector3(0, 0, 3), hp: 33_000, maxHp: 100_000),
+            TrashEnemy(DummyId + 1, new Vector3(1, 0, 3), hp: 33_000, maxHp: 100_000),
+            TrashEnemy(DummyId + 2, new Vector3(-1, 0, 3), hp: 33_000, maxHp: 100_000),
+        });
+        world.PutOnRecast(AirAnchor, 0);
+        world.PutOnRecast(ChainSaw, 0);
+        world.PutOnRecast(Drill, DrillRecastMs + 5_000);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult saveResult = ResolverResult.NoDecision;
+        ResolverResult spendResult = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            saveResult = gcdHandler(framed, new ResolverContext(1, default));
+
+            var spendCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+            {
+                ["dungeon-save-burst"] = SettingValue.FromBool(false),
+            });
+            spendResult = gcdHandler(framed, spendCtx);
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, saveResult.Outcome);
+        Assert.Equal("scattergun", saveResult.Intent.ActionKey.Value);
+
+        Assert.Equal(ResolverOutcome.Execute, spendResult.Outcome);
+        Assert.Equal("bioblaster", spendResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Level94LastChargeDrillYieldsToImminentWildfireWithoutOvercapWhenSolo()
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+
+        var world = new SimulatedCombatWorld();
+        Seed(world, MaxLevel);
+        world.PutOnRecast(SplitShot, BaseGcdMs);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 114_000 });
+        world.PutOnRecast(AirAnchor, 0);
+        world.PutOnRecast(ChainSaw, 0);
+        world.PutOnRecast(Wildfire, BurstRecastMs - 6_000);
+        world.PutOnRecast(Drill, DrillRecastMs + 2_000);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult result = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
+            result = gcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+        Assert.Equal("heated-split-shot", result.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void UiDeclaresPresetsAutoInterruptOverlayControlAndKeepsWildfireBossOnlyPrivate()
+    {
+        var frozen = LoadFrozenMachinistRotation();
+        Assert.NotNull(frozen.Ui);
+        var ui = frozen.Ui!;
+
+        Assert.Contains(ui.Presets, static p => p.Key == "preset.high_end");
+        Assert.Contains(ui.Presets, static p => p.Key == "preset.dungeon");
+        var controlsPane = Assert.Single(ui.Panes, static p => p.Key == "controls");
+        Assert.Contains("auto-interrupt", controlsPane.ItemKeys);
+        Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
+        Assert.DoesNotContain("wildfire-boss-only", ui.Panes.SelectMany(static p => p.ItemKeys));
+        Assert.True(frozen.CommandHandlers.ContainsKey("util.interrupt"));
+    }
+
     private static FrozenRotation LoadFrozenMachinistRotation()
     {
         var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);

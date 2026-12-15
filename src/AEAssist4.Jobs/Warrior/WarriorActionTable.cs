@@ -114,7 +114,8 @@ public static class WarriorActionTable
                 AppliedStatuses = [new(ReprisalStatus, level >= 98 ? 15_000 : 10_000)]
             },
             Ability(Shirk, 48, 120, ShirkRange),
-            Ability(ArmsLength, 32, 120)
+            Ability(Interject, InterjectLevel, 30, MeleeRange),
+            Ability(ArmsLength, 32, 120) with { AppliedStatuses = [SelfStatus(ArmsLengthStatus, 6_000)] }
         ];
         return Array.AsReadOnly(actions.Where(a => a.Level <= level).Select(a =>
             level < ReleaseLevel && a.Kind == SimulatedActionKind.Gcd

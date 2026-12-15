@@ -14,6 +14,16 @@ internal static class BlackMageSettings
     public const string HotkeyManaward = BlackMageCommands.CommandMitSelfManaward;
     public const string HotkeySurecast = BlackMageCommands.CommandUtilAntiKb;
 
+    public const string MutCountdownPullOn = "mut.countdown_pull.on";
+    public const string MutCountdownPullOff = "mut.countdown_pull.off";
+    public const string MutAutoUmbralSoulOn = "mut.auto_umbral_soul.on";
+    public const string MutAutoUmbralSoulOff = "mut.auto_umbral_soul.off";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
+
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
 
@@ -69,6 +79,29 @@ internal static class BlackMageSettings
                 new Binding(BindingKind.Command, HotkeySurecast),
                 iconActionId: BlackMageActions.Surecast.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutCountdownPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown precast Fire III opener")
+            .AddMutation(MutCountdownPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown precast Fire III opener")
+            .AddMutation(MutAutoUmbralSoulOn, AutoUmbralSoul, SettingValue.FromBool(true), "Enable out-of-combat Transpose and Umbral Soul upkeep")
+            .AddMutation(MutAutoUmbralSoulOff, AutoUmbralSoul, SettingValue.FromBool(false), "Disable out-of-combat Umbral Soul upkeep")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutCountdownPullOn,
+                MutAutoUmbralSoulOn,
+                MutDungeonSaveBurstOff)
+            .AddPreset(
+                PresetDungeon,
+                MutCountdownPullOn,
+                MutAutoUmbralSoulOn,
+                MutDungeonSaveBurstOn)
+            .AddChangelog(
+                "4.3.0",
+                "2026-12-15",
+                "ai.blm.changelog.4_3_0.title",
+                "ai.blm.changelog.4_3_0.common",
+                "ai.blm.changelog.4_3_0.presets",
+                "ai.blm.changelog.4_3_0.safety")
             .AddChangelog(
                 "4.2.0",
                 "2026-12-14",

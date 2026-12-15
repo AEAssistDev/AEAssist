@@ -13,10 +13,25 @@ internal static class RedMageSettings
     public const string Displace = "auto-displacement";
     public const string ReserveCorps = "reserve-corps";
     public const string ReserveDisplace = "reserve-displacement";
+    public const string HoldDisplacementWhileMoving = "hold-displacement-moving";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string Heal = "heal";
     public const string HealThreshold = "heal-threshold";
     public const double DefaultHealThreshold = 40d;
+
+    public const string MutAutoPullOn = "mut.countdown_pull.on";
+    public const string MutAutoPullOff = "mut.countdown_pull.off";
+    public const string MutCustomOpenerOn = "mut.custom_opener.on";
+    public const string MutCustomOpenerOff = "mut.custom_opener.off";
+    public const string MutHoldDisplacementMovingOn = "mut.hold_displacement_moving.on";
+    public const string MutHoldDisplacementMovingOff = "mut.hold_displacement_moving.off";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutHealOff = "mut.heal.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
+
     public const string OverlayPaneControls = "controls";
 
     /// <summary>赤魔法师声明的完整 UI、更新日志与浮层窗格。</summary>
@@ -46,6 +61,12 @@ internal static class RedMageSettings
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_corps_hint", includeInOverlay: true)
             .AddToggle(ReserveDisplace, "ai.rdm.reserve_displace", "ai.rdm.short.reserve_displace", defaultValue: false,
                 sectionKey: "ai.rdm.section.actions", descriptionKey: "ai.rdm.reserve_displace_hint", includeInOverlay: true)
+            .AddToggleSetting(
+                HoldDisplacementWhileMoving,
+                "ai.rdm.hold_displacement_moving", // 移动时禁用突进与后跳
+                defaultValue: true,
+                sectionKey: "ai.rdm.section.actions",
+                descriptionKey: "ai.rdm.hold_displacement_moving_hint")
             .AddToggle(
                 DungeonSaveBurst,
                 "ai.rdm.dungeon_save_burst", // 副本道中保留爆发
@@ -60,6 +81,36 @@ internal static class RedMageSettings
             .AddSliderSetting(HealThreshold, "ai.rdm.heal_threshold", DefaultHealThreshold,
                 minimum: 1, maximum: 100, step: 1,
                 sectionKey: "ai.rdm.section.healing", descriptionKey: "ai.rdm.heal_threshold_hint")
+            .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown pull opener")
+            .AddMutation(MutAutoPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown pull opener")
+            .AddMutation(MutCustomOpenerOn, CustomOpener, SettingValue.FromBool(true), "Use custom Lv100 Acceleration precast opener")
+            .AddMutation(MutCustomOpenerOff, CustomOpener, SettingValue.FromBool(false), "Use standard Veraero III countdown precast")
+            .AddMutation(MutHoldDisplacementMovingOn, HoldDisplacementWhileMoving, SettingValue.FromBool(true), "Hold Corps-a-corps and Displacement while moving")
+            .AddMutation(MutHoldDisplacementMovingOff, HoldDisplacementWhileMoving, SettingValue.FromBool(false), "Allow Corps-a-corps and Displacement while moving")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and procs on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Keep Auto Vercure disabled by default")
+            .AddPreset(
+                PresetHighEnd,
+                MutAutoPullOn,
+                MutCustomOpenerOn,
+                MutHoldDisplacementMovingOn,
+                MutDungeonSaveBurstOff,
+                MutHealOff)
+            .AddPreset(
+                PresetDungeon,
+                MutAutoPullOff,
+                MutCustomOpenerOff,
+                MutHoldDisplacementMovingOn,
+                MutDungeonSaveBurstOn,
+                MutHealOff)
+            .AddChangelog(
+                "7.58.2",
+                "2026-12-15",
+                "ai.rdm.changelog.7_58_2.title",
+                "ai.rdm.changelog.7_58_2.movement",
+                "ai.rdm.changelog.7_58_2.pitfalls",
+                "ai.rdm.changelog.7_58_2.presets")
             .AddChangelog(
                 "7.58.1",
                 "2026-12-14",

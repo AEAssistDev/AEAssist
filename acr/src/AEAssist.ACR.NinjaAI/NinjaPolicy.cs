@@ -35,23 +35,16 @@ internal sealed class NinjaPolicy
     }
 
     private MudraGoal _mudraGoal;
-    private long _stationarySinceMs = long.MaxValue;
     private long? _lastPrePullCountdownMs;
 
     public void Reset()
     {
         _mudraGoal = MudraGoal.None;
-        _stationarySinceMs = long.MaxValue;
         _lastPrePullCountdownMs = null;
     }
 
     public void Observe(ICombatFrame frame)
     {
-        if (frame.Player.IsMoving == true)
-            _stationarySinceMs = long.MaxValue;
-        else if (_stationarySinceMs == long.MaxValue)
-            _stationarySinceMs = frame.Header.SampledAtMs;
-
         if (frame.Encounter.InCombat == true)
         {
             _lastPrePullCountdownMs = null;
@@ -114,7 +107,11 @@ internal sealed class NinjaPolicy
         return ResolverResult.NoDecision;
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public ResolverResult Gcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null)
     {
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
@@ -139,7 +136,8 @@ internal sealed class NinjaPolicy
                 return ContinuePrePullSuiton(frame, level, target, distance, hostile, countdown);
 
             if (countdown <= PrePullMudraLeadMs
-                && distance is <= RangedReach
+                && target is { } prePullTarget
+                && TargetQuery.CanReach(frame, Ninjutsu.Key, prePullTarget.ObjectId, distance is <= RangedReach)
                 && frame.ExecutionWindow.AnimationLockRemainingMs is not > 0
                 && level >= JinLevel
                 && !HasStatus(frame, ShadowWalkerStatus)
@@ -170,9 +168,11 @@ internal sealed class NinjaPolicy
         var targetAoeHits = frame.AoeDisabled
             ? 0
             : TargetQuery.CountHostileInCircle(frame.Entities.Span, target?.PositionYalms, AoeCircleRadius);
-        var isDungeonTrash = target is { } trashTarget && DungeonTrashQuery.IsDungeonTrash(frame, trashTarget);
+        var pack = target is { } trashTarget ? DungeonTrashQuery.Measure(frame, trashTarget) : default;
+        var saveBurst = SettingQuery.ReadBoolOrDefault(context, NinjaSettings.DungeonSaveBurst, true);
+        var trashDyingSave = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
         var dotonStationaryOk = frame.Player.IsMoving != true
-            && (!isDungeonTrash || StationaryDurationMs(frame) >= StationaryDotonThresholdMs);
+            && (!pack.IsDungeonTrash || (IsSettledForDoton(frame, motion) && !pack.IsDyingPack()));
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
@@ -245,6 +245,7 @@ internal sealed class NinjaPolicy
             var mudraState = FrameQuery.Action(frame, Ten.Key);
             var nearCap = NearChargeCap(mudraState, 2 * gcdMs + 1500);
             var needSuiton = !frame.BurstDisabled
+                && !trashDyingSave
                 && level >= JinLevel
                 && shadowWalker == 0
                 && !HasStatus(frame, HideStatus)
@@ -292,7 +293,11 @@ internal sealed class NinjaPolicy
         return ResolverResult.NoDecision;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null)
+    public ResolverResult Ogcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -304,12 +309,16 @@ internal sealed class NinjaPolicy
         var target = AttackTarget(frame);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
+        var meleeReachable = CanReach(frame, SpinningEdge, target, withinMeleeRange);
 
-        if (NinjaMitigation.Personal(frame, withinMeleeRange) is { } mitigation)
+        if (NinjaMitigation.Personal(frame, meleeReachable) is { } mitigation)
             return mitigation;
 
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         var selfHits = NearbyTargets(frame);
+        var targetAoeHits = frame.AoeDisabled
+            ? 0
+            : TargetQuery.CountHostileInCircle(frame.Entities.Span, target?.PositionYalms, AoeCircleRadius);
         var frogHits = frame.AoeDisabled
             ? 0
             : TargetQuery.CountHostileInCircle(frame.Entities.Span, target?.PositionYalms, HellfrogRadius);
@@ -347,7 +356,7 @@ internal sealed class NinjaPolicy
         // 0. 身位真北补偿：在可用且将打旋风刃/强甲破点突时自动开启。
         if (level >= TrueNorthLevel
             && SettingQuery.ReadBoolOrDefault(context, NinjaSettings.AutoTrueNorth, true)
-            && withinMeleeRange
+            && CanReach(frame, AeolianEdge, target, withinMeleeRange)
             && !HasStatus(frame, TrueNorthStatus)
             && frame.Player.Combo is { RemainingMs: > 0, LastActionId: 2242 }
             && Ready(frame, TrueNorth)
@@ -356,10 +365,13 @@ internal sealed class NinjaPolicy
             return SelfOgcd(TrueNorth);
         }
 
-        // 1. 预防介毒之术 +40 忍气溢出：若忍气 > 60 且介毒之术将就绪，先泄一次忍气。
+        // 1. 预防夺取/介毒之术 +40 忍气溢出：若忍气 > 60 且即将施放夺取/介毒之术，先泄一次忍气。
         if (ninki > NinkiCap - 40
-            && level >= DokumoriLevel
+            && level >= NinkiMasteryLevel
             && dokumoriCd <= gcdMs
+            && burstAllowed
+            && !holdBurstForRaid
+            && !holdLongTrashBurst
             && TryPickNinkiSpender(frame, level, target, withinMeleeRange, distance, frogHits, hasHigi, hasMeisui, hostile, out var preDokumoriSpend))
         {
             return preDokumoriSpend;
@@ -386,7 +398,7 @@ internal sealed class NinjaPolicy
         }
 
         // 5. 双数分钟爆发药（可选开关）。
-        if (burstAllowed && !holdLongTrashBurst && withinMeleeRange && inBurst
+        if (burstAllowed && !holdLongTrashBurst && meleeReachable && inBurst
             && target is ({ IsBoss: true } or { IsDummy: true })
             && NinjaPartyBurst.Phase(frame) is <= 22_000
             && SettingQuery.ReadBoolOrDefault(context, NinjaSettings.Potion, false)
@@ -396,11 +408,13 @@ internal sealed class NinjaPolicy
         }
 
         // 6. 生杀予夺（60s 冷却）：与百雷铳对齐或在百雷铳窗口中开启。
+        var kassatsuGoal = ChooseKassatsuGoal(frame, level, targetAoeHits);
+        var kassatsuRange = kassatsuGoal is MudraGoal.Hyosho or MudraGoal.Fuma ? NinjutsuLongReach : RangedReach;
         if (burstAllowed && !holdBurstForRaid && !holdShortTrashBurst
             && level >= KassatsuLevel
             && target is { } kassatsuTarget
-            && distance is <= NinjutsuLongReach
-            && TargetQuery.IsReachableOrUnknown(frame, HellfrogMedium.Key, kassatsuTarget.ObjectId)
+            && TargetQuery.CanReach(frame, Ninjutsu.Key, kassatsuTarget.ObjectId, distance <= kassatsuRange)
+            && TargetQuery.IsReachableOrUnknown(frame, kassatsuRange > RangedReach ? HellfrogMedium.Key : ThrowingDagger.Key, kassatsuTarget.ObjectId)
             && (inBurst || kunaiCd > 15_000 || dumpBeforeFightEnd)
             && Ready(frame, Kassatsu))
         {
@@ -411,12 +425,11 @@ internal sealed class NinjaPolicy
         if (burstAllowed && !holdBurstForRaid && !holdLongTrashBurst
             && level >= TenChiJinLevel
             && frame.Player.IsMoving != true
-            && (!pack.IsDungeonTrash || StationaryDurationMs(frame) >= StationaryDotonThresholdMs)
+            && (!pack.IsDungeonTrash || IsSettledForDoton(frame, motion))
             && !HasStatus(frame, KassatsuStatus)
             && (inBurst || kunaiCd > 15_000 || dumpBeforeFightEnd)
             && target is { } tcjTarget
-            && distance is <= RangedReach
-            && TargetQuery.IsReachableOrUnknown(frame, ThrowingDagger.Key, tcjTarget.ObjectId)
+            && TargetQuery.CanReach(frame, ThrowingDagger.Key, tcjTarget.ObjectId, distance is <= RangedReach)
             && Ready(frame, TenChiJin))
         {
             return SelfOgcd(TenChiJin);
@@ -426,7 +439,7 @@ internal sealed class NinjaPolicy
         if (burstAllowed && !holdBurstForRaid && !holdLongTrashBurst
             && level >= BunshinLevel
             && ninki >= NinkiCost
-            && (withinMeleeRange || selfHits > 0)
+            && (meleeReachable || selfHits > 0)
             && (inBurst || kunaiCd > 15_000 || ninki >= 80 || dumpBeforeFightEnd)
             && Ready(frame, Bunshin))
         {
@@ -462,6 +475,7 @@ internal sealed class NinjaPolicy
                 || ninki >= 85
                 || dumpBeforeFightEnd
                 || downtimeSoon
+                || (!expectedSoon && level >= MeisuiLevel && !holdLongTrashBurst && shadowWalker > 0 && kunaiCd > 14_000 && Ready(frame, Meisui))
                 || (!expectedSoon && (level < BunshinLevel || bunshinCd > 6_000) && kunaiCd > 10_000);
             if (spendNow
                 && TryPickNinkiSpender(frame, level, target, withinMeleeRange, distance, frogHits, hasHigi, hasMeisui, hostile, out var spender))
@@ -789,10 +803,8 @@ internal sealed class NinjaPolicy
         && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
         && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange);
 
-    private long StationaryDurationMs(ICombatFrame frame) =>
-        frame.Player.IsMoving != true && _stationarySinceMs != long.MaxValue
-            ? Math.Max(0, frame.Header.SampledAtMs - _stationarySinceMs)
-            : 0;
+    private static bool IsSettledForDoton(ICombatFrame frame, MotionStateTracker? motion) =>
+        motion?.IsSettled(frame, StationaryDotonThresholdMs) ?? (frame.Player.IsMoving != true);
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);

@@ -453,6 +453,273 @@ public sealed class ScholarCombatRunTests
         Assert.True(run.Count(a => a.ActualId == 167u) <= 2, "Expected at least 1 Aetherflow stack reserved for incoming High raidwide.");
     }
 
+    [Fact]
+    public void SageShieldPreventsOverwritingWithAdloquiumAndSuccor()
+    {
+        var singleTank = Ally(FirstAlly, 2, 50, 4);
+        var singleWorld = World(100, singleTank);
+        singleWorld.SetStatuses(new[] { new StatusSnapshot(singleTank.ObjectId, 2607, FirstAlly + 1, 15_000, 1) });
+
+        var singleRun = Run(singleWorld, 3_000, heal: true);
+
+        Assert.DoesNotContain(singleRun, a => a.ActualId == 185u && a.TargetObjectId == singleTank.ObjectId);
+        Assert.Contains(singleRun, a => a.ActualId == 190u && a.TargetObjectId == singleTank.ObjectId);
+
+        PartyMemberSnapshot[] groupAllies =
+        [
+            Ally(FirstAlly, 2, 60, 4),
+            Ally(FirstAlly + 1, 3, 60, 5),
+            Ally(FirstAlly + 2, 4, 60, 6)
+        ];
+        var groupWorld = World(100, groupAllies);
+        groupWorld.SetStatuses(new[] { new StatusSnapshot(groupWorld.Player.ObjectId, 2609, FirstAlly + 3, 15_000, 1) });
+
+        var groupRun = Run(groupWorld, 3_000, heal: true);
+
+        Assert.DoesNotContain(groupRun, a => a.ActualId is 186u or 37013u);
+
+        var emergencyWorld = World(100, groupAllies);
+        emergencyWorld.SetStatuses(new[]
+        {
+            new StatusSnapshot(emergencyWorld.Player.ObjectId, 2609, FirstAlly + 3, 15_000, 1),
+            new StatusSnapshot(emergencyWorld.Player.ObjectId, 792, emergencyWorld.Player.ObjectId, 10_000, 1)
+        });
+
+        var emergencyRun = Run(emergencyWorld, 3_000, heal: true);
+
+        Assert.Contains(emergencyRun, a => a.ActualId is 186u or 37013u);
+    }
+
+    [Fact]
+    public void WalkingDeadPrioritizesEmergencyHealWhileLivingDeadHoldsCoreSingleHeals()
+    {
+        var wdTank = Ally(FirstAlly, 2, 60, 4) with { JobId = JobId.DarkKnight };
+        var wdWorld = World(100, wdTank);
+        wdWorld.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(2, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
+        wdWorld.SetStatuses(new[] { new StatusSnapshot(wdTank.ObjectId, 811, wdTank.ObjectId, 8_000, 1) });
+
+        var wdRun = Run(wdWorld, 4_500, heal: true);
+
+        Assert.Contains(wdRun, a => a.ActualId is 7434u or 189u && a.TargetObjectId == wdTank.ObjectId);
+
+        var ldTank = Ally(FirstAlly, 2, 20, 4) with { JobId = JobId.DarkKnight };
+        var ldWorld = World(100, ldTank);
+        ldWorld.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(2, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
+        ldWorld.SetStatuses(new[] { new StatusSnapshot(ldTank.ObjectId, 810, ldTank.ObjectId, 8_000, 1) });
+
+        var ldRun = Run(ldWorld, 4_500, mitigate: true, heal: true);
+
+        Assert.DoesNotContain(ldRun, a => a.ActualId is 7434u or 189u or 185u or 190u && a.TargetObjectId == ldTank.ObjectId);
+    }
+
+    [Fact]
+    public void DungeonTrashHoldsSacredSoilWhileMovingAndPlacesOnceSettled()
+    {
+        var timeline = new TimelineSchedule(
+            30_000,
+            [],
+            [],
+            [],
+            [],
+            [
+                new TimelineEncounterEvent("rw-1", 1_000, 9002, "Trash AoE", 4_000, 8_000,
+                    TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High)
+            ]);
+        var world = World();
+        world.SetEncounter(world.Encounter with { IsDungeon = true, InBossBattle = false, CombatElapsedMs = 0 });
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 0, 0, ScholarDismissedFairy.None) { HasPet = true } });
+        world.SetEntities(new[] { Self(), HostileWithHp(Enemy, 3, 100_000, 100_000) });
+
+        var soilTimes = InRotation(world, mitigate: true, heal: true, (host, combat, _) =>
+        {
+            combat.IsEnabled = true;
+            world.SetPlayer(world.Player with { IsMoving = true });
+            for (var elapsed = 0; elapsed < 1_500; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.DoesNotContain(combat.Snapshot.Attempts, a => a.ActualId == 188u);
+
+            world.SetPlayer(world.Player with { IsMoving = false });
+            for (var elapsed = 0; elapsed < 700; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.DoesNotContain(combat.Snapshot.Attempts, a => a.ActualId == 188u);
+
+            for (var elapsed = 0; elapsed < 2_500; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            return combat.Snapshot.Attempts
+                .Where(a => a.ActualId == 188u && a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
+                .Select(a => a.SubmittedAtMs)
+                .ToArray();
+        }, new StaticCombatTimeline(timeline));
+
+        Assert.NotEmpty(soilTimes);
+    }
+
+    [Fact]
+    public void DyingDungeonPackHoldsChainStratagemDissipationSeraphAndDotWhileBossAndDisabledToggleCastNormally()
+    {
+        var trashWorld = World();
+        trashWorld.SetEncounter(trashWorld.Encounter with { IsDungeon = true, InBossBattle = false, CombatElapsedMs = 0 });
+        trashWorld.SetEntities(new[] { Self(), HostileWithHp(Enemy, 3, 240_000, 1_000_000) });
+
+        var trashRun = Run(trashWorld, 4_500, burstEnabled: true);
+
+        Assert.DoesNotContain(trashRun, a => a.ActualId == 7436u);
+        Assert.DoesNotContain(trashRun, a => a.ActualId == 3587u);
+        Assert.DoesNotContain(trashRun, a => a.ActualId == 16540u);
+        Assert.Contains(trashRun, a => a.ActualId == 25865u && a.TargetObjectId == Enemy);
+
+        var bossWorld = World();
+        bossWorld.SetEncounter(bossWorld.Encounter with { IsDungeon = true, InBossBattle = true, CombatElapsedMs = 0 });
+        bossWorld.SetEntities(new[] { Self(), HostileWithHp(Enemy, 3, 240_000, 1_000_000, isBoss: true) });
+
+        var bossRun = Run(bossWorld, 4_500, burstEnabled: true);
+
+        Assert.Contains(bossRun, a => a.ActualId == 7436u && a.TargetObjectId == Enemy);
+        Assert.Contains(bossRun, a => a.ActualId == 16540u && a.TargetObjectId == Enemy);
+
+        var disabledWorld = World();
+        disabledWorld.SetEncounter(disabledWorld.Encounter with { IsDungeon = true, InBossBattle = false, CombatElapsedMs = 0 });
+        disabledWorld.SetEntities(new[] { Self(), HostileWithHp(Enemy, 3, 240_000, 1_000_000) });
+
+        var disabledRun = Run(disabledWorld, 4_500, burstEnabled: true, dungeonSaveBurst: false);
+
+        Assert.Contains(disabledRun, a => a.ActualId == 7436u && a.TargetObjectId == Enemy);
+        Assert.Contains(disabledRun, a => a.ActualId == 16540u && a.TargetObjectId == Enemy);
+
+        InRotation(World(), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var states = rotation.ActionCatalog.Entries.Select(entry => default(ActionStateSnapshot) with
+            {
+                ActionKey = entry.Key,
+                Availability = Availability.Available,
+                CanonicalId = entry.CanonicalId,
+                ResolvedId = entry.CanonicalId,
+                IsUnlocked = true,
+                IsOffCooldown = entry.Key.Value is not ("sacred-soil" or "expedient" or "fey-illumination" or "seraphism"),
+                IsUsable = entry.Key.Value is not ("sacred-soil" or "expedient" or "fey-illumination" or "seraphism"),
+                IsResourceSufficient = true
+            }).ToArray();
+
+            var dyingTrash = HostileWithHp(Enemy, 3, 240_000, 1_000_000).Snapshot;
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(500, 1, 1),
+                Player = new PlayerSnapshot(
+                    1, JobId.Scholar, 100, Vector3.Zero, 0f,
+                    100_000, 100_000, 10_000, 10_000,
+                    IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+                    IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+                {
+                    HitboxRadiusYalms = 0.5f
+                },
+                CurrentTarget = new(Enemy),
+                Encounter = default(EncounterSnapshot) with { IsDungeon = true, InBossBattle = false },
+                Entities = new[] { Self().Snapshot, dyingTrash },
+                JobGauge = new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 50, 0, ScholarDismissedFairy.None) { HasPet = true } },
+                ActionStates = states
+            };
+
+            var multiHit = new MitigationRequest(0, 0, 4_000) { MarkerKind = DamageMarkerKind.MultiHitStack, MarkerTargetObjectId = 1 };
+            Assert.Null(rotation.ResolveMitigation(baseFrame, multiHit, combat.Snapshot.Epoch));
+
+            var bossFrame = baseFrame with
+            {
+                Encounter = default(EncounterSnapshot) with { IsDungeon = true, InBossBattle = true }
+            };
+            var bossMitigation = Assert.IsType<MitigationAction>(rotation.ResolveMitigation(bossFrame, multiHit, combat.Snapshot.Epoch));
+            Assert.Equal("summon-seraph", bossMitigation.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void ScholarDualPresetsAndLightweightContextReadsWorkWithoutThrowing()
+    {
+        InRotation(World(), mitigate: true, heal: true, (_, _, _) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            Assert.True(ui.ApplyPreset("preset.high_end"));
+            ui.PublishFrame();
+            Assert.False(ui.ContractSettings["heal"].Bool);
+            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.True(ui.ContractSettings["auto_fairy"].Bool);
+            Assert.False(ui.ContractSettings["dungeon-save-burst"].Bool);
+
+            Assert.True(ui.ApplyPreset("preset.dungeon"));
+            ui.PublishFrame();
+            Assert.True(ui.ContractSettings["heal"].Bool);
+            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.True(ui.ContractSettings["auto_fairy"].Bool);
+            Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
+            return true;
+        });
+
+        var entryAsmPath = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder, $"{PackageFolder}.dll");
+        var entryAsm = AssemblyLoadContext.Default.LoadFromAssemblyPath(entryAsmPath);
+        var pkgType = entryAsm.GetTypes().Single(t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var pkg = (IRoutinePackage)Activator.CreateInstance(pkgType)!;
+        var info = Assert.Single(pkg.GetRotations());
+        var frozen = pkg.CreateRotation(info.RotationId).Freeze();
+
+        var states = frozen.ActionCatalog.Entries.Select(entry => default(ActionStateSnapshot) with
+        {
+            ActionKey = entry.Key,
+            Availability = Availability.Available,
+            CanonicalId = entry.CanonicalId,
+            ResolvedId = entry.CanonicalId,
+            IsUnlocked = true,
+            IsOffCooldown = true,
+            IsUsable = true,
+            IsResourceSufficient = true
+        }).ToArray();
+
+        var frame = default(CombatFrame) with
+        {
+            Header = new(500, 1, 1),
+            Player = new PlayerSnapshot(
+                1, JobId.Scholar, 100, Vector3.Zero, 0f,
+                100_000, 100_000, 10_000, 10_000,
+                IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
+                IsDead: false, InCombat: true, CurrentTargetObjectId: Enemy)
+            {
+                HitboxRadiusYalms = 0.5f
+            },
+            CurrentTarget = new(Enemy),
+            Entities = new[] { Self().Snapshot, Hostile(Enemy, 3, dummy: true).Snapshot },
+            JobGauge = new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 0, 0, ScholarDismissedFairy.None) { HasPet = true } },
+            ActionStates = states,
+            ExecutionWindow = new ExecutionWindow(0, 2500, 0, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, true, true, false, false, false)
+        };
+
+        var emptyContext = new ResolverContext(1, default);
+        var gcdResult = frozen.ResolverHandlers["Gcd:scholar-gcd"](frame, emptyContext);
+        var ogcdResult = frozen.ResolverHandlers["Ogcd:scholar-ogcd"](frame, emptyContext);
+        Assert.Equal(ResolverOutcome.Execute, gcdResult.Outcome);
+        Assert.Equal(ResolverOutcome.Execute, ogcdResult.Outcome);
+    }
+
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
         var pack = JobCatalog.For(JobId.Scholar)!;
@@ -471,7 +738,8 @@ public sealed class ScholarCombatRunTests
     }
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true,
-        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null) =>
+        int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null,
+        bool? dungeonSaveBurst = null) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             App.Resolve<Configuration>().CombatRoutine.LucidDreamingMpThresholdPercent = lucidThreshold;
@@ -490,10 +758,11 @@ public sealed class ScholarCombatRunTests
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        }, timeline);
+        }, timeline, dungeonSaveBurst);
 
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate, bool heal,
-        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null)
+        Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null,
+        bool? dungeonSaveBurst = null)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -529,6 +798,8 @@ public sealed class ScholarCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            if (dungeonSaveBurst is { } saveBurst)
+                Assert.True(ui.SetControl("dungeon-save-burst", SettingValue.FromBool(saveBurst)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);
@@ -547,6 +818,14 @@ public sealed class ScholarCombatRunTests
 
     private static SimEntity Hostile(ulong id, float x, bool dummy = false) =>
         Entity(id, CombatEntityCategory.Hostile, new Vector3(x, 0, 0), 100_000, dummy);
+
+    private static SimEntity HostileWithHp(ulong id, float x, uint currentHp, uint maxHp, bool isBoss = false) =>
+        new(new EntitySnapshot(id, (uint)id, CombatEntityCategory.Hostile, new Vector3(x, 0, 0), 0.5f, 0, null, false, null, null, true,
+            true, currentHp == 0, true, currentHp, maxHp,
+            10_000, 10_000, null, IsDummy: false)
+        {
+            IsBoss = isBoss
+        }, $"Actor {id}");
 
     private static SimEntity PartyEntity(PartyMemberSnapshot member) =>
         Entity(member.ObjectId, CombatEntityCategory.PartyMember, member.PositionYalms!.Value, member.CurrentHp!.Value);

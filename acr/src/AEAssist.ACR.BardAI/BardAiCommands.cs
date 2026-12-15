@@ -21,6 +21,7 @@ public sealed class BardAiCommands
     public const string CommandNaturesMinne = "mit.party.natures_minne";
     public const string CommandWardensPaean = "util.cleanse.wardens_paean";
     public const string CommandArmsLength = "util.anti_kb";
+    public const string CommandInterrupt = "util.interrupt";
 
     private const long DefensiveRequestWindowMs = 3_000;
     private const long PotionRequestWindowMs = 3_000;
@@ -141,6 +142,12 @@ public sealed class BardAiCommands
         "Request Arm's Length knockback immunity within the next oGCD weave window.",
         Category: "utility",
         UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+
+    /// <summary>命令规格：<c>util.interrupt</c> / <c>HeadGraze</c>。</summary>
+    public static readonly CommandSpec SpecInterrupt = new(
+        "Interrupt the current or nearest interruptible hostile cast with Head Graze within the next oGCD weave window.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
 
     private readonly BardControl _control;
     private readonly ICombatRoutineHostAbilities? _host;
@@ -312,6 +319,22 @@ public sealed class BardAiCommands
     /// <summary>时间轴/热键命令：立即请求执行亲疏自行。</summary>
     public NamedCommandResult ArmsLength(ICombatFrame frame, INamedCommandContext context) =>
         ExecuteDefensive(frame, BardAction.ArmsLength, ActionTarget.Self);
+
+    /// <summary>时间轴/热键命令：立即打断当前或最近的可打断敌对读条（伤头）。</summary>
+    public NamedCommandResult Interrupt(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 100, 100, out _)
+            || InterruptQuery.TryInterrupt(
+                frame,
+                BardActions.EntryOf(BardAction.HeadGraze),
+                BardTargetAnalyzer.WeaponRangeYalms) is not { Outcome: ResolverOutcome.Execute } interrupt)
+        {
+            return NamedCommandResult.Rejected;
+        }
+
+        _host?.Log.Info($"interrupt command: {interrupt.Intent.ActionKey.Value}");
+        return NamedCommandResult.Execute(interrupt.Intent);
+    }
 
     private NamedCommandResult ExecuteDefensive(ICombatFrame frame, BardAction action, ActionTarget target)
     {

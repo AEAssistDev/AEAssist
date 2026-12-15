@@ -11,6 +11,19 @@ internal static class WhiteMageSettings
     public const string Esuna = "esuna";
     public const string MovingLily = "moving_lily";
     public const string DelayCaress = "delay_caress";
+    public const string DungeonSaveBurst = "dungeon-save-burst";
+
+    public const string MutHealOn = "mut.heal.on";
+    public const string MutHealOff = "mut.heal.off";
+    public const string MutEsunaOn = "mut.esuna.on";
+    public const string MutMovingLilyOn = "mut.moving_lily.on";
+    public const string MutMovingLilyOff = "mut.moving_lily.off";
+    public const string MutDelayCaressOff = "mut.delay_caress.off";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string HotkeyTemperance = "mit.party.temperance";
     public const string HotkeyLiturgy = "mit.party.liturgy";
@@ -59,6 +72,14 @@ internal static class WhiteMageSettings
                 sectionKey: "ai.whm.section.healing", // 治疗与驱散
                 descriptionKey: "ai.whm.delay_caress_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                DungeonSaveBurst,
+                "ai.whm.dungeon_save_burst", // 四人本残血波次保留爆发
+                "ai.whm.short.dungeon_save_burst", // 道中留爆发
+                defaultValue: true,
+                sectionKey: "ai.whm.section.combat", // 战斗与道中控制
+                descriptionKey: "ai.whm.dungeon_save_burst_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeyTemperance,
                 "ai.whm.hotkey.temperance", // 节制
@@ -87,6 +108,35 @@ internal static class WhiteMageSettings
                 new Binding(BindingKind.Command, HotkeySurecast),
                 iconActionId: WhiteMageActions.Surecast.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic single-target and AoE healing")
+            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Silence automatic healing for timeline-driven high-end duties")
+            .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna cleansing")
+            .AddMutation(MutMovingLilyOn, MovingLily, SettingValue.FromBool(true), "Spend lilies while moving")
+            .AddMutation(MutMovingLilyOff, MovingLily, SettingValue.FromBool(false), "Hold non-capped lilies while moving")
+            .AddMutation(MutDelayCaressOff, DelayCaress, SettingValue.FromBool(false), "Cast Divine Caress immediately after Temperance")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and DoTs on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddPreset(
+                PresetHighEnd,
+                MutHealOff,
+                MutEsunaOn,
+                MutMovingLilyOff,
+                MutDungeonSaveBurstOff,
+                MutDelayCaressOff)
+            .AddPreset(
+                PresetDungeon,
+                MutHealOn,
+                MutEsunaOn,
+                MutMovingLilyOn,
+                MutDungeonSaveBurstOn,
+                MutDelayCaressOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.whm.changelog.4_2_0.title",
+                "ai.whm.changelog.4_2_0.healer_status",
+                "ai.whm.changelog.4_2_0.dungeon",
+                "ai.whm.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

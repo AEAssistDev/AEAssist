@@ -37,7 +37,8 @@ internal static class MonkCommands
     {
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
             || level < FeintLevel
-            || !TargetQuery.TryAttackTarget(frame, out var target, out var native, FeintRange)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out var native)
+            || !TargetQuery.CanReach(frame, Feint.Key, target, FeintRange)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
             || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Feint.Key), native))
         {

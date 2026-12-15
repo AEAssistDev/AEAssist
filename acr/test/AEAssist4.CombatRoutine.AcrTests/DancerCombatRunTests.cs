@@ -50,6 +50,7 @@ public sealed class DancerCombatRunTests
     private const uint FinishingMoveId = 36984;
     private const uint DanceOfTheDawnId = 36985;
     private const uint ArmsLengthId = 7548;
+    private const uint HeadGrazeId = 7551;
 
     private const uint SilkenSymmetryStatus = 2693;
     private const uint SilkenFlowStatus = 2694;
@@ -309,7 +310,7 @@ public sealed class DancerCombatRunTests
         var manifest = AcrCapabilityExporter.FromRotation(info, rotation, pack);
         var frozen = rotation.Freeze();
 
-        string[] expectedCommands = ["mit.party.shield_samba", "mit.party.improvisation", "mit.party.curing_waltz", "util.anti_kb"];
+        string[] expectedCommands = ["mit.party.shield_samba", "mit.party.improvisation", "mit.party.curing_waltz", "util.anti_kb", "util.interrupt"];
         foreach (var cmd in expectedCommands)
         {
             Assert.Contains(cmd, manifest.CommandNames);
@@ -782,6 +783,7 @@ public sealed class DancerCombatRunTests
 
         Assert.Equal(ResolverOutcome.Execute, trashGcd.Outcome);
         Assert.NotEqual("technical-step", trashGcd.Intent.ActionKey.Value);
+        Assert.NotEqual("standard-step", trashGcd.Intent.ActionKey.Value);
 
         // 技巧舞步进入冷却后，Devilment / Flourish / Improvisation 仍因残血小怪被保留。
         world.Advance(100);
@@ -814,6 +816,283 @@ public sealed class DancerCombatRunTests
 
         Assert.Equal(ResolverOutcome.Execute, bossGcd.Outcome);
         Assert.Equal("technical-step", bossGcd.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void AutoInterruptUsesHeadGrazeWhenEnabledAndRespectsToggleCommandAndPresets()
+    {
+        var world = World(100);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.SetEntities([
+            Self(),
+            new(Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(12, 0, 0), 100_000).Snapshot with
+            {
+                IsCasting = true,
+                IsCastInterruptible = true,
+                CastActionId = 1000,
+                CastRemainingMs = 2_000
+            }, "Interruptible Enemy")
+        ]);
+
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
+            var rotation = loaded.Rotation;
+            var ogcdKey = rotation.ResolverRegistrations.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
+            Assert.Contains("auto-interrupt", controlsPane.ItemKeys);
+
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            loaded.Ui.PublishFrame();
+            Assert.True(loaded.Ui.ContractSettings["countdown-pull"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["auto-pre-dance"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-interrupt"].Bool);
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            loaded.Ui.PublishFrame();
+            Assert.True(loaded.Ui.ContractSettings["auto-pre-dance"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-interrupt"].Bool);
+
+            combat.IsEnabled = true;
+            world.Advance(100);
+            host.MockFramework.TriggerFrame();
+            var frame = combat.Snapshot.LastFrame with { ExecutionWindow = OpenDancerWindow() };
+
+            rotation.SettingsValues = null;
+            var defaultInterrupt = rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, defaultInterrupt.Outcome);
+            Assert.Equal("head-graze", defaultInterrupt.Intent.ActionKey.Value);
+            Assert.Equal(HeadGrazeId, DancerActions.HeadGraze.CanonicalId);
+            Assert.Equal(ActionTarget.ForObjectId(Enemy), defaultInterrupt.Intent.Target);
+
+            // 跳舞期间不打断舞步。
+            var dancingFrame = frame with
+            {
+                JobGauge = new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(0, 0, 1, true, DancerJobFacts.EmboiteId) }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(dancingFrame, ogcdKey, combat.Snapshot.Epoch).Outcome);
+
+            // 关闭开关时不自动打断，但手动 util.interrupt 命令仍可执行并在不可打断时拒绝。
+            Assert.True(loaded.Ui.SetControl("auto-interrupt", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            Assert.NotEqual("head-graze", rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+
+            var cmdOk = rotation.InvokeNamedCommand(frame, "util.interrupt", combat.Snapshot.Epoch);
+            Assert.Equal(NamedCommandOutcome.Execute, cmdOk.Outcome);
+            Assert.Equal("head-graze", cmdOk.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(Enemy), cmdOk.Intent.Target);
+
+            var nonInterruptible = frame with
+            {
+                Entities = new[] { frame.Entities.Span[0], frame.Entities.Span[1] with { IsCastInterruptible = false } }
+            };
+            Assert.Equal(NamedCommandOutcome.Rejected, rotation.InvokeNamedCommand(nonInterruptible, "util.interrupt", combat.Snapshot.Epoch).Outcome);
+            return 0;
+        });
+    }
+
+    [Fact]
+    public void ImprovisationChannelGuardHoldsNormalRotationWithoutBlockingImprovisedFinish()
+    {
+        var frozen = LoadFrozenDancerRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        var world = World(100);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, ImprovisationStatus, world.Player.ObjectId, 12_000, 1)]);
+        world.SetEntities([
+            Self(),
+            new(Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot with
+            {
+                IsCasting = true,
+                IsCastInterruptible = true,
+                CastActionId = 1000,
+                CastRemainingMs = 2_000
+            }, "Caster")
+        ]);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult blockedGcd = ResolverResult.NoDecision;
+        ResolverResult blockedOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var states = frame.ActionStates.ToArray();
+            for (var i = 0; i < states.Length; i++)
+            {
+                if (states[i].ActionKey == DancerActions.ImprovisedFinish.Key)
+                {
+                    states[i] = states[i] with
+                    {
+                        IsUsable = false,
+                        IsOffCooldown = false,
+                        CooldownRemainingMs = 500
+                    };
+                }
+            }
+
+            var framed = frame with { ActionStates = states, ExecutionWindow = OpenDancerWindow() };
+            blockedGcd = gcdHandler(framed, new ResolverContext(1, default));
+            blockedOgcd = ogcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.StopLane, blockedGcd.Outcome);
+        Assert.Equal(ResolverOutcome.StopLane, blockedOgcd.Outcome);
+
+        // 当即兴表演结束就绪且存在可攻击目标时，不被 ChannelGuard 误阻断。
+        world.Advance(100);
+        ResolverResult finishOgcd = ResolverResult.NoDecision;
+        ResolverResult finishIdleGcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var states = frame.ActionStates.ToArray();
+            for (var i = 0; i < states.Length; i++)
+            {
+                if (states[i].ActionKey == DancerActions.ImprovisedFinish.Key)
+                {
+                    states[i] = states[i] with
+                    {
+                        Availability = Availability.Available,
+                        ResolvedId = ImprovisedFinishId,
+                        IsUnlocked = true,
+                        IsUsable = true,
+                        IsOffCooldown = true,
+                        IsResourceSufficient = true,
+                        CooldownRemainingMs = 0
+                    };
+                }
+            }
+
+            var readyFrame = frame with { ActionStates = states, ExecutionWindow = OpenDancerWindow() };
+            finishOgcd = ogcdHandler(readyFrame, new ResolverContext(1, default));
+
+            var idleFrame = readyFrame with
+            {
+                ExecutionWindow = OpenDancerWindow() with { CanSubmitOgcd = false }
+            };
+            finishIdleGcd = gcdHandler(idleFrame, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, finishOgcd.Outcome);
+        Assert.Equal("improvised-finish", finishOgcd.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, finishIdleGcd.Outcome);
+        Assert.Equal("improvised-finish", finishIdleGcd.Intent.ActionKey.Value);
+        Assert.True(finishIdleGcd.Intent.AllowIdleOgcd);
+    }
+
+    [Fact]
+    public void TillanaAvoidsEspritOvercapAndFourFeathersDumpBeforeNonUrgentFanDanceFour()
+    {
+        var frozen = LoadFrozenDancerRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        var world = World(100);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.SetStatuses([
+            new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.FlourishingFinishStatus, world.Player.ObjectId, 20_000, 1),
+            new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.FourfoldFanDanceStatus, world.Player.ObjectId, 20_000, 1)
+        ]);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(60, 4, 0, false, 0) });
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult saberFirst = ResolverResult.NoDecision;
+        ResolverResult fanFirst = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenDancerWindow() };
+            saberFirst = gcdHandler(framed, new ResolverContext(1, default));
+            fanFirst = ogcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, saberFirst.Outcome);
+        Assert.Equal("saber-dance", saberFirst.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, fanFirst.Outcome);
+        Assert.Equal("fan-dance", fanFirst.Intent.ActionKey.Value);
+
+        world.Advance(100);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(50, 4, 0, false, 0) });
+        world.SetStatuses([
+            new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.FlourishingFinishStatus, world.Player.ObjectId, 20_000, 1),
+            new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.FourfoldFanDanceStatus, world.Player.ObjectId, 20_000, 1),
+            new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.ThreefoldFanDanceStatus, world.Player.ObjectId, 20_000, 1)
+        ]);
+
+        ResolverResult tillanaNext = ResolverResult.NoDecision;
+        ResolverResult fanThreeFirst = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with { ExecutionWindow = OpenDancerWindow() };
+            tillanaNext = gcdHandler(framed, new ResolverContext(1, default));
+            fanThreeFirst = ogcdHandler(framed, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, tillanaNext.Outcome);
+        Assert.Equal("tillana", tillanaNext.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, fanThreeFirst.Outcome);
+        Assert.Equal("fan-dance-iii", fanThreeFirst.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void UntimelinedDungeonBossAtOrBelowFivePercentHoldsLongCooldowns()
+    {
+        var frozen = LoadFrozenDancerRotation();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+
+        var world = World(100);
+        world.SetEncounter(world.Encounter with { IsDungeon = true, InBossBattle = true, InCombat = true, CombatElapsedMs = 45_000 });
+        world.SetEntities([
+            Self(),
+            new(new EntitySnapshot(Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 0.5f, 0,
+                null, false, null, null, true, true, false, true, 4_000, 100_000, 10_000, 10_000, null, IsDummy: false) { IsBoss = true }, "Dying Boss"),
+        ]);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        ResolverResult bossGcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            bossGcd = gcdHandler(frame with { ExecutionWindow = OpenDancerWindow() }, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, bossGcd.Outcome);
+        Assert.NotEqual("technical-step", bossGcd.Intent.ActionKey.Value);
+        Assert.NotEqual("standard-step", bossGcd.Intent.ActionKey.Value);
+
+        world.Advance(100);
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        ResolverResult bossOgcd = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            bossOgcd = ogcdHandler(frame with { ExecutionWindow = OpenDancerWindow() with { GcdRemainingMs = 2_000 } }, new ResolverContext(1, default));
+        }));
+
+        Assert.Equal(ResolverOutcome.NoDecision, bossOgcd.Outcome);
     }
 
     private static FrozenRotation LoadFrozenDancerRotation()

@@ -42,6 +42,8 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
         _timeline.Refresh(_timelineSource);
         var debugState = new WarriorDebugState();
         var debugPanel = new WarriorDebugPanel(debugState);
+        var motion = new MotionStateTracker();
+        var motionObserved = false;
 
         return Rotation.Create()
             .ActionCatalog(WarriorActions.Catalog)
@@ -57,17 +59,23 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("mit.self.holmgang", WarriorCommands.MitSelfHolmgang, WarriorCommands.SpecMitSelfHolmgang)
             .Command("mit.ally.nascent_flash", WarriorCommands.MitAllyNascentFlash, WarriorCommands.SpecMitAllyNascentFlash)
             .Command("util.anti_kb", WarriorCommands.UtilAntiKb, WarriorCommands.SpecUtilAntiKb)
+            .Command("util.interrupt", WarriorCommands.UtilInterrupt, WarriorCommands.SpecUtilInterrupt)
             .Mitigation(WarriorDefense.Mitigation)
             .TankBusterMitigation(WarriorDefense.TankBusterMitigation, includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                motion.Reset();
+                motionObserved = false;
             })
-            .OnUpdate((frame, _) =>
+            .OnUpdate((frame, lifecycle) =>
             {
+                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
+                motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
+                motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "warrior-pull", (frame, context) =>
             {
@@ -89,13 +97,13 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             })
             .Resolver(ResolverLane.Gcd, "warrior-gcd", (frame, context) =>
             {
-                var result = WarriorPolicy.Gcd(frame, context, _timeline);
+                var result = WarriorPolicy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "war-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "warrior-ogcd", (frame, context) =>
             {
-                var result = WarriorPolicy.Ogcd(frame, context, _timeline);
+                var result = WarriorPolicy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "war-ogcd", in result);
                 return result;
             });

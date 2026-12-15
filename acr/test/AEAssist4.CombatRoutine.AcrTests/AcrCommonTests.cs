@@ -1373,4 +1373,347 @@ public sealed class AcrCommonTests
         Assert.False(dyingSingle.HasHealthyPack());
         Assert.True(dyingSingle.IsDyingPack());
     }
+
+    [Fact]
+    public void ChannelGuardHoldsActiveChannelsAndClearsWhenExpired()
+    {
+        uint[] channels = [PaladinJobFacts.PassageOfArmsStatus, 1231u];
+        var idleFrame = BaseFrame();
+
+        Assert.False(ChannelGuard.IsChanneling(idleFrame, PaladinJobFacts.PassageOfArmsStatus));
+        Assert.False(ChannelGuard.IsChannelingAny(idleFrame, channels));
+        Assert.Null(ChannelGuard.HoldIfChanneling(idleFrame, PaladinJobFacts.PassageOfArmsStatus));
+        Assert.Null(ChannelGuard.HoldIfChannelingAny(idleFrame, channels));
+
+        var expiredFrame = idleFrame with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, PaladinJobFacts.PassageOfArmsStatus, PlayerId, 0, 1) },
+        };
+        Assert.False(ChannelGuard.IsChanneling(expiredFrame, PaladinJobFacts.PassageOfArmsStatus));
+        Assert.Null(ChannelGuard.HoldIfChanneling(expiredFrame, PaladinJobFacts.PassageOfArmsStatus));
+
+        var activeFrame = idleFrame with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, PaladinJobFacts.PassageOfArmsStatus, PlayerId, 4_000, 1) },
+        };
+        Assert.True(ChannelGuard.IsChanneling(activeFrame, PaladinJobFacts.PassageOfArmsStatus));
+        Assert.True(ChannelGuard.IsChannelingAny(activeFrame, channels));
+        Assert.Equal(ResolverOutcome.StopLane, ChannelGuard.HoldIfChanneling(activeFrame, PaladinJobFacts.PassageOfArmsStatus)?.Outcome);
+        Assert.Equal(ResolverOutcome.StopLane, ChannelGuard.HoldIfChannelingAny(activeFrame, channels)?.Outcome);
+
+        var indefiniteFrame = idleFrame with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, 1231u, PlayerId, null, 1) },
+        };
+        Assert.True(ChannelGuard.IsChannelingAny(indefiniteFrame, channels));
+        Assert.Equal(ResolverOutcome.StopLane, ChannelGuard.HoldIfChannelingAny(indefiniteFrame, channels)?.Outcome);
+    }
+
+    [Fact]
+    public void InterruptQueryPrioritizesCurrentTargetThenShortestRemainingCastAndRespectsGates()
+    {
+        var interject = PaladinActions.Interject;
+        var readyForExplicitTarget = ReadyState(interject, interject.CanonicalId) with
+        {
+            IsUsable = false,
+            IsOffCooldown = true,
+            IsResourceSufficient = true,
+        };
+
+        var currentUncast = HostileEntity(10, new(0, 0, 2));
+        var secondarySlow = HostileEntity(20, new(0, 0, 2.5f)) with
+        {
+            IsCasting = true,
+            IsCastInterruptible = true,
+            CastActionId = 9001,
+            CastRemainingMs = 2_400,
+        };
+        var secondaryFast = HostileEntity(21, new(0, 0, 2.5f)) with
+        {
+            IsCasting = true,
+            IsCastInterruptible = true,
+            CastActionId = 9002,
+            CastRemainingMs = 1_100,
+        };
+        var outOfRangeFast = HostileEntity(22, new(0, 0, 10)) with
+        {
+            IsCasting = true,
+            IsCastInterruptible = true,
+            CastActionId = 9003,
+            CastRemainingMs = 500,
+        };
+        var blockedFast = HostileEntity(23, new(0, 0, 2)) with
+        {
+            IsCasting = true,
+            IsCastInterruptible = true,
+            CastActionId = 9004,
+            CastRemainingMs = 400,
+        };
+        var uninterruptibleFast = HostileEntity(24, new(0, 0, 2)) with
+        {
+            IsCasting = true,
+            IsCastInterruptible = false,
+            CastActionId = 9005,
+            CastRemainingMs = 300,
+        };
+
+        // 硬目标未读条时，仍可打断敌对列表内、射程内剩余时间最短且未被拉黑的可打断副目标。
+        var secondaryFrame = BaseFrame() with
+        {
+            Player = BasePlayer(JobId.Paladin, 100, isDead: false),
+            CurrentTarget = new(10),
+            Entities = new[] { currentUncast, secondarySlow, secondaryFast, outOfRangeFast, blockedFast, uninterruptibleFast },
+            EnemyList = new EnemyListSnapshot(Availability.Available, new[]
+            {
+                new EnemyListEntry(10, 100),
+                new EnemyListEntry(20, 90),
+                new EnemyListEntry(21, 90),
+                new EnemyListEntry(22, 90),
+                new EnemyListEntry(23, 90),
+                new EnemyListEntry(24, 90),
+            }),
+            BlockedTargets = new[] { new BlockedTarget(23, 5_000) },
+            ActionStates = new[] { readyForExplicitTarget },
+        };
+        var secondaryPick = InterruptQuery.TryInterrupt(secondaryFrame, interject, maxRangeYalms: 3f);
+        Assert.NotNull(secondaryPick);
+        Assert.Equal(ResolverOutcome.Execute, secondaryPick!.Value.Outcome);
+        Assert.Equal(interject.Key, secondaryPick.Value.Intent.ActionKey);
+        Assert.Equal(ActionTarget.ForObjectId(21ul), secondaryPick.Value.Intent.Target);
+
+        // 限制 maxRemainingMs 时，跳过剩余时间过长的读条。
+        Assert.Null(InterruptQuery.TryInterrupt(secondaryFrame, interject, maxRangeYalms: 3f, maxRemainingMs: 900));
+
+        // 当前硬目标也在可读条打断集合内时，优先打断当前目标（即使副目标剩余时间更短）。
+        var currentInterruptible = currentUncast with
+        {
+            IsCasting = true,
+            IsCastInterruptible = true,
+            CastActionId = 9006,
+            CastRemainingMs = 2_800,
+        };
+        var currentPriorityFrame = secondaryFrame with
+        {
+            Entities = new[] { currentInterruptible, secondaryFast },
+        };
+        var currentPick = InterruptQuery.TryInterrupt(currentPriorityFrame, interject, maxRangeYalms: 3f);
+        Assert.Equal(ActionTarget.ForObjectId(10ul), currentPick?.Intent.Target);
+    }
+
+    [Fact]
+    public void MotionStateTrackerTracksSettlingUnsampledFramesTargetLossAndReset()
+    {
+        var tracker = new MotionStateTracker();
+
+        // 从未采样到 IsMoving==true 时，离线帧 IsMoving==null 默认视为已停稳，保持向后兼容。
+        var unsampledFrame = BaseFrame() with
+        {
+            Header = new(1_000, 1, 1),
+            Player = BasePlayer(JobId.Paladin, 100, isDead: false) with { IsMoving = null },
+        };
+        Assert.Equal(long.MaxValue, tracker.StationaryDurationMs(unsampledFrame));
+        Assert.True(tracker.IsSettled(unsampledFrame, 1_000));
+
+        // 开始移动后立即清零停稳时长并累计移动时长。
+        var moving1 = unsampledFrame with
+        {
+            Header = new(2_000, 2, 1),
+            Player = unsampledFrame.Player with { IsMoving = true },
+        };
+        tracker.Observe(moving1, hasAttackTarget: true);
+        Assert.Equal(0, tracker.StationaryDurationMs(moving1));
+        Assert.False(tracker.IsSettled(moving1, 1_000));
+
+        var moving2 = moving1 with { Header = new(2_600, 3, 1) };
+        tracker.Observe(moving2, hasAttackTarget: false);
+        Assert.Equal(600, tracker.MovingDurationMs(moving2));
+        Assert.Equal(0, tracker.TargetLostDurationMs(moving2));
+
+        var moving3 = moving2 with { Header = new(3_200, 4, 1) };
+        tracker.Observe(moving3, hasAttackTarget: false);
+        Assert.Equal(1_200, tracker.MovingDurationMs(moving3));
+        Assert.Equal(600, tracker.TargetLostDurationMs(moving3));
+
+        // 停步首帧静止时长为 0（未达 1000ms 阈值），同时恢复攻击目标清空失目标计时。
+        var stopped1 = moving3 with
+        {
+            Header = new(3_500, 5, 1),
+            Player = unsampledFrame.Player with { IsMoving = false },
+        };
+        tracker.Observe(stopped1, hasAttackTarget: true);
+        Assert.Equal(0, tracker.StationaryDurationMs(stopped1));
+        Assert.False(tracker.IsSettled(stopped1, 1_000));
+        Assert.Equal(0, tracker.MovingDurationMs(stopped1));
+        Assert.Equal(0, tracker.TargetLostDurationMs(stopped1));
+
+        // 持续站定达到 1000ms 后判定停稳。
+        var stopped2 = stopped1 with { Header = new(4_500, 6, 1) };
+        tracker.Observe(stopped2, hasAttackTarget: true);
+        Assert.Equal(1_000, tracker.StationaryDurationMs(stopped2));
+        Assert.True(tracker.IsSettled(stopped2, 1_000));
+
+        // Reset 清零所有锚点。
+        tracker.Reset();
+        Assert.Equal(0, tracker.StationaryDurationMs(stopped2));
+        Assert.False(tracker.IsSettled(stopped2, 1_000));
+    }
+
+    [Fact]
+    public void TankTrashMitigationSetRotatesMutuallyExclusivelyAndRespectsLocksAndBoss()
+    {
+        var majorStatuses = new[] { PaladinJobFacts.SentinelStatus, PaladinJobFacts.GuardianStatus };
+        var invulnStatuses = new[] { PaladinJobFacts.HallowedGroundStatus };
+        var set = new TankTrashMitigationSet
+        {
+            RampartAction = PaladinActions.Rampart,
+            RampartStatus = PaladinJobFacts.RampartStatus,
+            MajorAction = PaladinActions.Sentinel,
+            MajorStatuses = majorStatuses,
+            SecondaryAction = PaladinActions.Bulwark,
+            SecondaryStatus = PaladinJobFacts.BulwarkStatus,
+            ArmsLengthAction = PaladinActions.ArmsLength,
+            ArmsLengthStatus = PaladinJobFacts.ArmsLengthStatus,
+            ReprisalAction = PaladinActions.Reprisal,
+            ReprisalStatus = PaladinJobFacts.ReprisalStatus,
+            InvulnStatuses = invulnStatuses,
+        };
+
+        var trashPack = new[]
+        {
+            HostileEntity(11, new(1, 0, 2)) with { IsBoss = false, IsDummy = false, CurrentHp = 800_000, MaxHp = 1_000_000 },
+            HostileEntity(12, new(-1, 0, 2)) with { IsBoss = false, IsDummy = false, CurrentHp = 800_000, MaxHp = 1_000_000 },
+            HostileEntity(13, new(2, 0, -1)) with { IsBoss = false, IsDummy = false, CurrentHp = 800_000, MaxHp = 1_000_000 },
+            HostileEntity(14, new(-2, 0, -1)) with { IsBoss = false, IsDummy = false, CurrentHp = 800_000, MaxHp = 1_000_000 },
+        };
+        ActionStateSnapshot[] allReady =
+        [
+            ReadyState(PaladinActions.Sentinel, PaladinActions.GuardianId),
+            ReadyState(PaladinActions.Rampart, PaladinActions.Rampart.CanonicalId),
+            ReadyState(PaladinActions.ArmsLength, PaladinActions.ArmsLength.CanonicalId),
+            ReadyState(PaladinActions.Bulwark, PaladinActions.Bulwark.CanonicalId),
+            ReadyState(PaladinActions.Reprisal, PaladinActions.Reprisal.CanonicalId),
+        ];
+
+        var settledFrame = BaseFrame() with
+        {
+            Header = new(2_000, 10, 1),
+            Player = BasePlayer(JobId.Paladin, 100, isDead: false),
+            Encounter = BaseEncounter(isPvp: false, isSynced: false, syncedLevel: null) with
+            {
+                IsHighEndDuty = false,
+                IsDungeon = true,
+                InBossBattle = false,
+            },
+            Entities = trashPack,
+            ActionStates = allReady,
+            AutoMitigationEnabled = true,
+        };
+
+        // 未停稳或移动中不开小怪减伤。
+        Assert.Null(TankMitigationPlanner.TrashMitigation(settledFrame, in set, isSettled: false));
+        Assert.Null(TankMitigationPlanner.TrashMitigation(
+            settledFrame with { Player = settledFrame.Player with { IsMoving = true } },
+            in set,
+            isSettled: true));
+
+        // 停稳轮转顺序：120s 大减 -> 铁壁 -> 亲疏 -> 次级 -> 雪仇。
+        Assert.Equal(PaladinActions.Sentinel.Key, TankMitigationPlanner.TrashMitigation(settledFrame, in set, true)?.Intent.ActionKey);
+
+        var rampartTurn = settledFrame with
+        {
+            ActionStates = new[] { allReady[1], allReady[2], allReady[3], allReady[4] },
+        };
+        Assert.Equal(PaladinActions.Rampart.Key, TankMitigationPlanner.TrashMitigation(rampartTurn, in set, true)?.Intent.ActionKey);
+
+        var armsTurn = settledFrame with
+        {
+            ActionStates = new[] { allReady[2], allReady[3], allReady[4] },
+        };
+        Assert.Equal(PaladinActions.ArmsLength.Key, TankMitigationPlanner.TrashMitigation(armsTurn, in set, true)?.Intent.ActionKey);
+
+        var secondaryTurn = settledFrame with
+        {
+            ActionStates = new[] { allReady[3], allReady[4] },
+        };
+        Assert.Equal(PaladinActions.Bulwark.Key, TankMitigationPlanner.TrashMitigation(secondaryTurn, in set, true)?.Intent.ActionKey);
+
+        var reprisalTurn = settledFrame with
+        {
+            ActionStates = new[] { allReady[4] },
+        };
+        Assert.Equal(PaladinActions.Reprisal.Key, TankMitigationPlanner.TrashMitigation(reprisalTurn, in set, true)?.Intent.ActionKey);
+
+        // 1500ms 最近施放互斥锁与无敌状态锁：刚交过任意一件时禁止同组连开。
+        var recentMajorFrame = rampartTurn with
+        {
+            ExecutionHistory = new ExecutionHistory(
+                new[]
+                {
+                    new ExecutionHistoryEntry(
+                        1, new(1, 1), null, PaladinActions.Sentinel.Key, PaladinActions.GuardianId,
+                        PlayerId, PlayerId, null, 1_500, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.ActionEffect)
+                }),
+        };
+        Assert.Null(TankMitigationPlanner.TrashMitigation(recentMajorFrame, in set, true));
+
+        var invulnFrame = settledFrame with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, PaladinJobFacts.HallowedGroundStatus, PlayerId, 5_000, 1) },
+        };
+        Assert.Null(TankMitigationPlanner.TrashMitigation(invulnFrame, in set, true));
+
+        // 存在进战 Boss 时立即退出小怪减伤。
+        var bossMixedFrame = settledFrame with
+        {
+            Entities = trashPack.Append(HostileEntity(99, new(0, 0, 15)) with { IsBoss = true, InCombat = true }).ToArray(),
+        };
+        Assert.Null(TankMitigationPlanner.TrashMitigation(bossMixedFrame, in set, true));
+    }
+
+    [Fact]
+    public void HealerStatusQueryDetectsLivingDeadWalkingDeadHolmgangAndShieldBarriers()
+    {
+        var baseFrame = BaseFrame();
+
+        Assert.False(HealerStatusQuery.HasLivingDead(baseFrame, 20));
+        Assert.False(HealerStatusQuery.HasWalkingDead(baseFrame, 20, out _));
+        Assert.False(HealerStatusQuery.HasHolmgang(baseFrame, 20));
+        Assert.False(HealerStatusQuery.HasShieldBarrier(baseFrame, 20));
+
+        var livingDeadFrame = baseFrame with
+        {
+            Statuses = new[]
+            {
+                new StatusSnapshot(20, HealerStatusQuery.DarkKnightLivingDeadStatus, 20, 6_000, 1),
+                new StatusSnapshot(21, HealerStatusQuery.WarriorHolmgangStatus, 21, 5_000, 1),
+            },
+        };
+        Assert.True(HealerStatusQuery.HasLivingDead(livingDeadFrame, 20));
+        Assert.False(HealerStatusQuery.HasWalkingDead(livingDeadFrame, 20, out _));
+        Assert.True(HealerStatusQuery.HasHolmgang(livingDeadFrame, 21));
+
+        var walkingDeadFrame = baseFrame with
+        {
+            Statuses = new[]
+            {
+                new StatusSnapshot(20, HealerStatusQuery.DarkKnightWalkingDeadStatus, 20, 4_200, 1),
+            },
+        };
+        Assert.True(HealerStatusQuery.HasWalkingDead(walkingDeadFrame, 20, out var remaining));
+        Assert.Equal(4_200, remaining);
+
+        var shieldFrame = baseFrame with
+        {
+            Statuses = new[]
+            {
+                new StatusSnapshot(20, HealerStatusQuery.ScholarGalvanizeStatus, 30, 12_000, 1),
+                new StatusSnapshot(21, HealerStatusQuery.SageEukrasianDiagnosisStatus, 31, 3_000, 1),
+                new StatusSnapshot(22, HealerStatusQuery.SageEukrasianPrognosisStatus, 31, 20_000, 1),
+            },
+        };
+        Assert.True(HealerStatusQuery.HasShieldBarrier(shieldFrame, 20, 10_000));
+        Assert.False(HealerStatusQuery.HasShieldBarrier(shieldFrame, 21, 5_000));
+        Assert.True(HealerStatusQuery.HasShieldBarrier(shieldFrame, 21, 2_000));
+        Assert.True(HealerStatusQuery.HasShieldBarrier(shieldFrame, 22, 15_000));
+    }
 }

@@ -55,7 +55,7 @@ Wave 0（并行只读调研/审计）
 1. **Wave 0 — 并行只读调研 / 审计**：派发 `research` 子 Agent 只读摸底代码路径、引用面、既有契约与风险点，回传 ≤ 2 KB 摘要（详表写 `artifacts/handoff/<主题>.md`），主 Agent 据此定界并切分互斥文件所有权。
 2. **Wave 1 — 契约 / 公共基础与单测**：先行落地共享接口、`Contracts`/`Jobs` 契约定义、公共辅助类型及基础单测，验证编译通过后冻结公共接口面，再开启并行实现。
 3. **Wave 2 — 按互斥边界并行实现**：按严格互斥的文件所有权并行分派执行子 Agent；各子 Agent 先运行 `rules.ps1` 加载目录规则，在边界内实现并自测，回报改动清单与测试读数；如发现跨边界联动需求立即上报主 Agent。
-4. **Wave 3 — 独立验收子 Agent 签收**：分派未参与 Wave 1/2 编码的独立子 Agent 执行核查清单并输出 `PASS` 或 `FAIL`。若为 `FAIL`，主 Agent 仅针对阻塞项向对应边界重新派发修正，并再次交由独立子 Agent 复验直至 `PASS`。
+4. **Wave 3 — 独立验收子 Agent 签收**：分派未参与 Wave 1/2 编码的独立子 Agent 执行核查清单并输出 `PASS` 或 `FAIL`。若为 `FAIL`，主 Agent 仅针对阻塞项向对应边界重新派发修正，并再次交由独立子 Agent 复验直至 `PASS`。对于共享冻结公共契约且文件所有权严格互斥的多批次大规模改造（如全仓 ACR 按职业成批迭代），各执行子 Agent 完成各自单工程 0 Error / 0 Warning 编译与定向自检后，可将按批验收合并为**全部批次完成后的单次全量 Wave 3 整体验收**，以缩短周期并避免重复构建开销。
 5. **收尾 — 文档链与发布门禁**：确认受影响 `AGENTS.md` 与 `docs/` 已同步，执行 `docs/conventions/check-agents-chains.ps1`；按改动面与发布要求运行 `.agents/scripts/verify.ps1 -Full`（或 `tools/gate/gate-run.ps1`）完成终验。
 
 ## OpenSpec 联动约定

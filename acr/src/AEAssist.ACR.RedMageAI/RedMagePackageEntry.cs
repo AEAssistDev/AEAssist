@@ -48,7 +48,8 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
                     RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Engage),
                     RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Displace, false),
                     RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveCorps, false),
-                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveDisplace, false));
+                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveDisplace, false),
+                    RedMagePolicy.ReadBoolSetting(context, RedMageSettings.HoldDisplacementWhileMoving, true));
                 policy.SetHeal(
                     RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Heal, false),
                     RedMagePolicy.ReadFloatSetting(context, RedMageSettings.HealThreshold, RedMageSettings.DefaultHealThreshold));

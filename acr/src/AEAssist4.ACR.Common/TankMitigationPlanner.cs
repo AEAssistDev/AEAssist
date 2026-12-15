@@ -45,6 +45,49 @@ public readonly ref struct TankSelfMitigationSet
     public ReadOnlySpan<uint> InvulnStatuses { get; init; }
 }
 
+/// <summary>描述坦克 4 人本小怪群减伤互斥轮转所需的技能与状态映射（栈上零分配只读结构）。</summary>
+public readonly ref struct TankTrashMitigationSet
+{
+    /// <summary>共通长减伤技能（铁壁）。</summary>
+    public ActionCatalogEntry RampartAction { get; init; }
+
+    /// <summary>铁壁状态 ID。</summary>
+    public uint RampartStatus { get; init; }
+
+    /// <summary>可选 120 秒职业大减技能（如预警/极致防御、复仇/戮罪、暗影墙/暗影卫、星云/大星云）。</summary>
+    public ActionCatalogEntry? MajorAction { get; init; }
+
+    /// <summary>120 秒大减对应的自身状态 ID 列表。</summary>
+    public ReadOnlySpan<uint> MajorStatuses { get; init; }
+
+    /// <summary>可选次级自保技能（如壁垒、战栗、伪装、弃明投暗）。</summary>
+    public ActionCatalogEntry? SecondaryAction { get; init; }
+
+    /// <summary>次级技能对应的状态 ID。</summary>
+    public uint SecondaryStatus { get; init; }
+
+    /// <summary>可选亲疏自行技能（对近战小怪施加 20% 减速）。</summary>
+    public ActionCatalogEntry? ArmsLengthAction { get; init; }
+
+    /// <summary>亲疏自行状态 ID。</summary>
+    public uint ArmsLengthStatus { get; init; }
+
+    /// <summary>共通群减技能（雪仇）。</summary>
+    public ActionCatalogEntry ReprisalAction { get; init; }
+
+    /// <summary>雪仇状态 ID。</summary>
+    public uint ReprisalStatus { get; init; }
+
+    /// <summary>自身无敌状态 ID 列表（无敌期间不开小怪减伤）。</summary>
+    public ReadOnlySpan<uint> InvulnStatuses { get; init; }
+
+    /// <summary>触发小怪减伤的最低健康小怪数量（≤ 0 时默认 4）。</summary>
+    public int MinHealthyCount { get; init; }
+
+    /// <summary>判定小怪健康的最低血量百分比（≤ 0 时默认 40）。</summary>
+    public int MinMobHpPercent { get; init; }
+}
+
 /// <summary>四名坦克共用的死刑、团伤与小怪群减伤规划器（零堆分配）。</summary>
 public static class TankMitigationPlanner
 {
@@ -74,11 +117,88 @@ public static class TankMitigationPlanner
         return IntentBuild.Ogcd(rampartReady ? rampart.Key : reprisal.Key, target: ActionTarget.Self);
     }
 
+    /// <summary>
+    /// 升级版小怪群减伤：拉怪停稳后按 <c>120s 大减 → 铁壁 → 亲疏自行 → 次级减伤 → 雪仇</c> 互斥轮转，
+    /// 任一减伤生效中或 1500ms 延迟窗内严格互斥，不叠交。
+    /// </summary>
+    public static ResolverResult? TrashMitigation(
+        ICombatFrame frame,
+        in TankTrashMitigationSet set,
+        bool isSettled = true)
+    {
+        if (!frame.AutoMitigationEnabled
+            || frame.Encounter.InCombat != true
+            || frame.Encounter.InBossBattle == true
+            || !isSettled
+            || frame.Player.IsMoving == true)
+        {
+            return null;
+        }
+
+        if (HasActiveTrashMitigationLock(frame, in set))
+            return null;
+
+        var minCount = set.MinHealthyCount > 0 ? set.MinHealthyCount : TrashCountThreshold;
+        var minHp = set.MinMobHpPercent > 0 ? set.MinMobHpPercent : TrashMinHpPercent;
+        if (EvaluateTrash(frame, set.ReprisalAction.Key, set.ReprisalStatus, minCount, minHp) != TrashMitigationState.Ready)
+            return null;
+
+        if (set.MajorAction is { } major && ActionReadyQuery.IsReady(frame, major))
+            return IntentBuild.Ogcd(major.Key, target: ActionTarget.Self);
+
+        if (ActionReadyQuery.IsReady(frame, set.RampartAction))
+            return IntentBuild.Ogcd(set.RampartAction.Key, target: ActionTarget.Self);
+
+        if (set.ArmsLengthAction is { } arms && ActionReadyQuery.IsReady(frame, arms))
+            return IntentBuild.Ogcd(arms.Key, target: ActionTarget.Self);
+
+        if (set.SecondaryAction is { } secondary && ActionReadyQuery.IsReady(frame, secondary))
+            return IntentBuild.Ogcd(secondary.Key, target: ActionTarget.Self);
+
+        return ActionReadyQuery.IsReady(frame, set.ReprisalAction)
+            ? IntentBuild.Ogcd(set.ReprisalAction.Key, target: ActionTarget.Self)
+            : null;
+    }
+
     /// <summary>自身半血时也遵守小怪数量和雪仇覆盖限制，Boss 战仍按原有血量兜底。</summary>
     public static bool HoldFallbackRampart(ICombatFrame frame, in ActionCatalogEntry reprisal, uint reprisalStatus) =>
         EvaluateTrash(frame, reprisal.Key, reprisalStatus) == TrashMitigationState.Hold;
 
-    private static TrashMitigationState EvaluateTrash(ICombatFrame frame, ActionCatalogKey reprisal, uint reprisalStatus)
+    private static bool HasActiveTrashMitigationLock(ICombatFrame frame, in TankTrashMitigationSet set)
+    {
+        var player = frame.Player.ObjectId;
+        if (player == 0)
+            return true;
+
+        if (TankMitigationQuery.HasAnyStatusCoveringImpact(frame, player, set.InvulnStatuses, 0)
+            || TankMitigationQuery.HasStatusCoveringImpact(frame, player, set.RampartStatus, 0)
+            || FrameQuery.RecentlyUsedAction(frame, set.RampartAction.Key, TrashStatusDelayMs))
+        {
+            return true;
+        }
+
+        if (TankMitigationQuery.HasAnyStatusCoveringImpact(frame, player, set.MajorStatuses, 0)
+            || (set.MajorAction is { } major && FrameQuery.RecentlyUsedAction(frame, major.Key, TrashStatusDelayMs)))
+        {
+            return true;
+        }
+
+        if ((set.ArmsLengthStatus != 0 && TankMitigationQuery.HasStatusCoveringImpact(frame, player, set.ArmsLengthStatus, 0))
+            || (set.ArmsLengthAction is { } arms && FrameQuery.RecentlyUsedAction(frame, arms.Key, TrashStatusDelayMs)))
+        {
+            return true;
+        }
+
+        return (set.SecondaryStatus != 0 && TankMitigationQuery.HasStatusCoveringImpact(frame, player, set.SecondaryStatus, 0))
+            || (set.SecondaryAction is { } secondary && FrameQuery.RecentlyUsedAction(frame, secondary.Key, TrashStatusDelayMs));
+    }
+
+    private static TrashMitigationState EvaluateTrash(
+        ICombatFrame frame,
+        ActionCatalogKey reprisal,
+        uint reprisalStatus,
+        int minHealthyCount = TrashCountThreshold,
+        int minHpPercent = TrashMinHpPercent)
     {
         if (frame.Encounter.InBossBattle == true || frame.Player.PositionYalms is not { } position)
             return TrashMitigationState.NotApplicable;
@@ -89,7 +209,7 @@ public static class TankMitigationPlanner
         var healthy = 0;
         foreach (ref readonly var enemy in frame.Entities.Span)
         {
-            // 不能在数够四只时提前返回，远处或暂不可选的 Boss 也可能已进战。
+            // 不能在数够指定只数时提前返回，远处或暂不可选的 Boss 也可能已进战。
             if (enemy is { IsBoss: true, InCombat: true, IsDead: not true, IsHostile: true })
                 return TrashMitigationState.NotApplicable;
 
@@ -99,13 +219,13 @@ public static class TankMitigationPlanner
 
             hasTrash = true;
             covered |= TankMitigationQuery.HasStatusCoveringImpact(frame, enemy.ObjectId, reprisalStatus, 0);
-            if (FrameQuery.HpPercent(enemy) is >= TrashMinHpPercent)
+            if (FrameQuery.HpPercent(enemy) is { } hp && hp >= minHpPercent)
                 healthy++;
         }
 
         if (!hasTrash)
             return TrashMitigationState.NotApplicable;
-        if (healthy < TrashCountThreshold || covered || FrameQuery.RecentlyUsedAction(frame, reprisal, TrashStatusDelayMs))
+        if (healthy < minHealthyCount || covered || FrameQuery.RecentlyUsedAction(frame, reprisal, TrashStatusDelayMs))
             return TrashMitigationState.Hold;
         return TrashMitigationState.Ready;
     }

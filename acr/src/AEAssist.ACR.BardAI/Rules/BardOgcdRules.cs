@@ -19,6 +19,7 @@ public static class BardOgcdRules
     [
         new("ogcd.defensive-request", DefensiveRequest),
         new("ogcd.pre-pull-guard", PrePullGuard),
+        new("ogcd.auto-interrupt", AutoInterrupt),
         new("ogcd.burst-potion", BurstPotion),
         new("ogcd.pre-cut-pitch-perfect", PreCutPitchPerfectFlush),
         new("ogcd.song-cycle", SongCycle),
@@ -52,6 +53,10 @@ public static class BardOgcdRules
     // 1. 倒计时预拉期间禁止提交任何战歌、爆发或伤害能力技。
     private static ResolverResult PrePullGuard(in BardContext ctx) =>
         ctx.IsPrePull ? ResolverResult.StopLane : ResolverResult.NoDecision;
+
+    // 2. 自动打断：开启 auto-interrupt 且伤头就绪时打断 25 米内可打断敌对读条。
+    private static ResolverResult AutoInterrupt(in BardContext ctx) =>
+        BardDefensiveRules.TryAutoInterrupt(in ctx);
 
     // 2. 爆发药：响应手动/时间轴爆发药触发，或在开启自动爆发药时对齐双团辅（或单开猛者）且受 2000ms 防重交保护。
     private static ResolverResult BurstPotion(in BardContext ctx)

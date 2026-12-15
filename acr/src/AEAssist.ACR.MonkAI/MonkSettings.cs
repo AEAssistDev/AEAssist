@@ -13,6 +13,17 @@ internal static class MonkSettings
     public const string Potion = "potion";
     public const string AutoTrueNorth = "auto-true-north";
     public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string HoldThunderclapWhileMoving = "hold-thunderclap-moving";
+
+    public const string MutAutoMeditationOn = "mut.auto_meditation.on";
+    public const string MutAutoFormShiftOn = "mut.auto_form_shift.on";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutHoldThunderclapMovingOn = "mut.hold_thunderclap_moving.on";
+    public const string MutPotionOff = "mut.potion.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string HotkeyFeint = "mit.party.feint";
     public const string HotkeyMantra = "mit.party.mantra";
@@ -78,6 +89,12 @@ internal static class MonkSettings
                 sectionKey: "ai.mnk.section.dungeon", // 副本与日随
                 descriptionKey: "ai.mnk.dungeon_save_burst_hint",
                 includeInOverlay: true)
+            .AddToggleSetting(
+                HoldThunderclapWhileMoving,
+                "ai.mnk.hold_thunderclap_moving", // 移动时暂缓轻身步法突进
+                defaultValue: true,
+                sectionKey: "ai.mnk.section.combat", // 战斗控制
+                descriptionKey: "ai.mnk.hold_thunderclap_moving_hint")
             .AddHotkey(
                 HotkeyFeint,
                 "ai.mnk.hotkey.feint", // 牵制（目标减伤）
@@ -113,6 +130,32 @@ internal static class MonkSettings
                 new Binding(BindingKind.Command, HotkeyArmsLength),
                 iconActionId: ArmsLength.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutAutoMeditationOn, AutoMeditation, SettingValue.FromBool(true), "Enable out-of-combat and downtime Meditation")
+            .AddMutation(MutAutoFormShiftOn, AutoFormShift, SettingValue.FromBool(true), "Enable pre-pull and downtime Form Shift")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddMutation(MutHoldThunderclapMovingOn, HoldThunderclapWhileMoving, SettingValue.FromBool(true), "Hold Thunderclap gap-closer while moving")
+            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
+            .AddPreset(
+                PresetHighEnd,
+                MutAutoMeditationOn,
+                MutAutoFormShiftOn,
+                MutDungeonSaveBurstOff,
+                MutHoldThunderclapMovingOn)
+            .AddPreset(
+                PresetDungeon,
+                MutAutoMeditationOn,
+                MutAutoFormShiftOn,
+                MutDungeonSaveBurstOn,
+                MutHoldThunderclapMovingOn,
+                MutPotionOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.mnk.changelog.4_2_0.title",
+                "ai.mnk.changelog.4_2_0.pb",
+                "ai.mnk.changelog.4_2_0.burst",
+                "ai.mnk.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

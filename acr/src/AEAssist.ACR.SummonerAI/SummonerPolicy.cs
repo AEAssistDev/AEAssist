@@ -173,6 +173,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, SummonerSettings.DungeonSaveBurst, true);
         var pack = DungeonTrashQuery.Measure(frame, target);
         var holdDungeonBurst = pack.IsDungeonTrash && saveBurst && !pack.HasHealthyPack();
+        var holdLongBurst = holdDungeonBurst || IsDyingDungeonBoss(frame, target, pack, fightRemainingMs, saveBurst);
 
         // 1. 亚灵神显现期间：优先打出全部亚灵神脉冲/核爆。
         if (gauge.SummonRemainingMs > 0 && level >= DreadwyrmTranceLevel)
@@ -181,21 +182,13 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
                 return demiGcd;
         }
 
-        // 2. 临期毁绝（含即将在停机期间过期）或属性以太抢救，避免超时浪费。
+        // 2. 临期毁绝（含即将在停机期间过期），避免超时浪费。
         var furtherRuinLeft = Remaining(frame, FurtherRuinStatus);
         var procUrgentBeforeDowntime = nextDowntimeInMs is > 0 and <= DowntimeDumpMs && furtherRuinLeft is > 0 and <= 18_000;
         if ((furtherRuinLeft is > 0 and <= UrgentProcMs || procUrgentBeforeDowntime)
             && Ready(frame, RuinIV, native, forecast))
             return Hit(RuinIV);
 
-        if (gauge.Attunement > 0 && gauge.AttunementRemainingMs is > 0 and <= UrgentAttunementMs)
-        {
-            if (PickAttunedGemGcd(frame, level, gauge.AttunementType, hits5, moving, swift, native, forecast) is { Outcome: ResolverOutcome.Execute } urgentGem)
-                return urgentGem;
-        }
-
-        var autoCrimsonCyclone = SettingQuery.ReadBoolOrDefault(context, SummonerSettings.AutoCrimsonCyclone, true);
-        var crimsonCycloneMeleeOnly = SettingQuery.ReadBoolOrDefault(context, SummonerSettings.CrimsonCycloneMeleeOnly, false);
         var nextGcdMs = Math.Max(0, forecast ? frame.ExecutionWindow.GcdRemainingMs ?? 0 : 0);
         var slipstreamWindowValid = !holdDungeonBurst
             && (fightRemainingMs >= 6_000 || fightRemainingMs == long.MaxValue)
@@ -210,32 +203,34 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         var holdForCrimsonStrike = canSpendCrimsonStrikeNow
             || (crimsonStrikeLeft > nextGcdMs + 2_500 && crimsonStrikeLeft <= 30_000);
 
-        // 3. 60 秒亚灵神就绪：临近短暂停手、未消费蛮神奥义或允许爆发窗时短等，否则准时开启。
+        // 3. 60 秒亚灵神就绪：不因未打完的三神奥义或属性以太延后，仅在停手/时间轴爆发窗/副本残血时让位。
         var holdDemiForDowntime = nextDowntimeInMs is > 0 and <= DemiDowntimeHoldMs;
         var timelineHold = IsTimelineBurstHeld(nowMs, fightRemainingMs)
             && !frame.BurstDisabled
             && _timeline.NextAllowedBurstInMs(nowMs) <= 6_000;
         if (!frame.IsProactiveAttack
-            && !holdForSlipstream
-            && !holdForCrimsonStrike
             && gauge.SummonRemainingMs <= 0
             && !holdDemiForDowntime
             && !timelineHold
-            && !holdDungeonBurst
+            && !holdLongBurst
             && fightRemainingMs > 3_000)
         {
             if (PickDemiSummon(frame, level, native, forecast) is { Outcome: ResolverOutcome.Execute } summonDemi)
                 return summonDemi;
         }
 
+        // 3b. 亚灵神未就绪时抢救临期属性以太，避免超时浪费。
+        if (gauge.Attunement > 0 && gauge.AttunementRemainingMs is > 0 and <= UrgentAttunementMs)
+        {
+            if (PickAttunedGemGcd(frame, level, gauge.AttunementType, hits5, moving, swift, native, forecast) is { Outcome: ResolverOutcome.Execute } urgentGem)
+                return urgentGem;
+        }
+
         // 4. 蛮神奥义与属性以太消耗（在召唤下一位蛮神前兑现，避免覆写）。
         if (canSpendCrimsonStrikeNow)
             return Hit(CrimsonStrike);
 
-        if (!frame.IsProactiveAttack
-            && autoCrimsonCyclone
-            && (!crimsonCycloneMeleeOnly || CanReachMelee(frame, target))
-            && Ready(frame, CrimsonCyclone, native, forecast))
+        if (CanUseCrimsonCyclone(frame, target, gauge, native, forecast, moving, context))
             return Hit(CrimsonCyclone);
 
         if (slipstreamSafe && Ready(frame, Slipstream, native, forecast))
@@ -366,14 +361,16 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, SummonerSettings.DungeonSaveBurst, true);
         var pack = DungeonTrashQuery.Measure(frame, target);
         var holdDungeonBurst = pack.IsDungeonTrash && saveBurst && !pack.HasHealthyPack();
+        var holdDyingBossBurst = IsDyingDungeonBoss(frame, target, pack, fightRemainingMs, saveBurst);
+        var holdLongBurst = holdDungeonBurst || holdDyingBossBurst;
 
         var rawSearingCd = SearingLightCooldown(frame);
         var searingCd = EffectiveSearingLightCooldown(rawSearingCd, nowMs, fightRemainingMs);
         var searingReady = !frame.BurstDisabled && level >= SearingLightLevel && Ready(frame, SearingLight);
         var waitForAllySearing = !frame.BurstDisabled && HasOverlappingPartySearingLight(frame, searingReady ? 0 : rawSearingCd);
 
-        // 1. 灼热之光（120 秒团辅）：遵守时间轴爆发窗、停手与双召唤避让；副本残血小怪保留。
-        if (searingReady && !holdDungeonBurst && !waitForAllySearing && !timelineBurstHold && !downtimeBurstHold
+        // 1. 灼热之光（120 秒团辅）：遵守时间轴爆发窗、停手与双召唤避让；副本残血小怪及极残血 Boss 保留。
+        if (searingReady && !holdLongBurst && !waitForAllySearing && !timelineBurstHold && !downtimeBurstHold
             && fightRemainingMs > 8_000
             && (gauge.SummonRemainingMs > 0 || DemiCooldown(frame) <= 2_500 || rawSearingCd == 0)
             && (frame.ExecutionWindow.SecondHalfOpen || frame.ExecutionWindow.CanSubmitIdleOgcd))
@@ -408,8 +405,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         if (Ready(frame, MountainBuster, native))
             return Strike(MountainBuster);
 
-        // 5. 能量吸收 / 能量抽取（60 秒填充以太超流；副本残血小怪保留）。
-        if (gauge.AetherflowStacks <= 0 && !holdDungeonBurst)
+        // 5. 能量吸收 / 能量抽取（60 秒填充以太超流；副本残血小怪及极残血 Boss 保留）。
+        if (gauge.AetherflowStacks <= 0 && !holdLongBurst)
         {
             if (hits5 >= 3 && Ready(frame, EnergySiphon, native))
                 return Strike(EnergySiphon);
@@ -417,18 +414,24 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
                 return Strike(EnergyDrain);
         }
 
-        // 6. 以太超流消耗：坏死爆发 / 溃烂爆发 / 痛苦核爆（为团辅适度攒层）。
+        // 6. 以太超流消耗：坏死爆发 / 溃烂爆发 / 痛苦核爆（灼热之光临近或二段窗待发时留豆，且防能量吸收溢出）。
         if (gauge.AetherflowStacks > 0)
         {
             var searingLeft = Remaining(frame, SearingLightStatus);
             var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
             var inBuff = searingLeft > 0 || raidBuffLeft > 0;
             var edCd = FrameQuery.Action(frame, EnergyDrain.Key)?.CooldownRemainingMs ?? 0;
+            var searingPending = !frame.BurstDisabled
+                && !holdLongBurst
+                && !downtimeBurstHold
+                && fightRemainingMs > 8_000
+                && level >= SearingLightLevel
+                && (searingCd is > 0 and <= 16_000 || (searingReady && !waitForAllySearing && !timelineBurstHold));
             var shouldPool = !frame.BurstDisabled
                 && !fightEnding
                 && !downtimeImminent
                 && !inBuff
-                && searingCd is > 0 and <= 16_000
+                && searingPending
                 && edCd > searingCd + 3_000;
 
             if (!shouldPool)
@@ -448,34 +451,52 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             return SelfOgcd(LuxSolaris);
         }
 
-        // 8. 即刻咏唱：优先配合螺旋气流，或在移动缺失瞬发时保底。
+        // 8. 即刻咏唱：非移动/条件安全时优先配合螺旋气流读条，移动时前瞻核验不抢占已有无损瞬发（P-06/P-13）。
+        var moving = frame.Player.IsMoving == true;
+        var hits8 = CircleHits(frame, target, UmbralFlareRadius, circleHits8);
+        var nextGcd = PickGcd(frame, target, hits5, hits8, forecast: true, context: context);
+        var nextGcdInstant = nextGcd.Outcome == ResolverOutcome.Execute
+            && FrameQuery.Action(frame, nextGcd.Intent.ActionKey)?.CastTimeMs is 0;
         var slipstreamWindowSafe = !holdDungeonBurst
             && (fightRemainingMs >= 6_000 || fightRemainingMs == long.MaxValue)
             && (nextDowntimeInMs == long.MaxValue || nextDowntimeInMs >= 6_000);
-        var swiftForGaruda = HasStatus(frame, GarudasFavorStatus) && slipstreamWindowSafe;
         var holdDemiForDowntime = nextDowntimeInMs is > 0 and <= DemiDowntimeHoldMs;
         var timelineHoldDemi = IsTimelineBurstHeld(nowMs, fightRemainingMs)
             && !frame.BurstDisabled
             && _timeline.NextAllowedBurstInMs(nowMs) <= 6_000;
-        var hasReadyDemiForMovement = gauge.SummonRemainingMs <= 0
-            && !holdDemiForDowntime && !timelineHoldDemi && !holdDungeonBurst && fightRemainingMs > 3_000
-            && PickDemiSummon(frame, level, native, forecast: false) is not null;
+        var hasReadyDemiForMovement = !frame.IsProactiveAttack
+            && gauge.SummonRemainingMs <= 0
+            && !holdDemiForDowntime && !timelineHoldDemi && !holdLongBurst && fightRemainingMs > 3_000
+            && PickDemiSummon(frame, level, native, forecast: true) is not null;
+        var swiftForGaruda = HasStatus(frame, GarudasFavorStatus)
+            && slipstreamWindowSafe
+            && !hasReadyDemiForMovement
+            && (FrameQuery.Action(frame, Slipstream.Key)?.CastTimeMs ?? SlipstreamCastMs) > 0
+            && Ready(frame, Slipstream, native, forecast: true);
         var hasReadyPrimalForMovement = gauge.Attunement == 0 && gauge.SummonRemainingMs <= 0
-            && (TryReadyResolvedAny(frame, SummonTopaz, native, forecast: false, out _)
-                || TryReadyResolvedAny(frame, SummonEmerald, native, forecast: false, out _)
-                || TryReadyResolvedAny(frame, SummonRuby, native, forecast: false, out _));
-        var hasReadyInstantForMovement = gauge.SummonRemainingMs > 0
-            || Remaining(frame, FurtherRuinStatus) > 0
+            && (TryReadyResolvedAny(frame, SummonTopaz, native, forecast: true, out _)
+                || TryReadyResolvedAny(frame, SummonEmerald, native, forecast: true, out _)
+                || TryReadyResolvedAny(frame, SummonRuby, native, forecast: true, out _));
+        var hasReadyInstantForMovement = nextGcdInstant
+            || gauge.SummonRemainingMs > 0
+            || (Remaining(frame, FurtherRuinStatus) > 0 && Ready(frame, RuinIV, native, forecast: true))
             || (gauge.Attunement > 0 && gauge.AttunementType is SummonerAttunement.Titan or SummonerAttunement.Garuda)
-            || Ready(frame, CrimsonCyclone, native)
-            || (Ready(frame, CrimsonStrike, native) && CanReachMelee(frame, target))
+            || CanUseCrimsonCyclone(frame, target, gauge, native, forecast: true, moving, context)
+            || (Ready(frame, CrimsonStrike, native, forecast: true) && CanReachMelee(frame, target))
             || hasReadyDemiForMovement
             || hasReadyPrimalForMovement
             || (FrameQuery.Action(frame, Ruin.Key)?.CastTimeMs is 0
-                && TryReadyResolvedAny(frame, Ruin, native, forecast: false, out _));
-        var movingWithoutInstant = frame.Player.IsMoving == true
+                && TryReadyResolvedAny(frame, Ruin, native, forecast: true, out _));
+        var hasCastableGcdWithSwift = (slipstreamWindowSafe && Ready(frame, Slipstream, native, forecast: true))
+            || (gauge.Attunement > 0 && gauge.AttunementType == SummonerAttunement.Ifrit
+                && PickAttunedGemGcd(frame, level, SummonerAttunement.Ifrit, hits5, moving: false, swift: true, native, forecast: true) is not null)
+            || TryReadyResolvedAny(frame, Outburst, native, forecast: true, out _)
+            || TryReadyResolvedAny(frame, Ruin, native, forecast: true, out _);
+        var movingWithoutInstant = moving
             && !hasReadyInstantForMovement
-            && !(pack.IsDungeonTrash && saveBurst && pack.IsDyingPack());
+            && hasCastableGcdWithSwift
+            && !(pack.IsDungeonTrash && saveBurst && pack.IsDyingPack())
+            && !holdDyingBossBurst;
         if ((swiftForGaruda || movingWithoutInstant)
             && Remaining(frame, SwiftcastStatus) == 0
             && Ready(frame, Swiftcast))
@@ -603,10 +624,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
             if (ally.ObjectId == 0 || ally.IsDead == true)
                 continue;
             if (ally.ObjectId != frame.Player.ObjectId
-                && !TargetQuery.IsReachableOrUnknown(frame, Rekindle.Key, ally.ObjectId))
-                continue;
-            if (ally.PositionYalms is not null
-                && FrameQuery.HitboxDistanceYalms(frame.Player, ally) is not <= SupportRange)
+                && !TargetQuery.CanReach(frame, Rekindle.Key, ally.ObjectId,
+                    ally.PositionYalms is null || FrameQuery.HitboxDistanceYalms(frame.Player, ally) is <= SupportRange))
                 continue;
             var pct = FrameQuery.HpPercent(ally) ?? 100;
             if (pct < lowestPct)
@@ -675,13 +694,6 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         return Math.Max(rawSearingCd, _timeline.NextAllowedBurstInMs(nowMs));
     }
 
-    internal static bool ReadBoolSetting(ICallbackContext? context, string key, bool fallback = true) =>
-        context is IResolverContext resolver
-            ? SettingQuery.ReadBoolOrDefault(resolver, key, fallback)
-            : context is not null && context.TryGetSetting(key, out var value) && value.Kind == SettingValueKind.Bool
-                ? value.Bool
-                : fallback;
-
     internal static bool TryState(ICombatFrame frame, out byte level, out SummonerGauge gauge)
     {
         gauge = frame.JobGauge?.Summoner ?? default;
@@ -715,7 +727,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         if (aimedAt is not { } candidate)
         {
             if (!TargetQuery.TryAttackTarget(frame, out target, out native, AttackRange)
-                || !TargetQuery.IsReachableOrUnknown(frame, Ruin.Key, target.ObjectId))
+                || !TargetQuery.CanReach(frame, Ruin.Key, target.ObjectId,
+                    FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > AttackRange))
             {
                 target = default;
                 native = null;
@@ -727,8 +740,44 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
 
         target = candidate;
         native = candidate.IsHostile == true ? null : candidate.ObjectId;
-        return TargetQuery.IsReachableOrUnknown(frame, Ruin.Key, target.ObjectId);
+        return TargetQuery.CanReach(frame, Ruin.Key, target.ObjectId,
+            FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > AttackRange);
     }
+
+    private static bool CanUseCrimsonCyclone(ICombatFrame frame, in EntitySnapshot target, in SummonerGauge gauge,
+        ulong? native, bool forecast, bool moving, ICallbackContext? context)
+    {
+        if (frame.IsProactiveAttack
+            || !SettingQuery.ReadBoolOrDefault(context, SummonerSettings.AutoCrimsonCyclone, true))
+            return false;
+
+        if (moving && SettingQuery.ReadBoolOrDefault(context, SummonerSettings.HoldCrimsonCycloneWhileMoving, true))
+        {
+            var ifritFavorLeft = Remaining(frame, IfritsFavorStatus);
+            var urgent = (ifritFavorLeft is > 0 and <= UrgentProcMs)
+                || (gauge.Attunement > 0 && gauge.AttunementType == SummonerAttunement.Ifrit
+                    && gauge.AttunementRemainingMs is > 0 and <= UrgentAttunementMs);
+            if (!urgent)
+                return false;
+        }
+
+        if (SettingQuery.ReadBoolOrDefault(context, SummonerSettings.CrimsonCycloneMeleeOnly, false)
+            && !CanReachMelee(frame, target))
+            return false;
+
+        return TargetQuery.CanReach(frame, CrimsonCyclone.Key, target.ObjectId,
+                FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > AttackRange)
+            && Ready(frame, CrimsonCyclone, native, forecast);
+    }
+
+    private static bool IsDyingDungeonBoss(ICombatFrame frame, in EntitySnapshot target, in DungeonPackMetrics pack,
+        long fightRemainingMs, bool saveBurst) =>
+        saveBurst
+        && frame.Encounter.IsDungeon == true
+        && fightRemainingMs == long.MaxValue
+        && target.IsDummy != true
+        && !pack.IsDungeonTrash
+        && FrameQuery.HpPercent(target) is <= 5;
 
     private static bool CanReachMelee(ICombatFrame frame, in EntitySnapshot target) =>
         TargetQuery.CanReach(frame, CrimsonStrike.Key, target, MeleeRange);

@@ -9,7 +9,18 @@ internal static class MachinistSettings
     public const string WildfireBossOnly = "wildfire-boss-only";
     public const string RobotBattery = "robot-battery";
     public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string AutoInterrupt = "auto-interrupt";
     public const string AutomaticRobotBattery = "auto";
+
+    public const string MutAutoInterruptOn = "mut.auto_interrupt.on";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutWildfireBossOnlyOn = "mut.wildfire_boss_only.on";
+    public const string MutWildfireBossOnlyOff = "mut.wildfire_boss_only.off";
+    public const string MutRobotBatteryAuto = "mut.robot_battery.auto";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
 
     public const string HotkeyTactician = "mit.party.tactician";
     public const string HotkeyDismantle = "mit.party.dismantle";
@@ -58,6 +69,14 @@ internal static class MachinistSettings
                 sectionKey: "ai.mch.section.combat", // 战斗控制
                 descriptionKey: "ai.mch.dungeon_save_burst_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                AutoInterrupt,
+                "ai.mch.auto_interrupt", // 自动打断可打断读条（伤头）
+                "ai.mch.short.auto_interrupt", // 自动打断
+                defaultValue: true,
+                sectionKey: "ai.mch.section.combat", // 战斗控制
+                descriptionKey: "ai.mch.auto_interrupt_hint",
+                includeInOverlay: true)
             .AddHotkey(
                 HotkeyTactician,
                 "ai.mch.hotkey.tactician", // 策动
@@ -79,6 +98,31 @@ internal static class MachinistSettings
                 new Binding(BindingKind.Command, HotkeyArmsLength),
                 iconActionId: MachinistActions.ArmsLength.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Head Graze on interruptible casts")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs and reserve 1 Drill/Reassemble charge for bosses")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddMutation(MutWildfireBossOnlyOn, WildfireBossOnly, SettingValue.FromBool(true), "Restrict automatic Wildfire to bosses and striking dummies")
+            .AddMutation(MutWildfireBossOnlyOff, WildfireBossOnly, SettingValue.FromBool(false), "Allow automatic Wildfire on any valid target")
+            .AddMutation(MutRobotBatteryAuto, RobotBattery, SettingValue.FromOptionKey(AutomaticRobotBattery), "Automatically summon Automaton Queen on burst or overcap")
+            .AddPreset(
+                PresetHighEnd,
+                MutDungeonSaveBurstOff,
+                MutWildfireBossOnlyOff,
+                MutRobotBatteryAuto,
+                MutAutoInterruptOn)
+            .AddPreset(
+                PresetDungeon,
+                MutDungeonSaveBurstOn,
+                MutWildfireBossOnlyOn,
+                MutRobotBatteryAuto,
+                MutAutoInterruptOn)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.mch.changelog.4_2_0.title",
+                "ai.mch.changelog.4_2_0.channel",
+                "ai.mch.changelog.4_2_0.dungeon",
+                "ai.mch.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

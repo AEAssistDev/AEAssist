@@ -49,6 +49,7 @@ public sealed class BardAiRotationEntry
     private bool _autoPotionEnabled = true;
     private bool _autoMitigationEnabled = true;
     private bool _holdApex;
+    private bool _autoInterruptEnabled = true;
     private bool _dungeonSaveBurst = true;
     private long _ironJawsSafetyMs = BardAiSettings.DefaultIronJawsSafetyMs;
     private byte _burstStartGcd = BardAiSettings.DefaultBurstStartGcd;
@@ -82,10 +83,12 @@ public sealed class BardAiRotationEntry
             .Command(commands.NaturesMinne, BardAiCommands.SpecNaturesMinne)
             .Command(commands.WardensPaean, BardAiCommands.SpecWardensPaean)
             .Command(commands.ArmsLength, BardAiCommands.SpecArmsLength)
+            .Command(commands.Interrupt, BardAiCommands.SpecInterrupt)
             .Command(BardAiCommands.CommandTroubadour, commands.Troubadour, BardAiCommands.SpecTroubadour)
             .Command(BardAiCommands.CommandNaturesMinne, commands.NaturesMinne, BardAiCommands.SpecNaturesMinne)
             .Command(BardAiCommands.CommandWardensPaean, commands.WardensPaean, BardAiCommands.SpecWardensPaean)
             .Command(BardAiCommands.CommandArmsLength, commands.ArmsLength, BardAiCommands.SpecArmsLength)
+            .Command(BardAiCommands.CommandInterrupt, commands.Interrupt, BardAiCommands.SpecInterrupt)
             .Command(BardAiCommands.CommandCutSong, commands.CutSong, BardAiCommands.SpecCutSong)
             .Command(BardAiCommands.CommandSetDotMode, commands.SetDotMode, BardAiCommands.SpecSetDotMode)
             .Command(BardAiCommands.CommandHoldApex, commands.HoldApex, BardAiCommands.SpecHoldApex)
@@ -215,39 +218,33 @@ public sealed class BardAiRotationEntry
             _dotSettingEnabled,
             _ironJawsSafetyMs,
             _burstStartGcd,
-            _dungeonSaveBurst);
+            _dungeonSaveBurst,
+            _autoInterruptEnabled);
 
     private void SyncSettings(ICallbackContext? context, BardControl control, bool frameBurstDisabled)
     {
         if (context is null)
             return;
 
-        if (context.TryGetSetting(BardAiSettings.DotEnabled, out var dotVal) && dotVal.Kind == SettingValueKind.Bool)
-            _dotSettingEnabled = dotVal.Bool;
-
-        if (context.TryGetSetting(BardAiSettings.AutoPotion, out var autoPotionVal) && autoPotionVal.Kind == SettingValueKind.Bool)
-            _autoPotionEnabled = autoPotionVal.Bool;
-
-        if (context.TryGetSetting(BardAiSettings.AutoMitigation, out var autoMitVal) && autoMitVal.Kind == SettingValueKind.Bool)
-            _autoMitigationEnabled = autoMitVal.Bool;
-
-        if (context.TryGetSetting(BardAiSettings.HoldApex, out var holdApexVal) && holdApexVal.Kind == SettingValueKind.Bool)
-            _holdApex = holdApexVal.Bool;
-
-        if (context.TryGetSetting(BardAiSettings.DungeonSaveBurst, out var saveBurstVal) && saveBurstVal.Kind == SettingValueKind.Bool)
-            _dungeonSaveBurst = saveBurstVal.Bool;
+        _dotSettingEnabled = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.DotEnabled, _dotSettingEnabled);
+        _autoPotionEnabled = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.AutoPotion, _autoPotionEnabled);
+        _autoMitigationEnabled = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.AutoMitigation, _autoMitigationEnabled);
+        _holdApex = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.HoldApex, _holdApex);
+        _autoInterruptEnabled = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.AutoInterrupt, _autoInterruptEnabled);
+        _dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.DungeonSaveBurst, _dungeonSaveBurst);
 
         if (context.TryGetSetting(BardAiSettings.IronJawsSafety, out var safetyVal) && safetyVal.Kind == SettingValueKind.FiniteDouble)
             _ironJawsSafetyMs = BardAiSettings.ClampSafetyMs(safetyVal.Number);
 
         var burstStart = BardAiSettings.DefaultBurstStartGcd;
-        if (context.TryGetSetting(BardAiSettings.Opener, out var openerVal) && openerVal.Kind == SettingValueKind.OptionKey)
-            burstStart = OpenerToBurstStartGcd(openerVal.Text);
+        var opener = SettingQuery.ReadOptionOrDefault(context, BardAiSettings.Opener, string.Empty);
+        if (opener.Length > 0)
+            burstStart = OpenerToBurstStartGcd(opener);
         else if (context.TryGetSetting(BardAiSettings.BurstStartGcd, out var burstGcdVal) && burstGcdVal.Kind == SettingValueKind.FiniteDouble)
             burstStart = BardAiSettings.ClampBurstStartGcd((long)Math.Round(burstGcdVal.Number));
         _burstStartGcd = burstStart;
 
-        ulong bannedMask = 0;
+        var bannedMask = control.BannedActions;
         if (context.TryGetSetting(BardAiSettings.BannedActions, out var bannedVal)
             && bannedVal.Kind == SettingValueKind.OrderedUniqueList
             && bannedVal.Items is { } items)

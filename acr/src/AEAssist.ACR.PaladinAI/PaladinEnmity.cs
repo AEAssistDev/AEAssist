@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Paladin.PaladinActions;
 using static AEAssist4.Jobs.Paladin.PaladinJobFacts;
@@ -9,6 +10,9 @@ internal static class PaladinEnmity
 {
     public static ResolverResult Pull(ICombatFrame frame, IResolverContext context)
     {
+        if (ChannelGuard.HoldIfChanneling(frame, PassageOfArmsStatus) is { } channelHold)
+            return channelHold;
+
         if (!Enabled(frame, context) || !PaladinPolicy.TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
@@ -19,14 +23,23 @@ internal static class PaladinEnmity
     }
 
     public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context) =>
-        Enabled(frame, context) && PaladinPolicy.TryLevel(frame, out var level) ? PickGcd(frame, level) : ResolverResult.NoDecision;
+        ChannelGuard.HoldIfChanneling(frame, PassageOfArmsStatus) is { } channelHold
+            ? channelHold
+            : Enabled(frame, context) && PaladinPolicy.TryLevel(frame, out var level)
+                ? PickGcd(frame, level)
+                : ResolverResult.NoDecision;
 
     public static ResolverResult IdleOgcd(ICombatFrame frame, IResolverContext context) =>
-        frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
-            ? PickOgcd(frame, context, beyondShieldLob: true)
-            : ResolverResult.NoDecision;
+        ChannelGuard.HoldIfChanneling(frame, PassageOfArmsStatus) is { } channelHold
+            ? channelHold
+            : frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
+                ? PickOgcd(frame, context, beyondShieldLob: true)
+                : ResolverResult.NoDecision;
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context) => PickOgcd(frame, context, beyondShieldLob: false);
+    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context) =>
+        ChannelGuard.HoldIfChanneling(frame, PassageOfArmsStatus) is { } channelHold
+            ? channelHold
+            : PickOgcd(frame, context, beyondShieldLob: false);
 
     private static ResolverResult PickOgcd(ICombatFrame frame, IResolverContext context, bool beyondShieldLob)
     {
@@ -59,7 +72,8 @@ internal static class PaladinEnmity
     }
 
     private static bool Enabled(ICombatFrame frame, IResolverContext context) =>
-        context.ReadBool(PaladinSettings.AutoPull) && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
+        SettingQuery.ReadBoolOrDefault(context, PaladinSettings.AutoPull, false)
+        && TargetSelection.IsDungeonTrashPhase(frame.Encounter);
 
     private static ResolverResult PickGcd(ICombatFrame frame, byte level)
     {

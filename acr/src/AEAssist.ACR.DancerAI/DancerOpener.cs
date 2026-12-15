@@ -38,7 +38,7 @@ internal static class DancerOpener
 
         if (context.StepKey == PartnerStep)
         {
-            if (!DancerPolicy.ReadBoolSetting(context, DancerSettings.AutoPartner)
+            if (!SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true)
                 || level < ClosedPositionLevel
                 || gauge.IsDancing
                 || DancerPolicy.HasStatus(frame, ClosedPositionStatus)
@@ -75,7 +75,7 @@ internal static class DancerOpener
         }
 
         // 归零前完成标准舞步结束或直接起手
-        if (!DancerPolicy.ReadBoolSetting(context, AutoPull))
+        if (!SettingQuery.ReadBoolOrDefault(context, AutoPull, true))
             return PlanStepResult.Skip;
 
         if (remaining > PullLeadMs)

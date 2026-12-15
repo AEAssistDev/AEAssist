@@ -98,33 +98,35 @@ internal sealed class SagePolicy
             return ResolverResult.NoDecision;
 
         var allies = new SageParty(frame);
-        var heal = context.ReadBool(SageSettings.Heal);
-        var autoKardia = context.ReadBool(SageSettings.AutoKardia);
+        var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
+        var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
+        var esuna = SettingQuery.ReadBoolOrDefault(context, SageSettings.Esuna, true);
+        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Sage;
         var timelineNowMs = GetTimelineNowMs(frame);
 
         if (frame.ExecutionWindow.CanSubmitOgcd
-            && SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: true, _timeline, timelineNowMs) is not null)
+            && SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: true, _timeline, timelineNowMs, dungeonSaveBurst) is not null)
         {
             return ResolverResult.NoDecision;
         }
 
         if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
-        if (context.ReadBool(SageSettings.Esuna) && SageCleanse.Select(frame, allies) is { } cleanse)
+        if (esuna && SageCleanse.Select(frame, allies) is { } cleanse)
             return cleanse;
         if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
             return healing;
 
-        if (SageDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
+        if (SageDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
-            if (SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleHeal)
+            if (SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (SageDamage.Ogcd(frame, level, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (SageDamage.Ogcd(frame, level, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
@@ -138,12 +140,13 @@ internal sealed class SagePolicy
             return ResolverResult.NoDecision;
 
         var allies = new SageParty(frame);
-        var heal = context.ReadBool(SageSettings.Heal);
-        var autoKardia = context.ReadBool(SageSettings.AutoKardia);
+        var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
+        var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
+        var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Sage;
         var timelineNowMs = GetTimelineNowMs(frame);
-        var result = SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs)
-            ?? SageDamage.Ogcd(frame, level, _timeline, timelineNowMs);
+        var result = SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs, dungeonSaveBurst)
+            ?? SageDamage.Ogcd(frame, level, _timeline, timelineNowMs, dungeonSaveBurst);
 
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sge-ogcd", result.Intent.ActionKey);

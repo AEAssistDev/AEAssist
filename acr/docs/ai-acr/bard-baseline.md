@@ -23,24 +23,25 @@
 
 ### oGCD 优先级链（`BardOgcdRules`）
 
-0. **倒计时预拉守卫（`ogcd.pre-pull-guard`）**：倒计时期间（`PrePullOpenMs > 0`）返回 `StopLane`，禁止提交任何战歌、爆发或伤害能力技。
-1. **防御与职能请求**：响应时间轴或命令下发的 `行吟`、`大地神的抒情恋歌`、`光阴神的礼赞凯歌`、`亲疏自行`（3s 窗口）。
-2. **爆发药**：双团辅落地且剩余 ≥ 10s，或起手猛者已开（剩余 ≥ 16s）且 `战斗之声` CD ≤ 3s（起手 3800ms 顺插，兼具前移 `纷乱箭` 与全覆盖爆发窗效果）时自动饮用，内置 2000ms 防重交。
-3. **切歌前完美音调泄栈**：放浪神临近切歌/到期（≤ 3s 或切点前 800ms）、Boss 即将不可选中（≤ 2.5s）、战斗倒数（≤ 2.5s）或收到强切命令时，≥ 1 层诗心先打 `完美音调` 再切歌。
-4. **战歌硬 120s 循环**：`放浪神的小步舞曲（43s）→ 贤者的叙事谣（43s）→ 军神的赞美歌（34s）`，无歌立即起唱；战斗剩余 > 12s 且爆发已开或 ≤ 3s 将开时允许军神提前切入放浪神对齐爆发；首选歌在 CD 且当前歌 ≤ 1.5s 时回退其余可用战歌，保持零断档。
-5. **爆发窗头对齐**：`猛者强击 → 战斗之声 → 光明神的最终乐章 → 纷乱箭`（停手 ≤ 3.5s 或终战 ≤ 2.5s 时跳过 `纷乱箭`），受框架爆发开关、限时抑制、时间轴 `BurstWindows` 与死亡恢复爆发锁约束。
-6. **完美音调**：放浪神下满 3 层诗心立即泄出。
-7. **九天连箭**：战歌激活期间卡 CD 使用（保持起手 1.3s + 16.3s 双九天进窗）；战斗剩余 > 5s 且爆发头待落齐时短暂避让，贤者期若 `碎心箭`/`死亡箭雨` 已满 3 层则先让路防 7.5s 暴击刷新溢出。
-8. **侧风诱导箭**：卡 CD 使用（爆发未封锁、战斗剩余 > 8s 且爆发头未落齐或距下轮爆发 ≤ 10s 时暂缓对齐爆发）。
-9. **碎心箭 / 死亡箭雨**：≥ 2 目标（5y 圆）切换 `死亡箭雨`；接近满层（3 层或 2 层且下层 ≤ 3s）立即防溢出、终战 ≤ 12s 或停手 ≤ 3s 倾泻；贤者期（剩余 > 3s）自由消费以吃满 7.5s 暴击刷新；军神期距爆发 ≤ 36s 且非溢出时攒层，待满爆发 / 团辅窗口开启（且爆发头落齐）后倾泻进高倍率增伤窗。
+0. **防御与职能请求（`ogcd.defensive-request`）**：响应时间轴或命令下发的 `行吟`、`大地神的抒情恋歌`、`光阴神的礼赞凯歌`、`亲疏自行`（3s 窗口）。
+1. **倒计时预拉守卫（`ogcd.pre-pull-guard`）**：倒计时期间（`PrePullOpenMs > 0`）返回 `StopLane`，禁止提交任何战歌、爆发或伤害能力技。
+2. **自动打断（`ogcd.auto-interrupt`）**：开启 `auto-interrupt` 且未禁用 `伤头` 时，经 `InterruptQuery.TryInterrupt` 打断 25m 内可打断敌对读条。
+3. **爆发药**：双团辅落地且剩余 ≥ 10s，或起手猛者已开（剩余 ≥ 16s）且 `战斗之声` CD ≤ 3s（起手 3800ms 顺插，兼具前移 `纷乱箭` 与全覆盖爆发窗效果）时自动饮用，内置 2000ms 防重交。
+4. **切歌前完美音调泄栈**：放浪神临近切歌/到期（≤ 3s 或切点前 800ms）、Boss 即将不可选中（≤ 2.5s）、战斗倒数（≤ 2.5s）或收到强切命令时，≥ 1 层诗心先打 `完美音调` 再切歌。
+5. **战歌硬 120s 循环**：`放浪神的小步舞曲（43s）→ 贤者的叙事谣（43s）→ 军神的赞美歌（34s）`，无歌立即起唱；战斗剩余 > 12s 且爆发已开或 ≤ 3s 将开时允许军神提前切入放浪神对齐爆发；首选歌在 CD 且当前歌 ≤ 1.5s 时回退其余可用战歌，保持零断档。
+6. **爆发窗头对齐**：`猛者强击 → 战斗之声 → 光明神的最终乐章 → 纷乱箭`（停手 ≤ 3.5s 或终战 ≤ 2.5s 时跳过 `纷乱箭`），受框架爆发开关、限时抑制、时间轴 `BurstWindows` 与死亡恢复爆发锁约束。
+7. **完美音调**：放浪神下满 3 层诗心立即泄出。
+8. **九天连箭**：战歌激活期间卡 CD 使用（保持起手 1.3s + 16.3s 双九天进窗）；战斗剩余 > 5s 且爆发头待落齐时短暂避让，贤者期若 `碎心箭`/`死亡箭雨` 已满 3 层则先让路防 7.5s 暴击刷新溢出。
+9. **侧风诱导箭**：卡 CD 使用（爆发未封锁、战斗剩余 > 8s 且爆发头未落齐或距下轮爆发 ≤ 10s 时暂缓对齐爆发）。
+10. **碎心箭 / 死亡箭雨**：≥ 2 目标（5y 圆）切换 `死亡箭雨`；接近满层（3 层或 2 层且下层 ≤ 3s）立即防溢出、终战 ≤ 12s 或停手 ≤ 3s 倾泻；贤者期（剩余 > 3s）自由消费以吃满 7.5s 暴击刷新；军神期距爆发 ≤ 36s 且非溢出时攒层，待满爆发 / 团辅窗口开启（且爆发头落齐）后倾泻进高倍率增伤窗。
 
 ## 设置、控制、三大浮窗与时间轴联动
 
 - **三大独立浮窗（`BardAiSettings` + `AcrStandardUiBuilder`）**：
   - **Popup 1（`hotkeys` 图标热键栏）**：5 个单技能热键（`mit.party.troubadour` 行吟、`util.anti_kb` 亲疏自行、`mit.party.natures_minne` 大地神、`util.cleanse.wardens_paean` 光阴神、`bard.potion` 手动爆发药）与 3 个复合宏热键（`bard.emergency_ceasefire` 紧急停火、`bard.cut_song` 强切下首歌、`bard.restore_defaults` 恢复默认控制）；并保留 `ai.burst.*` / `ai.dot.*` 兼容键盘热键。
-  - **Popup 2（`controls` 无圆点胶囊开关栏）**：除框架开关外，提供 4 个带短标签开关——`dot`（`DoT`）、`auto_potion`（`爆发药`）、`auto_mitigation`（`自动减伤`）、`hold_apex`（`留绝峰`）。
-  - **Popup 3（ACR 总览 + `BardDebugPanel`）**：含结构化更新日志 `Changelog`、分段设置（`opener`、`burst_start_gcd`、`ban`、`lock_seconds`、`iron_jaws_safety`，`BurstShot` 不可禁用）以及可内嵌/弹出独立浮窗的 `BardDebugPanel`（战歌进度条、爆发状态/CD、灵魂之声/诗心/尾音、主副目标 DoT 计时、近期优先级轨迹与采集开关）。
-- **时间轴联动与参数化命令（`BardTimelineState` / `BardAiCommands`）**：每帧按引用对比零分配同步 `ICombatTimeline.Current`，消费 `BurstWindows`、`DotBlacklist`、不可选中 `Segments`；提供带 `CommandSpec` 的命令 `bard.cut_song(target?)`、`bard.suppress_burst(seconds?)`、`bard.suppress_dot(seconds?)`、`bard.set_dot_mode(mode)`、`bard.hold_apex(hold)`、`bard.emergency_ceasefire`、`bard.restore_defaults`、`bard.potion` 及防御命令。
+  - **Popup 2（`controls` 无圆点胶囊开关栏）**：除框架开关外，提供 5 个带短标签开关——`dot`（`DoT`）、`auto_potion`（`爆发药`）、`auto_mitigation`（`自动减伤`）、`hold_apex`（`留绝峰`）、`auto-interrupt`（`自动打断`）。
+  - **Popup 3（ACR 总览 + `BardDebugPanel`）**：含结构化更新日志 `Changelog`、分段设置（`opener`、`dungeon-save-burst`、`ban`、`lock_seconds`、`iron_jaws_safety`，`BurstShot` 不可禁用）、三套预设（`preset.restore` 恢复默认、`preset.high_end` 高难、`preset.dungeon` 四人本）以及可内嵌/弹出独立浮窗的 `BardDebugPanel`（战歌进度条、爆发状态/CD、灵魂之声/诗心/尾音、主副目标 DoT 计时、近期优先级轨迹与采集开关）。
+- **时间轴联动与参数化命令（`BardTimelineState` / `BardAiCommands`）**：每帧按引用对比零分配同步 `ICombatTimeline.Current`，消费 `BurstWindows`、`DotBlacklist`、不可选中 `Segments`；提供带 `CommandSpec` 的命令 `bard.cut_song(target?)`、`bard.suppress_burst(seconds?)`、`bard.suppress_dot(seconds?)`、`bard.set_dot_mode(mode)`、`bard.hold_apex(hold)`、`bard.emergency_ceasefire`、`bard.restore_defaults`、`bard.potion`、`util.interrupt` 及防御命令。
 - **实时命名事实（`OnUpdate` 零分配发布）**：每帧发布 `bard.active_song`（`"none"`/`"wm"`/`"mb"`/`"ap"`）、`bard.song_remaining_ms`、`bard.soul_voice`、`bard.repertoire`、`bard.in_burst` 供 C# 时间轴脚本 `TryGetFact` 读取。
 - **死亡恢复（`BardRuntimeState`）**：死前已开爆发或部分爆发进入长 CD 时，复活后锁定爆发直至下一轮 120s 周期或新爆发窗开启。
 

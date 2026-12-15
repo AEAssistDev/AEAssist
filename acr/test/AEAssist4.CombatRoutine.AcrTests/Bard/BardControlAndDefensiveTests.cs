@@ -508,7 +508,13 @@ public sealed class BardControlAndDefensiveTests
         var controlsPane = Assert.Single(ui.Panes, p => p.Key == BardAiSettings.OverlayPaneControls);
         var hotkeysPane = Assert.Single(ui.Panes, p => p.Key == BardAiSettings.OverlayPaneHotkeys);
         Assert.Equal(
-            [BardAiSettings.DotEnabled, BardAiSettings.AutoPotion, BardAiSettings.AutoMitigation, BardAiSettings.HoldApex],
+            [
+                BardAiSettings.DotEnabled,
+                BardAiSettings.AutoPotion,
+                BardAiSettings.AutoMitigation,
+                BardAiSettings.HoldApex,
+                BardAiSettings.AutoInterrupt,
+            ],
             controlsPane.ItemKeys);
         Assert.Equal(8, hotkeysPane.ItemKeys.Count);
         Assert.All(controlsPane.ItemKeys, key =>
@@ -579,6 +585,161 @@ public sealed class BardControlAndDefensiveTests
             ogcd2g = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, ctx2g, control);
         }));
         Assert.Equal(BardActions.Of(BardAction.RagingStrikes).Key, ogcd2g.Intent.ActionKey);
+    }
+
+    [Fact]
+    public void AutoInterruptWeavesHeadGrazeWhenEnabledAndRespectsToggleBanWardensPaeanAndCommand()
+    {
+        var (world, publisher) = CreateCombatWorld();
+        var castingEnemy = new EntitySnapshot(
+            TargetId, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 15), 1f, 0,
+            false, true, 1000, 2_000, true, true, false, true, 100_000, 100_000, 0, 0, null, IsDummy: false)
+        {
+            IsCastInterruptible = true,
+        };
+        world.SetEntities(new[]
+        {
+            new SimEntity(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new SimEntity(castingEnemy, "Caster"),
+        });
+
+        var entry = new BardAiRotationEntry();
+        var frozen = entry.Create().Freeze();
+        var interruptCmd = Assert.Single(frozen.Commands, c => c.Name == BardAiCommands.CommandInterrupt);
+        Assert.NotNull(interruptCmd.Spec);
+        Assert.Equal("utility", interruptCmd.Spec!.Category);
+
+        var control = new BardControl();
+        var commands = new BardAiCommands(control, host: null);
+
+        // 1. P-10 默认（context 为 null）：AutoInterrupt 默认开启，打断 25m 内可打断读条。
+        var (_, ogcdDefault) = Evaluate(world, publisher, entry, control);
+        Assert.Equal(ResolverOutcome.Execute, ogcdDefault.Outcome);
+        Assert.Equal(BardActions.Of(BardAction.HeadGraze).Key, ogcdDefault.Intent.ActionKey);
+        Assert.Equal(ActionTarget.ForObjectId(TargetId), ogcdDefault.Intent.Target);
+
+        // 2. 显式关闭 auto-interrupt 开关：不再自动插伤头，但 util.interrupt 命令仍可手动打断。
+        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [BardAiSettings.AutoInterrupt] = SettingValue.FromBool(false),
+        });
+        world.Advance(100);
+        ResolverResult ogcdDisabled = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            ogcdDisabled = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, disabledCtx, control);
+            var cmdRes = commands.Interrupt(frame, CommandContext(0f));
+            Assert.Equal(NamedCommandOutcome.Execute, cmdRes.Outcome);
+            Assert.Equal(BardActions.Of(BardAction.HeadGraze).Key, cmdRes.Intent.ActionKey);
+            Assert.Equal(ActionTarget.ForObjectId(TargetId), cmdRes.Intent.Target);
+        }));
+        Assert.NotEqual(BardActions.Of(BardAction.HeadGraze).Key, ogcdDisabled.Intent.ActionKey);
+
+        // 3. 禁用列表包含 head-graze 时跳过自动打断（覆盖控制掩码与 ResolverContext 两种注入路径）；有光阴神防御请求时优先执行光阴神。
+        var enabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [BardAiSettings.AutoInterrupt] = SettingValue.FromBool(true),
+        });
+        control.ApplySettings(
+            burstDisabled: false,
+            dotDisabled: false,
+            bannedMask: BardControl.ParseBannedActions(["head-graze"]));
+        world.Advance(100);
+        ResolverResult ogcdBanned = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            ogcdBanned = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, enabledCtx, control);
+        }));
+        Assert.NotEqual(BardActions.Of(BardAction.HeadGraze).Key, ogcdBanned.Intent.ActionKey);
+
+        var bannedCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            [BardAiSettings.AutoInterrupt] = SettingValue.FromBool(true),
+            [BardAiSettings.BannedActions] = SettingValue.FromOrderedUniqueList(["head-graze"]),
+        });
+        control.ApplySettings(burstDisabled: false, dotDisabled: false, bannedMask: 0);
+        world.Advance(100);
+        ResolverResult ogcdBannedByContext = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            ogcdBannedByContext = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, bannedCtx, control);
+        }));
+        Assert.NotEqual(BardActions.Of(BardAction.HeadGraze).Key, ogcdBannedByContext.Intent.ActionKey);
+
+        control.ApplySettings(burstDisabled: false, dotDisabled: false, bannedMask: 0);
+        control.RequestDefensive(BardAction.WardensPaean, 3_000, world.MonotonicTimeMs);
+        world.Advance(100);
+        ResolverResult ogcdWardens = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            ogcdWardens = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, enabledCtx, control);
+        }));
+        Assert.Equal(BardActions.Of(BardAction.WardensPaean).Key, ogcdWardens.Intent.ActionKey);
+
+        // 4. 不可打断或超出 25m 射程时 util.interrupt 拒绝执行。
+        world.SetEntities(new[]
+        {
+            new SimEntity(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new SimEntity(castingEnemy with { IsCastInterruptible = false }, "Caster"),
+        });
+        world.Advance(100);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            Assert.Equal(NamedCommandOutcome.Rejected, commands.Interrupt(frame, CommandContext(0f)).Outcome);
+        }));
+
+        world.SetEntities(new[]
+        {
+            new SimEntity(new EntitySnapshot(PlayerId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0,
+                false, false, null, null, true, false, false, null, 100, 100, 10_000, 10_000, null), "SimPlayer"),
+            new SimEntity(castingEnemy with { PositionYalms = new Vector3(0, 0, 30) }, "OutOfRangeCaster"),
+        });
+        world.Advance(100);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            Assert.Equal(NamedCommandOutcome.Rejected, commands.Interrupt(frame, CommandContext(0f)).Outcome);
+        }));
+    }
+
+    [Fact]
+    public void DualPresetsAndRestorePresetAreDeclaredWithExpectedMutations()
+    {
+        var ui = BardAiSettings.Ui;
+
+        var restore = Assert.Single(ui.Presets, p => p.Key == BardAiSettings.PresetRestore);
+        Assert.Equal([BardAiSettings.MutDotOn, BardAiSettings.MutClearBan], restore.MutationKeys);
+
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == BardAiSettings.PresetHighEnd);
+        var highEndValues = ApplyPresetMutations(ui, highEnd);
+        Assert.True(highEndValues[BardAiSettings.DotEnabled].Bool);
+        Assert.True(highEndValues[BardAiSettings.AutoPotion].Bool);
+        Assert.True(highEndValues[BardAiSettings.AutoMitigation].Bool);
+        Assert.False(highEndValues[BardAiSettings.HoldApex].Bool);
+        Assert.True(highEndValues[BardAiSettings.AutoInterrupt].Bool);
+        Assert.False(highEndValues[BardAiSettings.DungeonSaveBurst].Bool);
+
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == BardAiSettings.PresetDungeon);
+        var dungeonValues = ApplyPresetMutations(ui, dungeon);
+        Assert.True(dungeonValues[BardAiSettings.DotEnabled].Bool);
+        Assert.False(dungeonValues[BardAiSettings.AutoPotion].Bool);
+        Assert.True(dungeonValues[BardAiSettings.AutoMitigation].Bool);
+        Assert.False(dungeonValues[BardAiSettings.HoldApex].Bool);
+        Assert.True(dungeonValues[BardAiSettings.AutoInterrupt].Bool);
+        Assert.True(dungeonValues[BardAiSettings.DungeonSaveBurst].Bool);
+    }
+
+    private static Dictionary<string, SettingValue> ApplyPresetMutations(RotationUi ui, NamedSettingPreset preset)
+    {
+        var result = new Dictionary<string, SettingValue>(StringComparer.Ordinal);
+        foreach (var mutKey in preset.MutationKeys)
+        {
+            var mut = Assert.Single(ui.Mutations, m => m.Key == mutKey);
+            result[mut.SettingKey] = mut.Value;
+        }
+
+        return result;
     }
 
     private static NamedCommandContext CommandContext(float lockSeconds, IReadOnlyDictionary<string, TimelineValue>? arguments = null) =>

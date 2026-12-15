@@ -68,6 +68,11 @@ internal static class GunbreakerCommands
         Category: "utility",
         UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
 
+    public static readonly CommandSpec SpecUtilInterrupt = new(
+        "Interrupt the current or nearest interruptible hostile cast with Interject within the next oGCD weave window.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
+
     public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context)
     {
         if (frame.Encounter.InCombat != true || !GunbreakerPolicy.TryLevel(frame, out _)
@@ -123,6 +128,12 @@ internal static class GunbreakerCommands
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, ArmsLength);
+
+    public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
+        GunbreakerPolicy.TryLevel(frame, out _)
+        && InterruptQuery.TryInterrupt(frame, Interject, MeleeRange) is { Outcome: ResolverOutcome.Execute } interrupt
+            ? NamedCommandResult.Execute(interrupt.Intent)
+            : NamedCommandResult.Rejected;
 
     private static NamedCommandResult AllyOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte minLevel)
     {

@@ -17,7 +17,9 @@
 - **能力技与技力转化**：
   - `声援`（`44904`，40 级）：魔兽技力不足 100 时，按 30 + 70 × 兽灵之心层数判断补充量。通常有层数且不溢出才使用，终战前优先凑够一次大招。
   - `鼓劲`（`44905`，28 级）：主人技力不足 100 时，按 40 + 70 × 御兽之心层数补充。50 级通常留至能补满 250，按生息与死灭选择相反属性的强化斧。终战前优先凑够一次出手。
-  - `释放`（`44890`，18 级）与 `借用`（`44895`，22 级）：在 `人兽同调`（`4601`）激活时自动穿插；`盾牌冲击`（`44893`，24 级）在超出近战范围突进、2 目标及以上 AoE 或非保留窗内按冷却穿插。
+  - `释放`（`44890`，18 级）与 `借用`（`44895`，22 级）：在 `人兽同调`（`4601`）激活时自动穿插；`盾牌冲击`（`44893`，24 级）在超出近战范围突进、目标周围 2 目标及以上 AoE（`TargetQuery.CountHostileInCircle`）或非保留窗内按冷却穿插。
+- **4 人本残血留爆发（`DungeonTrashQuery`）**：开启 `dungeon-save-burst`（默认开启）且处于 4 人本非首领小怪残血收尾（`IsDyingPack()`）时，保留大招（`SignatureMove`）、号角/同调爆发冷却（`Cheering`/`Encouragement`/`Release`/进攻向 `Borrow`/`ShieldBash`）、终结技（`FinalSting`）与耗技力兽心技强化斧，转交下波或首领；自保减伤（`BeastmasterDefense.Personal` / 防御向 `Borrow` / 防御向 `BeastTech`）与 `auto-capture` 不受阻断，高难、首领与木桩自动放行。
+- **安全设置与原生射程门控**：全链路统一使用 `SettingQuery.ReadBoolOrDefault` 读取布尔开关（P-10，空 `ResolverContext` 安全回退默认值），敌对技能射程统一使用 `TargetQuery.CanReach` 校验（P-11，原生返回 `false` 立即拦截，禁止 `withinRange || ...` 短路）。
 
 ## 防御、捕获与控制面
 
@@ -32,6 +34,8 @@
   - `use-final-sting`（默认关闭）：时间轴终战前（`<= 2 * gcdMs`）使用 `最后一击`（`44891`）收尾。
   - `auto-beast-tech`（默认关闭）：持有借用本能时自动在 GCD 施放 `魔兽技`（`44886`）。
   - `potion`（默认关闭）：团辅/爆发窗使用力量药。
+  - `dungeon-save-burst`（默认开启）：4 人本残血小怪保留大招/号角爆发冷却与终结技。
+  - **模式预设**：提供 `preset.high_end`（开启自动召唤，关闭 `dungeon-save-burst` 与 `auto-capture`）与 `preset.dungeon`（开启自动召唤与 `dungeon-save-burst`，关闭爆发药与 `use-final-sting`）。
   - 热键：`Ctrl+Alt+1/2/3`（一至三号兽笛）、`Ctrl+Alt+B`（借用本能）。
 
 ## Lv 50 多场景回归门禁（`BeastmasterStrategyBenchmarkTests`）

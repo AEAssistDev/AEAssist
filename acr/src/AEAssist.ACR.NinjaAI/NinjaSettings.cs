@@ -18,10 +18,20 @@ internal static class NinjaSettings
     public const string HotkeyTrueNorth = "util.true_north";
     public const string HotkeyArmsLength = "util.anti_kb";
 
+    public const string MutCountdownPullOn = "mut.countdown_pull.on";
+    public const string MutAutoHideOn = "mut.auto_hide.on";
+    public const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
+    public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutPotionOff = "mut.potion.off";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
+
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
 
-    /// <summary>忍者声明的完整 UI、热键、更新日志与浮层窗格。</summary>
+    /// <summary>忍者声明的完整 UI、热键、变更、预设、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
 
     private static RotationUi BuildUi() =>
@@ -94,6 +104,30 @@ internal static class NinjaSettings
                 new Binding(BindingKind.Command, HotkeyArmsLength),
                 iconActionId: NinjaActions.ArmsLength.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutCountdownPullOn, CountdownPull, SettingValue.FromBool(true), "Enable pre-pull Suiton countdown opener")
+            .AddMutation(MutAutoHideOn, AutoHide, SettingValue.FromBool(true), "Enable out-of-combat Hide mudra refresh")
+            .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable automatic True North positional guard")
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst dexterity potion")
+            .AddPreset(
+                PresetHighEnd,
+                MutCountdownPullOn,
+                MutAutoHideOn,
+                MutAutoTrueNorthOn,
+                MutDungeonSaveBurstOff)
+            .AddPreset(
+                PresetDungeon,
+                MutAutoHideOn,
+                MutAutoTrueNorthOn,
+                MutDungeonSaveBurstOn,
+                MutPotionOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.nin.changelog.4_2_0.title",
+                "ai.nin.changelog.4_2_0.dungeon",
+                "ai.nin.changelog.4_2_0.fixes")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

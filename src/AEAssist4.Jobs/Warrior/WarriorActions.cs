@@ -37,6 +37,7 @@ public static class WarriorActions
     // 供职业定义提供守护事实；自动施放由宿主共通技能决定。
     internal static readonly ActionCatalogEntry Defiance = Ogcd("defiance", 48);
     public static readonly ActionCatalogEntry Provoke = Ogcd("provoke", 7533, Hostile);
+    public static readonly ActionCatalogEntry Interject = Ogcd("interject", 7538, Hostile);
     public static readonly ActionCatalogEntry Intuition = Ogcd("raw-intuition", 3551, replace: true);
     public static readonly ActionCatalogEntry NascentFlash = Ogcd("nascent-flash", 16464, Friendly);
     public static readonly ActionCatalogEntry Equilibrium = Ogcd("equilibrium", 3552);
@@ -53,7 +54,7 @@ public static class WarriorActions
     public static readonly ActionCatalog Catalog = new([
         HeavySwing, Maim, StormsPath, StormsEye, Tomahawk, Overpower, Tempest, SingleSpender, AreaSpender,
         InnerChaos, ChaoticCyclone, Rend, Ruination, Burst, Infuriate, Wrath, Upheaval, Orogeny, Onslaught,
-        Provoke, Intuition, NascentFlash, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, ArmsLength, Potion
+        Provoke, Interject, Intuition, NascentFlash, Equilibrium, Thrill, Rampart, Vengeance, Holmgang, Shake, Reprisal, Shirk, ArmsLength, Potion
     ]);
 
     // 职业升级允许替换；原初的混沌和原初的怒震各有自己的动作键。

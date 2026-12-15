@@ -10,6 +10,15 @@ internal static class DragoonSettings
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
     public const string DungeonSaveBurst = "dungeon-save-burst";
+    public const string HoldJumpWhileMoving = "hold-jump-moving";
+
+    public const string PresetHighEnd = "preset.high_end";
+    public const string PresetDungeon = "preset.dungeon";
+
+    private const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
+    private const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    private const string MutHoldJumpMovingOn = "mut.hold_jump_moving.on";
+    private const string MutPotionOff = "mut.potion.off";
 
     public const string OverlayPaneControls = "controls";
     public const string OverlayPaneHotkeys = "hotkeys";
@@ -45,6 +54,12 @@ internal static class DragoonSettings
                 sectionKey: "ai.drg.section.dungeon", // 副本与日随
                 descriptionKey: "ai.drg.dungeon_save_burst_hint",
                 includeInOverlay: true)
+            .AddToggleSetting(
+                HoldJumpWhileMoving,
+                "ai.drg.hold_jump_moving", // 移动时暂缓跳跃位移
+                defaultValue: true,
+                sectionKey: "ai.drg.section.combat", // 战斗与爆发
+                descriptionKey: "ai.drg.hold_jump_moving_hint")
             .AddHotkey(
                 DragoonCommands.CommandMitPartyFeint,
                 "ai.drg.hotkey.feint", // 牵制
@@ -66,6 +81,26 @@ internal static class DragoonSettings
                 new Binding(BindingKind.Command, DragoonCommands.CommandUtilAntiKb),
                 iconActionId: ArmsLength.CanonicalId,
                 includeInOverlay: true)
+            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
+            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddMutation(MutHoldJumpMovingOn, HoldJumpWhileMoving, SettingValue.FromBool(true), "Hold gap-closing and high-lock jumps while moving")
+            .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
+            .AddPreset(
+                PresetHighEnd,
+                MutDungeonSaveBurstOff,
+                MutHoldJumpMovingOn)
+            .AddPreset(
+                PresetDungeon,
+                MutDungeonSaveBurstOn,
+                MutHoldJumpMovingOn,
+                MutPotionOff)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-15",
+                "ai.drg.changelog.4_2_0.title",
+                "ai.drg.changelog.4_2_0.rotation",
+                "ai.drg.changelog.4_2_0.safety",
+                "ai.drg.changelog.4_2_0.presets")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-11",

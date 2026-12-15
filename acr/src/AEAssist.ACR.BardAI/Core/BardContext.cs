@@ -21,7 +21,8 @@ public readonly ref struct BardContext
         bool dotSettingEnabled,
         long ironJawsSafetyMs,
         byte burstStartGcd,
-        bool dungeonSaveBurst = true)
+        bool dungeonSaveBurst = true,
+        bool autoInterruptEnabled = true)
     {
         Frame = frame;
         ResolverContext = resolverContext;
@@ -63,6 +64,7 @@ public readonly ref struct BardContext
         AutoPotionEnabled = control.AutoPotionEnabled;
         AutoMitigationEnabled = control.AutoMitigationEnabled;
         HoldApex = control.HoldApex;
+        AutoInterruptEnabled = SettingQuery.ReadBoolOrDefault(resolverContext, BardAiSettings.AutoInterrupt, autoInterruptEnabled);
         DungeonSaveBurst = SettingQuery.ReadBoolOrDefault(resolverContext, BardAiSettings.DungeonSaveBurst, dungeonSaveBurst);
         SaveBurstOnDyingTrash = targets.Pack.IsDungeonTrash && DungeonSaveBurst && targets.Pack.IsDyingPack();
         SkipDotOnLargeTrashPack = targets.Pack.IsDungeonTrash && DungeonSaveBurst && targets.Pack.AliveCombatEnemies >= 4;
@@ -146,6 +148,7 @@ public readonly ref struct BardContext
     public bool AutoPotionEnabled { get; }
     public bool AutoMitigationEnabled { get; }
     public bool HoldApex { get; }
+    public bool AutoInterruptEnabled { get; }
     public bool DungeonSaveBurst { get; }
     public bool SaveBurstOnDyingTrash { get; }
     public bool SkipDotOnLargeTrashPack { get; }
@@ -178,6 +181,13 @@ public readonly ref struct BardContext
             return false;
 
         ref readonly var entry = ref BardActions.EntryOf(action);
+        if (entry.TargetCompatibility == ActionTargetCompatibility.Hostile)
+        {
+            var reachTargetId = targetOverrideObjectId ?? (Targets.HasPrimary ? Targets.Primary.ObjectId : 0UL);
+            if (reachTargetId != 0 && !TargetQuery.IsReachableOrUnknown(Frame, entry.Key, reachTargetId))
+                return false;
+        }
+
         var state = FrameQuery.Action(Frame, entry.Key);
         var nativeTarget = targetOverrideObjectId is null ? Targets.NativeTargetObjectId : null;
         return ActionReadyQuery.TryReadyResolved(state, in entry, Frame.AoeDisabled, out var resolvedId)

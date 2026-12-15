@@ -849,6 +849,176 @@ public sealed class NinjaCombatRunTests
         Assert.Equal(ResolverOutcome.Execute, frozen.ResolverHandlers["Pull:ninja-pull"](pullFrame, resolverCtx).Outcome);
     }
 
+    [Fact]
+    public void SettledDyingDungeonPackSkipsDotonAndTcjDotonWhileHoldingBurstAndHighEndDisablesHold()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var defaultCtx = new ResolverContext(1, default);
+        var noHoldCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["dungeon-save-burst"] = SettingValue.FromBool(false)
+        });
+        var dyingPack = BuildHostilePack(3, inCombat: true, hp: 20_000, maxHp: 100_000);
+
+        static ActionStateSnapshot SetupMudraReady(ActionStateSnapshot state)
+        {
+            if (state.ActionKey.Value == "ten")
+                return state with { CurrentCharges = 2, MaximumCharges = 2 };
+            if (state.ActionKey.Value is "mug" or "trick-attack" or "kassatsu" or "ten-chi-jin")
+                return state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 };
+            return state;
+        }
+
+        // 先移动再停稳满 1.5s：因怪群处于残血收尾阶段，仍应跳过土遁改结火遁，天地人也应走单体水遁路线。
+        var moving = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            nowMs: 1_000, combatElapsedMs: 10_000, moving: true, isDungeon: true, entities: dyingPack,
+            actionOverride: SetupMudraReady);
+        frozen.Update?.Invoke(moving, lifecycleCtx);
+
+        var stopStart = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            nowMs: 2_000, combatElapsedMs: 11_000, moving: false, isDungeon: true, entities: dyingPack,
+            actionOverride: SetupMudraReady);
+        frozen.Update?.Invoke(stopStart, lifecycleCtx);
+
+        var settledGcd = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            nowMs: 3_600, combatElapsedMs: 12_600, moving: false, isDungeon: true, entities: dyingPack,
+            actionOverride: SetupMudraReady);
+        frozen.Update?.Invoke(settledGcd, lifecycleCtx);
+        var gcdDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](settledGcd, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, gcdDecision.Outcome);
+        Assert.Equal("chi", gcdDecision.Intent.ActionKey.Value);
+
+        var tcjDyingGcd = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            nowMs: 3_700, combatElapsedMs: 12_700, moving: false, isDungeon: true,
+            statuses: new[] { new StatusSnapshot(1, 1186, 1, 6_000, 0) },
+            entities: dyingPack);
+        frozen.Update?.Invoke(tcjDyingGcd, lifecycleCtx);
+        var tcjDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](tcjDyingGcd, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, tcjDecision.Outcome);
+        Assert.Equal("tcj-fuma-shuriken", tcjDecision.Intent.ActionKey.Value);
+
+        // 残血怪群开启/关闭留爆发对比：默认保留介毒之术，关闭 dungeon-save-burst 后立即释放。
+        var dyingBurstOgcd = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            nowMs: 3_800, combatElapsedMs: 12_800, canSubmitGcd: false, canSubmitOgcd: true,
+            moving: false, isDungeon: true, entities: dyingPack);
+        frozen.Update?.Invoke(dyingBurstOgcd, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:ninja-ogcd"](dyingBurstOgcd, defaultCtx), "mug");
+        var unheldDecision = frozen.ResolverHandlers["Ogcd:ninja-ogcd"](dyingBurstOgcd, noHoldCtx);
+        Assert.Equal(ResolverOutcome.Execute, unheldDecision.Outcome);
+        Assert.Equal("mug", unheldDecision.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(62, "hellfrog-medium")]
+    [InlineData(100, "bhavacakra")]
+    public void PreMugAndPreDokumoriSpendNinkiToPreventOvercap(byte level, string expectedSpender)
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(70, 0), inCombat: true,
+            level: level, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new[] { new StatusSnapshot(1, ShadowWalkerStatusId, 1, 15_000, 1) });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:ninja-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal(expectedSpender, decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void ReachabilityGateBlocksUnreachableKassatsuTcjFeintAndAllowsLargeHitboxMelee()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var cmdCtx = new NamedCommandContext(0, default);
+
+        var closeEnemy = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null);
+        var blockedBase = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, entities: new[] { closeEnemy },
+            actionOverride: s => s.ActionKey.Value is "mug" or "trick-attack"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        var blockedReach = new ReachabilityFrame(blockedBase, (key, _) =>
+            key.Value is "ninjutsu" or "throwing-dagger" or "feint" ? false : null);
+        frozen.Update?.Invoke(blockedReach, lifecycleCtx);
+
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:ninja-ogcd"](blockedReach, resolverCtx), "kassatsu");
+        Assert.Equal(NamedCommandOutcome.Rejected, frozen.CommandHandlers["mit.party.feint"](blockedReach, cmdCtx).Outcome);
+
+        var tcjBlockedBase = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, entities: new[] { closeEnemy },
+            actionOverride: s => s.ActionKey.Value is "mug" or "trick-attack" or "kassatsu"
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        var tcjBlockedReach = new ReachabilityFrame(tcjBlockedBase, (key, _) =>
+            key.Value == "throwing-dagger" ? false : null);
+        frozen.Update?.Invoke(tcjBlockedReach, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:ninja-ogcd"](tcjBlockedReach, resolverCtx), "ten-chi-jin");
+
+        var largeBoss = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(6.5f, 0f, 0f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)
+        {
+            IsBoss = true
+        };
+        var largeHitboxBase = BuildResolverFrame(frozen.ActionCatalog, new NinjaGauge(0, 0), inCombat: true,
+            entities: new[] { largeBoss },
+            actionOverride: s => s.ActionKey.Value == "ten"
+                ? s with { IsUsable = false, IsOffCooldown = false, CurrentCharges = 0, MaximumCharges = 2, CooldownRemainingMs = 15_000 }
+                : s);
+        var largeHitboxReach = new ReachabilityFrame(largeHitboxBase, (key, _) =>
+            key.Value == "spinning-edge" ? true : null);
+        frozen.Update?.Invoke(largeHitboxReach, lifecycleCtx);
+        var meleeDecision = frozen.ResolverHandlers["Gcd:ninja-gcd"](largeHitboxReach, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, meleeDecision.Outcome);
+        Assert.Equal("spinning-edge", meleeDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DualPresetsIsolateHighEndAndDungeonSettingsWithoutChangingHotkeys()
+    {
+        var result = InRotation(World(), (_, loaded) =>
+        {
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            loaded.Ui.PublishFrame();
+            var highEndCountdown = loaded.Ui.ContractSettings["countdown-pull"].Bool;
+            var highEndAutoHide = loaded.Ui.ContractSettings["auto-hide"].Bool;
+            var highEndTrueNorth = loaded.Ui.ContractSettings["auto-true-north"].Bool;
+            var highEndSaveBurst = loaded.Ui.ContractSettings["dungeon-save-burst"].Bool;
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            loaded.Ui.PublishFrame();
+            var dungeonAutoHide = loaded.Ui.ContractSettings["auto-hide"].Bool;
+            var dungeonTrueNorth = loaded.Ui.ContractSettings["auto-true-north"].Bool;
+            var dungeonSaveBurst = loaded.Ui.ContractSettings["dungeon-save-burst"].Bool;
+            var dungeonPotion = loaded.Ui.ContractSettings["potion"].Bool;
+
+            var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+            return (highEndCountdown, highEndAutoHide, highEndTrueNorth, highEndSaveBurst,
+                dungeonAutoHide, dungeonTrueNorth, dungeonSaveBurst, dungeonPotion, hotkeysPane.ItemKeys.Count);
+        });
+
+        Assert.True(result.highEndCountdown);
+        Assert.True(result.highEndAutoHide);
+        Assert.True(result.highEndTrueNorth);
+        Assert.False(result.highEndSaveBurst);
+
+        Assert.True(result.dungeonAutoHide);
+        Assert.True(result.dungeonTrueNorth);
+        Assert.True(result.dungeonSaveBurst);
+        Assert.False(result.dungeonPotion);
+        Assert.Equal(4, result.Count);
+    }
+
     private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
     {
         if (decision.Outcome == ResolverOutcome.Execute)
@@ -887,7 +1057,8 @@ public sealed class NinjaCombatRunTests
         bool isDungeon = false,
         bool inBossBattle = false,
         EntitySnapshot[]? entities = null,
-        long? combatElapsedMs = null)
+        long? combatElapsedMs = null,
+        byte level = 100)
     {
         var harness = new HeadlessCombatHarness { NowMs = nowMs };
         var resolvedEntities = entities ??
@@ -898,13 +1069,13 @@ public sealed class NinjaCombatRunTests
         ];
         var targetId = resolvedEntities.Length > 0 ? resolvedEntities[0].ObjectId : (ulong?)null;
         harness.Player = new PlayerSnapshot(
-            1, JobId.Ninja, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
+            1, JobId.Ninja, level, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
             IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
             IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId);
         harness.CurrentTarget = targetId is { } tid ? new CurrentTargetSnapshot(tid) : default;
         harness.Gauge = new(JobGaugeKind.Ninja, 1, null) { Ninja = gauge };
         harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? (combatElapsedMs ?? nowMs) : null, null, 1, 1,
-            dutyState, 1, false, !isDungeon, false, 100)
+            dutyState, 1, false, !isDungeon, false, level)
         {
             IsDungeon = isDungeon,
             InBossBattle = inBossBattle

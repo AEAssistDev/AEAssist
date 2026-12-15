@@ -22,10 +22,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     private const int DungeonBossFinishHpPercent = 5;
 
     private readonly AcrTimelineView _timeline = new();
+    private readonly MotionStateTracker _motion = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
-    private long _stationarySinceMs = long.MaxValue;
-    private long _targetLostSinceMs = long.MaxValue;
     private byte _lastUmbralHearts;
     private uint? _lastCastActionId;
     private long _lastCastRemainingMs = long.MaxValue;
@@ -51,10 +50,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     public void Reset()
     {
         _timeline.Reset();
+        _motion.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
-        _stationarySinceMs = long.MaxValue;
-        _targetLostSinceMs = long.MaxValue;
         _lastUmbralHearts = 0;
         _lastCastActionId = null;
         _lastCastRemainingMs = long.MaxValue;
@@ -131,20 +129,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             ? frame.Player.CastRemainingMs ?? long.MaxValue
             : long.MaxValue;
 
-        if (frame.Player.IsMoving == true)
-            _stationarySinceMs = long.MaxValue;
-        else if (frame.Player.IsMoving == false && _stationarySinceMs == long.MaxValue)
-            _stationarySinceMs = nowMs;
-
-        if (inCombat && !TryAttackTarget(frame, null, out _, out _))
-        {
-            if (_targetLostSinceMs == long.MaxValue)
-                _targetLostSinceMs = nowMs;
-        }
-        else
-        {
-            _targetLostSinceMs = long.MaxValue;
-        }
+        _motion.Observe(frame, TryAttackTarget(frame, null, out _, out _));
     }
 
     public ResolverResult Pull(ICombatFrame frame, IResolverContext? context = null)
@@ -465,7 +450,8 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             if (level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap && CanCast(FlareStar, native))
                 return Hit(FlareStar);
 
-            if (firestarter && gauge.AstralFireStacks < ElementStackCap && level >= FireIIILevel && CanUse(FireIII, native))
+            if (firestarter && mp >= DespairMinMp && gauge.AstralFireStacks < ElementStackCap
+                && level >= FireIIILevel && CanUse(FireIII, native))
                 return Hit(FireIII);
 
             if (level >= FireIVLevel)
@@ -601,7 +587,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 return Hit(afMoveThunder);
             if (firestarter && level >= FireIIILevel
                 && !(gauge.InUmbralIce && !iceReadyToLeave)
-                && !(gauge.InAstralFire && gauge.AstralFireStacks >= ElementStackCap && mp < DespairMinMp)
+                && !(gauge.InAstralFire && mp < DespairMinMp)
                 && CanUse(FireIII, native))
                 return Hit(FireIII);
             if (thunderhead && !dotBlacklisted && !skipDotForDyingTrash
@@ -837,9 +823,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
         {
-            var targetLostMs = _targetLostSinceMs != long.MaxValue
-                ? Math.Max(0, frame.Header.SampledAtMs - _targetLostSinceMs)
-                : 0;
+            var targetLostMs = _motion.TargetLostDurationMs(frame);
             if (inCombat
                 && targetLostMs >= TargetLostTransposeDebounceMs
                 && gauge.InAstralFire && level >= UmbralSoulLevel && gauge.AstralSoulStacks < AstralSoulCap
@@ -919,7 +903,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 var chargeReady = (llAction?.MaximumCharges ?? 1) < 2
                     || (llAction?.CurrentCharges ?? 0) >= 2
                     || WillCap(frame, LeyLines, 15_000);
-                llOpen = StationaryDurationMs(frame) >= 1_500
+                llOpen = _motion.IsSettled(frame, 1_500)
                     && hits >= 3 && packAvgHpPercent >= 45
                     && chargeReady;
             }
@@ -955,7 +939,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 && mp < nextF4Cost && gauge.AstralSoulStacks < AstralSoulCap
                 && Ready(frame, Despair, native, forecast: true))
             || (level >= FireIIILevel && gauge.InAstralFire && gauge.AstralFireStacks < ElementStackCap
-                && firestarter && Ready(frame, FireIII, native, forecast: true))
+                && mp >= DespairMinMp && firestarter && Ready(frame, FireIII, native, forecast: true))
             || ((isDungeonTrash || precombatEngaging) && gauge.InUmbralIce && !iceReadyToLeave
                 && level >= UmbralSoulLevel && Ready(frame, UmbralSoul, forecast: true));
 
@@ -1051,21 +1035,11 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private long StationaryDurationMs(ICombatFrame frame) =>
-        _stationarySinceMs != long.MaxValue ? Math.Max(0, frame.Header.SampledAtMs - _stationarySinceMs) : 0;
-
     internal static bool ReadBoolSetting(ICallbackContext? context, string key, bool fallback = true) =>
-        context is IResolverContext resolver
-            ? SettingQuery.ReadBoolOrDefault(resolver, key, fallback)
-            : context is not null && context.TryGetSetting(key, out var value) && value.Kind == SettingValueKind.Bool
-                ? value.Bool
-                : fallback;
+        SettingQuery.ReadBoolOrDefault(context, key, fallback);
 
     private static bool IsDungeonTrash(ICombatFrame frame, in EntitySnapshot target) =>
-        frame.Encounter.IsDungeon == true
-        && frame.Encounter.InBossBattle != true
-        && target.IsBoss != true
-        && target.IsDummy != true;
+        DungeonTrashQuery.IsDungeonTrash(frame, target);
 
     private static void ComputeDungeonPackMetrics(
         ICombatFrame frame,
@@ -1163,7 +1137,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         if (aimedAt is not { } candidate)
         {
             if (!TargetQuery.TryAttackTarget(frame, out target, out native, AttackRange)
-                || !TargetQuery.IsReachableOrUnknown(frame, Blizzard.Key, target.ObjectId))
+                || !TargetQuery.CanReach(frame, Blizzard.Key, target, AttackRange))
             {
                 target = default;
                 native = null;
@@ -1175,7 +1149,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
 
         target = candidate;
         native = candidate.IsHostile == true ? null : candidate.ObjectId;
-        return TargetQuery.IsReachableOrUnknown(frame, Blizzard.Key, target.ObjectId);
+        return TargetQuery.CanReach(frame, Blizzard.Key, target, AttackRange);
     }
 
     private static int CircleHits(ICombatFrame frame, in EntitySnapshot target, int? circleHits) =>

@@ -14,8 +14,22 @@ internal readonly ref struct SageParty
     {
         _frame = frame;
         var self = ReadSelf(frame);
-        Lowest = self;
-        LowestTank = self is { Role: JobRole.Tank } selfTank ? selfTank : null;
+        var selfLivingDead = self is { } s0 && HealerStatusQuery.HasLivingDead(frame, s0.Id);
+        Lowest = selfLivingDead ? null : self;
+        LowestTank = self is { Role: JobRole.Tank } selfTank && !selfLivingDead ? selfTank : null;
+        WalkingDeadTarget = null;
+        var lowestWalkingDeadRemainingMs = long.MaxValue;
+        var lowestWalkingDeadHp = int.MaxValue;
+        if (self is { } selfAlly
+            && HealerStatusQuery.HasWalkingDead(frame, selfAlly.Id, out var selfWdRemaining))
+        {
+            WalkingDeadTarget = selfAlly;
+            lowestWalkingDeadRemainingMs = selfWdRemaining;
+            lowestWalkingDeadHp = selfAlly.Hp;
+            Lowest = selfAlly;
+            if (selfAlly.Role == JobRole.Tank)
+                LowestTank = selfAlly;
+        }
         KardiaTarget = null;
         var hasKardia = SagePolicy.HasOwnedStatus(frame, frame.Player.ObjectId, KardiaStatus)
             || SagePolicy.HasStatus(frame, frame.Player.ObjectId, KardiaStatus);
@@ -35,14 +49,29 @@ internal readonly ref struct SageParty
             if (!TryRead(frame, member, out var ally))
                 continue;
 
-            if (Lowest is not { } previous || ally.Hp < previous.Hp)
-                Lowest = ally;
+            var hasWalkingDead = HealerStatusQuery.HasWalkingDead(frame, ally.Id, out var wdRemainingMs);
+            if (hasWalkingDead
+                && (WalkingDeadTarget is null
+                    || wdRemainingMs < lowestWalkingDeadRemainingMs
+                    || (wdRemainingMs == lowestWalkingDeadRemainingMs && ally.Hp < lowestWalkingDeadHp)))
+            {
+                WalkingDeadTarget = ally;
+                lowestWalkingDeadRemainingMs = wdRemainingMs;
+                lowestWalkingDeadHp = ally.Hp;
+            }
+
+            var isLivingDead = !hasWalkingDead && HealerStatusQuery.HasLivingDead(frame, ally.Id);
+            if (!isLivingDead)
+            {
+                if (Lowest is not { } previous || ally.Hp < previous.Hp)
+                    Lowest = ally;
+
+                if (ally.Role == JobRole.Tank && (LowestTank is not { } prevTank || ally.Hp < prevTank.Hp))
+                    LowestTank = ally;
+            }
 
             if (ally.Role == JobRole.Tank)
             {
-                if (LowestTank is not { } prevTank || ally.Hp < prevTank.Hp)
-                    LowestTank = ally;
-
                 if (SagePolicy.HasOwnedStatus(frame, ally.Id, KardionStatus))
                     hasOwnedKardionOnTank = true;
                 else if (KardiaTarget is null)
@@ -62,6 +91,7 @@ internal readonly ref struct SageParty
 
     public Ally? Lowest { get; }
     public Ally? LowestTank { get; }
+    public Ally? WalkingDeadTarget { get; }
     public Ally? KardiaTarget { get; }
 
     public int HurtNearPlayer(float radius, int hp) =>

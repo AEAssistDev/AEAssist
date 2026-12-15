@@ -505,6 +505,259 @@ public sealed class SummonerCombatRunTests
         Assert.Equal(ActionTarget.Self, endDecision.Intent.Target);
     }
 
+    [Fact]
+    public void MovingHoldsCrimsonCycloneWhenAmpleFavorAndAllowsWhenUrgentDisabledOrStationary()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var defaultCtx = new ResolverContext(1, default);
+        var allowMovingCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>
+        {
+            ["hold-crimson-cyclone-moving"] = SettingValue.FromBool(false)
+        });
+        var ifritGauge = new SummonerGauge(
+            2, 0, 0, 20_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.Ifrit,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: true, IsTitanAttuned: false, IsGarudaAttuned: false);
+
+        static ActionStateSnapshot OnlyIfritSkillsReady(ActionStateSnapshot state) =>
+            state.ActionKey.Value is "crimson-cyclone" or "ruby-rite" or "ruin"
+                ? state
+                : state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 };
+
+        var ampleStatuses = new[] { new StatusSnapshot(1, 2724, 1, 20_000, 1) };
+        var movingAmpleFrame = BuildResolverFrame(frozen.ActionCatalog, ifritGauge, inCombat: true,
+            statuses: ampleStatuses, moving: true, canSubmitGcd: true, canSubmitOgcd: false,
+            actionOverride: OnlyIfritSkillsReady);
+        frozen.Update?.Invoke(movingAmpleFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:summoner-gcd"](movingAmpleFrame, defaultCtx), "crimson-cyclone");
+
+        var movingAllowed = frozen.ResolverHandlers["Gcd:summoner-gcd"](movingAmpleFrame, allowMovingCtx);
+        Assert.Equal(ResolverOutcome.Execute, movingAllowed.Outcome);
+        Assert.Equal("crimson-cyclone", movingAllowed.Intent.ActionKey.Value);
+
+        var urgentStatuses = new[] { new StatusSnapshot(1, 2724, 1, 3_000, 1) };
+        var movingUrgentFrame = BuildResolverFrame(frozen.ActionCatalog, ifritGauge with { AttunementRemainingMs = 3_000 },
+            inCombat: true, statuses: urgentStatuses, moving: true, canSubmitGcd: true, canSubmitOgcd: false,
+            actionOverride: OnlyIfritSkillsReady);
+        frozen.Update?.Invoke(movingUrgentFrame, lifecycleCtx);
+        var urgentDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](movingUrgentFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, urgentDecision.Outcome);
+        Assert.Equal("crimson-cyclone", urgentDecision.Intent.ActionKey.Value);
+
+        var stationaryFrame = BuildResolverFrame(frozen.ActionCatalog, ifritGauge, inCombat: true,
+            statuses: ampleStatuses, moving: false, canSubmitGcd: true, canSubmitOgcd: false,
+            actionOverride: OnlyIfritSkillsReady);
+        frozen.Update?.Invoke(stationaryFrame, lifecycleCtx);
+        var stationaryDecision = frozen.ResolverHandlers["Gcd:summoner-gcd"](stationaryFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, stationaryDecision.Outcome);
+        Assert.Equal("crimson-cyclone", stationaryDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void LeftoverPrimalFavorsAndAttunementDoNotDelayDemiSummon()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new SummonerGauge(
+            2, 0, 0, 2_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.Ifrit,
+            IsBahamutReady: true, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: true, IsTitanAttuned: false, IsGarudaAttuned: false);
+        var favorStatuses = new[]
+        {
+            new StatusSnapshot(1, 2725, 1, 20_000, 1),
+            new StatusSnapshot(1, 4403, 1, 20_000, 1)
+        };
+        var nearTarget = new[]
+        {
+            new EntitySnapshot(
+                Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 2.5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null)
+        };
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            statuses: favorStatuses, canSubmitGcd: true, canSubmitOgcd: false, entities: nearTarget);
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Gcd:summoner-gcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("summon-solar-bahamut", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SwiftcastUsesForecastDuringGcdRollAndRespectsDemiPriority()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // P-13: GCD 转圈期间移动且下一发顺发 SummonTopaz 即将转好，不得抢交即刻咏唱。
+        var titanReadyGauge = new SummonerGauge(
+            0, 0, 0, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: true, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+        var rollingGcdFrame = BuildResolverFrame(frozen.ActionCatalog, titanReadyGauge, inCombat: true,
+            moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state =>
+            {
+                if (state.ActionKey.Value == "swiftcast")
+                    return state;
+                if (state.ActionKey.Value is "summon-topaz" or "ruin")
+                    return state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 1_200 };
+                return state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 };
+            });
+        frozen.Update?.Invoke(rollingGcdFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](rollingGcdFrame, resolverCtx), "swiftcast");
+
+        // P-06: 静止风神阶段优先用即刻覆盖螺旋气流读条；但亚灵神已就绪时不得浪费即刻。
+        var garudaGauge = new SummonerGauge(
+            4, 0, 0, 20_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.Garuda,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: true);
+        var garudaStatuses = new[] { new StatusSnapshot(1, 2725, 1, 20_000, 1) };
+
+        var garudaNoDemiFrame = BuildResolverFrame(frozen.ActionCatalog, garudaGauge, inCombat: true,
+            statuses: garudaStatuses, moving: false, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "slipstream" => state with { CastTimeMs = 3_000 },
+                "swiftcast" or "emerald-rite" => state,
+                _ => state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update?.Invoke(garudaNoDemiFrame, lifecycleCtx);
+        var swiftDecision = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](garudaNoDemiFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, swiftDecision.Outcome);
+        Assert.Equal("swiftcast", swiftDecision.Intent.ActionKey.Value);
+
+        var garudaWithDemiFrame = BuildResolverFrame(frozen.ActionCatalog, garudaGauge with { IsBahamutReady = true },
+            inCombat: true, statuses: garudaStatuses, moving: false, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: state => state.ActionKey.Value switch
+            {
+                "slipstream" => state with { CastTimeMs = 3_000 },
+                "swiftcast" or "summon-solar-bahamut" => state,
+                _ => state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update?.Invoke(garudaWithDemiFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](garudaWithDemiFrame, resolverCtx), "swiftcast");
+    }
+
+    [Fact]
+    public void DyingDungeonBossHoldsLongBurstsWhileHealthyDungeonBossSpendsNormally()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new SummonerGauge(
+            0, 0, 0, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: true, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+
+        static EntitySnapshot[] BossEntity(uint hp, uint maxHp) => new[]
+        {
+            new EntitySnapshot(
+                Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, hp, maxHp, 0, 0, null,
+                IsDummy: false) with { IsBoss = true }
+        };
+
+        var dyingBossOgcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+            isDungeon: true, inBossBattle: true, entities: BossEntity(4_000, 100_000));
+        frozen.Update?.Invoke(dyingBossOgcd, lifecycleCtx);
+        var dyingOgcdResult = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](dyingBossOgcd, resolverCtx);
+        AssertNotAction(dyingOgcdResult, "searing-light");
+        AssertNotAction(dyingOgcdResult, "energy-drain");
+
+        var dyingBossGcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false,
+            isDungeon: true, inBossBattle: true, entities: BossEntity(4_000, 100_000));
+        frozen.Update?.Invoke(dyingBossGcd, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:summoner-gcd"](dyingBossGcd, resolverCtx), "summon-solar-bahamut");
+
+        var healthyBossOgcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            canSubmitGcd: false, canSubmitOgcd: true, secondHalfOpen: true,
+            isDungeon: true, inBossBattle: true, entities: BossEntity(50_000, 100_000));
+        frozen.Update?.Invoke(healthyBossOgcd, lifecycleCtx);
+        var healthyOgcdResult = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](healthyBossOgcd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, healthyOgcdResult.Outcome);
+        Assert.Equal("searing-light", healthyOgcdResult.Intent.ActionKey.Value);
+
+        var healthyBossGcd = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            canSubmitGcd: true, canSubmitOgcd: false,
+            isDungeon: true, inBossBattle: true, entities: BossEntity(50_000, 100_000));
+        frozen.Update?.Invoke(healthyBossGcd, lifecycleCtx);
+        var healthyGcdResult = frozen.ResolverHandlers["Gcd:summoner-gcd"](healthyBossGcd, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, healthyGcdResult.Outcome);
+        Assert.Equal("summon-solar-bahamut", healthyGcdResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void UnreachableCrimsonCycloneFallsBackToRangedFiller()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ifritGauge = new SummonerGauge(
+            2, 0, 0, 20_000, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.Ifrit,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: true, IsTitanAttuned: false, IsGarudaAttuned: false);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, ifritGauge, inCombat: true,
+            statuses: new[] { new StatusSnapshot(1, 2724, 1, 20_000, 1) },
+            canSubmitGcd: true, canSubmitOgcd: false,
+            actionOverride: state => state.ActionKey.Value is "crimson-cyclone" or "ruby-rite" or "ruin"
+                ? state
+                : state with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 });
+        var spy = new ReachabilitySpyFrame(frame,
+            (action, targetId) => action.Value == "crimson-cyclone" && targetId == Dummy ? false : null);
+
+        frozen.Update?.Invoke(spy, lifecycleCtx);
+        var decision = frozen.ResolverHandlers["Gcd:summoner-gcd"](spy, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("ruby-rite", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DualPresetsAndPrivateMovementSettingPreserveOverlayStructure()
+    {
+        var frozen = LoadFrozenRotation();
+        var ui = frozen.Ui!;
+
+        Assert.Contains(ui.Settings, s => s.Key == "hold-crimson-cyclone-moving" && s.DefaultValue.Bool);
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "hold-crimson-cyclone-moving");
+
+        var highEnd = Assert.Single(ui.Presets, p => p.Key == "preset.high_end");
+        var dungeon = Assert.Single(ui.Presets, p => p.Key == "preset.dungeon");
+
+        Assert.Contains(ui.Mutations, m => highEnd.MutationKeys.Contains(m.Key) && m.SettingKey == "dungeon-save-burst" && !m.Value.Bool);
+        Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "dungeon-save-burst" && m.Value.Bool);
+        Assert.Contains(ui.Mutations, m => highEnd.MutationKeys.Contains(m.Key) && m.SettingKey == "hold-crimson-cyclone-moving" && m.Value.Bool);
+        Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "hold-crimson-cyclone-moving" && m.Value.Bool);
+
+        Assert.Equal(2, ui.Panes.Count);
+        var controlsPane = Assert.Single(ui.Panes, p => p.Key == "controls");
+        var hotkeysPane = Assert.Single(ui.Panes, p => p.Key == "hotkeys");
+        Assert.Equal(5, controlsPane.ItemKeys.Count);
+        Assert.Equal(3, hotkeysPane.ItemKeys.Count);
+    }
+
     private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
     {
         if (decision.Outcome == ResolverOutcome.Execute)

@@ -9,10 +9,7 @@ public static class BardDefensiveRules
 {
     /// <summary>检查当前设置上下文是否启用自动减伤。</summary>
     public static bool IsAutoMitigationEnabled(ICallbackContext? context) =>
-        context is null
-        || !context.TryGetSetting(BardAiSettings.AutoMitigation, out var autoMit)
-        || autoMit.Kind != SettingValueKind.Bool
-        || autoMit.Bool;
+        SettingQuery.ReadBoolOrDefault(context, BardAiSettings.AutoMitigation, true);
 
     /// <summary>检查单帧求值上下文是否允许自动减伤。</summary>
     public static bool IsAutoMitigationAllowed(in BardContext ctx) => ctx.AutoMitigationEnabled;
@@ -73,5 +70,19 @@ public static class BardDefensiveRules
 
         ctx.Control.ClearDefensiveRequest();
         return true;
+    }
+
+    /// <summary>在开启自动打断且未禁用伤头时，尝试对 25 米内可打断敌对读条提交伤头。</summary>
+    public static ResolverResult TryAutoInterrupt(in BardContext ctx)
+    {
+        if (!ctx.AutoInterruptEnabled || ctx.IsBlocked(BardAction.HeadGraze))
+            return ResolverResult.NoDecision;
+
+        return InterruptQuery.TryInterrupt(
+            ctx.Frame,
+            BardActions.EntryOf(BardAction.HeadGraze),
+            BardTargetAnalyzer.WeaponRangeYalms) is { } interrupt
+            ? interrupt
+            : ResolverResult.NoDecision;
     }
 }

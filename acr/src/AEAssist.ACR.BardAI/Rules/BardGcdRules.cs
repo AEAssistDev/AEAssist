@@ -325,12 +325,18 @@ public static class BardGcdRules
             return ctx.Gcd(BardAction.RefulgentArrow, targetId);
         }
 
-        if (!ctx.Frame.AoeDisabled
-            && ctx.Targets.AoeConeCount >= 2
-            && TargetQuery.IsReachableOrUnknown(ctx.Frame, BardActions.EntryOf(BardAction.Ladonsbite).Key, targetId)
-            && ctx.IsReady(BardAction.Ladonsbite))
+        if (!ctx.Frame.AoeDisabled && ctx.Targets.AoeConeCount >= 2)
         {
-            return ctx.Gcd(BardAction.Ladonsbite, targetId);
+            var primary = ctx.Targets.Primary;
+            if (TargetQuery.CanReach(
+                    ctx.Frame,
+                    BardActions.EntryOf(BardAction.Ladonsbite).Key,
+                    in primary,
+                    BardTargetAnalyzer.AoeConeRangeYalms)
+                && ctx.IsReady(BardAction.Ladonsbite))
+            {
+                return ctx.Gcd(BardAction.Ladonsbite, targetId);
+            }
         }
 
         if (ctx.IsReady(BardAction.RefulgentArrow))

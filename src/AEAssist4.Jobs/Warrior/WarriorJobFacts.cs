@@ -7,12 +7,13 @@ public static class WarriorJobFacts
     /// 这份战士事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// Fidelity 的 <c>EveryJobDefinitionExposesAFactsHashMatchingItsOwnFacts</c> 负责离线对账。
     /// </summary>
-    public const string FactsHash = "0973dbb63f75c2a5810ef6452fc1f40dc8a921dd397ef4164a1acdd5f99e9299";
+    public const string FactsHash = "f6f4cc0f66427bdbdf3cb51d2a2eb3fc59cbcc8819bc6871ed9f6709ed65a14b";
 
     public const byte BeastCap = 100;
     public const byte BeastCost = 50;
     public const byte OverpowerLevel = 10;
     public const byte TomahawkLevel = 15;
+    public const byte InterjectLevel = 18;
     public const byte BeastLevel = 35;
     public const byte TempestAoeLevel = 40;
     public const byte TempestSingleLevel = 50;
@@ -49,6 +50,7 @@ public static class WarriorJobFacts
     public const uint ReprisalStatus = 1193;
     public const uint ShakeStatus = 1457;
     public const uint HolmgangStatus = 409;
+    public const uint ArmsLengthStatus = 1209;
     public const float MeleeRange = 3;
     public const float CircleRadius = 5;
     public const float RangedReach = 20;

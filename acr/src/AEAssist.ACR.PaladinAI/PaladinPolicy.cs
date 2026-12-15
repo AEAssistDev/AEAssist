@@ -17,6 +17,7 @@ internal static class PaladinPolicy
     private static readonly PriorityRule<PaladinGcdContext>[] GcdRules =
     [
         new("pld.gcd.countdown-pull", GcdCountdownPull),
+        new("pld.gcd.auto-clemency", GcdAutoClemency),
         new("pld.gcd.requiescat-urgent", GcdRequiescatUrgent),
         new("pld.gcd.expiring-procs", GcdExpiringProcs),
         new("pld.gcd.blade-combo", GcdBladeCombo),
@@ -32,6 +33,7 @@ internal static class PaladinPolicy
         new("pld.ogcd.defense-personal", OgcdDefensePersonal),
         new("pld.ogcd.defense-ally", OgcdDefenseAlly),
         new("pld.ogcd.trash-mitigation", OgcdTrashMitigation),
+        new("pld.ogcd.interrupt", OgcdInterrupt),
         new("pld.ogcd.enmity", OgcdEnmity),
         new("pld.ogcd.blade-of-honor", OgcdBladeOfHonor),
         new("pld.ogcd.fight-or-flight", OgcdFightOrFlight),
@@ -42,15 +44,31 @@ internal static class PaladinPolicy
         new("pld.ogcd.intervene", OgcdIntervene),
     ];
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null) =>
-        Gcd(frame, context, timeline, out _);
+    public static ResolverResult Gcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null) =>
+        Gcd(frame, context, timeline, out _, motion);
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline, out string? matchedRuleId)
+    public static ResolverResult Gcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        MotionStateTracker? motion = null)
     {
+        _ = motion;
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
+        }
+
+        if (ChannelGuard.HoldIfChanneling(frame, PassageOfArmsStatus) is { } channelHold)
+        {
+            matchedRuleId = "pld.gcd.channel-guard";
+            return channelHold;
         }
 
         var target = AttackTarget(frame) ?? PaladinEnmity.OwnedTarget(frame, context);
@@ -95,15 +113,30 @@ internal static class PaladinPolicy
         return PriorityChain.Evaluate<PaladinGcdContext>(GcdRules, in ctx, out matchedRuleId);
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline = null) =>
-        Ogcd(frame, context, timeline, out _);
+    public static ResolverResult Ogcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null) =>
+        Ogcd(frame, context, timeline, out _, motion);
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, AcrTimelineView? timeline, out string? matchedRuleId)
+    public static ResolverResult Ogcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        MotionStateTracker? motion = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
+        }
+
+        if (ChannelGuard.HoldIfChanneling(frame, PassageOfArmsStatus) is { } channelHold)
+        {
+            matchedRuleId = "pld.ogcd.channel-guard";
+            return channelHold;
         }
 
         var target = AttackTarget(frame) ?? PaladinEnmity.OwnedTarget(frame, context);
@@ -124,6 +157,10 @@ internal static class PaladinPolicy
             || HasStatus(frame, BladeOfHonorReadyStatus)
             || FrameQuery.RecentlyUsedAction(frame, FightOrFlight.Key, 20_000);
         var raid = PaladinPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var isSettled = motion?.IsSettled(frame, 1_000) ?? (frame.Player.IsMoving != true);
+        var pack = target is { } targetEntity ? DungeonTrashQuery.Measure(frame, in targetEntity) : default;
+        var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, PaladinSettings.DungeonSaveBurst, true)
+            && pack.IsDyingPack();
 
         var ctx = new PaladinOgcdContext(
             frame,
@@ -141,7 +178,9 @@ internal static class PaladinPolicy
             downtimeInMs <= 2 * gcdMs,
             fofRemainingMs,
             reqStacks,
-            raid);
+            raid,
+            isSettled,
+            holdBurstForDyingTrash);
 
         return PriorityChain.Evaluate<PaladinOgcdContext>(OgcdRules, in ctx, out matchedRuleId);
     }
@@ -152,7 +191,7 @@ internal static class PaladinPolicy
             return ResolverResult.NoDecision;
 
         if (ctx.Target is not ({ IsBoss: true } or { IsDummy: true })
-            || !ctx.Context.ReadBool(PaladinSettings.CountdownPull))
+            || !SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.CountdownPull, false))
             return ResolverResult.StopLane;
 
         if (ctx.Level >= HolySpiritLevel
@@ -165,6 +204,24 @@ internal static class PaladinPolicy
             return IntentBuild.Gcd(ShieldLob.Key, ctx.Hostile, prePull: true);
 
         return ResolverResult.StopLane;
+    }
+
+    private static ResolverResult GcdAutoClemency(in PaladinGcdContext ctx)
+    {
+        if (!SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.AutoClemency, false)
+            || ctx.Frame.Player.IsMoving == true
+            || ctx.Level < ClemencyLevel
+            || ctx.Frame.Player.CurrentMp is not >= 2_000
+            || FrameQuery.HpPercent(ctx.Frame.Player) is not { } hp
+            || (hp > 30 && (hp > 50 || !AllPartyHealersDead(ctx.Frame)))
+            || ctx.Frame.Player.ObjectId == 0
+            || !Ready(ctx.Frame, Clemency)
+            || !TargetQuery.CanReach(ctx.Frame, Clemency.Key, ctx.Frame.Player.ObjectId, withinGeometryRange: true))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return IntentBuild.Gcd(Clemency.Key, ActionTarget.Self);
     }
 
     private static ResolverResult GcdRequiescatUrgent(in PaladinGcdContext ctx)
@@ -370,8 +427,13 @@ internal static class PaladinPolicy
         PaladinDefense.AllyEmergency(ctx.Frame, ctx.Level) ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdTrashMitigation(in PaladinOgcdContext ctx) =>
-        TankMitigationPlanner.TrashMitigation(ctx.Frame, Rampart, RampartStatus, Reprisal, ReprisalStatus)
-        ?? ResolverResult.NoDecision;
+        PaladinDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdInterrupt(in PaladinOgcdContext ctx) =>
+        SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.AutoInterrupt, true)
+        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
+            ? interrupt
+            : ResolverResult.NoDecision;
 
     private static ResolverResult OgcdEnmity(in PaladinOgcdContext ctx) =>
         PaladinEnmity.Ogcd(ctx.Frame, ctx.Context) is { Outcome: ResolverOutcome.Execute } enmity
@@ -390,7 +452,7 @@ internal static class PaladinPolicy
 
     private static ResolverResult OgcdFightOrFlight(in PaladinOgcdContext ctx)
     {
-        if (ctx.Frame.BurstDisabled || !ctx.HasUptime || ctx.DowntimeSoon || !Ready(ctx.Frame, FightOrFlight))
+        if (ctx.Frame.BurstDisabled || !ctx.HasUptime || ctx.DowntimeSoon || ctx.HoldBurstForDyingTrash || !Ready(ctx.Frame, FightOrFlight))
             return ResolverResult.NoDecision;
 
         // 起手放到第二拍暴乱剑后，使战逃反应完整覆盖悔罪四连、荣耀之剑与团辅窗口。
@@ -408,7 +470,7 @@ internal static class PaladinPolicy
 
     private static ResolverResult OgcdImperator(in PaladinOgcdContext ctx)
     {
-        if (ctx.Frame.BurstDisabled || ctx.DowntimeSoon)
+        if (ctx.Frame.BurstDisabled || ctx.DowntimeSoon || ctx.HoldBurstForDyingTrash)
             return ResolverResult.NoDecision;
 
         var fofSoon = FrameQuery.ActionReadySoon(ctx.Frame, FightOrFlight.Key, 10_000);
@@ -425,7 +487,7 @@ internal static class PaladinPolicy
         if (ctx.Frame.BurstDisabled || !ctx.Melee || ctx.FightOrFlightRemainingMs <= 0
             || ctx.Target is not ({ IsBoss: true } or { IsDummy: true })
             || PaladinPartyBurst.Phase(ctx.Frame) is not <= 22_000
-            || !ctx.Context.ReadBool(PaladinSettings.Potion)
+            || !SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.Potion, false)
             || !FrameQuery.ActionReady(ctx.Frame, Potion.Key))
             return ResolverResult.NoDecision;
 
@@ -459,7 +521,18 @@ internal static class PaladinPolicy
         if (!ctx.Melee || !ReadyOnTarget(ctx.Frame, Intervene, ctx.Target, ctx.WithinMeleeRange))
             return ResolverResult.NoDecision;
 
+        if (ctx.Frame.Player.IsMoving == true
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.HoldInterveneWhileMoving, true))
+            return ResolverResult.NoDecision;
+
         var intervene = FrameQuery.Action(ctx.Frame, Intervene.Key);
+        if (ctx.HoldBurstForDyingTrash)
+        {
+            return NearChargeCap(intervene, 2 * ctx.GcdMs)
+                ? IntentBuild.Ogcd(Intervene.Key, target: ctx.Hostile)
+                : ResolverResult.NoDecision;
+        }
+
         var expectedSoon = !ctx.DumpBeforeFightEnd && (ctx.Raid.ExpectedSoon(ctx.GcdMs) || ShouldHoldForFightOrFlight(in ctx));
         if (ctx.FightOrFlightRemainingMs > 0
             || ctx.Raid.RemainingMs > ProcMarginMs
@@ -602,7 +675,26 @@ internal static class PaladinPolicy
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         target is { } enemy
         && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
-        && (withinRange || frame.IsActionTargetReachable(action.Key, enemy.ObjectId) == true);
+        && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange);
+
+    private static bool AllPartyHealersDead(ICombatFrame frame)
+    {
+        var hasHealer = false;
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.Role != JobRole.Healer
+                && member.JobId is not (JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage))
+            {
+                continue;
+            }
+
+            hasHealer = true;
+            if (member.IsDead != true && member.CurrentHp is not 0)
+                return false;
+        }
+
+        return hasHealer;
+    }
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
@@ -692,7 +784,9 @@ internal static class PaladinPolicy
         bool downtimeSoon,
         long fightOrFlightRemainingMs,
         int requiescatStacks,
-        PaladinPartyBurst raid)
+        PaladinPartyBurst raid,
+        bool isSettled,
+        bool holdBurstForDyingTrash)
     {
         public readonly ICombatFrame Frame = frame;
         public readonly IResolverContext Context = context;
@@ -710,5 +804,7 @@ internal static class PaladinPolicy
         public readonly long FightOrFlightRemainingMs = fightOrFlightRemainingMs;
         public readonly int RequiescatStacks = requiescatStacks;
         public readonly PaladinPartyBurst Raid = raid;
+        public readonly bool IsSettled = isSettled;
+        public readonly bool HoldBurstForDyingTrash = holdBurstForDyingTrash;
     }
 }

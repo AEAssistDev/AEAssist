@@ -388,6 +388,23 @@ public sealed class ViperCombatRunTests
             var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
             Assert.Contains("countdown-pull", controlsPane.ItemKeys);
             Assert.Contains("potion", controlsPane.ItemKeys);
+            Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
+
+            var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+            Assert.Single(hotkeysPane.ItemKeys);
+
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
+            Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+
+            Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
+            loaded.Ui.PublishFrame();
+            Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
+            Assert.False(loaded.Ui.ContractSettings["countdown-pull"].Bool);
 
             var panel = Assert.Single(loaded.Rotation.StandalonePanels);
             Assert.Equal("vpr.debug", panel.PanelKey);
@@ -923,6 +940,99 @@ public sealed class ViperCombatRunTests
             Assert.Equal(actions.Single(e => e.CanonicalId == SecondGenerationId).Key, result.Intent.ActionKey);
             return true;
         });
+    }
+
+    [Fact]
+    public void ReawakenWindowPrioritizesLegacyAndSuppressesLowValueFillerOgcds()
+    {
+        var frozen = FreezeViperRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:viper-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+
+        var baseFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(2, 0, 4, ViperDreadCombo.None, ViperSerpentCombo.FirstLegacy),
+            statuses: new[]
+            {
+                new StatusSnapshot(1, ReawakenedStatus, 1, 20_000, 1),
+                new StatusSnapshot(1, 3665u, 1, 50_000, 1), // Poised for Twinfang
+                new StatusSnapshot(1, 3657u, 1, 20_000, 1), // Hunter's Venom
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            },
+            actionOverride: state => state.CanonicalId is FirstLegacyId or UncoiledTwinfangId or TwinfangBiteId or SerpentsIreId or 7542u
+                ? state with { IsUsable = true, IsOffCooldown = true }
+                : DisableViperProcs(state));
+
+        var legacyPriorityFrame = baseFrame with
+        {
+            AutoMitigationEnabled = true,
+            Player = baseFrame.Player with { CurrentHp = 30_000, MaxHp = 100_000 }
+        };
+        var legacyResult = ogcd(legacyPriorityFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, legacyResult.Outcome);
+        Assert.Equal("first-legacy", legacyResult.Intent.ActionKey.Value);
+
+        // 祖灵连 1–4 期间即使 SerpentCombo 尚未回包或已消费，也不允许无关能力技（双牙/飞蛇双牙/蛇灵气/浴血）插队。
+        var midReawakenFrame = legacyPriorityFrame with
+        {
+            JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
+            {
+                Viper = new ViperGauge(2, 0, 4, ViperDreadCombo.None, ViperSerpentCombo.None)
+            }
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(midReawakenFrame, emptyCtx).Outcome);
+    }
+
+    [Fact]
+    public void ActivePoisedIsNotOverwrittenByUncoiledFuryAndFollowupsHoldGcdWhileWeaveOpen()
+    {
+        var frozen = FreezeViperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+        var emptyCtx = new ResolverContext(1, default);
+        var scheduler = new CombatScheduler();
+
+        // 1. 远程 12m 持有飞蛇之尾续剑预备且当前处于 GCD 排队窗时，打飞蛇之牙止损，绝不用第二个飞蛇之尾覆写预备状态。
+        var poisedFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(2, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 12f,
+            statuses: new[]
+            {
+                new StatusSnapshot(1, 3665u, 1, 50_000, 1) // Poised for Twinfang
+            },
+            actionOverride: DisableViperProcs) with
+        {
+            ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(1_500, 1, 400, 3_500, 0, false))
+        };
+        var poisedResult = gcd(poisedFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, poisedResult.Outcome);
+        Assert.Equal("writhing-snap", poisedResult.Intent.ActionKey.Value);
+
+        // 2. 100 级 15m 远程 0 层飞蛇之魂时正常以飞蛇之牙止损不发呆。
+        var snapOnlyFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 15f,
+            actionOverride: DisableViperProcs);
+        var snapResult = gcd(snapOnlyFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, snapResult.Outcome);
+        Assert.Equal("writhing-snap", snapResult.Intent.ActionKey.Value);
+
+        // 3. 能力技窗口开放且持有飞蛇/双牙续剑就绪时，GCD 主动让位不吞续剑。
+        var weaveOpenWindow = scheduler.CalculateWindow(new ExecutionHostState(1_500, 1, 1_500, 3_000, 0, false));
+        Assert.True(weaveOpenWindow.CanSubmitOgcd);
+        var pendingTwinFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(1, 10, 0, ViperDreadCombo.SwiftskinsCoil, ViperSerpentCombo.None),
+            statuses: new[] { new StatusSnapshot(1, 3657u, 1, 20_000, 1) },
+            actionOverride: state => state.CanonicalId == TwinfangBiteId
+                ? state with { IsUsable = true, IsOffCooldown = true }
+                : DisableViperProcs(state)) with
+        {
+            ExecutionWindow = weaveOpenWindow
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(pendingTwinFrame, emptyCtx).Outcome);
     }
 
     [Fact]
