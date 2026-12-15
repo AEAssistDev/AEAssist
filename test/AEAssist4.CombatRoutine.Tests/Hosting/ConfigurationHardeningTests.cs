@@ -67,6 +67,7 @@ public sealed class ConfigurationHardeningTests
         Assert.NotNull(config.DutyActions);
         Assert.NotNull(config.DebugRpc);
         Assert.NotNull(config.Probe);
+        Assert.NotNull(config.WaymarkPeerDiscovery);
         Assert.Contains(warnings, w => w.Contains("corrupt config json", StringComparison.Ordinal));
     }
 
@@ -80,6 +81,7 @@ public sealed class ConfigurationHardeningTests
             DutyActions = null!,
             DebugRpc = null!,
             Probe = null!,
+            WaymarkPeerDiscovery = null!,
         };
 
         var pluginInterface = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch
@@ -112,6 +114,7 @@ public sealed class ConfigurationHardeningTests
         Assert.NotNull(loaded.DutyActions.OccultCrescentConditions);
         Assert.NotNull(loaded.DebugRpc);
         Assert.NotNull(loaded.Probe);
+        Assert.NotNull(loaded.WaymarkPeerDiscovery);
     }
 
     [Fact]

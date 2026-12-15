@@ -34,6 +34,7 @@ internal sealed class ConfigWindow
     private readonly DebugRpcServer _debugRpc;
     private readonly DebugRpcState _debugRpcState;
     private readonly ILocalization _localization;
+    private readonly WaymarkPeerDiscoveryService _waymarkPeers;
 
     public ConfigWindow(
         Configuration configuration,
@@ -45,7 +46,8 @@ internal sealed class ConfigWindow
         IDalamudPluginInterface pluginInterface,
         DebugRpcServer debugRpc,
         DebugRpcState debugRpcState,
-        ILocalization localization)
+        ILocalization localization,
+        WaymarkPeerDiscoveryService waymarkPeers)
     {
         _configuration = configuration;
         _data = data;
@@ -57,6 +59,7 @@ internal sealed class ConfigWindow
         _debugRpc = debugRpc;
         _debugRpcState = debugRpcState;
         _localization = localization;
+        _waymarkPeers = waymarkPeers;
     }
 
     /// <summary>画在主窗口右侧内容区里；滚动、毛玻璃由外层容器负责。</summary>
@@ -70,6 +73,7 @@ internal sealed class ConfigWindow
         Section("##cfg-potion", _drawPotion ??= DrawPotionSection);
         Section("##cfg-debug-rpc", _drawDebugRpc ??= DrawDebugRpcSection);
         Section("##cfg-probe", _drawProbe ??= DrawProbeSection);
+        Section("##cfg-waymark-peers", _drawWaymarkPeers ??= DrawWaymarkPeersSection);
     }
 
     private Action? _drawLanguage;
@@ -77,6 +81,7 @@ internal sealed class ConfigWindow
     private Action? _drawPotion;
     private Action? _drawDebugRpc;
     private Action? _drawProbe;
+    private Action? _drawWaymarkPeers;
 
     private static void Section(string id, Action content)
         => new Card { Id = id, ContentsAction = content }.Draw();
@@ -234,6 +239,30 @@ internal sealed class ConfigWindow
             _configuration.Probe.Enabled = enabled;
             _configuration.Save(_pluginInterface);
         });
+    }
+
+    // 标点侧信道查同款：默认开启自动应答与标点自动还原，仅保留进本开圈自动查询开关与手动触发按钮。
+    private void DrawWaymarkPeersSection()
+    {
+        _configuration.WaymarkPeerDiscovery ??= new WaymarkPeerDiscoverySettings();
+        var settings = _configuration.WaymarkPeerDiscovery;
+
+        UiText.Label(_localization.Translate("config.waymark_peers_section")); // 标点侧信道查同款（实验性）
+        UiText.Wrapped(_localization.Translate("config.waymark_peers_hint")); // 仅在脱战副本内使用公开场地标点千分位坐标查询队内同款插件用户
+
+        ConfigCheckbox.Draw(_localization.Translate("config.waymark_peers_auto_query_on_duty_start"), settings.AutoQueryOnDutyStart, enabled => // 进本限制圈解除时自动查询
+        {
+            settings.AutoQueryOnDutyStart = enabled;
+            _configuration.Save(_pluginInterface);
+        });
+
+        if (ScaledButton.Draw($"{_localization.Translate("config.waymark_peers_query_now")}##cfg-waymark-query")) // 手动查询一次
+            _waymarkPeers.StartQuery();
+
+        if (_waymarkPeers.LastResult is { } last)
+            UiText.Wrapped(_localization.Translate("waymark_peers.result_summary", last.Peers.Count)); // 队伍中共有{0}名AE用户与你一同战斗
+        else
+            UiText.Wrapped(_localization.Translate("config.waymark_peers_no_result")); // 当前副本尚未执行过标点查询
     }
 
     // 调试接口：一个只读的取数端点，默认关着。
