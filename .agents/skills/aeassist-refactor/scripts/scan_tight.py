@@ -53,7 +53,11 @@ for base, dirs, files in os.walk(ROOT):
         if f.endswith('.g.cs') or f.endswith('.generated.cs') or 'AssemblyInfo' in f or 'AssemblyAttributes' in f: continue
         p = os.path.join(base, f)
         rel = os.path.relpath(p, ROOT).replace('\\', '/')
-        proj = '/'.join(rel.split('/')[:2])
+        parts = rel.split('/')
+        if parts[0] == 'acr' and len(parts) >= 3 and parts[1] in ('src', 'test', 'tools'):
+            proj = '/'.join(parts[:3])
+        else:
+            proj = '/'.join(parts[:2])
         for ln, txt in comments(p):
             for pat, kind in PATTERNS:
                 m = re.search(pat, txt)
@@ -69,7 +73,9 @@ print('=== by kind ===')
 for k, c in kinds.most_common(): print(f'{c:5}  {k}')
 print('\n=== top 40 files ===')
 for f, c in by_file.most_common(40): print(f'{c:4}  {f}')
-with open(os.path.join(ROOT, '.tmp/refactor/tight-hits.txt'), 'w', encoding='utf-8') as fh:
+out_path = os.path.join(ROOT, '.tmp/refactor/tight-hits.txt')
+os.makedirs(os.path.dirname(out_path), exist_ok=True)
+with open(out_path, 'w', encoding='utf-8') as fh:
     for rel, ln, kind, tok, txt in hits:
         fh.write(f'{rel}:{ln}\t{kind}\t{tok}\t{txt}\n')
 print('\nfull -> .tmp/refactor/tight-hits.txt')

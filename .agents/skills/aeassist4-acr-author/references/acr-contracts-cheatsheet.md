@@ -24,7 +24,8 @@ Concise ABI reference for external ACR authors (`AEAssist4.CombatRoutine.Contrac
 - `Encounter`: `InCombat`, `CombatElapsedMs`, `CountdownRemainingMs`, `TerritoryId`/`ContentId`, `DutyState`, `WeatherId`, `IsPvp`, `IsHighEndDuty`, `IsLevelSynced`, `SyncedLevel`, `InBossBattle`, `InMission`, `InDeepDungeon`, `IsBetweenAreas`, `IsDutyStarted`, `IsDungeon`, `ActiveFateId`
 - `JobGauge`: `frame.JobGauge?.Bard` / `.Machinist` / `.Warrior` / `.WhiteMage` / `.Pictomancer` / etc. (`null` if missing or mismatched)
 - `ExecutionWindow`: `GcdCycle`, `GcdDurationMs`, `GcdRemainingMs`, `GcdQueueOpenMs`, `AnimationLockRemainingMs`, `EstimatedLatencyMs`, `SafetyMarginMs`, `WeaveLockBudgetMs`, `WeavesThatFit`, `AllowedWeaves`, `ConfirmedWeaveCount`, `SubmittedWeaveReservations`, `SubmittedReservations`, `RemainingWeaveCapacity`, `CanSubmitGcd`, `OgcdQueueOpen`, `CanSubmitOgcd`, `CanSubmitIdleOgcd`, `SecondHalfOpen`, `ClosedForCycle`, `PrePullOpenMs`
-- `Events`, `ExecutionHistory`, `PriorityRequestHistory`, `TargetMemory`, `EnemyList`, `BlockedTargets`, `AoeTargeting`, `AutoMitigationEnabled`, `BurstDisabled`, `AoeDisabled`
+- `Events`, `ExecutionHistory`, `PriorityRequestHistory`, `TargetMemory`, `ActionIndex` (`ActionStateIndex`), `StatusIndex` (`StatusIndex`), `EntityIndex` (`EntityIndex`), `EnemyList`, `BlockedTargets`, `AoeTargeting`, `AutoMitigationEnabled`, `BurstDisabled`, `AoeDisabled`, `IsProactiveAttack`, `WorldHints`, `HoldCasts`, `HasAnyDispellableStatus`
+- `WorldHints` (`IsAvailable`, `MaxCastTimeMs`, `NextDowntimeInMs`, `NextDowntimeEndInMs`, `NextVulnerableInMs`, `NextVulnerableEndInMs`, `ImminentSpecialMode`, `ForbiddenDirectionsActive`, `ShouldCleansePlayers`, `IsPositionSafe`, `IsDashSafe`, `IsFixedDashSafe`, `IsBackdashSafe`)
 
 ### Missing Fields (Do Not Branch On)
 | Field | Status / Fallback |
@@ -43,10 +44,11 @@ Concise ABI reference for external ACR authors (`AEAssist4.CombatRoutine.Contrac
   - Statuses & casts: `Status(in frame, targetId, statusId)`, `OwnedStatusRemaining(in frame, targetId, statusId[, secondStatusId])`, `HasOwnedStatus(in frame, statusId)`, `HasDispellableDebuff(in frame, targetId)`, `PlayerCastRemainingMs(in frame)`, `CastRemainingMs(in frame, objectId)`
   - Geometry & vitals: `CountHostileHits(in frame, shape)`, `CountNearTarget(in frame, radiusYalms)`, `HpPercent(...)`, `MpPercent(...)`, `HitboxDistanceYalms(...)`
 - `AEAssist4.ACR.Common` (`Private="true"`):
-  - Priority & trace: `PriorityRule<TContext>`, `PriorityChain.Evaluate(...)` (`ref struct` zero-alloc chain), `DecisionTraceRing`
-  - Timeline projection: `AcrTimelineView` (`Refresh`, `FightRemainingMs`, `IsDotBlacklisted`, `BurstAllowanceAt`/`IsBurstAllowed`, `IsDowntimeAt`, `NextAllowedBurstInMs`, `NextDowntimeInMs`, `TargetDespawnMs`)
-  - Queries & guards: `ActionReadyQuery.IsReady(frame, entry)` / `IsOffCooldownForCommand(frame, entry)` / `TryReadyResolved(...)` / `TryReadyByResolved(...)`, `TargetQuery.TryAttackTarget(...)` / `CountHostileInCircle(...)`, `PartyQuery`, `RaidBuffQuery`, `RangedMitigationQuery`, `RoutineGuard`
-  - Author UI & debug panel: `AcrStandardUiBuilder`, `PriorityDebugPanelBase`, `PriorityDebugSnapshot`
+  - Priority, trace & memo: `PriorityRule<TContext>`, `PriorityChain.Evaluate(...)` (`ref struct` zero-alloc chain), `DecisionTraceRing`, `FrameMemo`, `FrameSliceMemo<TSlice, TValue>`
+  - Timeline, burst & motion: `AcrTimelineView` (`Refresh`, `FightRemainingMs`, `IsDotBlacklisted`, `BurstAllowanceAt`/`IsBurstAllowed`, `IsDowntimeAt`, `NextAllowedBurstInMs`, `NextDowntimeInMs`, `TargetDespawnMs`), `PartyBurstWindow` / `PartyBurstOptions`, `MotionStateTracker`, `ChannelGuard` (`IsChanneling`, `HoldIfChanneling`), `SettingQuery`
+  - Queries & guards: `ActionReadyQuery`, `TargetQuery`, `AoeTargetingHelper` (`CanEvaluateAoe`, `TryFindAreaAction`, `CountCircleHits`/`CountRectHits`/`CountConeHits`), `DungeonTrashQuery` / `DungeonPackMetrics`, `PartyQuery`, `HealerPartySnapshot` / `HealerAlly`, `HealerCleanseQuery`, `RaidBuffQuery`, `InterruptQuery`, `RoutineGuard`, `AcrCommonCommands`
+  - Mitigation & enmity: `TankDungeonEnmity` / `TankEnmitySpec`, `TankMitigationPlanner` / `TankSelfMitigationSet` / `TankTrashMitigationSet`, `RangedMitigationQuery`, `MeleeMitigationQuery`, `CasterMitigationQuery`, `TargetedMitigationHelper` (`internal`)
+  - Author UI & debug panel: `AcrStandardUiBuilder`, `AcrDebugMonitor<TMetrics>`, `PriorityDebugPanelBase`, `PriorityDebugSnapshot`
 
 ## 4. `ExecutionWindow` & Submission Rules
 

@@ -6,11 +6,7 @@ ACR 半边（`acr/`）的现行文档索引。宿主文档索引在 `../../docs/
 
 | 主题 | 文档 |
 |---|---|
-| 诗人 AI 总览、规则顺序与行为口径 | `ai-acr/README.md`、`ai-acr/bard-baseline.md`、`ai-acr/negative-results.md` |
-| 机工士 PvE 基线 | `ai-acr/machinist-baseline.md` |
-| 绘灵法师 PvE 循环 | `ai-acr/pictomancer-baseline.md` |
-| 战士 PvE 循环 | `ai-acr/warrior-baseline.md` |
-| 白魔法师 PvE 基线 | `ai-acr/white-mage-baseline.md` |
+| 全 23 职 PvE 循环基线与外部攻略核对 | [ai-acr/README.md](ai-acr/README.md)（索引 23 职业基线与外部攻略来源）、[negative-results.md](ai-acr/negative-results.md) |
 | ACR 纯优先级策略优化方法论与基线评测（`eval-acr` / `eval-bard`） | `ai-acr/strategy-optimization-playbook.md` |
 | ACR 实战与工程错题集（脱战、四人本资源、移动与边界检查清单） | `ai-acr/acr-pitfalls.md` |
 | ACR 发布门禁与性能基准 | `combat-routine-release-baseline.md`、`combat-routine-performance.md` |

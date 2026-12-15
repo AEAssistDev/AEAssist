@@ -6,20 +6,21 @@
 
 - `MachinistPackageEntry`：`IRoutinePackage` 入口，装配动作目录、标准控件、热键、调试面板与生命周期。
 - `MachinistPolicy`：装配会话状态、通道守卫与规则链调度，输出命中规则 ID；野火确认、倒计时整备与 `AcrTimelineView` 按执行会话隔离。
-- `MachinistContext`（含 `MachinistGcdContext` / `MachinistOgcdContext`）：零分配只读栈上帧上下文，聚合时间轴爆发窗、停手／终战前瞻与 `RaidBuffQuery` 团辅状态。
+- `MachinistContext`（含 `MachinistAttackContext` / `MachinistGcdContext` / `MachinistOgcdContext`）：零分配只读栈上帧上下文，聚合目标准入快照、时间轴爆发窗、停手／终战前瞻与 `RaidBuffQuery` 团辅状态。
 - `MachinistGcdRules` / `MachinistOgcdRules`：`PriorityChain` 驱动的 GCD / oGCD 纯优先级规则表。
 - `MachinistOpener`：倒计时整备与归零首发，取消交由宿主 plan 处理。
 - `MachinistAoe`：当前目标方向 12 码扇形覆盖、自身毒菌 DoT 刷新，以及自动弩与单体过热弹回转能力技比较。
 - `MachinistConeCoverage`：单次扇形扫描的纯值结果（命中数、是否含主目标、第三目标毒菌剩余与缺口），供选招与选敌共用。
 - `MachinistTargeting`（含 `PreviewFrame`）：在框架预过滤候选上复用下一发 GCD 预测与扇形/毒菌评分。
 - `MachinistMitigation`：响应宿主 AoE 减伤请求，按减伤覆盖与动作状态选择策动或武装解除。
-- `MachinistCommands`（`MachinistCommands.cs`）：统一控制面减伤与防击退命名命令（`MitPartyTactician` / `MitPartyDismantle` / `UtilAntiKb`）。
-- `MachinistSettings`：野火仅用于 Boss 与召唤电能的 schema；爆发与 AoE 开关从宿主战斗帧读取。
+- `MachinistCommands`（`MachinistCommands.cs`）：统一控制面减伤、防击退与打断命名命令（`MitPartyTactician` / `MitPartyDismantle` / `UtilAntiKb` / `UtilInterrupt`）。
+- `MachinistSettings`：野火仅用于 Boss、召唤电能 schema、`DungeonSaveBurst` 与 `AutoInterrupt` 开关，以及 `PresetHighEnd` / `PresetDungeon` 双预设；爆发与 AoE 开关从宿主战斗帧读取。
 
 ## 目录
 
 | 目录 | 职责 |
 |---|---|
+| `Ui/` | `MachinistDebugPanel`（继承 `PriorityDebugPanelBase`）与冷路径指标快照 `MachinistDebugMetrics`（热量/电能进度条、过热/人偶/野火/钻头状态与近期决策轨迹） |
 | `loc/` | 内嵌 `zh-CN.json` / `en.json` 控件与热键文案 |
 
 ## 验证

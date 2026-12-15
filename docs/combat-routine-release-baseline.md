@@ -4,12 +4,13 @@
 
 - **Contracts ABI 版本握手**：`CombatRoutineContractVersion`（`Current = 2`、`MinSupported = 1`）与 `[assembly: CombatRoutinePackage(..., ContractVersion = ...)]`。宿主加载包时校验版本兼容性，不兼容即拒绝加载；Contracts 程序集始终由宿主默认加载上下文提供，保证类型身份唯一。
 - **ACR 信任模型**：仓库与发布流程控制的同进程受信任内部 DLL，不做安全沙箱、签名或程序集黑名单。
-- **生产 ACR identity**：
-  - 诗人：`AEAssist.ACR.BardAI::ai.bard`
-  - 机工士：`AEAssist.ACR.MachinistAI::ai.mch`
-  - 绘灵法师：`AEAssist.ACR.PictomancerAI::ai.pct`
-  - 白魔法师：`AEAssist.ACR.WhiteMageAI::ai.whm`
-  - 战士：`AEAssist.ACR.WarriorAI::ai.war`
+- **生产 ACR identity**（23 个）：
+  - 防护职能：骑士 `AEAssist.ACR.PaladinAI::ai.pld`、战士 `AEAssist.ACR.WarriorAI::ai.war`、暗黑骑士 `AEAssist.ACR.DarkKnightAI::ai.drk`、绝枪战士 `AEAssist.ACR.GunbreakerAI::ai.gnb`
+  - 治疗职能：白魔法师 `AEAssist.ACR.WhiteMageAI::ai.whm`、学者 `AEAssist.ACR.ScholarAI::ai.sch`、占星术士 `AEAssist.ACR.AstrologianAI::ai.ast`、贤者 `AEAssist.ACR.SageAI::ai.sge`
+  - 近战输出：武僧 `AEAssist.ACR.MonkAI::ai.mnk`、龙骑士 `AEAssist.ACR.DragoonAI::ai.drg`、忍者 `AEAssist.ACR.NinjaAI::ai.nin`、武士 `AEAssist.ACR.SamuraiAI::ai.sam`、钐镰客 `AEAssist.ACR.ReaperAI::ai.rpr`、蝰蛇剑士 `AEAssist.ACR.ViperAI::ai.vpr`
+  - 远程物理：吟游诗人 `AEAssist.ACR.BardAI::ai.bard`、机工士 `AEAssist.ACR.MachinistAI::ai.mch`、舞者 `AEAssist.ACR.DancerAI::ai.dnc`
+  - 远程魔法：黑魔法师 `AEAssist.ACR.BlackMageAI::ai.blm`、召唤师 `AEAssist.ACR.SummonerAI::ai.smn`、赤魔法师 `AEAssist.ACR.RedMageAI::ai.rdm`、绘灵法师 `AEAssist.ACR.PictomancerAI::ai.pct`
+  - 设限特职：青魔法师 `AEAssist.ACR.BlueMageAI::ai.blu`、驯兽师 `AEAssist.ACR.BeastmasterAI::ai.bst`
 - **游戏客户端**：Dawntrail 7.x，等级同步 1–100，动作与状态数据以当前客户端为准。
 - **运行环境**：Windows 10+ x64、.NET 10 SDK、XIVLauncherCN / Dalamud dev API（`%AppData%\XIVLauncherCN\addon\Hooks\dev\`）。
 

@@ -1,4 +1,4 @@
-"""Independent scan of the banned-word list in the term glossary (24 entries) over the live scan surface.
+"""Independent scan of the banned-word list in the term glossary (28 entries) over the live scan surface.
 The list is the one in docs/conventions/comments-and-i18n.md; nothing else enforces it.
 Reports NEW hits only (i.e. lines not present verbatim in HEAD), so pre-existing
 intentional mentions in the rules docs don't create noise.
@@ -12,6 +12,7 @@ import subprocess
 ROOT = os.getcwd()
 BANNED = [
     ("在飞", None), ("漂移", None), ("账本", None), ("台账", None),
+    ("车道", None), ("纪元", None), ("世代", None),
     ("冻结目标", None), ("快捷键", None), ("木人", None), ("剑客", None),
     ("疾跑", None), ("抓取", None), ("写盘", None), ("时间线", None),
     ("起手循环", None), ("ForcedQueue", None),
@@ -24,9 +25,11 @@ EXCLUDED_PATHS = [
     "docs/conventions/comments-and-i18n.md",
     "docs/ffxiv-cn-terminology-sources.md",
     "AGENTS.md",
+    ".agents/skills/aeassist-refactor/SKILL.md",
+    ".agents/skills/aeassist-refactor/scripts/check_banned.py",
 ]
 EXCLUDED_SEGMENTS = ["/obj/", "/bin/", "/.superpowers/", "/artifacts/", "/Output/", "/.tmp/", "/.git/"]
-SCAN_DIRS = ["docs", "src", "test", "tools", "openspec", ".github", "acr"]
+SCAN_DIRS = ["docs", "src", "test", "tools", "openspec", ".github", "acr", ".agents", "templates"]
 SCAN_EXT = {".md", ".cs", ".json", ".yml", ".yaml", ".props", ".editorconfig"}
 ROOT_FILES = ["AGENTS.md", "README.md", "Directory.Build.props", ".editorconfig"]
 
@@ -64,7 +67,7 @@ def head_text(path: str) -> str | None:
 new_hits: list[str] = []
 for path in candidates:
     r = rel(path)
-    if excluded(r):
+    if excluded(r) or not os.path.isfile(path):
         continue
     text = open(path, encoding="utf-8", errors="replace").read()
     htext = head_text(path) or ""

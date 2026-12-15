@@ -16,16 +16,16 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild
 
 ## CI 门禁流水线（`.github/workflows/gate.yml` `acr` job）
 
-`.github/workflows/gate.yml` 的 `acr` job 定义本半边发布门禁（当前仅 `workflow_dispatch` 手动触发），按以下顺序串行执行（`Test ACR` 与 `Benchmark gate` 在自建 CI runner 上使用 `dotnet test` / `dotnet run --no-build`）：
+`.github/workflows/gate.yml` 的 `acr` job 定义本半边发布门禁（当前仅 `workflow_dispatch` 手动触发），按以下顺序串行执行（`Test ACR` 在自建 CI runner 上走 `.agents/scripts/run-tests.ps1` 分片执行，`Benchmark gate` 使用 `dotnet run --no-build`）：
 
 | 步骤 | CI 命令（`gate.yml`） | 判定 |
 |---|---|---|
 | Build host | `dotnet build AEAssist4.sln -c Release -p:Platform=x64 -t:Rebuild` | 0 error |
 | Build ACR | `dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild` | 0 error |
 | Timeline schema verify | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll --dir test/AEAssist4.Simulation/Schedules` | schema v4 校验通过 |
-| Test ACR | `dotnet test acr/test/AEAssist4.CombatRoutine.AcrTests -c Release -p:Platform=x64 --no-build` | 全部通过 |
+| Test ACR | `powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/run-tests.ps1 -Dll acr/test/AEAssist4.CombatRoutine.AcrTests/bin/x64/Release/AEAssist4.CombatRoutine.AcrTests.dll` | 分片并行全部通过 |
 | Verify ACR | `dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll verify-acr --acr=BardAI --duration-sec=10` | 诗人包校验无告警 |
-| Benchmark gate | `dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks` | 20 档每帧分配与 GC 代次达标 |
+| Benchmark gate | `dotnet run --project acr/test/AEAssist4.CombatRoutine.Benchmarks -c Release -p:Platform=x64 --no-build -- --output artifacts/CombatRoutineBenchmarks` | 40 档每帧分配与 GC 代次达标 |
 
 ## 本机等价门禁（`tools/gate/gate-run.ps1 -Subset acr`）
 

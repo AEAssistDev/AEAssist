@@ -4,7 +4,7 @@ flowchart TB
         direction TB
         IRP["IRoutinePackage<br/>PackageId · GetRotations · CreateRotation"]
         ROT["Rotation<br/>delegate-first 流式构建<br/>Resolver / Command / Plans / Ui / Facts / Mitigation<br/>OnEnter / OnExit / OnUpdate / StandalonePanels"]
-        RES["Resolver(lane, handler)<br/>lane Always · Gcd · Ogcd<br/>返回值 NoDecision / Execute / StopLane / StopForFrame / PlanRequest"]
+        RES["Resolver(lane, handler)<br/>lane Pull · Always · Gcd · Ogcd<br/>返回值 NoDecision / Execute / StopLane / StopForFrame / PlanRequest"]
         PLAN["PlanDefinition<br/>序列步骤、边界；只能由 ACR 自己的代码按 key 请求，<br/>外部没有绑定名"]
         UICONT["RotationUi 声明<br/>hotkey · binding · mutation · 自定义页"]
         CAT["ActionCatalog<br/>动作 key 与 CanonicalId 声明"]
@@ -52,9 +52,9 @@ flowchart TB
         R6 -.-> PDB
     end
 
-    subgraph TLFALL["外部 timeline：归主工程，按场景 + acrId 选"]
+    subgraph TLFALL["外部 timeline：归主工程，按仓库 + 场景 + acrId 选"]
         direction LR
-        T1["{运行时/插件配置目录}/Timelines/<br/>encounters/{territoryId}/*.encounter.json + jobs/{territoryId}/{acrId}/*.job.json<br/>（及单文件 {territoryId}/*.json，缺则回退 default/）"] --> T2["扫目录，按 territoryId、acrId 与<br/>encounterId / encounterHash 匹配候选"] --> T3["多份时用用户的临时选择<br/>否则取排序最前的一份"] --> T4["未找到<br/>该帧不评估 timeline"]
+        T1["{插件配置目录}/Timelines/<br/>仓库目录：_baseline/ 优先，其次 {repoId}/<br/>内含 encounters/{territoryId}/*.encounter.json + jobs/{territoryId}/{acrId}/*.job.json<br/>（及单文件 {territoryId}/*.json，缺则回退 default/；兼容旧式扁平布局）"] --> T2["按仓库顺序扫描，按 territoryId、acrId 与<br/>encounterId / encounterHash 匹配候选"] --> T3["多份时用用户的临时选择<br/>否则取排序最前的一份"] --> T4["未找到<br/>该帧不评估 timeline"]
         TLNOTE["重解析只在 territory / rotation / 用户选择变化时触发，<br/>不在热路径上；ACR 包里没有时间轴数据"]
         T4 -.-> TLNOTE
     end
@@ -67,7 +67,7 @@ flowchart TB
         UI["Ui<br/>RotationUiService · BindingDispatcher<br/>RotationOverlayRenderer · AcrHubWindow"]
         HOTKEY["Hotkeys<br/>CombatRoutineHotkeys · DalamudKeyStateHotkeyInput"]
         HOSTING["Hosting<br/>CombatRoutineHostAbilitiesFacade"]
-        ROTMGR["Rotation<br/>RotationManager · RotationLoadModels"]
+        ROTMGR["Rotation<br/>RotationManager · RotationCandidateValidator<br/>RotationFactStore · RotationLoadModels<br/>（PackageSessionKey / LoadedRotation / RotationManagerSnapshot）"]
     end
 
     IRP --> ROT

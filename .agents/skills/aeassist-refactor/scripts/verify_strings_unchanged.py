@@ -4,11 +4,11 @@ The comment-stripped check normalizes literal contents, so a "cleanup" that edit
 string literal (CLI flag text, i18n id, report label) would go unnoticed. This one
 extracts the exact literal spellings (including escaped content) and compares.
 """
+import argparse
+import os
 import re
 import subprocess
 import sys
-
-ROOT = "G:/Work/AEAssist4"
 
 LITERAL_RE = re.compile(
     r'@"(?:[^"]|"")*"'      # verbatim string
@@ -40,16 +40,21 @@ def literals(src: str):
     return out
 
 def main():
-    st = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT,
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--root', default=os.getcwd())
+    args = ap.parse_args()
+    root = os.path.abspath(args.root)
+
+    st = subprocess.run(['git', 'status', '--porcelain'], cwd=root,
                         capture_output=True, text=True).stdout.splitlines()
     modified = [l[3:] for l in st if 'D' not in l[:2] and '?' not in l[:2] and l[3:].endswith('.cs')]
     print(f"modified .cs files: {len(modified)}")
     diffs = []
     for path in modified:
-        hb = subprocess.run(['git', 'show', f'HEAD:{path}'], cwd=ROOT, capture_output=True)
+        hb = subprocess.run(['git', 'show', f'HEAD:{path}'], cwd=root, capture_output=True)
         if hb.returncode != 0:
             continue
-        wt = open(f'{ROOT}/{path}', 'rb').read()
+        wt = open(os.path.join(root, path), 'rb').read()
         h = literals(hb.stdout.decode('utf-8-sig', errors='replace'))
         w = literals(wt.decode('utf-8-sig', errors='replace'))
         if h != w:

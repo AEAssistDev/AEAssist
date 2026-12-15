@@ -12,7 +12,7 @@
 - `TimelineScriptExecutionGuardRewriter.cs` — `TimelineScriptExecutionGuardRewriter`：编译期语法改写注入方法调用深度/循环回边执行燃料预算守卫与数组/`stackalloc`/集合预分配上限，超预算抛 `TimeoutException`/`InvalidOperationException`。
 - `TimelineScriptLoadContext.cs` — `TimelineScriptLoadContext`（`isCollectible: true`）：共享宿主已加载的 `AEAssist4.CombatRoutine.Contracts` 与 `AEAssist4.Jobs`，确保跨 ALC 的 `ITimelineScript` 类型身份一致。
 - `TimelineScriptMetadataReferences.cs` — `TimelineScriptMetadataReferences`（`Resolve`）：仅放行白名单 BCL（`TRUSTED_PLATFORM_ASSEMBLIES`）与两份契约程序集；兼容 Loader `LoadFromStream` 导致 `Assembly.Location` 为空时从核心目录字节镜像读取。
-- `TimelineScriptSecurityAnalyzer.cs` — `TimelineScriptSecurityAnalyzer`（`SecurityRuleVersion = "sec-v3"`，`Analyze`）：Roslyn 语法/语义扫描禁用 `unsafe`、`fixed`、指针、`DllImport`/`LibraryImport`/`UnmanagedCallersOnly`、`System.IO`/`Net`/`Reflection`/`Threading`/`Runtime.InteropServices`/`Runtime.Loader`、`Process`/`Environment`/`AppDomain`/`GC`/`Activator`/`Delegate`/`MulticastDelegate`/运行时句柄/`TimelineRepositoryLayout` 及 `System.Type`/`TypeInfo` 反射成员（`SEC001`–`SEC006`），强制所有 `ITimelineScript` 实现类型（含 `record`）均为带公共无参构造的 `public sealed class` 且至少存在一个（`SEC007`–`SEC008`）。
+- `TimelineScriptSecurityAnalyzer.cs` — `TimelineScriptSecurityAnalyzer`（`SecurityRuleVersion = "sec-v4"`，`Analyze`）：Roslyn 语法/语义扫描禁用 `unsafe`、`fixed`、指针、`DllImport`/`LibraryImport`/`UnmanagedCallersOnly`、`System.IO`/`Net`/`Reflection`/`Threading`/`Runtime.InteropServices`/`Runtime.Loader`、`Process`/`Environment`/`AppDomain`/`GC`/`Activator`/`Delegate`/`MulticastDelegate`/运行时句柄/`TimelineRepositoryLayout` 及 `System.Type`/`TypeInfo` 反射成员（`SEC001`–`SEC006`），强制所有 `ITimelineScript` 实现类型（含 `record`）均为带公共无参构造的 `public sealed class` 且至少存在一个（`SEC007`–`SEC008`）。
 
 ## 本地约定
 

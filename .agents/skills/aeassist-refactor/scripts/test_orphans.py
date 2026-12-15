@@ -75,7 +75,10 @@ def main():
                 if decl != r:
                     edges[r].add(decl)
 
-    test_projects = sorted({"/".join(r.split("/")[:2]) for r in allcs if r.startswith("test/")})
+    test_projects = sorted(
+        {"/".join(r.split("/")[:2]) for r in allcs if r.startswith("test/") and len(r.split("/")) >= 3}
+        | {"/".join(r.split("/")[:3]) for r in allcs if r.startswith("acr/test/") and len(r.split("/")) >= 4}
+    )
     lines = ["# 测试工程死辅助文件", "",
              "> 根 = 所有含 [Fact]/[Theory]/... 的文件（xUnit 反射发现）+ 被生产代码引用的文件。",
              "> 不可达 = 无断言特性、且不被任何其他 .cs 引用的 helper/fixture 文件。", ""]

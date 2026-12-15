@@ -8,87 +8,85 @@ sequenceDiagram
     participant RM as RotationManager
     participant SVC as CombatRoutineService
     participant PUB as CombatFramePublisher
-    participant TL as TimelineInterpreter
+    participant TL as TimelineSessionCoordinator
     participant SCH as CombatScheduler
 
     FW->>APP: Update 事件
     APP->>PIPE: 按 Priority 升序逐个调用
-    Note over PIPE: 0 FrameworkDispatcher<br/>1 TimerManager<br/>3 MemApiAction<br/>2、4 空槽（编号不复用）<br/>5 CombatRoutineFrameCoordinator<br/>6 ModuleManager<br/>7 OverlayLayoutFlush<br/><br/>槽位 2 与 4 为历史保留空槽，编号不复用。
+    Note over PIPE: 0 FrameworkDispatcher<br/>1 TimerManager<br/>3 MemApiAction<br/>2、4 空槽（编号不复用）<br/>5 CombatRoutineFrameCoordinator<br/>6 ModuleManager<br/>7 OverlayLayoutFlush（RotationOverlayRenderer）<br/>8 CombatDtrBar
     PIPE->>COORD: Priority 5 OnFrameworkUpdate
     COORD->>RM: ProcessFrameRequests
     RM-->>COORD: 职业不再匹配就退出当前 ACR；<br/>设置读取出错也退出（不覆盖持久化的选择 key）
     COORD->>SVC: ProcessFrame(hotkeys, timeline, dispatcher)
 
     alt 重入：_updating 已置位
-        SVC-->>COORD: 直接返回，本帧什么都不做
+        SVC-->>COORD: 直接返回，本帧不执行
     else 正常进入
         SVC->>SVC: _updating = true
-        SVC->>SVC: 热键采样派发<br/>这一步独立于帧发布：后面即使跳帧，<br/>按住的键仍要被处理，否则等不到释放
+        SVC->>SVC: 热键采样派发 + 手动热栏捕获开关 + UI 设置发布
+        Note over SVC: 热键输入独立于帧发布：即使后续跳帧，<br/>按住的键仍会处理释放；无本地玩家时 UI 设置照常发布。
         SVC->>PUB: TryPublish(callback)
 
         PUB->>PUB: 目标记忆观察：EnsureSession + 玩家换目标时上报
         PUB->>PUB: 推进事件窗口<br/>窗口边界无条件前推，跳帧不留空洞
         PUB->>PUB: 玩家校验 → 实体 / 队伍 / 状态拷贝<br/>→ 动作采样 → 量谱读取
         alt 任一采样不连贯：未登录 / 玩家快照无效 / 拷贝失败 / 容量溢出 /<br/>采样条数与声明不符 / 量谱非法 / generation 变了
-            PUB-->>SVC: 整帧跳过：返回 false，回调根本不执行
-            Note over PUB,SVC: 跳过时上面两步之外全都不跑，<br/>而目标记忆观察与事件窗口恰恰在跳帧判定「之前」：<br/>跳帧帧照样推进它俩。已拷贝的缓冲内容不动，<br/>只累计跳帧计数；来源的 OnPublished 也不会被调用。
+            PUB-->>SVC: 整帧跳过：返回 false，回调不执行
+            Note over PUB,SVC: 跳过时仅目标记忆观察与事件窗口已推进，<br/>其余阶段不运行，并复位热栏队列、身位 IPC 与目标描边。
         else 采样连贯
             PUB->>SVC: callback(frame) → RunFrame
         end
 
-        SVC->>SVC: 作者 UI 发布 + 设置回填
-        SVC->>SVC: 读 GCD 剩余 / GCD 时长 / 动画锁 / 是否读条中
-        SVC->>SVC: GcdCycleTracker.Advance
-        SVC->>SVC: executionEnabled = IsEnabled 且非死亡 且不在区域切换中
-        SVC->>TL: SetPaused(IsPaused 或 IsStopped 或 !executionEnabled)
-        opt timeline 归属变化：rotation session、territory 或用户选择变了
-            SVC->>SVC: ResolveActiveTimeline：同步读磁盘，<br/>场景目录 → 按 acrId 过滤 → 用户临时选 / 排序最前
-            SVC->>TL: Publish(节点树, sessionKey)
+        SVC->>SVC: 发布 BurstDisabled / AoeDisabled +<br/>EnemyAoeRecorder / TargetSelector 死亡关闭 / DamageMarkerTracker
+        SVC->>SVC: BossModRebornIpc.Read → 写入 WorldHints、HoldCasts、<br/>MaxCastTimeMs、ForceCancelCast、SuppressActions 与机制预测
+        SVC->>SVC: 合并 NoCastingStatus.json 与 AEAssist4.TriggerNoCasting 停手状态；<br/>开启 AutoAutos 时在倒计时或停手抑制期抑制平 A
+        SVC->>SVC: ObserveAndManageCast：跟踪读条、处理 ForceCancelCast /<br/>移动断条防抖（CastSettleHold）/ CancelCastOnDeadTarget
+        SVC->>SVC: GcdCycleTracker.Advance + 组装 ExecutionHostState
+        opt 未死亡、非读图/占用且未停手抑制
+            SVC->>SVC: TargetSelector（ICombatFrameTargetSelector）：<br/>先于时间轴与调度器更新硬目标与 AoeTargeting 建议
         end
-        opt 存在活动 timeline
-            SVC->>TL: Tick(frame, 命名事实)
-            Note over TL: 树是阻塞式的：某个节点没做完，<br/>它后面的兄弟这一帧就不会被看到。<br/>装载即复位，脱战复位。
-            TL-->>SVC: DrainDispatched：命令 / plan 请求 / 热键 / 设置变更
-            SVC->>SVC: 经 IBindingDispatcher 派发；<br/>设置变更就地回填，不派发
-        end
-        SVC->>SCH: ExecuteFrame(frame, state, this, rotation, executionEnabled, IsPaused)
+        SVC->>TL: Tick(timelineFrame, activeRotation, timeline, dispatcher)
+        Note over TL: 发现/加载外部时间轴、协调异步 C# 脚本编译、<br/>推进 TimelineInterpreter 并经 IBindingDispatcher 派发；<br/>设置变更就地回填。
+        SVC->>SVC: 刷新最终 BurstDisabled 后进入调度
+        SVC->>SCH: ExecuteFrame(frame, state, this, rotation, executionEnabled, effectivePaused)
 
         SCH->>SCH: 重置每帧旗标：LastResult / _executingFrame / _submittedThisFrame
-        SCH->>SCH: ObserveScope：运行时会话 / 区域 / 职业变更<br/>→ 取消 plan、清空优先级请求
-        SCH->>SCH: TryActivateOpener：倒计时或战斗开始的 Opener 自动激活
+        SCH->>SCH: ObserveScope：运行时会话 / 区域 / 职业变更<br/>→ 取消 plan、清空优先级请求与开怪窗口
+        SCH->>SCH: ManualActionQueue.Observe + ObservePullWindow + TryActivateOpener
         SCH->>SCH: Settle：事件关联 → 药水确认 → plan 观察 → attempt 超时
         Note over SCH: 投递开关 = enabled 且未暂停且未停止。<br/>暂停时 attempt 迁移副作用照跑，但不投递给包。
         SCH->>SCH: PriorityRequestQueue.Expire
-        SCH->>SCH: CalculateWindow：GCD 排队窗口 / 插槽容量 /<br/>后半段相位 / plan 的关闸状态
+        SCH->>SCH: WithEffectiveAnimationLock → CalculateWindow<br/>（长锁补齐 / 排队窗 / 插槽容量 / 后半段 / plan 关闸）
         SCH->>SCH: PackageView：发布帧 + 本帧窗口 + attempt 历史 +<br/>优先级请求历史（每帧只构造一次）
-        SCH->>SCH: RunLifecycle：plan 初始化 / 边界检查 / rotation.OnUpdate
-        Note over SCH: RunLifecycle 自带同款门：暂停、停止或未启用时，<br/>plan 初始化、边界检查、OnUpdate 全都不执行。<br/>它和下面的执行门用的是同一个条件。
+        SCH->>SCH: RunLifecycle：plan 初始化 / 倒计时观测 / 截止时间 / rotation.OnUpdate
+        Note over SCH: RunLifecycle 与下方执行门共用条件：<br/>未启用、暂停或停止时跳过初始化、边界检查与 OnUpdate。
 
-        alt !enabled 或 paused 或 _stopped
+        alt !enabled 或 effectivePaused 或 _stopped
             SCH-->>SVC: 执行门直接返回 LastResult
-            Note over SCH,SVC: 走到这里就返回：<br/>本帧不推进 plan、不选意图、不提交任何动作。<br/>但结算、超时、窗口计算都已经发生过了——<br/>暂停不是"整个循环停摆"。
+            Note over SCH,SVC: 暂停时仅跳过 plan 推进、意图选择与动作提交；<br/>结算、超时与窗口计算已完成。
         else 继续决策
-            SCH->>SCH: SelectIntent(frame, packageFrame, hostState, rotation)
-            Note over SCH: combatRelevant = InCombat 不为 false，或倒计时进行中<br/><br/>优先级从高到低：<br/>Forced 请求 → 宿主 utility → Plan → High 请求 → resolver 链<br/>（选择时已按各自窗口过滤）
-            Note over SCH: Forced：命中且策略为 InterruptPlan 时打断激活中的 plan<br/>宿主 utility：窗口未开放就是静默等待，<br/>后续 resolver 队列本帧也不参与<br/>Plan：只在 combatRelevant 时推进；<br/>步骤要求关闸本 GCD 周期时，记下周期号并重算窗口，本帧不出动作
-            alt 无当前 ACR，或 InCombat 明确为 false
-                Note over SCH: 这道门只挡 Plan 与 resolver 链。<br/>Forced 与宿主 utility 在门之前就返回了（显式发起，<br/>战斗外不拦），High 请求也排在门之前——三条都不受它约束
-            else 有当前 ACR
-                SCH->>SCH: ResolveLanes
-                Note over SCH: lane 顺序固定：<br/>Always → 窗口允许时 Gcd → 窗口允许时 Ogcd<br/>声明序即优先级，首个 Execute 短路；<br/>StopLane 只跳本 lane，StopForFrame 中止本帧；<br/>PlanRequest 只在 Accepted 时交棒给 plan<br/>（Busy / UnknownPlan 记录后继续，让低优先规则兜底）
-            end
-            alt 无意图，或 StopFrame，或 plan 刚请求关闸
+            SCH->>SCH: 构造 CastSubmissionGate（HoldCasts / MaxCastTimeMs / ForceCancelCast）
+            SCH->>SCH: SelectIntent(frame, packageFrame, hostState, rotation, castGate)
+            Note over SCH: 优先级从高到低：<br/>Forced 请求（可按 InterruptPlan 打断 plan） → 手动热栏（ManualActionQueue）<br/>→ 宿主 Utility → 自动减伤（Mitigation / TankBuster / 副本减伤）<br/>→ 框架共通技能（FrameworkActionDecision） → 自动盾姿（SelectTankStance）<br/>→ 副本特殊技能（DutyActionAutomation） → 激活中的 Plan<br/>→ High 请求 → 延迟共通技能（SelectDeferredUtility） → Resolver 链
+            Note over SCH: Plan 只在 combatRelevant 或已激活时推进；<br/>要求关闸本 GCD 周期时重算窗口并本帧不出动作；<br/>Asap oGCD 在 GCD 可提交时可让位一帧给 GCD。<br/>Resolver 链：脱战先跑 Pull；战中或主动攻击授权走 Always → Gcd → Ogcd。
+            alt 无意图，或 StopForFrame，或 plan 刚请求关闸
                 SCH-->>SVC: 本帧不提交，返回 LastResult
             else 拿到意图
                 SCH->>SCH: Commit → Submit
-                SCH->>SCH: 查 _executingFrame 与 _submittedThisFrame<br/>——本帧最多提交一次，宿主重入也不行
-                SCH->>SCH: ExecutionWindowGates.Allows：<br/>窗口 / 插槽 / 关闸校验（失败即终止本帧，不降级）
+                SCH->>SCH: 查 _executingFrame 与 _submittedThisFrame<br/>——本帧至多提交一次，宿主重入也不放行
+                SCH->>SCH: CombatActionToggleGate + 窗口校验：<br/>ManualActionQueue.Allows / AllowsFrameworkAction / ExecutionWindowGates.Allows
                 SCH->>SVC: host.Freeze(intent, frame)<br/>锁定目标 + 解析实际动作 id
+                SCH->>SCH: CastSubmissionGate 复核（按冻结后实际读条时长）
                 SCH->>SVC: host.ValidateLive(...)<br/>用当前 live 状态做提交前最终校验
                 SCH->>SVC: host.Request(...)<br/>本帧唯一一次游戏动作请求
-                SCH->>SCH: 建 attempt 并记账
-                SCH->>SCH: 提交后反馈：plan 步进状态机或失败 /<br/>优先级请求记账 / fire-and-forget 当帧确认
+                SCH->>SCH: 建 attempt 并记账（含长锁记录与诊断）
+                SCH->>SCH: 提交后反馈：plan 步进/失败、优先级请求记账、<br/>OnSubmissionFailed 或 FireAndForget 当帧确认
             end
         end
+
+        SVC->>SVC: 后处理：ObserveQueuedGcdQueueState / FinalizePendingQueuedGcd
+        SVC->>SVC: MeleePositionalAdvisor → CombatRoutineIpcProvider（发布期望身位）
+        SVC->>SVC: TargetOutlineController.Refresh + HotbarPressSequence.Advance
+        SVC->>SVC: WorldProbe.ObserveFrame（读取已补齐窗口与历史的 LastFrame）
         SVC->>SVC: _updating = false
     end

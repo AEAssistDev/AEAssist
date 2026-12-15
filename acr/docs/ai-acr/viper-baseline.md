@@ -16,14 +16,16 @@
 
 ## 输出与爆发策略（`AEAssist.ACR.ViperAI`）
 
+- **纯优先级调度（`ViperPolicy` + `ViperContext` + `ViperGcdRules` / `ViperOgcdRules`）**：
+  - 采用基于 `PriorityChain` 与栈上只读求值上下文（`ViperGcdContext` / `ViperOgcdContext`）的零分配纯优先级链；`ViperPolicy` 维护跨帧时间轴与切片缓存并驱动 `ViperGcdRules` / `ViperOgcdRules` 求值。
 - **追击保护与祖灵连防插队**：
   - 战斗中仅在 GCD 仍在转动且宿主允许插入能力技时，才为双牙、蛇尾、飞蛇双牙和祖灵传承追击让路；插槽不足或 GCD 已转好时继续推进战技不卡 GCD。
   - 92 级起持有 `飞蛇双牙预备`（`Poised`）时屏蔽重复释放 `飞蛇之尾`，改为以 `飞蛇之牙` 等衔接，避免覆写尚未织入的飞蛇续剑。
   - `Ogcd` 优先级将 `祖灵传承 1–4` 与 `蛇尾术` 置于首位；处于 `祖灵降临` 窗口（1–4 式至大蛇牙）时屏蔽非传承能力技（双牙、`蛇灵气`、`浴血` 与 1–4 式期间的爆发药），确保 1.7s 短窗不被无关填充挤占或覆写（`ViperMitigation` 紧急 `牵制` 按撞击窗口独立放行）。
 - **单/群与近战边缘（5 码）兜底**：自身周围 5 码内存在 ≥ 3 个可攻击目标时切换 AoE 循环；当目标超出 3 码近战或原生不可达且未在单体盘蛇连段中、仍处于 5 码范围内时，自动切 5 码 `咬噬/穿裂尖牙` 与 `强碎灵蝰` 维持 `猛袭`、`疾速` 与灵力获取；脱离近战且处于 20 码内（82+ 级含远程兜底）通过 `TargetQuery.CanReach` 降级使用 `飞蛇之尾` / `飞蛇之牙` 止损。
-- **4 人本残血留爆发（`DungeonTrashQuery` + `dungeon-save-burst`）**：开启 `dungeon-save-burst`（默认开启）时，4 人本非 Boss 残血收尾小怪保留 `蛇灵气`、`祖灵降临` 与 `飞蛇之尾`，双充能 `强碎灵蛇` / `强碎灵蝰` 常驻留 1 层给 Boss（Boss、木桩与高难副本自动放行）。
-- **团辅与时间轴对齐（`ViperPartyBurst` + `AcrTimelineView`）**：
-  - 优先读取 `RaidBuffQuery.ActiveRemainingMs` 识别队友团辅与目标易伤；存在 `ICombatTimeline` 爆发窗时对齐开窗与停手窗口；无时间轴时在 `5s–25s` 的 120s 团辅周期内倾泻 `蛇灵气`、双 `祖灵降临`、`强碎灵蛇` 与 `飞蛇之尾`。
+- **4 人本残血留爆发（`DungeonTrashQuery` + `dungeon-save-burst`）**：开启 `dungeon-save-burst`（默认开启）时，4 人本非 Boss 残血收尾小怪保留 `蛇灵气`、`祖灵降临` 与 `飞蛇之尾`，双充能 `强碎灵蛇` / `强碎灵蝰` 常驻留 1 层给 Boss（Boss、训练假人与高难副本自动放行）。
+- **团辅与时间轴对齐（`PartyBurstWindow` + `AcrTimelineView`）**：
+  - 通过 `PartyBurstWindow.Read` 结合 `RaidBuffQuery` 与 `AcrTimelineView` 识别队友团辅、目标易伤、副本爆发窗与停手窗口；无时间轴时在 `5s–25s` 的 120s 团辅周期内倾泻 `蛇灵气`、双 `祖灵降临`、`强碎灵蛇` 与 `飞蛇之尾`，偶数分钟爆发药按 `PartyBurstWindow.Phase` 对齐。
   - 存在团辅队友或时间轴爆发窗时，窗口外仅在防溢出（灵力 `>= 80`、充能/层数将满或 `蛇灵气` 冷却 `> 35s` 且灵力 `>= 60`）时消耗资源，以在两分钟团辅中打出完整双祖灵爆发。
   - 停手前与终战前（`<= 10s`）按 `AcrTimelineView` 优先泄掉 `祖灵降临`、`飞蛇之尾` 与 `强碎灵蛇`。
 
@@ -34,7 +36,7 @@
   - `util.true_north`：施放 `真北`（7546）。
   - `util.anti_kb`：施放 `亲疏自行`（7548）。
 - **自动减伤**：`ViperMitigation` 响应宿主团伤请求，在未覆盖且目标位于 10 码内时自动施放 `牵制`；低血量且开启自动减伤时自动使用 `浴血`。
-- **设置、预设与调试面板（`ViperSettings` / `ViperDebugPanel`）**：提供 `countdown-pull`（默认关闭；开启后，倒计时最后 0.5 秒内仅对射程内的首领或木桩使用 `飞蛇之牙`，无倒计时不主动开怪）、`potion`（双数分钟灵巧爆发药）、`dungeon-save-burst`（默认开启；4 人本残血小怪留爆发）、`Ctrl+Alt+N` 真北热键；声明高难预设 `preset.high_end`（关闭 `dungeon-save-burst`）与四人本预设 `preset.dungeon`（开启 `dungeon-save-burst` 并关闭 `potion` 与 `countdown-pull`），以及独立调试面板 `vpr.debug`（灵力值/飞蛇之魂进度条、猛袭/疾速、祖灵降临/蛇灵气与决策轨迹）。
+- **设置、预设与调试面板（`ViperSettings` / `ViperDebugPanel`）**：提供 `countdown-pull`（默认关闭；开启后，倒计时最后 0.5 秒内仅对射程内的首领或训练假人使用 `飞蛇之牙`，无倒计时不主动开怪）、`potion`（双数分钟灵巧爆发药）、`dungeon-save-burst`（默认开启；4 人本残血小怪留爆发）、`Ctrl+Alt+N` 真北热键；声明高难预设 `preset.high_end`（关闭 `dungeon-save-burst`）与四人本预设 `preset.dungeon`（开启 `dungeon-save-burst` 并关闭 `potion` 与 `countdown-pull`），以及独立调试面板 `vpr.debug`（灵力值/飞蛇之魂进度条、猛袭/疾速、祖灵降临/蛇灵气与决策轨迹）。
 
 ## 离线基准快照（`ViperStrategyBenchmarkTests`, seed=1）
 

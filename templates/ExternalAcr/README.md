@@ -11,6 +11,7 @@ AEAssist4 is open-source: external ACR authors reference the AEAssist4 source tr
 2. **Copy `StarterAcr/`** into your own repository or workspace (e.g. `MyAcrRepo/MyBardAcr/`):
    - Set `-p:AEAssistRepoRoot=..\AEAssist4` (or set the `AEASSIST4_REPO_ROOT` environment variable) when building outside the AEAssist4 repo.
    - Align folder name, `<AssemblyName>`, `[assembly: CombatRoutinePackage("<PackageId>")]`, and `IRoutinePackage.PackageId`.
+   - The starter follows the 4-file rule-chain layout (`StarterContext.cs`, `StarterGcdRules.cs`, `StarterOgcdRules.cs`, `StarterPackage.cs`) built on `AEAssist4.ACR.Common` primitives (`PriorityChain`, `AcrStandardUiBuilder`, `AcrCommonCommands`, `AcrDebugMonitor<TMetrics>`, `RoutineGuard`, `TargetQuery`, `SettingQuery`, `ActionReadyQuery`).
 3. **Build & stage into `ACR/<Name>/`**:
    ```powershell
    dotnet build MyBardAcr\MyBardAcr.csproj -c Release -p:Platform=x64 -p:AEAssistAcrRoot=.\out\ACR

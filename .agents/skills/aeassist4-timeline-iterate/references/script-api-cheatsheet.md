@@ -1,6 +1,6 @@
 # AEAssist4 Timeline Reactive Rules & Script Cheatsheet
 
-## Part 1: Supported Schema v4 JSON DSL (Available Now)
+## Part 1: Supported Schema v4 JSON DSL
 
 ### Condition Kinds (`when` / `wait.condition`)
 
@@ -14,18 +14,13 @@
   - `encounter`: `{ "kind": "encounter", "fact": "CombatElapsedMs"|"InCombat"|"CountdownRemainingMs"|"TerritoryId"|"ContentId"|"IsPvp"|"IsHighEndDuty"|"IsLevelSynced", "op": "<op>", "value": <int64> }`
   - `compare`: `{ "kind": "compare", "fact": "SampledAtMs"|"TerritoryId"|"RuntimeSessionId"|"PlayerCurrentHp"|"PlayerMaxHp", "op": "<op>", "value": <int64> }`
 - **Entity, Target & Status**:
-  - `entity`: `{ "kind": "entity", "bossOnly": true, "fact": "Exists"|"HpPercent"|"HpPermille"|"IsTargetable"|"IsCasting"|"CastActionId"|"CastRemainingMs"|"Count", "op": "<op>", "value": <int64>, "dataId"?: <uint>, "bnpcNameId"?: <uint> }`
+  - `entity`: `{ "kind": "entity", "bossOnly": true, "fact": "Exists"|"HpPercent"|"HpPermille"|"IsTargetable"|"IsCasting"|"CastActionId"|"CastRemainingMs"|"Count"|"AnyTargetable", "op": "<op>", "value": <int64>, "dataId"?: <uint>, "bnpcNameId"?: <uint> }`
   - `target`: `{ "kind": "target", "fact": "CurrentTargetExists"|"EntityExists"|"HostileCount"|"PartyCount", "op": "<op>", "value": <int64>, "objectId"?: <uint64> }`
   - `statusByDataId` / `sourceStatus`: `{ "kind": "statusByDataId"|"sourceStatus", "statusId": <uint>, "targetScope"?: "player"|"currentTarget"|"boss"|"anyParty", "targetDataId"?: <uint>, "targetObjectId"?: <uint64>, "sourceObjectId"?: <uint64>, "minimumRemainingMs"?: <long> }` (requires at least one of `targetScope`, `targetDataId`, or `targetObjectId`)
   - `event`: `{ "kind": "event", "eventKind": <byte>, "dataId"?: <uint>, "actorDataId"?: <uint>, "objectId"?: <uint64>, "targetObjectId"?: <uint64>, "rejected"?: <bool> }`
 - **ACR & Job**:
   - `action`: `{ "kind": "action", "actionKey": "<key>", "fact": "Available"|"Unlocked"|"Usable"|"CooldownRemainingMs"|"Charges"|"ResolvedId", "op": "<op>", "value": <int64> }`
-  - `jobGauge` / `bardGauge`: `{ "kind": "jobGauge"|"bardGauge", "fact": "<gaugeField>", "op": "<op>", "value": <int64> }` (`bardGauge` is a historical alias of `jobGauge`)
-    - `ai.bard`: `ActiveSong`, `SongRemainingMs`, `Repertoire`, `SoulVoice`, `CodaCount`
-    - `ai.pct`: `palette`, `paint`, `canvasFlags`, `creatureFlags`
-    - `ai.war`: `beast`
-    - `ai.whm`: `lily`, `bloodLily`, `lilyRemainingMs`
-    - `ai.mch`: *(none currently exposed)*
+  - `jobGauge` / `bardGauge`: `{ "kind": "jobGauge"|"bardGauge", "fact": "<gaugeField>", "op": "<op>", "value": <int64> }` (`bardGauge` is a historical alias of `jobGauge`). Supported by 21 built-in jobs (all built-in jobs except `BlueMage` and `Machinist`, which expose no `TimelineGaugeFields`); inspect exact field names for each ACR via `export-api` / `<ACRDir>/timeline-api.md` (and `timeline-api.json`).
   - `fact`: `{ "kind": "fact", "name": "<factName>", "op": "<op>", "valueKind": "Bool", "value": true }`
   - `variable`: `{ "kind": "variable", "name": "<varName>", "op": "<op>", "valueKind": "Bool", "value": true }`
 - **Script**:
@@ -66,7 +61,7 @@ Operators (`op`): `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `Greate
 
 ---
 
-## Part 2: Controlled C# Timeline Scripts (Phase 4 Active)
+## Part 2: Controlled C# Timeline Scripts
 
 `.job.json` can attach sandboxed C# scripts via top-level `"scripts": [ "scripts/MyHelper.cs" ]` (relative `.cs` paths inside the timeline directory; `..` traversal is rejected) and optionally invoke hooks via `{ "kind": "script", "entry": "<hookName>" }` in `rules[]` or `root`.
 

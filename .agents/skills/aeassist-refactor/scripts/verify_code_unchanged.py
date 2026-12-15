@@ -2,11 +2,11 @@
 
 Report files where code (not comments) differs. Pure-comment edits must produce no output.
 """
+import argparse
+import os
 import re
 import subprocess
 import sys
-
-ROOT = "G:/Work/AEAssist4"
 
 def strip(src: str) -> str:
     """Remove // line comments, /* */ block comments, and string/char/verbatim literals content,
@@ -70,12 +70,17 @@ def strip(src: str) -> str:
     # keep identifiers, numbers, and punctuation; drop whitespace
     return re.sub(r'\s+', '', text)
 
-def head_blob(path: str) -> bytes | None:
-    r = subprocess.run(['git', 'show', f'HEAD:{path}'], cwd=ROOT, capture_output=True)
+def head_blob(root: str, path: str) -> bytes | None:
+    r = subprocess.run(['git', 'show', f'HEAD:{path}'], cwd=root, capture_output=True)
     return r.stdout if r.returncode == 0 else None
 
 def main():
-    st = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT,
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--root', default=os.getcwd())
+    args = ap.parse_args()
+    root = os.path.abspath(args.root)
+
+    st = subprocess.run(['git', 'status', '--porcelain'], cwd=root,
                         capture_output=True, text=True).stdout.splitlines()
     modified = []
     for line in st:
@@ -88,12 +93,12 @@ def main():
     print(f"modified .cs files: {len(modified)}")
     diffs = []
     for code, path in modified:
-        hb = head_blob(path)
+        hb = head_blob(root, path)
         if hb is None:
             print(f"  NEW (no HEAD): {path}")
             continue
         try:
-            wt = open(f'{ROOT}/{path}', 'rb').read()
+            wt = open(os.path.join(root, path), 'rb').read()
         except OSError as e:
             print(f"  READFAIL {path}: {e}")
             continue

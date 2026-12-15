@@ -11,7 +11,7 @@
 
 `docs/` 只放现行参考，不设 plans/archive/history/design 子目录。
 仓库分两半：宿主以 `AEAssist4.sln` 为根，ACR 以 `acr/AEAssist.ACR.sln` 为根。开源模式下，外部 ACR 直接拉取仓库源码以 `ProjectReference` 引用宿主工程（`Private=false`，不向包目录复制宿主 DLL；起步模板见 `templates/ExternalAcr/`），并通过外部仓库规范（[contracts/external-acr-repo-v1.md](contracts/external-acr-repo-v1.md)）在运行时按需下载安装。
-发布构建（`build-release.bat`）将插件本体 `Core/`、`Resources/` 与外部时间轴工具包 `Output/<Config>/TimelineSkills/`（含 CLI、Studio Web 编辑器与时间轴技能）打包进 `Output/<Config>/OssRelease/`（不含 `ACR/`）。
+发布构建（`build-release.bat`）将插件本体 `Core/`、`Loader/`、官方时间轴基线 `Timelines/_baseline/` 与外部时间轴工具包 `Output/<Config>/TimelineSkills/`（含 CLI、Studio Web 编辑器与时间轴技能）打包进 `Output/<Config>/OssRelease/`（不含 `ACR/`）。
 
 ## `AGENTS.md` 索引
 
@@ -48,7 +48,7 @@
 - [combat-routine-package-authoring.md](combat-routine-package-authoring.md) — ACR 作者指南：宿主 ABI、加载协议、执行窗口、帧数据与作者 UI。
 - [combat-routine-simulator-fixtures.md](combat-routine-simulator-fixtures.md) — 宿主侧模拟世界、Simulator.Mocks 替身降级形态与模拟器运行模式。
 - [imgui-ui-automation.md](imgui-ui-automation.md) — ImGui UI 自动化测试（`--ui-test`）、离屏渲染与布局审计流水线。
-- [ui-islands.md](ui-islands.md) — 浮岛风格界面：设计结论、界面组成、关键决策与原因、验证方式与已知问题（交接用）。
+- [ui-islands.md](ui-islands.md) — 浮岛风格界面：界面组成、控件分层、关键设计决策、存档默认值与验证方式。
 - [simulation-add-a-job.md](simulation-add-a-job.md) — 迁移策略与新增内置职业：工程引用、契约实现、只读目录与测试。
 - [world-probe.md](world-probe.md) — 真机世界探针：`WORLD` 日志字段、采集流程与逐字段对照。
 - [field-testing.md](field-testing.md) — 真机训练假人测试：构建核对、调试接口预检脚本与读数顺序。
@@ -78,7 +78,9 @@
 
 ## 目录 / 命名空间错位
 
-1. **`Modules/` 不参与命名空间**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`。
+详见仓库根 [AGENTS.md](../AGENTS.md#目录与命名空间错位)：
+
+1. **`Modules/` 不参与命名空间**：`Modules/CombatRoutine` → `AEAssist4.CombatRoutine`，`Modules/Home` → `AEAssist4.Home`，`Modules/Actions` → `AEAssist4.Actions`，`Modules/TargetSelector` → `AEAssist4.TargetSelector`。
 2. **`Contracts` 命名空间位于 Core 模块命名空间下**：`AEAssist4.CombatRoutine.Contracts` 是独立 ABI 程序集，不引用 Core。
-3. **`ActionKind` 有两份**：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.ActionKind`（Action/Item/Potion），同时引用需加别名。
+3. **`ActionKind` 已重命名消歧**：`Contracts.ActionKind`（Gcd/Ogcd/Item/Potion/Virtual）与 `Framework.MemApi.NativeActionKind`（Action/Item/Potion）不再同名，同用时无需再别名。
 4. **`Framework/MemApiInterface/` 与 `Framework/MemApi/` 共用命名空间** `AEAssist4.Framework.MemApi`，是否只依赖接口层需按类型名判断。

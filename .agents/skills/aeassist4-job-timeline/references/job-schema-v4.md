@@ -47,7 +47,9 @@ A `.job.json` document binds a specific `acrId` to an encounter (`encounterId` +
 |---|---|---|
 | `sequence` | `children[]` | Executes children sequentially; blocks until child finishes |
 | `parallel` | `children[]`, `mode?` (`WaitAll` \| `FirstWins`) | Runs branches concurrently |
-| `loop` | `times` (`0..1024`), `children[]` | `times=0` is infinite and MUST contain a `wait` or `delay` |
+| `loop` | `times` (`0..1024`), `children[]` | `times=0` is infinite and MUST contain a `wait`, `delay`, or `confirmed` |
+| `scope` | `timeoutMs` (`1..3600000`), `holdBurst?`, `phaseBound?`, `children[]` | Scoped child sequence with timeout; `phaseBound: true` requires encounter `phaseGraph` |
+| `confirmed` | `actionKey` | Must sit inside `scope` and immediately follow an ordered `action` node with a `command` entry |
 | `wait` | `condition` | Blocks until condition evaluates to `True` (max once per frame) |
 | `delay` | `durationMs` (`0..3600000`) | Waits `durationMs` on frame clock |
 | `action` | `actions[]` | Dispatches all actions in the same frame |

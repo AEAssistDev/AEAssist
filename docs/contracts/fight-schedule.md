@@ -11,12 +11,14 @@
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineResponsePayload.cs` | `TimelineResponsePayload` | 职业无关原始应对轴载荷（`RawJson` / `ScheduleHash` / `Origin`） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineResponseWindows.cs` | `TimelineResponseWindows` | 核对副本轴哈希、提取通用 `burstWindows` 并挂载 `ResponsePayload`（`SchemaVersion = 1`） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineScheduleHash.cs` | `TimelineScheduleHash` | 计算副本轴内容指纹（16 位小写十六进制 SHA-256 前缀） |
-| `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询面；ACR 策略可继承扩展（如 `BardTimeline`） |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询面（`CombatTimeline.FromSchedule`）；ACR 可直接继承扩展或通过 `AcrTimelineView`（`AEAssist4.ACR.Common`）复用只读查询 |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` 与 `TimelinePhaseState PhaseState` |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelinePhaseGraph.cs` | `TimelinePhaseGraph` | 阶段图模型：`TimelinePhase`、`TimelinePhaseScript`、`TimelinePhaseTrigger`、`TimelinePhaseTransition`、`TimelinePhaseSyncPoint` |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/EncounterTimelineLoader.cs` | `EncounterTimelineLoader` | 宿主侧加载副本轴并经 `TimelineResponseWindows.Bind` 绑定同目录应对轴 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineProvider.cs` | `CombatTimelineProvider` | 向 ACR 暴露 `ICombatTimeline` |
-| `test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` | `FightScheduleFile` | 解析整份文档（含 `layout`、`phases`、`evidence`、`unresolved`）并构建 `FightSchedule` |
+| `acr/src/AEAssist4.ACR.Common/AcrTimelineView.cs` | `AcrTimelineView` | ACR 共享只读时间轴视图：封装 `ICombatTimeline` 与 `CombatTimeline.FromSchedule`，按引用对比零分配刷新 |
+| `test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` | `FightScheduleFile` | 解析整份文档（含 `layout`、`phaseGraph`、`evidence`、`unresolved`）并构建 `FightSchedule` |
 | `test/AEAssist4.Simulation/FightSchedule.cs` | `FightSchedule` | 模拟世界窗口表与 `Timeline` 本体 |
 | `test/AEAssist4.Simulation/FightSchedules.cs` | `FightSchedules` | 注册表：`LoadDirectory` / `Register` / `Resolve` / `TryGetFile` |
 | `acr/tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`、生成 `.encounter.json`/`.job.json` 与 `verify-acr`，退出码 0/1/2 |
@@ -37,7 +39,8 @@
 | `schedule.dotBlacklist[]` | object[] | 可选，`{ dataId, name? }`，`dataId > 0` 且唯一；禁止施加 DoT 的单位 |
 | `schedule.targets[]` | object[] | 可选，目标生命周期表；任意时刻最多 2 个可选中的 `focus` 目标，`aoe` 不限 |
 | `schedule.burstWindows` | — | **禁止出现**；爆发时段属于应对轴，副本轴声明该字段直接报错 |
-| `schedule.phases[]` / `schedule.phaseGraph` | object / object[] | 可选，阶段图定义（运行时由 `EncounterPhaseTracker` 推进并校准时钟）；缺省解析为 `null` |
+| `schedule.events[]` | object[] | 可选，全局机制事件表（`TimelineEncounterEvent`），按 `offsetMs` 升序 |
+| `schedule.phaseGraph` | object | 可选，阶段图定义（`{ initialPhaseId, phases[] }`，运行时由 `EncounterPhaseTracker` 推进并校准时钟）；缺省解析为 `null` |
 | `layout` | object | 可选，仅 Simulation 侧使用：`{ dummyHost?, tracks[] }`。每条 track 为 `{ targetId, keyframes: [[atMs, x, z], ...] }`，`targetId` 与 `dummyHost` 必须在 `schedule.targets` 中声明，`atMs ≥ 0` 严格升序，阶梯保持（早于首帧取首帧）；缺省保持原点 |
 | `evidence[]` | object[] | 必填且至少 1 条；`kind` ∈ `fflogs\|code\|probe\|external` |
 | `unresolved[]` | object[] | 必填（可为空数组）；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
@@ -57,18 +60,24 @@
 
 有效可选中判定：`!全局 untargetable && spawnMs ≤ t < despawnMs && (targetable 为空 || t ∈ targetable)`。`action-locked` 只限制玩家行动，不改变目标可选中；`invulnerable` 仅使伤害不结算，不改变可选中。
 
-### `phases[]`
+### `phaseGraph` 与 `phases[]`
 
-阶段图（`FightPhaseGraph`）按触发事件激活阶段并展开脚本窗口（`FightPhaseScript`）：
+阶段图（`TimelinePhaseGraph`）包含 `initialPhaseId`（string，必填，须存在于 `phases[]`）与非空 `phases[]`（`TimelinePhase`），按触发器激活阶段、推进转移并在当前阶段内展开相对时间窗口（`TimelinePhaseScript`）：
 
-- `name`（string，必填）：阶段名。
-- `trigger`（object，必填）：按 `kind` 仅允许对应的单一参数键：
+- `id`（string，必填）：阶段唯一标识；`name`（string?，可选）：显示名；`reentrant`（bool，可选，默认 `false`）：是否允许重复进入。
+- `entryTrigger`（object?，可选 `TimelinePhaseTrigger`）：入口触发器；`transitions[]`（object[]，可选 `TimelinePhaseTransition`）：含 `targetPhaseId`、`trigger`、可选 `priority`（int，默认 `0`）与 `entryOffsetMs`（long，`0 ≤ entryOffsetMs ≤ int.MaxValue`）。
+- `syncPoints[]`（object[]，可选 `TimelinePhaseSyncPoint`）：阶段内时钟校准点，含 `expectedOffsetMs`（long，`≥ 0`）、可选 `windowBeforeMs` / `windowAfterMs`（long，`≥ 0`）与 `trigger`。
+- `trigger` / `entryTrigger` 按 `kind` 校验参数键：
   - `time`：`atMs`（long，`≥ 0`）
-  - `hp-below`：`hpPercent`（float，`0 < hpPercent ≤ 100`）
-  - `ability-cast`：`actionId`（uint，`> 0`）
-  - `actor-spawn`：`nameId`（uint，`> 0`）
+  - `hp-below`：`hpPercent`（float，`0 < hpPercent ≤ 100`），可选 `entityDataId` / `bnpcNameId`
+  - `ability-cast` / `action-effect`：`actionId`（uint，`> 0`），可选 `entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）
+  - `actor-spawn`：`nameId`（uint）与 `entityDataId`（uint?，`> 0`）至少声明一个非零值
+  - `targetable-changed`：`targetable`（bool），可选 `entityDataId` / `bnpcNameId`
   - `voice-line`：`text`（string，非空）
-- `scripts[]`（object[]，必填）：每项含 `offsetMs`（long）、`durationMs`（long，`> 0`）、`window`（`+` 组合标志）、可选 `targetId`（string?，缺省为全局窗口）。
+  - `variable`：`variableName`（string，非空），可选 `variableValue`（标量转文本）
+  - `any` / `all`：`children` 或 `triggers`（非空子触发器数组，最大嵌套深度 16）
+- `windows[]`（object[]，可选，对应 `TimelinePhase.Windows` / `TimelinePhaseScript[]`）：每项含 `offsetMs`（long，`≥ 0`）、`durationMs`（long，`> 0`）、`window`（`+` 组合标志）、可选 `targetId`（string?，缺省为全局窗口）；同 `targetId` 下须按 `offsetMs` 升序不重叠。
+- `events[]`（object[]，可选，对应 `TimelinePhase.Events`）：阶段内机制事件表（`TimelineEncounterEvent[]`）。
 
 ## 副本轴与应对轴分离
 
@@ -87,7 +96,7 @@ Timelines/_baseline/                            官方仓库，其余子目录�
    - 校验 `scheduleHash == TimelineScheduleHash.Of(schedule)`（仅基于副本轴本体计算），不匹配当场抛 `FormatException`；
    - 将 `burstWindows` 写入 `TimelineSchedule.BurstWindows`，原始 JSON 与哈希封装为 `TimelineResponsePayload` 挂到 `TimelineSchedule.ResponsePayload`。
    - 无对应应对轴文件时正常加载，仅爆发时段为空且 `ResponsePayload == null`。
-2. **ACR 策略消费**：宿主负责读文件，ACR 包只读内存快照 `ICombatTimeline.Current`。需要通用爆发时段、DoT 黑名单与停手窗口时通过 `CombatTimeline.FromSchedule(schedule)` 查询（如 `BardTimelineState`）；需要职业专属原始载荷的包可自行读取 `schedule.ResponsePayload` 并复核副本轴哈希。
+2. **ACR 策略消费**：宿主负责读文件，ACR 包只读内存快照 `ICombatTimeline.Current`。需要通用爆发时段、DoT 黑名单与停手窗口时通过 `AcrTimelineView`（`AEAssist4.ACR.Common`，内部经 `CombatTimeline.FromSchedule(schedule)` 构建查询）或直接调用 `CombatTimeline.FromSchedule(schedule)` 查询；需要职业专属原始载荷的包可自行读取 `schedule.ResponsePayload` 并复核副本轴哈希。
 3. **随库应对轴同步**：`test/AEAssist4.Simulation/Schedules/responses/` 下六份文件与模拟测试锁定的副本轴哈希保持一致；副本轴未变时 `scheduleHash` 保持不变。
 
 ## 运行时消费
@@ -97,7 +106,7 @@ Timelines/_baseline/                            官方仓库，其余子目录�
   - 每目标 DoT 按 `(targetObjectId, statusId)` 存储，切目标不清除状态，目标消失时清理该目标状态并清空当前目标；`PlayerDead` 只清玩家状态与量谱，不影响目标。
   - DoT 黑名单在 `TryUseAction` 修改状态前按实体 `dataId` 拒绝（`TargetResolutionFailed`），不影响自身 buff 与纯 debuff。
   - `TimelineScheduleReader` 与 `SetSchedule` 双重校验同刻可选中 `focus` 数量不超过 2。
-- **宿主与 ACR**：`CombatRoutineService` 在帧中换轴后将不可变 `TimelineSchedule` 写入 `CombatTimelineService`，ACR 通过 `ICombatTimeline.Current` 按引用变化惰性重建职业时间轴包装（如 `BardTimeline`），下一帧生效，不重建 rotation。
+- **宿主与 ACR**：`CombatRoutineService` 在帧中换轴后将不可变 `TimelineSchedule` 写入 `CombatTimelineService`，ACR 通过 `AcrTimelineView.Refresh(ICombatTimeline)` 按 `ICombatTimeline.Current` 引用变化惰性重建内部 `CombatTimeline`（或自行包装 `CombatTimeline.FromSchedule(schedule)`），下一帧生效，不重建 rotation。
 
 ## 校验与注册规则
 

@@ -18,32 +18,18 @@ Always resolve the validator CLI dynamically (never hardcode machine paths):
 5. `./Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll`
 
 ```powershell
-$CfgRoots = @()
-if (-not [string]::IsNullOrEmpty($PSScriptRoot)) {
-    $CfgRoots += (Join-Path (Split-Path -Parent $PSScriptRoot) "aeassist4-skills.config.json")
-}
-$CfgRoots += @(
-    "./aeassist4-skills.config.json",
-    (Join-Path $HOME ".claude\skills\aeassist4-skills.config.json"),
-    (Join-Path $HOME ".agents\skills\aeassist4-skills.config.json"),
-    (Join-Path $HOME ".gemini\antigravity\skills\aeassist4-skills.config.json"),
-    (Join-Path $HOME ".cursor\skills\aeassist4-skills.config.json")
-)
 $LocalAppData = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { [Environment]::GetFolderPath("LocalApplicationData") }
-if ($LocalAppData) { $CfgRoots += (Join-Path $LocalAppData "AEAssist4\timeline-cli.json") }
-
-$Cfgs = @($CfgRoots | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique | ForEach-Object {
-    try { Get-Content $_ -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
-} | Where-Object { $_ })
-$GetCfg = { param($Key) $Cfgs | ForEach-Object { $p = $_.PSObject.Properties[$Key]; if ($p -and $p.Value) { $p.Value } } }
-
-$CliDll = @($env:AEASSIST4_TIMELINE_CLI) + @(& $GetCfg "cliDllPath") + @("./cli/AEAssist4.Timeline.Validator.dll", "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll") |
-          Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$CfgPaths = @($(if ($r = Get-Variable PSScriptRoot -ValueOnly -EA 0) { Join-Path (Split-Path -Parent $r) "aeassist4-skills.config.json" })) + @(
+    "./aeassist4-skills.config.json", "$HOME\.claude\skills\aeassist4-skills.config.json", "$HOME\.agents\skills\aeassist4-skills.config.json",
+    "$HOME\.gemini\antigravity\skills\aeassist4-skills.config.json", "$HOME\.cursor\skills\aeassist4-skills.config.json",
+    $(if ($LocalAppData) { "$LocalAppData\AEAssist4\timeline-cli.json" })
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -Unique
+$Cfgs = @($CfgPaths | ForEach-Object { try { Get-Content $_ -Raw | ConvertFrom-Json } catch { $null } } | Where-Object { $_ })
+$GetCfg = { param($k) $Cfgs | ForEach-Object { $p = $_.PSObject.Properties[$k]; if ($p -and $p.Value) { $p.Value } } }
+$CliDll = @($env:AEASSIST4_TIMELINE_CLI) + @(& $GetCfg "cliDllPath") + @("./cli/AEAssist4.Timeline.Validator.dll", "Output\Tools\Timeline.Validator\AEAssist4.Timeline.Validator.dll") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 $CliDir = if ($CliDll) { Split-Path -Parent $CliDll } else { $null }
-$ScriptsDir = @(& $GetCfg "scriptsDir") + @("./scripts", ".agents\skills\scripts") |
-              Where-Object { $_ -and (Test-Path (Join-Path $_ "render_timeline_html.py")) } | Select-Object -First 1
-$CapabilitiesDir = @(& $GetCfg "capabilitiesDir") + @(if ($CliDir) { Join-Path $CliDir "..\capabilities" }) + @("./capabilities", "Output\Release\TimelineSkills\capabilities", "Output\Debug\TimelineSkills\capabilities") |
-                   Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+$ScriptsDir = @(& $GetCfg "scriptsDir") + @("./scripts", ".agents\skills\scripts") | Where-Object { $_ -and (Test-Path (Join-Path $_ "render_timeline_html.py")) } | Select-Object -First 1
+$CapabilitiesDir = @(& $GetCfg "capabilitiesDir") + @(if ($CliDir) { Join-Path $CliDir "..\capabilities" }) + @("./capabilities", "Output\Release\TimelineSkills\capabilities", "Output\Debug\TimelineSkills\capabilities") | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 ```
 
 ## One-Time FFLogs Setup
@@ -121,7 +107,7 @@ Before shipping, run `dotnet $CliDll replay-encounter --encounter <file> --oracl
 
 #### One duty split across several FFLogs encounters
 
-FFLogs sometimes splits a single duty into consecutive encounters (e.g. M12S is `104` Lindwurm then `105` Lindwurm II). Run Option A once per segment, then merge mechanically:
+FFLogs sometimes splits a single duty into consecutive encounters (e.g. M12S is `104` Lindwurm then `105` Lindwurm II). Run Option A once per segment, then merge mechanically using the repo-only helper `acr/config/timelines/tools/merge-encounter-parts.py` (available in an AEAssist4 repository checkout; not shipped inside the standalone `TimelineSkills/` bundle):
 
 ```powershell
 python acr/config/timelines/tools/merge-encounter-parts.py `

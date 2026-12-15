@@ -56,8 +56,8 @@ Loader 与发布工具共用同一份 JSON；本文件是**现行公开契约**�
   "generatedAtUtc": "2026-12-12T06:30:00Z",
   "files": [
     { "path": "Core/AEAssist4.dll", "module": "core", "size": 12345678, "sha256": "ab12..." },
-    { "path": "Resources/loc/zh-CN.dat", "module": "resources", "size": 1024, "sha256": "cd34..." },
-    { "path": "TimelineSkills/tools/cli/TimelineCli", "module": "timeline-skills", "size": 2048, "sha256": "ef56..." },
+    { "path": "Timelines/_baseline/timeline-repo.json", "module": "timelines", "size": 1024, "sha256": "cd34..." },
+    { "path": "TimelineSkills/cli/AEAssist4.Timeline.Validator.dll", "module": "timeline-skills", "size": 2048, "sha256": "ef56..." },
     { "path": "ACR/BardAI/BardAI.dll", "module": "acr", "size": 8192, "sha256": "0123..." }
   ]
 }

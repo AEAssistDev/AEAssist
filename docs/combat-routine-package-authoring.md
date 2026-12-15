@@ -27,7 +27,10 @@
   - 需要连续施放时，将前置动作的 `IsPreparation` 设为 `true`，并在包上显式声明 `ContractVersion` 为 2 或更高版本。宿主等待该动作确认，随后可针对仍在有效窗口内的同一机制重新调用回调，例如先上个人盾再转团盾，或坦克先开长减再补短减。后续动作走常规插槽检查，成功提交后去重。
 - **死刑减伤**：坦克循环通过 `rotation.TankBusterMitigation(callback, includePartyTargets: false)` 在 4.5 秒前置窗内接收宿主匹配的 `TankDeathSentence.json` 读条、已加载时间轴 `TankBuster` 事件、周围 Boss 对坦克的非可打断单体读条兜底、`TankBusterVfx.json` 特效或 BossModReborn 预测，确认目标位于 `MitigationRequest.TargetObjectId`（命中时间轴事件时附带 `DamageType`、`Severity` 与 `IsMultiHit`）。`includePartyTargets: true` 时在自身死刑与团伤之后额外处理指向队友的死刑。
 - **循环内读取开关**：通过 `ICombatFrame.AutoMitigationEnabled` 读取本帧「自动减伤」状态。
-- **停手状态**：ACR 处于运行或手动暂停时，命中在线 `NoCastingStatus.json` 状态会暂停动作提交与时间轴派发，并取消当前读条、原生队列动作与自动攻击；状态消失后恢复。
+- **停手状态**：ACR 处于运行或手动暂停时，命中以下任一条件即暂停动作提交与时间轴派发，并取消当前读条、原生队列动作与战斗动作（开启 `AutoAutos` 时同时抑制平 A），条件消失后恢复：
+  - 在线 `NoCastingStatus.json` 停手状态；
+  - BossModReborn IPC：`BossMod.Hints.ForceCancelCastMechanic` / `ForceCancelCastMechanicAI`（`ForceCancelCast`）取消当前读条并拦截新读条；`BossMod.Hints.SpecialModeType` 为热病（`Pyretic = 1`）或冻结（`Freezing = 3`）且 `SpecialModeIn <= 1.0s` 时触发动作抑制（`SuppressActions`）；
+  - 反向 IPC 端点 `AEAssist4.TriggerNoCasting`（定时抑制，上限 30 秒）与 `AEAssist4.EndNoCasting`（提前解除）。
 - **本地记录**：在「在线数据中心 → 本地记录」可记录未收录的副本敌方群体伤害技能至配置目录 `OnlineData/RecordedAoeActions.json`（要求同笔结算对至少 4 人小队全员造成伤害）。
 
 ### 框架共通技能
@@ -36,10 +39,12 @@
 
 - **手动技能插队**（`QueueManualActions`）：ACR 运行时将 PvE 战斗中手动按下的热栏技能排入下一可用窗口（地面技能保留原生操作）。
 - **自动盾姿**（`AutoTankStance`）：启用战斗调度后，坦克在 PvE 战斗内外自动开启盾姿（无需选择 ACR）；优先读取内置职业定义的 `IJobClient.TankStance`，未提供盾姿时按基础职业回退至宿主内置盾姿映射（剑术师/斧术师/暗黑骑士/绝枪战士）。
-- **恢复**：内丹血量阈值（默认 30%，0 关闭）与醒梦 MP 阈值（默认 80%，0 关闭），PvE 战斗中按职能与阈值自动施放。
+- **自动平 A 管理**（`AutoAutos`）：启用战斗调度后，在开怪倒计时或停手抑制期间自动关闭平 A。
+- **恢复与驱散**：自动康复（`AutoCleanse`）使治疗职业在 PvE 战斗内外自动对持有可驱散负面状态的小队成员使用康复（若 ACR 已声明 `esuna` 设置则避让）；内丹血量阈值（默认 30%，0 关闭）与醒梦 MP 阈值（默认 80%，0 关闭）在 PvE 战斗中按职能与阈值自动施放。
 - **自动复活**：默认开启（允许读条复活默认关闭），范围可选仅小队 / 小队和团队 / 所有玩家，在 PvE 战斗内外按「治疗 → 坦克 → 其他职能」与「小队 → 团队 → 其他玩家」排序，跳过超距、视线阻挡或已有复活邀请的目标。
-- **移动**：远敏 PvE 非战斗移动中自动速行（`AutoPeloton`）。
+- **移动与防击退**：远敏 PvE 非战斗移动中自动速行（`AutoPeloton`）；启用战斗调度且接入 BossModReborn 时，`AutoAntiKnockback` 在预测击退前（3 秒前置窗）自动使用亲疏自行或沉稳咏唱。
 - **打断**：远程物理自动伤头（`AutoHeadGraze`）与坦克自动插言（`AutoInterject`），PvE 战斗中优先打断射程内、视线可达且最先结束的可打断读条，保留当前目标。
+- **读条保护**：`CastSettleHoldMs`（断条防抖窗口，默认 `500 ms`，范围 `0–2000 ms`，`0` 关闭）在战斗读条因移动被打断后暂缓新读条，期间仍允许瞬发与能力技；`CancelCastOnDeadTarget`（默认开启）在战斗读条期间若目标死亡，或复活目标已存活/已有复活状态（`148`/`1140`）时自动打断当前读条并清理待发队列（忽略坐骑与任务道具）。
 
 ## 加载与热重载
 
@@ -102,6 +107,7 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 - **状态**：挂载者、状态 ID、施加者、剩余毫秒、层数、可驱散；按 `(targetObjectId, statusId)` 查询使用 `FrameQuery.Status`。
 - **动作状态**：解析后 ID、解锁、可用、冷却、充能、复唱组、咏唱、射程、目标兼容性；需按游戏射程与视线实时判定时调用 `frame.IsActionTargetReachable(actionKey, targetObjectId)`（帧内缓存，返回 `null` 时回退距离筛选）。
 - **遭遇**：战斗状态、`CombatElapsedMs`、倒计时、区域/内容、副本状态、天气、PvP、高难、等级同步与同步等级、Boss 战/副本任务/深层迷宫、读图过渡。
+- **调度开关与外部提示**：`AutoMitigationEnabled`（全局自动减伤）、`BurstDisabled`（禁止爆发与爆发药）、`AoeDisabled`（禁止范围伤害动作与 AoE 推荐）、`IsProactiveAttack`（脱战主动攻击授权）、`HoldCasts`（因移动断条防抖或外部机制禁止发起新读条）、`HasAnyDispellableStatus`（全场可驱散状态预聚合，`null` 表示未预聚合），以及 `WorldHints`（来自 BossModReborn 的机制摘要：`IsAvailable`、`MaxCastTimeMs`、下次停手/易伤窗口、`ImminentSpecialMode`、方向禁区、`ShouldCleansePlayers`、站位与位移安全标志）。
 - **职业量谱（`frame.JobGauge`）**：覆盖除青魔外的全部战斗职业，按种类读取（如 `frame.JobGauge?.Dancer is { } gauge`），不匹配或缺失为 `null`。
 - **通用派生 helper（`FrameQuery`）**：`HpPercent` / `MpPercent`（分母缺失或 ≤0 返回 `null`）、`HitboxDistanceYalms`、`TryPartyEntity`、`HasDispellableDebuff`、`CodaCount`。
 
@@ -137,7 +143,7 @@ plan 无对外绑定名，仅能由 ACR 自身通过 resolver 或 command 按 pl
 
 - 同一热键两次成功派发间隔不少于 **1 秒**（宿主兜底，`RepeatDelayMs`/`RepeatIntervalMs` 只能更长）。
 - `CombatOnly == false` 的热键在 freeze 期限制为只能绑定 `Command`/`Mutation`。
-- 图标解析顺序（`HotkeyIconResolver`）：`IconFile`（`Spells/LB.png`、`Spells/Sprint.png`、`Spells/Potion.png` 映射到游戏图标，其余为可选的外部 `Resources/` 下相对路径；拒绝绝对路径、URI 与 `..`）→ `IconId` → `IconActionId` → `PriorityRequest` 绑定动作的 `CanonicalId` → 退回文本。
+- 图标解析顺序（`HotkeyIconResolver`）：`IconFile`（内置兼容映射 `Spells/LB.png` → 103、`Spells/Sprint.png` → 104、`Spells/Potion.png` → 20709 到游戏图标；其余相对路径仅按可选外部 `Resources/` 目录回退读取，宿主不随包分发 `Resources/`，并拒绝绝对路径、URI 与 `..`）→ `IconId` → `IconActionId` → `PriorityRequest` 绑定动作的 `CanonicalId` → 退回文本。
 
 ### 设置访问失败语义
 

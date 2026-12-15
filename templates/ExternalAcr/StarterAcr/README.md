@@ -2,6 +2,15 @@
 
 Minimal external Bard (`JobId.Bard`) ACR template referencing AEAssist4 source projects (`<ProjectReference>`).
 
+## 4-File Rule-Chain Layout
+
+| File | Responsibility |
+|---|---|
+| `StarterContext.cs` | Zero-allocation `readonly ref struct` holding the frame snapshot, `IResolverContext`, selected target, `ActionTarget`, and settings. |
+| `StarterGcdRules.cs` | Static `PriorityRule<StarterContext>[]` evaluated top-down by `PriorityChain.Evaluate` (`AEAssist4.ACR.Common`) for GCD selection. |
+| `StarterOgcdRules.cs` | Symmetric static `PriorityRule<StarterContext>[]` evaluated by `PriorityChain.Evaluate` for oGCD weaves. |
+| `StarterPackage.cs` | `IRoutinePackage` entry assembling `ActionCatalog`, `AcrStandardUiBuilder`, `AcrCommonCommands`, `AcrDebugMonitor<TMetrics>`, pre-pull guard (`RoutineGuard` / `TargetQuery` / `SettingQuery` / `ActionReadyQuery`), and `ResolverLane.Pull` / `Gcd` / `Ogcd`. |
+
 ## 3-Step Quickstart
 
 1. **Build** (analyzers `AEAS0001`–`AEAS0011` run automatically; also deploys if `-p:AEAssistAcrRoot=...` is passed):

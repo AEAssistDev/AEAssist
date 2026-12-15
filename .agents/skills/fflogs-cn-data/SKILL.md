@@ -6,7 +6,7 @@ description: 下载/分析国服 FFLogs (cn.fflogs.com) v2 数据时使用——
 # CN FFLogs v2 数据通道
 
 目标场景：拉取 FFLogs v2 战斗事件，归一成时间轴生成与模拟器可消费的参考序列和 boss 轴草稿。
-**只走 v2 OAuth GraphQL**；v1 端点不在活树代码里。`artifacts/fflogs/` 为纯本地目录（已由 `.gitignore` 忽略 `artifacts/`），其中的本地抓包与历史脚本不进版本控制。
+仅使用 v2 OAuth GraphQL。`artifacts/fflogs/` 为纯本地目录（已由 `.gitignore` 忽略 `artifacts/`），其中的本地文件与分析产物不进版本控制。
 
 ## API 事实
 

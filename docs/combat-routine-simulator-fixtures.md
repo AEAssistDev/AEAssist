@@ -63,9 +63,10 @@ ACR 端到端战斗跑道与无头校验见 `acr/test/AEAssist4.CombatRoutine.Ac
 | `IMemApiIcon` | 整体替换 | `MockMemApiIcon`：图标 ID 返回 `0`、纹理返回 `null`，UI 走降级分支 |
 | `IMemApiJobGauge` | 整体替换 | `MockMemApiJobGauge`：返回世界当前量谱，其余职业返回空值 |
 | `IMemApiDuty` | 整体替换 | 随战斗变化字段读世界遭遇快照，副本名与人数为固定夹具 |
+| `IMemApiCombat` | 整体替换 | `MockMemApiCombat`：从世界读取移动、可选中、GCD 剩余与 Boss/训练假人判定 |
 | `IMemApiTargetOutline` | 真实实现（空操作） | 模拟对象 `Address == 0`，适配器直接跳过 |
 | `IMemApiEnemyActionEffects` / `IMemApiDamageVfx` | 真实实现（未启动） | 离线入口不启动采集与监听 |
-| `IMemApiCombat` / `IMemApiCountdown` | 真实实现（无替身） | 未被离线路径调用 |
+| `IMemApiCountdown` | 真实实现（无替身） | 未被离线路径调用 |
 
 ## 模拟器运行模式（`AEAssist4.Simulator`）
 

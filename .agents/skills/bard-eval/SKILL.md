@@ -5,7 +5,7 @@ description: 对 BardAI 做专项深度验收或评估一次改动/版本表现�
 
 # BardAI 效果评估
 
-用途：一次改动能不能进、一个版本到底表现如何。**按五条原则结合自动化模拟与基准实测核对，不再依赖离线搜索或已退场的 Trainer/Fidelity 管线。**
+用途：一次改动能不能进、一个版本到底表现如何——按五条原则结合自动化模拟与基准实测核对。
 
 基线说明见 [`acr/docs/ai-acr/bard-baseline.md`](../../../acr/docs/ai-acr/bard-baseline.md) 与 [`acr/docs/ai-acr/negative-results.md`](../../../acr/docs/ai-acr/negative-results.md)。
 

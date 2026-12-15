@@ -1,23 +1,24 @@
 # 绘灵法师 PvE ACR
 
-`PictomancerAI` 的旋转标识为 `AEAssist.ACR.PictomancerAI::ai.pct`，按有效等级覆盖 1–100 级。将 `Output/<配置>/ACR/PictomancerAI/` 整个目录交给 AEAssist4，宿主扫描后按职业选择。设置中的「倒计时预读彩虹点滴」默认启用。
+`PictomancerAI` 的循环键为 `AEAssist.ACR.PictomancerAI::ai.pct`，按有效等级覆盖 1–100 级，策略包位于 `Output/<配置>/ACR/PictomancerAI/`（`PictomancerAI.dll`）。设置中的「倒计时预读彩虹点滴」（`countdown-pull`）与「脱战自动补画布」（`auto-paint`）默认启用。
 
-- 脱战时可无目标补画动物、武器和风景。无倒计时且双方均未进战时，默认只补画；开启宿主「主动攻击」后，补画完成即可攻击选中的敌人。若队友已开怪，则优先参战；倒计时仍按起手计划补画并预读彩虹点滴，两者均不受该开关影响。脱战彩绘实测瞬发，公共复唱 1.5 秒。
+- 脱战时在开启 `auto-paint` 后可无目标补画动物、武器和风景。无倒计时且双方均未进战时，默认只补画；开启宿主「主动攻击」后，补画完成即可攻击选中的敌人。若队友已开怪，则优先参战；倒计时仍按起手计划（`PictomancerOpener`）补画并预读彩虹点滴，两者均不受该开关影响。脱战彩绘实测瞬发，公共复唱 1.5 秒。
 - 满级优先把五层绘灵幻景用在减色魔法、天星棱光与彗星之黑，接瞬发彩虹和重锤三连。动物构想与肖像在团辅、充能上限和肖像覆盖之间调度。
 - 平时按以太色调接续红绿蓝或青黄紫，按充能和下次团辅补画。通过黑白颜料、已预备的重锤和即刻咏唱维持移动输出。
-- 启用宿主目标选择器后，副本战斗中按下一发范围魔法或能力技的预期总威力选择施法对象，圆形按目标周围五米计算，彩虹点滴及两种肖像按玩家朝向的 25×4 雅尔姆直线计算。评分计入副目标威力衰减、碰撞箱、射程与副本排除规则，收益相同时保留当前目标。独立选择的施法对象不会切换硬目标。
-- 群体填充按可用的圆形覆盖与技能解锁等级选择。关闭群攻会停用带溅射的技能，单体调色魔法继续循环。
-- 开启宿主「自动减伤」后，对可达的团伤读条来源使用昏乱。已有坦培拉涂层且附近有队友时可直接转为油性坦培拉涂层。无法使用昏乱时先上个人盾，达到有效等级 88 且赶得上下一个插槽时再转团盾。
+- 启用宿主目标选择器（`PictomancerTargeting`）后，副本战斗中按下一发范围魔法或能力技的预期总威力选择施法对象，圆形按目标周围五米计算，彩虹点滴及两种肖像按玩家朝向的 25×4 雅尔姆直线计算。评分计入副目标威力衰减、碰撞箱、射程与副本排除规则，收益相同时保留当前目标。独立选择的施法对象不会切换硬目标。
+- 群体填充按可用的圆形覆盖与技能解锁等级选择。**战前补画与战斗 `AoeDisabled` 区分**：战前补画（`PictomancerGcdRules.PrecombatPaint`）属于零伤害准备动作，即使开启 `AoeDisabled` 仍照常绘制动物、武器与风景画布（`BurstDisabled` 时仅跳过风景画布）；进入战斗后，`AoeDisabled` 停用带范围溅射的动物/武器战内作画、重锤构想与范围输出魔法/能力技，保留风景画布与星空窗口、单目标减色混合与单体调色魔法继续循环。
+- 开启宿主「自动减伤」后，`PictomancerMitigation` 对可达的团伤读条来源使用昏乱（`Addle`）。已有坦培拉涂层且附近有队友时可直接转为油性坦培拉涂层。无法使用昏乱时先上个人盾，达到有效等级 88 且赶得上下一个插槽时再转团盾。`PictomancerCommands` 注册 4 项标准命令（均附 `CommandSpec` 与热键 `Ctrl+Alt+1..4`）：`mit.party.addle`（昏乱）、`mit.party.tempera_grassa`（油性坦培拉涂层，未激活涂层时先开涂层）、`mit.self.tempera_coat`（坦培拉涂层）与 `util.anti_kb`（沉稳咏唱）。
 - 内置 `PictomancerJobDefinition` 提供 `palette`、`paint`、`canvasFlags` 和 `creatureFlags` 时间轴字段。减色混合与色调反转在国服可显示为零秒，ACR 按状态是否存在判断。
 
 机制与威力以国服 EXD 和实机为准。满级爆发结构参考 [The Balance 绘灵起手](https://www.thebalanceffxiv.com/jobs/casters/pictomancer/openers/) 和 [Icy Veins 7.55 循环](https://www.icy-veins.com/ffxiv/pictomancer-pve-dps-rotation-openers-abilities)。画布与状态机制另对照 [官方职业指南](https://na.finalfantasyxiv.com/jobguide/pictomancer/)。
 
 ## 策略机制与时间轴感知
 
+- **纯优先级规则链与调试面板**：`PictomancerPackageEntry` 注册 `ResolverLane.Pull`、`ResolverLane.Always`、`ResolverLane.Gcd` 与 `ResolverLane.Ogcd`；`PictomancerPolicy` 通过只读栈上下文 `PictomancerContext` 驱动 `PictomancerGcdRules`（`PrecombatRules`、`DowntimeRules`、`UrgentProcRules`、`StarryRules`、`Rules`）与 `PictomancerOgcdRules`（`Rules`）经 `PriorityChain` 零堆分配求值。独立调试面板 `PictomancerDebugPanel`（`pct.debug`）基于 `AcrDebugMonitor<PictomancerDebugMetrics>` 展示调色板、白画颜料、星空冷却/剩余时间、三幅画布状态、减色混合及最近 24 条决策轨迹。
 - **时间轴前瞻与团辅感知**：通过 `ICombatRoutinePackageHost` 接入 `ICombatTimeline`，使用 `AcrTimelineView` 按引用对比零分配刷新。遵守副本 `BurstWindows`（临近允许爆发窗时顺延 `StarryMuse` 并对齐蓄能阈值）；临近停手（`NextDowntimeInMs <= 10s`）不开启整轮星空；临近终战（`FightRemainingMs <= 12s`）跳过无法兑现的彩绘并倾泻瞬发高威（`Comet`、`Hammer`、`Holy`、肖像与构想）。同步接入 `RaidBuffQuery.ActiveRemainingMs(..., excludePlayerSource: true)`，在队友高增伤团辅期间优先兑现 `Comet`、肖像与 `Living Muse`。
-- **临期预备抢救与充能防溢出**：将 `Star Prism`（`PrismReady <= 4.5s`）与 `Rainbow Drip`（`RainbowReady <= 4.5s`）设为高优先级抢救规则以维持 `ExpiredProcs == 0`；扩大 `Living Muse` 防溢出彩绘窗口与即将满层能力技优先级，在不浪费星空覆盖的前提下消解充能溢出；在 Lv86+ 消耗不挤占下轮星空的第二层 `Hammer Muse` 充能（`starryCd > 30s && WillCap`），使星空内平均 GCD 稳定在 8.6–9.0。
+- **临期预备抢救与充能防溢出**：将 `Star Prism`（`PrismReady <= 4.5s`）与 `Rainbow Drip`（`RainbowReady <= 4.5s`）设为高优先级抢救规则（`UrgentProcRules`）以维持 `ExpiredProcs == 0`；扩大 `Living Muse` 防溢出彩绘窗口与即将满层能力技优先级，在不浪费星空覆盖的前提下消解充能溢出；在 Lv86+ 消耗不挤占下轮星空的第二层 `Hammer Muse` 充能（`starryCd > 30s && WillCap`），使星空内平均 GCD 稳定在 8.6–9.0。
 - **2+ / 3+ 目标顺劈收益边界**：在 `AoeDisabled == false` 下，对 2 目标顺劈在颜料富余时启用 `Holy in White`（570p + 35% 溅射 = 769.5p），在 3+ 目标下于幻景加速期间也让 `Holy in White` 优于普通范围减色。
-- **4 人本小怪停稳、残血保留与双预设隔离**：在 `PictomancerPackageEntry` 接入 `MotionStateTracker`，4 人本非 Boss 小怪波次（`pack.IsDungeonTrash`）施放 `StarryMuse` 要求连续静止 `>= 1.5s`（`motion.IsSettled(frame, 1_500)`），避免拉怪跑图途中空下星空阵；开启 `dungeon-save-burst` 时对残血收尾小怪保留星空、生物/肖像构想、重锤与战内读条作画，并对双充能生物构想常驻留 1 层给 Boss；Boss / 高难 / 木桩场景自动放行。面板提供 `preset.high_end`（开启倒计时预读与自动补画，关闭道中留爆发）与 `preset.dungeon`（关闭倒计时预读，开启自动补画与道中留爆发）一键切换，全部设置读取与可达性判定分别统一走 `SettingQuery` 与 `TargetQuery.CanReach`。
+- **4 人本小怪停稳、残血保留与双预设隔离**：在 `PictomancerPackageEntry` 接入 `MotionStateTracker`，4 人本非 Boss 小怪波次（`pack.IsDungeonTrash`）施放 `StarryMuse` 要求连续静止 `>= 1.5s`（`motion.IsSettled(frame, 1_500)`），避免拉怪跑图途中空下星空阵；开启 `dungeon-save-burst` 时对残血收尾小怪保留星空、生物/肖像构想、重锤与战内读条作画，并对双充能生物构想常驻留 1 层给 Boss；Boss / 高难 / 训练假人场景自动放行。`PictomancerSettings` 提供 `preset.high_end`（开启 `countdown-pull` 与 `auto-paint`，关闭 `dungeon-save-burst`）与 `preset.dungeon`（关闭 `countdown-pull`，开启 `auto-paint` 与 `dungeon-save-burst`）一键切换，全部设置读取与可达性判定分别统一走 `SettingQuery.ReadBoolOrDefault` 与 `TargetQuery.CanReach`。
 
 ## 多轴基准快照（`eval-acr --job pct --seeds 1,2,3`）
 
@@ -41,7 +42,7 @@
 
 ## 验证
 
-绘灵回归用例经宿主装载实际 ACR，并使用内置职业定义，覆盖空画布倒计时、星空爆发、两分钟循环、等级同步和群攻开关。副本夹具验证范围魔法与能力技可独立选择主目标，以及排除标记会否决有误伤风险的选点。模拟假设角色在星空艺术空间内；木桩结果适用于持续可攻击的单体场景，副本停机、移动和团队开辅时点会改变技能排序。国服 100 级木桩（约 2.45 秒基础 GCD）实机校验覆盖空画布 15 秒倒计时起手，两轮星空间隔 121.63 秒，每轮均在星空增伤消失前确认第 9 个 GCD（首轮莫古力激流、第二轮马蒂恩惩罚入星空）。
+绘灵回归用例经宿主装载实际 ACR，并使用内置职业定义，覆盖空画布倒计时、星空爆发、两分钟循环、等级同步和群攻开关。副本夹具验证范围魔法与能力技可独立选择主目标，以及排除标记会否决有误伤风险的选点。模拟假设角色在星空艺术空间内；训练假人结果适用于持续可攻击的单体场景，副本停机、移动和团队开辅时点会改变技能排序。国服 100 级训练假人（约 2.45 秒基础 GCD）实机校验覆盖空画布 15 秒倒计时起手，两轮星空间隔 121.63 秒，每轮均在星空增伤消失前确认第 9 个 GCD（首轮莫古力激流、第二轮马蒂恩惩罚入星空）。
 
 ```powershell
 dotnet build AEAssist4.sln -c Release -p:Platform=x64

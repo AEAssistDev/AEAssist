@@ -24,7 +24,7 @@
 - **增量**：`mtime + size` 没变的文件直接复用上次解析结果（`buildIndex`）；
 - **防抖 + 合并**：默认 3000 ms，连续保存合成一次；重建期间再来事件会在本轮结束后补一轮（`createIndexer` 内 `schedule` / `build`）；
 - **不自激**：`IGNORED` 名单包含 `.git` / `.vs` / `.idea` / `bin` / `obj` / `node_modules` / `Output` / `artifacts` / `.superpowers` / `.dsh` / `.agents` / `.claude` / `.tmp` / `packages`，配合 `TEMP_SUFFIX` 临时文件后缀过滤，`dotnet build` 与写索引不会触发重建（`lib/watch.js`）；
-- **工具调用兜底**：`maxAgeMs` 默认 0，每次工具调用都经 `ensureFresh` 做一次增量校验（扫目录 + `stat`，没变的文件不重解析），所以即使 `fs.watch` 漏事件也不会读到旧索引。本仓库约 965 个文件时，这次校验实测 ~70–110 ms；想省这点开销可把 `maxAgeMs` 调到 `120000`；
+- **工具调用兜底**：`maxAgeMs` 默认 0，每次工具调用都经 `ensureFresh` 做一次增量校验（扫目录 + `stat`，没变的文件不重解析），所以即使 `fs.watch` 漏事件也不会读到旧索引；想跳过每次校验的 `stat` 开销可把 `maxAgeMs` 调到 `120000`；
 - **地图不白写**：只有解析过新文件、文件数变化、首次启动或配置重载时才重写 `CODE_MAP.md`（`createIndexer` 内 `build` 的 `changed` 判定），普通的无变化查询不会重写文件；
 - **单进程**：watch 挂在 MCP 服务进程上，进程退出（客户端关闭、插件重载、崩溃重连）即释放。
 

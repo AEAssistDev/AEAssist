@@ -22,7 +22,7 @@
 用副本轴标记机制，用职业轴安排技能。例如，在首领发动全屏攻击前安排减伤，或把爆发留到下一个输出窗口。两种时间轴可以分开维护，也可以写在同一份文件里。
 
 **自动选敌**<br>
-根据副本、临危受命（FATE）、狩猎或木桩练习等场景选择目标。选敌开关独立于职业循环，暂停循环后也可以继续自动选敌。
+根据副本、临危受命（FATE）、狩猎或训练假人练习等场景选择目标。选敌开关独立于职业循环，暂停循环后也可以继续自动选敌。
 
 **信息栏快捷控制**<br>
 在 Dalamud 服务器信息栏查看循环和选敌状态。左键启动、暂停或恢复循环，<kbd>Shift</kbd> + 左键停止循环，右键单独切换自动选敌。
@@ -108,7 +108,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1
 .\build-release.bat
 ```
 
-宿主的 `Output/Release/OssRelease/` 包含 Core 和时间轴工具包，**不包含 ACR**。详见[运行时更新机制](docs/runtime-auto-update.md)。
+宿主的 `Output/Release/OssRelease/` 包含 `Core/`、`Loader/`、`TimelineSkills/` 与官方副本轴 `Timelines/_baseline/`，**不包含 ACR**。详见[运行时更新机制](docs/runtime-auto-update.md)。
 
 正式发布前，按[配置示例](tools/AEAssist4.ReleaseTool/release.config.example.json)填写本地 `config/local/release.json`。以下命令会上传版本、递增补丁版本号并提交推送：
 

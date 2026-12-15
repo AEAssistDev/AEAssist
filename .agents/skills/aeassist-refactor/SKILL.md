@@ -51,19 +51,14 @@ dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64
 
 ### 四类假阳性，删前必须逐条排除
 
-1. **同名标识符碰撞**：`Count` / `Group` / `Outcome` / `Distribution` / `struct` 这类嵌套类型或常见词，会让闭包把死代码误判成 KEEP。核对引用行与声明源码，不要只看计数。
-2. **只出现一次的扩展方法宿主**：静态扩展类类型名若只在声明处出现一次，词法统计会判 DEAD。**删「只出现一次的类型」前必须查它是不是扩展方法宿主或反射入口。**
-3. **扩展方法按「成员名」调用，类型名全仓零命中**：扩展方法只通过实例语法 `x.Method()` 调用，所以按被删类型名扫全仓引用会误判为 0。**删一批文件前，抽出待删类型声明的扩展方法/静态成员名，用 `git grep` 按 `.成员名(` / `成员名(` 扫存活代码**；删后第一次 `dotnet build ... -p:Platform=x64` 是抓它的最后一道网，别跳过。
-4. **字符串 / 反射 / 源生成器引用**：按类型名加载 ACR 包、`nameof(...)`、csproj 的 `LogicalName`、JSON 里的类型名，都不在标识符图里。
+1. **同名标识符碰撞**：`Count`/`Group`/`Outcome`/`Distribution`/`struct` 等嵌套或常见名会让闭包误判 KEEP；务必核对引用行与声明源码。
+2. **只出现一次的扩展方法宿主**：静态扩展类名若只在声明处出现，词法统计会判 DEAD；删前核查是否为扩展方法宿主或反射入口。
+3. **扩展方法按成员名调用**：实例语法 `x.Method()` 不出现宿主类型名；删前抽出扩展/静态成员名，用 `git grep` 扫 `.成员名(` / `成员名(`，删后立即 `dotnet build ... -p:Platform=x64` 兜底。
+4. **字符串 / 反射 / 源生成器引用**：按类型名加载 ACR 包、`nameof(...)`、`LogicalName`、JSON 类型名不在标识符图里。
 
 ### 区分「真复用」与「整条下线链」
 
-对 KEEP 的待删域文件，列出它声明的全部类型和来自生产目录的引用行，逐个判：
-
-- **真复用**：生产调用点确实调它。这类成员要在删目录之前**保真抽取**到生产目录。
-- **假阳性**：只有同名嵌套类型碰撞、或只被待删测试互相引用 → 随整目录删。
-
-只抽生产真正用到的常量/字段与函数，不要把整坨研究类搬进生产目录。
+对 KEEP 的待删域文件列出声明类型与生产引用行：仅生产真实用到的常量/字段/函数在删目录前**保真抽取**到生产目录；同名碰撞或仅待删测试互相引用的假阳性随目录一并删除。
 
 ## 3. 定删除清单
 
@@ -93,17 +88,15 @@ node .agents/scripts/codemap.mjs index --force
 
 父节点被删后，原本被判 KEEP 的假阳性会自然浮出。**迭代到候选为 0（或只剩明确保护的入口/扩展方法宿主）**，每轮都构建。删错随时 `git checkout -- <path>` 或 `git show HEAD:<path>` 找回。
 
-## 6. 同步文档与 `AGENTS.md`（没有机械网，改完自己扫）
+## 6. 同步文档与 `AGENTS.md`
 
-必查：目标工程的 `AGENTS.md` 目录与直属类型表、[`acr/docs/ai-acr/README.md`](../../../acr/docs/ai-acr/README.md)、[`docs/README.md`](../../../docs/README.md) 以及受影响规格/基线文档。
-
-改完用 `git grep` 扫一遍被删的类型名、文件路径与命令：活树里不该再有指向它们的条目。然后跑链检查脚本校验体积预算与禁止 `.cs:行号` 约束：
+必查：目标工程 `AGENTS.md`（目录与直属类型表）、[`acr/docs/ai-acr/README.md`](../../../acr/docs/ai-acr/README.md)、[`docs/README.md`](../../../docs/README.md) 及受影响规格/基线文档。改完用 `git grep` 扫被删类型名、路径与命令，并跑链检查校验体积预算与禁止 `.cs:行号` 约束：
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File docs/conventions/check-agents-chains.ps1
 ```
 
-**历史归档文档不删**，加一句「实现已下线」即可。PowerShell 混反引号/`|`/`$`/中文/引号极易被截断，**批量替换脚本先写 `.py` 文件再一行调用**。
+**历史归档文档不删**，注明「实现已下线」即可；批量替换写 `.py` 文件执行，避免 PowerShell 引号截断。
 
 ## 7. 按工程规范重构
 
@@ -133,24 +126,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/skills/aeassist-refa
 
 **行为读数对账**：策略评估输出与零分配基准读数都要与基线一致或在门禁内；读数变化说明抽取没保真，回去查 RNG / 常量 / 分支。
 
-## 9. 教训（都踩过）
+## 9. 实现细节注意
 
-- 引用数低 ≠ 死代码：嵌套 DTO、扩展方法宿主、反射入口都只出现一次却必须保留；**编译器是最终 oracle**。扩展方法按成员名调用，类型名可以全仓零命中（见第 2 节第 3 条），删前必须按成员名反查一次。
-- 整条研究链常与生产共用几个常量/工具，直接删整目录会 `CS0246` / `CS1061` 一片；**先抽取再删**。
-- 两套用途不同的 RNG/数值口径不可合并，会静默改行为读数。
-- 删 `src/` 下类型或测试子目录，不同步 `AGENTS.md` 与目录表不会报错，只能自己扫一遍。
-- 文档里的 `.cs:行号` 硬引用会被 `docs/conventions/check-agents-chains.ps1` 拦截；`AGENTS.md` 与 `docs/` 只写符号引用。
-- PowerShell here-string 内联 Python 容易被引号解析破坏，多行脚本一律先写文件再执行。
-- `.agents/cache/codemap/index.json` 的 `files` 是 dict（path → 信息），不是 list。
-- 别把「历史归档」文档当死文档删：负结果结论是下一次不再踩坑的唯一依据。
+- **PowerShell 内联 Python**：here-string 内联容易被引号与 `$` 解析破坏，多行脚本先写 `.py` 文件再执行。
+- **codemap 索引结构**：`.agents/cache/codemap/index.json` 的 `files` 是字典（path → 信息），不是列表。
 
 ## 10. 全仓并行：多子 Agent 分工
 
-全仓一视同仁时按「前缀互不重叠」切成 5–8 个 SCOPE，每个子 Agent 只改自己的前缀，主 Agent 统一收尾：
+通用波次、互斥所有权与独立验收流程遵守 [`docs/conventions/agent-workflow.md`](../../../docs/conventions/agent-workflow.md)。在删减重构场景下额外遵守：
 
-- **工作树干净再派发**，按目录前缀切分所有权，严禁跨前缀编辑。
-- 共享简报写死硬禁令：**禁 build/test**（并发互踩 `Output/`/`obj/`/`bin/`）、**禁 codemap `op=index`**（并发写索引）、**禁任何 git 写操作**、禁改 `docs/`/`openspec/`/`.github/`/根级/`*.csproj`、禁新建 `.cs`；只允许改 SCOPE 内 `AGENTS.md` 与所属 `.cs`。
-- **主次分明**：主任务是精简注释，删文件只允许 1 个 Agent 做（其余只报告不删）；带 `[Fact]`/`[Theory]`/断言特性的方法一律不删（xUnit 反射发现，词法统计会把它们全判成死码）。
-- **术语表预警**：禁用词清单在 `docs/conventions/comments-and-i18n.md`，改写注释时用 `scripts/check_banned.py` 核对，别把裁掉的旧用词写回来。
-- 每个 Agent 用 `.tmp/refactor/agentN/` 放临时脚本；汇报固定格式（SCOPE / DELETED / MODIFIED / KEPT-BUT-SUSPICIOUS / CROSS-SCOPE DANGLING REFS / SELF-CHECK）。
-- 主 Agent 收尾必做：①`scripts/final_gate.ps1`（全仓 Release 门禁 + `docs/conventions/check-agents-chains.ps1`）②`scripts/check_banned.py` 与 `scripts/verify_code_unchanged.py` / `verify_strings_unchanged.py` 核查。
+- **并发禁区**：执行子 Agent 禁止并发运行 `dotnet build`/`test`（防止 `Output/`/`obj/`/`bin/` 互踩）与 `codemap` `op=index`（防止并发写索引），禁止任何 git 写操作。
+- **删文件与测试保护**：删文件只允许 1 个子 Agent 执行（其余子 Agent 仅报告候选）；带 `[Fact]`/`[Theory]`/断言特性的方法一律不删（xUnit 反射发现，词法统计会误判为死码）。
+- **术语与保真自检**：改写注释时运行 `scripts/check_banned.py` 核对 [`docs/conventions/comments-and-i18n.md`](../../../docs/conventions/comments-and-i18n.md) 禁用词；纯注释重构后运行 `scripts/verify_code_unchanged.py` 与 `scripts/verify_strings_unchanged.py`；主 Agent 收尾必跑 `scripts/final_gate.ps1`。

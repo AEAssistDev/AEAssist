@@ -158,4 +158,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -
 
 单元测试：`test/AEAssist4.CombatRoutine.Tests/Loader/`（路径规则、索引/清单解析、计划、状态、安装器回滚）；发布工具侧在 `ReleaseTool/`（版本号/索引、配置、清单构建）。
 
-手动端到端：COS 上传一个测试前缀 → 修改 `loader.config.json` 的 `indexUrl` 指向它（或设置 `AEASSIST4_INDEX_URL`）→ 启动游戏观察 `Log/Loader/loader-*.log` → 选择版本并确认 `Core/` 与 `runtime-state.json` 已更新；再模拟断网确认窗口可重试、可改用已安装版本。
+手动端到端：COS 上传一个测试前缀 → 修改 `loader.config.json` 的 `indexUrl` 指向它（或设置 `AEASSIST4_INDEX_URL`）→ 启动游戏观察 `{ConfigDir}/Updater.log` → 选择版本并确认 `Core/` 与 `runtime-state.json` 已更新；再模拟断网确认窗口可重试、可改用已安装版本。

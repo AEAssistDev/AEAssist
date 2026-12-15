@@ -31,34 +31,13 @@ TimelineSkills/
     render_timeline_html.py
   cli/
     AEAssist4.Timeline.Validator.dll   # Offline generator, inspector, studio server, capability exporter, deployer & L1-L5 validator
-    # ...only the assemblies the CLI actually loads at runtime (~28 MB after pruning; Roslyn comes from ../Core)
-  job-profiles/                        # Default burst & mitigation profiles (bard, machinist, warrior, whitemage)
+  job-profiles/                        # Built-in burst & mitigation profiles (astrologian, bard, blackmage, machinist, paladin, sage, samurai, scholar, warrior, whitemage)
   capabilities/                        # Exported ACR capability manifests (acr-capabilities.<acrId>.json)
 ```
 
-`cli/` ships only what every entry point can reach. `tools/package-timeline-skills.ps1` copies the
-`Output/<Config>/Tools/Timeline.Validator` build output (a framework-dependent `net10.0-windows`
-build: no .NET runtime is bundled, the user machine's .NET 10 install is used) minus a short drop list:
-`TerraFX.Interop.Windows` (D3D11/COM, the single largest file), `0Harmony`, `Iced`,
-`BCnEncoder`, `Reloaded.*`, `HexaGen.Runtime`, `ModelContextProtocol.Core`,
-`Microsoft.Extensions.AI.Abstractions`, `System.Reactive`, `Microsoft.Extensions.ObjectPool`,
-`Dalamud.Bindings.ImPlot`, `Dalamud.Bindings.ImGuizmo`, and `Microsoft.CodeAnalysis*.dll`. Those are host-side engine/plugin
-dependencies the CLI never touches, but they land in the build output because
-`AEAssist4.csproj` references them (as `Private="false"` runtime-shared assemblies) and the
-validator sets `CopyLocalLockFileAssemblies=true`.
+`cli/` is a framework-dependent `net10.0-windows` build packaged from `Output/Tools/Timeline.Validator` (using the local machine's .NET 10 runtime; Roslyn is resolved from the sibling `../Core` folder at runtime so C# timeline scripts compile against the same compiler version as the host).
 
-Roslyn (`Microsoft.CodeAnalysis.dll`, `Microsoft.CodeAnalysis.CSharp.dll`, ~9.6 MB) is not copied:
-the bundle sits next to the Core's `timeline-scripting` module, and
-`acr/tools/AEAssist4.Timeline.Validator/SharedAssemblyResolver.cs` resolves those two assemblies from
-`../Core` at run time (C# timeline scripts still compile through the same Roslyn version as the game).
-
-Keep `FFXIVClientStructs.dll` and `Dalamud.dll` / `Lumina*.dll` / `Dalamud.Bindings.ImGui.dll`:
-`verify-acr`, `export-api`/`export-capabilities` and `validate --level=L5` with an `--acr-dir`
-all load ACR packages, which puts the ACR's own `Dalamud`-typed code path into play. Deleting
-`FFXIVClientStructs.dll` (or `InteropGenerator.Runtime.dll`) makes L5 fail with
-`L5-INTERPRETER-REJECTED` (empty trajectory) even though L1-L4 still "pass". The packaging
-script's `-SkipSmoke` switch disables the post-copy smoke test otherwise run against the packaged
-`cli/` (L1-L5 with an ACR, `verify-acr`, and the Studio server).
+Supported CLI workflows include `analyze-encounter` / `compose-encounter`, `generate-job` (with optional `--job-casts`), `audit-mechanics` / `compose-job` (for `mechanicWindow`-based strategy trees), `inspect`, `validate --level=all` (L1–L5), `studio`, and `deploy`.
 
 ## Quick Setup (One-Click Installer)
 
@@ -80,13 +59,11 @@ dotnet ./cli/AEAssist4.Timeline.Validator.dll init --client-id <id> --client-sec
 dotnet ./cli/AEAssist4.Timeline.Validator.dll init --show
 ```
 
-## Manual Installation (Single Skill or Full Bundle)
+## Manual Installation
 
-You can also manually copy individual `aeassist4-*` skill directories into your agent's skills directory:
-
-- **Claude Code**: copy `aeassist4-*` to `~/.claude/skills/` or `<project>/.claude/skills/`.
-- **Antigravity / Codex / Gemini CLI / Cursor**: copy `aeassist4-*` to `~/.agents/skills/`, `~/.gemini/antigravity/skills/`, `~/.cursor/skills/`, or `<workspace>/.agents/skills/`.
-- **OpenAgent / Generic Agent**: point the agent's skill loader at this directory or copy the folders into its configured skills path.
+Copy individual `aeassist4-*` skill folders to your agent's skills directory:
+- **Claude Code**: `~/.claude/skills/` or `<project>/.claude/skills/`
+- **Antigravity / Codex / Gemini CLI / Cursor**: `~/.agents/skills/`, `~/.gemini/antigravity/skills/`, `~/.cursor/skills/`, or `<workspace>/.agents/skills/`
 
 ### CLI Discovery
 
@@ -108,31 +85,28 @@ $env:AEASSIST4_TIMELINE_CLI = (Resolve-Path ./cli/AEAssist4.Timeline.Validator.d
 
 In OSS-packaged runtimes, `TimelineSkills/` sits directly beside `Core/` and `Timelines/` under the Loader directory. When launched from `<LoaderDir>/TimelineSkills/` (via `open-studio.bat` or the in-game **Open Timeline Studio** button), `Timeline.Validator` and Studio automatically detect `<LoaderDir>/Timelines/` and `<LoaderDir>/ACR/` without requiring manual `--timelines-dir` configuration (falling back to `%AppData%/XIVLauncherCN/pluginConfigs/AEAssist4/Timelines` only when no Loader-relative runtime root is detected).
 
-Use the `deploy` subcommand to validate and install timelines into your AEAssist4 `Timelines/` directory (creating `.bak.<timestamp>` backups before overwriting):
+Use the `deploy` subcommand to validate and install timelines into your AEAssist4 `Timelines/<repo>/` directory (creating `.bak.<timestamp>` backups before overwriting). Pass `--repo <id>` for custom/author repositories (`_baseline` is reserved for official baselines and requires `--allow-baseline`):
 
 ```powershell
-dotnet ./cli/AEAssist4.Timeline.Validator.dll deploy --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet ./cli/AEAssist4.Timeline.Validator.dll deploy --encounter <fight.encounter.json> --job <fight.job.json> --repo <repoId>
 ```
 
 > Note: When running `export-capabilities`, `export-api`, `verify-acr`, or `validate --level=L5` from a standalone `TimelineSkills/cli/` folder without an adjacent `ACR/` directory, pass `--acr-dir <path>` explicitly.
 
 Target paths created automatically:
 
-- Encounter timeline: `<TimelinesDir>/encounters/<territoryId|default>/<encounterId>.encounter.json`
-- Job timeline (plus referenced `scripts[]` `.cs` files): `<TimelinesDir>/jobs/<territoryId|default>/<acrId>/<encounterId>.job.json` (running `deploy --job <fight.job.json>` without `--encounter` and without `territoryId` targets `<TimelinesDir>/jobs/default/<acrId>/`)
+- Encounter timeline: `<TimelinesDir>/<repo>/encounters/<territoryId|default>/<encounterId>.encounter.json`
+- Job timeline (plus referenced `scripts[]` `.cs` files): `<TimelinesDir>/<repo>/jobs/<territoryId|default>/<acrId>/<encounterId>.job.json` (running `deploy --job <fight.job.json>` without `--encounter` and without `territoryId` targets `<TimelinesDir>/<repo>/jobs/default/<acrId>/`)
 
 ## Local Timeline Studio (Interactive Web Editor)
 
-Launch the built-in loopback HTTP Studio (`http://127.0.0.1:<port>/`, zero external CDN dependencies) by double-clicking `open-studio.bat` or running:
+Launch the loopback HTTP Studio (`http://127.0.0.1:<port>/`, zero CDN dependencies) via `open-studio.bat` or:
 
 ```powershell
-dotnet ./cli/AEAssist4.Timeline.Validator.dll studio
-dotnet ./cli/AEAssist4.Timeline.Validator.dll studio --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet ./cli/AEAssist4.Timeline.Validator.dll studio [--encounter <fight.encounter.json> --job <fight.job.json>]
 ```
 
-Options: `--encounter <path>`, `--job <path>`, `--timelines-dir <dir>`, `--acr-dir <dir>`, `--capabilities-dir <dir>`, `--job-profiles-dir <dir>`, `--port <int>`, `--no-open`.
-
-Studio supports 5-lane Gantt visualization (plus a Transitions lane in encounter mode and a C# Scripts strip), 100ms drag-snap timing adjustments (`origin: "manual"`), node locking/annotations, C# `scripts[]` live editing, L1–L5 validation, AI modification prompt generation, in-place save (with `.bak.<timestamp>` backups), and one-click deploy to AEAssist4 `Timelines/`.
+Supports `--timelines-dir`, `--acr-dir`, `--capabilities-dir`, `--job-profiles-dir`, `--port`, and `--no-open`; provides 5-lane Gantt editing (`100ms` snap, `origin: "manual"`), locking, C# `scripts[]` editing, L1–L5 validation, in-place `.bak.<timestamp>` save, and `deploy`.
 
 ## Interactive Gantt Visualization (Static HTML)
 

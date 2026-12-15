@@ -27,8 +27,6 @@ EXCLUDE_DIRS = {
 EXCLUDE_SUFFIX = (".AssemblyAttributes.cs", ".AssemblyInfo.cs", ".g.cs", ".generated.cs")
 IDENT = re.compile(r"\b([A-Za-z_][A-Za-z0-9_]*)\b")
 
-TEST_PREFIXES = ("test/", "tools/AEAssist4.CombatRoutine.Benchmarks")
-
 
 def excluded(rel: str) -> bool:
     parts = rel.replace("\\", "/").split("/")
@@ -100,6 +98,8 @@ def read_text(p: str) -> str:
 
 def project_of(rel: str) -> str:
     parts = rel.split("/")
+    if parts[0] == "acr" and len(parts) >= 3 and parts[1] in ("src", "test", "tools"):
+        return "/".join(parts[:3])
     if parts[0] in ("src", "test", "tools") and len(parts) >= 2:
         return parts[0] + "/" + parts[1]
     return parts[0]

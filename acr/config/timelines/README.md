@@ -57,11 +57,11 @@ Timelines/
 
 ## 官方基线数据
 
-官方数据（13 份副本轴 + 8 职业 × 13 份职业轴 + 攻略与报告）的覆盖范围、数据来源、生成流水线、校验口径与已知限制见 [`_baseline/README.md`](_baseline/README.md)。再生成脚本见 [`tools/`](tools/README.md)。
+官方数据（13 份副本轴 + 8 份职业攻略 + 13 份可读报告；职业应对轴已清空，待按双轴合成流程重排）的覆盖范围、数据来源、生成流程、校验口径与已知限制见 [`_baseline/README.md`](_baseline/README.md)。再生成与回放脚本见 [`tools/`](tools/README.md)。
 
 校验：
 
 ```powershell
-python tools/verify_archive.py                      # 全量 L1–L2（副本轴）；职业轴清空后不再校验 job
-dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L3 --encounter acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json --job acr/config/timelines/_baseline/jobs/savage/war/m9s.job.json --capabilities Output/Release/TimelineSkills/capabilities
+dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L2 --encounter acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json
+dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L3 --encounter <enc> --job <job> --capabilities Output/Release/TimelineSkills/capabilities
 ```

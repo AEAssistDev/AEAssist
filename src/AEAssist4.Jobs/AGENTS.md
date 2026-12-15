@@ -1,11 +1,35 @@
 # AEAssist4.Jobs — 宿主内置职业事实
 
-纯 net10.0 库，仅依赖战斗契约与编译期分析器，不依赖 Core、Dalamud、模拟器或 ACR。见 `docs/contracts/jobs.md` 与 `docs/simulation-add-a-job.md`。
+纯 `net10.0` 库，仅依赖 `AEAssist4.CombatRoutine.Contracts` 与编译期分析器，不依赖 Core、Dalamud、模拟器或 ACR。跨工程背景见 `docs/contracts/jobs.md` 与 `docs/simulation-add-a-job.md`。
 
-- 每个职业一个目录，包含动作表、事实、量谱、真机读取及探针；`IJobDefinition` 组合 `IJobWorld` 和 `IJobClient`。部分职业同命名空间下暴露公共动作目录（如 `AEAssist4.Jobs.Machinist.MachinistActions`）。不要在此实现优先级或决策。
-- 新职业在 `JobCatalog` 的清单中声明一次。`For` / `ForGauge` 共享同一实例，未知键返回 null；不提供运行时写入口。
-- `Simulation/` 存放共享动作、状态、量谱模型和模拟钩子。世界的可变状态仅属于各自的 `JobGaugeModel`。
-- `Client/` 存放真机量谱与诊断接口。`JobProbeLines` 只提供通用格式，职业字段归各自探针，每个探针独立创建 tracker；`IJobClient.RaiseActionId` 声明职业复活规范动作 ID（无复活为 null）。
-- `JobActionPositional` 提供六近战职业技能 ID 到身位要求常量（`None`/`Rear`/`Flank`/`Front`）的纯静态映射。
-- `JobFactsHasher` 统一生成事实指纹，`AcrCapabilityExporter` 向时间轴导出职业量谱字段。
-- 修改共享模型后验证宿主与 ACR；`JobCatalogTests` 校验全职业索引和世界隔离。
+## 本目录顶层类型与直属子目录
+
+直属 `.cs` 顶层类型：
+- `IJobDefinition`（`IJobDefinition.cs`）— 单个职业的身份（`Id`/`Job`/`GaugeKind`）、事实指纹 `FactsHash`、`IJobWorld` 与 `IJobClient` 入口。
+- `JobCatalog`（`JobCatalog.cs`）— 只读全职业索引：`All`（23 职业）、`For`、`Has`、`ForGauge`、`TryGetAnimationLockMs`；`For`/`ForGauge` 共享同一单例，未知键返回 `null`。
+- `JobActionPositional`（`JobActionPositional.cs`）— 六近战职业技能 ID 到身位要求常量（`None`/`Rear`/`Flank`/`Front`）的静态映射 `Of(uint)`。
+- `JobFactsHasher`（`JobFactsHasher.cs`）— `ComputeHash` 确定性 SHA-256 指纹计算器，供职业定义初始化与离线对账 `FactsHash`。
+- `AcrCapabilityExporter`（`AcrCapabilityExporter.cs`）— 向时间轴导出动作、设置、命令、热键、事实与量谱字段清单。
+
+直属子目录：
+| 目录 | 职责 |
+|---|---|
+| `Client/` | 真机量谱与诊断接口：`IJobClient`（含 `RaiseActionId`）、`IJobGaugeSource`、`IJobProbeTracker`、`JobProbeLines`（`WORLD <kind>` 行骨架与三态字段原语）。 |
+| `Simulation/` | 共享动作规格（`SimulatedActionSpec`）、`JobGaugeModel`、状态/量谱/proc/缩放/效果纯值模型与模拟钩子 `IJobSimulationHooks`。 |
+| 23 个职业目录 | `Astrologian/`、`Bard/`、`Beastmaster/`、`BlackMage/`、`BlueMage/`、`Dancer/`、`DarkKnight/`、`Dragoon/`、`Gunbreaker/`、`Machinist/`、`Monk/`、`Ninja/`、`Paladin/`、`Pictomancer/`、`Reaper/`、`RedMage/`、`Sage/`、`Samurai/`、`Scholar/`、`Summoner/`、`Viper/`、`Warrior/`、`WhiteMage/` — 每职业的动作表（如 `MachinistActions`）、事实常量（`XxxJobFacts`）、量谱模型（`XxxGaugeModel`）、`IJobDefinition`/`IJobWorld`/`IJobClient`、探针 tracker 与可选模拟钩子。 |
+
+## 本地约定与失败模式
+
+- **职责边界**：只存放职业事实、量谱状态演化与真机读数映射，不实现技能优先级或决策。
+- **无可变共享状态**：`XxxJobDefinition`/`XxxJobWorld`/`XxxJobClient` 为单例，跨帧可变状态仅存于各模拟世界独立持有的 `JobGaugeModel`（`XxxGaugeModel`）或每探针实例化的 `IJobProbeTracker`。
+- **事实哈希同步**：修改 `XxxJobFacts` 任意公开常量或动作表后必须同步更新 `FactsHash`（与 `JobFactsHasher.ComputeHash` 一致），由 `AcrTests` 哈希一致性测试校验。
+- **探针格式与文档同步**：`WORLD` 行首、分隔符与三态布尔走 `JobProbeLines`；`BardProbeLines` 定义诗人专属字段与来源标签，改动字段名须同步更新 `docs/world-probe.md`、`tools/probe-report.ps1` 与 `WorldProbeBardLinesTests`。
+- **局部职业特性**：`BardLockProfile` 按 `BardLockProfileKind`（`Default`/`Stress`）重写诗人动作动画锁；`MachinistJobClient` 当前 `GaugeBounds` 与 `StatsDebugFields` 为空、`TryReadTimelineField` 恒返回 `false`（扩展须在本目录内实现，禁止在宿主侧加职业分支）。
+
+## 验证
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Project src/AEAssist4.Jobs
+```
+
+全职业索引与世界隔离校验位于 `test/AEAssist4.CombatRoutine.Tests/Contracts/JobCatalogTests.cs`，职业事实哈希与探针行测试位于 `acr/test/AEAssist4.CombatRoutine.AcrTests/`。

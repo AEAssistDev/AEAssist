@@ -1,6 +1,6 @@
 # 舞者（7.58 国服）PvE 基线
 
-适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.DancerAI::ai.dnc`，策略包位于 `Output/<配置>/ACR/DancerAI/`（`DancerAI.dll`），职业事实集中在 `DancerJobFacts`。
+适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.DancerAI::ai.dnc`，策略包位于 `Output/<配置>/ACR/DancerAI/`（`DancerAI.dll`），职业事实与动作目录集中在宿主 `AEAssist4.Jobs.Dancer`（`DancerJobFacts`、`DancerActions`）。采用基于 `PriorityChain`、栈上只读求值上下文（`DancerGcdContext`、`DancerOgcdContext`）与规则表（`DancerGcdRules`、`DancerOgcdRules`）的零分配纯优先级架构，由 `DancerPolicy` 统一驱动。
 
 ## 倒计时起手
 
@@ -27,22 +27,23 @@
   - 以自身为圆心 5 米内存在 `>= 2` 名可攻击敌人且开启「启用 AoE」时，填充切换为风车/落刃雨/升风车/落血雨与扇舞·破。
   - 宿主开启目标选择器时，`DancerTargeting` 按圆形（剑舞/拂晓舞/落幕舞/扇舞·急）、15 米扇形（扇舞·终）与 25×4 米直线（流星舞）评估期望总威力最高的敌对目标。
 
-## 设置、命令、减伤与时间轴联动
+## 设置、命令、减伤、调试面板与时间轴联动
 
-- **面板设置（`DancerSettings`）**：
+- **面板设置与调试视图（`DancerSettings` + `DancerDebugPanel`）**：
   - `countdown-pull`（倒计时双色标准舞步开怪，默认开启）
+  - `auto-pre-dance`（脱战自动预跳标准舞步，默认关闭，不入浮层）
   - `auto-partner`（自动闭式舞姿，默认开启，按近战 > 远敏 > 法系 > 防护自动指定舞伴）
   - `auto-improvisation`（自动即兴表演，默认开启：非爆发双插填充窗自动开启即兴表演并立刻转为即兴表演结束套盾；停手空窗自动引导并在临期或恢复可攻击时结束）
   - `auto-interrupt`（自动打断，默认开启：非起舞且非即兴引导期间自动使用伤头打断 25m 内可打断敌对读条）
   - `dungeon-save-burst`（副本道中保留爆发，默认开启：四人本小怪残血收尾及无轴四人本 Boss `<= 5%` 血量时保留技巧舞步、标准舞步、进攻之探戈、百花争艳与即兴表演）
-  - **模式预设**：提供 `preset.high_end`（高难预设：开启倒计时开怪，关闭脱战预跳与道中留爆发）与 `preset.dungeon`（四人本预设：开启脱战预跳与道中留爆发）。
+  - **模式预设与调试面板**：提供 `preset.high_end`（高难预设：开启倒计时开怪，关闭脱战预跳 `auto-pre-dance` 与道中留爆发）与 `preset.dungeon`（四人本预设：开启 `auto-pre-dance` 与道中留爆发）；独立调试面板 `dnc.debug`（`DancerDebugPanel`）展示伶俐与幻扇进度条、标准/技巧舞步与进攻之探戈状态、舞伴及近期 24 条决策轨迹。
 - **标准化控制面命令（`DancerCommands`）**：
   - `mit.party.shield_samba`（防守之桑巴）
   - `mit.party.improvisation`（即兴表演 / 即兴表演结束）
   - `mit.party.curing_waltz`（治疗之华尔兹）
   - `util.anti_kb`（亲疏自行）
   - `util.interrupt`（伤头打断）
-- **自动减伤（`DancerMitigation`）**：识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴；若桑巴冷却且无远敏团减覆盖则补即兴表演并在下一窗口转即兴表演结束，或在临近命中且小队掉血时补治疗之华尔兹。
+- **自动减伤（`DancerMitigation`）**：先以 `ChannelGuard.IsChanneling(frame, ChannelGuard.DancerImprovisationStatus)` 守卫即兴表演引导状态（引导期间且非起舞时仅允许收尾 `即兴表演结束`，阻止其他减伤打断引导）；识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴；若桑巴冷却且无远敏团减覆盖则补即兴表演并在下一窗口转即兴表演结束，或在临近命中且小队掉血时补治疗之华尔兹。
 - **时间轴与团辅感知**：通过 `AcrTimelineView` 消费 `BurstWindows`、停手窗口（`NextDowntimeInMs`）与终战倾泻（`FightRemainingMs <= 12s`），并结合 `RaidBuffQuery` 感知队友高增伤团辅。内置 `DancerJobDefinition` 对外提供 `esprit`、`feathers`、`completedSteps`、`isDancing`、`nextStepActionId` 五项时间轴与调试字段。
 
 ## 验证

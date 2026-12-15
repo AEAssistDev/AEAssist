@@ -17,7 +17,7 @@ FF7.4 起全部高难（零式 + 极神）与全版本绝本：
 | 极神 `extreme/` | 7.4 / 7.5 讨伐战 | 格莱杨拉波尔歼殛战 `ex74`、恩欧歼殛战 `ex75` |
 | 绝本 `ultimate/` | 4.1–7.5 | 巴哈姆特绝境战 `ucob`、究极神兵绝境战 `uwu`、亚历山大绝境战 `tea`、幻想龙诗绝境战 `dsr`、欧米茄绝境验证战 `top`、光暗未来绝境战 `fru`、妖星乱舞绝境战 `dmad` |
 
-职业应对轴覆盖 8 个 ACR：`ai.war`（战士）、`ai.pld`（骑士）、`ai.whm`（白魔）、`ai.sch`（学者）、`ai.bard`（诗人）、`ai.mch`（机工）、`ai.sam`（武士）、`ai.blm`（黑魔）。当前共 **13 份副本轴 + 8 份职业攻略 + 13 份可读报告**；104 份职业应对轴已清空，等待按「AI 依据副本轴与攻略推理出计划 + 脚本只做机械合成与校验」的新流程重排。
+职业应对轴覆盖 8 个 ACR：`ai.war`（战士）、`ai.pld`（骑士）、`ai.whm`（白魔）、`ai.sch`（学者）、`ai.bard`（诗人）、`ai.mch`（机工）、`ai.sam`（武士）、`ai.blm`（黑魔）。基线仓库包含 **13 份副本轴 + 8 份职业攻略 + 13 份可读报告**；`jobs/` 目录为空，职业应对轴按「AI 依据副本轴与攻略推理出策略规格 + 脚本机械合成与校验」的双轴流程重排。
 
 ## 文件命名与布局
 
@@ -25,44 +25,42 @@ FF7.4 起全部高难（零式 + 极神）与全版本绝本：
 acr/config/timelines/_baseline/
   timeline-repo.json     # 仓库清单（schema v1，official: true）
   encounters/<savage|extreme|ultimate>/<slug>.encounter.json
-  jobs/<savage|extreme|ultimate>/<acrId>/<slug>.job.json   # 当前为空，待新流程重排
+  jobs/<savage|extreme|ultimate>/<acrId>/<slug>.job.json   # 为空，按双轴合成流程重排
   guides/ai.<job>.md
-  reports/<slug>.md      # 每个副本一份可读「应对轴」渲染（副本机制表 + 8 职业减伤/爆发表）
-  reports/summary.md     # 全量统计：事件数、威胁分布、各职业减伤/爆发条目数
+  reports/<slug>.md      # 每个副本一份可读报告（回放轨迹与事件规模）
+  reports/summary.md     # 全量回放与事件统计汇总
   fights.json  fights.tsv
-acr/config/timelines/tools/   再生成与校验脚本（finalize / fixjob / genjobs / stage / merge-m12s / apply_guides / render_jobs / verify_archive / gen-encounters.sh / regenerate.sh）
+acr/config/timelines/tools/   阶段规格、独立回放与双轴合成脚本（见 tools/README.md）
 acr/config/timelines/README.md  仓库模型与第三方仓库规则
 ```
 
-`slug` 例：`m9s`、`ex74`、`ucob`、`fru`、`dmad`；带 P2 的零式终局以 `-p2` 草稿参与合并，不单独分发。
+`slug` 例：`m9s`、`ex74`、`ucob`、`fru`、`dmad`；带 P2 的零式终局（M12S 104/105）以分段分析参与 `merge-encounter-parts.py` 合并，不单独分发。
 
-## 数据来源与生成流水线
+## 数据来源与阶段合成流程
 
-1. **FFLogs（global realm）** 采样：每个副本取若干场击杀（快/中/慢分桶），抽取 Boss 施法与伤害事件，按时间聚类得到 `offsetMs` / `impactOffsetMs` / `castMs` / `severity`。
-2. **国服游戏数据（Lumina）** 补全：`actionId` → 中文技能名、读条时长、伤害类型；Boss `gameID` 无法映射 DataId 的条目记入 `unresolved`。
-3. **后处理**：剔除全职业普攻（`actionId 48039`），同技能 250ms 窗口去重（保留高严重度/长读条），中文名覆盖，证据链写入 `evidence`。
-4. **职业轴**：`generate-job` 按 `acr/config/job-profiles/*.json` 的 CD/持续/适用范围/互斥组，在副本轴上排 `mitigationPlan` 与 `burstPlan`；随后用 L3 校验器作为口径回修（删除与共享 recast group 冲突的条目）。
-5. **攻略印证**：`guides/*.md` 的来源 URL 回填到每份 `.job.json` 的 `evidence[job-guide]`。
-
-再生成入口：`tools/regenerate.sh`（副本草稿 → 后处理 → 归档 → 职业轴 → 攻略回填 → 校验），需要 FFLogs 凭据 `config/local/fflogs.json` 与 `artifacts/timeline-gen/lumina.json`。
+1. **FFLogs 采样与归一化（`analyze-encounter`）**：按分桶采样击杀日志，归一化时间、剔除宠物/镜像与合成记账条目，并可选读取国服游戏数据（`--lumina-json` / `--lumina-dir`）补全中文技能名与读条时长，产出阶段候选与事件序列分析 JSON。
+2. **阶段规格撰写（`specs/<分类>/<slug>.phases.json`）**：人工/AI 依据副本机制语义编写阶段名、每阶段 `rationale`、`start` 锚点与 `transitions[]` 触发条件。
+3. **机械合成与校验（`compose-encounter`）**：按每场日志各自边界切段、重排阶段内偏移并合成 `syncPoints`，通过 L1+L2 校验后落盘至 `encounters/`。
+4. **独立日志回放（`replay-encounter` / `replay-baselines.py`）**：对照 `specs/<分类>/<slug>.replay.json` 回放原始日志与单次漏读条轨迹，校验阶段顺序一致且入段/时钟误差 `<= 500ms`。
+5. **职业应对轴合成（`audit-mechanics` + `compose-job`）**：从人工审定的策略规格（`*.strategy.json`）绑定副本轴机制窗口并校验 `encounterHash`，结合 `guides/*.md` 攻略来源印证，再经 L1–L5 校验。
 
 ## 校验
 
 ```powershell
 # 单副本
 dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L2 --encounter acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json
-# 副本 + 职业轴（L1 结构 / L2 阶段图 / L3 能力绑定与 CD）
-dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L3 --encounter <enc> --job <job> --capabilities Output/Release/TimelineSkills/capabilities
+# 副本 + 职业轴（L1 结构 / L2 阶段图 / L3 能力绑定与 CD / L4 脚本 / L5 仿真）
+dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=all --encounter <enc> --job <job> --acr-dir Output/Release/ACR
 ```
 
-交付口径：全部副本轴 **L1 + L2 通过**；全部职业轴 **L1 + L2 + L3 通过**。L4（脚本沙箱）因无 `scripts[]` 直接通过；L5（多路径离线仿真）当前会因 ACR 运行时拒绝部分自动减伤而报 `L5-MITIGATION-REJECTED`，属已知限制，不作为本目录的交付门禁。
+交付口径：全部 13 份副本轴通过 **L1 + L2 + 独立阶段回放**（阶段顺序一致且误差 `<= 500ms`）；职业应对轴按双轴策略合成后须通过 **L1 + L2 + L3**（L4/L5 视是否含 `scripts[]` 与策略作用域启用）。
 
 ## 已知限制
 
 - `severity` 由伤害量启发式判定，未逐条人工标注；`Lethal` 条目的减伤覆盖需要人工复核（`unresolved` 中有痕迹）。
 - 普攻与部分无读条瞬发技能的时间是统计中位数；极端网络环境下 ±200ms 抖动。
-- 历史绝本（UCoB/UWU/TEA）的机制节拍来自 4.x/5.x 版本日志，与当前版本数值/技能名可能有一处差异，已在 `evidence` 中注明采样版本。
-- 8 个职业的应对轴为「自动排轴 + L3 口径回修」的初稿，`mitigationPlan` 的 `origin=auto` 条目建议按团队实际分工微调；`guides/` 提供人工复核依据。
+- 历史绝本（UCoB/UWU/TEA）的机制节拍来自 4.x/5.x 版本日志，与现行客户端数值或技能名可能存在差异，已在 `evidence` 中注明采样版本。
+- `guides/` 提供各职业减伤/爆发与外部攻略出处；缺失实机帧内对象表与血量边沿观测时，离线回放不替代实机确认。
 
 ## 使用
 

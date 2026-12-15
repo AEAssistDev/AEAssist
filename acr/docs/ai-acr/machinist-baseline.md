@@ -1,6 +1,6 @@
 # 机工士 PvE 基线
 
-适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.MachinistAI::ai.mch`，策略包位于 `Output/<配置>/ACR/MachinistAI/`（`MachinistAI.dll`），职业事实集中在 `MachinistJobFacts`。
+适用 1–100 级 PvE，按客户端有效等级处理等级同步。循环键 `AEAssist.ACR.MachinistAI::ai.mch`，策略包位于 `Output/<配置>/ACR/MachinistAI/`（`MachinistAI.dll`）；职业事实与动作目录（`MachinistJobFacts`、`MachinistActions`）位于宿主 `AEAssist4.Jobs.Machinist`。采用基于 `PriorityChain`、栈上只读求值上下文（`MachinistContext`、`MachinistGcdContext`、`MachinistOgcdContext`）与规则表（`MachinistGcdRules`、`MachinistOgcdRules`）的零分配纯优先级架构，由 `MachinistPolicy` 统一维护会话状态与调度。
 
 ## 倒计时起手
 
@@ -31,10 +31,11 @@
 - **面板设置与预设（`MachinistSettings`）**：
   - `robot-battery`（召唤电能）：默认 `auto`（存在团辅或时间轴爆发窗时将人偶对齐团辅／野火窗召唤并防满溢，100 级起手掘地飞轮后 60 召唤；停手／终战 `<= 14s` 提前倾泻；无团辅单人场景在爆发或防溢出时召唤），可选 50/60/70/80/90/100 固定档位。
   - `dungeon-save-burst`（副本道中保留爆发）：默认开启（入 `controls` 浮层），4 人本残血小怪收尾保留长 CD 爆发与毒菌，并为 Boss 保留 1 层钻头与整备充能。
-  - `auto-interrupt`（自动打断可打断读条）：默认开启（入 `controls` 浮层），进战且射程 25 码内存在可打断读条敌对目标时自动施放伤头（`7551`），优先当前目标其次最快读条结束者，并暴露 `"util.interrupt"` 命名命令。
-  - `wildfire-boss-only`（野火仅用于 Boss）：默认关闭（私有设置，不入浮层），开启后仅对 Boss 或木桩自动野火并保留资源。
-  - **双预设**：提供 `preset.high_end`（高难：关闭道中留爆发、放开野火目标、自动电能与自动打断）与 `preset.dungeon`（四人本：开启道中留爆发、野火仅用于 Boss、自动电能与自动打断）。
-- **通道保护与宿主联动**：`Gcd` 与 `Ogcd` 首位接入 `ChannelGuard.HoldIfChanneling(frame, 1205u)`，玩家引导火焰喷射器期间返回 `StopLane` 防止被常规技能打断。「启用爆发」关闭时暂缓野火、枪管加热与整备；内丹由宿主「技能」页统一控制；副本 AoE 团减经 `MachinistMitigation` 接入宿主「自动减伤」（优先策动，其次对射程内施法者武装解除）。
+  - `auto-interrupt`（自动打断可打断读条）：默认开启（入 `controls` 浮层），进战且射程 25 码内存在可打断读条敌对目标时自动施放伤头（`7551`），优先当前目标其次最快读条结束者。
+  - `wildfire-boss-only`（野火仅用于 Boss）：默认关闭（私有设置，不入浮层），开启后仅对 Boss 或训练假人自动野火并保留资源。
+  - **标准化命名命令（`MachinistCommands`，均附带 `CommandSpec`）**：`mit.party.tactician`（策动）、`mit.party.dismantle`（武装解除）、`util.anti_kb`（亲疏自行）与 `util.interrupt`（伤头打断）。
+  - **双预设与调试面板（`MachinistDebugPanel`）**：提供 `preset.high_end`（高难：关闭道中留爆发、放开野火目标、自动电能与自动打断）与 `preset.dungeon`（四人本：开启道中留爆发、野火仅用于 Boss、自动电能与自动打断）；独立调试面板 `mch.debug` 展示热量/电能进度条、过热/人偶/野火/钻头状态与最近 24 条决策轨迹。
+- **通道保护与宿主联动**：`Gcd` 与 `Ogcd` 首位接入 `ChannelGuard.HoldIfChanneling(frame, ChannelGuard.MachinistFlamethrowerStatus)`（状态 `1205`），玩家引导火焰喷射器期间返回 `StopLane` 防止被常规技能打断；`MachinistMitigation.Select` 同样接入 `ChannelGuard.IsChanneling` 避免自动减伤打断火焰喷射器。开启宿主「自动减伤」时优先施放策动，其次对射程内施法者武装解除；「启用爆发」关闭时暂缓野火、枪管加热与整备；内丹由宿主「技能」页统一控制。
 - **时间轴与团辅联动**：`MachinistPackageEntry` 经 `ICombatRoutinePackageHost` 获取 `ICombatTimeline`，由 `AcrTimelineView` 零分配刷新副本时间轴并结合 `RaidBuffQuery` 读取队友团辅与易伤。服从 `BurstWindows`（`Allowed`/`Forbidden`）控制野火／枪管加热；停手或终战前倾泻人偶（`<= 14s`）、双将／将死／超荷（`<= 10s`）与全金属爆发（`<= 6s`），并跳过黑名单目标及临近停手／终战（`<= 9s`）的毒菌冲击。
 - **当前边界**：不主动释放火焰喷射器（但对玩家手动引导的火焰喷射器提供 `ChannelGuard` 防打断保护），不接入爆发药与训练模型；模拟世界暂未做野火/机械召唤的事件级伤害结算。
 
