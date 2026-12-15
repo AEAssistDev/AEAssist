@@ -37,6 +37,6 @@ public static class RangedMitigationQuery
     /// <summary>检查指定目标身上是否有覆盖本次命中的指定减伤/减攻状态。</summary>
     public static bool IsStatusCoveringImpact(ICombatFrame frame, ulong targetObjectId, uint statusId, long timeToImpactMs) =>
         targetObjectId != 0
-        && FrameQuery.Status(frame, targetObjectId, statusId) is { RemainingMs: { } duration }
-        && duration > timeToImpactMs;
+        && FrameQuery.Status(frame, targetObjectId, statusId) is { } status
+        && (status.RemainingMs is null || status.RemainingMs.Value > timeToImpactMs);
 }

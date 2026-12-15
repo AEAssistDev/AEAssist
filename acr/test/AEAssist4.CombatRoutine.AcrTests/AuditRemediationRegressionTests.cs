@@ -3,12 +3,21 @@ using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.Astrologian;
 using AEAssist4.Jobs.Beastmaster;
 using AEAssist4.Jobs.BlackMage;
 using AEAssist4.Jobs.BlueMage;
+using AEAssist4.Jobs.Dancer;
+using AEAssist4.Jobs.DarkKnight;
+using AEAssist4.Jobs.Machinist;
+using AEAssist4.Jobs.Monk;
 using AEAssist4.Jobs.Ninja;
+using AEAssist4.Jobs.Paladin;
 using AEAssist4.Jobs.Pictomancer;
+using AEAssist4.Jobs.Reaper;
+using AEAssist4.Jobs.Sage;
 using AEAssist4.Jobs.Samurai;
+using AEAssist4.Jobs.Summoner;
 using AEAssist4.Jobs.Viper;
 using Xunit;
 
@@ -523,10 +532,469 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(JobActionPositional.None, omniFact.Int64);
     }
 
+    /// <summary>CannotHardcast(HoldCasts=true 且静止) 时，骑士/武士/钐镰/青魔治疗应回避读条并回退瞬发。</summary>
+    [Fact]
+    public void CannotHardcast_HoldCastsStationaryGuardsPaladinSamuraiReaperAndBlueMageHealing()
+    {
+        // 1. 骑士：HoldCasts 时跳过自动深仁厚泽与远距硬读圣灵，回退瞬发投盾。
+        var pld = LoadFrozenRotation("PaladinAI", "PaladinAI.dll", out _);
+        var pldFrame = BuildFrame(
+            pld.ActionCatalog,
+            JobId.Paladin,
+            JobRole.Tank,
+            100,
+            new JobGaugePayload(JobGaugeKind.Paladin, 1, null) { Paladin = new PaladinGauge(0) },
+            inCombat: true,
+            moving: false,
+            holdCasts: true,
+            enemyDistanceX: 15f,
+            playerHp: 20_000,
+            actionOverride: state =>
+            {
+                if (state.ActionKey == PaladinActions.HolySpirit.Key)
+                    return state with { CastTimeMs = 1_500 };
+                if (state.ActionKey == PaladinActions.ShieldLob.Key || state.ActionKey == PaladinActions.Clemency.Key)
+                    return state;
+                return OnCooldown(state, 30_000);
+            });
+        var pldCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["auto-clemency"] = SettingValue.FromBool(true),
+        });
+        var pldGcd = InvokeLane(pld, ResolverLane.Gcd, pldFrame, pldCtx);
+        Assert.Equal(ResolverOutcome.Execute, pldGcd.Outcome);
+        Assert.Equal(PaladinActions.ShieldLob.Key, pldGcd.Intent.ActionKey);
+
+        // 2. 武士：HoldCasts 时三闪居合被拦下，不发出雪月花/天道雪月花读条。
+        var sam = LoadFrozenRotation("SamuraiAI", "SamuraiAI.dll", out _);
+        var samFrame = BuildFrame(
+            sam.ActionCatalog,
+            JobId.Samurai,
+            JobRole.MeleeDps,
+            100,
+            new JobGaugePayload(JobGaugeKind.Samurai, 1, null)
+            {
+                Samurai = new SamuraiGauge(0, 0, SamuraiSen.Setsu | SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None)
+            },
+            inCombat: true,
+            moving: false,
+            holdCasts: true,
+            statuses:
+            [
+                new StatusSnapshot(PlayerId, SamuraiJobFacts.FugetsuStatus, PlayerId, 20_000, 1),
+                new StatusSnapshot(PlayerId, SamuraiJobFacts.FukaStatus, PlayerId, 20_000, 1),
+            ]);
+        var samGcd = InvokeLane(sam, ResolverLane.Gcd, samFrame, new ResolverContext(1, default));
+        if (samGcd.Outcome == ResolverOutcome.Execute)
+        {
+            Assert.NotEqual(SamuraiActions.MidareSetsugekka.Key, samGcd.Intent.ActionKey);
+            Assert.NotEqual(SamuraiActions.TendoSetsugekka.Key, samGcd.Intent.ActionKey);
+        }
+
+        // 3. 钐镰客：HoldCasts 时远程不读条勾刃（无强化/无收获月时保持 NoDecision）。
+        var rpr = LoadFrozenRotation("ReaperAI", "ReaperAI.dll", out _);
+        var rprFrame = BuildFrame(
+            rpr.ActionCatalog,
+            JobId.Reaper,
+            JobRole.MeleeDps,
+            100,
+            new JobGaugePayload(JobGaugeKind.Reaper, 1, null) { Reaper = new ReaperGauge(0, 0, 0, 0, 0) },
+            inCombat: true,
+            moving: false,
+            holdCasts: true,
+            enemyDistanceX: 15f);
+        var rprGcd = InvokeLane(rpr, ResolverLane.Gcd, rprFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.NoDecision, rprGcd.Outcome);
+
+        // 4. 青魔治疗：HoldCasts 且无即刻咏唱时，不发出读条治疗/驱散，正常打瞬发飞拳。
+        var blu = LoadFrozenRotation("BlueMageAI", "BlueMageAI.dll", out _);
+        var bluFrame = BuildFrame(
+            blu.ActionCatalog,
+            JobId.BlueMage,
+            JobRole.MagicDps,
+            80,
+            new JobGaugePayload(JobGaugeKind.BlueMage, 1, null),
+            inCombat: true,
+            moving: false,
+            holdCasts: true,
+            playerHp: 25_000,
+            statuses: [new StatusSnapshot(PlayerId, BlueMageJobFacts.MimicryHealerStatus, PlayerId, null, 1)],
+            actionOverride: state => state.ActionKey == BlueMageActions.PomCure.Key || state.ActionKey == BlueMageActions.WhiteWind.Key
+                ? state with { CastTimeMs = 2_000 }
+                : state);
+        var bluGcd = InvokeLane(blu, ResolverLane.Gcd, bluFrame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, bluGcd.Outcome);
+        Assert.NotEqual(BlueMageActions.PomCure.Key, bluGcd.Intent.ActionKey);
+        Assert.NotEqual(BlueMageActions.WhiteWind.Key, bluGcd.Intent.ActionKey);
+    }
+
+    /// <summary>五职业引导状态下，宿主的减伤与死刑回调也不得打断当前引导。</summary>
+    [Fact]
+    public void ChannelGuard_BlocksMitigationCallbacksWhileChannelingAcrossFiveJobs()
+    {
+        var req = new MitigationRequest(EnemyId, 1001u, 7_500) { Severity = TimelineEventSeverity.High, IsMultiHit = true };
+        var ctx = new ResolverContext(1, default);
+
+        // 骑士武装戍卫（1175）：AoE 叠交雪仇与死刑回调均需返回 null。
+        var pld = LoadFrozenRotation("PaladinAI", "PaladinAI.dll", out _);
+        var pldFrame = BuildFrame(pld.ActionCatalog, JobId.Paladin, JobRole.Tank, 100,
+            new JobGaugePayload(JobGaugeKind.Paladin, 1, null) { Paladin = new PaladinGauge(0) },
+            inCombat: true, statuses: [new StatusSnapshot(PlayerId, PaladinJobFacts.PassageOfArmsStatus, PlayerId, 8_000, 1)]);
+        Assert.Null(pld.Mitigation!(pldFrame, ctx, req));
+        Assert.Null(pld.TankBusterMitigation!(pldFrame, ctx, req with { MarkerKind = DamageMarkerKind.TankBuster }));
+
+        // 占星命运之轮（848）：即使减伤 buff 849 即将过期也不打断引导。
+        var ast = LoadFrozenRotation("AstrologianAI", "AstrologianAI.dll", out _);
+        var astFrame = BuildFrame(ast.ActionCatalog, JobId.Astrologian, JobRole.Healer, 100,
+            new JobGaugePayload(JobGaugeKind.Astrologian, 1, null)
+            {
+                Astrologian = new AstrologianGauge(AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianCard.None, AstrologianDraw.Astral)
+            },
+            inCombat: true, statuses: [new StatusSnapshot(PlayerId, 848u, PlayerId, 10_000, 1)]);
+        Assert.Null(ast.Mitigation!(astFrame, ctx, req));
+
+        // 武士默想（1231）
+        var sam = LoadFrozenRotation("SamuraiAI", "SamuraiAI.dll", out _);
+        var samFrame = BuildFrame(sam.ActionCatalog, JobId.Samurai, JobRole.MeleeDps, 100,
+            new JobGaugePayload(JobGaugeKind.Samurai, 1, null) { Samurai = new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None) },
+            inCombat: true, statuses: [new StatusSnapshot(PlayerId, 1231u, PlayerId, 8_000, 1)]);
+        Assert.Null(sam.Mitigation!(samFrame, ctx, req));
+
+        // 机工火焰喷射器（1205）
+        var mch = LoadFrozenRotation("MachinistAI", "MachinistAI.dll", out _);
+        var mchFrame = BuildFrame(mch.ActionCatalog, JobId.Machinist, JobRole.RangedDps, 100,
+            new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = new MachinistGauge(0, 0, false, false, 0, 0, 0) },
+            inCombat: true, statuses: [new StatusSnapshot(PlayerId, 1205u, PlayerId, 6_000, 1)]);
+        Assert.Null(mch.Mitigation!(mchFrame, ctx, req));
+
+        // 舞者即兴表演（1827）：仅允许即兴表演结束，屏蔽防守之桑巴等打断动作。
+        var dnc = LoadFrozenRotation("DancerAI", "DancerAI.dll", out _);
+        var dncFrame = BuildFrame(dnc.ActionCatalog, JobId.Dancer, JobRole.RangedDps, 100,
+            new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new DancerGauge(0, 0, 0, false, 0) },
+            inCombat: true, statuses: [new StatusSnapshot(PlayerId, 1827u, PlayerId, 8_000, 1)],
+            actionOverride: state => state.ActionKey == DancerActions.ImprovisedFinish.Key
+                ? OnCooldown(state, 10_000)
+                : state);
+        Assert.Null(dnc.Mitigation!(dncFrame, ctx, req));
+    }
+
+    /// <summary>暗骑死而不僵期间不浪费黑盾/奉献；坦克激活亲疏自行期间Personal不叠交其他减伤。</summary>
+    [Fact]
+    public void TankDefense_HoldsDrkSelfShieldsDuringWalkingDeadAndRespectsArmsLength()
+    {
+        var drk = LoadFrozenRotation("DarkKnightAI", "DarkKnightAI.dll", out _);
+        var drkWalkingDead = BuildFrame(
+            drk.ActionCatalog,
+            JobId.DarkKnight,
+            JobRole.Tank,
+            100,
+            new JobGaugePayload(JobGaugeKind.DarkKnight, 1, null) { DarkKnight = new DarkKnightGauge(0, false, 0, 0, default) },
+            inCombat: true,
+            playerHp: 20_000,
+            statuses: [new StatusSnapshot(PlayerId, DarkKnightJobFacts.WalkingDeadStatus, PlayerId, 7_000, 1)]);
+        var ogcdWalking = InvokeLane(drk, ResolverLane.Ogcd, drkWalkingDead, new ResolverContext(1, default));
+        if (ogcdWalking.Outcome == ResolverOutcome.Execute)
+        {
+            Assert.NotEqual(DarkKnightActions.TheBlackestNight.Key, ogcdWalking.Intent.ActionKey);
+            Assert.NotEqual(DarkKnightActions.Oblation.Key, ogcdWalking.Intent.ActionKey);
+        }
+
+        var pld = LoadFrozenRotation("PaladinAI", "PaladinAI.dll", out _);
+        var pldArmsLength = BuildFrame(
+            pld.ActionCatalog,
+            JobId.Paladin,
+            JobRole.Tank,
+            100,
+            new JobGaugePayload(JobGaugeKind.Paladin, 1, null) { Paladin = new PaladinGauge(0) },
+            inCombat: true,
+            playerHp: 45_000,
+            statuses:
+            [
+                new StatusSnapshot(PlayerId, PaladinJobFacts.ArmsLengthStatus, PlayerId, 5_000, 1),
+                new StatusSnapshot(PlayerId, PaladinJobFacts.SheltronStatus, PlayerId, 5_000, 1),
+            ]);
+        var pldOgcd = InvokeLane(pld, ResolverLane.Ogcd, pldArmsLength, new ResolverContext(1, default));
+        if (pldOgcd.Outcome == ResolverOutcome.Execute)
+        {
+            Assert.NotEqual(PaladinActions.Bulwark.Key, pldOgcd.Intent.ActionKey);
+            Assert.NotEqual(PaladinActions.Rampart.Key, pldOgcd.Intent.ActionKey);
+        }
+    }
+
+    /// <summary>黑魔魔罩或召唤守护之光已覆盖自身时，仍应先给敌方施法源上全队昏乱。</summary>
+    [Fact]
+    public void CasterMitigation_SelfBarrierDoesNotBlockPartyAddle()
+    {
+        var req = new MitigationRequest(EnemyId, 1001u, 8_000);
+        var ctx = new ResolverContext(1, default);
+
+        var blm = LoadFrozenRotation("BlackMageAI", "BlackMageAI.dll", out _);
+        var blmFrame = BuildFrame(blm.ActionCatalog, JobId.BlackMage, JobRole.MagicDps, 100,
+            new JobGaugePayload(JobGaugeKind.BlackMage, 1, null) { BlackMage = new BlackMageGauge(0, 0, 0, 0, 0, 0, false, false, false, false) },
+            inCombat: true, statuses: [new StatusSnapshot(PlayerId, BlackMageJobFacts.ManawardStatus, PlayerId, 12_000, 1)]);
+        var blmMit = Assert.IsType<MitigationAction>(blm.Mitigation!(blmFrame, ctx, req));
+        Assert.Equal(BlackMageActions.Addle.Key, blmMit.ActionKey);
+
+        var smn = LoadFrozenRotation("SummonerAI", "SummonerAI.dll", out _);
+        var smnFrame = BuildFrame(smn.ActionCatalog, JobId.Summoner, JobRole.MagicDps, 100,
+            new JobGaugePayload(JobGaugeKind.Summoner, 1, null)
+            {
+                Summoner = new SummonerGauge(0, 0, 0, 0, false, SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+                    SummonerAttunement.None, false, false, false, false, false, false, false, false)
+            },
+            inCombat: true, statuses: [new StatusSnapshot(PlayerId, SummonerJobFacts.RadiantAegisStatus, PlayerId, 12_000, 1)]);
+        var smnMit = Assert.IsType<MitigationAction>(smn.Mitigation!(smnFrame, ctx, req));
+        Assert.Equal(SummonerActions.Addle.Key, smnMit.ActionKey);
+    }
+
+    /// <summary>贤者均衡激活期间：优先救治死而不僵而非65%群盾，且可驱散状态先于非紧急65%群盾。</summary>
+    [Fact]
+    public void SageHealing_EukrasiaPrioritizesWalkingDeadAndEsunaOverNonEmergencyGroupShield()
+    {
+        var sge = LoadFrozenRotation("SageAI", "SageAI.dll", out _);
+        var ctx = new ResolverContext(1, default);
+
+        static EntitySnapshot AllyEntity(ulong id, uint hp) => new(
+            ObjectId: id,
+            DataId: 1,
+            Category: CombatEntityCategory.Friendly,
+            PositionYalms: Vector3.Zero,
+            HitboxRadiusYalms: 0.5f,
+            FacingRadians: 0f,
+            IsMoving: false,
+            IsCasting: false,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsTargetable: true,
+            IsHostile: false,
+            IsDead: false,
+            InCombat: true,
+            CurrentHp: hp,
+            MaxHp: 100_000,
+            CurrentMp: 10_000,
+            MaxMp: 10_000,
+            CurrentTargetObjectId: EnemyId);
+
+        // 场景 A：3 名队友 64% 血触发群盾阈值，但 2 号暗骑处于死而不僵（应优先均衡诊断救暗骑）。
+        var wdFrame = BuildFrame(
+            sge.ActionCatalog,
+            JobId.Sage,
+            JobRole.Healer,
+            100,
+            new JobGaugePayload(JobGaugeKind.Sage, 1, null) { Sage = new SageGauge(2, 0, true, 15_000) },
+            inCombat: true,
+            canSubmitOgcd: false,
+            playerHp: 64_000,
+            statuses:
+            [
+                new StatusSnapshot(PlayerId, SageJobFacts.EukrasiaStatus, PlayerId, 15_000, 1),
+                new StatusSnapshot(2, DarkKnightJobFacts.WalkingDeadStatus, 2, 5_000, 1),
+            ],
+            extraEntities: [AllyEntity(2, 10_000), AllyEntity(3, 64_000)],
+            extraParty:
+            [
+                new PartyMemberSnapshot(2, 2, JobId.DarkKnight, 100, 10_000, 100_000, 10_000, 10_000, false) { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = Vector3.Zero, Role = JobRole.Tank },
+                new PartyMemberSnapshot(3, 3, JobId.Monk, 100, 64_000, 100_000, 10_000, 10_000, false) { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = Vector3.Zero, Role = JobRole.MeleeDps },
+            ]);
+        var wdGcd = InvokeLane(sge, ResolverLane.Gcd, wdFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, wdGcd.Outcome);
+        Assert.Equal(SageActions.EukrasianDiagnosis.Key, wdGcd.Intent.ActionKey);
+        Assert.Equal(ActionTarget.ForObjectId(2), wdGcd.Intent.Target);
+
+        // 场景 B：3 名队友 64% 血（非紧急）且玩家有可驱散减益，应先打康复而非被非紧急群盾抢走。
+        var esunaFrame = BuildFrame(
+            sge.ActionCatalog,
+            JobId.Sage,
+            JobRole.Healer,
+            100,
+            new JobGaugePayload(JobGaugeKind.Sage, 1, null) { Sage = new SageGauge(2, 0, true, 15_000) },
+            inCombat: true,
+            canSubmitOgcd: false,
+            playerHp: 64_000,
+            statuses:
+            [
+                new StatusSnapshot(PlayerId, SageJobFacts.EukrasiaStatus, PlayerId, 15_000, 1),
+                new StatusSnapshot(PlayerId, 18u, EnemyId, 10_000, 1) { CanDispel = true },
+            ],
+            extraEntities: [AllyEntity(2, 64_000), AllyEntity(3, 64_000)],
+            extraParty:
+            [
+                new PartyMemberSnapshot(2, 2, JobId.DarkKnight, 100, 64_000, 100_000, 10_000, 10_000, false) { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = Vector3.Zero, Role = JobRole.Tank },
+                new PartyMemberSnapshot(3, 3, JobId.Monk, 100, 64_000, 100_000, 10_000, 10_000, false) { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = Vector3.Zero, Role = JobRole.MeleeDps },
+            ],
+            hasAnyDispellableStatus: true);
+        var esunaGcd = InvokeLane(sge, ResolverLane.Gcd, esunaFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, esunaGcd.Outcome);
+        Assert.Equal(SageActions.Esuna.Key, esunaGcd.Intent.ActionKey);
+    }
+
+    /// <summary>绘灵法师：TemperaGrassa 命令可通过 TemperaCoat 替换变体触发；AoeDisabled 战中对活跃目标不硬读 0 威力画布。</summary>
+    [Fact]
+    public void Pictomancer_TemperaGrassaReplacementCommandAndAoeDisabledCombatGuard()
+    {
+        var pct = LoadFrozenRotation("PictomancerAI", "PictomancerAI.dll", out _);
+        var cmdFrame = BuildFrame(
+            pct.ActionCatalog,
+            JobId.Pictomancer,
+            JobRole.MagicDps,
+            100,
+            new JobGaugePayload(JobGaugeKind.Pictomancer, 1, null)
+            {
+                Pictomancer = new PictomancerGauge(0, 0, PictomancerCanvasFlags.None, PictomancerCreatureFlags.None)
+            },
+            inCombat: true,
+            statuses: [new StatusSnapshot(PlayerId, PictomancerJobFacts.TemperaCoatStatus, PlayerId, 4_000, 1)],
+            actionOverride: state =>
+            {
+                if (state.ActionKey == PictomancerActions.TemperaGrassa.Key)
+                    return OnCooldown(state, 5_000);
+                if (state.ActionKey == PictomancerActions.TemperaCoat.Key)
+                    return state with { ResolvedId = PictomancerActions.TemperaGrassa.CanonicalId, IsUsable = true, IsOffCooldown = true, IsResourceSufficient = true };
+                return state;
+            });
+
+        var cmdResult = pct.CommandHandlers["mit.party.tempera_grassa"](cmdFrame, new NamedCommandContext(1, default));
+        Assert.Equal(NamedCommandOutcome.Execute, cmdResult.Outcome);
+        Assert.Equal(PictomancerActions.TemperaCoat.Key, cmdResult.Intent.ActionKey);
+
+        // 战中持有有效目标且开启 AoeDisabled 时，不浪费 3s GCD 硬画生物/武器画布，应打基础攻击魔法。
+        var combatAoeDisabled = BuildFrame(
+            pct.ActionCatalog,
+            JobId.Pictomancer,
+            JobRole.MagicDps,
+            100,
+            new JobGaugePayload(JobGaugeKind.Pictomancer, 1, null)
+            {
+                Pictomancer = new PictomancerGauge(0, 0, PictomancerCanvasFlags.Landscape, PictomancerCreatureFlags.None)
+            },
+            inCombat: true,
+            aoeDisabled: true);
+        var combatGcd = InvokeLane(pct, ResolverLane.Gcd, combatAoeDisabled, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, combatGcd.Outcome);
+        Assert.Equal(PictomancerActions.Red.Key, combatGcd.Intent.ActionKey);
+    }
+
+    /// <summary>武僧义结金兰与钐镰客神秘环在队友已开启同职业团辅时不互相顶掉。</summary>
+    [Fact]
+    public void MeleePartyBuffOverlap_MonkAndReaperHoldWhenAllyBuffActive()
+    {
+        var mnk = LoadFrozenRotation("MonkAI", "MonkAI.dll", out _);
+        var mnkFrame = BuildFrame(
+            mnk.ActionCatalog,
+            JobId.Monk,
+            JobRole.MeleeDps,
+            100,
+            new JobGaugePayload(JobGaugeKind.Monk, 1, null)
+            {
+                Monk = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0)
+            },
+            inCombat: true,
+            statuses: [new StatusSnapshot(PlayerId, MonkJobFacts.BrotherhoodStatus, 2, 12_000, 1)]);
+        var mnkOgcd = InvokeLane(mnk, ResolverLane.Ogcd, mnkFrame, new ResolverContext(1, default));
+        if (mnkOgcd.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(MonkActions.Brotherhood.Key, mnkOgcd.Intent.ActionKey);
+
+        var rpr = LoadFrozenRotation("ReaperAI", "ReaperAI.dll", out _);
+        var rprFrame = BuildFrame(
+            rpr.ActionCatalog,
+            JobId.Reaper,
+            JobRole.MeleeDps,
+            100,
+            new JobGaugePayload(JobGaugeKind.Reaper, 1, null) { Reaper = new ReaperGauge(0, 0, 0, 0, 0) },
+            inCombat: true,
+            statuses:
+            [
+                new StatusSnapshot(PlayerId, ReaperJobFacts.ArcaneCircleStatus, 2, 12_000, 1),
+                new StatusSnapshot(EnemyId, ReaperJobFacts.DeathsDesignStatus, PlayerId, 20_000, 1),
+            ]);
+        var rprOgcd = InvokeLane(rpr, ResolverLane.Ogcd, rprFrame, new ResolverContext(1, default));
+        if (rprOgcd.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(ReaperActions.ArcaneCircle.Key, rprOgcd.Intent.ActionKey);
+    }
+
+    /// <summary>青魔与驯兽师：同帧多条有效减伤保留最早命中时间，且 DutyState.None（野外/新月岛）下不清空已记录状态。</summary>
+    [Fact]
+    public void BlueMageAndBeastmaster_KeepEarliestSameFrameImpactAndSurviveDutyStateNone()
+    {
+        var blu = LoadFrozenRotation("BlueMageAI", "BlueMageAI.dll", out var bluFacts);
+        var bluLifecycle = new LifecycleContext(1, default, named: bluFacts);
+        var bluCtx = new ResolverContext(1, default, named: bluFacts);
+        var bluGauge = new JobGaugePayload(JobGaugeKind.BlueMage, 1, null);
+
+        var bluT1 = BuildFrame(blu.ActionCatalog, JobId.BlueMage, JobRole.MagicDps, 80, bluGauge, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, gcdRemainingMs: 1_500,
+            actionOverride: state => state.ActionKey == BlueMageActions.Addle.Key || state.ActionKey == BlueMageActions.Swiftcast.Key
+                ? OnCooldown(state, 45_000)
+                : state.ActionKey == BlueMageActions.Gobskin.Key ? state with { CastTimeMs = 2_000 } : state);
+        bluT1 = bluT1 with { Encounter = bluT1.Encounter with { DutyState = DutyState.None } };
+
+        blu.Enter?.Invoke(bluLifecycle);
+        blu.Update?.Invoke(bluT1, bluLifecycle);
+        Assert.Null(blu.Mitigation!(bluT1, bluCtx, new MitigationRequest(EnemyId, 1001u, 8_000)));
+        Assert.Null(blu.Mitigation!(bluT1, bluCtx, new MitigationRequest(EnemyId, 1002u, 18_000)));
+
+        var bluT2 = BuildFrame(blu.ActionCatalog, JobId.BlueMage, JobRole.MagicDps, 80, bluGauge, inCombat: true,
+            nowMs: 8_500, canSubmitGcd: true, canSubmitOgcd: false, gcdRemainingMs: 0,
+            actionOverride: state => state.ActionKey == BlueMageActions.Gobskin.Key ? state with { CastTimeMs = 2_000 } : state);
+        bluT2 = bluT2 with { Encounter = bluT2.Encounter with { DutyState = DutyState.None } };
+        blu.Update?.Invoke(bluT2, bluLifecycle);
+        // 若早命中 8_000 已过期（不应被 18_000 覆盖），8_500 时不应再误发 Gobskin。
+        var bluT2Gcd = InvokeLane(blu, ResolverLane.Gcd, bluT2, bluCtx);
+        if (bluT2Gcd.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(BlueMageActions.Gobskin.Key, bluT2Gcd.Intent.ActionKey);
+
+        // DutyState.None 下合法的 8_000 命中应在 5_500ms（>= 2_200ms 读条余量且 DutyState.None Observe 不重置）被保留并触发 Gobskin。
+        blu.Enter?.Invoke(bluLifecycle);
+        blu.Update?.Invoke(bluT1, bluLifecycle);
+        Assert.Null(blu.Mitigation!(bluT1, bluCtx, new MitigationRequest(EnemyId, 1001u, 8_000)));
+        var bluT1b = BuildFrame(blu.ActionCatalog, JobId.BlueMage, JobRole.MagicDps, 80, bluGauge, inCombat: true,
+            nowMs: 5_500, canSubmitGcd: true, canSubmitOgcd: false, gcdRemainingMs: 0,
+            actionOverride: state => state.ActionKey == BlueMageActions.Gobskin.Key ? state with { CastTimeMs = 2_000 } : state);
+        bluT1b = bluT1b with { Encounter = bluT1b.Encounter with { DutyState = DutyState.None } };
+        blu.Update?.Invoke(bluT1b, bluLifecycle);
+        var bluGcd = InvokeLane(blu, ResolverLane.Gcd, bluT1b, bluCtx);
+        Assert.Equal(ResolverOutcome.Execute, bluGcd.Outcome);
+        Assert.Equal(BlueMageActions.Gobskin.Key, bluGcd.Intent.ActionKey);
+
+        // 驯兽师：同帧先收 8_000 后收 18_000，DutyState.None 仍保留 8_000 最早命中并触发防御魔兽技。
+        var bst = LoadFrozenRotation("BeastmasterAI", "BeastmasterAI.dll", out var bstFacts);
+        var bstLifecycle = new LifecycleContext(1, default, named: bstFacts);
+        var bstCtx = new ResolverContext(1, default, named: bstFacts);
+        var bstGauge = new JobGaugePayload(JobGaugeKind.Beastmaster, 1, null)
+        {
+            Beastmaster = new BeastmasterGauge(0, 0, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0)
+        };
+        StatusSnapshot[] bstStatuses = [new StatusSnapshot(PlayerId, BeastmasterJobFacts.InstinctBeastStatus, PlayerId, 20_000, 1)];
+        var bstT1 = BuildFrame(bst.ActionCatalog, JobId.Beastmaster, JobRole.MeleeDps, 50, bstGauge, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, gcdRemainingMs: 1_500, statuses: bstStatuses,
+            actionOverride: state => state.ActionKey == BeastmasterActions.Borrow.Key ? OnCooldown(state, 30_000) : state);
+        bstT1 = bstT1 with { Encounter = bstT1.Encounter with { DutyState = DutyState.None } };
+        bst.Enter?.Invoke(bstLifecycle);
+        bst.Update?.Invoke(bstT1, bstLifecycle);
+        Assert.Null(bst.Mitigation!(bstT1, bstCtx, new MitigationRequest(EnemyId, 1001u, 8_000)));
+        Assert.Null(bst.Mitigation!(bstT1, bstCtx, new MitigationRequest(EnemyId, 1002u, 18_000)));
+
+        var bstT2 = BuildFrame(bst.ActionCatalog, JobId.Beastmaster, JobRole.MeleeDps, 50, bstGauge, inCombat: true,
+            nowMs: 6_000, canSubmitGcd: true, canSubmitOgcd: false, gcdRemainingMs: 0, statuses: bstStatuses);
+        bstT2 = bstT2 with { Encounter = bstT2.Encounter with { DutyState = DutyState.None } };
+        bst.Update?.Invoke(bstT2, bstLifecycle);
+        var bstGcd = InvokeLane(bst, ResolverLane.Gcd, bstT2, bstCtx);
+        Assert.Equal(ResolverOutcome.Execute, bstGcd.Outcome);
+        Assert.Equal(BeastmasterActions.BeastTech.Key, bstGcd.Intent.ActionKey);
+    }
+
     private static ResolverResult InvokeLane(FrozenRotation frozen, ResolverLane lane, ICombatFrame frame, IResolverContext context)
     {
-        var key = frozen.Resolvers.First(r => r.Lane == lane).Key;
-        return frozen.ResolverHandlers[key](frame, context);
+        foreach (var reg in frozen.Resolvers)
+        {
+            if (reg.Lane != lane)
+                continue;
+            var result = frozen.ResolverHandlers[reg.Key](frame, context);
+            if (result.Outcome != ResolverOutcome.NoDecision)
+                return result;
+        }
+
+        return ResolverResult.NoDecision;
     }
 
     private static FrozenRotation LoadFrozenRotation(string folder, string dllName, out RotationFactStore factStore)
@@ -572,7 +1040,12 @@ public sealed class AuditRemediationRegressionTests
         bool isOmnidirectionalTarget = false,
         ComboSnapshot? combo = null,
         StatusSnapshot[]? statuses = null,
-        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null)
+        Func<ActionStateSnapshot, ActionStateSnapshot>? actionOverride = null,
+        float enemyDistanceX = 2f,
+        uint playerHp = 100_000,
+        EntitySnapshot[]? extraEntities = null,
+        PartyMemberSnapshot[]? extraParty = null,
+        bool? hasAnyDispellableStatus = null)
     {
         var harness = new HeadlessCombatHarness { NowMs = nowMs };
         harness.Player = new PlayerSnapshot(
@@ -581,7 +1054,7 @@ public sealed class AuditRemediationRegressionTests
             Level: level,
             PositionYalms: Vector3.Zero,
             FacingRadians: 0f,
-            CurrentHp: 100_000,
+            CurrentHp: playerHp,
             MaxHp: 100_000,
             CurrentMp: 10_000,
             MaxMp: 10_000,
@@ -617,7 +1090,7 @@ public sealed class AuditRemediationRegressionTests
             IsHostile: false,
             IsDead: false,
             InCombat: inCombat,
-            CurrentHp: 100_000,
+            CurrentHp: playerHp,
             MaxHp: 100_000,
             CurrentMp: 10_000,
             MaxMp: 10_000,
@@ -629,7 +1102,7 @@ public sealed class AuditRemediationRegressionTests
                 ObjectId: EnemyId,
                 DataId: 101,
                 Category: CombatEntityCategory.Hostile,
-                PositionYalms: new Vector3(2f, 0f, 0f),
+                PositionYalms: new Vector3(enemyDistanceX, 0f, 0f),
                 HitboxRadiusYalms: 0.5f,
                 FacingRadians: 0f,
                 IsMoving: false,
@@ -651,14 +1124,19 @@ public sealed class AuditRemediationRegressionTests
             });
         }
 
+        if (extraEntities is { Length: > 0 })
+            harness.Entities.AddRange(extraEntities);
+
         harness.Party.Clear();
-        harness.Party.Add(new PartyMemberSnapshot(1, PlayerId, jobId, level, 100_000, 100_000, 10_000, 10_000, false)
+        harness.Party.Add(new PartyMemberSnapshot(1, PlayerId, jobId, level, playerHp, 100_000, 10_000, 10_000, false)
         {
             IsTargetable = true,
             HitboxRadiusYalms = 0.5f,
             PositionYalms = Vector3.Zero,
             Role = role
         });
+        if (extraParty is { Length: > 0 })
+            harness.Party.AddRange(extraParty);
 
         harness.Statuses.Clear();
         if (statuses is { Length: > 0 })
@@ -683,6 +1161,7 @@ public sealed class AuditRemediationRegressionTests
             AoeDisabled = aoeDisabled,
             HoldCasts = holdCasts,
             AutoMitigationEnabled = true,
+            HasAnyDispellableStatus = hasAnyDispellableStatus ?? captured.HasAnyDispellableStatus,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,
                 GcdDurationMs: 2_500,

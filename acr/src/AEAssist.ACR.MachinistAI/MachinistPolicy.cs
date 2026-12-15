@@ -32,8 +32,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     private long _countdownReassembleHoldUntilMs;
     private long _combatStartSampledAtMs = long.MinValue;
     private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsSessionId;
+    private ReadOnlyMemory<EntitySnapshot> _packMetricsEntities;
     private ulong _packMetricsTargetId;
-    private int _packMetricsEntityCount = -1;
     private DungeonPackMetrics _packMetrics;
 
     public DecisionTraceRing Trace { get; } = new(24);
@@ -105,10 +106,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return result;
     }
 
-    internal ResolverResult PreviewGcd(ICombatFrame frame, IResolverContext? context = null) =>
+    internal ResolverResult PreviewGcd(ICombatFrame frame, ICallbackContext? context = null) =>
         ResolveGcdCore(frame, context, out _);
 
-    private ResolverResult ResolveGcdCore(ICombatFrame frame, IResolverContext? context, out string? ruleId)
+    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext? context, out string? ruleId)
     {
         ruleId = null;
         if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.MachinistFlamethrowerStatus) is { } channelHold)
@@ -380,8 +381,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         _countdownReassembleHoldUntilMs = 0;
         _combatStartSampledAtMs = long.MinValue;
         _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsSessionId = 0;
+        _packMetricsEntities = default;
         _packMetricsTargetId = 0;
-        _packMetricsEntityCount = -1;
         _packMetrics = default;
         Heat = 0;
         Battery = 0;
@@ -679,18 +681,20 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             return new(false, 0, 100f, 100f);
 
         var sampledAtMs = frame.Header.SampledAtMs;
-        var entityCount = frame.Entities.Length;
+        var sessionId = frame.Header.RuntimeSessionId;
         if (sampledAtMs == _packMetricsSampledAtMs
+            && sessionId == _packMetricsSessionId
             && target.ObjectId == _packMetricsTargetId
-            && entityCount == _packMetricsEntityCount)
+            && _packMetricsEntities.Equals(frame.Entities))
         {
             return _packMetrics;
         }
 
         _packMetrics = DungeonTrashQuery.Measure(frame, in target);
         _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsSessionId = sessionId;
+        _packMetricsEntities = frame.Entities;
         _packMetricsTargetId = target.ObjectId;
-        _packMetricsEntityCount = entityCount;
         return _packMetrics;
     }
 

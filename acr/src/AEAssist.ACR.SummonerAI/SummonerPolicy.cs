@@ -759,6 +759,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         ulong? native, bool forecast, bool moving, ICallbackContext? context)
     {
         if (frame.IsProactiveAttack
+            || frame.WorldHints.IsDashSafe == false
+            || frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement
             || !SettingQuery.ReadBoolOrDefault(context, SummonerSettings.AutoCrimsonCyclone, true))
             return false;
 

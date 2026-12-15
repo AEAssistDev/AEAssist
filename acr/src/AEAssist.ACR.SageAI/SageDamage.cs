@@ -24,6 +24,7 @@ internal static class SageDamage
     private const long MinDotLifeLowMs = 11_000;
     private const long MinDotLifeDowntimeMs = 10_000;
     private const int DyingTrashHpPercent = 5;
+    private const int DyingDungeonTargetHpPercent = 25;
 
     private static readonly PriorityRule<DamageContext>[] GcdRules =
     [
@@ -97,6 +98,7 @@ internal static class SageDamage
         var hasTarget = TargetQuery.TryAttackTarget(frame, out var target, out var nativeTarget, AttackRange);
         var eukrasia = IsEukrasiaActive(frame, gauge);
         var pack = hasTarget ? DungeonTrashQuery.Measure(frame, in target) : default;
+        var saveDungeonTrash = dungeonSaveBurst && pack.IsDungeonTrash;
         var dyingPack = dungeonSaveBurst && pack.IsDyingPack();
 
         var dosisSpec = SageActionTable.Resolve(Dosis, level);
@@ -144,14 +146,14 @@ internal static class SageDamage
         var maintainPrimaryDot = !dyingPack
             && (target.IsBoss == true || target.IsDummy == true || dyskrasiaHits < 3)
             && dotStatusId != 0
-            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs);
+            && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs, saveDungeonTrash);
         var shouldRefreshPrimaryDot = maintainPrimaryDot && dotRemaining <= DotRefreshMs + gcdLeadMs;
 
         ulong secondaryDotId = 0;
         if (!dyingPack && !shouldRefreshPrimaryDot && !canUseAoeDot && dotStatusId != 0)
         {
             secondaryDotId = FindSecondaryDotTarget(
-                frame, target.ObjectId, dotStatusId, gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs);
+                frame, target.ObjectId, dotStatusId, gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs, saveDungeonTrash);
         }
 
         // 已处于均衡状态时优先消费掉，先打均衡失衡（3+ 目标），其次均衡注药（主目标或副目标）。
@@ -379,7 +381,8 @@ internal static class SageDamage
         long timelineNowMs,
         long fightRemainingMs,
         long nextDowntimeInMs,
-        long minDotLifeMs)
+        long minDotLifeMs,
+        bool saveDungeonTrash)
     {
         if (timeline.IsDotBlacklisted(target.DataId))
             return false;
@@ -394,6 +397,10 @@ internal static class SageDamage
             return false;
 
         if (timeline.TargetDespawnMs(target.DataId) is { } despawn && despawn - timelineNowMs < minDotLifeMs)
+            return false;
+
+        if (saveDungeonTrash && target.IsBoss != true && target.IsDummy != true
+            && FrameQuery.HpPercent(in target) is <= DyingDungeonTargetHpPercent)
             return false;
 
         if (target.IsBoss != true && target.IsDummy != true && FrameQuery.HpPercent(in target) is <= DyingTrashHpPercent)
@@ -411,7 +418,8 @@ internal static class SageDamage
         long timelineNowMs,
         long fightRemainingMs,
         long nextDowntimeInMs,
-        long minDotLifeMs)
+        long minDotLifeMs,
+        bool saveDungeonTrash)
     {
         Span<ulong> candidateIds = stackalloc ulong[8];
         var candidateCount = TargetSelection.Collect(frame, candidateIds);
@@ -433,7 +441,7 @@ internal static class SageDamage
             var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
             if (remaining > DotRefreshMs + gcdLeadMs)
                 continue;
-            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs))
+            if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs, saveDungeonTrash))
                 continue;
 
             return candidate.ObjectId;

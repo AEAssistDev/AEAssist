@@ -16,14 +16,12 @@ internal static class BlackMageMitigation
             return null;
 
         var self = frame.Player.ObjectId;
-        if (RangedMitigationQuery.IsStatusCoveringImpact(frame, self, ManawardStatus, remaining))
-            return null;
-
         if (level >= AddleLevel
             && CasterMitigationQuery.TrySelectAddle(frame, in request, in Addle, AddleStatus, AttackRange, out var addle))
             return addle;
 
-        if (!RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
+        if (!RangedMitigationQuery.IsStatusCoveringImpact(frame, self, ManawardStatus, remaining)
+            && !RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
             && level >= ManawardLevel && BlackMagePolicy.Ready(frame, Manaward))
             return new(Manaward.Key, ActionTarget.Self);
 

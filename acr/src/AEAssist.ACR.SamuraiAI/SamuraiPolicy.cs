@@ -106,7 +106,7 @@ internal static class SamuraiPolicy
         var withinMelee = distance is <= MeleeRange;
         var meleeReach = CanReach(frame, Hakaze, target, withinMelee);
         var nativeMeleeBlocked = withinMelee && frame.IsActionTargetReachable(Hakaze.Key, target.ObjectId) == false;
-        var moving = frame.Player.IsMoving == true;
+        var moving = FrameQuery.CannotHardcast(frame);
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
         var predicted = PickCombatGcd(frame, context, timeline, cache, level, target, distance, withinMelee, meleeReach, nativeMeleeBlocked, moving, hostile, forecast: true);
         if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
@@ -130,7 +130,7 @@ internal static class SamuraiPolicy
         var withinMelee = distance is <= MeleeRange;
         var meleeReach = target is { } meleeTarget && CanReach(frame, Hakaze, meleeTarget, withinMelee);
         var nativeMeleeBlocked = target is { } blockedTarget && withinMelee && frame.IsActionTargetReachable(Hakaze.Key, blockedTarget.ObjectId) == false;
-        var moving = frame.Player.IsMoving == true;
+        var moving = FrameQuery.CannotHardcast(frame);
         var hostile = target is { } selectedTarget ? ActionTarget.ForObjectId(selectedTarget.ObjectId) : default;
 
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)

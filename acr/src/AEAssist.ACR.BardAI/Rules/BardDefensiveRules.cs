@@ -20,12 +20,14 @@ public static class BardDefensiveRules
         ICallbackContext context,
         MitigationRequest request)
     {
-        if (!IsAutoMitigationEnabled(context))
+        if (!IsAutoMitigationEnabled(context)
+            || !RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
             return null;
 
         ref readonly var troubadour = ref BardActions.EntryOf(BardAction.Troubadour);
         if (!FrameQuery.ActionReady(frame, troubadour.Key)
             || !RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remainingMs)
+            || remainingMs <= MeleeMitigationQuery.MitigationApplicationMs
             || RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remainingMs))
         {
             return null;

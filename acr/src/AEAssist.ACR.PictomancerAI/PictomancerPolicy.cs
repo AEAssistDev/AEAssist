@@ -107,7 +107,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, IResolverContext? context, out ResolverResult result,
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, ICallbackContext? context, out ResolverResult result,
         MotionStateTracker? motion = null)
     {
         result = ResolverResult.NoDecision;
@@ -130,7 +130,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, bool forecast = false, IResolverContext? context = null)
+        int? circleHits = null, bool forecast = false, ICallbackContext? context = null)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -253,7 +253,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
             && (!subtracting || cannotHardcast || gauge.Paint == PaintCap || gauge.Palette >= PaletteCost)))
             return Hit(Comet);
         var fillerHammer = level >= HammerComboLevel && starryCd > 30_000 && WillCap(frame, HammerMuse, starryCd);
-        if (canPaint && !fightEnding && !holdDungeonBurst && !cannotHardcast && !hammerUrgent && creatureMotif is { } capCreature
+        if (canPaint && !frame.AoeDisabled && !fightEnding && !holdDungeonBurst && !cannotHardcast && !hammerUrgent && creatureMotif is { } capCreature
             && fightRemainingMs >= 5_000 && CanUse(capCreature)
             && WillCap(frame, NextCreatureMuse(gauge, level), 11_000))
             return Paint(capCreature);
@@ -266,10 +266,10 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         {
             if (!waitForAllyStarry && prepareLandscape && (starryCd <= 2 * MotifRecastMs || !subtracting))
                 return Paint(StarrySkyMotif);
-            if (creatureMotif is { } creature && fightRemainingMs >= 5_000 && CanUse(creature)
+            if (!frame.AoeDisabled && creatureMotif is { } creature && fightRemainingMs >= 5_000 && CanUse(creature)
                 && ShouldPaintCreature(frame, gauge, level, rawStarryCd, starryCd, aoe, subtracting))
                 return Paint(creature);
-            if (weaponMissing && hammerLeft == 0 && fightRemainingMs >= 8_000 && CanUse(HammerMotif)
+            if (!frame.AoeDisabled && weaponMissing && hammerLeft == 0 && fightRemainingMs >= 8_000 && CanUse(HammerMotif)
                 && (reserveWeapon || waitForAllyStarry || aoe || fillerHammer
                     || (cannotHardcast && swift) || level < HammerComboLevel && !subtracting))
                 return Paint(HammerMotif);
@@ -293,7 +293,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     private static ResolverResult PickPrecombatGcd(
-        ICombatFrame frame, byte level, PictomancerGauge gauge, IResolverContext? context)
+        ICombatFrame frame, byte level, PictomancerGauge gauge, ICallbackContext? context)
     {
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
             return ResolverResult.NoDecision;
@@ -311,7 +311,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     private static ResolverResult PrepareCanvases(
-        ICombatFrame frame, byte level, PictomancerGauge gauge, IResolverContext? context)
+        ICombatFrame frame, byte level, PictomancerGauge gauge, ICallbackContext? context)
     {
         if (frame.Encounter.DutyState == DutyState.Complete
             || frame.Encounter.IsBetweenAreas == true
@@ -356,7 +356,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, IResolverContext? context = null, MotionStateTracker? motion = null)
+        int? circleHits = null, ICallbackContext? context = null, MotionStateTracker? motion = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true
             || !TryAttackTarget(frame, aimedAt, out var target, out var native))

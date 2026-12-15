@@ -166,7 +166,8 @@ public sealed class StarterPackage : IRoutinePackage
 
     private static NamedCommandResult ExecuteSelfOgcd(ICombatFrame frame, in ActionCatalogEntry entry)
     {
-        if (!ActionReadyQuery.IsOffCooldownForCommand(frame, entry))
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _)
+            || !ActionReadyQuery.IsOffCooldownForCommand(frame, entry))
             return NamedCommandResult.Rejected;
 
         return NamedCommandResult.Execute(IntentBuild.Ogcd(entry.Key, target: ActionTarget.Self).Intent);

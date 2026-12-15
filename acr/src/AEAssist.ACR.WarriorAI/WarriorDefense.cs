@@ -44,8 +44,10 @@ internal static class WarriorDefense
             || HasStatus(frame, RawIntuitionStatus)
             || HasStatus(frame, BloodwhettingStatus)
             || HasStatus(frame, ThrillStatus)
+            || HasStatus(frame, ArmsLengthStatus)
             || TankMitigationQuery.RecentlyUsedAnyDefensive(frame, Intuition, Rampart, Vengeance, 1_500)
-            || FrameQuery.RecentlyUsedAction(frame, Thrill.Key, 1_500))
+            || FrameQuery.RecentlyUsedAction(frame, Thrill.Key, 1_500)
+            || FrameQuery.RecentlyUsedAction(frame, ArmsLength.Key, 1_500))
         {
             return null;
         }

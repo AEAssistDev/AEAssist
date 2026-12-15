@@ -66,7 +66,8 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timeline.Refresh(timelineSource);
         var inCombat = frame.Encounter.InCombat == true;
-        if (!inCombat || !frame.AutoMitigationEnabled || frame.Player.IsDead == true || frame.Encounter.DutyState != DutyState.InProgress)
+        if (!inCombat || !frame.AutoMitigationEnabled || frame.Player.IsDead == true
+            || frame.Encounter.DutyState == DutyState.Complete || frame.Encounter.IsBetweenAreas == true)
             Mitigation.Reset();
         if (inCombat && !_inCombat)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;
@@ -686,7 +687,10 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Ogcd(GlassDance.Key, target: ActionTarget.Self);
             }
 
-            if (Ready(frame, JKick, native) && IsTargetReachable(frame, JKick, target, AttackRange))
+            if (frame.WorldHints.IsDashSafe != false
+                && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+                && Ready(frame, JKick, native)
+                && IsTargetReachable(frame, JKick, target, AttackRange))
                 return IntentBuild.Ogcd(JKick.Key);
 
             if (IsTargetInSelfAoe(frame, target, QuasarRadius) && Ready(frame, Quasar))

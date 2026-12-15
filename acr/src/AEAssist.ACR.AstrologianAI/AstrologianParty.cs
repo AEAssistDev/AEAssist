@@ -53,7 +53,9 @@ internal sealed class AstrologianParty
 
         Lowest = self;
         LowestHeal = self is { } s && !HealerStatusQuery.HasLivingDead(frame, s.Id) ? s : null;
-        LowestTank = self is { Role: JobRole.Tank } selfTank ? selfTank : null;
+        LowestTank = self is { Role: JobRole.Tank } selfTank && !HealerStatusQuery.HasLivingDead(frame, selfTank.Id)
+            ? selfTank
+            : null;
         var walkingRemainingMs = long.MaxValue;
         WalkingDead = self is { } selfWd && HealerStatusQuery.HasWalkingDead(frame, selfWd.Id, out walkingRemainingMs)
             ? selfWd
@@ -69,7 +71,9 @@ internal sealed class AstrologianParty
             AddAlly(in ally);
             if (Lowest is not { } previous || ally.Hp < previous.Hp)
                 Lowest = ally;
-            if (ally.Role == JobRole.Tank && (LowestTank is not { } prevTank || ally.Hp < prevTank.Hp))
+            if (ally.Role == JobRole.Tank
+                && !HealerStatusQuery.HasLivingDead(frame, ally.Id)
+                && (LowestTank is not { } prevTank || ally.Hp < prevTank.Hp))
                 LowestTank = ally;
 
             if (HealerStatusQuery.HasWalkingDead(frame, ally.Id, out var memberWdMs))

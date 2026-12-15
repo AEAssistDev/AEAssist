@@ -50,7 +50,8 @@ internal sealed class BeastmasterDefense
 
     public void Observe(ICombatFrame frame)
     {
-        if (frame.Encounter.InCombat != true || frame.Player.IsDead == true || frame.Encounter.DutyState != DutyState.InProgress)
+        if (frame.Encounter.InCombat != true || frame.Player.IsDead == true
+            || frame.Encounter.DutyState == DutyState.Complete || frame.Encounter.IsBetweenAreas == true)
         {
             Reset();
             return;
@@ -119,7 +120,12 @@ internal sealed class BeastmasterDefense
             || level < BeastTechLevel || SkinCovers(frame, remaining))
             return null;
 
-        _impactAtMs = request.ImpactAtMs;
+        if (frame.Header.SampledAtMs != _impactRecordedAtSampleMs
+            || _impactAtMs is not { } existing
+            || request.ImpactAtMs < existing)
+        {
+            _impactAtMs = request.ImpactAtMs;
+        }
         _impactRecordedAtSampleMs = frame.Header.SampledAtMs;
         if (level >= BorrowLevel
             && frame.JobGauge?.Beastmaster is { ActiveBattlehorn: > 0 }

@@ -222,7 +222,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, IResolverContext? context, out ResolverResult result)
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, ICallbackContext? context, out ResolverResult result)
     {
         result = ResolverResult.NoDecision;
         var advice = frame.AoeTargeting;
@@ -244,7 +244,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, int? coneHits = null, bool forecast = false, IResolverContext? context = null)
+        int? circleHits = null, int? coneHits = null, bool forecast = false, ICallbackContext? context = null)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd)
             || !TryState(frame, out var level, out var gauge)
@@ -488,7 +488,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, IResolverContext? context = null)
+        int? circleHits = null, ICallbackContext? context = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true
             || !TryAttackTarget(frame, aimedAt, out var target, out var native))
@@ -704,13 +704,18 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (canEngage && (inBurst || downtimeImminent || WillCap(frame, Engagement, ChargeOvercapBufferMs)))
             return Strike(Engagement);
 
-        if (_autoDisplace && !blockMovementDisplacement && Ready(frame, Displacement, native)
+        var safeDash = frame.WorldHints.IsDashSafe != false
+            && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement;
+        var safeBackdash = frame.WorldHints.IsBackdashSafe != false
+            && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement;
+
+        if (_autoDisplace && !blockMovementDisplacement && safeBackdash && Ready(frame, Displacement, native)
             && CanSpendCharge(frame, Displacement, _reserveDisplace)
             && CanReach(frame, Displacement, target, DisplacementRange)
             && (inBurst || downtimeImminent || WillCap(frame, Displacement, ChargeOvercapBufferMs)))
             return Strike(Displacement);
 
-        var canCorps = _autoCorps && !blockMovementDisplacement && level >= CorpsACorpsLevel && Ready(frame, CorpsACorps, native)
+        var canCorps = _autoCorps && !blockMovementDisplacement && safeDash && level >= CorpsACorpsLevel && Ready(frame, CorpsACorps, native)
             && CanSpendCharge(frame, CorpsACorps, _reserveCorps)
             && CanReach(frame, CorpsACorps, target, SpellRange);
         if (canCorps && (inBurst || downtimeImminent || WillCap(frame, CorpsACorps, ChargeOvercapBufferMs)))
