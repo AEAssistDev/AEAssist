@@ -20,6 +20,8 @@ internal sealed class AstrologianJobClient : IJobClient
     public IReadOnlyList<string> TimelineGaugeFields { get; } =
         ["card1", "card2", "card3", "crownCard", "activeDraw"];
 
+    public uint? RaiseActionId => 3603u;
+
     public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
     {
         payload = new(JobGaugeKind.Astrologian, 1, null) { Astrologian = source.Astrologian };

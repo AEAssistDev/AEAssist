@@ -29,33 +29,14 @@ public static class RangedMitigationQuery
     public static bool IsCoveredByRangedPartyMitigation(ICombatFrame frame, long timeToImpactMs)
     {
         var playerId = frame.Player.ObjectId;
-        foreach (ref readonly var status in frame.Statuses.Span)
-        {
-            if (status.TargetObjectId == playerId
-                && IsRangedPartyMitigation(status.StatusId)
-                && status.RemainingMs is { } duration
-                && duration > timeToImpactMs)
-                return true;
-        }
-
-        return false;
+        return IsStatusCoveringImpact(frame, playerId, TacticianStatus, timeToImpactMs)
+            || IsStatusCoveringImpact(frame, playerId, TroubadourStatus, timeToImpactMs)
+            || IsStatusCoveringImpact(frame, playerId, ShieldSambaStatus, timeToImpactMs);
     }
 
     /// <summary>检查指定目标身上是否有覆盖本次命中的指定减伤/减攻状态。</summary>
-    public static bool IsStatusCoveringImpact(ICombatFrame frame, ulong targetObjectId, uint statusId, long timeToImpactMs)
-    {
-        if (targetObjectId == 0)
-            return false;
-
-        foreach (ref readonly var status in frame.Statuses.Span)
-        {
-            if (status.TargetObjectId == targetObjectId
-                && status.StatusId == statusId
-                && status.RemainingMs is { } duration
-                && duration > timeToImpactMs)
-                return true;
-        }
-
-        return false;
-    }
+    public static bool IsStatusCoveringImpact(ICombatFrame frame, ulong targetObjectId, uint statusId, long timeToImpactMs) =>
+        targetObjectId != 0
+        && FrameQuery.Status(frame, targetObjectId, statusId) is { RemainingMs: { } duration }
+        && duration > timeToImpactMs;
 }

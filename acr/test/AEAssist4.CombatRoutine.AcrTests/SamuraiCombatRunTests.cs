@@ -312,8 +312,17 @@ public sealed class SamuraiCombatRunTests
         Assert.Contains(ui.Controls, c => c.Key == "dungeon-save-burst");
         var holdGyotenSetting = Assert.Single(ui.Settings, s => s.Key == "hold-gyoten-moving");
         Assert.True(holdGyotenSetting.DefaultValue.Bool);
-        Assert.Empty(ui.Hotkeys);
-        Assert.Single(ui.Panes);
+        Assert.Equal(
+            ["mit.party.feint", "mit.self.tengentsu", "util.true_north", "util.anti_kb"],
+            ui.Hotkeys.Select(h => h.Key).ToArray());
+        Assert.Equal(2, ui.Panes.Count);
+        var controlsPane = Assert.Single(ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
+        Assert.Equal("controls", controlsPane.Key);
+        var hotkeysPane = Assert.Single(ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
+        Assert.Equal("hotkeys", hotkeysPane.Key);
+        Assert.Equal(
+            ["mit.party.feint", "mit.self.tengentsu", "util.true_north", "util.anti_kb"],
+            hotkeysPane.ItemKeys);
         Assert.Contains(ui.Presets, p => p.Key == "preset.high_end");
         Assert.Contains(ui.Presets, p => p.Key == "preset.dungeon");
         Assert.Contains(ui.Changelog, c => c.Version == "4.2.0");
@@ -370,7 +379,8 @@ public sealed class SamuraiCombatRunTests
 
         var coveredFrame = frame with
         {
-            Statuses = new[] { new StatusSnapshot(Enemy, FeintStatus, 2, 5_000, 1) }
+            Statuses = new[] { new StatusSnapshot(Enemy, FeintStatus, 2, 5_000, 1) },
+            StatusIndex = default
         };
         var mitTengentsu = frozen.Mitigation!(coveredFrame, cmdCtx, new MitigationRequest(Enemy, 42, 7_000));
         Assert.Equal("third-eye", mitTengentsu?.ActionKey.Value);

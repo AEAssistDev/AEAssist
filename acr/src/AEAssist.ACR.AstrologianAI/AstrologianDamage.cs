@@ -127,7 +127,7 @@ internal static class AstrologianDamage
             secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, saveDungeonTrash);
 
         var canCastFiller = CanCastOnTarget(frame, Filler, nativeTarget);
-        var shouldRefreshMovementDot = frame.Player.IsMoving == true
+        var shouldRefreshMovementDot = FrameQuery.CannotHardcast(frame)
             && !canCastFiller
             && maintainPrimaryDot
             && dotRemaining <= DotMovementRefreshMs

@@ -42,6 +42,7 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
         _timeline.Refresh(_timelineSource);
         var debugState = new DarkKnightDebugState();
         var debugPanel = new DarkKnightDebugPanel(debugState);
+        var policy = new DarkKnightPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
 
@@ -68,6 +69,7 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                policy.Reset();
                 motion.Reset();
                 motionObserved = false;
             })
@@ -99,13 +101,13 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
             })
             .Resolver(ResolverLane.Gcd, "darkknight-gcd", (frame, context) =>
             {
-                var result = DarkKnightPolicy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
+                var result = policy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "drk-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "darkknight-ogcd", (frame, context) =>
             {
-                var result = DarkKnightPolicy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
+                var result = policy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "drk-ogcd", in result);
                 return result;
             });

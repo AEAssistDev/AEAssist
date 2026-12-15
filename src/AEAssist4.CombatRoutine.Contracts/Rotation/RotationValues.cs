@@ -111,18 +111,42 @@ public readonly record struct ActionCatalogEntry(
 /// <summary>不可变动作目录。</summary>
 public sealed record ActionCatalog
 {
+    private readonly ActionCatalogEntry[] _entries;
+    private readonly Dictionary<ActionCatalogKey, int>? _indexByKey;
+
     /// <summary>空目录。</summary>
     public static ActionCatalog Empty { get; } = new([]);
 
-    /// <summary>用条目集合构造目录（内部复制为只读数组）。</summary>
+    /// <summary>用条目集合构造目录（内部复制为只读数组，并为非空目录构建键索引）。</summary>
     public ActionCatalog(IEnumerable<ActionCatalogEntry> entries)
     {
         ArgumentNullException.ThrowIfNull(entries);
-        Entries = Array.AsReadOnly(entries.ToArray());
+        _entries = entries.ToArray();
+        Entries = Array.AsReadOnly(_entries);
+        if (_entries.Length > 0)
+        {
+            var indexByKey = new Dictionary<ActionCatalogKey, int>(_entries.Length);
+            for (var index = 0; index < _entries.Length; index++)
+                indexByKey.TryAdd(_entries[index].Key, index);
+            _indexByKey = indexByKey;
+        }
     }
 
     /// <summary>目录条目列表。</summary>
     public IReadOnlyList<ActionCatalogEntry> Entries { get; }
+
+    /// <summary>按动作键 O(1) 查找条目；重复声明同一键时返回首次出现的条目。</summary>
+    public bool TryGetEntry(ActionCatalogKey key, out ActionCatalogEntry entry)
+    {
+        if (_indexByKey is not null && _indexByKey.TryGetValue(key, out var index))
+        {
+            entry = _entries[index];
+            return true;
+        }
+
+        entry = default;
+        return false;
+    }
 }
 
 /// <summary>动作目标形式（关闭型：值语义，不含宿主引用）。</summary>

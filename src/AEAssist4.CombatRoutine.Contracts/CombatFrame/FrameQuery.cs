@@ -211,6 +211,10 @@ public static class FrameQuery
     /// 对敌对目标则读 <see cref="EntitySnapshot.CastRemainingMs"/>——那是打断窗口的依据。</summary>
     public static long? PlayerCastRemainingMs<TFrame>(in TFrame frame) where TFrame : ICombatFrame => frame.Player.CastRemainingMs;
 
+    /// <summary>当前帧是否禁止发起普通读条（正在移动、被宿主断条防抖/机制锁读条，或世界机制允许读条上限 &lt;= 0）。</summary>
+    public static bool CannotHardcast<TFrame>(in TFrame frame) where TFrame : ICombatFrame
+        => frame.Player.IsMoving == true || frame.HoldCasts || frame.WorldHints.MaxCastTimeMs is <= 0;
+
     /// <summary>指定实体当前读条剩余毫秒；没在读条或实体不存在返回 null。</summary>
     public static long? CastRemainingMs<TFrame>(in TFrame frame, ulong objectId) where TFrame : ICombatFrame
         => TryFindEntity(frame, objectId, out var entity) ? entity.CastRemainingMs : null;
@@ -274,6 +278,7 @@ public static class FrameQuery
     public static bool HasDispellableDebuff<TFrame>(in TFrame frame, ulong targetObjectId) where TFrame : ICombatFrame
     {
         if (targetObjectId == 0) return false;
+        if (frame.HasAnyDispellableStatus == false) return false;
         foreach (ref readonly var status in frame.Statuses.Span)
             if (status.TargetObjectId == targetObjectId && status.CanDispel == true) return true;
         return false;

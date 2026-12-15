@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using static AEAssist4.Jobs.Reaper.ReaperActions;
 using static AEAssist4.Jobs.Reaper.ReaperJobFacts;
 
@@ -20,6 +21,16 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _trashCacheSampledAtMs = long.MinValue;
+    private ulong _trashCacheSessionId;
+    private ReadOnlyMemory<EntitySnapshot> _trashCacheEntities;
+    private ulong _trashCacheTargetId;
+    private DungeonPackMetrics _trashCacheValue;
+    private long _raidCacheSampledAtMs = long.MinValue;
+    private ulong _raidCacheSessionId;
+    private ReadOnlyMemory<StatusSnapshot> _raidCacheStatuses;
+    private ulong _raidCacheTargetId;
+    private long _raidCacheRemainingMs;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -39,6 +50,16 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         _timeline.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        _trashCacheSampledAtMs = long.MinValue;
+        _trashCacheSessionId = 0;
+        _trashCacheEntities = default;
+        _trashCacheTargetId = 0;
+        _trashCacheValue = default;
+        _raidCacheSampledAtMs = long.MinValue;
+        _raidCacheSessionId = 0;
+        _raidCacheStatuses = default;
+        _raidCacheTargetId = 0;
+        _raidCacheRemainingMs = 0;
         Soul = 0;
         Shroud = 0;
         VoidShroud = 0;
@@ -133,7 +154,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         return true;
     }
 
-    private static ResolverResult PickPull(ICombatFrame frame, IResolverContext? context)
+    private static ResolverResult PickPull(ICombatFrame frame, ICallbackContext? context)
     {
         if (frame.Encounter.InCombat == true
             || frame.Encounter.DutyState == DutyState.Complete
@@ -169,11 +190,33 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
+    internal byte EvaluateDesiredPositional(ICombatFrame frame, ICallbackContext? context)
+    {
+        if (frame.Encounter.InCombat != true
+            || frame.Encounter.IsPvp == true
+            || frame.Player.IsDead == true
+            || HasStatus(frame, TrueNorthStatus)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
+            || target.IsDead == true
+            || target.IsOmnidirectional == true)
+        {
+            return JobActionPositional.None;
+        }
+
+        var predicted = PickGcd(frame, context: context, forecast: true);
+        if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
+            return JobActionPositional.None;
+
+        return FrameQuery.Action(frame, predicted.Intent.ActionKey)?.ResolvedId is { } resolvedId
+            ? JobActionPositional.Of(resolvedId)
+            : JobActionPositional.None;
+    }
+
     internal ResolverResult PickGcd(
         ICombatFrame frame,
         EntitySnapshot? aimedAt = null,
         bool forecast = false,
-        IResolverContext? context = null)
+        ICallbackContext? context = null)
     {
         if (!forecast && !frame.ExecutionWindow.CanSubmitGcd)
             return ResolverResult.NoDecision;
@@ -202,7 +245,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var moving = frame.Player.IsMoving == true;
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasureTrashCached(frame, target);
         var saveTrashBurst = pack.IsDungeonTrash && saveBurst;
         var packDying = saveTrashBurst && pack.IsDyingPack();
         var circleHits = frame.AoeDisabled
@@ -215,7 +258,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var gcdLeadMs = Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0);
         var nextGcdMs = forecast ? gcdLeadMs : 0;
         var arcaneCircleLeft = Remaining(frame, ArcaneCircleStatus);
-        var allyRaidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
+        var allyRaidBuffLeft = ReadRaidBuffRemainingCached(frame, target.ObjectId);
         var inBurst = arcaneCircleLeft > nextGcdMs
             || allyRaidBuffLeft > nextGcdMs
             || _timeline.CurrentAllowedBurstEndMs(nowMs + gcdLeadMs) is not null;
@@ -457,7 +500,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             allowHardcastHarpe: true, allowHarvestMoon: !packDying);
     }
 
-    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null, IResolverContext? context = null)
+    internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null, ICallbackContext? context = null)
     {
         if (frame.Encounter.InCombat != true || !TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -485,7 +528,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var withinRanged = distance is <= RangedRange;
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasureTrashCached(frame, target);
         var packDying = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
         var circleHits = frame.AoeDisabled
             ? 0
@@ -495,7 +538,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             : CountHostileInCone(frame, target, ConeRange, ConeHalfAngleRadians);
 
         var arcaneCircleLeft = Remaining(frame, ArcaneCircleStatus);
-        var allyRaidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
+        var allyRaidBuffLeft = ReadRaidBuffRemainingCached(frame, target.ObjectId);
         var inBurst = arcaneCircleLeft > 0
             || allyRaidBuffLeft > 0
             || _timeline.CurrentAllowedBurstEndMs(nowMs) is not null;
@@ -835,7 +878,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         bool withinMelee,
         long arcaneCircleLeft,
         bool inBurst,
-        IResolverContext? context) =>
+        ICallbackContext? context) =>
         !frame.BurstDisabled
         && withinMelee
         && target is ({ IsBoss: true } or { IsDummy: true })
@@ -953,6 +996,44 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         || (target is { } enemy
             && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
             && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange));
+
+    private DungeonPackMetrics MeasureTrashCached(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (_trashCacheSampledAtMs == frame.Header.SampledAtMs
+            && _trashCacheSessionId == frame.Header.RuntimeSessionId
+            && _trashCacheTargetId == target.ObjectId
+            && _trashCacheEntities.Equals(frame.Entities))
+        {
+            return _trashCacheValue;
+        }
+
+        var metrics = DungeonTrashQuery.Measure(frame, target);
+        _trashCacheSampledAtMs = frame.Header.SampledAtMs;
+        _trashCacheSessionId = frame.Header.RuntimeSessionId;
+        _trashCacheTargetId = target.ObjectId;
+        _trashCacheEntities = frame.Entities;
+        _trashCacheValue = metrics;
+        return metrics;
+    }
+
+    private long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong targetObjectId)
+    {
+        if (_raidCacheSampledAtMs == frame.Header.SampledAtMs
+            && _raidCacheSessionId == frame.Header.RuntimeSessionId
+            && _raidCacheTargetId == targetObjectId
+            && _raidCacheStatuses.Equals(frame.Statuses))
+        {
+            return _raidCacheRemainingMs;
+        }
+
+        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId, excludePlayerSource: true);
+        _raidCacheSampledAtMs = frame.Header.SampledAtMs;
+        _raidCacheSessionId = frame.Header.RuntimeSessionId;
+        _raidCacheTargetId = targetObjectId;
+        _raidCacheStatuses = frame.Statuses;
+        _raidCacheRemainingMs = remaining;
+        return remaining;
+    }
 
     private static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
     {

@@ -208,6 +208,9 @@ internal sealed class DebugVerdictRegisters(bool diagnosticsEnabled)
     private long _submitFailureCount;
     private long _planAbortCount;
 
+    public FaultVerdict? LastFault => _fault;
+    public SubmitFailureVerdict? LastSubmitFailure => _submitFailure;
+
     // 每帧一次：序号与时刻。**不进 `Sequence`**——帧本身不是"裁决"，让帧把它顶掉会让
     // "我上次看过之后有没有裁决"这个问题永远答"有"。
     public void NoteFrame(long sampledAtMs)

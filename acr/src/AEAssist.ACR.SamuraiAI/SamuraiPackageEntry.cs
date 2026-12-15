@@ -42,11 +42,13 @@ public sealed class SamuraiPackageEntry : IRoutinePackage, ICombatRoutinePackage
         _timeline.Refresh(_timelineSource);
         var debugState = new SamuraiDebugState();
         var debugPanel = new SamuraiDebugPanel(debugState);
+        var frameCache = new SamuraiPolicy.FrameCache();
 
         return Rotation.Create()
             .ActionCatalog(SamuraiActions.Catalog)
             .Ui(SamuraiSettings.Ui)
             .StandalonePanels(debugPanel)
+            .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))
             .Command(SamuraiCommands.CommandFeint, SamuraiCommands.MitPartyFeint, SamuraiCommands.SpecFeint)
             .Command(SamuraiCommands.CommandTengentsu, SamuraiCommands.MitSelfTengentsu, SamuraiCommands.SpecTengentsu)
             .Command(SamuraiCommands.CommandTrueNorth, SamuraiCommands.UtilTrueNorth, SamuraiCommands.SpecTrueNorth)
@@ -56,21 +58,32 @@ public sealed class SamuraiPackageEntry : IRoutinePackage, ICombatRoutinePackage
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                frameCache.Reset();
             })
-            .OnUpdate((frame, _) =>
+            .OnUpdate((frame, context) =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
+                try
+                {
+                    context.SetFact(
+                        "melee.desired_positional",
+                        SettingValue.FromInt64(SamuraiPolicy.EvaluateDesiredPositional(frame, context, _timeline, frameCache)));
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
+                {
+                    // 最小测试上下文未挂载命名值面时静默跳过。
+                }
             })
             .Resolver(ResolverLane.Gcd, "samurai-gcd", (frame, context) =>
             {
-                var result = SamuraiPolicy.Gcd(frame, context, _timeline);
+                var result = SamuraiPolicy.Gcd(frame, context, _timeline, frameCache);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "sam-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "samurai-ogcd", (frame, context) =>
             {
-                var result = SamuraiPolicy.Ogcd(frame, context, _timeline);
+                var result = SamuraiPolicy.Ogcd(frame, context, _timeline, frameCache);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sam-ogcd", in result);
                 return result;
             });

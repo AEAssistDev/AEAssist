@@ -8,12 +8,11 @@ namespace AEAssist.ACR.PictomancerAI;
 /// <summary>响应宿主识别的团伤，按昏乱、现成护盾与可用插槽选择减伤。</summary>
 internal static class PictomancerMitigation
 {
-    private const long MitigationApplicationMs = 650;
-
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        if (remaining <= MitigationApplicationMs || !RoutineGuard.TryActiveLevel(frame, JobId.Pictomancer, MinLevel, MaxLevel, out var level))
+        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, in request, out var remaining)
+            || remaining <= CasterMitigationQuery.MitigationApplicationMs
+            || !RoutineGuard.TryActiveLevel(frame, JobId.Pictomancer, MinLevel, MaxLevel, out var level))
             return null;
 
         var self = frame.Player.ObjectId;
@@ -26,8 +25,9 @@ internal static class PictomancerMitigation
         if (coatActive && canShieldParty && PictomancerPolicy.Ready(frame, TemperaGrassa))
             return new(TemperaGrassa.Key, ActionTarget.Self);
 
-        if (level >= AddleLevel && CanAddle(frame, request.CasterObjectId))
-            return new(Addle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
+        if (level >= AddleLevel
+            && CasterMitigationQuery.TrySelectAddle(frame, in request, in Addle, AddleStatus, AttackRange, out var addle))
+            return addle;
 
         if (coatActive || level < TemperaCoatLevel || !PictomancerPolicy.Ready(frame, TemperaCoat))
             return null;
@@ -37,12 +37,6 @@ internal static class PictomancerMitigation
             IsPreparation = canShieldParty && MitigationTiming.CanFollowUp(frame.ExecutionWindow, remaining)
         };
     }
-
-    private static bool CanAddle(ICombatFrame frame, ulong caster) =>
-        TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
-        && TargetSelection.TryFindEntity(frame, caster, out var entity)
-        && PictomancerPolicy.Ready(frame, Addle, entity.IsHostile == true ? null : caster)
-        && TargetQuery.CanReach(frame, Addle.Key, entity, AttackRange);
 
     private static bool HasNearbyAlly(ICombatFrame frame)
     {

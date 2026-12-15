@@ -149,8 +149,13 @@ public static class TankMitigationPlanner
         if (ActionReadyQuery.IsReady(frame, set.RampartAction))
             return IntentBuild.Ogcd(set.RampartAction.Key, target: ActionTarget.Self);
 
-        if (set.ArmsLengthAction is { } arms && ActionReadyQuery.IsReady(frame, arms))
+        // 外部机制提示在线且非 4 人本道中小怪波次时，保留亲疏自行用于机制防击退。
+        if (set.ArmsLengthAction is { } arms
+            && !(frame.WorldHints.IsAvailable && !TargetSelection.IsDungeonTrashPhase(frame.Encounter))
+            && ActionReadyQuery.IsReady(frame, arms))
+        {
             return IntentBuild.Ogcd(arms.Key, target: ActionTarget.Self);
+        }
 
         if (set.SecondaryAction is { } secondary && ActionReadyQuery.IsReady(frame, secondary))
             return IntentBuild.Ogcd(secondary.Key, target: ActionTarget.Self);

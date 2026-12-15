@@ -57,4 +57,8 @@ public interface ICombatFrame
     bool IsProactiveAttack => false;
     /// <summary>外部世界机制提示；来源不可用时保持默认安全降级。</summary>
     WorldHints WorldHints => default;
+    /// <summary>当前帧因移动断条防抖或外部机制禁止发起新读条（与物理移动解耦）。</summary>
+    bool HoldCasts => false;
+    /// <summary>全场是否存在可驱散状态；null 表示手工构造帧未预聚合（查询方回退线扫），false 表示宿主已确认全场无 CanDispel == true 状态。</summary>
+    bool? HasAnyDispellableStatus => null;
 }

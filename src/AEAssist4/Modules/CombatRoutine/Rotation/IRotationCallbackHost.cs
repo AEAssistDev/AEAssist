@@ -78,5 +78,9 @@ public interface IRotationCallbackHost : IDisposable, IAoeTargetingProvider
     /// <param name="actionKey">被拒的动作声明键。</param>
     /// <param name="errorCode">宿主给出的拒绝码（`ValidateLive` / 请求门 / 冻结失败等）。</param>
     /// <param name="frame">当帧；只在本次回调内有效。</param>
+    /// <summary>本 rotation 是否声明了指定键的设置项（用于框架共通技能让位判定）。</summary>
+    bool HasDeclaredSetting(string key) => false;
+    /// <summary>从当前 rotation 命名事实读取主动预报的近战身位（0=无, 1=背, 2=侧, 3=正）；未上报或无效时返回 null。</summary>
+    byte? TryReadDesiredPositional() => null;
     void OnSubmissionFailed(ActionCatalogKey actionKey, AEAssist4.CombatRoutine.Contracts.ErrorCode errorCode, ICombatFrame frame) { }    void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame) { }
 }

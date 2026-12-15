@@ -15,6 +15,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     private readonly IReadOnlyList<ResolverRegistration> _resolverRegistrations;
     private readonly RotationFactStore _facts;
     private readonly FrameView _targetingFrame;
+    private FrameRangeCheckCache _sharedRangeChecks;
     private readonly ResolverContext _resolverContext = new();
     private readonly ResolverContext _mitigationContext = new();
     private readonly ResolverContext _aoeTargetingContext = new();
@@ -51,7 +52,8 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         _callbacks = callbacks;
         _resolverRegistrations = metadata.ResolverRegistrations;
         _facts = facts;
-        _targetingFrame = new(actions, onLineOfSightBlocked);
+        _sharedRangeChecks = new();
+        _targetingFrame = new(actions, onLineOfSightBlocked, _sharedRangeChecks);
 
         _resolverInvocations = new(_resolverRegistrations.Count, StringComparer.Ordinal);
         for (var i = 0; i < _resolverRegistrations.Count; i++)
@@ -90,8 +92,22 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         _exitInvocation = new(metadata.Identity, InvocationKind.Lifecycle, "Exit");
     }
 
-    internal void AttachActions(IMemApiAction? actions, Action<ulong, long>? onLineOfSightBlocked = null)
-        => _targetingFrame.SetActions(actions, onLineOfSightBlocked);
+    internal void AttachActions(IMemApiAction? actions, Action<ulong, long>? onLineOfSightBlocked = null, FrameRangeCheckCache? sharedRangeChecks = null)
+    {
+        if (sharedRangeChecks is not null)
+            _sharedRangeChecks = sharedRangeChecks;
+        _targetingFrame.SetActions(actions, onLineOfSightBlocked, _sharedRangeChecks);
+    }
+
+    public bool HasDeclaredSetting(string key)
+        => !string.IsNullOrEmpty(key) && SettingsValues is { } settings && settings.ContainsKey(key);
+
+    public byte? TryReadDesiredPositional()
+    {
+        if (Faulted || !_facts.TryGetFact("melee.desired_positional", out var value) || value.Kind != TimelineValueKind.Int64)
+            return null;
+        return value.Int64 is >= 0 and <= 3 ? (byte)value.Int64 : null;
+    }
 
     public RotationMetadata Metadata { get; }
     public string Name => Metadata.Name;
@@ -189,7 +205,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
         {
             if (rented)
                 _aoeTargetingContext.Release();
-            _targetingFrame.Update(default);
+            _targetingFrame.ClearFrameReferences();
         }
     }
 

@@ -488,18 +488,17 @@ public static class TimelineConditionEvaluator
         {
             value = frame.Party.Length;
         }
-        else if (condition.Fact is TimelineTargetFact.EntityExists or TimelineTargetFact.HostileCount)
+        else if (condition.Fact == TimelineTargetFact.EntityExists)
+        {
+            value = Contracts.FrameQuery.TryFindEntity(in frame, condition.ObjectId, out _) ? 1L : 0L;
+        }
+        else if (condition.Fact == TimelineTargetFact.HostileCount)
         {
             var count = 0L;
             var entities = frame.Entities.Span;
             for (var index = 0; index < entities.Length; index++)
             {
-                if (condition.Fact == TimelineTargetFact.EntityExists && entities[index].ObjectId == condition.ObjectId)
-                {
-                    count = 1;
-                    break;
-                }
-                if (condition.Fact == TimelineTargetFact.HostileCount && entities[index].IsHostile == true)
+                if (entities[index].IsHostile == true)
                     count++;
             }
             value = count;

@@ -22,7 +22,7 @@ internal static class AstrologianHealing
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
-        in AstrologianParty party,
+        AstrologianParty party,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
@@ -90,7 +90,7 @@ internal static class AstrologianHealing
 
     public static ResolverResult? Ogcd(
         ICombatFrame frame,
-        in AstrologianParty party,
+        AstrologianParty party,
         bool heal,
         AstrologianStar star,
         AcrTimelineView? timeline = null,
@@ -333,7 +333,7 @@ internal static class AstrologianHealing
     private static ResolverResult? Single(ICombatFrame frame, AstrologianParty.Ally ally)
     {
         var target = ally.Target(frame);
-        if (frame.Player.IsMoving == true
+        if (FrameQuery.CannotHardcast(frame)
             && !HasStatus(frame, frame.Player.ObjectId, LightspeedStatus)
             && !HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus))
         {

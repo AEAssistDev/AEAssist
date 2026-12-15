@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using static AEAssist4.Jobs.Dragoon.DragoonActions;
 using static AEAssist4.Jobs.Dragoon.DragoonJobFacts;
 
@@ -23,6 +24,16 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _trashCacheSampledAtMs = long.MinValue;
+    private ulong _trashCacheSessionId;
+    private ReadOnlyMemory<EntitySnapshot> _trashCacheEntities;
+    private ulong _trashCacheTargetId;
+    private DungeonPackMetrics _trashCacheValue;
+    private long _raidCacheSampledAtMs = long.MinValue;
+    private ulong _raidCacheSessionId;
+    private ReadOnlyMemory<StatusSnapshot> _raidCacheStatuses;
+    private ulong _raidCacheTargetId;
+    private long _raidCacheRemainingMs;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -46,6 +57,16 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         _timeline.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        _trashCacheSampledAtMs = long.MinValue;
+        _trashCacheSessionId = 0;
+        _trashCacheEntities = default;
+        _trashCacheTargetId = 0;
+        _trashCacheValue = default;
+        _raidCacheSampledAtMs = long.MinValue;
+        _raidCacheSessionId = 0;
+        _raidCacheStatuses = default;
+        _raidCacheTargetId = 0;
+        _raidCacheRemainingMs = 0;
         FirstmindsFocus = 0;
         LifeActive = false;
         LifeRemainingMs = 0;
@@ -142,7 +163,29 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         return true;
     }
 
-    internal ResolverResult PickGcd(ICombatFrame frame, IResolverContext? context = null,
+    internal byte EvaluateDesiredPositional(ICombatFrame frame, ICallbackContext? context)
+    {
+        if (frame.Encounter.InCombat != true
+            || frame.Encounter.IsPvp == true
+            || frame.Player.IsDead == true
+            || HasStatus(frame, TrueNorthStatus)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
+            || target.IsDead == true
+            || target.IsOmnidirectional == true)
+        {
+            return JobActionPositional.None;
+        }
+
+        var predicted = PickGcd(frame, context, forecast: true);
+        if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
+            return JobActionPositional.None;
+
+        return FrameQuery.Action(frame, predicted.Intent.ActionKey)?.ResolvedId is { } resolvedId
+            ? JobActionPositional.Of(resolvedId)
+            : JobActionPositional.None;
+    }
+
+    internal ResolverResult PickGcd(ICombatFrame frame, ICallbackContext? context = null,
         EntitySnapshot? aimedAt = null, int? lineHits = null, bool forecast = false)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out _))
@@ -307,7 +350,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             : ResolverResult.NoDecision;
     }
 
-    internal ResolverResult PickOgcd(ICombatFrame frame, IResolverContext? context = null,
+    internal ResolverResult PickOgcd(ICombatFrame frame, ICallbackContext? context = null,
         EntitySnapshot? aimedAt = null, int? lineHits = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true
@@ -324,7 +367,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         var litanyBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs, 35_000);
         var shortBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs, 30_000);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DragoonSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasureTrashCached(frame, target);
         var trashSave = pack.IsDungeonTrash && saveBurst;
         var holdLongTrashBurst = trashSave && !pack.HasHealthyPack();
         var holdShortTrashBurst = trashSave && pack.IsDyingPack();
@@ -343,7 +386,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         var lanceChargeLeft = Remaining(frame, LanceChargeStatus);
         var battleLitanyLeft = Remaining(frame, BattleLitanyStatus);
         var lifeLeft = gauge.IsLifeOfTheDragonActive ? Math.Max(0, gauge.LifeOfTheDragonRemainingMs) : 0;
-        var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
+        var raidBuffLeft = ReadRaidBuffRemainingCached(frame, target.ObjectId);
         var inOwnBurst = lanceChargeLeft > 0 || battleLitanyLeft > 0 || lifeLeft > 0;
         var inHighBuff = inOwnBurst || raidBuffLeft > 0;
 
@@ -365,12 +408,15 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
             && stardiverCd < long.MaxValue
             && (StardiverRecastMs - stardiverCd) <= elapsedInCurrentGcdMs;
 
+        var dashSafe = frame.WorldHints.IsDashSafe != false
+            && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement;
+
         // 1. 临期预备与即将过期的苍天龙血坠星冲抢救（防止过期）
         if (starcrossLeft is > 0 and <= UrgentProcMs && ReadyOnTarget(frame, Starcross, target, distance, DiveRange, native))
             return HostileOgcd(Starcross, target);
         if (nastrondLeft is > 0 and <= UrgentProcMs && ReadyOnTarget(frame, Nastrond, target, distance, DragonLineLength, native))
             return HostileOgcd(Nastrond, target);
-        if (level >= StardiverLevel && lifeLeft is > 0 and <= UrgentProcMs
+        if (dashSafe && level >= StardiverLevel && lifeLeft is > 0 and <= UrgentProcMs
             && ReadyOnTarget(frame, Stardiver, target, distance, DiveRange, native))
             return HostileOgcd(Stardiver, target);
         if (dragonsFlightLeft is > 0 and <= UrgentProcMs && ReadyOnTarget(frame, RiseOfTheDragon, target, distance, DiveRange, native))
@@ -471,12 +517,12 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         var stardiverCleanWeave = frame.ExecutionWindow is { ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0 }
             && frame.ExecutionWindow.GcdRemainingMs is null or 0 or >= StardiverMinGcdRemainingMs;
         var stardiverUrgent = lifeLeft <= 6_000 || fightEnding || downtimeImminent;
-        if (level >= StardiverLevel && lifeLeft > 0
+        if (dashSafe && level >= StardiverLevel && lifeLeft > 0
             && (stardiverUrgent || (!waitForCoreBuffs && !holdJumpMoving && stardiverCleanWeave))
             && ReadyOnTarget(frame, Stardiver, target, distance, DiveRange, native))
             return HostileOgcd(Stardiver, target);
 
-        if (level >= DragonfireDiveLevel && !frame.BurstDisabled && !holdLongTrashBurst && !openerWaitingPowerSurge
+        if (dashSafe && level >= DragonfireDiveLevel && !frame.BurstDisabled && !holdLongTrashBurst && !openerWaitingPowerSurge
             && !litanyBurstHold && !downtimeBurstHold && !waitForCoreBuffs && !stardiverSingleWeaveBusy
             && (!holdJumpMoving || fightEnding || downtimeImminent)
             && (inHighBuff || fightEnding || (battleLitanyCd > 15_000 && lanceChargeCd > 15_000))
@@ -518,7 +564,45 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private static ResolverResult CountdownPull(ICombatFrame frame, IResolverContext? context)
+    private DungeonPackMetrics MeasureTrashCached(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (_trashCacheSampledAtMs == frame.Header.SampledAtMs
+            && _trashCacheSessionId == frame.Header.RuntimeSessionId
+            && _trashCacheTargetId == target.ObjectId
+            && _trashCacheEntities.Equals(frame.Entities))
+        {
+            return _trashCacheValue;
+        }
+
+        var metrics = DungeonTrashQuery.Measure(frame, target);
+        _trashCacheSampledAtMs = frame.Header.SampledAtMs;
+        _trashCacheSessionId = frame.Header.RuntimeSessionId;
+        _trashCacheTargetId = target.ObjectId;
+        _trashCacheEntities = frame.Entities;
+        _trashCacheValue = metrics;
+        return metrics;
+    }
+
+    private long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong targetObjectId)
+    {
+        if (_raidCacheSampledAtMs == frame.Header.SampledAtMs
+            && _raidCacheSessionId == frame.Header.RuntimeSessionId
+            && _raidCacheTargetId == targetObjectId
+            && _raidCacheStatuses.Equals(frame.Statuses))
+        {
+            return _raidCacheRemainingMs;
+        }
+
+        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId, excludePlayerSource: true);
+        _raidCacheSampledAtMs = frame.Header.SampledAtMs;
+        _raidCacheSessionId = frame.Header.RuntimeSessionId;
+        _raidCacheTargetId = targetObjectId;
+        _raidCacheStatuses = frame.Statuses;
+        _raidCacheRemainingMs = remaining;
+        return remaining;
+    }
+
+    private static ResolverResult CountdownPull(ICombatFrame frame, ICallbackContext? context)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown)
             || !SettingQuery.ReadBoolOrDefault(context, DragoonSettings.CountdownPull, true))
@@ -546,7 +630,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         if (level < DisembowelLevel)
             return false;
 
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasureTrashCached(frame, target);
         if (pack.IsDungeonTrash && saveBurst && pack.IsDyingPack())
             return false;
 
@@ -603,7 +687,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
                 || _timeline.IsDotBlacklisted(candidate.DataId))
                 continue;
 
-            var candPack = DungeonTrashQuery.Measure(frame, candidate);
+            var candPack = MeasureTrashCached(frame, candidate);
             if (candPack.IsDungeonTrash && saveBurst && !candPack.HasHealthyPack())
                 continue;
 

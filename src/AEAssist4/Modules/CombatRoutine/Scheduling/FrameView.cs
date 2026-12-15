@@ -14,17 +14,30 @@ namespace AEAssist4.CombatRoutine;
 // 复用实例对正确代码没有可观察差别：契约本来就规定作者只能在当前 callback 内读帧、不许保留引用。
 // 越界留下的引用会读到新一帧的数据，而持有一个装箱帧则会读到旧数据——两种都是错的，
 // 都不是可以依赖的行为，所以这里不为了迁就它而每帧多分配一次。
-internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, long>? onLineOfSightBlocked = null) : ICombatFrame
+internal sealed class FrameView(
+    IMemApiAction? actions = null,
+    Action<ulong, long>? onLineOfSightBlocked = null,
+    FrameRangeCheckCache? sharedRangeCache = null) : ICombatFrame
 {
-    private const int RangeCheckCapacity = 32;
-    private readonly Dictionary<(uint ActionId, ulong TargetId), bool> _rangeChecks = new(RangeCheckCapacity);
+    private const int RangeCheckCapacity = FrameRangeCheckCache.Capacity;
+    private FrameRangeCheckCache _rangeCache = sharedRangeCache ?? new FrameRangeCheckCache();
     private IMemApiAction? _actions = actions;
     private Action<ulong, long>? _onLineOfSightBlocked = onLineOfSightBlocked;
 
-    internal void SetActions(IMemApiAction? value, Action<ulong, long>? onLineOfSightBlocked = null)
+    internal FrameView(
+        IMemApiAction? actions,
+        Action<ulong, long>? onLineOfSightBlocked,
+        Dictionary<(uint ActionId, ulong TargetId), bool>? sharedRangeChecks)
+        : this(actions, onLineOfSightBlocked, sharedRangeChecks is null ? null : new FrameRangeCheckCache(sharedRangeChecks))
+    {
+    }
+
+    internal void SetActions(IMemApiAction? value, Action<ulong, long>? onLineOfSightBlocked = null, FrameRangeCheckCache? sharedRangeCache = null)
     {
         _actions ??= value;
         _onLineOfSightBlocked ??= onLineOfSightBlocked;
+        if (sharedRangeCache is not null)
+            _rangeCache = sharedRangeCache;
     }
 
     public CombatFrameHeader Header { get; private set; }
@@ -53,6 +66,8 @@ internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, lon
     public bool IsProactiveAttack { get; internal set; }
     public bool AoeDisabled { get; private set; }
     public WorldHints WorldHints { get; private set; }
+    public bool HoldCasts { get; private set; }
+    public bool? HasAnyDispellableStatus { get; private set; }
 
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId)
     {
@@ -62,30 +77,59 @@ internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, lon
             return null;
 
         var key = (actionId, targetObjectId);
-        if (_rangeChecks.TryGetValue(key, out var reachable))
+        if (_rangeCache.TryGetValue(key, out var reachable))
             return reachable;
-        if (_rangeChecks.Count == RangeCheckCapacity)
-            return null;
 
         var rangeCheck = _actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId));
         // 仅记录 562 视线阻挡以联动选敌切离遮挡目标，不记录 566 超距以免靠近前自锁。
         if (rangeCheck == ActionRangeCheck.LineOfSightBlocked)
             _onLineOfSightBlocked?.Invoke(targetObjectId, Header.SampledAtMs);
         reachable = rangeCheck == ActionRangeCheck.Ok;
-        _rangeChecks.Add(key, reachable);
+        _rangeCache.TryAdd(key, reachable);
         return reachable;
     }
 
-    public void BeginFrame() => _rangeChecks.Clear();
+    public void BeginFrame() => _rangeCache.Clear();
+
+    /// <summary>清空帧头与本帧借用的切片与快照引用，保留共享 <see cref="_rangeCache"/> 以便同帧后续阶段复用。</summary>
+    public void ClearFrameReferences()
+    {
+        Header = default;
+        Player = default;
+        CurrentTarget = default;
+        Party = default;
+        Entities = default;
+        Statuses = default;
+        JobGauge = null;
+        ActionStates = default;
+        Encounter = default;
+        ExecutionWindow = default;
+        Events = default;
+        ExecutionHistory = default;
+        PriorityRequestHistory = default;
+        TargetMemory = default;
+        ActionIndex = default;
+        StatusIndex = default;
+        EntityIndex = default;
+        EnemyList = default;
+        BlockedTargets = default;
+        AoeTargeting = default;
+        AutoMitigationEnabled = false;
+        _burstDisabled = false;
+        IsProactiveAttack = false;
+        AoeDisabled = false;
+        WorldHints = default;
+        HoldCasts = false;
+        HasAnyDispellableStatus = null;
+    }
 
     /// <summary>把这个帧变成当前帧。逐字段抄一遍——加了新字段忘了抄会编译不过（属性没有 setter 之外的去处）。
     /// 借用集合（Party/Entities/Statuses/ActionStates/Events）指向宿主轮换缓冲，有效期与帧本身一样，只在当前 callback 内有效。</summary>
     public void Update(in CombatFrame frame, bool holdCasts = false)
     {
-        if (Header != frame.Header)
-            _rangeChecks.Clear();
+        _rangeCache.EnsureFrame(frame.Header);
         Header = frame.Header;
-        Player = holdCasts ? frame.Player with { IsMoving = true } : frame.Player;
+        Player = frame.Player;
         CurrentTarget = frame.CurrentTarget;
         Party = frame.Party;
         Entities = frame.Entities;
@@ -108,5 +152,7 @@ internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, lon
         _burstDisabled = frame.BurstDisabled;
         AoeDisabled = frame.AoeDisabled;
         WorldHints = frame.WorldHints;
+        HoldCasts = holdCasts || frame.HoldCasts;
+        HasAnyDispellableStatus = frame.HasAnyDispellableStatus;
     }
 }

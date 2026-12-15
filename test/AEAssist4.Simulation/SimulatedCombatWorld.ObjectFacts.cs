@@ -49,7 +49,7 @@ public sealed partial class SimulatedCombatWorld
             {
                 if (_entities[index].Snapshot.ObjectId == objectId)
                 {
-                    entity = _entities[index].Snapshot;
+                    entity = WithOmnidirectional(_entities[index].Snapshot);
                     return true;
                 }
             }
@@ -67,6 +67,11 @@ public sealed partial class SimulatedCombatWorld
         entity = default;
         return false;
     }
+
+    private EntitySnapshot WithOmnidirectional(in EntitySnapshot snapshot) =>
+        snapshot.IsOmnidirectional is null && TryReadOmnidirectional(snapshot.DataId, out var omnidirectional)
+            ? snapshot with { IsOmnidirectional = omnidirectional }
+            : snapshot;
 
     private bool IsPartyMember(ulong objectId)
     {

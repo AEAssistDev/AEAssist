@@ -52,7 +52,7 @@ public sealed partial class SimulatedCombatWorld
             // 本地玩家在实体表中同步使用 `DataId = (uint)_player.Job` 与队伍分类，保证与 `WorldObjectReader` 及实时校验同源。
             destination[index] = snapshot.ObjectId == _player.ObjectId
                 ? snapshot with { DataId = (uint)_player.Job, Category = IsPartyMember(snapshot.ObjectId) ? CombatEntityCategory.PartyMember : CombatEntityCategory.Friendly }
-                : snapshot;
+                : WithOmnidirectional(snapshot);
         }
         count = _entityCount;
         return true;

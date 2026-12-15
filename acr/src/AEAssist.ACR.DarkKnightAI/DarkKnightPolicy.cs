@@ -6,16 +6,52 @@ using static AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts;
 
 namespace AEAssist.ACR.DarkKnightAI;
 
-/// <summary>按游戏连击、实际范围命中数、暗血、魔力与暗黑时长选择暗黑骑士动作。</summary>
-internal static class DarkKnightPolicy
+/// <summary>按游戏连击、实际范围命中数、暗血、魔力与暗黑时长选择暗黑骑士动作（单帧缓存怪群与近战目标统计）。</summary>
+internal sealed class DarkKnightPolicy
 {
+    private const long NeverMs = long.MinValue;
     private const long ProcMarginMs = 250;
     private const long UnmendLeadMs = 500;
     private const long DarksideRefreshThresholdMs = 5_000;
     private const uint MpCapReserveThreshold = 8_800;
     private const uint MpPoolReserve = 3_000;
 
-    public static ResolverResult Gcd(
+    private long _nearbySampledAtMs = NeverMs;
+    private ulong _nearbyRuntimeSessionId;
+    private long _nearbySamplerGeneration;
+    private bool _nearbyAoeDisabled;
+    private System.Numerics.Vector3? _nearbyPlayerPosition;
+    private bool? _nearbyInCombat;
+    private bool? _nearbyInBossBattle;
+    private DutyState? _nearbyDutyState;
+    private ReadOnlyMemory<EntitySnapshot> _nearbyEntities;
+    private (int Hits, bool PreferAreaSpenders) _nearbyResult;
+
+    private long _packSampledAtMs = NeverMs;
+    private ulong _packRuntimeSessionId;
+    private long _packSamplerGeneration;
+    private ulong _packTargetObjectId;
+    private uint? _packTargetCurrentHp;
+    private uint? _packTargetMaxHp;
+    private bool? _packTargetIsBoss;
+    private bool? _packTargetIsDummy;
+    private bool? _packIsDungeon;
+    private bool? _packInBossBattle;
+    private ReadOnlyMemory<EntitySnapshot> _packEntities;
+    private DungeonPackMetrics _packMetrics;
+
+    public void Reset()
+    {
+        _nearbySampledAtMs = NeverMs;
+        _nearbyEntities = default;
+        _nearbyResult = default;
+        _packSampledAtMs = NeverMs;
+        _packTargetObjectId = 0;
+        _packEntities = default;
+        _packMetrics = default;
+    }
+
+    public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
@@ -38,7 +74,7 @@ internal static class DarkKnightPolicy
                 : ResolverResult.NoDecision;
         }
 
-        var (hits, preferAreaSpenders) = NearbyTargets(frame);
+        var (hits, preferAreaSpenders) = GetNearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
@@ -114,7 +150,7 @@ internal static class DarkKnightPolicy
             return WeaponSkill(oldDeliriumSpend, hostile);
         }
 
-        var pack = target is { } targetEntity ? DungeonTrashQuery.Measure(frame, in targetEntity) : default;
+        var pack = GetPackMetrics(frame, target);
         var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.DungeonSaveBurst, true)
             && pack.IsDyingPack();
         var roomBeforeBurst = !holdBurstForDyingTrash && NeedsBloodRoomBeforeDelirium(frame, level, blood, gcdMs);
@@ -134,7 +170,7 @@ internal static class DarkKnightPolicy
             : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(
+    public ResolverResult Ogcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
@@ -161,7 +197,7 @@ internal static class DarkKnightPolicy
         var withinMeleeRange = distance is <= MeleeRange;
         var melee = CanReach(frame, HardSlash, target, withinMeleeRange);
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
-        var (hits, preferArea) = NearbyTargets(frame);
+        var (hits, preferArea) = GetNearbyTargets(frame);
         var hasUptime = melee || hits > 0 || distance is <= LineLength;
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
@@ -169,7 +205,7 @@ internal static class DarkKnightPolicy
         var downtimeInMs = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
         var dumpBeforeFightEnd = fightRemainingMs <= 3 * gcdMs;
         var downtimeSoon = downtimeInMs <= 2 * gcdMs;
-        var pack = target is { } targetEntity ? DungeonTrashQuery.Measure(frame, in targetEntity) : default;
+        var pack = GetPackMetrics(frame, target);
         var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.DungeonSaveBurst, true)
             && pack.IsDyingPack();
 
@@ -436,6 +472,69 @@ internal static class DarkKnightPolicy
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
+
+    private (int Hits, bool PreferAreaSpenders) GetNearbyTargets(ICombatFrame frame)
+    {
+        if (_nearbySampledAtMs == frame.Header.SampledAtMs
+            && _nearbyRuntimeSessionId == frame.Header.RuntimeSessionId
+            && _nearbySamplerGeneration == frame.Header.SamplerGeneration
+            && _nearbyAoeDisabled == frame.AoeDisabled
+            && _nearbyPlayerPosition == frame.Player.PositionYalms
+            && _nearbyInCombat == frame.Encounter.InCombat
+            && _nearbyInBossBattle == frame.Encounter.InBossBattle
+            && _nearbyDutyState == frame.Encounter.DutyState
+            && _nearbyEntities.Equals(frame.Entities))
+        {
+            return _nearbyResult;
+        }
+
+        _nearbyResult = NearbyTargets(frame);
+        _nearbySampledAtMs = frame.Header.SampledAtMs;
+        _nearbyRuntimeSessionId = frame.Header.RuntimeSessionId;
+        _nearbySamplerGeneration = frame.Header.SamplerGeneration;
+        _nearbyAoeDisabled = frame.AoeDisabled;
+        _nearbyPlayerPosition = frame.Player.PositionYalms;
+        _nearbyInCombat = frame.Encounter.InCombat;
+        _nearbyInBossBattle = frame.Encounter.InBossBattle;
+        _nearbyDutyState = frame.Encounter.DutyState;
+        _nearbyEntities = frame.Entities;
+        return _nearbyResult;
+    }
+
+    private DungeonPackMetrics GetPackMetrics(ICombatFrame frame, EntitySnapshot? target)
+    {
+        if (target is not { } targetEntity)
+            return default;
+
+        if (_packSampledAtMs == frame.Header.SampledAtMs
+            && _packRuntimeSessionId == frame.Header.RuntimeSessionId
+            && _packSamplerGeneration == frame.Header.SamplerGeneration
+            && _packTargetObjectId == targetEntity.ObjectId
+            && _packTargetCurrentHp == targetEntity.CurrentHp
+            && _packTargetMaxHp == targetEntity.MaxHp
+            && _packTargetIsBoss == targetEntity.IsBoss
+            && _packTargetIsDummy == targetEntity.IsDummy
+            && _packIsDungeon == frame.Encounter.IsDungeon
+            && _packInBossBattle == frame.Encounter.InBossBattle
+            && _packEntities.Equals(frame.Entities))
+        {
+            return _packMetrics;
+        }
+
+        _packMetrics = DungeonTrashQuery.Measure(frame, in targetEntity);
+        _packSampledAtMs = frame.Header.SampledAtMs;
+        _packRuntimeSessionId = frame.Header.RuntimeSessionId;
+        _packSamplerGeneration = frame.Header.SamplerGeneration;
+        _packTargetObjectId = targetEntity.ObjectId;
+        _packTargetCurrentHp = targetEntity.CurrentHp;
+        _packTargetMaxHp = targetEntity.MaxHp;
+        _packTargetIsBoss = targetEntity.IsBoss;
+        _packTargetIsDummy = targetEntity.IsDummy;
+        _packIsDungeon = frame.Encounter.IsDungeon;
+        _packInBossBattle = frame.Encounter.InBossBattle;
+        _packEntities = frame.Entities;
+        return _packMetrics;
+    }
 
     private static (int Hits, bool PreferAreaSpenders) NearbyTargets(ICombatFrame frame)
     {

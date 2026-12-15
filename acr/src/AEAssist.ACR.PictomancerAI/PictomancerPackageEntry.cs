@@ -30,7 +30,7 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
         var motion = new MotionStateTracker();
         var motionObserved = false;
         return Rotation.Create()
-            .ActionCatalog(PictomancerCommands.Catalog)
+            .ActionCatalog(PictomancerActions.Catalog)
             .Ui(PictomancerSettings.Ui)
             .StandalonePanels(debugPanel)
             .Command(PictomancerCommands.CommandMitPartyAddle, PictomancerCommands.MitPartyAddle, PictomancerCommands.SpecAddle)

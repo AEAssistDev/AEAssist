@@ -18,6 +18,8 @@ public sealed class AcrTimelineView
     private CombatTimeline _timeline = CombatTimeline.Empty;
     private TimelinePhaseState _phaseState;
     private (long StartMs, long EndMs)[] _effectiveAllowedBursts = [];
+    private Dictionary<uint, TimelineEncounterEvent>? _globalCastEvents;
+    private Dictionary<string, Dictionary<uint, TimelineEncounterEvent>?>? _phaseCastEvents;
 
     /// <summary>当前时间轴是否包含有效的副本阶段或事件事实。</summary>
     public bool HasFacts => _timeline.HasFacts;
@@ -48,6 +50,8 @@ public sealed class AcrTimelineView
         _phaseState = default;
         _timeline = CombatTimeline.FromSchedule(schedule);
         _effectiveAllowedBursts = BuildEffectiveAllowedBursts(_timeline.BurstWindows);
+        _globalCastEvents = BuildCastEventMap(_timeline.Events);
+        _phaseCastEvents = BuildPhaseCastEventMaps(_timeline.PhaseGraph);
     }
 
     /// <summary>重置时间轴视图状态。</summary>
@@ -57,6 +61,8 @@ public sealed class AcrTimelineView
         _timeline = CombatTimeline.Empty;
         _phaseState = default;
         _effectiveAllowedBursts = [];
+        _globalCastEvents = null;
+        _phaseCastEvents = null;
     }
 
     /// <summary>计算距离预计战斗结束的剩余毫秒数（未声明时返回 <see cref="long.MaxValue"/>）。</summary>
@@ -85,23 +91,8 @@ public sealed class AcrTimelineView
         return Array.Empty<TimelinePhaseScript>();
     }
 
-    private bool IsInside(long nowMs, TimelineWindowFlags mask)
-    {
-        if (_timeline.IsInside(nowMs, mask))
-            return true;
-        var windows = CurrentWindows();
-        for (var i = 0; i < windows.Count; i++)
-        {
-            var window = windows[i];
-            var age = _phaseState.PhaseElapsedMs - window.OffsetMs;
-            var flags = window.Window;
-            if ((flags & TimelineWindowFlags.PlayerDead) != 0)
-                flags |= TimelineWindowFlags.ActionLocked;
-            if (window.TargetId is null && (flags & mask) != 0 && age >= 0 && age < window.DurationMs)
-                return true;
-        }
-        return false;
-    }
+    private bool IsInside(long timelineNowMs, TimelineWindowFlags mask) =>
+        _timeline.IsInside(timelineNowMs, mask, in _phaseState);
 
     /// <summary>返回当前正在生效（已扣除禁止窗并合并相邻区间）的 <see cref="TimelineBurstMode.Allowed"/> 窗口结束时刻；不在允许窗内时返回 null。</summary>
     public long? CurrentAllowedBurstEndMs(long timelineNowMs)
@@ -305,48 +296,76 @@ public sealed class AcrTimelineView
         return bestRemaining;
     }
 
-    /// <summary>按敌方动作 ID 在全局事件与当前阶段事件中查找匹配的机制定义。</summary>
+    /// <summary>按敌方动作 ID 在全局事件与当前阶段事件中查找匹配的机制定义（O(1) 零分配）。</summary>
     public bool TryMatchCastEvent(uint actionId, out TimelineEncounterEvent? matched)
     {
         matched = null;
         if (actionId == 0)
             return false;
 
-        var globalEvents = _timeline.Events;
-        for (var i = 0; i < globalEvents.Count; i++)
-        {
-            var ev = globalEvents[i];
-            if (ev.MatchesActionId(actionId))
-            {
-                matched = ev;
-                return true;
-            }
-        }
+        if (_globalCastEvents is not null && _globalCastEvents.TryGetValue(actionId, out matched))
+            return true;
 
-        if (_timeline.PhaseGraph is { } graph && _phaseState.PhaseId is { } phaseId)
+        if (_phaseCastEvents is not null
+            && _phaseState.PhaseId is { } phaseId
+            && _phaseCastEvents.TryGetValue(phaseId, out var phaseMap)
+            && phaseMap is not null
+            && phaseMap.TryGetValue(actionId, out matched))
         {
-            var phases = graph.Phases;
-            for (var i = 0; i < phases.Count; i++)
-            {
-                var phase = phases[i];
-                if (!string.Equals(phase.Id, phaseId, StringComparison.Ordinal))
-                    continue;
-
-                var phaseEvents = phase.Events;
-                for (var j = 0; j < phaseEvents.Count; j++)
-                {
-                    var ev = phaseEvents[j];
-                    if (ev.MatchesActionId(actionId))
-                    {
-                        matched = ev;
-                        return true;
-                    }
-                }
-                break;
-            }
+            return true;
         }
 
         return false;
+    }
+
+    private static Dictionary<uint, TimelineEncounterEvent>? BuildCastEventMap(IReadOnlyList<TimelineEncounterEvent> events)
+    {
+        if (events.Count == 0)
+            return null;
+
+        Dictionary<uint, TimelineEncounterEvent>? map = null;
+        for (var i = 0; i < events.Count; i++)
+        {
+            var ev = events[i];
+            if (ev.ActionId != 0)
+            {
+                map ??= new Dictionary<uint, TimelineEncounterEvent>(events.Count);
+                map.TryAdd(ev.ActionId, ev);
+            }
+
+            var aliases = ev.ActionIds;
+            for (var j = 0; j < aliases.Count; j++)
+            {
+                var alias = aliases[j];
+                if (alias == 0)
+                    continue;
+                map ??= new Dictionary<uint, TimelineEncounterEvent>(events.Count);
+                map.TryAdd(alias, ev);
+            }
+        }
+
+        return map;
+    }
+
+    private static Dictionary<string, Dictionary<uint, TimelineEncounterEvent>?>? BuildPhaseCastEventMaps(TimelinePhaseGraph? graph)
+    {
+        if (graph is null || graph.Phases.Count == 0)
+            return null;
+
+        var phases = graph.Phases;
+        Dictionary<string, Dictionary<uint, TimelineEncounterEvent>?>? phaseMaps = null;
+        for (var i = 0; i < phases.Count; i++)
+        {
+            var phase = phases[i];
+            var eventMap = BuildCastEventMap(phase.Events);
+            if (eventMap is null && phaseMaps is null)
+                continue;
+
+            phaseMaps ??= new Dictionary<string, Dictionary<uint, TimelineEncounterEvent>?>(phases.Count, StringComparer.Ordinal);
+            phaseMaps.TryAdd(phase.Id, eventMap);
+        }
+
+        return phaseMaps;
     }
 
     private static void ScanEvents(

@@ -17,9 +17,10 @@ internal readonly record struct MonkPartyBurst(long RemainingMs, long? ExpectedI
         EntitySnapshot? target,
         AcrTimelineView? timeline,
         long timelineNowMs,
-        bool inOwnBurst)
+        bool inOwnBurst,
+        long? cachedRaidRemainingMs = null)
     {
-        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId, excludePlayerSource: true);
+        var remaining = cachedRaidRemainingMs ?? RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId, excludePlayerSource: true);
         if (remaining > 0)
             return new(remaining, null);
 

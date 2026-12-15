@@ -49,10 +49,10 @@ public sealed partial class CombatRoutineService
 
         try
         {
-            var result = _execution.InvokeNamedCommand(name, _execution.LastFrame, _rotation.Rotation, arguments);
+            var frame = _activeTimelineFrame ?? _execution.LastFrame;
+            var result = _execution.InvokeNamedCommand(name, frame, _rotation.Rotation, arguments);
             if (result.Outcome == NamedCommandOutcome.SuppressBurst)
             {
-                var frame = _execution.LastFrame;
                 if (frame.Header.RuntimeSessionId == 0 || result.BurstSuppressionMs <= 0)
                     return false;
                 _burstSuppressedUntilMs = Math.Max(_burstSuppressedUntilMs, checked(frame.Header.SampledAtMs + result.BurstSuppressionMs));
@@ -96,7 +96,7 @@ public sealed partial class CombatRoutineService
     private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd)
     {
         if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
-        var frame = _execution.LastFrame;
+        var frame = _activeTimelineFrame ?? _execution.LastFrame;
         frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
         return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation, allowIdleOgcd);
     }

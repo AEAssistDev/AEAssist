@@ -138,7 +138,7 @@ internal static class WhiteMageDamage
         var hasPresenceBuff = HasStatus(frame, self, PresenceStatus);
         var inBurstNow = hasPresenceBuff || hasPartySupport;
 
-        var isMoving = frame.Player.IsMoving == true;
+        var cannotHardcast = FrameQuery.CannotHardcast(frame);
         var mp = frame.Player.CurrentMp ?? 0u;
         var lucidRemainingMs = FrameQuery.OwnedStatusRemaining(frame, self, LucidDreamingStatus) ?? 0;
         var assizeCd = Ready(frame, Assize)
@@ -158,9 +158,9 @@ internal static class WhiteMageDamage
             && gauge is { Lily: > 0 } lilies
             && ((!frame.AoeDisabled
                     && ShouldSpendLilyForBlood(frame, in target, level, holyPotency, canHoly, lilies, inBurstNow, fightRemainingMs, gcdMs))
-                || (isMoving && !canHoly && !canCastFiller));
+                || (cannotHardcast && !canHoly && !canCastFiller));
 
-        var shouldRefreshMovementDot = isMoving
+        var shouldRefreshMovementDot = cannotHardcast
             && maintainPrimaryDot
             && dotRemaining <= DotMovementRefreshMs + gcdLeadMs
             && CanCastOnTarget(frame, Dot, nativeTarget);

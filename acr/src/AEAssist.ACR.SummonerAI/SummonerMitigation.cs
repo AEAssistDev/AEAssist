@@ -8,24 +8,23 @@ namespace AEAssist.ACR.SummonerAI;
 /// <summary>响应宿主识别的团伤或点名，优先给可达目标施放昏乱，其次施放守护之光自保。</summary>
 internal static class SummonerMitigation
 {
-    private const long MitigationApplicationMs = 650;
-
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        if (remaining <= MitigationApplicationMs
+        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, in request, out var remaining)
+            || remaining <= CasterMitigationQuery.MitigationApplicationMs
             || !RoutineGuard.TryActiveLevel(frame, JobId.Summoner, MinLevel, MaxLevel, out var level))
             return null;
 
         var self = frame.Player.ObjectId;
-        if (RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
-            || RangedMitigationQuery.IsStatusCoveringImpact(frame, self, RadiantAegisStatus, remaining))
+        if (RangedMitigationQuery.IsStatusCoveringImpact(frame, self, RadiantAegisStatus, remaining))
             return null;
 
-        if (level >= AddleLevel && CanAddle(frame, request.CasterObjectId))
-            return new(Addle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
+        if (level >= AddleLevel
+            && CasterMitigationQuery.TrySelectAddle(frame, in request, in Addle, AddleStatus, AttackRange, out var addle))
+            return addle;
 
-        if (level >= RadiantAegisLevel
+        if (!RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
+            && level >= RadiantAegisLevel
             && frame.JobGauge?.Summoner is { SummonRemainingMs: <= 0 } pet && pet.HasCarbuncle
             && FrameQuery.OwnedStatusRemaining(frame, self, RadiantAegisStatus) is not > 0
             && SummonerPolicy.Ready(frame, RadiantAegis))
@@ -35,11 +34,4 @@ internal static class SummonerMitigation
 
         return null;
     }
-
-    private static bool CanAddle(ICombatFrame frame, ulong caster) =>
-        caster != 0
-        && TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
-        && TargetSelection.TryFindEntity(frame, caster, out var entity)
-        && SummonerPolicy.Ready(frame, Addle, entity.IsHostile == true ? null : caster)
-        && TargetQuery.CanReach(frame, Addle.Key, entity, AttackRange);
 }

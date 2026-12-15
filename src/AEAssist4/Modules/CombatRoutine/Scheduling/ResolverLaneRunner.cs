@@ -140,12 +140,7 @@ internal sealed class ResolverLaneRunner(PlanCoordinator plan, SchedulerDiagnost
             && !(intent.Target.Kind == ActionTargetKind.ObjectId && (intent.Target.Value == frame.CurrentTarget.ObjectId
                 || intent.Target.Value == frame.Player.ObjectId)))
             return false;
-        for (var i = 0; i < catalog.Entries.Count; i++)
-        {
-            var entry = catalog.Entries[i];
-            if (entry.Key == intent.ActionKey)
-                return !CombatActionToggleGate.RequiresBurst(entry);
-        }
-        return false;
+        return catalog.TryGetEntry(intent.ActionKey, out var entry)
+            && !CombatActionToggleGate.RequiresBurst(entry);
     }
 }

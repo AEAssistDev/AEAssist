@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Jobs.Viper;
 using static AEAssist4.Jobs.Viper.ViperActions;
 using static AEAssist4.Jobs.Viper.ViperJobFacts;
@@ -19,6 +20,100 @@ internal static class ViperPolicy
     private const long TimelineBurstHoldMaxWaitMs = 35_000;
     private const int AoeThreshold = 3;
 
+    internal sealed class FrameCache
+    {
+        private long _trashSampledAtMs = long.MinValue;
+        private ulong _trashSessionId;
+        private ReadOnlyMemory<EntitySnapshot> _trashEntities;
+        private ulong _trashTargetId;
+        private DungeonPackMetrics _trashMetrics;
+        private long _raidSampledAtMs = long.MinValue;
+        private ulong _raidSessionId;
+        private ReadOnlyMemory<StatusSnapshot> _raidStatuses;
+        private ulong _raidTargetId;
+        private long _raidRemainingMs;
+
+        public void Reset()
+        {
+            _trashSampledAtMs = long.MinValue;
+            _trashSessionId = 0;
+            _trashEntities = default;
+            _trashTargetId = 0;
+            _trashMetrics = default;
+            _raidSampledAtMs = long.MinValue;
+            _raidSessionId = 0;
+            _raidStatuses = default;
+            _raidTargetId = 0;
+            _raidRemainingMs = 0;
+        }
+
+        public DungeonPackMetrics MeasureTrash(ICombatFrame frame, in EntitySnapshot target)
+        {
+            if (_trashSampledAtMs == frame.Header.SampledAtMs
+                && _trashSessionId == frame.Header.RuntimeSessionId
+                && _trashTargetId == target.ObjectId
+                && _trashEntities.Equals(frame.Entities))
+            {
+                return _trashMetrics;
+            }
+
+            var metrics = DungeonTrashQuery.Measure(frame, target);
+            _trashSampledAtMs = frame.Header.SampledAtMs;
+            _trashSessionId = frame.Header.RuntimeSessionId;
+            _trashTargetId = target.ObjectId;
+            _trashEntities = frame.Entities;
+            _trashMetrics = metrics;
+            return metrics;
+        }
+
+        public long ReadRaidBuffRemaining(ICombatFrame frame, ulong? targetObjectId)
+        {
+            var targetId = targetObjectId is > 0 ? targetObjectId.Value : 0UL;
+            if (_raidSampledAtMs == frame.Header.SampledAtMs
+                && _raidSessionId == frame.Header.RuntimeSessionId
+                && _raidTargetId == targetId
+                && _raidStatuses.Equals(frame.Statuses))
+            {
+                return _raidRemainingMs;
+            }
+
+            var remaining = RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId);
+            _raidSampledAtMs = frame.Header.SampledAtMs;
+            _raidSessionId = frame.Header.RuntimeSessionId;
+            _raidTargetId = targetId;
+            _raidStatuses = frame.Statuses;
+            _raidRemainingMs = remaining;
+            return remaining;
+        }
+    }
+
+    public static byte EvaluateDesiredPositional(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline = null,
+        FrameCache? cache = null)
+    {
+        if (frame.Encounter.InCombat != true
+            || frame.Encounter.IsPvp == true
+            || frame.Player.IsDead == true
+            || !TryState(frame, out var level, out var gauge)
+            || HasStatus(frame, TrueNorthStatus)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach)
+            || target.IsDead == true
+            || target.IsOmnidirectional == true)
+        {
+            return JobActionPositional.None;
+        }
+
+        var predicted = PickCombatGcd(frame, context, timeline, cache, level, in gauge, true, in target, native, forecast: true);
+        if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
+            return JobActionPositional.None;
+
+        return FrameQuery.Action(frame, predicted.Intent.ActionKey)?.ResolvedId is { } resolvedId
+            ? JobActionPositional.Of(resolvedId)
+            : JobActionPositional.None;
+    }
+
     private static ResolverResult CountdownPull(ICombatFrame frame, IResolverContext? context, long countdown)
     {
         if (countdown > CountdownLeadMs || !TryLevel(frame, out var level) || level < WrithingSnapLevel)
@@ -35,7 +130,7 @@ internal static class ViperPolicy
         return ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null)
+    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null, FrameCache? cache = null)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
             return CountdownPull(frame, context, countdown);
@@ -54,7 +149,7 @@ internal static class ViperPolicy
         if (bypassedOutOfCombatForPull && !allowCountdownZeroPull)
             return ResolverResult.NoDecision;
 
-        var result = PickCombatGcd(frame, context, timeline, level, in gauge, hasTarget, in target, native);
+        var result = PickCombatGcd(frame, context, timeline, cache, level, in gauge, hasTarget, in target, native, forecast: false);
         return bypassedOutOfCombatForPull && result.Outcome == ResolverOutcome.Execute
             ? ResolverResult.Execute(result.Intent with { PrePull = true })
             : result;
@@ -62,13 +157,15 @@ internal static class ViperPolicy
 
     private static ResolverResult PickCombatGcd(
         ICombatFrame frame,
-        IResolverContext? context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
+        FrameCache? cache,
         byte level,
         in ViperGauge gauge,
         bool hasTarget,
         in EntitySnapshot target,
-        ulong? native)
+        ulong? native,
+        bool forecast)
     {
         var aoeHits = CountAoeHits(frame);
         if (!hasTarget && aoeHits == 0)
@@ -84,7 +181,9 @@ internal static class ViperPolicy
 
         var aoe = aoeHits >= AoeThreshold || (!nativeMeleeBlocked && !meleeReach && aoeHits > 0);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, ViperSettings.DungeonSaveBurst, true);
-        var pack = hasTarget ? DungeonTrashQuery.Measure(frame, target) : default;
+        var pack = hasTarget
+            ? (cache is not null ? cache.MeasureTrash(frame, target) : DungeonTrashQuery.Measure(frame, target))
+            : default;
         var saveTrashBurst = hasTarget && pack.IsDungeonTrash && saveBurst;
         var packDying = saveTrashBurst && pack.IsDyingPack();
         var gcdMs = GcdDuration(frame);
@@ -107,11 +206,13 @@ internal static class ViperPolicy
         var inOwnBurst = reawakenedMs > 0
             || readyToReawakenMs > 0
             || FrameQuery.RecentlyUsedAction(frame, SerpentsIre.Key, 20_000);
-        var raid = ViperPartyBurst.Read(frame, hasTarget ? target : null, timeline, effectiveNowMs, inOwnBurst, gcdLeadMs);
+        var raid = ViperPartyBurst.Read(frame, hasTarget ? target : null, timeline, effectiveNowMs, inOwnBurst, gcdLeadMs,
+            cache?.ReadRaidBuffRemaining(frame, hasTarget ? target.ObjectId : null));
         var coilCap = level >= EnhancedRattleLevel ? RattlingCoilCap : BaseRattlingCoilCap;
 
         // 追击仍显示就绪，不代表宿主还有插槽。GCD 已转好时即使 0/0 空闲窗允许能力技，也要先推进战技。
-        var canWeaveFollowup = frame.Encounter.InCombat == true
+        var canWeaveFollowup = !forecast
+            && frame.Encounter.InCombat == true
             && frame.ExecutionWindow is { GcdRemainingMs: > 0, CanSubmitOgcd: true };
 
         // 1. 祖灵降临期间：只推进灵牙一式~四式与祖灵大蛇牙，并让每发传承能力技先落地；
@@ -122,12 +223,12 @@ internal static class ViperPolicy
                 && HasPendingLegacyReady(frame, level, gauge, target, withinFollowup, native))
                 return ResolverResult.NoDecision;
 
-            var reawakenGcd = PickReawakenedGcd(frame, level, gauge, target, withinMelee, native);
+            var reawakenGcd = PickReawakenedGcd(frame, level, gauge, target, withinMelee, native, forecast);
             if (reawakenGcd is { } gen)
                 return WeaponSkill(gen, hostile);
 
             return hasTarget
-                ? PickRangedFallback(frame, level, target, withinRanged, gauge, native, allowUncoiled: !packDying)
+                ? PickRangedFallback(frame, level, target, withinRanged, gauge, native, allowUncoiled: !packDying, forecast)
                 : ResolverResult.NoDecision;
         }
 
@@ -138,7 +239,7 @@ internal static class ViperPolicy
         // 3. 双刃盘蛇/盘蝰连段中途：必须先打完剩余盘蛇/盘蝰，避免被普通连击或飞蛇打断逻辑。
         if (gauge.DreadCombo != ViperDreadCombo.None)
         {
-            var followCoil = PickDreadFollowup(frame, gauge, huntersInstinctMs, swiftscaledMs, target, withinMelee, aoeHits, native);
+            var followCoil = PickDreadFollowup(frame, gauge, huntersInstinctMs, swiftscaledMs, target, withinMelee, aoeHits, native, forecast);
             if (followCoil is { } coil)
                 return WeaponSkill(coil, hostile);
         }
@@ -148,7 +249,7 @@ internal static class ViperPolicy
             or ViperDreadCombo.HuntersCoil or ViperDreadCombo.SwiftskinsCoil;
         if (!meleeReach && (!aoe || inCoilCombo))
             return hasTarget
-                ? PickRangedFallback(frame, level, target, withinRanged, gauge, native, allowUncoiled: !packDying)
+                ? PickRangedFallback(frame, level, target, withinRanged, gauge, native, allowUncoiled: !packDying, forecast)
                 : ResolverResult.NoDecision;
 
         // 5. 祖灵降临入窗：
@@ -173,7 +274,7 @@ internal static class ViperPolicy
             && !packDying
             && meleeReach
             && level >= ReawakenLevel
-            && Ready(frame, Reawaken)
+            && Ready(frame, Reawaken, forecast: forecast)
             && (dumpBeforeFightEnd
                 || readyToReawakenExpiring
                 || (buffsReadyForReawaken
@@ -187,8 +288,8 @@ internal static class ViperPolicy
         var viceState = FrameQuery.Action(frame, aoe ? Vicepit.Key : Vicewinder.Key);
         var viceNearCap = NearChargeCap(viceState, 3 * gcdMs);
         var coilAtCap = gauge.RattlingCoilStacks >= coilCap;
-        var viceAvailable = (aoe && level >= VicepitLevel && Ready(frame, Vicepit))
-            || (!aoe && level >= VicewinderLevel && ReadyOnTarget(frame, Vicewinder, target, withinMelee, native));
+        var viceAvailable = (aoe && level >= VicepitLevel && Ready(frame, Vicepit, forecast: forecast))
+            || (!aoe && level >= VicewinderLevel && ReadyOnTarget(frame, Vicewinder, target, withinMelee, native, forecast));
         var viceAllowedOnTrash = !saveTrashBurst || viceState is not { MaximumCharges: > 1 } || viceNearCap;
         var comboLast = frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
         var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
@@ -208,7 +309,7 @@ internal static class ViperPolicy
             && !packDying
             && !hasPendingPoised
             && gauge.RattlingCoilStacks > 0
-            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native)
+            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native, forecast)
             && (coilAtCap && (viceAvailable || FrameQuery.ActionReadySoon(frame, SerpentsIre.Key, 4 * gcdMs))
                 || dumpBeforeFightEnd
                 || downtimeSoon
@@ -244,22 +345,22 @@ internal static class ViperPolicy
             && !hasPendingPoised
             && gauge.RattlingCoilStacks > 0
             && (dumpBeforeFightEnd || downtimeSoon)
-            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native))
+            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native, forecast))
         {
             return IntentBuild.Gcd(UncoiledFury.Key, hostile);
         }
 
         // 9. 基础 1-2-3 动态连击（自动按锐牙与双 buff 剩余时长选择最优分支）。
-        var comboAction = PickBaseCombo(frame, level, aoe, target, withinMelee, comboLast, huntersInstinctMs, swiftscaledMs, native);
+        var comboAction = PickBaseCombo(frame, level, aoe, target, withinMelee, comboLast, huntersInstinctMs, swiftscaledMs, native, forecast);
         if (comboAction is { } nextCombo)
             return WeaponSkill(nextCombo, hostile);
 
-        return hasTarget && ReadyOnTarget(frame, WrithingSnap, target, withinRanged, native)
+        return hasTarget && ReadyOnTarget(frame, WrithingSnap, target, withinRanged, native, forecast)
             ? IntentBuild.Gcd(WrithingSnap.Key, hostile)
             : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null)
+    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null, FrameCache? cache = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -349,7 +450,8 @@ internal static class ViperPolicy
         var inOwnBurst = reawakenedMs > 0
             || readyToReawakenMs > 0
             || FrameQuery.RecentlyUsedAction(frame, SerpentsIre.Key, 20_000);
-        var raid = ViperPartyBurst.Read(frame, targetOpt, timeline, nowMs, inOwnBurst);
+        var raid = ViperPartyBurst.Read(frame, targetOpt, timeline, nowMs, inOwnBurst,
+            cachedRaidRemainingMs: cache?.ReadRaidBuffRemaining(frame, targetOpt?.ObjectId));
 
         var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(frame);
         var ireWindowReady = raid.RemainingMs > 0
@@ -362,7 +464,9 @@ internal static class ViperPolicy
             || fightRemainingMs <= 15_000;
 
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, ViperSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = hasTarget
+            ? (cache is not null ? cache.MeasureTrash(frame, target) : DungeonTrashQuery.Measure(frame, target))
+            : default;
         var packDying = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
 
         if (!frame.BurstDisabled
@@ -410,18 +514,19 @@ internal static class ViperPolicy
         bool withinRanged,
         in ViperGauge gauge,
         ulong? native,
-        bool allowUncoiled)
+        bool allowUncoiled,
+        bool forecast = false)
     {
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
         if (allowUncoiled
             && !HasPendingPoised(frame, level)
             && gauge.RattlingCoilStacks > 0
-            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native))
+            && ReadyOnTarget(frame, UncoiledFury, target, withinRanged, native, forecast))
         {
             return IntentBuild.Gcd(UncoiledFury.Key, hostile);
         }
 
-        return ReadyOnTarget(frame, WrithingSnap, target, withinRanged, native)
+        return ReadyOnTarget(frame, WrithingSnap, target, withinRanged, native, forecast)
             ? IntentBuild.Gcd(WrithingSnap.Key, hostile)
             : ResolverResult.NoDecision;
     }
@@ -432,19 +537,20 @@ internal static class ViperPolicy
         in ViperGauge gauge,
         in EntitySnapshot target,
         bool withinMelee,
-        ulong? native)
+        ulong? native,
+        bool forecast)
     {
-        if (level >= OuroborosLevel && gauge.AnguineTribute == 1 && ReadyOnTarget(frame, Ouroboros, target, withinMelee, native))
+        if (level >= OuroborosLevel && gauge.AnguineTribute == 1 && ReadyOnTarget(frame, Ouroboros, target, withinMelee, native, forecast))
             return Ouroboros;
 
         var maxTribute = level >= OuroborosLevel ? AnguineTributeCap : BaseAnguineTributeCap;
-        if (gauge.AnguineTribute == maxTribute && ReadyOnTarget(frame, FirstGeneration, target, withinMelee, native))
+        if (gauge.AnguineTribute == maxTribute && ReadyOnTarget(frame, FirstGeneration, target, withinMelee, native, forecast))
             return FirstGeneration;
-        if (gauge.AnguineTribute == maxTribute - 1 && ReadyOnTarget(frame, SecondGeneration, target, withinMelee, native))
+        if (gauge.AnguineTribute == maxTribute - 1 && ReadyOnTarget(frame, SecondGeneration, target, withinMelee, native, forecast))
             return SecondGeneration;
-        if (gauge.AnguineTribute == maxTribute - 2 && ReadyOnTarget(frame, ThirdGeneration, target, withinMelee, native))
+        if (gauge.AnguineTribute == maxTribute - 2 && ReadyOnTarget(frame, ThirdGeneration, target, withinMelee, native, forecast))
             return ThirdGeneration;
-        if (gauge.AnguineTribute == maxTribute - 3 && ReadyOnTarget(frame, FourthGeneration, target, withinMelee, native))
+        if (gauge.AnguineTribute == maxTribute - 3 && ReadyOnTarget(frame, FourthGeneration, target, withinMelee, native, forecast))
             return FourthGeneration;
 
         return null;
@@ -458,35 +564,36 @@ internal static class ViperPolicy
         in EntitySnapshot target,
         bool withinMelee,
         int aoeHits,
-        ulong? native)
+        ulong? native,
+        bool forecast)
     {
         switch (gauge.DreadCombo)
         {
             case ViperDreadCombo.Dreadwinder:
-                if (swiftscaledMs <= huntersInstinctMs && ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native))
+                if (swiftscaledMs <= huntersInstinctMs && ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native, forecast))
                     return SwiftskinsCoil;
-                return ReadyOnTarget(frame, HuntersCoil, target, withinMelee, native) ? HuntersCoil
-                    : ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native) ? SwiftskinsCoil : null;
+                return ReadyOnTarget(frame, HuntersCoil, target, withinMelee, native, forecast) ? HuntersCoil
+                    : ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native, forecast) ? SwiftskinsCoil : null;
 
             case ViperDreadCombo.HuntersCoil:
-                return ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native) ? SwiftskinsCoil : null;
+                return ReadyOnTarget(frame, SwiftskinsCoil, target, withinMelee, native, forecast) ? SwiftskinsCoil : null;
 
             case ViperDreadCombo.SwiftskinsCoil:
-                return ReadyOnTarget(frame, HuntersCoil, target, withinMelee, native) ? HuntersCoil : null;
+                return ReadyOnTarget(frame, HuntersCoil, target, withinMelee, native, forecast) ? HuntersCoil : null;
 
             case ViperDreadCombo.PitOfDread:
                 if (aoeHits <= 0)
                     return null;
-                if (swiftscaledMs <= huntersInstinctMs && Ready(frame, SwiftskinsDen))
+                if (swiftscaledMs <= huntersInstinctMs && Ready(frame, SwiftskinsDen, forecast: forecast))
                     return SwiftskinsDen;
-                return Ready(frame, HuntersDen) ? HuntersDen
-                    : Ready(frame, SwiftskinsDen) ? SwiftskinsDen : null;
+                return Ready(frame, HuntersDen, forecast: forecast) ? HuntersDen
+                    : Ready(frame, SwiftskinsDen, forecast: forecast) ? SwiftskinsDen : null;
 
             case ViperDreadCombo.HuntersDen:
-                return aoeHits > 0 && Ready(frame, SwiftskinsDen) ? SwiftskinsDen : null;
+                return aoeHits > 0 && Ready(frame, SwiftskinsDen, forecast: forecast) ? SwiftskinsDen : null;
 
             case ViperDreadCombo.SwiftskinsDen:
-                return aoeHits > 0 && Ready(frame, HuntersDen) ? HuntersDen : null;
+                return aoeHits > 0 && Ready(frame, HuntersDen, forecast: forecast) ? HuntersDen : null;
 
             default:
                 return null;
@@ -502,7 +609,8 @@ internal static class ViperPolicy
         uint comboLast,
         long huntersInstinctMs,
         long swiftscaledMs,
-        ulong? native)
+        ulong? native,
+        bool forecast)
     {
         if (aoe && level >= SteelMawLevel)
         {
@@ -510,11 +618,11 @@ internal static class ViperPolicy
             {
                 if (level >= AoeFinisherLevel)
                 {
-                    if (HasStatus(frame, GrimskinsVenomStatus) && Ready(frame, BloodiedMaw))
+                    if (HasStatus(frame, GrimskinsVenomStatus) && Ready(frame, BloodiedMaw, forecast: forecast))
                         return BloodiedMaw;
-                    if (Ready(frame, JaggedMaw))
+                    if (Ready(frame, JaggedMaw, forecast: forecast))
                         return JaggedMaw;
-                    if (Ready(frame, BloodiedMaw))
+                    if (Ready(frame, BloodiedMaw, forecast: forecast))
                         return BloodiedMaw;
                 }
             }
@@ -525,17 +633,17 @@ internal static class ViperPolicy
                     && (swiftscaledMs == 0
                         || (huntersInstinctMs > BuffRefreshHorizonMs && swiftscaledMs < BuffRefreshHorizonMs)
                         || (swiftscaledMs <= huntersInstinctMs && huntersInstinctMs >= BuffRefreshHorizonMs))
-                    && Ready(frame, SwiftskinsBite))
+                    && Ready(frame, SwiftskinsBite, forecast: forecast))
                     return SwiftskinsBite;
-                if (Ready(frame, HuntersBite))
+                if (Ready(frame, HuntersBite, forecast: forecast))
                     return HuntersBite;
-                if (Ready(frame, SwiftskinsBite))
+                if (Ready(frame, SwiftskinsBite, forecast: forecast))
                     return SwiftskinsBite;
             }
 
-            if (level >= ReavingMawLevel && HasStatus(frame, HonedReaversStatus) && Ready(frame, ReavingMaw))
+            if (level >= ReavingMawLevel && HasStatus(frame, HonedReaversStatus) && Ready(frame, ReavingMaw, forecast: forecast))
                 return ReavingMaw;
-            if (Ready(frame, SteelMaw))
+            if (Ready(frame, SteelMaw, forecast: forecast))
                 return SteelMaw;
         }
 
@@ -543,11 +651,11 @@ internal static class ViperPolicy
         {
             if (level >= FinisherLevel)
             {
-                if (HasStatus(frame, FlanksbaneVenomStatus) && ReadyOnTarget(frame, FlanksbaneFang, target, withinMelee, native))
+                if (HasStatus(frame, FlanksbaneVenomStatus) && ReadyOnTarget(frame, FlanksbaneFang, target, withinMelee, native, forecast))
                     return FlanksbaneFang;
-                if (ReadyOnTarget(frame, FlankstingStrike, target, withinMelee, native))
+                if (ReadyOnTarget(frame, FlankstingStrike, target, withinMelee, native, forecast))
                     return FlankstingStrike;
-                if (ReadyOnTarget(frame, FlanksbaneFang, target, withinMelee, native))
+                if (ReadyOnTarget(frame, FlanksbaneFang, target, withinMelee, native, forecast))
                     return FlanksbaneFang;
             }
         }
@@ -555,11 +663,11 @@ internal static class ViperPolicy
         {
             if (level >= FinisherLevel)
             {
-                if (HasStatus(frame, HindsbaneVenomStatus) && ReadyOnTarget(frame, HindsbaneFang, target, withinMelee, native))
+                if (HasStatus(frame, HindsbaneVenomStatus) && ReadyOnTarget(frame, HindsbaneFang, target, withinMelee, native, forecast))
                     return HindsbaneFang;
-                if (ReadyOnTarget(frame, HindstingStrike, target, withinMelee, native))
+                if (ReadyOnTarget(frame, HindstingStrike, target, withinMelee, native, forecast))
                     return HindstingStrike;
-                if (ReadyOnTarget(frame, HindsbaneFang, target, withinMelee, native))
+                if (ReadyOnTarget(frame, HindsbaneFang, target, withinMelee, native, forecast))
                     return HindsbaneFang;
             }
         }
@@ -573,17 +681,17 @@ internal static class ViperPolicy
                         && (HasStatus(frame, HindstungVenomStatus) || HasStatus(frame, HindsbaneVenomStatus)))
                     || (swiftscaledMs < huntersInstinctMs && !HasStatus(frame, FlankstungVenomStatus) && !HasStatus(frame, FlanksbaneVenomStatus)));
 
-            if (preferSwiftskin && ReadyOnTarget(frame, SwiftskinsSting, target, withinMelee, native))
+            if (preferSwiftskin && ReadyOnTarget(frame, SwiftskinsSting, target, withinMelee, native, forecast))
                 return SwiftskinsSting;
-            if (ReadyOnTarget(frame, HuntersSting, target, withinMelee, native))
+            if (ReadyOnTarget(frame, HuntersSting, target, withinMelee, native, forecast))
                 return HuntersSting;
-            if (ReadyOnTarget(frame, SwiftskinsSting, target, withinMelee, native))
+            if (ReadyOnTarget(frame, SwiftskinsSting, target, withinMelee, native, forecast))
                 return SwiftskinsSting;
         }
 
-        if (level >= ReavingFangsLevel && HasStatus(frame, HonedReaversStatus) && ReadyOnTarget(frame, ReavingFangs, target, withinMelee, native))
+        if (level >= ReavingFangsLevel && HasStatus(frame, HonedReaversStatus) && ReadyOnTarget(frame, ReavingFangs, target, withinMelee, native, forecast))
             return ReavingFangs;
-        return ReadyOnTarget(frame, SteelFangs, target, withinMelee, native) ? SteelFangs : null;
+        return ReadyOnTarget(frame, SteelFangs, target, withinMelee, native, forecast) ? SteelFangs : null;
     }
 
     private static bool HasPendingLegacyReady(
@@ -764,18 +872,28 @@ internal static class ViperPolicy
         return TryLevel(frame, out level) && frame.JobGauge?.Viper is not null;
     }
 
-    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, ulong? native = null) =>
-        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
-        && Accepts(action, id)
-        && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, action.Key), native);
+    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, ulong? native = null, bool forecast = false)
+    {
+        var state = FrameQuery.Action(frame, action.Key);
+        if (ActionReadyQuery.TryReadyResolved(state, action, frame.AoeDisabled, out var id)
+            && Accepts(action, id)
+            && ActionReadyQuery.AcceptsNativeTarget(state, native))
+            return true;
+
+        return forecast
+            && ActionReadyQuery.TryReadyByResolved(state, action,
+                Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future, native)
+            && Accepts(action, future);
+    }
 
     private static bool ReadyOnTarget(
         ICombatFrame frame,
         in ActionCatalogEntry action,
         in EntitySnapshot target,
         bool withinGeometryRange,
-        ulong? native = null) =>
-        Ready(frame, action, native) && CanReach(frame, action, target, withinGeometryRange);
+        ulong? native = null,
+        bool forecast = false) =>
+        Ready(frame, action, native, forecast) && CanReach(frame, action, target, withinGeometryRange);
 
     private static bool CanReach(
         ICombatFrame frame,

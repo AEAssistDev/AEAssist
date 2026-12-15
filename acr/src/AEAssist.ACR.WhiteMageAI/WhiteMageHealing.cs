@@ -54,7 +54,7 @@ internal sealed class WhiteMageHealing
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
-        in WhiteMageParty party,
+        WhiteMageParty party,
         WhiteMageGauge? gauge,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
@@ -110,7 +110,7 @@ internal sealed class WhiteMageHealing
 
     public ResolverResult? Ogcd(
         ICombatFrame frame,
-        in WhiteMageParty party,
+        WhiteMageParty party,
         bool heal,
         bool delayCaress,
         AcrTimelineView? timeline = null,
@@ -272,7 +272,7 @@ internal sealed class WhiteMageHealing
         return null;
     }
 
-    private static ResolverResult? TryDetonateBell(ICombatFrame frame, in WhiteMageParty party, bool incomingParty, long partyImpactMs)
+    private static ResolverResult? TryDetonateBell(ICombatFrame frame, WhiteMageParty party, bool incomingParty, long partyImpactMs)
     {
         var self = frame.Player.ObjectId;
         var bellRemaining = FrameQuery.OwnedStatusRemaining(frame, self, BellStatus);

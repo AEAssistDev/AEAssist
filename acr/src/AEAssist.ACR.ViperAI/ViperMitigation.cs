@@ -8,15 +8,12 @@ namespace AEAssist.ACR.ViperAI;
 /// <summary>响应宿主识别的团队伤害，在未覆盖牵制时对施法者自动施加牵制。</summary>
 internal static class ViperMitigation
 {
-    private const long MitigationApplicationMs = 650;
-
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
         if (!RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
-            || remaining <= MitigationApplicationMs
+            || remaining <= MeleeMitigationQuery.MitigationApplicationMs
             || !ViperPolicy.TryLevel(frame, out var level)
-            || level < FeintLevel
-            || RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, FeintStatus, remaining))
+            || level < FeintLevel)
         {
             return null;
         }
@@ -25,20 +22,13 @@ internal static class ViperMitigation
                 or ViperSerpentCombo.SecondLegacy
                 or ViperSerpentCombo.ThirdLegacy
                 or ViperSerpentCombo.FourthLegacy
-            && remaining > (frame.ExecutionWindow.GcdRemainingMs ?? 1_700) + MitigationApplicationMs + 600)
+            && remaining > (frame.ExecutionWindow.GcdRemainingMs ?? 1_700) + MeleeMitigationQuery.MitigationApplicationMs + 600)
         {
             return null;
         }
 
-        if (TargetSelection.Admit(frame, request.CasterObjectId) != TargetAdmission.Admitted
-            || !TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster))
-            return null;
-
-        var native = caster.IsHostile == true ? (ulong?)null : caster.ObjectId;
-        if (!ViperPolicy.Ready(frame, Feint, native))
-            return null;
-
-        var reachable = TargetQuery.CanReach(frame, Feint.Key, caster, FeintRange);
-        return reachable ? new MitigationAction(Feint.Key, ActionTarget.ForObjectId(caster.ObjectId)) : null;
+        return MeleeMitigationQuery.TrySelectFeint(frame, in request, in Feint, FeintRange, FeintStatus, out var action)
+            ? action
+            : null;
     }
 }

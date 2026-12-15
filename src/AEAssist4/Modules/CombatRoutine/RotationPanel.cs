@@ -320,7 +320,7 @@ internal sealed partial class RotationPanel
 
     private void DrawOverviewCastBlockerBanner()
     {
-        var combat = _combatRoutine.Snapshot;
+        var combat = _combatRoutine.OverviewState;
         if (combat.IsStopped || !combat.IsEnabled)
         {
             UiBanner.Warning(App.Loc("combat.why_stopped")); // 战斗调度处于停止或未启用状态
@@ -342,12 +342,12 @@ internal sealed partial class RotationPanel
             return;
         }
 
-        if (combat.Verdicts.LastFault is { } fault)
+        if (combat.LastFault is { } fault)
         {
             UiBanner.Error(App.Loc("combat.why_last_fault", fault.Kind, fault.Detail, fault.ExceptionType)); // 最近一次边界异常
             UiLayout.Spacer();
         }
-        else if (combat.Verdicts.LastSubmitFailure is { } fail)
+        else if (combat.LastSubmitFailure is { } fail)
         {
             UiBanner.Warning(App.Loc("combat.why_last_submit_fail", fail.Code, fail.ActionKey, fail.Lane, fail.CanSubmitGcd, fail.CanSubmitOgcd, fail.Source)); // 最近一次提交被拒
             UiLayout.Spacer();

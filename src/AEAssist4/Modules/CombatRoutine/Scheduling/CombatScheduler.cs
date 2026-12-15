@@ -26,6 +26,7 @@ public sealed class CombatScheduler
     private const int ExecutionHistoryCapacity = 64;
     private readonly AttemptLedger _attempts;
     private readonly ResolverLaneRunner _resolvers;
+    private readonly FrameRangeCheckCache _rangeChecks = new();
     // 包侧回调共用的可变帧视图，避免每帧对 CombatFrame 进行装箱。见 FrameView。
     private readonly FrameView _callbackFrame;
     // 缓存状态变化委托字段，保证稳态帧零分配。
@@ -73,7 +74,7 @@ public sealed class CombatScheduler
     private CombatScheduler(bool diagnosticsEnabled, IMemApiAction? actions, Action<ulong, long>? onLineOfSightBlocked = null)
     {
         _actions = actions;
-        _callbackFrame = new(actions, onLineOfSightBlocked);
+        _callbackFrame = new(actions, onLineOfSightBlocked, _rangeChecks);
         _diagnostics = new(diagnosticsEnabled);
         _plan = new(_diagnostics);
         _resolvers = new(_plan, _diagnostics);
@@ -104,6 +105,9 @@ public sealed class CombatScheduler
 
     // 最近一次裁决寄存器组的快照。门控关闭时为空，`DiagnosticsEnabled` 用于区分"门控关着"与"没有裁决"。
     public DebugVerdictSnapshot Verdicts => _diagnostics.Verdicts;
+    internal FrameRangeCheckCache RangeChecks => _rangeChecks;
+    internal FaultVerdict? LastFault => _diagnostics.LastFault;
+    internal SubmitFailureVerdict? LastSubmitFailure => _diagnostics.LastSubmitFailure;
     public PlanState PlanState => _plan.State;
     public PlanAbortReason PlanAbortReason => _plan.AbortReason;
     public PlanActivationSnapshot? ActivePlanSnapshot => _plan.Snapshot;
@@ -165,6 +169,7 @@ public sealed class CombatScheduler
         _lastGcdCycle = -1;
         ClearPendingAnimationLock();
         _pullWindow.Reset();
+        _rangeChecks.Clear();
         _diagnostics.SetCastSettleHoldOnly(false);
         _diagnostics.ResetGates();
         _epoch++;
@@ -446,7 +451,6 @@ public sealed class CombatScheduler
     //      窗口未开放是正常等待（静默跳过）；提交失败按错误码终止本帧，不 fallback。
     public ContractExecutionResult ExecuteFrame(in CombatFrame inputFrame, ExecutionHostState hostState, IActionExecutionHost host, IRotationCallbackHost? rotation, bool enabled, bool paused)
     {
-        _callbackFrame.BeginFrame();
         var burstDisabled = inputFrame.BurstDisabled || _settings?.BurstEnabled == false;
         var aoeDisabled = inputFrame.AoeDisabled || _settings?.AoeEnabled == false;
         var toggled = burstDisabled != inputFrame.BurstDisabled || aoeDisabled != inputFrame.AoeDisabled;
@@ -494,11 +498,18 @@ public sealed class CombatScheduler
         var decision = SelectIntent(in frame, in packageFrame, effectiveHostState, host, rotation, castGate);
         if (decision.StopFrame || decision.Intent is not { } intent)
         {
-            if (_diagnostics.Enabled && decision.Intent is null)
-                _diagnostics.EmitNoDecision(frame, effectiveHostState, decision.StopFrame, LastWindow, _plan.ActivePlan, _priority.Session);
+            if (_diagnostics.Enabled)
+            {
+                _diagnostics.EmitPlanTransition(_plan.ActivePlan, packageFrame.Header.SampledAtMs);
+                if (decision.Intent is null)
+                    _diagnostics.EmitNoDecision(frame, effectiveHostState, decision.StopFrame, LastWindow, _plan.ActivePlan, _priority.Session);
+            }
             return LastResult;
         }
-        return Commit(decision, intent, in packageFrame, effectiveHostState, host, rotation, castGate);
+        var result = Commit(decision, intent, in packageFrame, effectiveHostState, host, rotation, castGate);
+        if (_diagnostics.Enabled)
+            _diagnostics.EmitPlanTransition(_plan.ActivePlan, packageFrame.Header.SampledAtMs);
+        return result;
     }
 
     // 帧内意图决策结果：来源决定提交后的反馈路径（仅 Plan 来源能推进/失败 plan；优先级请求需记账）。
@@ -538,51 +549,13 @@ public sealed class CombatScheduler
         // 让位给 GCD 的 plan 步骤意图：只在"resolver 链没给出别的动作"时才用它（见下面的出口）。
         ActionIntent? deferredPlanIntent = null;
 
-        // Forced：外部强制动作，赢过一切（选择时已按窗口过滤）；InterruptPlan 策略下立即打断激活中的 plan。
-        var forced = _priority.Queue.Select(PriorityClass.Forced, LastWindow, _callbackFrame, castGate);
-        if (forced is not null)
+        if (TrySelectUpperLayerIntent(in frame, in packageFrame, hostState, host, rotation, castGate, out var upperDecision))
         {
-            if (forced.Template.InterruptionPolicy == PriorityInterruptionPolicy.InterruptPlan)
-                InterruptPlan(hostState.NowMs);
-            return new(forced.Intent, DecisionSource.ForcedRequest, forced, false);
+            _plan.ActivePlan?.CheckStepTimeout(packageFrame, hostState.NowMs, canAct: false, preempted: true);
+            return upperDecision;
         }
 
-        if (host is IManualActionExecutionHost manualHost
-            && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions, castGate) is { } manual)
-            return new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen);
-
-        // 宿主 utility：窗口未开放 = 正常等待（静默跳过，且后续 resolver 队列不参与——显式请求等待时不让填充动作插队）。
-        if (_priority.PendingUtility is { } utility && !castGate.Blocks(_callbackFrame, utility))
-            return ExecutionWindowGates.Allows(utility, LastWindow)
-                ? new(utility, DecisionSource.Utility, null, false)
-                : default;
-
-        // 减伤有明确截止时间；激活中的 plan 留到下一帧继续推进。
-        var mitigation = SelectMitigation(packageFrame, hostState, rotation, castGate);
-        if (mitigation.Intent is not null)
-            return mitigation;
-
-        if (_frameworkActionDecision is { } framework && LastWindow.PrePullOpenMs is not > 0)
-        {
-            var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
-            var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame,
-                hostState.HoldCasts || hostState.ForceCancelCast, hostState.KnockbackAtMs, _hasSubmittedAction);
-            if (selection is { } action && !castGate.Blocks(action.Intent.Kind, action.CastTimeMs, action.Intent.ActionKey, action.ActionId)
-                && PrepareFrameworkAction(frame, action) is { Intent: not null } prepared)
-                return prepared;
-            if (holdFrame)
-                return new(null, DecisionSource.FrameworkAction, null, true);
-        }
-
-        var stance = SelectTankStance(packageFrame, hostState);
-        if (stance.Intent is not null)
-            return stance;
-
-        if (_dutyActions is { } duty && !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
-            && duty.Select(packageFrame, LastWindow.CanSubmitGcd,
-                 ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState), hostState.GcdRemainingMs, _hasSubmittedAction,
-                 castGate: castGate) is { } dutyAction)
-            return DutyDecision(dutyAction);
+        _plan.ActivePlan?.CheckStepTimeout(packageFrame, hostState.NowMs, _plan.CanStepAct(hostState, LastWindow), preempted: false);
 
         // Plan：激活中的序列步骤在战斗相关时推进；已激活的 plan 即使战斗相关性消失也继续推进——
         // opener 在倒计时期间被激活，倒计时结束后 combatRelevant 变 false，但 plan 需要完成自己的序列。
@@ -647,6 +620,19 @@ public sealed class CombatScheduler
         if (_plan.ActivePlan is { State: PlanState.Active, AllowResolverFallback: false })
             return deferredPlanIntent is { } pending ? new(pending, DecisionSource.Plan, null, false) : default;
 
+        if (_plan.State == PlanState.Active
+            && deferredPlanIntent is null
+            && !LastWindow.ClosedForCycle
+            && _frameworkActionDecision is { } deferredFramework
+            && LastWindow.PrePullOpenMs is not > 0)
+        {
+            var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
+            if (deferredFramework.SelectDeferredUtility(packageFrame, allowOgcd) is { } deferredAction
+                && !castGate.Blocks(deferredAction.Intent.Kind, deferredAction.CastTimeMs, deferredAction.Intent.ActionKey, deferredAction.ActionId)
+                && PrepareFrameworkAction(frame, deferredAction) is { Intent: not null } preparedDeferred)
+                return preparedDeferred;
+        }
+
         // 双方脱战时先做 Pull 准备，主动攻击可继续运行常规队列。倒计时期间改由常规队列提交显式声明的预拉动作。
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
@@ -672,6 +658,84 @@ public sealed class CombatScheduler
         }
         // resolver 链没给出动作：把刚才给 GCD 让位的那一步交出去。这一帧它只是排在 GCD 后面，没有被丢掉。
         return deferredPlanIntent is { } deferred ? new(deferred, DecisionSource.Plan, null, false) : default;
+    }
+
+    private bool TrySelectUpperLayerIntent(in CombatFrame frame, in CombatFrame packageFrame, ExecutionHostState hostState,
+        IActionExecutionHost host, IRotationCallbackHost? rotation, CastSubmissionGate castGate, out FrameDecision decision)
+    {
+        // Forced：外部强制动作，赢过一切（选择时已按窗口过滤）；InterruptPlan 策略下立即打断激活中的 plan。
+        var forced = _priority.Queue.Select(PriorityClass.Forced, LastWindow, _callbackFrame, castGate);
+        if (forced is not null)
+        {
+            if (forced.Template.InterruptionPolicy == PriorityInterruptionPolicy.InterruptPlan)
+                InterruptPlan(hostState.NowMs);
+            decision = new(forced.Intent, DecisionSource.ForcedRequest, forced, false);
+            return true;
+        }
+
+        if (host is IManualActionExecutionHost manualHost
+            && _manualActions.Select(LastWindow, hostState, manualHost, _attempts, _actions, castGate) is { } manual)
+        {
+            decision = new(manual.Intent, DecisionSource.ManualAction, null, false, FrozenAction: manual.Frozen);
+            return true;
+        }
+
+        // 宿主 utility：窗口未开放 = 正常等待（静默跳过，且后续 resolver 队列不参与——显式请求等待时不让填充动作插队）。
+        if (_priority.PendingUtility is { } utility && !castGate.Blocks(_callbackFrame, utility))
+        {
+            decision = ExecutionWindowGates.Allows(utility, LastWindow)
+                ? new(utility, DecisionSource.Utility, null, false)
+                : default;
+            return true;
+        }
+
+        // 减伤有明确截止时间；激活中的 plan 留到下一帧继续推进。
+        var mitigation = SelectMitigation(packageFrame, hostState, rotation, castGate);
+        if (mitigation.Intent is not null)
+        {
+            decision = mitigation;
+            return true;
+        }
+
+        if (_frameworkActionDecision is { } framework && LastWindow.PrePullOpenMs is not > 0)
+        {
+            var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
+            var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame,
+                hostState.HoldCasts || hostState.ForceCancelCast, hostState.KnockbackAtMs, _hasSubmittedAction,
+                suppressInterrupt: rotation?.HasDeclaredSetting("auto-interrupt") == true,
+                suppressCleanse: rotation?.HasDeclaredSetting("esuna") == true,
+                urgentOnly: _plan.State == PlanState.Active);
+            if (selection is { } action && !castGate.Blocks(action.Intent.Kind, action.CastTimeMs, action.Intent.ActionKey, action.ActionId)
+                && PrepareFrameworkAction(frame, action) is { Intent: not null } prepared)
+            {
+                decision = prepared;
+                return true;
+            }
+            if (holdFrame)
+            {
+                decision = new(null, DecisionSource.FrameworkAction, null, true);
+                return true;
+            }
+        }
+
+        var stance = SelectTankStance(packageFrame, hostState);
+        if (stance.Intent is not null)
+        {
+            decision = stance;
+            return true;
+        }
+
+        if (_dutyActions is { } duty && !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
+            && duty.Select(packageFrame, LastWindow.CanSubmitGcd,
+                 ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState), hostState.GcdRemainingMs, _hasSubmittedAction,
+                 castGate: castGate) is { } dutyAction)
+        {
+            decision = DutyDecision(dutyAction);
+            return true;
+        }
+
+        decision = default;
+        return false;
     }
 
     private FrameDecision SelectMitigation(in CombatFrame frame, in ExecutionHostState hostState, IRotationCallbackHost? rotation,
@@ -737,25 +801,19 @@ public sealed class CombatScheduler
         if (selection is not { } action)
             return null;
 
-        var entries = rotation.ActionCatalog.Entries;
-        for (var index = 0; index < entries.Count; index++)
-        {
-            var entry = entries[index];
-            if (entry.Key != action.ActionKey || entry.Kind != ActionKind.Ogcd)
-                continue;
-            var ready = entry.TargetCompatibility == ActionTargetCompatibility.Friendly && action.Target.Kind == ActionTargetKind.ObjectId
-                ? FrameQuery.ActionReadyForExplicitTarget(frame, action.ActionKey)
-                : FrameQuery.ActionReady(frame, action.ActionKey);
-            if (!ready)
-                return null;
-            var intent = new ActionIntent(action.ActionKey, ActionKind.Ogcd, ActionLane.Ogcd, action.Target,
-                DeadlineMs: IncomingDamageMitigation.Deadline(request),
-                Source: tankBuster ? "tank-buster-mitigation" : "mitigation");
-            if (castGate.Blocks(_callbackFrame, intent))
-                return null;
-            return new(intent, source, null, false, incoming, MitigationPreparation: action.IsPreparation);
-        }
-        return null;
+        if (!rotation.ActionCatalog.TryGetEntry(action.ActionKey, out var entry) || entry.Kind != ActionKind.Ogcd)
+            return null;
+        var ready = entry.TargetCompatibility == ActionTargetCompatibility.Friendly && action.Target.Kind == ActionTargetKind.ObjectId
+            ? FrameQuery.ActionReadyForExplicitTarget(frame, action.ActionKey)
+            : FrameQuery.ActionReady(frame, action.ActionKey);
+        if (!ready)
+            return null;
+        var intent = new ActionIntent(action.ActionKey, ActionKind.Ogcd, ActionLane.Ogcd, action.Target,
+            DeadlineMs: IncomingDamageMitigation.Deadline(request),
+            Source: tankBuster ? "tank-buster-mitigation" : "mitigation");
+        if (castGate.Blocks(_callbackFrame, intent))
+            return null;
+        return new(intent, source, null, false, incoming, MitigationPreparation: action.IsPreparation);
     }
 
     private FrameDecision SelectTankStance(in CombatFrame frame, in ExecutionHostState state) =>
@@ -1101,7 +1159,8 @@ public sealed class CombatScheduler
             ExecutionWindow = LastWindow,
             AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
             ExecutionHistory = _attempts.Snapshot(),
-            PriorityRequestHistory = _priority.Queue.Snapshot()
+            PriorityRequestHistory = _priority.Queue.Snapshot(),
+            HoldCasts = holdCasts || frame.HoldCasts
         };
         // 就地刷新共用视图：所有包侧回调都用它，避免按值装箱。
         _callbackFrame.Update(in view, holdCasts);
@@ -1125,9 +1184,8 @@ public sealed class CombatScheduler
         _plan.ActivePlan?.Initialize(packageFrame, hostState.NowMs);
         // 倒计时观测排在边界之前：取消倒计时会让整条 opener 结束，预算不该再多烧一帧。
         _plan.ObserveCountdown(packageFrame, hostState.NowMs);
-        // canAct 只回答"物理上能不能动"；"轮到我了吗"（倒计时偏移、在途 attempt）由状态机自己在
-        // CheckBoundaries 里叠加，所以这里不重复判 eligibility。
-        _plan.ActivePlan?.CheckBoundaries(packageFrame, hostState.NowMs, _plan.CanStepAct(hostState, LastWindow));
+        // 全局截止时间在生命周期检查；步骤超时预算延后到确认未被上层决策抢占后计算。
+        _plan.ActivePlan?.CheckDeadline(hostState.NowMs);
         if (rotation == null)
             return;
         try { rotation.OnUpdate(_callbackFrame, _epoch); }

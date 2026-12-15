@@ -6,13 +6,46 @@ using static AEAssist4.Jobs.Paladin.PaladinJobFacts;
 
 namespace AEAssist.ACR.PaladinAI;
 
-/// <summary>按游戏连击、实际范围命中数、战逃/安魂窗与时间轴状态选择骑士动作（纯优先级链，热路径零堆分配）。</summary>
-internal static class PaladinPolicy
+/// <summary>按游戏连击、实际范围命中数、战逃/安魂窗与时间轴状态选择骑士动作（纯优先级链，单帧缓存怪群与近战目标统计）。</summary>
+internal sealed class PaladinPolicy
 {
+    private const long NeverMs = long.MinValue;
     private const long ProcMarginMs = 250;
     private const long ShieldLobLeadMs = 500;
     private const long HolySpiritLeadMs = 1_500;
     private const long FightOrFlightHoldWindowMs = 2_000;
+
+    private long _nearbySampledAtMs = NeverMs;
+    private ulong _nearbyRuntimeSessionId;
+    private long _nearbySamplerGeneration;
+    private bool _nearbyAoeDisabled;
+    private System.Numerics.Vector3? _nearbyPlayerPosition;
+    private ReadOnlyMemory<EntitySnapshot> _nearbyEntities;
+    private int _nearbyHits;
+
+    private long _packSampledAtMs = NeverMs;
+    private ulong _packRuntimeSessionId;
+    private long _packSamplerGeneration;
+    private ulong _packTargetObjectId;
+    private uint? _packTargetCurrentHp;
+    private uint? _packTargetMaxHp;
+    private bool? _packTargetIsBoss;
+    private bool? _packTargetIsDummy;
+    private bool? _packIsDungeon;
+    private bool? _packInBossBattle;
+    private ReadOnlyMemory<EntitySnapshot> _packEntities;
+    private DungeonPackMetrics _packMetrics;
+
+    public void Reset()
+    {
+        _nearbySampledAtMs = NeverMs;
+        _nearbyEntities = default;
+        _nearbyHits = 0;
+        _packSampledAtMs = NeverMs;
+        _packTargetObjectId = 0;
+        _packEntities = default;
+        _packMetrics = default;
+    }
 
     private static readonly PriorityRule<PaladinGcdContext>[] GcdRules =
     [
@@ -44,14 +77,14 @@ internal static class PaladinPolicy
         new("pld.ogcd.intervene", OgcdIntervene),
     ];
 
-    public static ResolverResult Gcd(
+    public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
-    public static ResolverResult Gcd(
+    public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline,
@@ -86,7 +119,7 @@ internal static class PaladinPolicy
             || HasStatus(frame, BladeOfHonorReadyStatus)
             || FrameQuery.RecentlyUsedAction(frame, FightOrFlight.Key, 20_000);
         var raid = PaladinPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
-        var hits = NearbyTargets(frame);
+        var hits = GetNearbyTargets(frame);
 
         var ctx = new PaladinGcdContext(
             frame,
@@ -113,14 +146,14 @@ internal static class PaladinPolicy
         return PriorityChain.Evaluate<PaladinGcdContext>(GcdRules, in ctx, out matchedRuleId);
     }
 
-    public static ResolverResult Ogcd(
+    public ResolverResult Ogcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
         MotionStateTracker? motion = null) =>
         Ogcd(frame, context, timeline, out _, motion);
 
-    public static ResolverResult Ogcd(
+    public ResolverResult Ogcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline,
@@ -143,7 +176,7 @@ internal static class PaladinPolicy
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var melee = CanReach(frame, FastBlade, target, withinMeleeRange);
-        var hits = NearbyTargets(frame);
+        var hits = GetNearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
@@ -158,7 +191,7 @@ internal static class PaladinPolicy
             || FrameQuery.RecentlyUsedAction(frame, FightOrFlight.Key, 20_000);
         var raid = PaladinPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
         var isSettled = motion?.IsSettled(frame, 1_000) ?? (frame.Player.IsMoving != true);
-        var pack = target is { } targetEntity ? DungeonTrashQuery.Measure(frame, in targetEntity) : default;
+        var pack = GetPackMetrics(frame, target);
         var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, PaladinSettings.DungeonSaveBurst, true)
             && pack.IsDyingPack();
 
@@ -707,6 +740,63 @@ internal static class PaladinPolicy
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
+
+    private int GetNearbyTargets(ICombatFrame frame)
+    {
+        if (_nearbySampledAtMs == frame.Header.SampledAtMs
+            && _nearbyRuntimeSessionId == frame.Header.RuntimeSessionId
+            && _nearbySamplerGeneration == frame.Header.SamplerGeneration
+            && _nearbyAoeDisabled == frame.AoeDisabled
+            && _nearbyPlayerPosition == frame.Player.PositionYalms
+            && _nearbyEntities.Equals(frame.Entities))
+        {
+            return _nearbyHits;
+        }
+
+        _nearbyHits = NearbyTargets(frame);
+        _nearbySampledAtMs = frame.Header.SampledAtMs;
+        _nearbyRuntimeSessionId = frame.Header.RuntimeSessionId;
+        _nearbySamplerGeneration = frame.Header.SamplerGeneration;
+        _nearbyAoeDisabled = frame.AoeDisabled;
+        _nearbyPlayerPosition = frame.Player.PositionYalms;
+        _nearbyEntities = frame.Entities;
+        return _nearbyHits;
+    }
+
+    private DungeonPackMetrics GetPackMetrics(ICombatFrame frame, EntitySnapshot? target)
+    {
+        if (target is not { } targetEntity)
+            return default;
+
+        if (_packSampledAtMs == frame.Header.SampledAtMs
+            && _packRuntimeSessionId == frame.Header.RuntimeSessionId
+            && _packSamplerGeneration == frame.Header.SamplerGeneration
+            && _packTargetObjectId == targetEntity.ObjectId
+            && _packTargetCurrentHp == targetEntity.CurrentHp
+            && _packTargetMaxHp == targetEntity.MaxHp
+            && _packTargetIsBoss == targetEntity.IsBoss
+            && _packTargetIsDummy == targetEntity.IsDummy
+            && _packIsDungeon == frame.Encounter.IsDungeon
+            && _packInBossBattle == frame.Encounter.InBossBattle
+            && _packEntities.Equals(frame.Entities))
+        {
+            return _packMetrics;
+        }
+
+        _packMetrics = DungeonTrashQuery.Measure(frame, in targetEntity);
+        _packSampledAtMs = frame.Header.SampledAtMs;
+        _packRuntimeSessionId = frame.Header.RuntimeSessionId;
+        _packSamplerGeneration = frame.Header.SamplerGeneration;
+        _packTargetObjectId = targetEntity.ObjectId;
+        _packTargetCurrentHp = targetEntity.CurrentHp;
+        _packTargetMaxHp = targetEntity.MaxHp;
+        _packTargetIsBoss = targetEntity.IsBoss;
+        _packTargetIsDummy = targetEntity.IsDummy;
+        _packIsDungeon = frame.Encounter.IsDungeon;
+        _packInBossBattle = frame.Encounter.InBossBattle;
+        _packEntities = frame.Entities;
+        return _packMetrics;
+    }
 
     private static int NearbyTargets(ICombatFrame frame)
     {

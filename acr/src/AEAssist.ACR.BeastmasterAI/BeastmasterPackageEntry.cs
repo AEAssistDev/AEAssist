@@ -87,7 +87,7 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
             })
             .Resolver(ResolverLane.Ogcd, "beastmaster-ogcd", (frame, context) =>
             {
-                var result = BeastmasterPolicy.Ogcd(frame, context, _timeline, _timelineSource?.Current);
+                var result = BeastmasterPolicy.Ogcd(frame, context, _timeline, _timelineSource?.Current, defense);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "bst-ogcd", in result);
                 return result;
             });

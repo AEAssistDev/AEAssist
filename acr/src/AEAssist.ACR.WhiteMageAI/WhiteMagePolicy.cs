@@ -11,6 +11,7 @@ internal sealed class WhiteMagePolicy
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
+    private readonly WhiteMageParty _party = new();
     private long _lastObservedSampledAtMs = NeverMs;
     private long _combatStartSampledAtMs = NeverMs;
 
@@ -34,6 +35,7 @@ internal sealed class WhiteMagePolicy
     public void Reset()
     {
         Healing.Reset();
+        _party.Invalidate();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
@@ -93,7 +95,8 @@ internal sealed class WhiteMagePolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var allies = new WhiteMageParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
         var esuna = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Esuna, true);
@@ -118,7 +121,7 @@ internal sealed class WhiteMagePolicy
 
         // 关闭移动蓝花后，移动时仅满蓝花可用于攒血百合。输出侧仍检查血百合是否已满。
         var allowLilyForDamage = !(heal && Healing.StackPlenary.Active)
-            && (frame.Player.IsMoving != true || lilies is { Lily: >= LilyCap } || movingLily);
+            && (!FrameQuery.CannotHardcast(frame) || lilies is { Lily: >= LilyCap } || movingLily);
         if (WhiteMageDamage.Gcd(frame, level, lilies, _timeline, timelineNowMs, allowLilyForDamage, dungeonSaveBurst) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
             return damageGcd;
 
@@ -140,7 +143,8 @@ internal sealed class WhiteMagePolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var allies = new WhiteMageParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var timelineNowMs = GetTimelineNowMs(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
@@ -172,7 +176,7 @@ internal sealed class WhiteMagePolicy
         ActionReadyQuery.IsReady(frame, entry);
 
     internal static bool CanCast(ICombatFrame frame, ActionCatalogEntry entry) =>
-        Ready(frame, entry) && (frame.Player.IsMoving != true
+        Ready(frame, entry) && (!FrameQuery.CannotHardcast(frame)
             || FrameQuery.Action(frame, entry.Key) is { CastTimeMs: 0 }
             || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus));
 

@@ -6,17 +6,17 @@
 
 ## 直属类型
 
-`Program.cs` 为顶层入口，声明基准场景、判定接口与模型：`Scenario`、`IFrameScenario`、`IScenarioReport`、`IScenarioFrameClass`、`PublisherScenario`、`TimelineScenario`、`GeometryScenario`、`ActionLookupScenario`、`StatusLookupScenario`、`RotationDecisionScenario`、`ReplacementScenario`、`RotationUiPublishScenario`、`HotkeyIdleScenario`、`StatusLayout`、`LookupSource`、`NoopBindingDispatcher`、`NoInput`、`BenchmarkJsonOptions`、`BenchmarkArtifact`、`BenchmarkProfile`、`BaselineFile`、`BaselineProfile`、`BenchmarkOptions`。
+`Program.cs` 为顶层入口，声明基准场景、判定接口与模型：`Scenario`、`IFrameScenario`、`IScenarioReport`、`IScenarioFrameClass`、`PublisherScenario`、`TimelineScenario`、`GeometryScenario`、`ActionLookupScenario`、`StatusLookupScenario`、`RotationDecisionScenario`、`ReplacementScenario`、`RotationUiPublishScenario`、`HotkeyIdleScenario`、`HighDensityRaidScenario`、`StatusLayout`、`LookupSource`、`NoopBindingDispatcher`、`NoInput`、`BenchmarkJsonOptions`、`BenchmarkArtifact`、`BenchmarkProfile`、`BaselineFile`、`BaselineProfile`、`BenchmarkOptions`。
 
 ## 目录
 
 | 目录 | 职责 |
 |---|---|
-| `Assets/` | 38 档每帧分配基线 `benchmark-baseline.json`（从仓库源路径读取） |
+| `Assets/` | 40 档每帧分配基线 `benchmark-baseline.json`（从仓库源路径读取） |
 
 ## 基准覆盖
 
-共 38 档（`Program.cs` 顶层的 `profiles` 数组），包含 15 档调度器/发布器/几何/查表/时间轴/作者 UI（`rotation ui publish` cap `16 B/frame`、`hotkeys idle` cap `16 B/frame`、`priority replacement` cap `800 B/frame`）及全部 23 个职业的决策热路径：
+共 40 档（`Program.cs` 顶层的 `profiles` 数组），包含 17 档调度器/发布器/几何/查表/时间轴/作者 UI/高密度团队场景（`rotation ui publish` cap `16 B/frame`、`hotkeys idle` cap `16 B/frame`、`priority replacement` cap `800 B/frame`，以及由 `HighDensityRaidScenario` 驱动的 `multi-target AoE targeting & mitigation` 与 `8-party healer & raid-buff decisions` 2 档，cap 均为 `32 B/frame`）及全部 23 个职业的决策热路径：
 - `<job> decisions`（覆盖全部 23 个职业：诗人、机工士、绘灵法师、白魔法师、战士、骑士、暗黑骑士、绝枪战士、学者、占星术士、贤者、舞者、黑魔法师、召唤师、赤魔法师、武僧、龙骑士、忍者、武士、钐镰客、蝰蛇剑士、青魔法师、驯兽师，每档 cap `64 B/frame`）：均由 `RotationDecisionScenario` 通过可复用 `FrameView` 测量真实决策调用的每帧分配。
 
 ## 回归判定

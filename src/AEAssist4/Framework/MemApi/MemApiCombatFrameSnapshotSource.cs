@@ -706,6 +706,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             FateId = sampleTargetActivity ? ReadFateId(gameObject.Address) : null,
             IsHuntMark = sampleTargetActivity && battleChara is not null && isDummy != true
                 ? data.IsHuntMark(gameObject.BaseId, battleChara.NameId) : null,
+            IsOmnidirectional = sampleTargetActivity && battleChara is not null && gameObject.BaseId != 0
+                ? data.IsOmnidirectional(gameObject.BaseId) : null,
             IsTreasureHuntEnemy = sampleTargetActivity
                 ? ReadTreasureHuntMarker(gameObject.Address) : null,
             AttackMarkerNumber = NativeTargetMarkers.AttackNumberOf(targetMarkers, markerTargetId),

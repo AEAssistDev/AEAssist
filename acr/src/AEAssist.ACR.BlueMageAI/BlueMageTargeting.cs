@@ -3,6 +3,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.BlueMage;
+using static AEAssist4.Jobs.BlueMage.BlueMageActions;
 using static AEAssist4.Jobs.BlueMage.BlueMageJobFacts;
 
 namespace AEAssist.ACR.BlueMageAI;
@@ -23,6 +24,7 @@ internal sealed class BlueMageTargeting(BlueMagePolicy policy)
 
         var actions = BlueMageActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
+            && HasReadyAreaOgcd(frame)
             && BestTarget(frame, context, targets, actions, weave: true) is { IsValid: true } ogcd)
         {
             return ogcd;
@@ -30,6 +32,20 @@ internal sealed class BlueMageTargeting(BlueMagePolicy policy)
 
         return BestTarget(frame, context, targets, actions, weave: false);
     }
+
+    private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
+        BlueMagePolicy.Ready(frame, Nightbloom)
+        || BlueMagePolicy.Ready(frame, BothEnds)
+        || BlueMagePolicy.Ready(frame, SeaShanty)
+        || BlueMagePolicy.Ready(frame, BeingMortal)
+        || BlueMagePolicy.Ready(frame, Surpanakha)
+        || BlueMagePolicy.Ready(frame, ShockStrike)
+        || BlueMagePolicy.Ready(frame, GlassDance)
+        || BlueMagePolicy.Ready(frame, JKick)
+        || BlueMagePolicy.Ready(frame, Quasar)
+        || BlueMagePolicy.Ready(frame, Eruption)
+        || BlueMagePolicy.Ready(frame, FeatherRain)
+        || BlueMagePolicy.Ready(frame, PhantomFlurry);
 
     private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
@@ -48,6 +64,9 @@ internal sealed class BlueMageTargeting(BlueMagePolicy policy)
                 if (circle.Contains(enemy))
                     hits++;
             }
+
+            if (hits < 2)
+                continue;
 
             var intent = weave
                 ? policy.PickOgcd(frame, candidate.Entity, hits, context)

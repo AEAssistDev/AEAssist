@@ -73,6 +73,8 @@ public static class TimelineJobLowering
             var burstWindows = ParseBurstPlanWindows(burstPlanEl, mergedSchedule?.LengthMs, origin);
             if (mergedSchedule is not null)
                 mergedSchedule = mergedSchedule.WithBurstWindows(burstWindows);
+            else if (burstWindows.Length > 0)
+                mergedSchedule = new TimelineSchedule(burstWindows[^1].EndMs, [], [], [], burstWindows, []);
 
             if (LowerBurstPlan(burstWindows) is { } burstBranch)
                 branches.Add(burstBranch);

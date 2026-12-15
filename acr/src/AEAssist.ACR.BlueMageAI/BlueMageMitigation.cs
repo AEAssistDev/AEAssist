@@ -9,33 +9,53 @@ namespace AEAssist.ACR.BlueMageAI;
 internal sealed class BlueMageMitigation
 {
     private const long MinimumCastMitigationLeadMs = 2_200;
-    private const long MitigationApplicationMs = 650;
     private long? _impactAtMs;
+    private long _impactRecordedAtSampleMs = long.MinValue;
     private ulong _caster;
 
-    public void Reset() => _impactAtMs = null;
+    public void Reset()
+    {
+        _impactAtMs = null;
+        _impactRecordedAtSampleMs = long.MinValue;
+        _caster = 0;
+    }
 
     public MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        Reset();
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        if (remaining <= MitigationApplicationMs || !BlueMagePolicy.TryLevel(frame, out var level)
-            || Covered(frame, request.CasterObjectId, remaining))
-            return null;
+        if (frame.Header.SampledAtMs != _impactRecordedAtSampleMs
+            && _impactAtMs is { } prevImpact
+            && prevImpact <= frame.Header.SampledAtMs)
+        {
+            _impactAtMs = null;
+            _caster = 0;
+        }
 
-        if (level >= AddleLevel && CanAddle(frame, request.CasterObjectId))
-            return new(Addle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
+        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, in request, out var remaining)
+            || remaining <= CasterMitigationQuery.MitigationApplicationMs
+            || !BlueMagePolicy.TryLevel(frame, out var level)
+            || Covered(frame, request.CasterObjectId, remaining))
+        {
+            return null;
+        }
+
+        if (level >= AddleLevel
+            && CasterMitigationQuery.TrySelectAddle(frame, in request, in Addle, AddleStatus, AttackRange, out var addle))
+        {
+            return addle;
+        }
 
         var available = remaining - (frame.ExecutionWindow.GcdRemainingMs ?? 0);
-        if (available <= MitigationApplicationMs || request.MarkerKind == DamageMarkerKind.TankBuster
+        if (available <= CasterMitigationQuery.MitigationApplicationMs || request.MarkerKind == DamageMarkerKind.TankBuster
             || !BlueMagePolicy.Ready(frame, Gobskin, forecast: true)
             || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GobskinStatus) is > 0)
             return null;
 
         _impactAtMs = request.ImpactAtMs;
+        _impactRecordedAtSampleMs = frame.Header.SampledAtMs;
         _caster = request.CasterObjectId;
         // 正常穿插窗结束后往往已不足两秒读条。复活优先，且不预支尚未生效的即刻咏唱。
         if (!CanCastGobskin(frame, available)
+            && !frame.HoldCasts
             && level >= SwiftcastLevel && BlueMagePolicy.Ready(frame, Swiftcast)
             && !BlueMageHealing.NeedsSwiftcastForRaise(frame)
             && !BlueMagePolicy.HasStatus(frame, WaningNocturneStatus)
@@ -56,17 +76,11 @@ internal sealed class BlueMageMitigation
 
     private static bool CanCastGobskin(ICombatFrame frame, long available) =>
         BlueMagePolicy.HasStatus(frame, SwiftcastStatus)
-            ? available > MitigationApplicationMs
-            : frame.Player.IsMoving != true && available >= MinimumCastMitigationLeadMs;
+            ? available > CasterMitigationQuery.MitigationApplicationMs
+            : !FrameQuery.CannotHardcast(frame) && available >= MinimumCastMitigationLeadMs;
 
     private static bool Covered(ICombatFrame frame, ulong caster, long remaining) =>
         RangedMitigationQuery.IsStatusCoveringImpact(frame, caster, AddleStatus, remaining)
         || RangedMitigationQuery.IsStatusCoveringImpact(frame, frame.Player.ObjectId, DiamondbackStatus, remaining)
         || RangedMitigationQuery.IsStatusCoveringImpact(frame, frame.Player.ObjectId, GobskinStatus, remaining);
-
-    private static bool CanAddle(ICombatFrame frame, ulong caster) =>
-        TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
-        && TargetSelection.TryFindEntity(frame, caster, out var entity)
-        && BlueMagePolicy.Ready(frame, Addle, entity.IsHostile == true ? null : caster)
-        && TargetQuery.CanReach(frame, Addle.Key, in entity, AttackRange);
 }

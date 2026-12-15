@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Jobs.Monk;
 using static AEAssist4.Jobs.Monk.MonkActions;
 using static AEAssist4.Jobs.Monk.MonkJobFacts;
@@ -41,6 +42,16 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     private bool _solarOpen;
     private MonkNadi _prevNadi;
     private BlitzTargetKind _pendingBlitzKind;
+    private long _trashCacheSampledAtMs = long.MinValue;
+    private ulong _trashCacheSessionId;
+    private ReadOnlyMemory<EntitySnapshot> _trashCacheEntities;
+    private ulong _trashCacheTargetId;
+    private DungeonPackMetrics _trashCacheValue;
+    private long _raidCacheSampledAtMs = long.MinValue;
+    private ulong _raidCacheSessionId;
+    private ReadOnlyMemory<StatusSnapshot> _raidCacheStatuses;
+    private ulong _raidCacheTargetId;
+    private long _raidCacheRemainingMs;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -73,6 +84,16 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         _solarOpen = false;
         _prevNadi = MonkNadi.None;
         _pendingBlitzKind = BlitzTargetKind.None;
+        _trashCacheSampledAtMs = long.MinValue;
+        _trashCacheSessionId = 0;
+        _trashCacheEntities = default;
+        _trashCacheTargetId = 0;
+        _trashCacheValue = default;
+        _raidCacheSampledAtMs = long.MinValue;
+        _raidCacheSessionId = 0;
+        _raidCacheStatuses = default;
+        _raidCacheTargetId = 0;
+        _raidCacheRemainingMs = 0;
 
         Chakra = 0;
         BeastChakraCountNow = 0;
@@ -150,7 +171,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         PerfectBalanceCharges = FrameQuery.Action(frame, PerfectBalance.Key)?.CurrentCharges ?? 0;
     }
 
-    public ResolverResult Pull(ICombatFrame frame, IResolverContext context)
+    public ResolverResult Pull(ICombatFrame frame, ICallbackContext? context)
     {
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -176,6 +197,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             var holdThunderclapMoving = SettingQuery.ReadBoolOrDefault(context, MonkSettings.HoldThunderclapWhileMoving, true);
             if (level >= ThunderclapLevel
                 && (!holdThunderclapMoving || frame.Player.IsMoving != true)
+                && frame.WorldHints.IsDashSafe != false
+                && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
                 && distance is > MeleeRange and <= ThunderclapRange
                 && ReadyOnTarget(frame, Thunderclap, target, distance is <= ThunderclapRange))
             {
@@ -233,7 +256,29 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private ResolverResult PickGcd(ICombatFrame frame, IResolverContext context)
+    internal byte EvaluateDesiredPositional(ICombatFrame frame, ICallbackContext? context)
+    {
+        if (frame.Encounter.InCombat != true
+            || frame.Encounter.IsPvp == true
+            || frame.Player.IsDead == true
+            || HasStatus(frame, TrueNorthStatus)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
+            || target.IsDead == true
+            || target.IsOmnidirectional == true)
+        {
+            return JobActionPositional.None;
+        }
+
+        var predicted = PickGcd(frame, context, forecast: true);
+        if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
+            return JobActionPositional.None;
+
+        return FrameQuery.Action(frame, predicted.Intent.ActionKey)?.ResolvedId is { } resolvedId
+            ? JobActionPositional.Of(resolvedId)
+            : JobActionPositional.None;
+    }
+
+    private ResolverResult PickGcd(ICombatFrame frame, ICallbackContext? context, bool forecast = false)
     {
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
@@ -245,7 +290,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         var targetEngagedOutsideCountdown = !inCountdown
             && (target is { InCombat: true } || FrameQuery.IsCurrentTargetInCombat(frame));
         if (frame.Encounter.InCombat != true && (inCountdown || (!frame.IsProactiveAttack && !targetEngagedOutsideCountdown)))
-            return Pull(frame, context);
+            return forecast ? ResolverResult.NoDecision : Pull(frame, context);
 
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
@@ -281,13 +326,13 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return PickDowntimeGcd(frame, context, level, in gauge);
 
         // 1. 必杀技（三枚兽形查克拉已集齐）
-        if (TryPickBlitz(frame, level, in gauge, target, withinMeleeRange, hits, out var blitzAction, out var blitzTarget))
+        if (TryPickBlitz(frame, level, in gauge, target, withinMeleeRange, hits, forecast, out var blitzAction, out var blitzTarget))
             return IntentBuild.Gcd(blitzAction.Key, blitzTarget);
 
         // 2. 六合星导脚（终战或停手前最后一拍高威收尾）
         if (finalGcdBeforeEndOrDowntime
             && level >= SixSidedStarLevel
-            && ReadyOnTarget(frame, SixSidedStar, target, withinMeleeRange))
+            && ReadyOnTarget(frame, SixSidedStar, target, withinMeleeRange, forecast))
         {
             return IntentBuild.Gcd(SixSidedStar.Key, hostile);
         }
@@ -306,7 +351,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (firesReplyLeft > 0
             && !protectPerfectBalance
             && (firesReplyLeft <= 2 * gcdMs + ProcMarginMs || dumpSoon || !meleeReachable)
-            && ReadyOnTarget(frame, FiresReply, target, distance is <= FiresReplyRange))
+            && ReadyOnTarget(frame, FiresReply, target, distance is <= FiresReplyRange, forecast))
         {
             return IntentBuild.Gcd(FiresReply.Key, hostile);
         }
@@ -314,7 +359,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (windsReplyLeft > 0
             && !protectPerfectBalance
             && (windsReplyLeft <= 2 * gcdMs + ProcMarginMs || dumpSoon || !meleeReachable)
-            && ReadyOnTarget(frame, WindsReply, target, distance is <= EnlightenmentLineLength))
+            && ReadyOnTarget(frame, WindsReply, target, distance is <= EnlightenmentLineLength, forecast))
         {
             return IntentBuild.Gcd(WindsReply.Key, hostile);
         }
@@ -327,7 +372,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         // 4. 震脚中：按目标命轮构建三枚兽形查克拉
         if (pbStacks > 0)
         {
-            if (PickPerfectBalanceGcd(frame, level, in gauge, target, withinMeleeRange, useAoeCombo, useAoeFinishers) is { } pbSkill)
+            if (PickPerfectBalanceGcd(frame, level, in gauge, target, withinMeleeRange, useAoeCombo, useAoeFinishers, forecast) is { } pbSkill)
                 return WeaponSkill(pbSkill, hostile);
         }
 
@@ -336,7 +381,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (firesReplyLeft > 0
             && !protectPerfectBalance
             && !hasFormless
-            && ReadyOnTarget(frame, FiresReply, target, distance is <= FiresReplyRange))
+            && ReadyOnTarget(frame, FiresReply, target, distance is <= FiresReplyRange, forecast))
         {
             return IntentBuild.Gcd(FiresReply.Key, hostile);
         }
@@ -352,7 +397,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (windsReplyLeft > 0
             && !protectPerfectBalance
             && !holdWindsForRof
-            && ReadyOnTarget(frame, WindsReply, target, distance is <= EnlightenmentLineLength))
+            && ReadyOnTarget(frame, WindsReply, target, distance is <= EnlightenmentLineLength, forecast))
         {
             return IntentBuild.Gcd(WindsReply.Key, hostile);
         }
@@ -360,12 +405,12 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         // 6. AoE 群体循环（>=3 目标，或近战单体够不到但自身 5 码范围内有敌人）
         if (useAoeCombo)
         {
-            if (PickAoeFormGcd(frame, level, hasFormless, useAoeFinishers, areaOnly) is { } aoeSkill)
+            if (PickAoeFormGcd(frame, level, hasFormless, useAoeFinishers, areaOnly, forecast) is { } aoeSkill)
                 return IntentBuild.Gcd(aoeSkill.Key, ActionTarget.Self);
         }
 
         // 7. 单体身形与功力循环
-        if (PickSingleFormGcd(frame, level, in gauge, target, withinMeleeRange, hasFormless) is { } singleSkill)
+        if (PickSingleFormGcd(frame, level, in gauge, target, withinMeleeRange, hasFormless, forecast) is { } singleSkill)
             return WeaponSkill(singleSkill, hostile);
 
         // 8. 远离目标且无远程战技时：斗气或演武准备
@@ -424,13 +469,14 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         var rofActive = HasStatus(frame, RiddleOfFireStatus);
         var brotherhoodActive = HasStatus(frame, BrotherhoodStatus);
         var inOwnBurst = rofActive || brotherhoodActive || FrameQuery.RecentlyUsedAction(frame, RiddleOfFire.Key, 20_000);
-        var raid = MonkPartyBurst.Read(frame, target, _timeline, timelineNowMs, inOwnBurst);
+        var raid = MonkPartyBurst.Read(frame, target, _timeline, timelineNowMs, inOwnBurst,
+            ReadRaidBuffRemainingCached(frame, target?.ObjectId));
 
         var timelineAllowsBurst = _timeline.IsBurstAllowed(timelineNowMs)
             || (_timeline.NextAllowedBurstInMs(timelineNowMs) is var nextBurstIn
                 && (nextBurstIn > TimelineBurstHoldLimitMs || fightRemainingMs <= nextBurstIn + 15_000));
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, MonkSettings.DungeonSaveBurst, true);
-        var pack = target is { } targetEnemy ? DungeonTrashQuery.Measure(frame, targetEnemy) : default;
+        var pack = target is { } targetEnemy ? MeasureTrashCached(frame, targetEnemy) : default;
         var trashSave = pack.IsDungeonTrash && saveBurst;
         var bossNearlyDead = saveBurst
             && frame.Encounter.IsDungeon == true
@@ -587,17 +633,17 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 return SelfOgcd(PerfectBalance);
         }
 
-        // 7. 可选自动真北（猛豹身形身位前且单插余裕）
+        // 7. 可选自动真北（目标非全向且下一发真实 GCD 需要背/侧身位，排除 AoE/必杀/无相身形/斗气弹/绝空拳）
         if (SettingQuery.ReadBoolOrDefault(context, MonkSettings.AutoTrueNorth, false)
             && meleeReachable
+            && target is not { IsOmnidirectional: true }
             && level >= TrueNorthLevel
-            && hits < 3
-            && PerfectBalanceStacksNow == 0
-            && !hasFormless
-            && HasStatus(frame, CoeurlFormStatus)
             && !HasStatus(frame, TrueNorthStatus)
             && frame.ExecutionWindow.RemainingWeaveCapacity >= 1
-            && Ready(frame, TrueNorth))
+            && Ready(frame, TrueNorth)
+            && PickGcd(frame, context, forecast: true) is { Outcome: ResolverOutcome.Execute, Intent.Kind: ActionKind.Gcd } nextGcd
+            && FrameQuery.Action(frame, nextGcd.Intent.ActionKey)?.ResolvedId is { } nextGcdId
+            && JobActionPositional.Of(nextGcdId) is JobActionPositional.Rear or JobActionPositional.Flank)
         {
             return SelfOgcd(TrueNorth);
         }
@@ -607,7 +653,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
     private static ResolverResult PickDowntimeGcd(
         ICombatFrame frame,
-        IResolverContext context,
+        ICallbackContext? context,
         byte level,
         in MonkGauge gauge)
     {
@@ -669,6 +715,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         EntitySnapshot? target,
         bool withinMeleeRange,
         int hits,
+        bool forecast,
         out ActionCatalogEntry action,
         out ActionTarget actionTarget)
     {
@@ -678,14 +725,18 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             return false;
 
         var blitzState = FrameQuery.Action(frame, MasterfulBlitz.Key);
-        if (ActionReadyQuery.TryReadyResolved(blitzState, MasterfulBlitz, frame.AoeDisabled, out var resolvedBlitzId)
+        var resolvedOk = ActionReadyQuery.TryReadyResolved(blitzState, MasterfulBlitz, frame.AoeDisabled, out var resolvedBlitzId)
+            || (forecast && ActionReadyQuery.TryReadyByResolved(blitzState, MasterfulBlitz,
+                Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out resolvedBlitzId));
+        if (resolvedOk
             && Accepts(MasterfulBlitz, resolvedBlitzId)
             && resolvedBlitzId != MasterfulBlitzId)
         {
             var selfBlitz = resolvedBlitzId is ElixirFieldId or ElixirBurstId or FlintStrikeId or RisingPhoenixId;
             if (selfBlitz ? hits > 0 : CanReach(frame, MasterfulBlitz, target, withinMeleeRange))
             {
-                _pendingBlitzKind = ClassifyBlitzId(resolvedBlitzId);
+                if (!forecast)
+                    _pendingBlitzKind = ClassifyBlitzId(resolvedBlitzId);
                 action = MasterfulBlitz;
                 actionTarget = selfBlitz ? ActionTarget.Self : ActionTarget.ForObjectId(target!.Value.ObjectId);
                 return true;
@@ -698,17 +749,19 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (IsLunarNadiOpen(in gauge) && IsSolarNadiOpen(in gauge))
         {
             var rush = level >= PhantomRushLevel ? PhantomRush : TornadoKick;
-            if (ReadyOnTarget(frame, rush, target, withinMeleeRange))
+            if (ReadyOnTarget(frame, rush, target, withinMeleeRange, forecast))
             {
-                _pendingBlitzKind = BlitzTargetKind.Phantom;
+                if (!forecast)
+                    _pendingBlitzKind = BlitzTargetKind.Phantom;
                 action = rush;
                 actionTarget = ActionTarget.ForObjectId(target!.Value.ObjectId);
                 return true;
             }
 
-            if (level < PhantomRushLevel && ReadyOnTarget(frame, TornadoKick, target, withinMeleeRange))
+            if (level < PhantomRushLevel && ReadyOnTarget(frame, TornadoKick, target, withinMeleeRange, forecast))
             {
-                _pendingBlitzKind = BlitzTargetKind.Phantom;
+                if (!forecast)
+                    _pendingBlitzKind = BlitzTargetKind.Phantom;
                 action = TornadoKick;
                 actionTarget = ActionTarget.ForObjectId(target!.Value.ObjectId);
                 return true;
@@ -718,17 +771,19 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (IsAllSameBeastChakra(in gauge))
         {
             var elixir = level >= BeastChakraMasteryLevel ? ElixirBurst : ElixirField;
-            if (hits > 0 && Ready(frame, elixir))
+            if (hits > 0 && Ready(frame, elixir, forecast))
             {
-                _pendingBlitzKind = BlitzTargetKind.Lunar;
+                if (!forecast)
+                    _pendingBlitzKind = BlitzTargetKind.Lunar;
                 action = elixir;
                 actionTarget = ActionTarget.Self;
                 return true;
             }
 
-            if (level < BeastChakraMasteryLevel && hits > 0 && Ready(frame, ElixirField))
+            if (level < BeastChakraMasteryLevel && hits > 0 && Ready(frame, ElixirField, forecast))
             {
-                _pendingBlitzKind = BlitzTargetKind.Lunar;
+                if (!forecast)
+                    _pendingBlitzKind = BlitzTargetKind.Lunar;
                 action = ElixirField;
                 actionTarget = ActionTarget.Self;
                 return true;
@@ -738,17 +793,19 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (IsAllDistinctBeastChakra(in gauge))
         {
             var phoenix = level >= RisingPhoenixLevel ? RisingPhoenix : FlintStrike;
-            if (hits > 0 && Ready(frame, phoenix))
+            if (hits > 0 && Ready(frame, phoenix, forecast))
             {
-                _pendingBlitzKind = BlitzTargetKind.Solar;
+                if (!forecast)
+                    _pendingBlitzKind = BlitzTargetKind.Solar;
                 action = phoenix;
                 actionTarget = ActionTarget.Self;
                 return true;
             }
 
-            if (level < RisingPhoenixLevel && hits > 0 && Ready(frame, FlintStrike))
+            if (level < RisingPhoenixLevel && hits > 0 && Ready(frame, FlintStrike, forecast))
             {
-                _pendingBlitzKind = BlitzTargetKind.Solar;
+                if (!forecast)
+                    _pendingBlitzKind = BlitzTargetKind.Solar;
                 action = FlintStrike;
                 actionTarget = ActionTarget.Self;
                 return true;
@@ -758,9 +815,10 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (!(IsLunarNadiOpen(in gauge) && IsSolarNadiOpen(in gauge))
             && !IsAllSameBeastChakra(in gauge)
             && !IsAllDistinctBeastChakra(in gauge)
-            && ReadyOnTarget(frame, CelestialRevolution, target, withinMeleeRange))
+            && ReadyOnTarget(frame, CelestialRevolution, target, withinMeleeRange, forecast))
         {
-            _pendingBlitzKind = BlitzTargetKind.Celestial;
+            if (!forecast)
+                _pendingBlitzKind = BlitzTargetKind.Celestial;
             action = CelestialRevolution;
             actionTarget = ActionTarget.ForObjectId(target!.Value.ObjectId);
             return true;
@@ -776,7 +834,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         EntitySnapshot? target,
         bool withinMeleeRange,
         bool useAoe,
-        bool useAoeFinishers)
+        bool useAoeFinishers,
+        bool forecast)
     {
         // 若已有混合双命轮（梦幻斗舞）或仅有太阳命轮（需太阴），或双命轮皆无（先开太阴）：构建 3 枚同形（优先魔猿）
         var wantDistinct = IsLunarNadiOpen(in gauge) && !IsSolarNadiOpen(in gauge);
@@ -786,23 +845,23 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             var desired = DetermineSameChakraTarget(in gauge);
             if (desired == MonkBeastChakra.OpoOpo)
             {
-                if (useAoe && Ready(frame, ArmOfTheDestroyer))
+                if (useAoe && Ready(frame, ArmOfTheDestroyer, forecast))
                     return ArmOfTheDestroyer;
-                if (PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange) is { } opo)
+                if (PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } opo)
                     return opo;
             }
             else if (desired == MonkBeastChakra.Raptor)
             {
-                if (useAoeFinishers && Ready(frame, FourPointFury))
+                if (useAoeFinishers && Ready(frame, FourPointFury, forecast))
                     return FourPointFury;
-                if (PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange) is { } rap)
+                if (PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } rap)
                     return rap;
             }
             else if (desired == MonkBeastChakra.Coeurl)
             {
-                if (useAoeFinishers && Ready(frame, Rockbreaker))
+                if (useAoeFinishers && Ready(frame, Rockbreaker, forecast))
                     return Rockbreaker;
-                if (PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange) is { } coe)
+                if (PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } coe)
                     return coe;
             }
         }
@@ -814,31 +873,31 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
         if (!hasOpo)
         {
-            if (useAoe && Ready(frame, ArmOfTheDestroyer))
+            if (useAoe && Ready(frame, ArmOfTheDestroyer, forecast))
                 return ArmOfTheDestroyer;
-            if (PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange) is { } opo)
+            if (PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } opo)
                 return opo;
         }
 
         if (!hasRaptor)
         {
-            if (useAoeFinishers && Ready(frame, FourPointFury))
+            if (useAoeFinishers && Ready(frame, FourPointFury, forecast))
                 return FourPointFury;
-            if (PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange) is { } rap)
+            if (PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } rap)
                 return rap;
         }
 
         if (!hasCoeurl)
         {
-            if (useAoeFinishers && Ready(frame, Rockbreaker))
+            if (useAoeFinishers && Ready(frame, Rockbreaker, forecast))
                 return Rockbreaker;
-            if (PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange) is { } coe)
+            if (PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } coe)
                 return coe;
         }
 
-        return useAoe && Ready(frame, ArmOfTheDestroyer)
+        return useAoe && Ready(frame, ArmOfTheDestroyer, forecast)
             ? ArmOfTheDestroyer
-            : PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange);
+            : PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange, forecast);
     }
 
     private MonkBeastChakra DetermineSameChakraTarget(in MonkGauge gauge)
@@ -865,7 +924,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         return MonkBeastChakra.Coeurl;
     }
 
-    private static ActionCatalogEntry? PickAoeFormGcd(ICombatFrame frame, byte level, bool hasFormless, bool useAoeFinishers, bool areaOnly)
+    private static ActionCatalogEntry? PickAoeFormGcd(ICombatFrame frame, byte level, bool hasFormless, bool useAoeFinishers, bool areaOnly, bool forecast)
     {
         if (!hasFormless && !areaOnly)
         {
@@ -875,11 +934,11 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             if (HasStatus(frame, CoeurlFormStatus) && !useAoeFinishers)
                 return null;
         }
-        if (!hasFormless && HasStatus(frame, CoeurlFormStatus) && level >= RockbreakerLevel && Ready(frame, Rockbreaker))
+        if (!hasFormless && HasStatus(frame, CoeurlFormStatus) && level >= RockbreakerLevel && Ready(frame, Rockbreaker, forecast))
             return Rockbreaker;
-        if (!hasFormless && HasStatus(frame, RaptorFormStatus) && level >= FourPointFuryLevel && Ready(frame, FourPointFury))
+        if (!hasFormless && HasStatus(frame, RaptorFormStatus) && level >= FourPointFuryLevel && Ready(frame, FourPointFury, forecast))
             return FourPointFury;
-        return Ready(frame, ArmOfTheDestroyer) ? ArmOfTheDestroyer : null;
+        return Ready(frame, ArmOfTheDestroyer, forecast) ? ArmOfTheDestroyer : null;
     }
 
     private static ActionCatalogEntry? PickSingleFormGcd(
@@ -888,24 +947,25 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         in MonkGauge gauge,
         EntitySnapshot? target,
         bool withinMeleeRange,
-        bool hasFormless)
+        bool hasFormless,
+        bool forecast)
     {
         if (!hasFormless)
         {
             if (HasStatus(frame, CoeurlFormStatus)
-                && PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange) is { } coeurl)
+                && PickCoeurlSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } coeurl)
             {
                 return coeurl;
             }
 
             if (HasStatus(frame, RaptorFormStatus)
-                && PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange) is { } raptor)
+                && PickRaptorSingle(frame, level, in gauge, target, withinMeleeRange, forecast) is { } raptor)
             {
                 return raptor;
             }
         }
 
-        return PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange);
+        return PickOpoOpoSingle(frame, level, in gauge, target, withinMeleeRange, forecast);
     }
 
     private static ActionCatalogEntry? PickOpoOpoSingle(
@@ -913,11 +973,12 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         byte level,
         in MonkGauge gauge,
         EntitySnapshot? target,
-        bool withinMeleeRange)
+        bool withinMeleeRange,
+        bool forecast)
     {
-        if (level >= DragonKickLevel && gauge.OpoOpoFury == 0 && ReadyOnTarget(frame, DragonKick, target, withinMeleeRange))
+        if (level >= DragonKickLevel && gauge.OpoOpoFury == 0 && ReadyOnTarget(frame, DragonKick, target, withinMeleeRange, forecast))
             return DragonKick;
-        return ReadyOnTarget(frame, Bootshine, target, withinMeleeRange) ? Bootshine : null;
+        return ReadyOnTarget(frame, Bootshine, target, withinMeleeRange, forecast) ? Bootshine : null;
     }
 
     private static ActionCatalogEntry? PickRaptorSingle(
@@ -925,11 +986,12 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         byte level,
         in MonkGauge gauge,
         EntitySnapshot? target,
-        bool withinMeleeRange)
+        bool withinMeleeRange,
+        bool forecast)
     {
-        if (level >= TwinSnakesLevel && gauge.RaptorFury == 0 && ReadyOnTarget(frame, TwinSnakes, target, withinMeleeRange))
+        if (level >= TwinSnakesLevel && gauge.RaptorFury == 0 && ReadyOnTarget(frame, TwinSnakes, target, withinMeleeRange, forecast))
             return TwinSnakes;
-        return ReadyOnTarget(frame, TrueStrike, target, withinMeleeRange) ? TrueStrike : null;
+        return ReadyOnTarget(frame, TrueStrike, target, withinMeleeRange, forecast) ? TrueStrike : null;
     }
 
     private static ActionCatalogEntry? PickCoeurlSingle(
@@ -937,11 +999,12 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         byte level,
         in MonkGauge gauge,
         EntitySnapshot? target,
-        bool withinMeleeRange)
+        bool withinMeleeRange,
+        bool forecast)
     {
-        if (level >= DemolishLevel && gauge.CoeurlFury == 0 && ReadyOnTarget(frame, Demolish, target, withinMeleeRange))
+        if (level >= DemolishLevel && gauge.CoeurlFury == 0 && ReadyOnTarget(frame, Demolish, target, withinMeleeRange, forecast))
             return Demolish;
-        return ReadyOnTarget(frame, SnapPunch, target, withinMeleeRange) ? SnapPunch : null;
+        return ReadyOnTarget(frame, SnapPunch, target, withinMeleeRange, forecast) ? SnapPunch : null;
     }
 
     private bool IsLunarNadiOpen(in MonkGauge gauge) =>
@@ -1076,12 +1139,60 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             && frame.JobGauge?.Monk is not null;
     }
 
-    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
-        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
-        && Accepts(action, id);
+    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, bool forecast = false)
+    {
+        var state = FrameQuery.Action(frame, action.Key);
+        if (ActionReadyQuery.TryReadyResolved(state, action, frame.AoeDisabled, out var id)
+            && Accepts(action, id))
+            return true;
 
-    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
-        Ready(frame, action) && CanReach(frame, action, target, withinRange);
+        return forecast
+            && ActionReadyQuery.TryReadyByResolved(state, action,
+                Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future)
+            && Accepts(action, future);
+    }
+
+    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange, bool forecast = false) =>
+        Ready(frame, action, forecast) && CanReach(frame, action, target, withinRange);
+
+    private DungeonPackMetrics MeasureTrashCached(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (_trashCacheSampledAtMs == frame.Header.SampledAtMs
+            && _trashCacheSessionId == frame.Header.RuntimeSessionId
+            && _trashCacheTargetId == target.ObjectId
+            && _trashCacheEntities.Equals(frame.Entities))
+        {
+            return _trashCacheValue;
+        }
+
+        var metrics = DungeonTrashQuery.Measure(frame, target);
+        _trashCacheSampledAtMs = frame.Header.SampledAtMs;
+        _trashCacheSessionId = frame.Header.RuntimeSessionId;
+        _trashCacheTargetId = target.ObjectId;
+        _trashCacheEntities = frame.Entities;
+        _trashCacheValue = metrics;
+        return metrics;
+    }
+
+    private long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong? targetObjectId)
+    {
+        var targetId = targetObjectId is > 0 ? targetObjectId.Value : 0UL;
+        if (_raidCacheSampledAtMs == frame.Header.SampledAtMs
+            && _raidCacheSessionId == frame.Header.RuntimeSessionId
+            && _raidCacheTargetId == targetId
+            && _raidCacheStatuses.Equals(frame.Statuses))
+        {
+            return _raidCacheRemainingMs;
+        }
+
+        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId, excludePlayerSource: true);
+        _raidCacheSampledAtMs = frame.Header.SampledAtMs;
+        _raidCacheSessionId = frame.Header.RuntimeSessionId;
+        _raidCacheTargetId = targetId;
+        _raidCacheStatuses = frame.Statuses;
+        _raidCacheRemainingMs = remaining;
+        return remaining;
+    }
 
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         target is { } enemy

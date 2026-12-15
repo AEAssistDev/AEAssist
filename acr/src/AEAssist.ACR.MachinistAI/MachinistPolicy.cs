@@ -31,6 +31,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     private long _wildfireUntilMs;
     private long _countdownReassembleHoldUntilMs;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsTargetId;
+    private int _packMetricsEntityCount = -1;
+    private DungeonPackMetrics _packMetrics;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -134,7 +138,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var enemies = frame.Entities.Span;
         var coverage = MeasureCurrentCone(frame, attack, enemies);
         var strategy = CreateStrategyContext(frame, attack, Math.Max(0L, frame.ExecutionWindow.GcdRemainingMs ?? 0));
-        var pack = DungeonTrashQuery.Measure(frame, attack.Target);
+        var pack = MeasurePack(frame, attack.Target);
         ruleId = "mch-gcd";
         return SelectGcd(frame, attack, coverage, enemies, in strategy, in pack, saveBurst, wildfireBossOnly) is { } action
             ? IntentBuild.Gcd(action.Key) : ResolverResult.NoDecision;
@@ -236,7 +240,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var strategy = CreateStrategyContext(frame, attack);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, MachinistSettings.DungeonSaveBurst, true);
         var wildfireBossOnly = SettingQuery.ReadBoolOrDefault(context, MachinistSettings.WildfireBossOnly, false);
-        var pack = DungeonTrashQuery.Measure(frame, attack.Target);
+        var pack = MeasurePack(frame, attack.Target);
         var isDungeonTrash = pack.IsDungeonTrash && saveBurst;
         var saveDyingTrash = isDungeonTrash && pack.IsDyingPack();
         var burst = !frame.BurstDisabled;
@@ -375,6 +379,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         _wildfireUntilMs = 0;
         _countdownReassembleHoldUntilMs = 0;
         _combatStartSampledAtMs = long.MinValue;
+        _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsTargetId = 0;
+        _packMetricsEntityCount = -1;
+        _packMetrics = default;
         Heat = 0;
         Battery = 0;
         OverheatRemainingMs = 0;
@@ -665,8 +673,29 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return !reassembled && !FrameQuery.RecentlyUsedAction(frame, MachinistActions.Reassemble.Key, applicationWindowMs);
     }
 
+    private DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (!DungeonTrashQuery.IsDungeonTrash(frame, in target))
+            return new(false, 0, 100f, 100f);
+
+        var sampledAtMs = frame.Header.SampledAtMs;
+        var entityCount = frame.Entities.Length;
+        if (sampledAtMs == _packMetricsSampledAtMs
+            && target.ObjectId == _packMetricsTargetId
+            && entityCount == _packMetricsEntityCount)
+        {
+            return _packMetrics;
+        }
+
+        _packMetrics = DungeonTrashQuery.Measure(frame, in target);
+        _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsTargetId = target.ObjectId;
+        _packMetricsEntityCount = entityCount;
+        return _packMetrics;
+    }
+
     // 提交前按当前帧重查动作，预测窗口不会把复唱或资源状态当成已就绪；12m 扇形技能必须复核射程与原生可达性。
-    private static bool IsAoeDecisionReady(ICombatFrame frame, in AoeTargetingDecision decision, bool saveBurst)
+    private bool IsAoeDecisionReady(ICombatFrame frame, in AoeTargetingDecision decision, bool saveBurst)
     {
         var key = decision.ActionKey;
         if (!FrameQuery.TryFindEntity(frame, decision.ObjectId, out var target))
@@ -681,7 +710,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
         if (key == MachinistActions.Bioblaster.Key && saveBurst)
         {
-            var pack = DungeonTrashQuery.Measure(frame, in target);
+            var pack = MeasurePack(frame, in target);
             if (pack.IsDungeonTrash && pack.IsDyingPack(maxSingleHp: 30f, maxPackAvgHp: 35f))
                 return false;
         }

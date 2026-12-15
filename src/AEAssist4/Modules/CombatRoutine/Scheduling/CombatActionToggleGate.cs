@@ -15,26 +15,19 @@ internal static class CombatActionToggleGate
             return ErrorCode.None;
         if (frame.BurstDisabled && intent.Kind == ActionKind.Potion)
             return ErrorCode.BurstDisabled;
-        if (catalog is not null)
+        if (catalog is not null && catalog.TryGetEntry(intent.ActionKey, out var entry))
         {
-            var entries = catalog.Entries;
-            for (var index = 0; index < entries.Count; index++)
-            {
-                var entry = entries[index];
-                if (entry.Key != intent.ActionKey)
-                    continue;
-                if (frame.BurstDisabled && RequiresBurst(entry))
-                    return ErrorCode.BurstDisabled;
-                // 坦克迷宫自动拉怪由职业开关独立授权，不放宽爆发、AoE 或目标准入限制。
-                var restrictAttack = preparationOnly && !(intent.DungeonTrash && frame.Player.Role == JobRole.Tank
-                    && TargetSelection.IsDungeonTrashPhase(frame.Encounter));
-                if ((frame.AoeDisabled || restrictAttack) && entry.HasOffensiveAoe(resolvedId
-                    ?? (entry.AoeReplacementId == 0 ? null : FrameQuery.Action(frame, entry.Key)?.ResolvedId)))
-                    return frame.AoeDisabled ? ErrorCode.AoeDisabled : ErrorCode.CapabilityDenied;
-                if (restrictAttack && !IsPreparationTarget(entry.TargetCompatibility, intent.Target, frame.Player.ObjectId))
-                    return ErrorCode.CapabilityDenied;
-                return ErrorCode.None;
-            }
+            if (frame.BurstDisabled && RequiresBurst(entry))
+                return ErrorCode.BurstDisabled;
+            // 坦克迷宫自动拉怪由职业开关独立授权，不放宽爆发、AoE 或目标准入限制。
+            var restrictAttack = preparationOnly && !(intent.DungeonTrash && frame.Player.Role == JobRole.Tank
+                && TargetSelection.IsDungeonTrashPhase(frame.Encounter));
+            if ((frame.AoeDisabled || restrictAttack) && entry.HasOffensiveAoe(resolvedId
+                ?? (entry.AoeReplacementId == 0 ? null : FrameQuery.Action(frame, entry.Key)?.ResolvedId)))
+                return frame.AoeDisabled ? ErrorCode.AoeDisabled : ErrorCode.CapabilityDenied;
+            if (restrictAttack && !IsPreparationTarget(entry.TargetCompatibility, intent.Target, frame.Player.ObjectId))
+                return ErrorCode.CapabilityDenied;
+            return ErrorCode.None;
         }
         // 缺失目录时无法排除伤害动作，不能当作脱战准备放行。
         return preparationOnly ? ErrorCode.CapabilityDenied : ErrorCode.None;

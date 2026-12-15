@@ -23,19 +23,10 @@ internal static class RedMageCommands
         Category: "utility",
         UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
 
-    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (!RedMagePolicy.TryState(frame, out _, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, SpellRange)
-            || !TargetQuery.IsReachableOrUnknown(frame, Addle.Key, target.ObjectId))
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Addle.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
-    }
+    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
+        RedMagePolicy.TryState(frame, out _, out _)
+            ? CasterMitigationQuery.TryExecuteAddleCommand(frame, in Addle, SpellRange)
+            : NamedCommandResult.Rejected;
 
     public static NamedCommandResult MitPartyMagickBarrier(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, MagickBarrier);
@@ -43,14 +34,8 @@ internal static class RedMageCommands
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, Surecast);
 
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!RedMagePolicy.TryState(frame, out _, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
+    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
+        RedMagePolicy.TryState(frame, out _, out _)
+            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
+            : NamedCommandResult.Rejected;
 }

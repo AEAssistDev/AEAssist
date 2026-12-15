@@ -13,6 +13,7 @@ internal sealed class AstrologianPolicy
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
+    private readonly AstrologianParty _party = new();
     private long _lastObservedSampledAtMs = NeverMs;
     private long? _stationarySinceMs;
     private long _combatStartSampledAtMs = NeverMs;
@@ -90,6 +91,7 @@ internal sealed class AstrologianPolicy
         _stationarySinceMs = null;
         _combinedStarTimer = false;
         _giantRemainingMs = null;
+        _party.Invalidate();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
@@ -170,7 +172,8 @@ internal sealed class AstrologianPolicy
         if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.AstrologianCollectiveUnconsciousStatus) is { } channelHold)
             return channelHold;
 
-        var allies = new AstrologianParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var star = Star(frame, context, motion);
         var heal = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Heal, true);
         var saveDungeonBurst = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DungeonSaveBurst, true);
@@ -210,7 +213,8 @@ internal sealed class AstrologianPolicy
         if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.AstrologianCollectiveUnconsciousStatus) is { } channelHold)
             return channelHold;
 
-        var allies = new AstrologianParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var timelineNowMs = GetTimelineNowMs(frame);
         var star = Star(frame, context, motion);
         var heal = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Heal, true);
@@ -248,7 +252,7 @@ internal sealed class AstrologianPolicy
         ActionReadyQuery.IsReady(frame, entry);
 
     internal static bool CanCast(ICombatFrame frame, ActionCatalogEntry entry) =>
-        Ready(frame, entry) && (frame.Player.IsMoving != true
+        Ready(frame, entry) && (!FrameQuery.CannotHardcast(frame)
             || FrameQuery.Action(frame, entry.Key) is { CastTimeMs: 0 }
             || HasStatus(frame, frame.Player.ObjectId, LightspeedStatus)
             || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus));

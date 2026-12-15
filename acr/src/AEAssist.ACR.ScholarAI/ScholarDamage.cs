@@ -100,7 +100,7 @@ internal static class ScholarDamage
             secondaryDotId = FindSecondaryDotTarget(frame, target.ObjectId, dotStatusId, timeline, timelineNowMs,
                 fightRemainingMs, nextDowntimeInMs, minDotLife, canArtOfWar ? AoeDotCutoverCount - 1 : 2, holdLowHpTrashDot);
 
-        var isMoving = frame.Player.IsMoving == true;
+        var cannotHardcast = FrameQuery.CannotHardcast(frame);
         var mp = frame.Player.CurrentMp ?? 0u;
         var conserveMpForDot = maintainPrimaryDot
             && !shouldRefreshPrimaryDot
@@ -109,9 +109,9 @@ internal static class ScholarDamage
             && !HasStatus(frame, self, LucidDreamingStatus);
 
         var canCastFiller = !conserveMpForDot && CanCastOnTarget(frame, Filler, nativeTarget);
-        var canCastRuinII = isMoving && !canCastFiller && !canArtOfWar && !conserveMpForDot
+        var canCastRuinII = cannotHardcast && !canCastFiller && !canArtOfWar && !conserveMpForDot
             && CanCastOnTarget(frame, RuinII, nativeTarget);
-        var shouldRefreshMovementDot = isMoving
+        var shouldRefreshMovementDot = cannotHardcast
             && !canCastRuinII
             && !canArtOfWar
             && maintainPrimaryDot
@@ -135,7 +135,7 @@ internal static class ScholarDamage
         ICombatFrame frame,
         byte level,
         ScholarGauge? gauge,
-        in ScholarParty allies,
+        ScholarParty allies,
         bool heal,
         AcrTimelineView timeline,
         long timelineNowMs,
@@ -229,7 +229,7 @@ internal static class ScholarDamage
             && nextDowntimeInMs > 6_000
             && inBurstNow
             && !avoidDissipationForThreat
-            && (!heal || allies.Lowest is not { Hp: < DissipationHealthyHp })
+            && (!heal || (allies.LowestWithoutLivingDead is not { Hp: < DissipationHealthyHp } && allies.WalkingDead is null))
             && Ready(frame, Dissipation))
         {
             return IntentBuild.Ogcd(Dissipation.Key, target: ActionTarget.Self);

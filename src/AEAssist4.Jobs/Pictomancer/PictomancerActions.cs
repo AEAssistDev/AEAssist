@@ -44,12 +44,13 @@ public static class PictomancerActions
     public static readonly ActionCatalogEntry Addle = Ability("addle", 7560);
     public static readonly ActionCatalogEntry Swiftcast = Ability("swiftcast", 7561, self: true);
     public static readonly ActionCatalogEntry Lucid = Ability("lucid-dreaming", 7562, self: true);
+    public static readonly ActionCatalogEntry Surecast = Ability("surecast", 7559, self: true);
 
     public static readonly ActionCatalog Catalog = new([
         Red, Green, Blue, Cyan, Yellow, Magenta, AreaRed, AreaGreen, AreaBlue, AreaCyan, AreaYellow, AreaMagenta,
         Holy, Comet, PomMotif, WingMotif, ClawMotif, MawMotif, HammerMotif, StarrySkyMotif,
         PomMuse, WingMuse, ClawMuse, MawMuse, HammerMuse, StarryMuse, Moogle, Madeen, Stamp, Brush, Polish,
-        Prism, Palette, Rainbow, Swiftcast, Lucid, Addle, TemperaCoat, TemperaGrassa
+        Prism, Palette, Rainbow, Swiftcast, Lucid, Addle, Surecast, TemperaCoat, TemperaGrassa
     ]);
 
     private static ActionCatalogEntry Spell(string key, uint id, bool self = false, bool area = false) =>

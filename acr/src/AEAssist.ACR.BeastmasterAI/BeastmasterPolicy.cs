@@ -66,7 +66,7 @@ internal static class BeastmasterPolicy
         var effectiveCaptureRange = applyPreQueueMargin ? MathF.Max(0.5f, CaptureRange - PreQueueRangeBufferYalms) : CaptureRange;
         var withinMeleeRange = distance is { } meleeDistance && meleeDistance <= effectiveMeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
-        var packDying = IsDyingDungeonPack(frame, context, target);
+        var packDying = IsDyingDungeonPack(frame, context, target, defense);
 
         if (!frame.IsProactiveAttack && SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.AutoCapture, false)
             && target is { IsBoss: not true, IsDummy: not true }
@@ -111,7 +111,8 @@ internal static class BeastmasterPolicy
         ICombatFrame frame,
         IResolverContext? context,
         AcrTimelineView? timeline = null,
-        TimelineSchedule? schedule = null)
+        TimelineSchedule? schedule = null,
+        BeastmasterDefense? defenseState = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -124,7 +125,7 @@ internal static class BeastmasterPolicy
         var melee = CanReach(frame, Smash, target, distance is <= MeleeRange);
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
         var hits = NearbyTargets(frame, target);
-        var packDying = IsDyingDungeonPack(frame, context, target);
+        var packDying = IsDyingDungeonPack(frame, context, target, defenseState);
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
@@ -359,10 +360,16 @@ internal static class BeastmasterPolicy
         return remaining;
     }
 
-    private static bool IsDyingDungeonPack(ICombatFrame frame, IResolverContext? context, EntitySnapshot? target) =>
+    private static bool IsDyingDungeonPack(
+        ICombatFrame frame,
+        IResolverContext? context,
+        EntitySnapshot? target,
+        BeastmasterDefense? defense = null) =>
         target is { } packTarget
         && SettingQuery.ReadBoolOrDefault(context, BeastmasterSettings.DungeonSaveBurst, true)
-        && DungeonTrashQuery.Measure(frame, packTarget).IsDyingPack();
+        && (defense is not null
+            ? defense.MeasurePack(frame, in packTarget)
+            : DungeonTrashQuery.Measure(frame, packTarget)).IsDyingPack();
 
     private static bool ReadyOnTarget(
         ICombatFrame frame,

@@ -12,7 +12,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
 
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
-        if (frame.AoeDisabled || frame.Player.JobId != JobId.Machinist)
+        if (frame.AoeDisabled || frame.Player.JobId != JobId.Machinist || targets.Enemies.Length < 2)
             return default;
         var best = default(AoeTargetingDecision);
         var bestPriority = double.NegativeInfinity;
@@ -22,6 +22,8 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             _preview.Prepare(frame, targets.Enemies);
             foreach (ref readonly var candidate in targets.Candidates.Span)
             {
+                if (!HasMultiTargetGeometryHit(frame, targets.Enemies.Span, candidate.Entity))
+                    continue;
                 _preview.SetTarget(candidate.Entity);
                 var intent = policy.PreviewGcd(_preview, resolverContext);
                 if (intent.Outcome != ResolverOutcome.Execute
@@ -43,6 +45,48 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         {
             _preview.Clear();
         }
+    }
+
+    private static bool HasMultiTargetGeometryHit(
+        ICombatFrame frame,
+        ReadOnlySpan<EntitySnapshot> enemies,
+        in EntitySnapshot candidate)
+    {
+        if (candidate.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, MachinistJobFacts.AbilityAoeRadiusYalms);
+        var hits = 0;
+        foreach (ref readonly var enemy in enemies)
+        {
+            if (circle.Contains(enemy) && ++hits >= 2)
+                return true;
+        }
+
+        if (frame.Player.PositionYalms is not { } origin)
+            return false;
+
+        var direction = position - origin;
+        var facing = direction.X != 0 || direction.Z != 0
+            ? MathF.Atan2(direction.X, direction.Z)
+            : frame.Player.FacingRadians ?? float.NaN;
+        var cone = new AoeCone(origin, facing, MachinistJobFacts.AoeRangeYalms, MachinistJobFacts.AoeHalfAngleRadians);
+        hits = 0;
+        foreach (ref readonly var enemy in enemies)
+        {
+            if (cone.Contains(enemy) && ++hits >= 2)
+                return true;
+        }
+
+        var line = new AoeRect(origin, facing, MachinistJobFacts.WeaponRangeYalms, MachinistJobFacts.ChainSawHalfWidthYalms);
+        hits = 0;
+        foreach (ref readonly var enemy in enemies)
+        {
+            if (line.Contains(enemy) && ++hits >= 2)
+                return true;
+        }
+
+        return false;
     }
 
     private static bool IsConeAction(ActionCatalogKey key) =>

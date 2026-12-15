@@ -21,6 +21,8 @@ public sealed class RedMageJobClient : IJobClient
         "manaStacks"
     ];
 
+    public uint? RaiseActionId => 7523u;
+
     public IJobProbeTracker CreateProbeTracker() => new RedMageProbeTracker();
 
     public bool TryReadTimelineField(in JobGaugePayload gauge, string field, out long value)

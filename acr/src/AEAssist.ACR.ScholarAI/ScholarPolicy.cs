@@ -12,6 +12,7 @@ internal sealed class ScholarPolicy
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
+    private readonly ScholarParty _party = new();
     private long _lastObservedSampledAtMs = NeverMs;
     private long _combatStartSampledAtMs = NeverMs;
 
@@ -35,6 +36,7 @@ internal sealed class ScholarPolicy
 
     public void Reset()
     {
+        _party.Invalidate();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
@@ -103,7 +105,8 @@ internal sealed class ScholarPolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var allies = new ScholarParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
         var esuna = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Esuna, true);
         var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
@@ -115,7 +118,7 @@ internal sealed class ScholarPolicy
             return ResolverResult.NoDecision;
         if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
             && heal
-            && (allies.Lowest is { Hp: <= 35 } || ScholarHealing.HasAnyWalkingDead(frame))
+            && (allies.LowestWithoutLivingDead is { Hp: <= 35 } || allies.WalkingDead is not null)
             && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is { Outcome: ResolverOutcome.Execute } urgentIdleHeal)
             return ResolverResult.Execute(urgentIdleHeal.Intent with { AllowIdleOgcd = true });
         if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
@@ -135,7 +138,7 @@ internal sealed class ScholarPolicy
             if (ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is { Outcome: ResolverOutcome.Execute } idleHeal)
                 return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
 
-            if (ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleDamage)
+            if (ScholarDamage.Ogcd(frame, level, gauge, allies, heal, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleDamage)
                 return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
         }
 
@@ -148,14 +151,15 @@ internal sealed class ScholarPolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var allies = new ScholarParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Scholar;
         var timelineNowMs = GetTimelineNowMs(frame);
 
         var result = ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion)
-            ?? ScholarDamage.Ogcd(frame, level, gauge, in allies, heal, _timeline, timelineNowMs, dungeonSaveBurst);
+            ?? ScholarDamage.Ogcd(frame, level, gauge, allies, heal, _timeline, timelineNowMs, dungeonSaveBurst);
         if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
             Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sch-ogcd", result.Intent.ActionKey);
         return result;
@@ -190,7 +194,7 @@ internal sealed class ScholarPolicy
         ActionReadyQuery.IsReady(frame, entry);
 
     internal static bool CanCast(ICombatFrame frame, ActionCatalogEntry entry) =>
-        Ready(frame, entry) && (frame.Player.IsMoving != true
+        Ready(frame, entry) && (!FrameQuery.CannotHardcast(frame)
             || FrameQuery.Action(frame, entry.Key) is { CastTimeMs: 0 }
             || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus));
 

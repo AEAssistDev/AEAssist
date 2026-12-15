@@ -3,6 +3,15 @@ using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutio
 
 namespace AEAssist4.CombatRoutine;
 
+/// <summary>供主窗口概览页每帧读取的零堆分配状态摘要。</summary>
+public readonly record struct CombatRoutineOverviewState(
+    bool IsEnabled,
+    bool IsPaused,
+    bool IsStopped,
+    uint? NoCastingStatusId,
+    FaultVerdict? LastFault,
+    SubmitFailureVerdict? LastSubmitFailure);
+
 // CombatRoutine 调度服务的公开 API（宿主侧）。
 public interface ICombatRoutineService
 {
@@ -16,6 +25,8 @@ public interface ICombatRoutineService
     bool IsProactiveAttackEnabled { get; set; }
     /// <summary>当前生效的禁咏唱/临时停手状态 id；无停手状态时为 null（供用户面轻量查询，避免构造全量 Snapshot）。</summary>
     uint? NoCastingStatusId => null;
+    /// <summary>供主窗口概览页每帧读取的零堆分配状态摘要。</summary>
+    CombatRoutineOverviewState OverviewState => new(IsEnabled, IsPaused, IsStopped, NoCastingStatusId, null, null);
     CombatRoutineSnapshot Snapshot { get; }
     ContractExecutionResult RequestSprint(string source = "ui-sprint");
     /// <summary>调用命名命令。<paramref name="invokerKey"/> 是触发它的把手名（热键 key 等），只用于诊断来源。</summary>

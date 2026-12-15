@@ -25,6 +25,9 @@ public interface IJobClient
 
     /// <summary>时间轴 `jobGauge` 条件可查询的字段名集合。</summary>
     IReadOnlyList<string> TimelineGaugeFields => [];
+
+    /// <summary>本职业复活技能的规范动作 ID；没有复活技能时返回 null。</summary>
+    uint? RaiseActionId => null;
 }
 
 /// <summary>量谱字段钳位上界声明（<c>FieldId</c> 为强类型字段标识，<c>Field</c> 为诊断展示名）。</summary>

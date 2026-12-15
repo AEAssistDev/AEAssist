@@ -85,7 +85,7 @@ internal static class PictomancerSettings
                 "ai.pct.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
                 new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: PictomancerCommands.Surecast.CanonicalId,
+                iconActionId: PictomancerActions.Surecast.CanonicalId,
                 includeInOverlay: true)
             .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown Rainbow Drip precast")
             .AddMutation(MutAutoPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown Rainbow Drip precast")

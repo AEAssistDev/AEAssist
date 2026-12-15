@@ -188,6 +188,8 @@ public readonly record struct EntitySnapshot(
     public byte? AttackMarkerNumber { get; init; }
     /// <summary>目标是否持有禁止 1 或禁止 2 标记；未采样时为 false。</summary>
     public bool HasIgnoreMarker { get; init; }
+    /// <summary>是否为无身位全向单位（BNpcBase.IsOmnidirectional）；非战斗 NPC 或未采样时为 null。</summary>
+    public bool? IsOmnidirectional { get; init; }
 }
 
 /// <summary>单个状态（Buff/Debuff）快照。</summary>

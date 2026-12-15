@@ -37,18 +37,23 @@ public sealed class TargetMemory
     }
 
     // 当记录过非零 DataId 的 ObjectId 在当前帧实体表中变为不同 DataId 时，作废已回收的槽位（不按 DataId 顶替其他对象）。
-    internal void InvalidateRecycledEntities(ReadOnlySpan<EntitySnapshot> entities)
+    internal void InvalidateRecycledEntities(ReadOnlySpan<EntitySnapshot> entities, EntityIndex entityIndex = default)
     {
-        if (_hostile is { DataId: > 0 } hostile && IsRecycled(entities, hostile))
+        if (_hostile is { DataId: > 0 } hostile && IsRecycled(entities, entityIndex, hostile))
             _hostile = null;
-        if (_party is { DataId: > 0 } party && IsRecycled(entities, party))
+        if (_party is { DataId: > 0 } party && IsRecycled(entities, entityIndex, party))
             _party = null;
-        if (_friendly is { DataId: > 0 } friendly && IsRecycled(entities, friendly))
+        if (_friendly is { DataId: > 0 } friendly && IsRecycled(entities, entityIndex, friendly))
             _friendly = null;
     }
 
-    private static bool IsRecycled(ReadOnlySpan<EntitySnapshot> entities, in TargetMemoryEntry entry)
+    private static bool IsRecycled(ReadOnlySpan<EntitySnapshot> entities, EntityIndex entityIndex, in TargetMemoryEntry entry)
     {
+        var slot = entityIndex.IndexOf(entities, entry.ObjectId);
+        if (slot >= 0)
+            return entities[slot].DataId != entry.DataId;
+        if (!entityIndex.IsEmpty)
+            return false;
         for (var i = 0; i < entities.Length; i++)
         {
             if (entities[i].ObjectId != entry.ObjectId)

@@ -18,6 +18,7 @@ internal sealed class MemApiData : IMemApiData
     private const int FoodRowIndex = 1;
 
     private readonly IDataManager _dataManager;
+    private readonly Dictionary<uint, bool> _omnidirectionalByBaseId = new(64);
     private IReadOnlyList<PotionItemInfo>? _potionItems;
     private HashSet<(uint BaseId, uint NameId)>? _huntMarks;
     private bool _huntMarksLoaded;
@@ -77,6 +78,19 @@ internal sealed class MemApiData : IMemApiData
             _huntMarksLoaded = true;
         }
         return _huntMarks?.Contains((baseId, nameId));
+    }
+
+    public bool? IsOmnidirectional(uint baseId)
+    {
+        if (baseId == 0)
+            return null;
+        if (_omnidirectionalByBaseId.TryGetValue(baseId, out var cached))
+            return cached;
+        if (_dataManager.GameData?.GetExcelSheet<BNpcBase>() is not { } sheet)
+            return null;
+        var value = sheet.TryGetRow(baseId, out var row) && row.IsOmnidirectional;
+        _omnidirectionalByBaseId[baseId] = value;
+        return value;
     }
 
     public bool TryGetActionText(uint actionId, out string name, out string description, out string macro)

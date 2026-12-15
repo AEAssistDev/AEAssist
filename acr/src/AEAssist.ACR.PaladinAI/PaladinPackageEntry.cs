@@ -42,6 +42,7 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
         _timeline.Refresh(_timelineSource);
         var debugState = new PaladinDebugState();
         var debugPanel = new PaladinDebugPanel(debugState);
+        var policy = new PaladinPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
 
@@ -68,6 +69,7 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                policy.Reset();
                 motion.Reset();
                 motionObserved = false;
             })
@@ -99,13 +101,13 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             })
             .Resolver(ResolverLane.Gcd, "paladin-gcd", (frame, context) =>
             {
-                var result = PaladinPolicy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                var result = policy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "pld-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "paladin-ogcd", (frame, context) =>
             {
-                var result = PaladinPolicy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                var result = policy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "pld-ogcd", in result);
                 return result;
             });

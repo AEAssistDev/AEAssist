@@ -2,6 +2,7 @@ using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
 using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
 namespace AEAssist4.Actions;
@@ -84,15 +85,13 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         return swiftReady && enoughMp ? Preparation(SwiftcastKey, Swiftcast) : null;
     }
 
-    private static uint ActionFor(JobId job) => job switch
-    {
-        JobId.Conjurer or JobId.WhiteMage => 125, // 复活
-        JobId.Arcanist or JobId.Summoner or JobId.Scholar => 173, // 复生
-        JobId.Astrologian => 3603, // 生辰
-        JobId.Sage => 24287, // 复苏
-        JobId.RedMage => 7523, // 赤复活
-        _ => 0
-    };
+    private static uint ActionFor(JobId job) =>
+        JobCatalog.For(job)?.Client.RaiseActionId ?? job switch
+        {
+            JobId.Conjurer => 125u, // 复活
+            JobId.Arcanist => 173u, // 复生
+            _ => 0u
+        };
 
     private ResolvedActionTarget? ChooseTarget(in CombatFrame frame, uint raiseId, float range, float? castingCooldown)
     {

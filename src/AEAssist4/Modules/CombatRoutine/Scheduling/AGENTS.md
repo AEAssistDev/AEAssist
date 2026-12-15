@@ -17,16 +17,16 @@
 - `HotbarPressSequence` — 请求前播原生热栏动画，入 GCD 队列后每 `140ms`（`HotbarPressSequence.PulseIntervalMs`）续播至出手/变更/关门；与采样共用 `IMemApiAction.CanQueueGcd`。
 - `DamageMarkerTracker` / `IncomingDamageMitigation` — 基于在线名单、时间轴事件与敌方读条识别伤害标记及团伤/死刑减伤候选并做去重与退避。
 - `AttemptLedger`（含 `SourceSequenceWindow`）/ `GcdCycleTracker` — attempt 生命周期与 GCD 周期追踪（`GcdCycleTracker.WrapThresholdMs = 250`；队列未命中宽限 `AttemptLedger.GcdQueueMissGraceMs = 200`）。
-- `BossModRebornIpc` — `DutyState.InProgress` 非 PvP 帧经 Dalamud IPC 读取 `BossMod.Movement.IsMoving`、`BossMod.Hints`（`MaxCastTime`、`ForceCancelCastMechanic`、`ForceCancelCastMechanicAI`、`SpecialModeType`/`SpecialModeIn` 热病 `Pyretic` ≤1s 或生效、`NextRaidwideDamageIn`、`NextTankbusterDamageIn`、`NextKnockbackIn`）与 `BossMod.Timeline`（`NextRaidwideIn`、`NextTankbusterIn`、`NextKnockbackIn`），仅持 `ICallGateSubscriber` 句柄、不跨帧缓存。
-- `CombatRoutineIpcProvider` / `MeleePositionalAdvisor` — 暴露 `AEAssist4.AutorotationActive`、`AEAssist4.GetDesiredPositional`、`AEAssist4.DesiredPositionalChanged`、`AEAssist4.TriggerNoCasting`、`AEAssist4.EndNoCasting` 双向 IPC；`MeleePositionalAdvisor` 优先取本 GCD 已决策动作身位，否则按连击/状态/量谱零分配前瞻下一跳身位。
-- `ICombatRoutineService` / `ICombatRoutineHost` / `CombatRoutineSnapshot` / `SchedulerDiagnostics` / `BoundedHistory` / `FrameView` / `DebugVerdicts.cs`（`DebugVerdictRegisters`、`DebugVerdictSnapshot` 及各 `*Verdict` 值类型）。
+- `BossModRebornIpc` — `DutyState.InProgress` 非 PvP 帧读 `BossMod.Movement.IsMoving`、`BossMod.Hints`（`MaxCastTime`、`ForceCancelCastMechanic*`、`SpecialModeType/In`、`Next*DamageIn`/`NextKnockbackIn`）与 `BossMod.Timeline`（`NextRaidwideIn`/`NextTankbusterIn`/`NextKnockbackIn`），仅持 `ICallGateSubscriber`。
+- `CombatRoutineIpcProvider` / `MeleePositionalAdvisor` — 暴露 `AEAssist4.AutorotationActive`/`GetDesiredPositional`/`DesiredPositionalChanged`/`TriggerNoCasting`/`EndNoCasting`；`MeleePositionalAdvisor` 过滤 `IsOmnidirectional` 目标，按已决策 GCD → `"melee.desired_positional"` → 状态/量谱前瞻输出身位。
+- `ICombatRoutineService` / `CombatRoutineOverviewState`（零分配概览摘要）/ `ICombatRoutineHost` / `CombatRoutineSnapshot` / `SchedulerDiagnostics` / `BoundedHistory` / `FrameView`（共享同帧 128 容量 `FrameRangeCheckCache`）/ `DebugVerdicts.cs`（`DebugVerdictRegisters`、`DebugVerdictSnapshot` 及各 `*Verdict`）。
 
 ## 每帧顺序与优先级
 
 - `CombatRoutineService.ProcessFrame`：重入保护 → 热键采样 → 设置快照发布（跳帧也发布）→ 战斗帧发布 → `RunFrame`（目标选择、时间轴）→ `ExecuteFrame`。
 - `ExecuteFrame`：`ObserveScope` → `ObservePullWindow` → `TryActivateOpener` → `Settle` → 请求过期 → `CalculateWindow` → 构造包侧帧 → `RunLifecycle` → plan 探测 → 执行门 → `SelectIntent` → `Commit`。结算先于决策。
 - 决策优先级：`Forced` → 手动热栏技能 → 宿主 utility → 自动减伤 → 框架共通技能 → 自动盾姿 → 副本技能 → 激活 Plan → `High` → Resolver 链（`Always → Gcd → Ogcd`）。
-- `Forced` 可按 `InterruptPlan` 打断激活 plan；减伤、框架共通技能、自动盾姿与副本技能不推进也不打断 plan，框架共通技能与自动盾姿可在无 ACR 时运行（自动盾姿允许倒计时内提交）。
+- `Forced` 可按 `InterruptPlan` 打断激活 plan；上层抢占经 `ActivePlan.CheckStepTimeout(..., preempted: true)` 暂停扣除步骤预算；减伤、框架共通、盾姿与副本技能不推进也不打断 plan（框架技能对声明 `"auto-interrupt"`/`"esuna"` 的 ACR 让权，共通与盾姿可无 ACR 运行，盾姿允许倒计时提交）。
 - plan 的 `WeaveTiming.Asap` oGCD 在 `CanSubmitGcd` 为真时顺延一帧让位 GCD；plan 的 oGCD 被挡且 GCD 进排队窗时继续走 `High`/Resolver。
 
 ## 战斗相关性 Gate 与开怪窗口

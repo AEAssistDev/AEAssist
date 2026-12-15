@@ -33,37 +33,25 @@ internal static class ViperCommands
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!ViperPolicy.TryLevel(frame, out var level)
-            || level < FeintLevel
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out var native, FeintRange)
-            || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Feint.Key), native)
-            || !TargetQuery.IsReachableOrUnknown(frame, Feint.Key, target.ObjectId))
-        {
+        if (!ViperPolicy.TryLevel(frame, out var level) || level < FeintLevel)
             return NamedCommandResult.Rejected;
-        }
 
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Feint.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
+        return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
     }
 
     public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!ViperPolicy.TryLevel(frame, out var level)
-            || level < TrueNorthLevel
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, TrueNorth))
+        if (!ViperPolicy.TryLevel(frame, out var level) || level < TrueNorthLevel)
             return NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(TrueNorth.Key, target: ActionTarget.Self).Intent);
+        return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
     }
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!ViperPolicy.TryLevel(frame, out var level)
-            || level < ArmsLengthLevel
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, ArmsLength))
+        if (!ViperPolicy.TryLevel(frame, out var level) || level < ArmsLengthLevel)
             return NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(ArmsLength.Key, target: ActionTarget.Self).Intent);
+        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in ArmsLength);
     }
 }

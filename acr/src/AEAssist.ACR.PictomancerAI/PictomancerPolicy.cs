@@ -22,6 +22,10 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsTargetId;
+    private int _packMetricsEntityCount = -1;
+    private DungeonPackMetrics _packMetrics;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -37,6 +41,10 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         _timeline.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsTargetId = 0;
+        _packMetricsEntityCount = -1;
+        _packMetrics = default;
         PaletteGauge = 0;
         PaintCharges = 0;
         CanvasFlags = PictomancerCanvasFlags.None;
@@ -136,13 +144,13 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
 
         bool CanUse(ActionCatalogEntry action, ulong? native = null) => Ready(frame, action, native, forecast);
-        var creatureMotif = frame.AoeDisabled ? null : CreatureMotif(gauge, level);
-        var weaponMissing = !frame.AoeDisabled && (gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) == 0;
+        var creatureMotif = CreatureMotif(gauge, level);
+        var weaponMissing = (gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) == 0;
         var landscapeMissing = (gauge.CanvasFlags & PictomancerCanvasFlags.Landscape) == 0;
         var starryLeft = Remaining(frame, Starry);
         var hammerLeft = Remaining(frame, Hammer);
         var swift = Remaining(frame, Swift) > 0;
-        var canPaint = frame.Player.IsMoving != true || swift;
+        var canPaint = !FrameQuery.CannotHardcast(frame) || swift;
         var rawStarryCd = StarryCooldown(frame);
         var starryCd = EffectiveStarryCooldown(rawStarryCd, nowMs, fightRemainingMs);
 
@@ -161,7 +169,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
                 ? Paint(HammerMotif) : ResolverResult.NoDecision;
         }
 
-        var waitForAllyStarry = !frame.BurstDisabled && HasOverlappingPartyStarry(frame, starryCd);
+        var waitForAllyStarry = !frame.BurstDisabled && PartyBuffOverlapQuery.HasOtherPartyMemberBuff(frame, Starry, starryCd);
         var fightEnding = fightRemainingMs <= FightEndDumpMs;
         var prepareLandscape = !frame.BurstDisabled && landscapeMissing && starryLeft == 0
             && !fightEnding && fightRemainingMs >= 14_000 && rawStarryCd + MotifRecastMs <= fightRemainingMs
@@ -170,7 +178,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var aoe = hits >= 3;
         var cleave2 = hits >= 2;
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, PictomancerSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasurePack(frame, in target);
         var holdDungeonBurst = pack.IsDungeonTrash && saveBurst && !pack.HasHealthyPack();
         var subtracting = HasStatus(frame, Subtractive);
         var filler = Color(frame, level, aoe, subtracting);
@@ -180,7 +188,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var comet = gauge.Paint > 0 && inverted && CanUse(Comet, native);
         var holy = gauge.Paint > 0 && !inverted && CanUse(Holy, native);
         var hammer = HammerSpell(frame, level, hammerLeft, native, forecast);
-        var readyFiller = CanUse(filler, native) && (frame.Player.IsMoving != true || swift);
+        var readyFiller = CanUse(filler, native) && (!FrameQuery.CannotHardcast(frame) || swift);
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inHighBuff = raidBuffLeft > 0;
 
@@ -235,22 +243,22 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
         var reservePalette = !frame.BurstDisabled && !fightEnding && starryCd <= PaletteReserveMs;
         var reserveWeapon = !frame.BurstDisabled && !fightEnding && starryCd <= WeaponReserveMs;
-        var moving = frame.Player.IsMoving == true;
+        var cannotHardcast = FrameQuery.CannotHardcast(frame);
         var hammerUrgent = hammerLeft <= (level >= HammerComboLevel ? 3 : 1) * NormalRecastMs + 600;
         var raidBuffEnding = raidBuffLeft is > 0 and <= 2_800;
         var paletteCapping = !subtracting && inverted && gauge.Palette >= PaletteCap - PaletteGain;
 
         if (comet && (waitForAllyStarry || fightEnding || raidBuffEnding || paletteCapping
-            || (moving || !reservePalette || inHighBuff || gauge.Paint == PaintCap)
-            && (!subtracting || moving || gauge.Paint == PaintCap || gauge.Palette >= PaletteCost)))
+            || (cannotHardcast || !reservePalette || inHighBuff || gauge.Paint == PaintCap)
+            && (!subtracting || cannotHardcast || gauge.Paint == PaintCap || gauge.Palette >= PaletteCost)))
             return Hit(Comet);
         var fillerHammer = level >= HammerComboLevel && starryCd > 30_000 && WillCap(frame, HammerMuse, starryCd);
-        if (canPaint && !fightEnding && !holdDungeonBurst && !moving && !hammerUrgent && creatureMotif is { } capCreature
+        if (canPaint && !fightEnding && !holdDungeonBurst && !cannotHardcast && !hammerUrgent && creatureMotif is { } capCreature
             && fightRemainingMs >= 5_000 && CanUse(capCreature)
             && WillCap(frame, NextCreatureMuse(gauge, level), 11_000))
             return Paint(capCreature);
 
-        if (hammer is { } urgentHammer && (waitForAllyStarry || fightEnding || moving || hammerUrgent || aoe
+        if (hammer is { } urgentHammer && (waitForAllyStarry || fightEnding || cannotHardcast || hammerUrgent || aoe
             || fillerHammer || inHighBuff && !reserveWeapon))
             return Hit(urgentHammer);
 
@@ -263,7 +271,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
                 return Paint(creature);
             if (weaponMissing && hammerLeft == 0 && fightRemainingMs >= 8_000 && CanUse(HammerMotif)
                 && (reserveWeapon || waitForAllyStarry || aoe || fillerHammer
-                    || moving && swift || level < HammerComboLevel && !subtracting))
+                    || (cannotHardcast && swift) || level < HammerComboLevel && !subtracting))
                 return Paint(HammerMotif);
             if (waitForAllyStarry && prepareLandscape && !subtracting)
                 return Paint(StarrySkyMotif);
@@ -277,7 +285,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
         var paintWouldOvercap = gauge.Paint == PaintCap && (filler == Blue || filler == AreaBlue
             || filler == Magenta || filler == AreaMagenta);
-        if (holy && (paintWouldOvercap || moving && !swift || aoe && (gauge.Paint >= 2 || !subtracting)
+        if (holy && (paintWouldOvercap || (cannotHardcast && !swift) || aoe && (gauge.Paint >= 2 || !subtracting)
             || cleave2 && !subtracting && (gauge.Paint >= 2 || gauge.Palette < PaletteCost)
             || fightEndClip || fightRemainingMs <= 3_500))
             return Hit(Holy);
@@ -308,16 +316,13 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         if (frame.Encounter.DutyState == DutyState.Complete
             || frame.Encounter.IsBetweenAreas == true
             || !SettingQuery.ReadBoolOrDefault(context, PictomancerSettings.AutoPaint, true)
-            || (frame.Player.IsMoving == true && Remaining(frame, Swift) == 0))
+            || (FrameQuery.CannotHardcast(frame) && Remaining(frame, Swift) == 0))
             return ResolverResult.NoDecision;
 
-        if (!frame.AoeDisabled)
-        {
-            if (CreatureMotif(gauge, level) is { } creature && Ready(frame, creature))
-                return Paint(creature);
-            if ((gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) == 0 && Ready(frame, HammerMotif))
-                return Paint(HammerMotif);
-        }
+        if (CreatureMotif(gauge, level) is { } creature && Ready(frame, creature))
+            return Paint(creature);
+        if ((gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) == 0 && Ready(frame, HammerMotif))
+            return Paint(HammerMotif);
         if (!frame.BurstDisabled && (gauge.CanvasFlags & PictomancerCanvasFlags.Landscape) == 0 && Ready(frame, StarrySkyMotif))
             return Paint(StarrySkyMotif);
         return ResolverResult.NoDecision;
@@ -339,7 +344,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
         var aoe = CircleHits(frame, target, null) >= 3;
         var color = Color(frame, level, aoe, subtracting: HasStatus(frame, Subtractive));
-        if ((frame.Player.IsMoving != true || Remaining(frame, Swift) > 0) && CanHit(color))
+        if ((!FrameQuery.CannotHardcast(frame) || Remaining(frame, Swift) > 0) && CanHit(color))
             return Hit(color);
 
         var pigment = HasStatus(frame, Monochrome) ? Comet : Holy;
@@ -366,7 +371,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
         var downtimeBurstHold = nextDowntimeInMs is > 0 and <= 10_000;
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, PictomancerSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasurePack(frame, in target);
         var isDungeonTrash = pack.IsDungeonTrash && saveBurst;
         var holdDungeonBurst = isDungeonTrash && !pack.HasHealthyPack();
 
@@ -374,7 +379,8 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         var rawStarryCd = StarryCooldown(frame);
         var starryCd = EffectiveStarryCooldown(rawStarryCd, nowMs, fightRemainingMs);
         var starryReady = !frame.BurstDisabled && Ready(frame, StarryMuse);
-        var waitForAllyStarry = !frame.BurstDisabled && HasOverlappingPartyStarry(frame, starryReady ? 0 : rawStarryCd);
+        var waitForAllyStarry = !frame.BurstDisabled
+            && PartyBuffOverlapQuery.HasOtherPartyMemberBuff(frame, Starry, starryReady ? 0 : rawStarryCd);
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inHighBuff = raidBuffLeft > 0;
         // 避让期间照常打能独立使用的爆发动作，自身星空状态仍单独判定。
@@ -627,33 +633,23 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.Action(frame, StarryMuse.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }
             ? ms : StarryRecastMs;
 
-    // 自己可能没吃到团辅，也要检查小队其他成员身上的同源状态。
-    private static bool HasOverlappingPartyStarry(ICombatFrame frame, long readyInMs)
+    private DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
     {
-        var player = frame.Player.ObjectId;
-        var party = frame.Party.Span;
-        var waitMs = Math.Max(0, readyInMs);
-        foreach (ref readonly var caster in party)
-        {
-            if (caster.JobId != JobId.Pictomancer || caster.ObjectId == 0 || caster.ObjectId == player)
-                continue;
+        if (!DungeonTrashQuery.IsDungeonTrash(frame, in target))
+            return new(false, 0, 100f, 100f);
 
-            foreach (ref readonly var status in frame.Statuses.Span)
-            {
-                if (status.StatusId != Starry || status.SourceObjectId != caster.ObjectId
-                    || status.RemainingMs is not { } remaining || remaining <= waitMs)
-                    continue;
+        var sampledAtMs = frame.Header.SampledAtMs;
+        var entityCount = frame.Entities.Length;
+        if (sampledAtMs == _packMetricsSampledAtMs
+            && target.ObjectId == _packMetricsTargetId
+            && entityCount == _packMetricsEntityCount)
+            return _packMetrics;
 
-                if (status.TargetObjectId == player)
-                    return true;
-
-                foreach (ref readonly var member in party)
-                    if (member.ObjectId == status.TargetObjectId)
-                        return true;
-            }
-        }
-
-        return false;
+        _packMetrics = DungeonTrashQuery.Measure(frame, in target);
+        _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsTargetId = target.ObjectId;
+        _packMetricsEntityCount = entityCount;
+        return _packMetrics;
     }
 
     private static ResolverResult Paint(ActionCatalogEntry action) => IntentBuild.Gcd(action.Key, ActionTarget.Self);

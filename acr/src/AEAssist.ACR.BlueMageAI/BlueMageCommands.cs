@@ -39,19 +39,10 @@ internal static class BlueMageCommands
         Category: "utility",
         UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
 
-    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (!BlueMagePolicy.TryLevel(frame, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
-            || !TargetQuery.CanReach(frame, Addle.Key, in target, AttackRange))
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Addle.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
-    }
+    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
+        BlueMagePolicy.TryLevel(frame, out _)
+            ? CasterMitigationQuery.TryExecuteAddleCommand(frame, in Addle, AttackRange)
+            : NamedCommandResult.Rejected;
 
     public static NamedCommandResult MitPartyGobskin(ICombatFrame frame, INamedCommandContext context) =>
         SelfGcd(frame, Gobskin);
@@ -65,16 +56,10 @@ internal static class BlueMageCommands
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, Surecast);
 
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!BlueMagePolicy.TryLevel(frame, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
+    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
+        BlueMagePolicy.TryLevel(frame, out _)
+            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
+            : NamedCommandResult.Rejected;
 
     private static NamedCommandResult SelfGcd(ICombatFrame frame, in ActionCatalogEntry action)
     {

@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Jobs.Ninja;
 using static AEAssist4.Jobs.Ninja.NinjaActions;
 using static AEAssist4.Jobs.Ninja.NinjaJobFacts;
@@ -21,6 +22,7 @@ internal sealed class NinjaPolicy
     private const long BurstHoldArriveThresholdMs = 1_500;
 
     private const long StationaryDotonThresholdMs = 1_500;
+    private const byte MeleeComboMasteryLevel = 94;
 
     private enum MudraGoal : byte
     {
@@ -36,11 +38,31 @@ internal sealed class NinjaPolicy
 
     private MudraGoal _mudraGoal;
     private long? _lastPrePullCountdownMs;
+    private long _trashCacheSampledAtMs = long.MinValue;
+    private ulong _trashCacheSessionId;
+    private ReadOnlyMemory<EntitySnapshot> _trashCacheEntities;
+    private ulong _trashCacheTargetId;
+    private DungeonPackMetrics _trashCacheValue;
+    private long _raidCacheSampledAtMs = long.MinValue;
+    private ulong _raidCacheSessionId;
+    private ReadOnlyMemory<StatusSnapshot> _raidCacheStatuses;
+    private ulong _raidCacheTargetId;
+    private long _raidCacheRemainingMs;
 
     public void Reset()
     {
         _mudraGoal = MudraGoal.None;
         _lastPrePullCountdownMs = null;
+        _trashCacheSampledAtMs = long.MinValue;
+        _trashCacheSessionId = 0;
+        _trashCacheEntities = default;
+        _trashCacheTargetId = 0;
+        _trashCacheValue = default;
+        _raidCacheSampledAtMs = long.MinValue;
+        _raidCacheSessionId = 0;
+        _raidCacheStatuses = default;
+        _raidCacheTargetId = 0;
+        _raidCacheRemainingMs = 0;
     }
 
     public void Observe(ICombatFrame frame)
@@ -107,11 +129,48 @@ internal sealed class NinjaPolicy
         return ResolverResult.NoDecision;
     }
 
+    internal byte EvaluateDesiredPositional(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null)
+    {
+        if (frame.Encounter.InCombat != true
+            || frame.Encounter.IsPvp == true
+            || frame.Player.IsDead == true
+            || HasStatus(frame, TrueNorthStatus)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
+            || target.IsDead == true
+            || target.IsOmnidirectional == true)
+        {
+            return JobActionPositional.None;
+        }
+
+        var predicted = PickGcd(frame, context, timeline, motion, forecast: true);
+        if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
+            return JobActionPositional.None;
+
+        return FrameQuery.Action(frame, predicted.Intent.ActionKey)?.ResolvedId is { } resolvedId
+            ? JobActionPositional.Of(resolvedId)
+            : JobActionPositional.None;
+    }
+
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
         MotionStateTracker? motion = null)
+    {
+        Observe(frame);
+        return PickGcd(frame, context, timeline, motion, forecast: false);
+    }
+
+    internal ResolverResult PickGcd(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null,
+        bool forecast = false)
     {
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
@@ -121,12 +180,11 @@ internal sealed class NinjaPolicy
         var withinMeleeRange = distance is <= MeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
 
-        Observe(frame);
-
         // 倒计时预备水遁开怪：仅在启用倒计时开关且面对首领/木桩时于开怪前结印释放。
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown && target is not { InCombat: true })
         {
-            if (!SettingQuery.ReadBoolOrDefault(context, NinjaSettings.CountdownPull, true)
+            if (forecast
+                || !SettingQuery.ReadBoolOrDefault(context, NinjaSettings.CountdownPull, true)
                 || target is not ({ IsBoss: true } or { IsDummy: true }))
             {
                 return ResolverResult.NoDecision;
@@ -153,6 +211,8 @@ internal sealed class NinjaPolicy
 
         if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame))
         {
+            if (forecast)
+                return ResolverResult.NoDecision;
             if (_mudraGoal == MudraGoal.Suiton && _lastPrePullCountdownMs is <= CountdownCancelThresholdMs
                 && HasStatus(frame, MudraStatus)
                 && SettingQuery.ReadBoolOrDefault(context, NinjaSettings.CountdownPull, true)
@@ -168,7 +228,7 @@ internal sealed class NinjaPolicy
         var targetAoeHits = frame.AoeDisabled
             ? 0
             : TargetQuery.CountHostileInCircle(frame.Entities.Span, target?.PositionYalms, AoeCircleRadius);
-        var pack = target is { } trashTarget ? DungeonTrashQuery.Measure(frame, trashTarget) : default;
+        var pack = target is { } trashTarget ? MeasureTrashCached(frame, trashTarget) : default;
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, NinjaSettings.DungeonSaveBurst, true);
         var trashDyingSave = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
         var dotonStationaryOk = frame.Player.IsMoving != true
@@ -182,13 +242,14 @@ internal sealed class NinjaPolicy
 
         // 1. 天地人连发阶段：严格按 1 -> 2 -> 3 步完成，绝不穿插其他技能打断。
         if (HasStatus(frame, TenChiJinStatus))
-            return PickTenChiJinStep(frame, target, distance, selfHits, hostile, dotonStationaryOk);
+            return PickTenChiJinStep(frame, target, distance, selfHits, hostile, dotonStationaryOk, forecast);
 
         // 2. 已进入结印状态：必须完成当前忍术手势并施放忍术。
         if (HasStatus(frame, MudraStatus))
-            return ContinueMudra(frame, level, target, distance, selfHits, targetAoeHits, dotonStationaryOk, hostile, fightRemainingMs);
+            return ContinueMudra(frame, level, target, distance, selfHits, targetAoeHits, dotonStationaryOk, hostile, fightRemainingMs, forecast);
 
-        _mudraGoal = MudraGoal.None;
+        if (!forecast)
+            _mudraGoal = MudraGoal.None;
 
         var gauge = frame.JobGauge?.Ninja;
         var ninki = gauge?.Ninki ?? 0;
@@ -203,16 +264,17 @@ internal sealed class NinjaPolicy
         var inOwnBurst = HasTargetDebuff(frame, target, KunaisBaneDebuffStatus)
             || HasTargetDebuff(frame, target, TrickAttackDebuffStatus)
             || HasTargetDebuff(frame, target, DokumoriDebuffStatus);
-        var raid = NinjaPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var raid = NinjaPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst,
+            ReadRaidBuffRemainingCached(frame, target?.ObjectId));
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
         var inBurst = inOwnBurst || raid.RemainingMs > ProcMarginMs;
 
         // 3. 生杀予夺期间优先打出强化忍术（冰晶乱流/劫火灭却）。
-        if (kassatsu > 0 && Ready(frame, Ten))
+        if (kassatsu > 0 && Ready(frame, Ten, forecast))
         {
             var goal = ChooseKassatsuGoal(frame, level, targetAoeHits);
             if (CanStartGoal(frame, goal, target, distance, selfHits))
-                return StartMudra(frame, goal);
+                return StartMudra(frame, goal, forecast);
         }
 
         // 4. 满层月影雷兽或临期预备：优先消耗以防与下一发雷遁互相覆盖。
@@ -223,7 +285,7 @@ internal sealed class NinjaPolicy
                 || downtimeSoon
                 || dumpBeforeFightEnd;
             if ((urgentRaiju || (inBurst && kassatsu == 0))
-                && TryPickRaiju(frame, target, withinMeleeRange, distance, hostile, out var raijuResult))
+                && TryPickRaiju(frame, target, withinMeleeRange, distance, hostile, forecast, out var raijuResult))
             {
                 return raijuResult;
             }
@@ -233,14 +295,14 @@ internal sealed class NinjaPolicy
         if (kamaitachiRemaining > 0
             && (inBurst || kamaitachiRemaining <= 2 * gcdMs + ProcMarginMs || downtimeSoon || dumpBeforeFightEnd
                 || (!expectedSoon && kamaitachiRemaining <= 12_000 && ninki <= NinkiCap - 10))
-            && ReadyOnTarget(frame, PhantomKamaitachi, target, distance is <= RangedReach))
+            && ReadyOnTarget(frame, PhantomKamaitachi, target, distance is <= RangedReach, forecast))
         {
             return IntentBuild.Gcd(PhantomKamaitachi.Key, hostile);
         }
 
         // 6. 忍术结印决策：水遁预备百雷铳、多目标土遁/火遁、或防充能溢出/爆发期雷遁。
         var combo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
-        if (level >= NinjutsuLevel && Ready(frame, Ten))
+        if (level >= NinjutsuLevel && Ready(frame, Ten, forecast))
         {
             var mudraState = FrameQuery.Action(frame, Ten.Key);
             var nearCap = NearChargeCap(mudraState, 2 * gcdMs + 1500);
@@ -254,7 +316,7 @@ internal sealed class NinjaPolicy
                 && !downtimeSoon;
 
             if (needSuiton && CanStartGoal(frame, MudraGoal.Suiton, target, distance, selfHits))
-                return StartMudra(frame, MudraGoal.Suiton);
+                return StartMudra(frame, MudraGoal.Suiton, forecast);
 
             // 只剩一层且下一层赶不上百雷铳时，留给水遁，不提前打空。
             var reserveSuiton = !frame.BurstDisabled && level >= JinLevel && shadowWalker == 0
@@ -270,24 +332,24 @@ internal sealed class NinjaPolicy
             {
                 var goal = ChooseStandardMudraGoal(frame, level, selfHits, targetAoeHits, dotonStationaryOk, fightRemainingMs, downtimeInMs);
                 if (goal != MudraGoal.None && CanStartGoal(frame, goal, target, distance, selfHits))
-                    return StartMudra(frame, goal);
+                    return StartMudra(frame, goal, forecast);
             }
         }
 
         // 7. 近身战技会清空全部雷兽预备。忍术与镰鼬之后、普通连击之前必须先用雷兽。
         if (raijuStacks > 0
-            && TryPickRaiju(frame, target, withinMeleeRange, distance, hostile, out var regularRaiju))
+            && TryPickRaiju(frame, target, withinMeleeRange, distance, hostile, forecast, out var regularRaiju))
         {
             return regularRaiju;
         }
 
         // 8. 基础连击：按等级和土遁追加攻击选择单体或范围。
-        var comboAction = PickCombo(frame, level, target, withinMeleeRange, selfHits, kazematoi, inBurst, fightRemainingMs, combo);
+        var comboAction = PickCombo(frame, level, target, withinMeleeRange, selfHits, kazematoi, inBurst, fightRemainingMs, combo, forecast);
         if (comboAction is { } selectedCombo)
             return WeaponSkill(selectedCombo, hostile);
 
         // 9. 远离近战且无忍术/雷兽/镰鼬可用时以飞刀保持 GCD 运转。
-        if (ReadyOnTarget(frame, ThrowingDagger, target, distance is <= RangedReach))
+        if (ReadyOnTarget(frame, ThrowingDagger, target, distance is <= RangedReach, forecast))
             return IntentBuild.Gcd(ThrowingDagger.Key, hostile);
 
         return ResolverResult.NoDecision;
@@ -339,7 +401,8 @@ internal sealed class NinjaPolicy
         var inOwnBurst = HasTargetDebuff(frame, target, KunaisBaneDebuffStatus)
             || HasTargetDebuff(frame, target, TrickAttackDebuffStatus)
             || HasTargetDebuff(frame, target, DokumoriDebuffStatus);
-        var raid = NinjaPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var raid = NinjaPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst,
+            ReadRaidBuffRemainingCached(frame, target?.ObjectId));
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
         var holdBurstForRaid = raid.ExpectedInMs is > BurstHoldArriveThresholdMs and <= BurstHoldWindowMs && !dumpBeforeFightEnd;
         var inBurst = inOwnBurst || raid.RemainingMs > ProcMarginMs;
@@ -348,19 +411,21 @@ internal sealed class NinjaPolicy
         var bunshinCd = CooldownRemaining(frame, Bunshin);
         var burstAllowed = !frame.BurstDisabled && (timeline?.IsBurstAllowed(timelineNowMs) ?? true);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, NinjaSettings.DungeonSaveBurst, true);
-        var pack = target is { } targetEnemy ? DungeonTrashQuery.Measure(frame, targetEnemy) : default;
+        var pack = target is { } targetEnemy ? MeasureTrashCached(frame, targetEnemy) : default;
         var trashSave = pack.IsDungeonTrash && saveBurst;
         var holdLongTrashBurst = trashSave && !pack.HasHealthyPack();
         var holdShortTrashBurst = trashSave && pack.IsDyingPack();
 
-        // 0. 身位真北补偿：在可用且将打旋风刃/强甲破点突时自动开启。
+        // 0. 身位真北补偿：目标非全向且下一发真实 GCD 需要背/侧身位（旋风刃/强甲破点突，排除 AoE/雷兽/忍术）时自动开启。
         if (level >= TrueNorthLevel
+            && target is not { IsOmnidirectional: true }
             && SettingQuery.ReadBoolOrDefault(context, NinjaSettings.AutoTrueNorth, true)
-            && CanReach(frame, AeolianEdge, target, withinMeleeRange)
             && !HasStatus(frame, TrueNorthStatus)
-            && frame.Player.Combo is { RemainingMs: > 0, LastActionId: 2242 }
+            && frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId }
+            && comboId == GustSlash.CanonicalId
             && Ready(frame, TrueNorth)
-            && NearChargeCap(FrameQuery.Action(frame, TrueNorth.Key), 3 * gcdMs))
+            && NearChargeCap(FrameQuery.Action(frame, TrueNorth.Key), 3 * gcdMs)
+            && EvaluateDesiredPositional(frame, context, timeline, motion) is JobActionPositional.Rear or JobActionPositional.Flank)
         {
             return SelfOgcd(TrueNorth);
         }
@@ -500,12 +565,13 @@ internal sealed class NinjaPolicy
         return ResolveMudra(frame, MudraGoal.Suiton, target, distance, hostile, countdown);
     }
 
-    private ResolverResult StartMudra(ICombatFrame frame, MudraGoal goal)
+    private ResolverResult StartMudra(ICombatFrame frame, MudraGoal goal, bool forecast = false)
     {
         var firstMudra = goal is MudraGoal.Katon or MudraGoal.Goka ? Chi : Ten;
-        if (!Ready(frame, firstMudra) || frame.ExecutionWindow.AnimationLockRemainingMs is > 0)
+        if (!Ready(frame, firstMudra, forecast) || (!forecast && frame.ExecutionWindow.AnimationLockRemainingMs is > 0))
             return ResolverResult.NoDecision;
-        _mudraGoal = goal;
+        if (!forecast)
+            _mudraGoal = goal;
         return IntentBuild.Gcd(firstMudra.Key, ActionTarget.Self);
     }
 
@@ -518,7 +584,8 @@ internal sealed class NinjaPolicy
         int targetAoeHits,
         bool dotonStationaryOk,
         ActionTarget hostile,
-        long fightRemainingMs)
+        long fightRemainingMs,
+        bool forecast = false)
     {
         var goal = _mudraGoal != MudraGoal.None
             ? _mudraGoal
@@ -526,11 +593,11 @@ internal sealed class NinjaPolicy
                 ? ChooseKassatsuGoal(frame, level, targetAoeHits)
                 : ChooseStandardMudraGoal(frame, level, selfHits, targetAoeHits, dotonStationaryOk, fightRemainingMs, long.MaxValue);
 
-        return ResolveMudra(frame, goal, target, distance, hostile);
+        return ResolveMudra(frame, goal, target, distance, hostile, forecast: forecast);
     }
 
     private static ResolverResult ResolveMudra(ICombatFrame frame, MudraGoal goal, EntitySnapshot? target,
-        float? distance, ActionTarget hostile, long? countdown = null)
+        float? distance, ActionTarget hostile, long? countdown = null, bool forecast = false)
     {
         // 真机 496 从低位开始每两位一印。只续合法前缀；变招与状态不同步时等待下一帧。
         var seals = MudraStacks(frame);
@@ -559,20 +626,20 @@ internal sealed class NinjaPolicy
             _ => null
         };
         if (next is { } seal)
-            return Ready(frame, seal) ? IntentBuild.Gcd(seal.Key, ActionTarget.Self, prePull: countdown > 0) : ResolverResult.NoDecision;
+            return Ready(frame, seal, forecast) ? IntentBuild.Gcd(seal.Key, ActionTarget.Self, prePull: countdown > 0) : ResolverResult.NoDecision;
 
         if (countdown is { } remaining && (remaining > PrePullSuitonReleaseMs || current != SuitonId))
             return ResolverResult.NoDecision;
         if (current == DotonId)
-            return Ready(frame, Ninjutsu) ? IntentBuild.Gcd(Ninjutsu.Key, ActionTarget.Self) : ResolverResult.NoDecision;
+            return Ready(frame, Ninjutsu, forecast) ? IntentBuild.Gcd(Ninjutsu.Key, ActionTarget.Self) : ResolverResult.NoDecision;
         var range = current is FumaShurikenId or HyoshoRanryuId ? NinjutsuLongReach : RangedReach;
-        return ReadyOnTarget(frame, Ninjutsu, target, distance <= range)
+        return ReadyOnTarget(frame, Ninjutsu, target, distance <= range, forecast)
             ? IntentBuild.Gcd(Ninjutsu.Key, hostile, prePull: countdown > 0)
             : ResolverResult.NoDecision;
     }
 
     private static ResolverResult PickTenChiJinStep(
-        ICombatFrame frame, EntitySnapshot? target, float? distance, int selfHits, ActionTarget hostile, bool dotonStationaryOk)
+        ICombatFrame frame, EntitySnapshot? target, float? distance, int selfHits, ActionTarget hostile, bool dotonStationaryOk, bool forecast = false)
     {
         // 真机各忍术可同时显示可用，不能靠 Ready 顺序推断进度。按已结印锁定后续路线。
         var area = selfHits >= 3 && !frame.AoeDisabled && !HasStatus(frame, DotonStatus) && dotonStationaryOk;
@@ -586,7 +653,7 @@ internal sealed class NinjaPolicy
             7 or 13 => TcjDoton,
             _ => null
         };
-        if (step is not { } action || !Ready(frame, action))
+        if (step is not { } action || !Ready(frame, action, forecast))
             return ResolverResult.NoDecision;
         if (action == TcjDoton)
             return IntentBuild.Gcd(action.Key, ActionTarget.Self);
@@ -652,15 +719,19 @@ internal sealed class NinjaPolicy
         bool withinMeleeRange,
         float? distance,
         ActionTarget hostile,
+        bool forecast,
         out ResolverResult result)
     {
-        if (ReadyOnTarget(frame, FleetingRaiju, target, withinMeleeRange))
+        if (ReadyOnTarget(frame, FleetingRaiju, target, withinMeleeRange, forecast))
         {
             result = IntentBuild.Gcd(FleetingRaiju.Key, hostile);
             return true;
         }
 
-        if (!frame.IsProactiveAttack && ReadyOnTarget(frame, ForkedRaiju, target, distance is <= RangedReach))
+        if (!frame.IsProactiveAttack
+            && frame.WorldHints.IsDashSafe != false
+            && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+            && ReadyOnTarget(frame, ForkedRaiju, target, distance is <= RangedReach, forecast))
         {
             result = IntentBuild.Gcd(ForkedRaiju.Key, hostile);
             return true;
@@ -679,36 +750,37 @@ internal sealed class NinjaPolicy
         byte kazematoi,
         bool inBurst,
         long fightRemainingMs,
-        uint combo)
+        uint combo,
+        bool forecast)
     {
-        if (hits > 0 && level >= HakkeMujinsatsuLevel && combo == DeathBlossom.CanonicalId && Ready(frame, HakkeMujinsatsu))
+        if (hits > 0 && level >= HakkeMujinsatsuLevel && combo == DeathBlossom.CanonicalId && Ready(frame, HakkeMujinsatsu, forecast))
             return HakkeMujinsatsu;
 
         // 94 级单体连击强化后，三目标无土遁时仍以单体为优。够不到单体时保留范围输出。
-        var areaThreshold = level >= 94 && !HasStatus(frame, DotonStatus) ? 4 : 3;
+        var areaThreshold = level >= MeleeComboMasteryLevel && !HasStatus(frame, DotonStatus) ? 4 : 3;
         var preferAreaCombo = !frame.AoeDisabled && level >= DeathBlossomLevel
             && (hits >= areaThreshold || (hits >= 2 && !CanReach(frame, SpinningEdge, target, withinMeleeRange)));
-        if (preferAreaCombo && Ready(frame, DeathBlossom))
+        if (preferAreaCombo && Ready(frame, DeathBlossom, forecast))
             return DeathBlossom;
 
         if (combo == GustSlash.CanonicalId)
         {
             var needKazematoi = level >= ArmorCrushLevel
                 && (kazematoi == 0 || (kazematoi <= 2 && !inBurst && fightRemainingMs > 18_000));
-            if (needKazematoi && ReadyOnTarget(frame, ArmorCrush, target, withinMeleeRange))
+            if (needKazematoi && ReadyOnTarget(frame, ArmorCrush, target, withinMeleeRange, forecast))
                 return ArmorCrush;
 
-            if (ReadyOnTarget(frame, AeolianEdge, target, withinMeleeRange))
+            if (ReadyOnTarget(frame, AeolianEdge, target, withinMeleeRange, forecast))
                 return AeolianEdge;
 
-            if (ReadyOnTarget(frame, ArmorCrush, target, withinMeleeRange))
+            if (ReadyOnTarget(frame, ArmorCrush, target, withinMeleeRange, forecast))
                 return ArmorCrush;
         }
 
-        if (combo == SpinningEdge.CanonicalId && level >= GustSlashLevel && ReadyOnTarget(frame, GustSlash, target, withinMeleeRange))
+        if (combo == SpinningEdge.CanonicalId && level >= GustSlashLevel && ReadyOnTarget(frame, GustSlash, target, withinMeleeRange, forecast))
             return GustSlash;
 
-        return ReadyOnTarget(frame, SpinningEdge, target, withinMeleeRange) ? SpinningEdge : null;
+        return ReadyOnTarget(frame, SpinningEdge, target, withinMeleeRange, forecast) ? SpinningEdge : null;
     }
 
     private static bool TryPickNinkiSpender(
@@ -791,12 +863,60 @@ internal sealed class NinjaPolicy
     internal static bool TryLevel(ICombatFrame frame, out byte level) =>
         RoutineGuard.TryActiveLevel(frame, JobId.Ninja, MinLevel, MaxLevel, out level);
 
-    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
-        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
-        && Accepts(action, id);
+    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, bool forecast = false)
+    {
+        var state = FrameQuery.Action(frame, action.Key);
+        if (ActionReadyQuery.TryReadyResolved(state, action, frame.AoeDisabled, out var id)
+            && Accepts(action, id))
+            return true;
 
-    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
-        Ready(frame, action) && CanReach(frame, action, target, withinRange);
+        return forecast
+            && ActionReadyQuery.TryReadyByResolved(state, action,
+                Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future)
+            && Accepts(action, future);
+    }
+
+    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange, bool forecast = false) =>
+        Ready(frame, action, forecast) && CanReach(frame, action, target, withinRange);
+
+    private DungeonPackMetrics MeasureTrashCached(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (_trashCacheSampledAtMs == frame.Header.SampledAtMs
+            && _trashCacheSessionId == frame.Header.RuntimeSessionId
+            && _trashCacheTargetId == target.ObjectId
+            && _trashCacheEntities.Equals(frame.Entities))
+        {
+            return _trashCacheValue;
+        }
+
+        var metrics = DungeonTrashQuery.Measure(frame, target);
+        _trashCacheSampledAtMs = frame.Header.SampledAtMs;
+        _trashCacheSessionId = frame.Header.RuntimeSessionId;
+        _trashCacheTargetId = target.ObjectId;
+        _trashCacheEntities = frame.Entities;
+        _trashCacheValue = metrics;
+        return metrics;
+    }
+
+    private long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong? targetObjectId)
+    {
+        var targetId = targetObjectId is > 0 ? targetObjectId.Value : 0UL;
+        if (_raidCacheSampledAtMs == frame.Header.SampledAtMs
+            && _raidCacheSessionId == frame.Header.RuntimeSessionId
+            && _raidCacheTargetId == targetId
+            && _raidCacheStatuses.Equals(frame.Statuses))
+        {
+            return _raidCacheRemainingMs;
+        }
+
+        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId);
+        _raidCacheSampledAtMs = frame.Header.SampledAtMs;
+        _raidCacheSessionId = frame.Header.RuntimeSessionId;
+        _raidCacheTargetId = targetId;
+        _raidCacheStatuses = frame.Statuses;
+        _raidCacheRemainingMs = remaining;
+        return remaining;
+    }
 
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         target is { } enemy

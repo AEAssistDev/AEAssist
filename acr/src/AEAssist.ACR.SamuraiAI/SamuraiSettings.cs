@@ -1,9 +1,10 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.Jobs.Samurai.SamuraiActions;
 
 namespace AEAssist.ACR.SamuraiAI;
 
-/// <summary>武士面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配浮窗开关、更新日志与窗格。</summary>
+/// <summary>武士面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配浮窗开关、热键、更新日志与窗格。</summary>
 internal static class SamuraiSettings
 {
     public const string AutoTrueNorth = "auto-true-north";
@@ -11,6 +12,11 @@ internal static class SamuraiSettings
     public const string CountdownPull = "countdown-pull";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HoldGyotenWhileMoving = "hold-gyoten-moving";
+
+    public const string HotkeyFeint = SamuraiCommands.CommandFeint;
+    public const string HotkeyTengentsu = SamuraiCommands.CommandTengentsu;
+    public const string HotkeyTrueNorth = SamuraiCommands.CommandTrueNorth;
+    public const string HotkeyArmsLength = SamuraiCommands.CommandAntiKb;
 
     public const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
     public const string MutPotionOff = "mut.potion.off";
@@ -23,13 +29,15 @@ internal static class SamuraiSettings
     public const string PresetDungeon = "preset.dungeon";
 
     public const string OverlayPaneControls = "controls";
+    public const string OverlayPaneHotkeys = "hotkeys";
 
-    /// <summary>武士声明的完整 UI、更新日志与浮层窗格。</summary>
+    /// <summary>武士声明的完整 UI、热键、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
             .ConfigureControlsPane(OverlayPaneControls, "ai.sam.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.sam.overlay.hotkeys_title", defaultPerRow: 4)
             .AddToggle(
                 AutoTrueNorth,
                 "ai.sam.auto_true_north", // 自动真北覆盖月光/花车身位
@@ -68,6 +76,34 @@ internal static class SamuraiSettings
                 defaultValue: true,
                 sectionKey: "ai.sam.section.combat", // 战斗控制
                 descriptionKey: "ai.sam.hold_gyoten_moving_hint")
+            .AddHotkey(
+                HotkeyFeint,
+                "ai.sam.hotkey.feint", // 牵制
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                new Binding(BindingKind.Command, SamuraiCommands.CommandFeint),
+                iconActionId: Feint.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyTengentsu,
+                "ai.sam.hotkey.tengentsu", // 心眼 / 天眼通
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                new Binding(BindingKind.Command, SamuraiCommands.CommandTengentsu),
+                iconActionId: ThirdEye.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyTrueNorth,
+                "ai.sam.hotkey.true_north", // 真北
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                new Binding(BindingKind.Command, SamuraiCommands.CommandTrueNorth),
+                iconActionId: TrueNorth.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyArmsLength,
+                "ai.sam.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
+                new Binding(BindingKind.Command, SamuraiCommands.CommandAntiKb),
+                iconActionId: ArmsLength.CanonicalId,
+                includeInOverlay: true)
             .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable automatic True North for Gekko and Kasha positionals")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable automatic countdown Enpi pull")

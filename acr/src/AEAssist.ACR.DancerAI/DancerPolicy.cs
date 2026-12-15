@@ -21,6 +21,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     private readonly AcrTimelineView _timeline = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsTargetId;
+    private int _packMetricsEntityCount = -1;
+    private DungeonPackMetrics _packMetrics;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -42,6 +46,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         _timeline.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsTargetId = 0;
+        _packMetricsEntityCount = -1;
+        _packMetrics = default;
         Esprit = 0;
         Feathers = 0;
         CompletedSteps = 0;
@@ -261,7 +269,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var targetInFinishRange = IsInFinishRange(frame, in target);
         var selfHits = frame.AoeDisabled ? 1 : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, AoeSelfRadius);
         var aoeFiller = !frame.AoeDisabled && level >= WindmillLevel && selfHits >= 2;
-        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var pack = MeasurePack(frame, in target);
         var saveDying = IsDyingDungeonPackOrBoss(frame, in target, in pack, saveBurst, fightRemainingMs);
 
         // 2. 临期高威预备抢救（防止 proc 过期）
@@ -466,7 +474,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (allowIdle && !frame.ExecutionWindow.CanSubmitOgcd)
             return ResolverResult.NoDecision;
 
-        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var pack = MeasurePack(frame, in target);
         var saveDying = IsDyingDungeonPackOrBoss(frame, in target, in pack, saveBurst, fightRemainingMs);
 
         var nextDowntimeInMs = _timeline.NextDowntimeInMs(nowMs);
@@ -802,6 +810,25 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             JobId.BlackMage or JobId.Summoner or JobId.RedMage or JobId.Pictomancer or JobId.BlueMage => JobRole.MagicDps,
             _ => JobRole.None
         };
+    }
+
+    private DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (!DungeonTrashQuery.IsDungeonTrash(frame, in target))
+            return new(false, 0, 100f, 100f);
+
+        var sampledAtMs = frame.Header.SampledAtMs;
+        var entityCount = frame.Entities.Length;
+        if (sampledAtMs == _packMetricsSampledAtMs
+            && target.ObjectId == _packMetricsTargetId
+            && entityCount == _packMetricsEntityCount)
+            return _packMetrics;
+
+        _packMetrics = DungeonTrashQuery.Measure(frame, in target);
+        _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsTargetId = target.ObjectId;
+        _packMetricsEntityCount = entityCount;
+        return _packMetrics;
     }
 
     internal static bool TryState(ICombatFrame frame, out byte level, out DancerGauge gauge)

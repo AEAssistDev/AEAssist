@@ -152,6 +152,14 @@
     {
       "name": "beastmaster decisions",
       "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "multi-target AoE targeting & mitigation",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "8-party healer & raid-buff decisions",
+      "bytesPerFrame": 0.00256
     }
   ]
 }

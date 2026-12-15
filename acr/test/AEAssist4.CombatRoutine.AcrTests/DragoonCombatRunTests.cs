@@ -292,7 +292,8 @@ public sealed class DragoonCombatRunTests
 
             var coveredFrame = frame with
             {
-                Statuses = new StatusSnapshot[] { new(Enemy, FeintStatus, 2, 5_000, 1) }
+                Statuses = new StatusSnapshot[] { new(Enemy, FeintStatus, 2, 5_000, 1) },
+                StatusIndex = default
             };
             Assert.Null(frozen.Mitigation(coveredFrame, callbackCtx,
                 new MitigationRequest(Enemy, 1, frame.Header.SampledAtMs + 2_000)));

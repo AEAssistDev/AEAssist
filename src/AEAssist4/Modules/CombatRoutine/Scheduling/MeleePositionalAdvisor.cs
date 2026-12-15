@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using AEAssist4.Jobs.Dragoon;
 using AEAssist4.Jobs.Monk;
 using AEAssist4.Jobs.Ninja;
@@ -19,43 +20,10 @@ internal static class MeleePositionalAdvisor
     private const uint TrueNorthStatusId = 1250;
 
     /// <summary>将具体近战战技 ID 映射为 BMR 线缆协议身位字节。</summary>
-    public static byte GetActionPositional(uint actionId)
-    {
-        if (actionId == MonkJobFacts.DemolishId
-            || actionId == DragoonJobFacts.ChaosThrustId
-            || actionId == DragoonJobFacts.ChaoticSpringId
-            || actionId == DragoonJobFacts.WheelingThrustId
-            || actionId == NinjaActions.AeolianEdge.CanonicalId
-            || actionId == NinjaActions.TrickAttack.CanonicalId
-            || actionId == SamuraiActions.Gekko.CanonicalId
-            || actionId == ReaperJobFacts.GallowsId
-            || actionId == ReaperJobFacts.ExecutionersGallowsId
-            || actionId == ViperActions.HindstingStrike.CanonicalId
-            || actionId == ViperActions.HindsbaneFang.CanonicalId
-            || actionId == ViperActions.SwiftskinsCoil.CanonicalId)
-        {
-            return Rear;
-        }
-
-        if (actionId == MonkJobFacts.SnapPunchId
-            || actionId == MonkJobFacts.PouncingCoeurlId
-            || actionId == DragoonJobFacts.FangAndClawId
-            || actionId == NinjaActions.ArmorCrush.CanonicalId
-            || actionId == SamuraiActions.Kasha.CanonicalId
-            || actionId == ReaperJobFacts.GibbetId
-            || actionId == ReaperJobFacts.ExecutionersGibbetId
-            || actionId == ViperActions.FlankstingStrike.CanonicalId
-            || actionId == ViperActions.FlanksbaneFang.CanonicalId
-            || actionId == ViperActions.HuntersCoil.CanonicalId)
-        {
-            return Flank;
-        }
-
-        return None;
-    }
+    public static byte GetActionPositional(uint actionId) => JobActionPositional.Of(actionId);
 
     /// <summary>评估当前帧应对外广播的近战身位需求（0=无, 1=背, 2=侧）。</summary>
-    public static byte Evaluate(in CombatFrame frame, uint resolvedGcdActionId = 0)
+    public static byte Evaluate(in CombatFrame frame, uint resolvedGcdActionId = 0, byte? acrForecastPositional = null)
     {
         if (frame.Encounter.InCombat != true
             || frame.Encounter.IsPvp == true
@@ -68,19 +36,25 @@ internal static class MeleePositionalAdvisor
         if (frame.CurrentTarget.ObjectId is not { } targetId || targetId == 0)
             return None;
 
-        var entities = frame.Entities.Span;
-        for (var i = 0; i < entities.Length; i++)
+        if (FrameQuery.TryFindEntity(in frame, targetId, out var targetEntity)
+            && (targetEntity.IsHostile == false || targetEntity.IsDead == true || targetEntity.IsOmnidirectional == true))
         {
-            ref readonly var entity = ref entities[i];
-            if (entity.ObjectId == targetId)
-            {
-                if (entity.IsHostile == false || entity.IsDead == true)
-                    return None;
-                break;
-            }
+            return None;
         }
 
         var playerId = frame.Player.ObjectId;
+        if (FrameQuery.Status(in frame, playerId, TrueNorthStatusId) is not null)
+            return None;
+
+        // 第一层：本 GCD 周期内已经由调度器选中精确 GCD 技能时，直接返回该技能真实身位。
+        if (resolvedGcdActionId != 0)
+            return JobActionPositional.Of(resolvedGcdActionId);
+
+        // 第二层：ACR 通过命名事实主动预报的下一跳身位。
+        if (acrForecastPositional is { } forecast)
+            return forecast;
+
+        // 第三层：GCD 冷却前半段尚无决策且 ACR 未预报时，依据连击、状态与量谱做低成本前瞻。
         var hasCoeurlForm = false;
         var hasPerfectBalance = false;
         var hasMudraOrTcj = false;
@@ -101,9 +75,6 @@ internal static class MeleePositionalAdvisor
                 continue;
 
             var statusId = status.StatusId;
-            if (statusId == TrueNorthStatusId)
-                return None;
-
             if (statusId == MonkJobFacts.CoeurlFormStatus)
                 hasCoeurlForm = true;
             else if (statusId == MonkJobFacts.PerfectBalanceStatus)
@@ -127,12 +98,6 @@ internal static class MeleePositionalAdvisor
             else if (statusId == ViperJobFacts.SwiftscaledStatus)
                 swiftscaledMs = Math.Max(swiftscaledMs, status.RemainingMs ?? 0L);
         }
-
-        // 第一层：本 GCD 周期内已经由调度器选中精确 GCD 技能时，直接返回该技能真实身位。
-        if (resolvedGcdActionId != 0)
-            return GetActionPositional(resolvedGcdActionId);
-
-        // 第二层：GCD 冷却前半段尚无决策时，依据连击、状态与量谱做低成本前瞻。
         var level = frame.Player.Level ?? 100;
         var comboId = frame.Player.Combo is { RemainingMs: > 0 } combo ? combo.LastActionId : 0u;
 

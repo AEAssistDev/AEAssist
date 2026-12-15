@@ -18,6 +18,8 @@ internal sealed class ScholarJobClient : IJobClient
     public IReadOnlyList<string> TimelineGaugeFields { get; } =
         ["aetherflow", "fairyGauge", "seraphTimerMs", "hasPet"];
 
+    public uint? RaiseActionId => 173u;
+
     public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
     {
         payload = new(JobGaugeKind.Scholar, 1, null) { Scholar = source.Scholar };

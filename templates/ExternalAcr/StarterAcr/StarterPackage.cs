@@ -1,11 +1,12 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Bard;
 
 [assembly: CombatRoutinePackage("StarterAcr", ContractVersion = CombatRoutineContractVersion.Current)]
 
 namespace StarterAcr;
 
-/// <summary>外部自研 ACR 最小示例包（吟游诗人 1–100 级）：演示动作目录、Standard UI、标准命令与 GCD 决策。</summary>
+/// <summary>外部自研 ACR 最小示例包（吟游诗人 1–100 级）：演示职业动作常量、Standard UI 构建器、命令规格、单次动作查询与开怪/主动攻击守卫。</summary>
 public sealed class StarterPackage : IRoutinePackage
 {
     private const string RotationIdValue = "starter.bard";
@@ -13,69 +14,68 @@ public sealed class StarterPackage : IRoutinePackage
     private const string BurstToggleMutationKey = "starter.burst.toggle";
     private const string TroubadourHotkeyKey = "starter.troubadour";
     private const float WeaponRangeYalms = 25f;
+    private const long PrePullLeadWindowMs = 500;
+    private const uint SprintActionId = 3;
 
     private static readonly ActionCatalogEntry HeavyShot = new(
         new("heavy-shot"),
         ActionKind.Gcd,
-        CanonicalId: 97,
+        CanonicalId: BardActionIds.HeavyShot,
         ActionTargetCompatibility.Hostile,
         RequiresReplacementResolution: true);
 
     private static readonly ActionCatalogEntry BurstShot = new(
         new("burst-shot"),
         ActionKind.Gcd,
-        CanonicalId: 16495,
+        CanonicalId: BardActionIds.BurstShot,
         ActionTargetCompatibility.Hostile,
         RequiresReplacementResolution: false);
 
     private static readonly ActionCatalogEntry Troubadour = new(
         new("troubadour"),
         ActionKind.Ogcd,
-        CanonicalId: 7405,
+        CanonicalId: BardActionIds.Troubadour,
         ActionTargetCompatibility.Self,
         RequiresReplacementResolution: false);
 
     private static readonly ActionCatalogEntry Sprint = new(
         new("sprint"),
         ActionKind.Ogcd,
-        CanonicalId: 3,
+        CanonicalId: SprintActionId,
         ActionTargetCompatibility.Self,
         RequiresReplacementResolution: false);
 
     private static readonly ActionCatalog Catalog = new([HeavyShot, BurstShot, Troubadour, Sprint]);
 
-    private static readonly RotationUi UiSchema = new(
-        Controls:
-        [
-            new UiControl(
-                BurstEnabledKey,
-                "starter.burst.enabled",
-                UiControlKind.Toggle,
-                SettingValue.FromBool(true))
-            {
-                SectionKey = "starter.title",
-                DescriptionKey = "starter.burst.enabled_hint",
-            },
-        ],
-        Settings: [],
-        Hotkeys:
-        [
-            new RotationHotkey(
-                TroubadourHotkeyKey,
-                "starter.troubadour",
-                new HotkeyChord(VirtualKeys.VK_T, Control: true),
-                new Binding(BindingKind.Command, "mit.party"))
-            {
-                IconActionId = Troubadour.CanonicalId,
-            },
-        ],
-        Mutations:
-        [
-            new NamedSettingMutation(
-                BurstToggleMutationKey,
-                BurstEnabledKey,
-                SettingValue.FromBool(false)),
-        ]);
+    private static readonly RotationUi UiSchema = new AcrStandardUiBuilder()
+        .AddToggle(
+            BurstEnabledKey,
+            "starter.burst.enabled",
+            shortLabelKey: null,
+            defaultValue: true,
+            sectionKey: "starter.title",
+            descriptionKey: "starter.burst.enabled_hint")
+        .AddHotkey(
+            TroubadourHotkeyKey,
+            "starter.troubadour",
+            new HotkeyChord(VirtualKeys.VK_T, Control: true),
+            new Binding(BindingKind.Command, "mit.party"),
+            iconActionId: Troubadour.CanonicalId)
+        .AddMutation(
+            BurstToggleMutationKey,
+            BurstEnabledKey,
+            SettingValue.FromBool(false))
+        .Build();
+
+    private static readonly CommandSpec MitPartySpec = new(
+        "Request Troubadour party mitigation within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party\");");
+
+    private static readonly CommandSpec UtilSprintSpec = new(
+        "Request Sprint within the next oGCD weave window.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.sprint\");");
 
     /// <summary>返回包唯一标识（必须与程序集特性 <see cref="CombatRoutinePackageAttribute"/> 一致）。</summary>
     public PackageId PackageId => new("StarterAcr");
@@ -95,9 +95,37 @@ public sealed class StarterPackage : IRoutinePackage
         return Rotation.Create()
             .ActionCatalog(Catalog)
             .Ui(UiSchema)
-            .Command("mit.party", static (frame, _) => ExecuteSelfOgcd(frame, Troubadour))
-            .Command("util.sprint", static (frame, _) => ExecuteSelfOgcd(frame, Sprint))
+            .Command("mit.party", static (frame, _) => ExecuteSelfOgcd(frame, Troubadour), MitPartySpec)
+            .Command("util.sprint", static (frame, _) => ExecuteSelfOgcd(frame, Sprint), UtilSprintSpec)
+            .Resolver(ResolverLane.Pull, "starter-pull", ResolvePull)
             .Resolver(ResolverLane.Gcd, "starter-gcd", ResolveGcd);
+    }
+
+    private static ResolverResult ResolvePull(ICombatFrame frame, IResolverContext context)
+    {
+        _ = context;
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _)
+            || frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown)
+            || countdown > PrePullLeadWindowMs
+            || !frame.ExecutionWindow.CanSubmitGcd)
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (!TargetQuery.TryAttackTarget(frame, out var target, out var nativeTargetObjectId, WeaponRangeYalms)
+            || target is not ({ IsBoss: true } or { IsDummy: true }))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var actionTarget = ActionTarget.ForObjectId(nativeTargetObjectId ?? target.ObjectId);
+        if (TryReadyOnTarget(frame, BurstShot, nativeTargetObjectId))
+            return IntentBuild.Gcd(BurstShot.Key, actionTarget, prePull: true);
+
+        if (TryReadyOnTarget(frame, HeavyShot, nativeTargetObjectId))
+            return IntentBuild.Gcd(HeavyShot.Key, actionTarget, prePull: true);
+
+        return ResolverResult.NoDecision;
     }
 
     private static ResolverResult ResolveGcd(ICombatFrame frame, IResolverContext context)
@@ -105,26 +133,35 @@ public sealed class StarterPackage : IRoutinePackage
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
             return ResolverResult.NoDecision;
 
-        // 读取声明的布尔设置（验证不可变设置快照读取路径，避免未声明键导致 SettingFault）。
-        _ = context.ReadBool(BurstEnabledKey);
+        // 倒计时预拉阶段由 Pull 队列接管；脱战且无宿主主动攻击授权或敌方未进战时不主动开怪。
+        if (frame.ExecutionWindow.PrePullOpenMs is > 0 || !frame.ExecutionWindow.CanSubmitGcd)
+            return ResolverResult.NoDecision;
+
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame))
+            return ResolverResult.NoDecision;
+
+        // 安全读取布尔设置：即使设置未声明或类型为非布尔，也零异常回退到默认值。
+        _ = SettingQuery.ReadBoolOrDefault(context, BurstEnabledKey, true);
 
         if (!TargetQuery.TryAttackTarget(frame, out var target, out var nativeTargetObjectId, WeaponRangeYalms))
             return ResolverResult.NoDecision;
 
         var actionTarget = ActionTarget.ForObjectId(nativeTargetObjectId ?? target.ObjectId);
-        if (ActionReadyQuery.IsReady(frame, BurstShot)
-            && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, BurstShot.Key), nativeTargetObjectId))
-        {
+        if (TryReadyOnTarget(frame, BurstShot, nativeTargetObjectId))
             return IntentBuild.Gcd(BurstShot.Key, actionTarget);
-        }
 
-        if (ActionReadyQuery.IsReady(frame, HeavyShot)
-            && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, HeavyShot.Key), nativeTargetObjectId))
-        {
+        if (TryReadyOnTarget(frame, HeavyShot, nativeTargetObjectId))
             return IntentBuild.Gcd(HeavyShot.Key, actionTarget);
-        }
 
         return ResolverResult.NoDecision;
+    }
+
+    private static bool TryReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry entry, ulong? nativeTargetObjectId)
+    {
+        var state = FrameQuery.Action(frame, entry.Key);
+        return ActionReadyQuery.TryReadyResolved(state, entry, frame.AoeDisabled, out var resolvedId)
+            && (entry.RequiresReplacementResolution || resolvedId == entry.CanonicalId)
+            && ActionReadyQuery.AcceptsNativeTarget(state, nativeTargetObjectId);
     }
 
     private static NamedCommandResult ExecuteSelfOgcd(ICombatFrame frame, in ActionCatalogEntry entry)

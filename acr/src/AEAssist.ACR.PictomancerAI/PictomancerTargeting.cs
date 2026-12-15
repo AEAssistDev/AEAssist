@@ -3,6 +3,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Pictomancer;
+using static AEAssist4.Jobs.Pictomancer.PictomancerActions;
 using static AEAssist4.Jobs.Pictomancer.PictomancerJobFacts;
 
 namespace AEAssist.ACR.PictomancerAI;
@@ -22,17 +23,32 @@ internal sealed class PictomancerTargeting(PictomancerPolicy policy)
 
         var actions = PictomancerActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
+            && HasReadyAreaOgcd(frame)
             && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
         return BestTarget(frame, targets, actions, weave: false);
     }
 
+    private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
+        PictomancerPolicy.Ready(frame, Moogle)
+        || PictomancerPolicy.Ready(frame, Madeen)
+        || PictomancerPolicy.Ready(frame, PomMuse)
+        || PictomancerPolicy.Ready(frame, WingMuse)
+        || PictomancerPolicy.Ready(frame, ClawMuse)
+        || PictomancerPolicy.Ready(frame, MawMuse);
+
     private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
     {
         var best = default(AoeTargetingDecision);
         var priority = double.NegativeInfinity;
+        var hasOrigin = frame.Player.PositionYalms is not null;
+        var origin = frame.Player.PositionYalms ?? Vector3.Zero;
+        var checkMadeenLine = weave && hasOrigin && PictomancerPolicy.Ready(frame, Madeen);
+        var checkRainbowLine = !weave && hasOrigin
+            && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, RainbowReady) > 0
+            && PictomancerPolicy.Ready(frame, Rainbow, forecast: true);
         foreach (ref readonly var candidate in targets.Candidates.Span)
         {
             if (candidate.Entity.PositionYalms is not { } position)
@@ -43,6 +59,22 @@ internal sealed class PictomancerTargeting(PictomancerPolicy policy)
             foreach (ref readonly var enemy in targets.Enemies.Span)
                 if (circle.Contains(enemy))
                     hits++;
+
+            var lineHits = 0;
+            if (hits < 2 && (checkMadeenLine || checkRainbowLine))
+            {
+                var dir = position - origin;
+                var facing = dir.X != 0 || dir.Z != 0
+                    ? MathF.Atan2(dir.X, dir.Z)
+                    : frame.Player.FacingRadians ?? float.NaN;
+                var line = new AoeRect(origin, facing, LineLength, LineHalfWidth);
+                foreach (ref readonly var enemy in targets.Enemies.Span)
+                    if (line.Contains(enemy))
+                        lineHits++;
+            }
+
+            if (hits < 2 && lineHits < 2)
+                continue;
 
             // 与实战复用同一套动作优先级，候选的聚怪程度也影响单体与群体彩色魔法的选择。
             var intent = weave

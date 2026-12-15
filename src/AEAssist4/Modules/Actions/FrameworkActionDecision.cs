@@ -84,19 +84,29 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     }
 
     public FrameworkActionChoice? Select(in CombatFrame frame, bool canUseOgcd, out bool holdFrame,
-        bool holdCasts = false, long? knockbackAtMs = null, Func<uint, bool>? hasSubmittedAction = null)
+        bool holdCasts = false, long? knockbackAtMs = null, Func<uint, bool>? hasSubmittedAction = null,
+        bool suppressInterrupt = false, bool suppressCleanse = false, bool urgentOnly = false)
     {
         holdFrame = false;
-        if (canUseOgcd && (SelectAntiKnockback(frame, knockbackAtMs, hasSubmittedAction) ?? _interrupt.Select(frame) ?? SelectSecondWind(frame)) is { } immediate)
-            return immediate;
+        if (canUseOgcd)
+        {
+            var immediate = SelectAntiKnockback(frame, knockbackAtMs, hasSubmittedAction)
+                ?? (suppressInterrupt ? null : _interrupt.Select(frame))
+                ?? (urgentOnly ? null : SelectSecondWind(frame));
+            if (immediate is not null)
+                return immediate;
+        }
         var raise = _raise.Select(frame, canUseOgcd, out holdFrame, holdCasts);
         if (raise is not null || holdFrame)
             return raise;
-        if (SelectCleanse(frame, holdCasts) is { } cleanse)
+        if (!suppressCleanse && SelectCleanse(frame, holdCasts) is { } cleanse)
             return cleanse;
-        return !canUseOgcd
+        return !canUseOgcd || urgentOnly
             ? null : SelectLucidDreaming(frame) ?? SelectPeloton(frame);
     }
+
+    public FrameworkActionChoice? SelectDeferredUtility(in CombatFrame frame, bool canUseOgcd)
+        => !canUseOgcd ? null : SelectSecondWind(frame) ?? SelectLucidDreaming(frame) ?? SelectPeloton(frame);
 
     public FrameworkActionChoice? SelectTankStance(in CombatFrame frame)
     {
@@ -205,6 +215,9 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
 
     private FrameworkActionChoice? SelectCleanse(in CombatFrame frame, bool holdCasts)
     {
+        if (frame.HasAnyDispellableStatus == false)
+            return null;
+
         var window = frame.ExecutionWindow;
         if (!settings.AutoCleanse || frame.Header.SampledAtMs < _esunaRetryAtMs || frame.Encounter.IsPvp != false
             || !window.CanSubmitGcd
@@ -212,17 +225,20 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             || FrameQuery.RecentlyUsedAction(frame, EsunaKey, EsunaEffectGraceMs))
             return null;
 
-        var hasDispellable = false;
-        foreach (ref readonly var status in frame.Statuses.Span)
+        if (frame.HasAnyDispellableStatus is null)
         {
-            if (status.CanDispel == true)
+            var hasDispellable = false;
+            foreach (ref readonly var status in frame.Statuses.Span)
             {
-                hasDispellable = true;
-                break;
+                if (status.CanDispel == true)
+                {
+                    hasDispellable = true;
+                    break;
+                }
             }
+            if (!hasDispellable)
+                return null;
         }
-        if (!hasDispellable)
-            return null;
 
         if (!actions.IsUnlocked(EsunaId) || !actions.IsLevelEnough(EsunaId) || !actions.IsResourceSufficient(EsunaId))
             return null;

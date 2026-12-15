@@ -21,16 +21,16 @@ internal static class ScholarHealing
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
-        in ScholarParty party,
+        ScholarParty party,
         ScholarGauge? gauge,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
-        if (FindWalkingDead(frame) is { } walkingDead)
+        if (party.WalkingDead is { } walkingDead)
             return Single(frame, walkingDead);
 
-        var lowest = FindLowestHealable(frame);
+        var lowest = party.LowestWithoutLivingDead;
         if (lowest is { Hp: <= EmergencyGcdHp } emergency)
             return Single(frame, emergency);
         if (emergencyOnly)
@@ -67,7 +67,7 @@ internal static class ScholarHealing
 
     public static ResolverResult? Ogcd(
         ICombatFrame frame,
-        in ScholarParty party,
+        ScholarParty party,
         ScholarGauge? gauge,
         bool heal,
         AcrTimelineView? timeline = null,
@@ -82,7 +82,7 @@ internal static class ScholarHealing
         var seraphActive = gauge is { SeraphRemainingMs: > 0 };
         var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs, out _, out var partySeverity);
 
-        if (heal && FindWalkingDead(frame) is { } walkingDead)
+        if (heal && party.WalkingDead is { } walkingDead)
         {
             var wdTarget = walkingDead.Target(frame);
             if (!HasStatus(frame, walkingDead.Id, ExcogitationStatus))
@@ -101,7 +101,7 @@ internal static class ScholarHealing
                 return IntentBuild.Ogcd(Aetherpact.Key, target: wdTarget);
         }
 
-        var lowest = FindLowestHealable(frame);
+        var lowest = party.LowestWithoutLivingDead;
         if (heal && lowest is { Hp: <= EmergencyGcdHp } emergency)
         {
             if (!HasStatus(frame, emergency.Id, ExcogitationStatus))
@@ -180,7 +180,7 @@ internal static class ScholarHealing
                 return IntentBuild.Ogcd(Protraction.Key, target: tbTarget);
         }
 
-        if (FindLowestHealableTank(frame) is { Hp: <= TankSustainHp } tank)
+        if (party.LowestTank is { Hp: <= TankSustainHp } tank)
         {
             if (heal && !HasStatus(frame, tank.Id, ExcogitationStatus))
             {
@@ -289,69 +289,6 @@ internal static class ScholarHealing
         if (CanCast(frame, Physick))
             return IntentBuild.Gcd(Physick.Key, target);
         return null;
-    }
-
-    internal static bool HasAnyWalkingDead(ICombatFrame frame) => FindWalkingDead(frame) is not null;
-
-    private static ScholarParty.Ally? FindWalkingDead(ICombatFrame frame)
-    {
-        ScholarParty.Ally? best = null;
-        var bestRemaining = long.MaxValue;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (!ScholarParty.TryRead(frame, member, out var ally)
-                || !HealerStatusQuery.HasWalkingDead(frame, ally.Id, out var remainingMs))
-            {
-                continue;
-            }
-
-            if (best is not { } current
-                || remainingMs < bestRemaining
-                || (remainingMs == bestRemaining && ally.Hp < current.Hp))
-            {
-                best = ally;
-                bestRemaining = remainingMs;
-            }
-        }
-
-        return best;
-    }
-
-    private static ScholarParty.Ally? FindLowestHealable(ICombatFrame frame)
-    {
-        var lowest = ScholarParty.ReadSelf(frame);
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (!ScholarParty.TryRead(frame, member, out var ally)
-                || HealerStatusQuery.HasLivingDead(frame, ally.Id))
-            {
-                continue;
-            }
-
-            if (lowest is not { } previous || ally.Hp < previous.Hp)
-                lowest = ally;
-        }
-
-        return lowest;
-    }
-
-    private static ScholarParty.Ally? FindLowestHealableTank(ICombatFrame frame)
-    {
-        ScholarParty.Ally? lowestTank = null;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (!ScholarParty.TryRead(frame, member, out var ally)
-                || ally.Role != JobRole.Tank
-                || HealerStatusQuery.HasLivingDead(frame, ally.Id))
-            {
-                continue;
-            }
-
-            if (lowestTank is not { } previous || ally.Hp < previous.Hp)
-                lowestTank = ally;
-        }
-
-        return lowestTank;
     }
 
     private static bool IsSoilSettled(ICombatFrame frame, MotionStateTracker? motion)

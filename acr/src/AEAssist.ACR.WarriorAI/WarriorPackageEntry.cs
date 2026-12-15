@@ -42,6 +42,7 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
         _timeline.Refresh(_timelineSource);
         var debugState = new WarriorDebugState();
         var debugPanel = new WarriorDebugPanel(debugState);
+        var policy = new WarriorPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
 
@@ -66,6 +67,7 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                policy.Reset();
                 motion.Reset();
                 motionObserved = false;
             })
@@ -97,13 +99,13 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             })
             .Resolver(ResolverLane.Gcd, "warrior-gcd", (frame, context) =>
             {
-                var result = WarriorPolicy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
+                var result = policy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "war-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "warrior-ogcd", (frame, context) =>
             {
-                var result = WarriorPolicy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
+                var result = policy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "war-ogcd", in result);
                 return result;
             });

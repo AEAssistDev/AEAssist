@@ -19,11 +19,12 @@ internal readonly record struct ViperPartyBurst(long RemainingMs, long? Expected
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0,
         bool inOwnBurst = false,
-        long leadMs = 0)
+        long leadMs = 0,
+        long? cachedRaidRemainingMs = null)
     {
         _ = inOwnBurst;
         var effectiveLeadMs = Math.Max(0L, leadMs);
-        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId);
+        var remaining = cachedRaidRemainingMs ?? RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId);
         if (remaining > effectiveLeadMs)
             return new(remaining - effectiveLeadMs, null);
 

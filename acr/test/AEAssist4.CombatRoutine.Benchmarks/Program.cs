@@ -109,7 +109,9 @@ var profiles = new[]
     Profile("reaper decisions", static () => RotationDecisionScenario.Reaper()),
     Profile("viper decisions", static () => RotationDecisionScenario.Viper()),
     Profile("blue mage decisions", static () => RotationDecisionScenario.BlueMage()),
-    Profile("beastmaster decisions", static () => RotationDecisionScenario.Beastmaster())
+    Profile("beastmaster decisions", static () => RotationDecisionScenario.Beastmaster()),
+    Profile("multi-target AoE targeting & mitigation", static () => HighDensityRaidScenario.BlackMageMultiTarget()),
+    Profile("8-party healer & raid-buff decisions", static () => HighDensityRaidScenario.ScholarEightParty())
 };
 
 // 绝对上限与"相对基线"互补：基线一旦带着某次回归被重新生成，相对门禁就永久放过它；
@@ -154,7 +156,9 @@ var caps = new Dictionary<string, double>(StringComparer.Ordinal)
     ["reaper decisions"] = 64,
     ["viper decisions"] = 64,
     ["blue mage decisions"] = 64,
-    ["beastmaster decisions"] = 64
+    ["beastmaster decisions"] = 64,
+    ["multi-target AoE targeting & mitigation"] = 32,
+    ["8-party healer & raid-buff decisions"] = 32
 };
 
 // 实例缓存复用：每个 JsonSerializerOptions 自带一份元数据缓存，逐文件各 new 一个是明确的坑。
@@ -1233,6 +1237,444 @@ sealed class RotationDecisionScenario : IFrameScenario, IScenarioReport, IScenar
     {
         _rotation.Dispose?.Invoke();
         _rotation.ClearDelegates();
+    }
+}
+
+/// <summary>高密度多目标与八人团本综合压测场景：8名队友、8个敌对实体、≥32条状态与活跃时间轴，每帧零堆分配驱动AoeTargeting、Mitigation、OnUpdate与全执行轨决策。</summary>
+sealed class HighDensityRaidScenario : IFrameScenario, IScenarioReport, IScenarioFrameClass
+{
+    private const int GcdFramesPerCycle = 156;
+    private const ulong BossObjectId = 101;
+    private readonly HeadlessCombatHarness _harness = new();
+    private readonly FrameView _view = new();
+    private readonly ICombatRoutinePackageHost? _packageHost;
+    private readonly FrozenRotation _rotation;
+    private readonly Action<CombatFrame> _publish;
+    private readonly LifecycleContext _lifecycleContext;
+    private readonly ResolverContext _callbackContext;
+    private readonly (ResolverLane Lane, ResolverCallback Handler, IResolverContext Context)[] _resolvers;
+    private readonly AoeTargetCandidate[] _aoeCandidates;
+    private readonly EntitySnapshot[] _aoeEnemies;
+    private readonly EntitySnapshot[] _aoeExcluded = [];
+    private readonly AoeTargetingContext _aoeContext;
+
+    private long _frames;
+    private long _heavyCalls;
+    private long _heavyNone;
+    private long _gcdDecisions;
+    private long _ogcdDecisions;
+    private bool _heavy;
+
+    private HighDensityRaidScenario(
+        IRoutinePackage package,
+        RotationId rotationId,
+        JobId jobId,
+        JobRole role,
+        JobGaugePayload gauge,
+        PartyMemberSnapshot[] party,
+        EntitySnapshot[] enemies,
+        StatusSnapshot[] statuses)
+    {
+        _publish = Publish;
+
+        var timeline = new StaticTimeline(BuildActiveSchedule());
+        if (package is ICombatRoutinePackageHost packageHost)
+        {
+            _packageHost = packageHost;
+            packageHost.Start(new BenchmarkHostAbilities(timeline));
+        }
+
+        _rotation = package.CreateRotation(rotationId).Freeze();
+
+        var settings = new Dictionary<string, SettingValue>(StringComparer.Ordinal);
+        if (_rotation.Ui is { } ui)
+        {
+            foreach (var control in ui.Controls)
+                settings[control.Key] = control.DefaultValue;
+            foreach (var setting in ui.Settings)
+                settings[setting.Key] = setting.DefaultValue;
+        }
+
+        var identity = new RotationIdentity(package.PackageId, rotationId);
+        var factStore = new RotationFactStore(_rotation.Facts, new TimelineInterpreter());
+        _lifecycleContext = new LifecycleContext(1, new InvocationIdentity(identity, InvocationKind.Update, "benchmark-raid"), settings, factStore);
+        _callbackContext = new ResolverContext(1, new InvocationIdentity(identity, InvocationKind.Resolver, "benchmark-raid-cb"), settings, factStore);
+        _resolvers = _rotation.Resolvers
+            .Where(registration => registration.Lane is ResolverLane.Always or ResolverLane.Gcd or ResolverLane.Ogcd)
+            .Select(registration => (
+                registration.Lane,
+                _rotation.ResolverHandlers[registration.Key],
+                (IResolverContext)new ResolverContext(
+                    1,
+                    new InvocationIdentity(identity, InvocationKind.Resolver, registration.Key),
+                    settings,
+                    factStore)))
+            .ToArray();
+
+        _harness.NowMs = 15_000;
+        _harness.ConfigureActions([.. _rotation.ActionCatalog.Entries.Select(entry => new ActionSamplerEntry(
+            entry.Key, entry.CanonicalId, (byte)entry.Kind, (byte)entry.TargetCompatibility, entry.RequiresReplacementResolution))]);
+
+        var selfMember = party[0];
+        _harness.Player = new PlayerSnapshot(
+            ObjectId: selfMember.ObjectId,
+            JobId: jobId,
+            Level: 100,
+            PositionYalms: selfMember.PositionYalms ?? Vector3.Zero,
+            FacingRadians: 0,
+            CurrentHp: selfMember.CurrentHp ?? 100_000,
+            MaxHp: selfMember.MaxHp ?? 100_000,
+            CurrentMp: 10_000,
+            MaxMp: 10_000,
+            IsMoving: false,
+            IsCasting: false,
+            CastActionId: null,
+            CastRemainingMs: null,
+            IsDead: false,
+            InCombat: true,
+            CurrentTargetObjectId: BossObjectId)
+        {
+            HitboxRadiusYalms = 0.5f,
+            Role = role,
+        };
+        _harness.Encounter = new EncounterSnapshot(true, 15_000, null, 1, 1, DutyState.InProgress, 1, false, false, false, 100)
+        {
+            InBossBattle = true
+        };
+        _harness.Gauge = gauge;
+        _harness.CurrentTarget = new CurrentTargetSnapshot(BossObjectId);
+
+        _harness.Party.Clear();
+        _harness.Entities.Clear();
+        for (var index = 0; index < party.Length; index++)
+        {
+            var member = party[index];
+            _harness.Party.Add(member);
+            _harness.Entities.Add(new(
+                ObjectId: member.ObjectId,
+                DataId: (uint)member.ObjectId,
+                Category: index == 0 ? CombatEntityCategory.Friendly : CombatEntityCategory.PartyMember,
+                PositionYalms: member.PositionYalms ?? Vector3.Zero,
+                HitboxRadiusYalms: member.HitboxRadiusYalms ?? 0.5f,
+                FacingRadians: 0,
+                IsMoving: false,
+                IsCasting: false,
+                CastActionId: null,
+                CastRemainingMs: null,
+                IsTargetable: true,
+                IsHostile: false,
+                IsDead: member.IsDead == true,
+                InCombat: true,
+                CurrentHp: member.CurrentHp,
+                MaxHp: member.MaxHp,
+                CurrentMp: member.CurrentMp,
+                MaxMp: member.MaxMp,
+                CurrentTargetObjectId: BossObjectId));
+        }
+
+        _aoeEnemies = enemies;
+        _aoeCandidates = new AoeTargetCandidate[enemies.Length];
+        for (var index = 0; index < enemies.Length; index++)
+        {
+            _harness.Entities.Add(enemies[index]);
+            _aoeCandidates[index] = new AoeTargetCandidate(enemies[index], 100.0 - index);
+        }
+        _aoeContext = new AoeTargetingContext(_aoeCandidates, _aoeEnemies, _aoeExcluded, BossObjectId);
+
+        _harness.Statuses.Clear();
+        _harness.Statuses.AddRange(statuses);
+
+        _rotation.Enter?.Invoke(_lifecycleContext);
+    }
+
+    /// <summary>多目标AoE选敌与减伤高负载压测档（BlackMage + 8队友 + 8敌对 + 36状态 + 活跃时间轴）。</summary>
+    public static HighDensityRaidScenario BlackMageMultiTarget()
+    {
+        var model = JobCatalog.For(JobId.BlackMage)!.World.CreateGaugeModel();
+        model.TryWriteCustomField(0, 2);
+        model.TryWriteCustomField(2, 3);
+        model.TryWriteCustomField(3, 3);
+
+        var party = BuildEightParty(JobId.BlackMage, JobRole.MagicDps, injured: false);
+        var enemies = BuildEightEnemies();
+        var statuses = BuildDenseStatuses(includeHealerAuras: false);
+        return new(
+            new AEAssist.ACR.BlackMageAI.BlackMagePackageEntry(),
+            new RotationId("ai.blm"),
+            JobId.BlackMage,
+            JobRole.MagicDps,
+            model.GetPayload(),
+            party,
+            enemies,
+            statuses);
+    }
+
+    /// <summary>八人小队治疗与团辅减伤决策压测档（Scholar + 8带伤队友 + 8敌对 + 36状态 + 活跃时间轴）。</summary>
+    public static HighDensityRaidScenario ScholarEightParty()
+    {
+        var gauge = new JobGaugePayload(JobGaugeKind.Scholar, 1, null)
+        {
+            Scholar = new ScholarGauge(2, 50, 0, ScholarDismissedFairy.None) { HasPet = true }
+        };
+
+        var party = BuildEightParty(JobId.Scholar, JobRole.Healer, injured: true);
+        var enemies = BuildEightEnemies();
+        var statuses = BuildDenseStatuses(includeHealerAuras: true);
+        return new(
+            new AEAssist.ACR.ScholarAI.ScholarPackageEntry(),
+            new RotationId("ai.sch"),
+            JobId.Scholar,
+            JobRole.Healer,
+            gauge,
+            party,
+            enemies,
+            statuses);
+    }
+
+    public bool IsHeavyFrame => _heavy;
+
+    public double? NoPlanRate => _heavyCalls == 0 ? null : _heavyNone / (double)_heavyCalls;
+
+    public string? Note => $"calls={_heavyCalls}, gcd={_gcdDecisions}, ogcd={_ogcdDecisions}, none={_heavyNone}";
+
+    public void Frame()
+    {
+        _frames++;
+        _harness.NowMs += 16;
+        if (_harness.Publish(_publish) is false)
+            throw new InvalidOperationException($"the high-density benchmark harness refused to publish frame {_frames}.");
+    }
+
+    private void Publish(CombatFrame frame)
+    {
+        var phase = _frames % GcdFramesPerCycle;
+        _heavy = phase == 0;
+        var ready = frame with
+        {
+            AutoMitigationEnabled = true,
+            ExecutionWindow = frame.ExecutionWindow with
+            {
+                GcdCycle = _frames / GcdFramesPerCycle,
+                GcdDurationMs = 2_500,
+                GcdRemainingMs = _heavy ? 0 : 2_500 - (phase * 16),
+                GcdQueueOpenMs = 0,
+                AnimationLockRemainingMs = 0,
+                EstimatedLatencyMs = 0,
+                SafetyMarginMs = 0,
+                WeaveLockBudgetMs = 600,
+                WeavesThatFit = 2,
+                AllowedWeaves = 2,
+                ConfirmedWeaveCount = 0,
+                SubmittedWeaveReservations = 0,
+                SubmittedReservations = 0,
+                RemainingWeaveCapacity = 2,
+                CanSubmitGcd = _heavy,
+                OgcdQueueOpen = true,
+                CanSubmitOgcd = true,
+                SecondHalfOpen = false,
+                ClosedForCycle = false,
+            },
+        };
+        _view.Update(in ready);
+        _rotation.Update?.Invoke(_view, _lifecycleContext);
+
+        if (_rotation.AoeTargeting is { } aoeTargeting)
+        {
+            var decision = aoeTargeting(_view, _callbackContext, _aoeContext);
+            ready = ready with { AoeTargeting = decision };
+            _view.Update(in ready);
+        }
+
+        if (_rotation.Mitigation is { } mitigation)
+        {
+            var request = new MitigationRequest(BossObjectId, 1001u, ready.Header.SampledAtMs + 2_500)
+            {
+                MarkerKind = DamageMarkerKind.Stack,
+                MarkerTargetObjectId = 2,
+                Severity = TimelineEventSeverity.High
+            };
+            _ = mitigation(_view, _callbackContext, request);
+        }
+
+        var decidedGcd = false;
+        var decidedOgcd = false;
+        for (var index = 0; index < _resolvers.Length; index++)
+        {
+            var (lane, handler, context) = _resolvers[index];
+            if (lane == ResolverLane.Gcd && !_heavy)
+                continue;
+            var outcome = handler(_view, context).Outcome;
+            if (outcome != ResolverOutcome.Execute)
+                continue;
+            if (lane == ResolverLane.Gcd)
+                decidedGcd = true;
+            else
+                decidedOgcd = true;
+        }
+
+        if (_heavy)
+        {
+            _heavyCalls++;
+            if (decidedGcd)
+                _gcdDecisions++;
+            else
+                _heavyNone++;
+        }
+
+        if (decidedOgcd)
+            _ogcdDecisions++;
+    }
+
+    public void Dispose()
+    {
+        _rotation.Dispose?.Invoke();
+        _rotation.ClearDelegates();
+        _packageHost?.Stop();
+    }
+
+    private static PartyMemberSnapshot[] BuildEightParty(JobId selfJob, JobRole selfRole, bool injured) =>
+    [
+        new(1, 1, selfJob, 100, injured ? 88_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = Vector3.Zero, Role = selfRole },
+        new(2, 2, JobId.Paladin, 100, injured ? 58_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(2, 0, 1), Role = JobRole.Tank },
+        new(3, 3, JobId.Warrior, 100, injured ? 72_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(2, 0, -1), Role = JobRole.Tank },
+        new(4, 4, JobId.WhiteMage, 100, injured ? 78_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(-2, 0, 1), Role = JobRole.Healer },
+        new(5, 5, JobId.Monk, 100, injured ? 64_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(3, 0, 0), Role = JobRole.MeleeDps },
+        new(6, 6, JobId.Dragoon, 100, injured ? 68_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(3, 0, 2), Role = JobRole.MeleeDps },
+        new(7, 7, JobId.Bard, 100, injured ? 76_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(-3, 0, -2), Role = JobRole.RangedDps },
+        new(8, 8, JobId.RedMage, 100, injured ? 82_000u : 100_000u, 100_000, 10_000, 10_000, false)
+        { IsTargetable = true, HitboxRadiusYalms = 0.5f, PositionYalms = new Vector3(-4, 0, 1), Role = JobRole.MagicDps },
+    ];
+
+    private static EntitySnapshot[] BuildEightEnemies()
+    {
+        var enemies = new EntitySnapshot[8];
+        for (var index = 0; index < enemies.Length; index++)
+        {
+            var id = BossObjectId + (ulong)index;
+            enemies[index] = new EntitySnapshot(
+                ObjectId: id,
+                DataId: (uint)(1000 + index),
+                Category: CombatEntityCategory.Hostile,
+                PositionYalms: new Vector3(5f + (index % 3) * 1.2f, 0f, (index / 3 - 1) * 1.2f),
+                HitboxRadiusYalms: 0.5f,
+                FacingRadians: 0f,
+                IsMoving: false,
+                IsCasting: false,
+                CastActionId: null,
+                CastRemainingMs: null,
+                IsTargetable: true,
+                IsHostile: true,
+                IsDead: false,
+                InCombat: true,
+                CurrentHp: 1_000_000,
+                MaxHp: 1_000_000,
+                CurrentMp: 0,
+                MaxMp: 0,
+                CurrentTargetObjectId: 2)
+            {
+                IsBoss = index == 0
+            };
+        }
+        return enemies;
+    }
+
+    private static StatusSnapshot[] BuildDenseStatuses(bool includeHealerAuras)
+    {
+        var statuses = new List<StatusSnapshot>(36);
+        for (ulong member = 1; member <= 8; member++)
+        {
+            // 每名队友挂载 2 条常驻团辅/热键监控类状态（共 16 条），测试高密度状态表查询。
+            statuses.Add(new StatusSnapshot(member, 1878u, 7, 14_000, 1)); // Divination
+            statuses.Add(new StatusSnapshot(member, includeHealerAuras ? 150u : 786u, 6, 12_000, 1)); // MedicaII / BattleLitany
+        }
+        for (ulong enemy = BossObjectId; enemy < BossObjectId + 8; enemy++)
+        {
+            // 每个敌对目标挂载 2 条减益/DoT 状态（共 16 条）。
+            statuses.Add(new StatusSnapshot(enemy, 3871u, 1, 18_000, 1)); // HighThunder
+            statuses.Add(new StatusSnapshot(enemy, 1221u, 8, 12_000, 1)); // ChainStratagem
+        }
+        // 额外 4 条玩家自身状态，总计 36 条（>= 32）。
+        statuses.Add(new StatusSnapshot(1, 3685u, 8, 15_000, 1));
+        statuses.Add(new StatusSnapshot(1, 1185u, 4, 10_000, 1));
+        statuses.Add(new StatusSnapshot(1, 2599u, 5, 16_000, 1));
+        statuses.Add(new StatusSnapshot(1, 3008u, 2, 10_000, 1));
+        return [.. statuses];
+    }
+
+    private static TimelineSchedule BuildActiveSchedule() => new(
+        lengthMs: 300_000,
+        segments: [new TimelineSegment(120_000, 128_000, TimelineWindowFlags.Untargetable)],
+        dotBlacklist: [new TimelineDotBlacklistEntry(9999u, "bench-blacklist")],
+        targets: [new TimelineTarget("boss", 1000u, TimelineTargetRole.Focus, 0, 300_000, [])],
+        burstWindows: [new TimelineBurstWindow(0, 25_000, TimelineBurstMode.Allowed), new TimelineBurstWindow(130_000, 155_000, TimelineBurstMode.Allowed)],
+        events: [new TimelineEncounterEvent("raidwide", 100, 9002u, "Raidwide", 17_000, 18_000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High)]);
+
+    private sealed class StaticTimeline(TimelineSchedule current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
+    }
+
+    private sealed class BenchmarkHostAbilities(ICombatTimeline timeline) : ICombatRoutineHostAbilities
+    {
+        public ICombatRoutineHostServices Services { get; } = new HostServices(timeline);
+        public IChatCommandHost Commands { get; } = new NoopCommands();
+        public IInterPluginHost Ipc { get; } = new NoopIpc();
+        public IGameChatHost Chat { get; } = new NoopChat();
+        public IGameLogHost Log { get; } = new NoopLog();
+
+        private sealed class HostServices(ICombatTimeline timeline) : ICombatRoutineHostServices
+        {
+            public T? Get<T>() where T : class => typeof(T) == typeof(ICombatTimeline) ? timeline as T : null;
+            public object? Get(Type serviceType) => serviceType == typeof(ICombatTimeline) ? timeline : null;
+        }
+
+        private sealed class NoopCommands : IChatCommandHost
+        {
+            public ChatCommandRegistration Register(string command, ChatCommandHandler handler) => new NoopRegistration(command);
+            public void Unregister(string command) { }
+
+            private sealed class NoopRegistration(string command) : ChatCommandRegistration
+            {
+                public override string Command => command;
+                public override void Dispose() { }
+            }
+        }
+
+        private sealed class NoopIpc : IInterPluginHost
+        {
+            public IpcSubscription Subscribe(string channel, IpcMessageHandler handler) => new NoopSubscription(channel);
+            public void Unsubscribe(IpcSubscription subscription) { }
+            public void Send(string channel, string message) { }
+
+            private sealed class NoopSubscription(string channel) : IpcSubscription
+            {
+                public override string Channel => channel;
+                public override void Dispose() { }
+            }
+        }
+
+        private sealed class NoopChat : IGameChatHost
+        {
+            public void Print(string message) { }
+            public void ShowError(string message) { }
+            public void ShowToast(string message) { }
+        }
+
+        private sealed class NoopLog : IGameLogHost
+        {
+            public void Debug(string message) { }
+            public void Info(string message) { }
+            public void Warning(string message) { }
+            public void Error(string message) { }
+        }
     }
 }
 

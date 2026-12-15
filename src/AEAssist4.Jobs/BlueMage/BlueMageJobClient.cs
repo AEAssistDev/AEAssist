@@ -20,4 +20,5 @@ public sealed class BlueMageJobClient : IJobClient
     }
 
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields => [];
+    public uint? RaiseActionId => 18317u;
 }

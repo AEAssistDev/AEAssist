@@ -391,7 +391,8 @@ public sealed class ViperCombatRunTests
             Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
 
             var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
-            Assert.Single(hotkeysPane.ItemKeys);
+            Assert.Equal("hotkeys", hotkeysPane.Key);
+            Assert.Equal(["mit.party.feint", "util.true_north", "util.anti_kb"], hotkeysPane.ItemKeys);
 
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");

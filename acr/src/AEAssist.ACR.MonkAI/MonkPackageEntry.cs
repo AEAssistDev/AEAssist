@@ -35,6 +35,7 @@ public sealed class MonkPackageEntry : IRoutinePackage, ICombatRoutinePackageHos
             .ActionCatalog(MonkActions.Catalog)
             .Ui(MonkSettings.Ui)
             .StandalonePanels(debugPanel)
+            .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))
             .Command("mit.party.feint", MonkCommands.MitPartyFeint, MonkCommands.SpecFeint)
             .Command("mit.party.mantra", MonkCommands.MitPartyMantra, MonkCommands.SpecMantra)
             .Command("mit.self.riddle_of_earth", MonkCommands.MitSelfRiddleOfEarth, MonkCommands.SpecRiddleOfEarth)
@@ -42,7 +43,18 @@ public sealed class MonkPackageEntry : IRoutinePackage, ICombatRoutinePackageHos
             .Command("util.anti_kb", MonkCommands.UtilAntiKb, MonkCommands.SpecArmsLength)
             .Mitigation(MonkMitigation.Select)
             .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
+            .OnUpdate((frame, context) =>
+            {
+                policy.Observe(frame);
+                try
+                {
+                    context.SetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
+                {
+                    // 最小测试上下文未挂载命名值面时静默跳过。
+                }
+            })
             .Resolver(ResolverLane.Pull, "monk-pull", (frame, context) => policy.Pull(frame, context))
             .Resolver(ResolverLane.Gcd, "monk-gcd", (frame, context) => policy.Gcd(frame, context))
             .Resolver(ResolverLane.Ogcd, "monk-ogcd", (frame, context) => policy.Ogcd(frame, context));

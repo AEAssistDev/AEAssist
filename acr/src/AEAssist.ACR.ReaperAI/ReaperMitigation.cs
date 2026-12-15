@@ -8,26 +8,21 @@ namespace AEAssist.ACR.ReaperAI;
 /// <summary>响应宿主识别的团伤：优先对施法者施加牵制，不可用或已覆盖时补充神秘纹。</summary>
 internal static class ReaperMitigation
 {
-    private const long MitigationApplicationMs = 650;
-
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
-            || remaining <= MitigationApplicationMs
-            || !RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out var level))
-        {
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out var level))
             return null;
+
+        if (level >= FeintLevel
+            && MeleeMitigationQuery.TrySelectFeint(frame, in request, in Feint, FeintRange, FeintStatus, out var feintAction))
+        {
+            return feintAction;
         }
 
         var self = frame.Player.ObjectId;
-        if (level >= FeintLevel
-            && !RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, FeintStatus, remaining)
-            && CanFeint(frame, request.CasterObjectId))
-        {
-            return new(Feint.Key, ActionTarget.ForObjectId(request.CasterObjectId));
-        }
-
-        if (level >= ArcaneCrestLevel
+        if (RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
+            && remaining > MeleeMitigationQuery.MitigationApplicationMs
+            && level >= ArcaneCrestLevel
             && remaining <= ArcaneCrestDurationMs
             && !RangedMitigationQuery.IsStatusCoveringImpact(frame, self, CrestOfTimeBorrowedStatus, remaining)
             && !RangedMitigationQuery.IsStatusCoveringImpact(frame, self, CrestOfTimeBorrowedAltStatus, remaining)
@@ -38,10 +33,4 @@ internal static class ReaperMitigation
 
         return null;
     }
-
-    private static bool CanFeint(ICombatFrame frame, ulong caster) =>
-        TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
-        && TargetSelection.TryFindEntity(frame, caster, out var entity)
-        && ReaperPolicy.Ready(frame, Feint, entity.IsHostile == true ? null : caster)
-        && TargetQuery.CanReach(frame, Feint.Key, entity, FeintRange);
 }

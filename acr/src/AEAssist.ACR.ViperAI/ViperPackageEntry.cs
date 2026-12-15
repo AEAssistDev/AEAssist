@@ -42,11 +42,13 @@ public sealed class ViperPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
         _timeline.Refresh(_timelineSource);
         var debugState = new ViperDebugState();
         var debugPanel = new ViperDebugPanel(debugState);
+        var frameCache = new ViperPolicy.FrameCache();
 
         return Rotation.Create()
             .ActionCatalog(ViperActions.Catalog)
             .Ui(ViperSettings.Ui)
             .StandalonePanels(debugPanel)
+            .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))
             .Command(ViperCommands.CommandMitPartyFeint, ViperCommands.MitPartyFeint, ViperCommands.SpecMitPartyFeint)
             .Command(ViperCommands.CommandUtilTrueNorth, ViperCommands.UtilTrueNorth, ViperCommands.SpecUtilTrueNorth)
             .Command(ViperCommands.CommandUtilAntiKb, ViperCommands.UtilAntiKb, ViperCommands.SpecUtilAntiKb)
@@ -55,21 +57,32 @@ public sealed class ViperPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Reset();
+                frameCache.Reset();
             })
-            .OnUpdate((frame, _) =>
+            .OnUpdate((frame, context) =>
             {
                 _timeline.Refresh(_timelineSource);
                 debugState.Observe(frame);
+                try
+                {
+                    context.SetFact(
+                        "melee.desired_positional",
+                        SettingValue.FromInt64(ViperPolicy.EvaluateDesiredPositional(frame, context, _timeline, frameCache)));
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
+                {
+                    // 最小测试上下文未挂载命名值面时静默跳过。
+                }
             })
             .Resolver(ResolverLane.Gcd, "viper-gcd", (frame, context) =>
             {
-                var result = ViperPolicy.Gcd(frame, context, _timeline);
+                var result = ViperPolicy.Gcd(frame, context, _timeline, frameCache);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "vpr-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "viper-ogcd", (frame, context) =>
             {
-                var result = ViperPolicy.Ogcd(frame, context, _timeline);
+                var result = ViperPolicy.Ogcd(frame, context, _timeline, frameCache);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "vpr-ogcd", in result);
                 return result;
             });

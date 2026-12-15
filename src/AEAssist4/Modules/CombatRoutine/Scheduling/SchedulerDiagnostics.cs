@@ -61,6 +61,8 @@ internal sealed class SchedulerDiagnostics(bool enabled)
 
     // 全部「最近一次裁决」寄存器的一次性快照。**按需构造**，不是每帧——调试取数只在有人问的时候读它。
     public DebugVerdictSnapshot Verdicts => _verdicts.Capture();
+    public FaultVerdict? LastFault => _verdicts.LastFault;
+    public SubmitFailureVerdict? LastSubmitFailure => _verdicts.LastSubmitFailure;
 
     // 每帧一次（由调度器在刷新 `LastFrame` 那一行旁边调）：序号与时刻，用来分辨"状态如此"与"帧循环根本没跑"。
     // `_nowMs` 是同一个帧时间戳，供 `Record` 的 Debug 镜像门控用（见字段声明处）。

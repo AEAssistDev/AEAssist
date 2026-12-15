@@ -36,21 +36,16 @@ internal static class MonkCommands
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
-            || level < FeintLevel
-            || !TargetQuery.TryAttackTarget(frame, out var target, out var native)
-            || !TargetQuery.CanReach(frame, Feint.Key, target, FeintRange)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
-            || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, Feint.Key), native))
+            || level < FeintLevel)
         {
             return NamedCommandResult.Rejected;
         }
 
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Feint.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
+        return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
     }
 
     public static NamedCommandResult MitPartyMantra(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Mantra);
+        SelfOgcd(frame, Mantra, MantraLevel);
 
     public static NamedCommandResult MitSelfRiddleOfEarth(ICombatFrame frame, INamedCommandContext context)
     {
@@ -59,26 +54,34 @@ internal static class MonkCommands
             return NamedCommandResult.Rejected;
 
         if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, EarthsRuminationStatus) > 0
-            && ActionReadyQuery.IsOffCooldownForCommand(frame, EarthsReply))
+            && MeleeMitigationQuery.TryExecuteSelfDefense(frame, in EarthsReply) is { Outcome: NamedCommandOutcome.Execute } reply)
         {
-            return NamedCommandResult.Execute(IntentBuild.Ogcd(EarthsReply.Key, target: ActionTarget.Self).Intent);
+            return reply;
         }
 
-        return SelfOgcd(frame, RiddleOfEarth);
+        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in RiddleOfEarth);
     }
 
-    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, TrueNorth);
+    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
+            || level < TrueNorthLevel)
+        {
+            return NamedCommandResult.Rejected;
+        }
+
+        return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
+    }
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength);
+        SelfOgcd(frame, ArmsLength, ArmsLengthLevel);
 
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
+    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel)
     {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
+            || level < requiredLevel)
             return NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
+        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in action);
     }
 }

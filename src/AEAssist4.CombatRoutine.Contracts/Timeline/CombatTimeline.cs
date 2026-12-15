@@ -129,6 +129,48 @@ public class CombatTimeline
     }
 
     /// <summary>
+    /// 这一时刻是否落在顶层窗口或阶段图当前活跃阶段的窗口里（半开区间 [start, end)）。
+    /// </summary>
+    public bool IsInside(long nowMs, TimelineWindowFlags mask, in TimelinePhaseState phaseState)
+    {
+        if (IsInside(nowMs, mask))
+            return true;
+
+        if (PhaseGraph is not { } graph || phaseState.PhaseId is not { } phaseId)
+            return false;
+
+        var phases = graph.Phases;
+        for (var phaseIndex = 0; phaseIndex < phases.Count; phaseIndex++)
+        {
+            var phase = phases[phaseIndex];
+            if (!string.Equals(phase.Id, phaseId, StringComparison.Ordinal))
+                continue;
+
+            var windows = phase.Windows;
+            var phaseNowMs = phaseState.PhaseElapsedMs;
+            for (var windowIndex = 0; windowIndex < windows.Count; windowIndex++)
+            {
+                var window = windows[windowIndex];
+                if (window.TargetId is not null)
+                    continue;
+
+                var flags = window.Window;
+                if ((flags & TimelineWindowFlags.PlayerDead) != 0)
+                    flags = (flags & ~TimelineWindowFlags.PlayerDead) | TimelineWindowFlags.ActionLocked;
+                if ((flags & mask) == 0)
+                    continue;
+
+                if (phaseNowMs >= window.OffsetMs && phaseNowMs - window.OffsetMs < window.DurationMs)
+                    return true;
+            }
+
+            return false;
+        }
+
+        return false;
+    }
+
+    /// <summary>
     /// 这一时刻时间轴有没有要求开/关爆发：true = 要求开，false = 要求关，null = 没说话。
     /// 未声明任何爆发时段返回 null；Forbidden 压过 Allowed；声明了 Allowed 但未命中则窗外禁开；
     /// 只声明 Forbidden 但未命中则退回 null。

@@ -3,6 +3,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.RedMage;
+using static AEAssist4.Jobs.RedMage.RedMageActions;
 using static AEAssist4.Jobs.RedMage.RedMageJobFacts;
 
 namespace AEAssist.ACR.RedMageAI;
@@ -21,11 +22,17 @@ internal sealed class RedMageTargeting(RedMagePolicy policy)
 
         var actions = RedMageActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
+            && HasReadyAreaOgcd(frame)
             && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
         return BestTarget(frame, targets, actions, weave: false);
     }
+
+    private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
+        RedMagePolicy.Ready(frame, ContreSixte)
+        || RedMagePolicy.Ready(frame, ViceOfThorns)
+        || RedMagePolicy.Ready(frame, Prefulgence);
 
     private AoeTargetingDecision BestTarget(
         ICombatFrame frame,
@@ -66,6 +73,9 @@ internal sealed class RedMageTargeting(RedMagePolicy policy)
                         coneHits++;
                 }
             }
+
+            if (circleHits < 2 && coneHits < 2)
+                continue;
 
             var intent = weave
                 ? policy.PickOgcd(frame, candidate.Entity, circleHits)

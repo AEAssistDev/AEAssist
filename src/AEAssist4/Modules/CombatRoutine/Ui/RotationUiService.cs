@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
@@ -193,6 +194,10 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
         // `RotationUiStore.cs` 的同名 partial 里。两边共用的 `private` 成员照旧互见。
         private long _publication;
         private bool _closed;
+        [SuppressMessage("AEAssist4", "AEAS0010",
+            Justification = "Cancels in-flight async JSON load tasks when the UI session closes or disposes during hot-reload.")]
+        private readonly CancellationTokenSource _loadCts = new();
+        private bool _loadCtsDisposed;
         private readonly Dictionary<string, HeldHotkey> _held = new(StringComparer.Ordinal);
         // 每个热键上一次"成功派发"的时刻；两次成功派发之间的最小间隔见 MinRefireIntervalMs。
         private readonly Dictionary<string, long> _lastDispatchedMs = new(StringComparer.Ordinal);
@@ -249,11 +254,11 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             // 布局在构造函数里就有值（渲染器可能在加载落地之前就画第一帧）：
             // 先按升级出来的初值摆好，加载落地后再替换成磁盘上那份。
             _overlayLayout = MigrateOverlay();
-            _controlLoad = _controlStore.LoadAsync().AsTask();
-            _settingsLoad = _settingsStore.LoadAsync().AsTask();
-            _preferenceLoad = _preferenceStore.LoadAsync().AsTask();
-            _hotkeyLoad = _hotkeyStore.LoadAsync().AsTask();
-            _overlayLoad = _overlayStore.LoadAsync().AsTask();
+            _controlLoad = _controlStore.LoadAsync(_loadCts.Token).AsTask();
+            _settingsLoad = _settingsStore.LoadAsync(_loadCts.Token).AsTask();
+            _preferenceLoad = _preferenceStore.LoadAsync(_loadCts.Token).AsTask();
+            _hotkeyLoad = _hotkeyStore.LoadAsync(_loadCts.Token).AsTask();
+            _overlayLoad = _overlayStore.LoadAsync(_loadCts.Token).AsTask();
             Snapshot = CreateSnapshot();
         }
 
@@ -496,18 +501,62 @@ public sealed partial class RotationUiService : IRotationUiService, IDisposable
             target.UnionWith(pressed);
         }
         // Close 拒绝后续变更；DisposeAsync 是排空已接受写入的显式边界。
-        public void Close() { _closed = true; MarkDeclarationsChanged(); _hotkeyOrderDirty = true; _controls.Clear(); _settings.Clear(); _hotkeys.Clear(); _held.Clear(); _lastDispatchedMs.Clear(); _suppressedKeys.Clear(); }
+        [SuppressMessage("AEAssist4", "AEAS0010",
+            Justification = "Cancels in-flight async JSON load tasks on close so hot-reload does not wait on stale reads.")]
+        public void Close()
+        {
+            _closed = true;
+            if (!_loadCtsDisposed && !_loadCts.IsCancellationRequested)
+                _loadCts.Cancel();
+            MarkDeclarationsChanged();
+            _hotkeyOrderDirty = true;
+            _controls.Clear();
+            _settings.Clear();
+            _hotkeys.Clear();
+            _held.Clear();
+            _lastDispatchedMs.Clear();
+            _suppressedKeys.Clear();
+        }
+
+        [SuppressMessage("AEAssist4", "AEAS0010",
+            Justification = "Disposes the load cancellation token source after draining canceled reads.")]
         public async ValueTask DisposeAsync()
         {
             Close();
-            // 并发等待加载与五个独立 store 落盘排空（框架线程同步等待依赖无 SynchronizationContext + ConfigureAwait(false)）。
-            await Task.WhenAll(_controlLoad, _settingsLoad, _preferenceLoad, _hotkeyLoad, _overlayLoad).ConfigureAwait(false);
-            await Task.WhenAll(
-                _controlStore.DisposeAsync().AsTask(),
-                _settingsStore.DisposeAsync().AsTask(),
-                _preferenceStore.DisposeAsync().AsTask(),
-                _hotkeyStore.DisposeAsync().AsTask(),
-                _overlayStore.DisposeAsync().AsTask()).ConfigureAwait(false);
+            // 并发等待已取消的异步读取收尾（确保释放文件句柄）；随后仅在存在脏数据时等待并发落盘排空。
+            if (!_controlLoad.IsCompleted || !_settingsLoad.IsCompleted || !_preferenceLoad.IsCompleted
+                || !_hotkeyLoad.IsCompleted || !_overlayLoad.IsCompleted)
+            {
+                try
+                {
+                    await Task.WhenAll(_controlLoad, _settingsLoad, _preferenceLoad, _hotkeyLoad, _overlayLoad).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+            if (!_loadCtsDisposed)
+            {
+                _loadCtsDisposed = true;
+                _loadCts.Dispose();
+            }
+            if (_controlDirty || _settingsDirty || _preferencesDirty || _hotkeysDirty || _overlayDirty)
+            {
+                await Task.WhenAll(
+                    _controlStore.DisposeAsync().AsTask(),
+                    _settingsStore.DisposeAsync().AsTask(),
+                    _preferenceStore.DisposeAsync().AsTask(),
+                    _hotkeyStore.DisposeAsync().AsTask(),
+                    _overlayStore.DisposeAsync().AsTask()).ConfigureAwait(false);
+            }
+            else
+            {
+                await _controlStore.DisposeAsync().ConfigureAwait(false);
+                await _settingsStore.DisposeAsync().ConfigureAwait(false);
+                await _preferenceStore.DisposeAsync().ConfigureAwait(false);
+                await _hotkeyStore.DisposeAsync().ConfigureAwait(false);
+                await _overlayStore.DisposeAsync().ConfigureAwait(false);
+            }
         }
 
         private RotationUiSnapshot CreateSnapshot()

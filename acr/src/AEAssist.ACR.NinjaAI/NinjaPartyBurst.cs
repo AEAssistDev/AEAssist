@@ -17,9 +17,10 @@ internal readonly record struct NinjaPartyBurst(long RemainingMs, long? Expected
         EntitySnapshot? target,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0,
-        bool inOwnBurst = false)
+        bool inOwnBurst = false,
+        long? cachedRaidRemainingMs = null)
     {
-        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId);
+        var remaining = cachedRaidRemainingMs ?? RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId);
         if (remaining > 0)
             return new(remaining, null);
 

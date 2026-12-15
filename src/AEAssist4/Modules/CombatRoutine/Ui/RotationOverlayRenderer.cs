@@ -635,6 +635,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         var (_, columns) = OverlayGrid.Split(visibleCount, perRow);
 
+        var remainingGcdMs = pane.Kind == OverlayPaneKind.Hotkeys ? _action.GetRemainingGCDMs() : 0f;
         var singleRowHotkeys = pane.Kind == OverlayPaneKind.Hotkeys && visibleCount <= columns;
         var dividerDrawn = false;
         var previousHadIcon = false;
@@ -660,7 +661,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             previousHadIcon = icon is not null;
             var size = perColumn ? new Vector2(_columnWidths[slot % columns], cell.Y) : cell;
             using (ImRaii.PushId(item.Key))
-                DrawItem(session, item, size, layout, icon);
+                DrawItem(session, item, size, layout, icon, remainingGcdMs);
             slot++;
         }
 
@@ -706,7 +707,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         return new Vector2(size.X + padding.X * 2f, MathF.Max(size.Y + padding.Y * 2f, minH));
     }
 
-    private void DrawItem(IRotationUiSession session, OverlayItem item, Vector2 cell, OverlayLayout layout, ImTextureID? icon)
+    private void DrawItem(IRotationUiSession session, OverlayItem item, Vector2 cell, OverlayLayout layout, ImTextureID? icon, float remainingGcdMs)
     {
         switch (item.RenderKind)
         {
@@ -715,7 +716,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 return;
             case OverlayItemRenderKind.Action:
                 if (item.IsHotkey)
-                    DrawHotkey(session, item, cell, layout.IconSize, icon);
+                    DrawHotkey(session, item, cell, layout.IconSize, icon, remainingGcdMs);
                 else
                     DrawAction(session, item, cell);
                 return;
@@ -763,7 +764,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     }
 
     // Popup 1 热键窗格：动态图标尺寸 + CD/充能角标 + 热键角标。
-    private void DrawHotkey(IRotationUiSession session, OverlayItem item, Vector2 cell, float iconSize, ImTextureID? icon)
+    private void DrawHotkey(IRotationUiSession session, OverlayItem item, Vector2 cell, float iconSize, ImTextureID? icon, float remainingGcdMs)
     {
         var (enabled, chord) = session.ReadHotkey(item.Key);
         var label = icon is null ? LocalizeLabel(item.LabelKey) : null;
@@ -771,7 +772,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.FormatCompact(chord), enabled, active,
             troubled: false);
         if (icon is not null)
-            DrawHotkeyStatus(item, result.IconMin, result.IconMax, iconSize);
+            DrawHotkeyStatus(item, result.IconMin, result.IconMax, iconSize, remainingGcdMs);
 
         if (result.Pressed)
         {
@@ -782,7 +783,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         ShowHotkeyTooltip(session, item);
     }
 
-    private void DrawHotkeyStatus(OverlayItem item, Vector2 iconMin, Vector2 iconMax, float iconSize)
+    private void DrawHotkeyStatus(OverlayItem item, Vector2 iconMin, Vector2 iconMax, float iconSize, float remainingGcdMs)
     {
         if (item.ActionId == 0)
             return;
@@ -792,7 +793,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var remainingMs = _action.GetNextChargeMs(item.ActionId);
         if (!float.IsFinite(remainingMs) || remainingMs <= 0f)
             remainingMs = _action.GetCooldownMs(item.ActionId);
-        if (float.IsFinite(remainingMs) && remainingMs > 0f && MathF.Abs(remainingMs - _action.GetRemainingGCDMs()) < GcdCooldownToleranceMs)
+        if (float.IsFinite(remainingMs) && remainingMs > 0f && MathF.Abs(remainingMs - remainingGcdMs) < GcdCooldownToleranceMs)
             remainingMs = 0f;
         if (float.IsFinite(remainingMs) && remainingMs > 0f && remainingMs < 3_600_000f)
         {

@@ -28,17 +28,10 @@ internal static class BlackMageCommands
         Category: "utility",
         UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
 
-    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Addle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, AttackRange)
-            || !TargetQuery.CanReach(frame, Addle.Key, target, AttackRange))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Addle.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
-    }
+    public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
+            ? CasterMitigationQuery.TryExecuteAddleCommand(frame, in Addle, AttackRange)
+            : NamedCommandResult.Rejected;
 
     public static NamedCommandResult MitSelfManaward(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, Manaward);
@@ -46,12 +39,8 @@ internal static class BlackMageCommands
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, Surecast);
 
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
+    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
+        RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
+            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
+            : NamedCommandResult.Rejected;
 }

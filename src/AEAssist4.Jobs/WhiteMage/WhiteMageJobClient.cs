@@ -20,6 +20,8 @@ internal sealed class WhiteMageJobClient : IJobClient
     public IReadOnlyList<string> TimelineGaugeFields { get; } =
         [HealingLilyField.Name, BloodLilyField.Name, LilyRemainingField.Name];
 
+    public uint? RaiseActionId => 125u;
+
     public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
     {
         var raw = source.WhiteMage;

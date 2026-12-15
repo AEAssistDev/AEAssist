@@ -59,4 +59,10 @@ public readonly record struct CombatFrame(
 
     /// <summary>外部世界机制提示（来源不可用时为默认值；新增字段须用具名 <c>init</c>，不修改主构造签名）。</summary>
     public WorldHints WorldHints { get; init; }
+
+    /// <summary>当前帧因移动断条防抖或外部机制禁止发起新读条（与物理移动解耦）。</summary>
+    public bool HoldCasts { get; init; }
+
+    /// <summary>全场是否存在可驱散状态的预聚合提示；null 表示未预聚合。</summary>
+    public bool? HasAnyDispellableStatus { get; init; }
 }

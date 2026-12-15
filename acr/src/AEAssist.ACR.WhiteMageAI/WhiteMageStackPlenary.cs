@@ -99,7 +99,7 @@ internal sealed class WhiteMageStackPlenary
             _peaks[_count++] = (ally.Id, ally.Hp);
     }
 
-    public ResolverResult? GroupHeal(ICombatFrame frame, in WhiteMageParty party)
+    public ResolverResult? GroupHeal(ICombatFrame frame, WhiteMageParty party)
     {
         if (!Active || _injured < WhiteMageHealing.GroupSize)
             return null;
@@ -134,6 +134,6 @@ internal sealed class WhiteMageStackPlenary
 
         // 即刻咏唱若在排队期间失效，不能再按瞬发处理（客户端当前读条时间可能为 0）。
         var castMs = FrameQuery.Action(frame, spell.Key)?.CastTimeMs;
-        return frame.Player.IsMoving != true && (castMs is > 0 ? castMs.Value : 2_000) <= _remainingMs - startMs;
+        return !FrameQuery.CannotHardcast(frame) && (castMs is > 0 ? castMs.Value : 2_000) <= _remainingMs - startMs;
     }
 }

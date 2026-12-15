@@ -36,35 +36,40 @@ internal static class ReaperCommands
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, FeintRange)
-            || !TargetQuery.IsReachableOrUnknown(frame, Feint.Key, target.ObjectId))
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out var level)
+            || level < FeintLevel)
         {
             return NamedCommandResult.Rejected;
         }
 
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Feint.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
+        return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
     }
 
     public static NamedCommandResult MitSelfArcaneCrest(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArcaneCrest);
+        SelfOgcd(frame, ArcaneCrest, ArcaneCrestLevel);
 
-    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, TrueNorth);
-
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
+    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out var level)
+            || level < TrueNorthLevel)
         {
             return NamedCommandResult.Rejected;
         }
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
+        return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
+    }
+
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
+        SelfOgcd(frame, ArmsLength, ArmsLengthLevel);
+
+    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel)
+    {
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out var level)
+            || level < requiredLevel)
+        {
+            return NamedCommandResult.Rejected;
+        }
+
+        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in action);
     }
 }

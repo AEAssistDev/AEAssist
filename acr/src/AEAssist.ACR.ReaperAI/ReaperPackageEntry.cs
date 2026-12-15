@@ -32,6 +32,7 @@ public sealed class ReaperPackageEntry : IRoutinePackage, ICombatRoutinePackageH
             .ActionCatalog(ReaperActions.Catalog)
             .Ui(ReaperSettings.Ui)
             .StandalonePanels(debugPanel)
+            .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))
             .Command(ReaperCommands.CommandMitPartyFeint, ReaperCommands.MitPartyFeint, ReaperCommands.SpecMitPartyFeint)
             .Command(ReaperCommands.CommandMitSelfArcaneCrest, ReaperCommands.MitSelfArcaneCrest, ReaperCommands.SpecMitSelfArcaneCrest)
             .Command(ReaperCommands.CommandUtilTrueNorth, ReaperCommands.UtilTrueNorth, ReaperCommands.SpecUtilTrueNorth)
@@ -39,7 +40,18 @@ public sealed class ReaperPackageEntry : IRoutinePackage, ICombatRoutinePackageH
             .AoeTargeting(targeting.Select)
             .Mitigation(ReaperMitigation.Select)
             .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
+            .OnUpdate((frame, context) =>
+            {
+                policy.Observe(frame);
+                try
+                {
+                    context.SetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
+                {
+                    // 最小测试上下文未挂载命名值面时静默跳过。
+                }
+            })
             .Resolver(ResolverLane.Pull, "reaper-pull", (frame, context) => policy.Pull(frame, context))
             .Resolver(ResolverLane.Gcd, "reaper-gcd", (frame, context) => policy.Gcd(frame, context))
             .Resolver(ResolverLane.Ogcd, "reaper-ogcd", (frame, context) => policy.Ogcd(frame, context));

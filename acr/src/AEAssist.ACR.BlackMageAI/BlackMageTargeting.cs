@@ -20,15 +20,11 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
             return default;
 
         var actions = BlackMageActionTable.ForLevel(level);
-        if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
-            && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
-            return ogcd;
-
-        return BestTarget(frame, targets, actions, weave: false);
+        return BestTarget(frame, targets, actions);
     }
 
     private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
-        IReadOnlyList<SimulatedActionSpec> actions, bool weave)
+        IReadOnlyList<SimulatedActionSpec> actions)
     {
         var best = default(AoeTargetingDecision);
         var priority = double.NegativeInfinity;
@@ -43,9 +39,10 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
                 if (circle.Contains(enemy))
                     hits++;
 
-            var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity, hits)
-                : policy.PickGcd(frame, candidate.Entity, hits, forecast: true);
+            if (hits < 2)
+                continue;
+
+            var intent = policy.PickGcd(frame, candidate.Entity, hits, forecast: true);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !TryFindAreaAction(actions, id, out var action))

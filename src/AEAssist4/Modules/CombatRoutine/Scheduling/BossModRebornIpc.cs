@@ -16,9 +16,10 @@ internal readonly record struct BossModFrameHints(
     long? KnockbackAtMs,
     WorldHints WorldHints = default);
 
-// 在当前副本帧读取 BMR 提示；只保留 IPC 句柄与加载状态缓存，预测本身不跨帧缓存。
+// 在当前副本帧读取 BMR 提示；高频提示每帧实时读取，低频 Timeline.* 通道在短窗内按经过时间线性递减节流。
 internal sealed class BossModRebornIpc : IDisposable
 {
+    private const long TimelineThrottleMs = 50;
     private const int StateUnknown = 0;
     private const int StateNotLoaded = 1;
     private const int StateLoaded = 2;
@@ -79,6 +80,17 @@ internal sealed class BossModRebornIpc : IDisposable
     private ICallGateSubscriber<bool>? _isDashSafe;
     private ICallGateSubscriber<bool>? _isFixedDashSafe;
     private ICallGateSubscriber<bool>? _isBackdashSafe;
+    private long _lastWorldTimelineSampledAtMs = long.MinValue;
+    private uint? _lastTimelineTerritoryId;
+    private DutyState? _lastTimelineDutyState;
+    private float? _cachedTimelineDowntimeIn;
+    private float? _cachedTimelineDowntimeEndIn;
+    private float? _cachedTimelineVulnerableIn;
+    private float? _cachedTimelineVulnerableEndIn;
+    private long _lastCombatTimelineSampledAtMs = long.MinValue;
+    private float? _cachedTimelineRaidwide;
+    private float? _cachedTimelineTankBuster;
+    private float? _cachedTimelineKnockback;
 
     public BossModRebornIpc(IDalamudPluginInterface plugins)
     {
@@ -97,7 +109,15 @@ internal sealed class BossModRebornIpc : IDisposable
     public BossModFrameHints Read(in CombatFrame frame)
     {
         if (_disposed || frame.Encounter is not { DutyState: DutyState.InProgress, IsPvp: false } || !IsLoaded())
+        {
+            ResetTimelineCache();
             return default;
+        }
+
+        var now = frame.Header.SampledAtMs;
+        var territoryId = frame.Encounter.TerritoryId;
+        var dutyState = frame.Encounter.DutyState;
+        var sameScope = territoryId == _lastTimelineTerritoryId && dutyState == _lastTimelineDutyState;
 
         var holdCasts = Read(ref _movement, "BossMod.Movement.IsMoving", ChannelMovement) == true;
         var forceCancelCast = Read(ref _forceCancelCast, "BossMod.Hints.ForceCancelCastMechanic", ChannelForceCancelCast) == true
@@ -121,10 +141,37 @@ internal sealed class BossModRebornIpc : IDisposable
         long? maxCastTimeMs = castTime is >= 0 and < long.MaxValue
             ? (long)MathF.Floor(castTime.Value)
             : null;
-        var nextDowntimeInMs = NormalizeSecondsToMs(Read(ref _timelineDowntimeIn, "BossMod.Timeline.NextDowntimeIn", ChannelTimelineDowntimeIn));
-        var nextDowntimeEndInMs = NormalizeSecondsToMs(Read(ref _timelineDowntimeEndIn, "BossMod.Timeline.NextDowntimeEndIn", ChannelTimelineDowntimeEndIn));
-        var nextVulnerableInMs = NormalizeSecondsToMs(Read(ref _timelineVulnerableIn, "BossMod.Timeline.NextVulnerableIn", ChannelTimelineVulnerableIn));
-        var nextVulnerableEndInMs = NormalizeSecondsToMs(Read(ref _timelineVulnerableEndIn, "BossMod.Timeline.NextVulnerableEndIn", ChannelTimelineVulnerableEndIn));
+        float? rawDowntimeIn;
+        float? rawDowntimeEndIn;
+        float? rawVulnerableIn;
+        float? rawVulnerableEndIn;
+        if (sameScope && _lastWorldTimelineSampledAtMs != long.MinValue
+            && now > _lastWorldTimelineSampledAtMs && now - _lastWorldTimelineSampledAtMs < TimelineThrottleMs)
+        {
+            var elapsedMs = now - _lastWorldTimelineSampledAtMs;
+            rawDowntimeIn = DecaySeconds(_cachedTimelineDowntimeIn, elapsedMs);
+            rawDowntimeEndIn = DecaySeconds(_cachedTimelineDowntimeEndIn, elapsedMs);
+            rawVulnerableIn = DecaySeconds(_cachedTimelineVulnerableIn, elapsedMs);
+            rawVulnerableEndIn = DecaySeconds(_cachedTimelineVulnerableEndIn, elapsedMs);
+        }
+        else
+        {
+            rawDowntimeIn = Read(ref _timelineDowntimeIn, "BossMod.Timeline.NextDowntimeIn", ChannelTimelineDowntimeIn);
+            rawDowntimeEndIn = Read(ref _timelineDowntimeEndIn, "BossMod.Timeline.NextDowntimeEndIn", ChannelTimelineDowntimeEndIn);
+            rawVulnerableIn = Read(ref _timelineVulnerableIn, "BossMod.Timeline.NextVulnerableIn", ChannelTimelineVulnerableIn);
+            rawVulnerableEndIn = Read(ref _timelineVulnerableEndIn, "BossMod.Timeline.NextVulnerableEndIn", ChannelTimelineVulnerableEndIn);
+            _cachedTimelineDowntimeIn = rawDowntimeIn;
+            _cachedTimelineDowntimeEndIn = rawDowntimeEndIn;
+            _cachedTimelineVulnerableIn = rawVulnerableIn;
+            _cachedTimelineVulnerableEndIn = rawVulnerableEndIn;
+            _lastWorldTimelineSampledAtMs = now;
+            _lastTimelineTerritoryId = territoryId;
+            _lastTimelineDutyState = dutyState;
+        }
+        var nextDowntimeInMs = NormalizeSecondsToMs(rawDowntimeIn);
+        var nextDowntimeEndInMs = NormalizeSecondsToMs(rawDowntimeEndIn);
+        var nextVulnerableInMs = NormalizeSecondsToMs(rawVulnerableIn);
+        var nextVulnerableEndInMs = NormalizeSecondsToMs(rawVulnerableEndIn);
         var shouldCleansePlayers = Read(ref _shouldCleansePlayers, "BossMod.Hints.ShouldCleansePlayers", ChannelShouldCleansePlayers) == true;
         var forbiddenDirectionsActive = Read(ref _forbiddenDirectionsCount, "BossMod.Hints.ForbiddenDirectionsCount", ChannelForbiddenDirectionsCount) > 0;
         var isPositionSafe = frame.Player.PositionYalms is { } playerPos
@@ -164,17 +211,42 @@ internal sealed class BossModRebornIpc : IDisposable
         };
 
         if (frame.Encounter.InCombat != true)
+        {
+            _lastCombatTimelineSampledAtMs = long.MinValue;
             return new(null, holdCasts, null, maxCastTimeMs, forceCancelCast, suppressActions, null, worldHints);
+        }
 
-        var now = frame.Header.SampledAtMs;
-        var raidwide = ImpactAt(now, Read(ref _timelineRaidwide, "BossMod.Timeline.NextRaidwideIn", ChannelTimelineRaidwide),
+        float? rawTimelineRaidwide;
+        float? rawTimelineTankBuster;
+        float? rawTimelineKnockback;
+        if (sameScope && _lastCombatTimelineSampledAtMs != long.MinValue
+            && now > _lastCombatTimelineSampledAtMs && now - _lastCombatTimelineSampledAtMs < TimelineThrottleMs)
+        {
+            var elapsedMs = now - _lastCombatTimelineSampledAtMs;
+            rawTimelineRaidwide = DecaySeconds(_cachedTimelineRaidwide, elapsedMs);
+            rawTimelineTankBuster = DecaySeconds(_cachedTimelineTankBuster, elapsedMs);
+            rawTimelineKnockback = DecaySeconds(_cachedTimelineKnockback, elapsedMs);
+        }
+        else
+        {
+            rawTimelineRaidwide = Read(ref _timelineRaidwide, "BossMod.Timeline.NextRaidwideIn", ChannelTimelineRaidwide);
+            rawTimelineTankBuster = Read(ref _timelineTankBuster, "BossMod.Timeline.NextTankbusterIn", ChannelTimelineTankBuster);
+            rawTimelineKnockback = Read(ref _timelineKnockback, "BossMod.Timeline.NextKnockbackIn", ChannelTimelineKnockback);
+            _cachedTimelineRaidwide = rawTimelineRaidwide;
+            _cachedTimelineTankBuster = rawTimelineTankBuster;
+            _cachedTimelineKnockback = rawTimelineKnockback;
+            _lastCombatTimelineSampledAtMs = now;
+        }
+        var raidwide = ImpactAt(now, rawTimelineRaidwide,
             Read(ref _predictedRaidwide, "BossMod.Hints.NextRaidwideDamageIn", ChannelPredictedRaidwide), IncomingDamageMitigation.LeadMs);
-        var tankBuster = ImpactAt(now, Read(ref _timelineTankBuster, "BossMod.Timeline.NextTankbusterIn", ChannelTimelineTankBuster),
+        var tankBuster = ImpactAt(now, rawTimelineTankBuster,
             Read(ref _predictedTankBuster, "BossMod.Hints.NextTankbusterDamageIn", ChannelPredictedTankBuster), IncomingDamageMitigation.TankBusterLeadMs);
-        var knockback = ImpactAt(now, Read(ref _timelineKnockback, "BossMod.Timeline.NextKnockbackIn", ChannelTimelineKnockback),
+        var knockback = ImpactAt(now, rawTimelineKnockback,
             Read(ref _predictedKnockback, "BossMod.Hints.NextKnockbackIn", ChannelPredictedKnockback), KnockbackLeadMs);
         return new(raidwide, holdCasts, tankBuster, maxCastTimeMs, forceCancelCast, suppressActions, knockback, worldHints);
     }
+
+    internal void Reset() => ResetTimelineCache();
 
     public void Dispose()
     {
@@ -195,12 +267,36 @@ internal sealed class BossModRebornIpc : IDisposable
         }
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
         Volatile.Write(ref _unavailableChannels, 0);
+        ResetTimelineCache();
     }
 
     private void OnActivePluginsChanged(IActivePluginsChangedEventArgs _)
     {
         Volatile.Write(ref _bmrLoadedState, StateUnknown);
         Volatile.Write(ref _unavailableChannels, 0);
+        ResetTimelineCache();
+    }
+
+    private void ResetTimelineCache()
+    {
+        _lastWorldTimelineSampledAtMs = long.MinValue;
+        _lastCombatTimelineSampledAtMs = long.MinValue;
+        _lastTimelineTerritoryId = null;
+        _lastTimelineDutyState = null;
+        _cachedTimelineDowntimeIn = null;
+        _cachedTimelineDowntimeEndIn = null;
+        _cachedTimelineVulnerableIn = null;
+        _cachedTimelineVulnerableEndIn = null;
+        _cachedTimelineRaidwide = null;
+        _cachedTimelineTankBuster = null;
+        _cachedTimelineKnockback = null;
+    }
+
+    private static float? DecaySeconds(float? cachedSeconds, long elapsedMs)
+    {
+        if (cachedSeconds is not { } value || !float.IsFinite(value) || value <= 0f || value >= long.MaxValue / 1000f)
+            return cachedSeconds;
+        return value - elapsedMs / 1000f;
     }
 
     private bool IsLoaded()

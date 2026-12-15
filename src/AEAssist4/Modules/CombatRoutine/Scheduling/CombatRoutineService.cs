@@ -62,6 +62,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     // 目标准入的只读计数（按结论分桶 + 列表不可用帧数）。
     private TargetSelectionDiagnostics _targetSelectionDiagnostics;
     private LoadedRotation? _rotation;
+    private CombatFrame? _activeTimelineFrame;
     private bool _updating;
     private bool _enabled;
     private bool _paused;
@@ -281,6 +282,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     public uint? NoCastingStatusId => _noCastingStatusId;
 
+    public CombatRoutineOverviewState OverviewState => new(
+        IsEnabled,
+        IsPaused,
+        IsStopped,
+        _noCastingStatusId,
+        _execution.LastFault,
+        _execution.LastSubmitFailure);
+
     internal bool IsAutorotationActive => IsEnabled && !IsPaused && !IsStopped && _rotation is not null;
 
     internal byte DesiredPositional => _ipcProvider?.DesiredPositional ?? MeleePositionalAdvisor.None;
@@ -449,10 +458,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (_executionGate.ShouldLog(gateBits, frame.Header.SampledAtMs, 5_000, out _))
             CoreLogger.Info($"ACR state: executionGate={executionEnabled} enabled={IsEnabled} dead={isDead} betweenAreas={betweenAreas} occupied={occupied} suppressed={actionsSuppressed} paused={IsPaused} stopped={IsStopped}");
         timeline.SetPaused(effectivePaused || IsStopped || !executionEnabled);
-        if (_rotation is { } active)
+        if (_rotation is { } active && _timelineCoordinator is { } coordinator)
         {
             var timelineFrame = frame with { ExecutionHistory = _execution.TimelineHistory };
-            _timelineCoordinator?.Tick(in timelineFrame, active, timeline, dispatcher);
+            _activeTimelineFrame = timelineFrame;
+            try
+            {
+                coordinator.Tick(in timelineFrame, active, timeline, dispatcher);
+            }
+            finally
+            {
+                _activeTimelineFrame = null;
+            }
         }
 
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
@@ -465,7 +482,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ObserveQueuedGcdQueueState(in frame, state, deliver: true);
         FinalizePendingQueuedGcd(_execution.LastResult);
         var desiredPositional = executionEnabled && !effectivePaused && !IsStopped && _rotation is not null
-            ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId)
+            ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId, _rotation.Rotation.TryReadDesiredPositional())
             : MeleePositionalAdvisor.None;
         _ipcProvider?.PublishDesiredPositional(desiredPositional);
         _targetOutlineController?.Refresh(frame, executionEnabled && !actionsSuppressed, IsPaused, IsStopped);
@@ -806,7 +823,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _execution.MarkEntered(false);
         _rotation = rotation;
         if (rotation?.Rotation is PackageRotationProxy proxy)
-            proxy.AttachActions(_actions, _observeLineOfSightBlocked);
+            proxy.AttachActions(_actions, _observeLineOfSightBlocked, _execution.RangeChecks);
         // 换 rotation 就是换会话：服务侧的门控一起清掉，否则"每个 key 只报一次"这类会跨会话串。
         ResetGates();
         // 没有这条日志就分不清"没选中 ACR"与"选中了但一个动作都不出"——后者是调度器直接返回。

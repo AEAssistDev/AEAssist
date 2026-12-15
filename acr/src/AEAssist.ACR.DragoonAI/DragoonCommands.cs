@@ -29,30 +29,25 @@ internal static class DragoonCommands
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!DragoonPolicy.TryState(frame, out var level, out _)
-            || level < FeintLevel
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
-            || !TargetQuery.CanReach(frame, Feint.Key, target, FeintRange))
+        if (!DragoonPolicy.TryState(frame, out var level, out _) || level < FeintLevel)
             return NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Feint.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
+        return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
     }
 
-    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, TrueNorth, TrueNorthLevel);
-
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength, ArmsLengthLevel);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel)
+    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!DragoonPolicy.TryState(frame, out var level, out _)
-            || level < requiredLevel
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
+        if (!DragoonPolicy.TryState(frame, out var level, out _) || level < TrueNorthLevel)
             return NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
+        return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
+    }
+
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (!DragoonPolicy.TryState(frame, out var level, out _) || level < ArmsLengthLevel)
+            return NamedCommandResult.Rejected;
+
+        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in ArmsLength);
     }
 }

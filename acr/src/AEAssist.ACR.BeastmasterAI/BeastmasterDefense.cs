@@ -11,12 +11,41 @@ internal sealed class BeastmasterDefense
 {
     private const long MitigationApplicationMs = 650;
     private long? _impactAtMs;
+    private long _impactRecordedAtSampleMs = long.MinValue;
     private long _lastBeastTechAtMs = long.MinValue;
+    private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsTargetId;
+    private int _packMetricsEntityCount = -1;
+    private DungeonPackMetrics _packMetrics;
 
     public void Reset()
     {
         _impactAtMs = null;
+        _impactRecordedAtSampleMs = long.MinValue;
         _lastBeastTechAtMs = long.MinValue;
+        _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsTargetId = 0;
+        _packMetricsEntityCount = -1;
+        _packMetrics = default;
+    }
+
+    internal DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (!DungeonTrashQuery.IsDungeonTrash(frame, in target))
+            return new(false, 0, 100f, 100f);
+
+        var sampledAtMs = frame.Header.SampledAtMs;
+        var entityCount = frame.Entities.Length;
+        if (sampledAtMs == _packMetricsSampledAtMs
+            && target.ObjectId == _packMetricsTargetId
+            && entityCount == _packMetricsEntityCount)
+            return _packMetrics;
+
+        _packMetrics = DungeonTrashQuery.Measure(frame, in target);
+        _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsTargetId = target.ObjectId;
+        _packMetricsEntityCount = entityCount;
+        return _packMetrics;
     }
 
     public void Observe(ICombatFrame frame)
@@ -78,13 +107,20 @@ internal sealed class BeastmasterDefense
 
     public MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        _impactAtMs = null;
+        if (frame.Header.SampledAtMs != _impactRecordedAtSampleMs
+            && _impactAtMs is { } prevImpact
+            && prevImpact <= frame.Header.SampledAtMs)
+        {
+            _impactAtMs = null;
+        }
+
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
         if (remaining <= MitigationApplicationMs || !TryLevel(frame, out var level)
             || level < BeastTechLevel || SkinCovers(frame, remaining))
             return null;
 
         _impactAtMs = request.ImpactAtMs;
+        _impactRecordedAtSampleMs = frame.Header.SampledAtMs;
         if (level >= BorrowLevel
             && frame.JobGauge?.Beastmaster is { ActiveBattlehorn: > 0 }
             && CanSpendKinship(frame)

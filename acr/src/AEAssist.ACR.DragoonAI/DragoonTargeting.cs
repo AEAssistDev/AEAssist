@@ -3,6 +3,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Dragoon;
+using static AEAssist4.Jobs.Dragoon.DragoonActions;
 using static AEAssist4.Jobs.Dragoon.DragoonJobFacts;
 
 namespace AEAssist.ACR.DragoonAI;
@@ -11,6 +12,7 @@ namespace AEAssist.ACR.DragoonAI;
 internal sealed class DragoonTargeting(DragoonPolicy policy)
 {
     private const int PreferGcdWithinMs = 700;
+    private const float DiveAoeRadius = 5f;
 
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
@@ -21,6 +23,7 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
 
         var actions = DragoonActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
+            && HasReadyAreaOgcd(frame)
             && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
@@ -28,6 +31,15 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
             ? BestTarget(frame, targets, actions, weave: false)
             : default;
     }
+
+    private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
+        DragoonPolicy.Ready(frame, Geirskogul)
+        || DragoonPolicy.Ready(frame, Nastrond)
+        || DragoonPolicy.Ready(frame, Starcross)
+        || DragoonPolicy.Ready(frame, WyrmwindThrust)
+        || DragoonPolicy.Ready(frame, Stardiver)
+        || DragoonPolicy.Ready(frame, DragonfireDive)
+        || DragoonPolicy.Ready(frame, RiseOfTheDragon);
 
     private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
@@ -37,12 +49,20 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
 
         var best = default(AoeTargetingDecision);
         var priority = double.NegativeInfinity;
+        var enemies = targets.Enemies.Span;
         foreach (ref readonly var candidate in targets.Candidates.Span)
         {
             if (candidate.Entity.PositionYalms is not { } position)
                 continue;
 
-            var lineHits = CountLineHits(origin, position, frame.Player.FacingRadians, targets.Enemies.Span, DoomSpikeLineLength);
+            var lineHits = CountLineHits(origin, position, frame.Player.FacingRadians, enemies, DoomSpikeLineLength);
+            if (lineHits < 2
+                && (!weave || (CountLineHits(origin, position, frame.Player.FacingRadians, enemies, DragonLineLength) < 2
+                    && CountCircleHits(position, enemies, DiveAoeRadius) < 2)))
+            {
+                continue;
+            }
+
             var intent = weave
                 ? policy.PickOgcd(frame, context: null, aimedAt: candidate.Entity, lineHits: lineHits)
                 : policy.PickGcd(frame, context: null, aimedAt: candidate.Entity, lineHits: lineHits, forecast: true);
@@ -76,6 +96,19 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
         foreach (ref readonly var enemy in enemies)
         {
             if (TargetQuery.CanBeHitByAoe(enemy) && line.Contains(enemy))
+                hits++;
+        }
+
+        return hits;
+    }
+
+    private static int CountCircleHits(Vector3 center, ReadOnlySpan<EntitySnapshot> enemies, float radius)
+    {
+        var circle = new AoeCircle(center, radius);
+        var hits = 0;
+        foreach (ref readonly var enemy in enemies)
+        {
+            if (TargetQuery.CanBeHitByAoe(enemy) && circle.Contains(enemy))
                 hits++;
         }
 

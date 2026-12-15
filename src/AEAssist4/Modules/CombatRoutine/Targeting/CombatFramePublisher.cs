@@ -169,7 +169,6 @@ public sealed class CombatFramePublisher
             return Skip(counters => counters with { SkippedCapacityOverflow = counters.SkippedCapacityOverflow + 1 });
         }
         var sampledEntities = buffer.Entities.AsSpan(0, entityCount);
-        _memory.InvalidateRecycledEntities(sampledEntities);
         if (hasObservation)
         {
             if (observation.Origin == TargetObservationOrigin.User && observation.ObjectId != 0 && observation.DataId == 0)
@@ -193,6 +192,16 @@ public sealed class CombatFramePublisher
             return Skip(counters => counters with { SkippedSourceFault = counters.SkippedSourceFault + 1 });
         if (statusCount > buffer.Statuses.Length)
             return Skip(counters => counters with { SkippedCapacityOverflow = counters.SkippedCapacityOverflow + 1 });
+        var sampledStatuses = buffer.Statuses.AsSpan(0, statusCount);
+        var hasDispellable = false;
+        for (var i = 0; i < sampledStatuses.Length; i++)
+        {
+            if (sampledStatuses[i].CanDispel == true)
+            {
+                hasDispellable = true;
+                break;
+            }
+        }
 
         // 敌对列表分区：来源声明不支持时报 Unavailable（读不到 ≠ 空），此时列表相关的规则不生效；
         // 声明支持但这一帧读不出来，按既有口径——整帧跳过，绝不发布"0 个敌人"的假帧。
@@ -256,8 +265,9 @@ public sealed class CombatFramePublisher
 
         // 状态索引与实体索引每帧原址重建：表内容每帧都在变，不像动作表那样能跨帧复用。
         // 放在这一步——跳帧分支与 generation 检查都过了，被跳掉的帧不需要建表。
-        var statusIndex = StatusIndex.Build(buffer.StatusIndexBucketsView.Memory, buffer.StatusIndexNextView.Memory, buffer.Statuses.AsSpan(0, statusCount));
-        var entityIndex = EntityIndex.Build(buffer.EntityIndexBucketsView.Memory, buffer.Entities.AsSpan(0, entityCount));
+        var statusIndex = StatusIndex.Build(buffer.StatusIndexBucketsView.Memory, buffer.StatusIndexNextView.Memory, sampledStatuses);
+        var entityIndex = EntityIndex.Build(buffer.EntityIndexBucketsView.Memory, sampledEntities);
+        _memory.InvalidateRecycledEntities(sampledEntities, entityIndex);
 
         // ExecutionWindow/两份历史由 scheduler 在包侧回调前补齐；发布帧只承载采样面。
         // 视线拒绝记忆没有"可用性"这一档：宿主没喂过它就是空的，空就是真的没有。
@@ -282,7 +292,8 @@ public sealed class CombatFramePublisher
         {
             EnemyList = enemyList,
             BlockedTargets = buffer.BlockedTargetsView.Slice(blockedCount),
-            EntityIndex = entityIndex
+            EntityIndex = entityIndex,
+            HasAnyDispellableStatus = hasDispellable
         };
         callback.Invoke(in frame);
         Published();

@@ -10,7 +10,9 @@ internal static class ViperSettings
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
     public const string DungeonSaveBurst = "dungeon-save-burst";
-    private const string HotkeyTrueNorth = "hotkey-true-north";
+    public const string HotkeyFeint = ViperCommands.CommandMitPartyFeint;
+    public const string HotkeyTrueNorth = ViperCommands.CommandUtilTrueNorth;
+    public const string HotkeyArmsLength = ViperCommands.CommandUtilAntiKb;
 
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
@@ -55,11 +57,25 @@ internal static class ViperSettings
                 descriptionKey: "ai.vpr.dungeon_save_burst_hint",
                 includeInOverlay: true)
             .AddHotkey(
+                HotkeyFeint,
+                "ai.vpr.hotkey.feint", // 牵制
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                new Binding(BindingKind.Command, ViperCommands.CommandMitPartyFeint),
+                iconActionId: ViperActions.Feint.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
                 HotkeyTrueNorth,
                 "ai.vpr.hotkey.true_north", // 手动真北
-                new HotkeyChord(VirtualKeys.VK_N, Control: true, Alt: true),
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
                 new Binding(BindingKind.Command, ViperCommands.CommandUtilTrueNorth),
                 iconActionId: ViperActions.TrueNorth.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyArmsLength,
+                "ai.vpr.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                new Binding(BindingKind.Command, ViperCommands.CommandUtilAntiKb),
+                iconActionId: ViperActions.ArmsLength.CanonicalId,
                 includeInOverlay: true)
             .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save Reawaken, Serpent's Ire, and Uncoiled Fury on dying dungeon trash")
             .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")

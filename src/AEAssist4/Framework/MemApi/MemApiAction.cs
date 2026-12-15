@@ -29,8 +29,9 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     private readonly IDataManager _dataManager;
     private readonly IObjectTable _objectTable;
     private readonly IPlayerState _playerState;
-    // 静态 Action 表元信息缓存（ClassJobLevel 与 TargetArea 在运行期不变），避免每帧对每个动作查 Excel。
-    private readonly Dictionary<uint, (byte ClassJobLevel, bool TargetArea, bool Found)> _actionMetaCache = new();
+    // 静态 Action 表元信息与射程缓存（按具体 actionId 键控，运行期不变），避免每帧重复查 Excel 与原生射程。
+    private readonly record struct ActionMeta(byte ClassJobLevel, bool TargetArea, bool Found, float? ActionRange);
+    private readonly Dictionary<uint, ActionMeta> _actionMetaCache = new();
 
     private float _animationLock;
 
@@ -156,13 +157,28 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         if (!(cooldownRemainingMs is >= 0 and <= GcdQueueLeadMs) || AnimationLock > 0)
             return false;
-        var gcdRemaining = GetRemainingGCDMs();
+        var manager = ReadableInstance();
+        if (manager == null)
+            return false;
+        var gcdRemaining = GetRemainingGCDMs(manager);
         if (!(gcdRemaining is > 0 and <= GcdQueueLeadMs) || cooldownRemainingMs > gcdRemaining + 1)
             return false;
 
-        var manager = ReadableInstance();
-        return manager != null && !manager->ActionQueued
+        return !manager->ActionQueued
             && manager->GetActionStatus(ActionType.Action, manager->GetAdjustedActionId(spellId), targetObjectId,
+                checkRecastActive: false) == 0;
+    }
+
+    private unsafe bool CanQueueGcdCore(ActionManager* manager, uint adjustedSpellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000)
+    {
+        if (manager == null || !(cooldownRemainingMs is >= 0 and <= GcdQueueLeadMs) || AnimationLock > 0)
+            return false;
+        var gcdRemaining = GetRemainingGCDMs(manager);
+        if (!(gcdRemaining is > 0 and <= GcdQueueLeadMs) || cooldownRemainingMs > gcdRemaining + 1)
+            return false;
+
+        return !manager->ActionQueued
+            && manager->GetActionStatus(ActionType.Action, adjustedSpellId, targetObjectId,
                 checkRecastActive: false) == 0;
     }
 
@@ -181,15 +197,18 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         return meta.Found && effectiveLevel >= meta.ClassJobLevel;
     }
 
-    private (byte ClassJobLevel, bool TargetArea, bool Found) ReadActionMeta(uint spellId)
+    private ActionMeta ReadActionMeta(uint spellId)
     {
         if (_actionMetaCache.TryGetValue(spellId, out var cached))
             return cached;
 
+        float? range = ActionManager.Addresses.GetActionRange.Value != 0
+            ? ActionManager.GetActionRange(spellId)
+            : null;
         var meta = _dataManager.GetExcelSheet<Lumina.Excel.Sheets.Action>() is { } sheet
             && sheet.TryGetRow(spellId, out var row)
-            ? (row.ClassJobLevel, row.TargetArea, true)
-            : ((byte)0, false, false);
+            ? new ActionMeta(row.ClassJobLevel, row.TargetArea, true, range)
+            : new ActionMeta(0, false, false, range);
         _actionMetaCache[spellId] = meta;
         return meta;
     }
@@ -278,7 +297,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         var usable = unlocked && (ready
             || (entry.Kind == (byte)CombatRoutine.Contracts.ActionKind.Gcd
                 && entry.TargetCompatibility != (byte)ActionTargetCompatibility.Ground
-                && CanQueueGcd(resolved, remainingMs)));
+                && CanQueueGcdCore(am, adjusted, remainingMs)));
 
         var castTimeMs = am != null ? Math.Max(0, ActionManager.GetAdjustedCastTime(ActionType.Action, adjusted)) : 0L;
         ushort? recastGroup = resolvedGroup < 0 ? null : (ushort)Math.Min(resolvedGroup, ushort.MaxValue);
@@ -300,7 +319,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             castTimeMs,
             animationLockMs,
             recastGroup,
-            ActionManager.GetActionRange(resolved),
+            GetActionRange(resolved),
             (ActionTargetCompatibility)entry.TargetCompatibility,
             IsOffCooldown: offCooldown,
             IsResourceSufficient: resourceSufficient);
@@ -341,9 +360,10 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     // 取 500 < v < 780 中段的 600ms（对应默认 ActionExecutionHost 预算参数），使两条 lane 均保持关闭（见 CombatSchedulerTests）。
     private const float GcdUnreadableRemainingMs = 600f;
 
-    public unsafe float GetRemainingGCDMs()
+    public unsafe float GetRemainingGCDMs() => GetRemainingGCDMs(ReadableInstance());
+
+    private static unsafe float GetRemainingGCDMs(ActionManager* am)
     {
-        var am = ReadableInstance();
         if (am == null) return GcdUnreadableRemainingMs;
         var detail = GcdDetail(am);
         if (detail == null) return GcdUnreadableRemainingMs;
@@ -548,7 +568,17 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     private const uint OutOfRangeCode = 566;
     private const uint LineOfSightBlockedCode = 562;
 
-    public float GetActionRange(uint spellId) => ActionManager.GetActionRange(spellId);
+    public float GetActionRange(uint spellId)
+    {
+        var meta = ReadActionMeta(spellId);
+        if (meta.ActionRange is { } range)
+            return range;
+        if (ActionManager.Addresses.GetActionRange.Value == 0)
+            return 0f;
+        var measured = ActionManager.GetActionRange(spellId);
+        _actionMetaCache[spellId] = meta with { ActionRange = measured };
+        return measured;
+    }
 
     // 复唱组下标：GetRecastGroup 返回负数表示这个动作没有组。作者用它判"同一个组＝共用复唱计时"。
     public unsafe ushort? RecastGroup(uint spellId)

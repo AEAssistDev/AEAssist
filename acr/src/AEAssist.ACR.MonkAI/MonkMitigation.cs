@@ -8,28 +8,28 @@ namespace AEAssist.ACR.MonkAI;
 /// <summary>响应宿主识别的团伤：按牵制、金刚极意与真言优先级选择减伤。</summary>
 internal static class MonkMitigation
 {
-    private const long MitigationApplicationMs = 650;
     private const long MantraLeadMs = 3_000;
 
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
-            || remaining <= MitigationApplicationMs
-            || !RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level))
-        {
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level))
             return null;
+
+        if (level >= FeintLevel
+            && MeleeMitigationQuery.TrySelectFeint(frame, in request, in Feint, FeintRange, FeintStatus, out var feintAction))
+        {
+            return feintAction;
         }
 
         var self = frame.Player.ObjectId;
-        if (RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, FeintStatus, remaining)
+        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
+            || remaining <= MeleeMitigationQuery.MitigationApplicationMs
+            || RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, FeintStatus, remaining)
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, self, RiddleOfEarthStatus, remaining)
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, self, MantraStatus, remaining))
         {
             return null;
         }
-
-        if (level >= FeintLevel && CanFeint(frame, request.CasterObjectId))
-            return new(Feint.Key, ActionTarget.ForObjectId(request.CasterObjectId));
 
         if (level >= RiddleOfEarthLevel && ActionReadyQuery.IsReady(frame, RiddleOfEarth))
             return new(RiddleOfEarth.Key, ActionTarget.Self);
@@ -43,25 +43,6 @@ internal static class MonkMitigation
         }
 
         return null;
-    }
-
-    private static bool CanFeint(ICombatFrame frame, ulong caster)
-    {
-        if (caster == 0 || TargetSelection.Admit(frame, caster) != TargetAdmission.Admitted)
-            return false;
-        if (!TargetSelection.TryFindEntity(frame, caster, out var entity))
-            return false;
-
-        var native = entity.IsHostile == true ? (ulong?)null : caster;
-        var state = FrameQuery.Action(frame, Feint.Key);
-        if (!ActionReadyQuery.TryReadyResolved(state, Feint, frame.AoeDisabled, out var resolved)
-            || !Accepts(Feint, resolved)
-            || !ActionReadyQuery.AcceptsNativeTarget(state, native))
-        {
-            return false;
-        }
-
-        return TargetQuery.CanReach(frame, Feint.Key, entity, FeintRange);
     }
 
     private static bool HasNearbyAlly(ICombatFrame frame)

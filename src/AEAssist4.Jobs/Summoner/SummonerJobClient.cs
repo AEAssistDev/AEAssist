@@ -44,4 +44,6 @@ public sealed class SummonerJobClient : IJobClient
 
     public IReadOnlyList<string> TimelineGaugeFields { get; } =
         ["attunement", "attunementType", "aetherflow", "summonRemainingMs", "readyMask"];
+
+    public uint? RaiseActionId => 173u;
 }

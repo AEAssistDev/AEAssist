@@ -3,6 +3,7 @@ using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Summoner;
+using static AEAssist4.Jobs.Summoner.SummonerActions;
 using static AEAssist4.Jobs.Summoner.SummonerJobFacts;
 
 namespace AEAssist.ACR.SummonerAI;
@@ -21,11 +22,23 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
 
         var actions = SummonerActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
+            && HasReadyAreaOgcd(frame)
             && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
         return BestTarget(frame, targets, actions, weave: false);
     }
+
+    private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
+        SummonerPolicy.Ready(frame, EnkindleSolarBahamut)
+        || SummonerPolicy.Ready(frame, EnkindleBahamut)
+        || SummonerPolicy.Ready(frame, EnkindlePhoenix)
+        || SummonerPolicy.Ready(frame, Sunflare)
+        || SummonerPolicy.Ready(frame, Deathflare)
+        || SummonerPolicy.Ready(frame, SearingFlash)
+        || SummonerPolicy.Ready(frame, MountainBuster)
+        || SummonerPolicy.Ready(frame, EnergySiphon)
+        || SummonerPolicy.Ready(frame, Painflare);
 
     private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
@@ -48,6 +61,9 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
                 if (circle8.Contains(enemy))
                     hits8++;
             }
+
+            if (hits5 < 2 && hits8 < 2)
+                continue;
 
             var intent = weave
                 ? policy.PickOgcd(frame, candidate.Entity, hits5, hits8)

@@ -43,6 +43,8 @@ public sealed class TimelineScriptHost : IDisposable
     private readonly List<string> _pendingMutations = [];
     private readonly List<string> _pendingCommands = [];
     private readonly List<TimelineScriptCommandCall> _pendingCommandCalls = [];
+    private readonly List<Dictionary<string, TimelineValue>> _commandArgPool = [];
+    private int _commandArgPoolUsed;
     private readonly List<string> _pendingHotkeys = [];
     private bool? _pendingBurstHold;
 
@@ -446,6 +448,9 @@ public sealed class TimelineScriptHost : IDisposable
         _pendingMutations.Clear();
         _pendingCommands.Clear();
         _pendingCommandCalls.Clear();
+        for (var i = 0; i < _commandArgPoolUsed; i++)
+            _commandArgPool[i].Clear();
+        _commandArgPoolUsed = 0;
         _pendingHotkeys.Clear();
         _pendingBurstHold = null;
     }
@@ -634,7 +639,8 @@ public sealed class TimelineScriptHost : IDisposable
                     return;
             }
 
-            var args = new Dictionary<string, TimelineValue>(1, StringComparer.Ordinal) { [argName] = argValue };
+            var args = RentCommandArgMap(1);
+            args[argName] = argValue;
             host._pendingCommands.Add(commandName);
             host._pendingCommandCalls.Add(new TimelineScriptCommandCall(commandName, args));
         }
@@ -653,17 +659,19 @@ public sealed class TimelineScriptHost : IDisposable
                 return;
             }
 
-            var argMap = new Dictionary<string, TimelineValue>(args.Length, StringComparer.Ordinal);
+            var argMap = RentCommandArgMap(args.Length);
             for (var i = 0; i < args.Length; i++)
             {
                 var (name, value) = args[i];
                 if (string.IsNullOrWhiteSpace(name))
                 {
+                    ReleaseUnusedCommandArgMap(argMap);
                     host.LogRateLimited(warning: true, $"Dropped command '{commandName}': blank argument name.");
                     return;
                 }
                 if (!argMap.TryAdd(name, value))
                 {
+                    ReleaseUnusedCommandArgMap(argMap);
                     host.LogRateLimited(warning: true, $"Dropped command '{commandName}': duplicate argument '{name}'.");
                     return;
                 }
@@ -672,11 +680,36 @@ public sealed class TimelineScriptHost : IDisposable
             if (host._commandSpecs is not null && host._commandSpecs.TryGetValue(commandName, out var spec))
             {
                 if (!ValidateArgumentMap(commandName, spec, argMap))
+                {
+                    ReleaseUnusedCommandArgMap(argMap);
                     return;
+                }
             }
 
             host._pendingCommands.Add(commandName);
             host._pendingCommandCalls.Add(new TimelineScriptCommandCall(commandName, argMap));
+        }
+
+        private Dictionary<string, TimelineValue> RentCommandArgMap(int minCapacity)
+        {
+            if (host._commandArgPoolUsed < host._commandArgPool.Count)
+            {
+                var reused = host._commandArgPool[host._commandArgPoolUsed++];
+                reused.Clear();
+                return reused;
+            }
+
+            var created = new Dictionary<string, TimelineValue>(minCapacity, StringComparer.Ordinal);
+            host._commandArgPool.Add(created);
+            host._commandArgPoolUsed++;
+            return created;
+        }
+
+        private void ReleaseUnusedCommandArgMap(Dictionary<string, TimelineValue> map)
+        {
+            map.Clear();
+            if (host._commandArgPoolUsed > 0 && ReferenceEquals(host._commandArgPool[host._commandArgPoolUsed - 1], map))
+                host._commandArgPoolUsed--;
         }
 
         private bool ValidateSingleArgument(string commandName, CommandSpec spec, string argName, TimelineValue argValue)

@@ -18,9 +18,9 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 | `src/AEAssist.ACR.DancerAI` / `BlackMageAI` / `SummonerAI` / `RedMageAI` | 1–100 级 PvE 舞者/黑魔法师/召唤师/赤魔法师包 |
 | `src/AEAssist.ACR.MonkAI` / `DragoonAI` / `NinjaAI` / `SamuraiAI` / `ReaperAI` / `ViperAI` | 1–100 级 PvE 武僧/龙骑士/忍者/武士/钐镰客/蝰蛇剑士近战包 |
 | `src/AEAssist.ACR.BlueMageAI` / `BeastmasterAI` | 限定职业策略包：青魔法师（1–80 级）与驯兽师（1–50 级） |
-| `src/AEAssist4.ACR.Common` | 生产包共享的纯值查询（`AcrTimelineView` / `RaidBuffQuery` / `TargetQuery` / `ActionReadyQuery` / `PartyQuery` / `InterruptQuery` / `HealerStatusQuery` / `ChannelGuard` / `TankMitigationPlanner`）、状态追踪（`MotionStateTracker`）、通用守卫、`Priority/`（`PriorityRule` / `PriorityChain` / `DecisionTraceRing`）与 `Ui/`（`AcrStandardUiBuilder` / `PriorityDebugPanelBase` / `PriorityDebugSnapshot`），随包发布 |
+| `src/AEAssist4.ACR.Common` | 生产包共享的纯值查询（`AcrTimelineView` / `RaidBuffQuery` / `TargetQuery` / `ActionReadyQuery` / `PartyQuery` / `InterruptQuery` / `HealerStatusQuery` / `ChannelGuard` / `TankMitigationPlanner` / `MeleeMitigationQuery` / `CasterMitigationQuery` / `PartyBuffOverlapQuery` / `HealerCleanseQuery`）、状态追踪（`MotionStateTracker`）、通用守卫、`Priority/`（`PriorityRule` / `PriorityChain` / `DecisionTraceRing`）与 `Ui/`（`AcrStandardUiBuilder` / `PriorityDebugPanelBase` / `PriorityDebugSnapshot`），随包发布 |
 | `test/AEAssist4.CombatRoutine.AcrTests` | 职业端到端场景、纯优先级规则、时间轴联动、生命周期与 UI 接线测试 |
-| `test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（38 档，覆盖全部 23 个职业决策热路径与 15 档公共调度原语） |
+| `test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（40 档，覆盖全部 23 个职业决策热路径与 17 档公共调度/高密度场景） |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 生成、五级离线校验（L1–L5）、Studio 编辑器、`export-api`、`verify-acr`、`eval-bard` 与 `eval-acr` |
 | `docs/` | ACR 现行参考文档，入口 `docs/README.md`；策略优化手册 `docs/ai-acr/strategy-optimization-playbook.md`；跨职业错题集与巡检清单 `docs/ai-acr/acr-pitfalls.md` |
 | `config/` | 职业能力档案（`job-profiles/*.json`），见 `config/README.md` |

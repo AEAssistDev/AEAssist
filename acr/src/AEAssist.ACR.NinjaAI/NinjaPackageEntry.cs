@@ -50,6 +50,7 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
             .ActionCatalog(NinjaActions.Catalog)
             .Ui(NinjaSettings.Ui)
             .StandalonePanels(debugPanel)
+            .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))
             .Command(NinjaCommands.CommandFeint, NinjaCommands.MitPartyFeint, NinjaCommands.SpecFeint)
             .Command(NinjaCommands.CommandShadeShift, NinjaCommands.MitSelfShadeShift, NinjaCommands.SpecShadeShift)
             .Command(NinjaCommands.CommandTrueNorth, NinjaCommands.UtilTrueNorth, NinjaCommands.SpecTrueNorth)
@@ -63,14 +64,23 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
                 motion.Reset();
                 motionObserved = false;
             })
-            .OnUpdate((frame, lifecycle) =>
+            .OnUpdate((frame, context) =>
             {
-                _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
                 policy.Observe(frame);
                 debugState.Observe(frame);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
+                try
+                {
+                    context.SetFact(
+                        "melee.desired_positional",
+                        SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context, _timeline, motion)));
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
+                {
+                    // 最小测试上下文未挂载命名值面时静默跳过。
+                }
             })
             .Resolver(ResolverLane.Pull, "ninja-pull", (frame, context) =>
             {

@@ -26,6 +26,8 @@ internal sealed class SageJobClient : IJobClient
     public IReadOnlyList<string> TimelineGaugeFields { get; } =
         ["addersgall", "addersting", "eukrasia", "addersgallTimerMs"];
 
+    public uint? RaiseActionId => 24287u;
+
     public bool TryReadGauge(IJobGaugeSource source, out JobGaugePayload payload)
     {
         var raw = source.Sage;

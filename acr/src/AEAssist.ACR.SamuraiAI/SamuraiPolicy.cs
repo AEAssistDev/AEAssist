@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using static AEAssist4.Jobs.Samurai.SamuraiActions;
 using static AEAssist4.Jobs.Samurai.SamuraiJobFacts;
 
@@ -16,7 +17,107 @@ internal static class SamuraiPolicy
     private const long HiganbanaMinHorizonMs = 24_000;
     private const byte KenkiOvercapThreshold = 85;
 
-    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null)
+    internal sealed class FrameCache
+    {
+        private long _trashSampledAtMs = long.MinValue;
+        private ulong _trashSessionId;
+        private ReadOnlyMemory<EntitySnapshot> _trashEntities;
+        private ulong _trashTargetId;
+        private DungeonPackMetrics _trashMetrics;
+        private long _raidSampledAtMs = long.MinValue;
+        private ulong _raidSessionId;
+        private ReadOnlyMemory<StatusSnapshot> _raidStatuses;
+        private ulong _raidTargetId;
+        private long _raidRemainingMs;
+
+        public void Reset()
+        {
+            _trashSampledAtMs = long.MinValue;
+            _trashSessionId = 0;
+            _trashEntities = default;
+            _trashTargetId = 0;
+            _trashMetrics = default;
+            _raidSampledAtMs = long.MinValue;
+            _raidSessionId = 0;
+            _raidStatuses = default;
+            _raidTargetId = 0;
+            _raidRemainingMs = 0;
+        }
+
+        public DungeonPackMetrics MeasureTrash(ICombatFrame frame, in EntitySnapshot target)
+        {
+            if (_trashSampledAtMs == frame.Header.SampledAtMs
+                && _trashSessionId == frame.Header.RuntimeSessionId
+                && _trashTargetId == target.ObjectId
+                && _trashEntities.Equals(frame.Entities))
+            {
+                return _trashMetrics;
+            }
+
+            var metrics = DungeonTrashQuery.Measure(frame, target);
+            _trashSampledAtMs = frame.Header.SampledAtMs;
+            _trashSessionId = frame.Header.RuntimeSessionId;
+            _trashTargetId = target.ObjectId;
+            _trashEntities = frame.Entities;
+            _trashMetrics = metrics;
+            return metrics;
+        }
+
+        public long ReadRaidBuffRemaining(ICombatFrame frame, ulong? targetObjectId)
+        {
+            var targetId = targetObjectId is > 0 ? targetObjectId.Value : 0UL;
+            if (_raidSampledAtMs == frame.Header.SampledAtMs
+                && _raidSessionId == frame.Header.RuntimeSessionId
+                && _raidTargetId == targetId
+                && _raidStatuses.Equals(frame.Statuses))
+            {
+                return _raidRemainingMs;
+            }
+
+            var remaining = RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId);
+            _raidSampledAtMs = frame.Header.SampledAtMs;
+            _raidSessionId = frame.Header.RuntimeSessionId;
+            _raidTargetId = targetId;
+            _raidStatuses = frame.Statuses;
+            _raidRemainingMs = remaining;
+            return remaining;
+        }
+    }
+
+    public static byte EvaluateDesiredPositional(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline = null,
+        FrameCache? cache = null)
+    {
+        if (frame.Encounter.InCombat != true
+            || frame.Encounter.IsPvp == true
+            || frame.Player.IsDead == true
+            || !TryLevel(frame, out var level)
+            || HasStatus(frame, TrueNorthStatus)
+            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
+            || target.IsDead == true
+            || target.IsOmnidirectional == true)
+        {
+            return JobActionPositional.None;
+        }
+
+        var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
+        var withinMelee = distance is <= MeleeRange;
+        var meleeReach = CanReach(frame, Hakaze, target, withinMelee);
+        var nativeMeleeBlocked = withinMelee && frame.IsActionTargetReachable(Hakaze.Key, target.ObjectId) == false;
+        var moving = frame.Player.IsMoving == true;
+        var hostile = ActionTarget.ForObjectId(target.ObjectId);
+        var predicted = PickCombatGcd(frame, context, timeline, cache, level, target, distance, withinMelee, meleeReach, nativeMeleeBlocked, moving, hostile, forecast: true);
+        if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
+            return JobActionPositional.None;
+
+        return FrameQuery.Action(frame, predicted.Intent.ActionKey)?.ResolvedId is { } resolvedId
+            ? JobActionPositional.Of(resolvedId)
+            : JobActionPositional.None;
+    }
+
+    public static ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null, FrameCache? cache = null)
     {
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
@@ -50,7 +151,7 @@ internal static class SamuraiPolicy
         if (bypassedOutOfCombatForPull && !allowCountdownZeroPull)
             return ResolverResult.NoDecision;
 
-        var result = PickCombatGcd(frame, context, timeline, level, target, distance, withinMelee, meleeReach, nativeMeleeBlocked, moving, hostile);
+        var result = PickCombatGcd(frame, context, timeline, cache, level, target, distance, withinMelee, meleeReach, nativeMeleeBlocked, moving, hostile, forecast: false);
         return bypassedOutOfCombatForPull && result.Outcome == ResolverOutcome.Execute
             ? ResolverResult.Execute(result.Intent with { PrePull = true })
             : result;
@@ -58,8 +159,9 @@ internal static class SamuraiPolicy
 
     private static ResolverResult PickCombatGcd(
         ICombatFrame frame,
-        IResolverContext? context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
+        FrameCache? cache,
         byte level,
         EntitySnapshot? target,
         float? distance,
@@ -67,10 +169,13 @@ internal static class SamuraiPolicy
         bool meleeReach,
         bool nativeMeleeBlocked,
         bool moving,
-        ActionTarget hostile)
+        ActionTarget hostile,
+        bool forecast)
     {
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.DungeonSaveBurst, true);
-        var pack = target is { } packTarget ? DungeonTrashQuery.Measure(frame, packTarget) : default;
+        var pack = target is { } packTarget
+            ? (cache is not null ? cache.MeasureTrash(frame, packTarget) : DungeonTrashQuery.Measure(frame, packTarget))
+            : default;
         var packDying = target is not null && pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
         var skipTrashHiganbana = target is not null && pack.IsDungeonTrash && saveBurst
             && pack.IsDyingPack(maxSingleHp: 40f, maxPackAvgHp: 45f);
@@ -97,36 +202,45 @@ internal static class SamuraiPolicy
             || HasStatus(frame, OgiNamikiriReadyStatus)
             || HasStatus(frame, ZanshinReadyStatus)
             || FrameQuery.RecentlyUsedAction(frame, Ikishoten.Key, 20_000);
-        var raid = SamuraiPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var raid = SamuraiPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst,
+            cache?.ReadRaidBuffRemaining(frame, target?.ObjectId));
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
 
         // 1. 立即兑现已触发的燕回返（含回返斩浪、天道回返与常规回返）。
-        if (ReadyOnTarget(frame, KaeshiNamikiri, target, distance is <= ConeRadius))
+        var kaeshiNamikiriReady = gauge?.Kaeshi == SamuraiKaeshi.Namikiri;
+        var kaeshiSetsugekkaReady = gauge?.Kaeshi == SamuraiKaeshi.Setsugekka
+            || HasStatus(frame, TsubameGaeshiReadyStatus)
+            || HasStatus(frame, TendoKaeshiSetsugekkaReadyStatus);
+        var kaeshiGokenReady = gauge?.Kaeshi == SamuraiKaeshi.Goken
+            || HasStatus(frame, TsubameGaeshiReadyStatus)
+            || HasStatus(frame, TendoKaeshiGokenReadyStatus);
+
+        if (kaeshiNamikiriReady && ReadyOnTarget(frame, KaeshiNamikiri, target, distance is <= ConeRadius, forecast))
             return IntentBuild.Gcd(KaeshiNamikiri.Key, hostile);
 
-        if (!frame.AoeDisabled && gokenHits >= 3)
+        if (kaeshiGokenReady && !frame.AoeDisabled && gokenHits >= 3)
         {
-            if (Ready(frame, TendoKaeshiGoken))
+            if (Ready(frame, TendoKaeshiGoken, forecast))
                 return SelfGcd(TendoKaeshiGoken);
-            if (Ready(frame, KaeshiGoken))
+            if (Ready(frame, KaeshiGoken, forecast))
                 return SelfGcd(KaeshiGoken);
         }
 
-        if (ReadyOnTarget(frame, TendoKaeshiSetsugekka, target, distance is <= IaijutsuRange))
+        if (kaeshiSetsugekkaReady && ReadyOnTarget(frame, TendoKaeshiSetsugekka, target, distance is <= IaijutsuRange, forecast))
             return IntentBuild.Gcd(TendoKaeshiSetsugekka.Key, hostile);
-        if (ReadyOnTarget(frame, KaeshiSetsugekka, target, distance is <= IaijutsuRange))
+        if (kaeshiSetsugekkaReady && ReadyOnTarget(frame, KaeshiSetsugekka, target, distance is <= IaijutsuRange, forecast))
             return IntentBuild.Gcd(KaeshiSetsugekka.Key, hostile);
-        if (!frame.AoeDisabled && gokenHits > 0)
+        if (kaeshiGokenReady && !frame.AoeDisabled && gokenHits > 0)
         {
-            if (Ready(frame, TendoKaeshiGoken))
+            if (Ready(frame, TendoKaeshiGoken, forecast))
                 return SelfGcd(TendoKaeshiGoken);
-            if (Ready(frame, KaeshiGoken))
+            if (Ready(frame, KaeshiGoken, forecast))
                 return SelfGcd(KaeshiGoken);
         }
 
         // 2. 奥义斩浪：优先落在风月+风花与团辅窗内，临期/停手/终战前抢救（移动中暂缓读条）。
         var ogiRemaining = Remaining(frame, OgiNamikiriReadyStatus);
-        var ogiReady = !moving && ogiRemaining > 0 && ReadyOnTarget(frame, OgiNamikiri, target, distance is <= ConeRadius);
+        var ogiReady = !moving && ogiRemaining > 0 && ReadyOnTarget(frame, OgiNamikiri, target, distance is <= ConeRadius, forecast);
         if (ogiReady && (ogiRemaining <= gcdMs + 1_500 || dumpBeforeFightEnd || downtimeSoon
             || hasFugetsu && hasFuka && (raid.RemainingMs > ProcMarginMs || inOwnBurst || !expectedSoon || ogiRemaining <= 10_000)))
         {
@@ -136,9 +250,9 @@ internal static class SamuraiPolicy
         // 3. 居合术：3 闪雪月花（优先天道）与 3+ 目标 2 闪五剑（移动中暂缓读条居合）。
         if (!moving && senCount == 3)
         {
-            if (hasTendo && ReadyOnTarget(frame, TendoSetsugekka, target, distance is <= IaijutsuRange))
+            if (hasTendo && ReadyOnTarget(frame, TendoSetsugekka, target, distance is <= IaijutsuRange, forecast))
                 return IntentBuild.Gcd(TendoSetsugekka.Key, hostile);
-            if (ReadyOnTarget(frame, MidareSetsugekka, target, distance is <= IaijutsuRange))
+            if (ReadyOnTarget(frame, MidareSetsugekka, target, distance is <= IaijutsuRange, forecast))
                 return IntentBuild.Gcd(MidareSetsugekka.Key, hostile);
         }
 
@@ -150,9 +264,9 @@ internal static class SamuraiPolicy
             || !nativeMeleeBlocked && !meleeReach && gokenHits > 0 && (sen & SamuraiSen.Setsu) == 0 && !hasMeikyo);
         if (!moving && senCount == 2 && useAoeIaijutsu)
         {
-            if (hasTendo && Ready(frame, TendoGoken))
+            if (hasTendo && Ready(frame, TendoGoken, forecast))
                 return SelfGcd(TendoGoken);
-            if (Ready(frame, TenkaGoken))
+            if (Ready(frame, TenkaGoken, forecast))
                 return SelfGcd(TenkaGoken);
         }
 
@@ -161,7 +275,7 @@ internal static class SamuraiPolicy
             && NeedsHiganbana(frame, higanTarget, level, timeline, timelineNowMs,
                 fightRemainingMs, downtimeInMs, gcdMs, raid.RemainingMs, !frame.AoeDisabled && gokenHits >= 3);
         if (!moving && senCount == 1 && !hasMeikyo && hasFugetsu && needsHiganbana
-            && ReadyOnTarget(frame, Higanbana, target, distance is <= IaijutsuRange))
+            && ReadyOnTarget(frame, Higanbana, target, distance is <= IaijutsuRange, forecast))
         {
             return IntentBuild.Gcd(Higanbana.Key, hostile);
         }
@@ -170,25 +284,25 @@ internal static class SamuraiPolicy
         //    若近战单体不可达且 5m 圈内仍有 2+ 目标，降级满月/樱花避免浪费明镜或断 buff。
         if (hasMeikyo)
         {
-            var meikyoSkill = PickMeikyoWeaponskill(frame, level, target, withinMelee, sen, useAoeRotation, circleHits);
+            var meikyoSkill = PickMeikyoWeaponskill(frame, level, target, withinMelee, sen, useAoeRotation, circleHits, forecast);
             if (meikyoSkill is { } selectedMeikyo)
                 return WeaponSkill(selectedMeikyo, hostile);
         }
 
         // 6. 常规连击：维持风月/风花与三闪循环。
         var comboSkill = PickNormalCombo(frame, target, level, distance, withinMelee, sen, senCount,
-            needsHiganbana, useAoeRotation, circleHits);
+            needsHiganbana, useAoeRotation, circleHits, forecast);
         if (comboSkill is { } selectedCombo)
             return WeaponSkill(selectedCombo, hostile);
 
         // 7. 离开近战范围或原生不可达时使用燕飞过渡。
-        if (!meleeReach && ReadyOnTarget(frame, Enpi, target, distance is <= EnpiRange))
+        if (!meleeReach && ReadyOnTarget(frame, Enpi, target, distance is <= EnpiRange, forecast))
             return IntentBuild.Gcd(Enpi.Key, hostile);
 
         return ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null)
+    public static ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, AcrTimelineView? timeline = null, FrameCache? cache = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
@@ -230,11 +344,14 @@ internal static class SamuraiPolicy
             || HasStatus(frame, OgiNamikiriReadyStatus)
             || hasZanshinReady
             || FrameQuery.RecentlyUsedAction(frame, Ikishoten.Key, 20_000);
-        var raid = SamuraiPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var raid = SamuraiPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst,
+            cache?.ReadRaidBuffRemaining(frame, target?.ObjectId));
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
 
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.DungeonSaveBurst, true);
-        var pack = target is { } packTarget ? DungeonTrashQuery.Measure(frame, packTarget) : default;
+        var pack = target is { } packTarget
+            ? (cache is not null ? cache.MeasureTrash(frame, packTarget) : DungeonTrashQuery.Measure(frame, packTarget))
+            : default;
         var saveTrashBurst = pack.IsDungeonTrash && saveBurst;
         var packDying = saveTrashBurst && pack.IsDyingPack();
         var skipTrashHiganbana = saveTrashBurst && pack.IsDyingPack(maxSingleHp: 40f, maxPackAvgHp: 45f);
@@ -330,10 +447,12 @@ internal static class SamuraiPolicy
             return IntentBuild.Ogcd(Shoha.Key, target: hostile);
         }
 
-        // 7. 自动真北：在明镜期间或阵风/士风后准备打身位终结技时开启，且不阻塞上述爆发能力技。
-        if (melee && level >= TrueNorthLevel && SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.AutoTrueNorth, true)
+        // 7. 自动真北：目标非全向且下一发真实 GCD 需要背/侧身位（月光/花车，排除 AoE/雪风/居合/斩浪）时开启，且不阻塞上述爆发能力技。
+        if (melee && target is not { IsOmnidirectional: true }
+            && level >= TrueNorthLevel && SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.AutoTrueNorth, true)
             && !HasStatus(frame, TrueNorthStatus) && Ready(frame, TrueNorth)
-            && (hasMeikyo && senCount < 3 || midBranchCombo))
+            && (hasMeikyo && senCount < 3 || midBranchCombo)
+            && EvaluateDesiredPositional(frame, context, timeline, cache) is JobActionPositional.Rear or JobActionPositional.Flank)
         {
             return SelfOgcd(TrueNorth);
         }
@@ -383,6 +502,8 @@ internal static class SamuraiPolicy
             && (circleHits <= 1 || distance is > CircleRadius || frame.AoeDisabled);
         if (!holdGyotenMoving
             && !frame.IsProactiveAttack
+            && frame.WorldHints.IsDashSafe != false
+            && frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
             && gyotenWeaveSafe
             && kenki >= GyotenCost + reserve
             && (gyotenBurstTailDump || mustDumpForCap || gyotenGapClose)
@@ -446,53 +567,54 @@ internal static class SamuraiPolicy
         bool withinMelee,
         SamuraiSen sen,
         bool useAoe,
-        int circleHits)
+        int circleHits,
+        bool forecast)
     {
         if (useAoe && level >= MangetsuLevel)
-            return PickAoeFinisher(frame, level, sen);
+            return PickAoeFinisher(frame, level, sen, forecast);
 
         var fugetsuLeft = Remaining(frame, FugetsuStatus);
         var fukaLeft = Remaining(frame, FukaStatus);
 
         if (level >= GekkoLevel && (sen & SamuraiSen.Getsu) == 0
             && (!HasStatus(frame, FugetsuStatus) || fugetsuLeft <= fukaLeft || level < KashaLevel)
-            && ReadyOnTarget(frame, Gekko, target, withinMelee))
+            && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
         {
             return Gekko;
         }
 
         if (level >= KashaLevel && (sen & SamuraiSen.Ka) == 0
-            && ReadyOnTarget(frame, Kasha, target, withinMelee))
+            && ReadyOnTarget(frame, Kasha, target, withinMelee, forecast))
         {
             return Kasha;
         }
 
         if (level >= GekkoLevel && (sen & SamuraiSen.Getsu) == 0
-            && ReadyOnTarget(frame, Gekko, target, withinMelee))
+            && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
         {
             return Gekko;
         }
 
         if (level >= YukikazeLevel && (sen & SamuraiSen.Setsu) == 0
-            && ReadyOnTarget(frame, Yukikaze, target, withinMelee))
+            && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
         {
             return Yukikaze;
         }
 
-        if (level >= GekkoLevel && ReadyOnTarget(frame, Gekko, target, withinMelee))
+        if (level >= GekkoLevel && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
             return Gekko;
-        if (level >= KashaLevel && ReadyOnTarget(frame, Kasha, target, withinMelee))
+        if (level >= KashaLevel && ReadyOnTarget(frame, Kasha, target, withinMelee, forecast))
             return Kasha;
-        if (level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee))
+        if (level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
             return Yukikaze;
 
         if (!frame.AoeDisabled && circleHits >= 2 && level >= MangetsuLevel)
-            return PickAoeFinisher(frame, level, sen);
+            return PickAoeFinisher(frame, level, sen, forecast);
 
         return null;
     }
 
-    private static ActionCatalogEntry? PickAoeFinisher(ICombatFrame frame, byte level, SamuraiSen sen)
+    private static ActionCatalogEntry? PickAoeFinisher(ICombatFrame frame, byte level, SamuraiSen sen, bool forecast)
     {
         if (level < MangetsuLevel)
             return null;
@@ -502,19 +624,19 @@ internal static class SamuraiPolicy
         if ((!HasStatus(frame, FugetsuStatus)
                 || fugetsuMs <= 10_000 && fugetsuMs <= fukaMs
                 || (sen & SamuraiSen.Getsu) == 0 && (fugetsuMs <= fukaMs || level < OkaLevel))
-            && Ready(frame, Mangetsu))
+            && Ready(frame, Mangetsu, forecast))
         {
             return Mangetsu;
         }
 
         if (level >= OkaLevel
             && (!HasStatus(frame, FukaStatus) || (sen & SamuraiSen.Ka) == 0 || fukaMs < fugetsuMs)
-            && Ready(frame, Oka))
+            && Ready(frame, Oka, forecast))
         {
             return Oka;
         }
 
-        return Ready(frame, Mangetsu) ? Mangetsu : null;
+        return Ready(frame, Mangetsu, forecast) ? Mangetsu : null;
     }
 
     private static ActionCatalogEntry? PickNormalCombo(
@@ -527,7 +649,8 @@ internal static class SamuraiPolicy
         int senCount,
         bool needsHiganbana,
         bool useAoe,
-        int circleHits)
+        int circleHits,
+        bool forecast)
     {
         var lastCombo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
 
@@ -535,15 +658,15 @@ internal static class SamuraiPolicy
         if ((lastCombo == Fuga.CanonicalId || lastCombo == Fuko.CanonicalId)
             && !frame.AoeDisabled
             && circleHits > 0
-            && PickAoeFinisher(frame, level, sen) is { } aoeFinisher)
+            && PickAoeFinisher(frame, level, sen, forecast) is { } aoeFinisher)
         {
             return aoeFinisher;
         }
 
         // 单体 3 段收尾（阵风 -> 月光，士风 -> 花车）
-        if (lastCombo == Jinpu.CanonicalId && level >= GekkoLevel && ReadyOnTarget(frame, Gekko, target, withinMelee))
+        if (lastCombo == Jinpu.CanonicalId && level >= GekkoLevel && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
             return Gekko;
-        if (lastCombo == Shifu.CanonicalId && level >= KashaLevel && ReadyOnTarget(frame, Kasha, target, withinMelee))
+        if (lastCombo == Shifu.CanonicalId && level >= KashaLevel && ReadyOnTarget(frame, Kasha, target, withinMelee, forecast))
             return Kasha;
 
         // 单体 2 段分歧（刃风/晓风 -> 阵风 / 士风 / 雪风）
@@ -552,54 +675,54 @@ internal static class SamuraiPolicy
             var fugetsuMs = Remaining(frame, FugetsuStatus);
             var fukaMs = Remaining(frame, FukaStatus);
 
-            if (level >= JinpuLevel && !HasStatus(frame, FugetsuStatus) && ReadyOnTarget(frame, Jinpu, target, withinMelee))
+            if (level >= JinpuLevel && !HasStatus(frame, FugetsuStatus) && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
                 return Jinpu;
-            if (level >= ShifuLevel && !HasStatus(frame, FukaStatus) && ReadyOnTarget(frame, Shifu, target, withinMelee))
+            if (level >= ShifuLevel && !HasStatus(frame, FukaStatus) && ReadyOnTarget(frame, Shifu, target, withinMelee, forecast))
                 return Shifu;
 
             // 双 buff 充足且需快速打 1 闪彼岸花时优先雪风（仅需 2 GCD）。
             if (senCount == 0 && needsHiganbana && fugetsuMs > 12_000 && fukaMs > 12_000
-                && level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee))
+                && level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
             {
                 return Yukikaze;
             }
 
             if (level >= JinpuLevel && (sen & SamuraiSen.Getsu) == 0
                 && (fugetsuMs <= fukaMs + 4_000 || (sen & SamuraiSen.Ka) != 0 || level < ShifuLevel)
-                && ReadyOnTarget(frame, Jinpu, target, withinMelee))
+                && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
             {
                 return Jinpu;
             }
 
-            if (level >= ShifuLevel && (sen & SamuraiSen.Ka) == 0 && ReadyOnTarget(frame, Shifu, target, withinMelee))
+            if (level >= ShifuLevel && (sen & SamuraiSen.Ka) == 0 && ReadyOnTarget(frame, Shifu, target, withinMelee, forecast))
                 return Shifu;
 
-            if (level >= JinpuLevel && (sen & SamuraiSen.Getsu) == 0 && ReadyOnTarget(frame, Jinpu, target, withinMelee))
+            if (level >= JinpuLevel && (sen & SamuraiSen.Getsu) == 0 && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
                 return Jinpu;
 
-            if (level >= YukikazeLevel && (sen & SamuraiSen.Setsu) == 0 && ReadyOnTarget(frame, Yukikaze, target, withinMelee))
+            if (level >= YukikazeLevel && (sen & SamuraiSen.Setsu) == 0 && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
                 return Yukikaze;
 
-            if (level >= ShifuLevel && fukaMs < fugetsuMs && ReadyOnTarget(frame, Shifu, target, withinMelee))
+            if (level >= ShifuLevel && fukaMs < fugetsuMs && ReadyOnTarget(frame, Shifu, target, withinMelee, forecast))
                 return Shifu;
 
-            if (level >= JinpuLevel && ReadyOnTarget(frame, Jinpu, target, withinMelee))
+            if (level >= JinpuLevel && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
                 return Jinpu;
         }
 
         // 起手（3+ 目标用风光/风雅，否则刃风/晓风）
         if (useAoe && level >= FugaLevel)
         {
-            if (level >= FukoLevel && Ready(frame, Fuko))
+            if (level >= FukoLevel && Ready(frame, Fuko, forecast))
                 return Fuko;
-            if (level < FukoLevel && ReadyOnTarget(frame, Fuga, target, distance is <= ConeRadius))
+            if (level < FukoLevel && ReadyOnTarget(frame, Fuga, target, distance is <= ConeRadius, forecast))
                 return Fuga;
         }
 
-        if (ReadyOnTarget(frame, Hakaze, target, withinMelee))
+        if (ReadyOnTarget(frame, Hakaze, target, withinMelee, forecast))
             return Hakaze;
 
-        return !frame.AoeDisabled && circleHits >= 2 && level >= FukoLevel && Ready(frame, Fuko)
+        return !frame.AoeDisabled && circleHits >= 2 && level >= FukoLevel && Ready(frame, Fuko, forecast)
             ? Fuko
             : null;
     }
@@ -628,15 +751,24 @@ internal static class SamuraiPolicy
     internal static bool TryLevel(ICombatFrame frame, out byte level) =>
         RoutineGuard.TryActiveLevel(frame, JobId.Samurai, MinLevel, MaxLevel, out level);
 
-    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action) =>
-        ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
-        && Accepts(action, id);
+    internal static bool Ready(ICombatFrame frame, in ActionCatalogEntry action, bool forecast = false)
+    {
+        var state = FrameQuery.Action(frame, action.Key);
+        if (ActionReadyQuery.TryReadyResolved(state, action, frame.AoeDisabled, out var id)
+            && Accepts(action, id))
+            return true;
 
-    private static bool ReadyOnTarget(ICombatFrame frame, EntitySnapshot target, bool withinRange, in ActionCatalogEntry action) =>
-        ReadyOnTarget(frame, action, target, withinRange);
+        return forecast
+            && ActionReadyQuery.TryReadyByResolved(state, action,
+                Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0), frame.AoeDisabled, out var future)
+            && Accepts(action, future);
+    }
 
-    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
-        Ready(frame, action) && CanReach(frame, action, target, withinRange);
+    private static bool ReadyOnTarget(ICombatFrame frame, EntitySnapshot target, bool withinRange, in ActionCatalogEntry action, bool forecast = false) =>
+        ReadyOnTarget(frame, action, target, withinRange, forecast);
+
+    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange, bool forecast = false) =>
+        Ready(frame, action, forecast) && CanReach(frame, action, target, withinRange);
 
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         target is { } enemy

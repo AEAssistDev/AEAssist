@@ -27,7 +27,7 @@ internal static class SageHealing
     public static ResolverResult? Gcd(
         ICombatFrame frame,
         byte level,
-        in SageParty party,
+        SageParty party,
         SageGauge? gauge,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
@@ -118,7 +118,7 @@ internal static class SageHealing
     public static ResolverResult? Ogcd(
         ICombatFrame frame,
         byte level,
-        in SageParty party,
+        SageParty party,
         SageGauge? gauge,
         bool heal,
         bool autoKardia,
@@ -394,7 +394,8 @@ internal static class SageHealing
             return !hasBarrier ? CastEukrasianDiagnosis(frame, target) : null;
 
         var canAffordEukrasianHeal = HasMpForEukrasianHeal(frame);
-        if (frame.Player.IsMoving == true
+        if (FrameQuery.CannotHardcast(frame)
+            && !HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus)
             && level >= EukrasiaLevel
             && canAffordEukrasianHeal
             && !hasBarrier

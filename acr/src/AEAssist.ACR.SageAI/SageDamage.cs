@@ -219,12 +219,12 @@ internal static class SageDamage
         var shouldStartPrimaryDot = canCastEukrasia && !shouldStartEukrasianDyskrasia && shouldRefreshPrimaryDot;
         var shouldStartSecondaryDot = canCastEukrasia && !shouldStartEukrasianDyskrasia && !shouldStartPrimaryDot && secondaryDotId != 0;
 
-        var isMoving = frame.Player.IsMoving == true;
-        var shouldStartMovementDot = isMoving
+        var cannotHardcast = FrameQuery.CannotHardcast(frame);
+        var shouldStartMovementDot = cannotHardcast
             && canCastEukrasia
             && maintainPrimaryDot
             && dotRemaining <= DotMovementRefreshMs;
-        var canCastDyskrasiaMovement = isMoving
+        var canCastDyskrasiaMovement = cannotHardcast
             && !eukrasia
             && dyskrasiaHits >= 1
             && CanCastBase(frame, Dyskrasia, eukrasia);

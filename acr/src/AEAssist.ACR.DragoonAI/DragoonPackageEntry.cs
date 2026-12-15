@@ -31,13 +31,25 @@ public sealed class DragoonPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .ActionCatalog(DragoonActions.Catalog)
             .Ui(DragoonSettings.Ui)
             .StandalonePanels(debugPanel)
+            .Facts(new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64))
             .Command(DragoonCommands.CommandMitPartyFeint, DragoonCommands.MitPartyFeint, DragoonCommands.SpecFeint)
             .Command(DragoonCommands.CommandUtilTrueNorth, DragoonCommands.UtilTrueNorth, DragoonCommands.SpecTrueNorth)
             .Command(DragoonCommands.CommandUtilAntiKb, DragoonCommands.UtilAntiKb, DragoonCommands.SpecArmsLength)
             .AoeTargeting(targeting.Select)
             .Mitigation(DragoonMitigation.Select)
             .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
+            .OnUpdate((frame, context) =>
+            {
+                policy.Observe(frame);
+                try
+                {
+                    context.SetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
+                }
+                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
+                {
+                    // 最小测试上下文未挂载命名值面时静默跳过。
+                }
+            })
             .Resolver(ResolverLane.Gcd, "dragoon-gcd", (frame, context) => policy.Gcd(frame, context))
             .Resolver(ResolverLane.Ogcd, "dragoon-ogcd", (frame, context) => policy.Ogcd(frame, context));
     }

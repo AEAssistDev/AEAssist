@@ -6,15 +6,48 @@ using static AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts;
 
 namespace AEAssist.ACR.GunbreakerAI;
 
-/// <summary>绝枪战士 7.58 纯优先级循环：续剑最高优先防吞、60s 无情+血壤、烈牙/倍攻/狮心爆发与防溢出晶壤倾泻。</summary>
-internal static class GunbreakerPolicy
+/// <summary>绝枪战士 7.58 纯优先级循环：续剑最高优先防吞、60s 无情+血壤、烈牙/倍攻/狮心爆发与防溢出晶壤倾泻（单帧缓存怪群与近战目标统计）。</summary>
+internal sealed class GunbreakerPolicy
 {
+    private const long NeverMs = long.MinValue;
     private const long ProcMarginMs = 250;
     private const long LightningShotLeadMs = 500;
     private const long NoMercyHoldWindowMs = 5_000;
     private const long TimelineBurstHoldLimitMs = 10_000;
 
-    public static ResolverResult Gcd(
+    private long _nearbySampledAtMs = NeverMs;
+    private ulong _nearbyRuntimeSessionId;
+    private long _nearbySamplerGeneration;
+    private bool _nearbyAoeDisabled;
+    private System.Numerics.Vector3? _nearbyPlayerPosition;
+    private ReadOnlyMemory<EntitySnapshot> _nearbyEntities;
+    private int _nearbyHits;
+
+    private long _packSampledAtMs = NeverMs;
+    private ulong _packRuntimeSessionId;
+    private long _packSamplerGeneration;
+    private ulong _packTargetObjectId;
+    private uint? _packTargetCurrentHp;
+    private uint? _packTargetMaxHp;
+    private bool? _packTargetIsBoss;
+    private bool? _packTargetIsDummy;
+    private bool? _packIsDungeon;
+    private bool? _packInBossBattle;
+    private ReadOnlyMemory<EntitySnapshot> _packEntities;
+    private DungeonPackMetrics _packMetrics;
+
+    public void Reset()
+    {
+        _nearbySampledAtMs = NeverMs;
+        _nearbyEntities = default;
+        _nearbyHits = 0;
+        _packSampledAtMs = NeverMs;
+        _packTargetObjectId = 0;
+        _packEntities = default;
+        _packMetrics = default;
+    }
+
+    public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
@@ -44,7 +77,7 @@ internal static class GunbreakerPolicy
         var baseCap = MaxAmmo(level);
         var bloodfestLeft = Remaining(frame, BloodfestCapStatus);
         var maxAmmo = bloodfestLeft > 0 ? 2 * baseCap : baseCap;
-        var hits = NearbyTargets(frame);
+        var hits = GetNearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
@@ -180,7 +213,7 @@ internal static class GunbreakerPolicy
             : ResolverResult.NoDecision;
     }
 
-    public static ResolverResult Ogcd(
+    public ResolverResult Ogcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
@@ -197,7 +230,7 @@ internal static class GunbreakerPolicy
         var withinMeleeRange = distance is <= MeleeRange;
         var melee = CanReach(frame, KeenEdge, target, withinMeleeRange);
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
-        var hits = NearbyTargets(frame);
+        var hits = GetNearbyTargets(frame);
         var hasUptime = melee || hits > 0;
 
         // 单插窗口内续剑优先于非无敌自保，避免自保占满双插导致下一发战技顶掉续剑预备。
@@ -259,7 +292,7 @@ internal static class GunbreakerPolicy
             && timeline.NextAllowedBurstInMs(timelineNowMs) <= TimelineBurstHoldLimitMs
             && (fightRemainingMs == long.MaxValue || fightRemainingMs > timeline.NextAllowedBurstInMs(timelineNowMs) + TimelineBurstHoldLimitMs);
         var downtimeBurstHold = downtimeInMs is > 0 and <= TimelineBurstHoldLimitMs;
-        var pack = target is { } targetEntity ? DungeonTrashQuery.Measure(frame, in targetEntity) : default;
+        var pack = GetPackMetrics(frame, target);
         var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, GunbreakerSettings.DungeonSaveBurst, true)
             && pack.IsDyingPack();
 
@@ -406,6 +439,63 @@ internal static class GunbreakerPolicy
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
+
+    private int GetNearbyTargets(ICombatFrame frame)
+    {
+        if (_nearbySampledAtMs == frame.Header.SampledAtMs
+            && _nearbyRuntimeSessionId == frame.Header.RuntimeSessionId
+            && _nearbySamplerGeneration == frame.Header.SamplerGeneration
+            && _nearbyAoeDisabled == frame.AoeDisabled
+            && _nearbyPlayerPosition == frame.Player.PositionYalms
+            && _nearbyEntities.Equals(frame.Entities))
+        {
+            return _nearbyHits;
+        }
+
+        _nearbyHits = NearbyTargets(frame);
+        _nearbySampledAtMs = frame.Header.SampledAtMs;
+        _nearbyRuntimeSessionId = frame.Header.RuntimeSessionId;
+        _nearbySamplerGeneration = frame.Header.SamplerGeneration;
+        _nearbyAoeDisabled = frame.AoeDisabled;
+        _nearbyPlayerPosition = frame.Player.PositionYalms;
+        _nearbyEntities = frame.Entities;
+        return _nearbyHits;
+    }
+
+    private DungeonPackMetrics GetPackMetrics(ICombatFrame frame, EntitySnapshot? target)
+    {
+        if (target is not { } targetEntity)
+            return default;
+
+        if (_packSampledAtMs == frame.Header.SampledAtMs
+            && _packRuntimeSessionId == frame.Header.RuntimeSessionId
+            && _packSamplerGeneration == frame.Header.SamplerGeneration
+            && _packTargetObjectId == targetEntity.ObjectId
+            && _packTargetCurrentHp == targetEntity.CurrentHp
+            && _packTargetMaxHp == targetEntity.MaxHp
+            && _packTargetIsBoss == targetEntity.IsBoss
+            && _packTargetIsDummy == targetEntity.IsDummy
+            && _packIsDungeon == frame.Encounter.IsDungeon
+            && _packInBossBattle == frame.Encounter.InBossBattle
+            && _packEntities.Equals(frame.Entities))
+        {
+            return _packMetrics;
+        }
+
+        _packMetrics = DungeonTrashQuery.Measure(frame, in targetEntity);
+        _packSampledAtMs = frame.Header.SampledAtMs;
+        _packRuntimeSessionId = frame.Header.RuntimeSessionId;
+        _packSamplerGeneration = frame.Header.SamplerGeneration;
+        _packTargetObjectId = targetEntity.ObjectId;
+        _packTargetCurrentHp = targetEntity.CurrentHp;
+        _packTargetMaxHp = targetEntity.MaxHp;
+        _packTargetIsBoss = targetEntity.IsBoss;
+        _packTargetIsDummy = targetEntity.IsDummy;
+        _packIsDungeon = frame.Encounter.IsDungeon;
+        _packInBossBattle = frame.Encounter.InBossBattle;
+        _packEntities = frame.Entities;
+        return _packMetrics;
+    }
 
     private static int NearbyTargets(ICombatFrame frame)
     {

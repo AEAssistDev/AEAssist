@@ -8,32 +8,25 @@ namespace AEAssist.ACR.RedMageAI;
 /// <summary>响应宿主识别的团伤，在昏乱与抗死之间选择最合适的团队减伤。</summary>
 internal static class RedMageMitigation
 {
-    private const long MitigationApplicationMs = 650;
-
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;
-        if (remaining <= MitigationApplicationMs
+        if (!RangedMitigationQuery.TryTimeToImpactMs(frame, in request, out var remaining)
+            || remaining <= CasterMitigationQuery.MitigationApplicationMs
             || !RoutineGuard.TryActiveLevel(frame, JobId.RedMage, MinLevel, MaxLevel, out var level))
             return null;
 
         var self = frame.Player.ObjectId;
-        if (RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
-            || RangedMitigationQuery.IsStatusCoveringImpact(frame, self, MagickBarrierStatus, remaining))
+        if (RangedMitigationQuery.IsStatusCoveringImpact(frame, self, MagickBarrierStatus, remaining))
             return null;
 
-        if (level >= AddleLevel && CanAddle(frame, request.CasterObjectId))
-            return new(Addle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
+        if (level >= AddleLevel
+            && CasterMitigationQuery.TrySelectAddle(frame, in request, in Addle, AddleStatus, SpellRange, out var addle))
+            return addle;
 
-        if (level >= MagickBarrierLevel && RedMagePolicy.Ready(frame, MagickBarrier))
+        if (!RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
+            && level >= MagickBarrierLevel && RedMagePolicy.Ready(frame, MagickBarrier))
             return new(MagickBarrier.Key, ActionTarget.Self);
 
         return null;
     }
-
-    private static bool CanAddle(ICombatFrame frame, ulong caster) =>
-        TargetSelection.Admit(frame, caster) == TargetAdmission.Admitted
-        && TargetSelection.TryFindEntity(frame, caster, out var entity)
-        && RedMagePolicy.Ready(frame, Addle, entity.IsHostile == true ? null : caster)
-        && TargetQuery.CanReach(frame, Addle.Key, entity, SpellRange);
 }

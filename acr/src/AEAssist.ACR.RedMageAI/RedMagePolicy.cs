@@ -49,6 +49,10 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool _wasHardcasting;
     private long _dualcastPendingUntilMs = long.MinValue;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsTargetId;
+    private int _packMetricsEntityCount = -1;
+    private DungeonPackMetrics _packMetrics;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -67,6 +71,10 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         _countdownPull = _firstBlade = _wasHardcasting = false;
         _dualcastPendingUntilMs = long.MinValue;
         _combatStartSampledAtMs = long.MinValue;
+        _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsTargetId = 0;
+        _packMetricsEntityCount = -1;
+        _packMetrics = default;
         WhiteMana = 0;
         BlackMana = 0;
         ManaStacks = 0;
@@ -155,7 +163,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             || level < VercureLevel || IsInCombo(in gauge, NormalizedCombo(frame)) || !Ready(frame, Vercure))
             return false;
 
-        if (frame.Player.IsMoving == true
+        if (FrameQuery.CannotHardcast(frame)
             && FrameQuery.Action(frame, Vercure.Key) is not { CastTimeMs: 0 }
             && Remaining(frame, DualcastStatus) <= 0
             && Remaining(frame, SwiftcastStatus) <= 0)
@@ -255,7 +263,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
         bool CanUse(ActionCatalogEntry action) => Ready(frame, action, native, forecast);
 
-        var moving = frame.Player.IsMoving == true;
+        var cannotHardcast = FrameQuery.CannotHardcast(frame);
         var statusLeadMs = forecast ? 0L : (frame.ExecutionWindow.GcdRemainingMs is > 0 and var rem ? rem + 50L : 0L);
         var dualcast = Remaining(frame, DualcastStatus) > statusLeadMs;
         var swift = Remaining(frame, SwiftcastStatus) > statusLeadMs;
@@ -278,7 +286,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var aoeCleve2 = cHits >= 2;
         var aoeMelee = mHits >= 3 && level >= MoulinetLevel;
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, RedMageSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasurePack(frame, in target);
         var holdDungeonBurst = pack.IsDungeonTrash && saveBurst && !pack.HasHealthyPack();
 
         var white = gauge.WhiteMana;
@@ -388,12 +396,12 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (grandImpactReady)
             return Hit(GrandImpact);
 
-        // 7. 移动中或终战最后时刻用魔续斩兜底，避免断 GCD。
+        // 7. 移动、禁读条或终战最后时刻用魔续斩兜底，避免断 GCD。
         if (CanUse(EnchantedReprise) && white >= RepriseManaCost && black >= RepriseManaCost
-            && (moving || (fightEnding && fightRemainingMs <= 2_600)))
+            && (cannotHardcast || (fightEnding && fightRemainingMs <= 2_600)))
             return Hit(EnchantedReprise);
 
-        if (moving)
+        if (cannotHardcast)
             return ResolverResult.NoDecision;
 
         // 8. 常规读条起步：群怪用赤震雷/赤烈风，单体优先平衡消耗赤火炎/赤飞石，再回退激荡/震荡/摇荡。
@@ -439,7 +447,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown || target.InCombat != true)
             return ResolverResult.NoDecision;
 
-        var moving = frame.Player.IsMoving == true;
+        var cannotHardcast = FrameQuery.CannotHardcast(frame);
         var dualcast = Remaining(frame, DualcastStatus) > 0;
         var swift = Remaining(frame, SwiftcastStatus) > 0;
         var accel = Remaining(frame, AccelerationStatus) > 0;
@@ -467,7 +475,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
                 return Hit(instantSpell);
         }
 
-        if (moving)
+        if (cannotHardcast)
             return ResolverResult.NoDecision;
 
         if (aoeSpell && PickAoeStarter(frame, level, gauge.WhiteMana, gauge.BlackMana, native, forecast: false) is { } aoeStarter)
@@ -495,14 +503,15 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
         var downtimeBurstHold = nextDowntimeInMs is > 0 and <= 10_000;
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, RedMageSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, target);
+        var pack = MeasurePack(frame, in target);
         var holdDungeonBurst = pack.IsDungeonTrash && saveBurst && !pack.HasHealthyPack();
         var dyingDungeonTrash = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
 
         var emboldenLeft = Remaining(frame, EmboldenSelfStatus);
         var emboldenCd = EmboldenCooldown(frame);
         var emboldenReady = !frame.BurstDisabled && level >= EmboldenLevel && Ready(frame, Embolden);
-        var waitForAllyEmbolden = !frame.BurstDisabled && HasOverlappingPartyEmbolden(frame, emboldenReady ? 0 : emboldenCd);
+        var waitForAllyEmbolden = !frame.BurstDisabled
+            && PartyBuffOverlapQuery.HasOtherPartyMemberBuff(frame, EmboldenPartyStatus, emboldenReady ? 0 : emboldenCd);
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inBurst = emboldenLeft > 0 || raidBuffLeft > 0 || fightEnding;
         var swordplay = Stacks(frame, MagickedSwordplayStatus);
@@ -1074,34 +1083,23 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             ? ms
             : EmboldenRecastMs;
 
-    private static bool HasOverlappingPartyEmbolden(ICombatFrame frame, long readyInMs)
+    private DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
     {
-        var player = frame.Player.ObjectId;
-        var party = frame.Party.Span;
-        var waitMs = Math.Max(0, readyInMs);
-        foreach (ref readonly var caster in party)
-        {
-            if (caster.JobId != JobId.RedMage || caster.ObjectId == 0 || caster.ObjectId == player)
-                continue;
+        if (!DungeonTrashQuery.IsDungeonTrash(frame, in target))
+            return new(false, 0, 100f, 100f);
 
-            foreach (ref readonly var status in frame.Statuses.Span)
-            {
-                if (status.StatusId != EmboldenPartyStatus || status.SourceObjectId != caster.ObjectId
-                    || status.RemainingMs is not { } remaining || remaining <= waitMs)
-                    continue;
+        var sampledAtMs = frame.Header.SampledAtMs;
+        var entityCount = frame.Entities.Length;
+        if (sampledAtMs == _packMetricsSampledAtMs
+            && target.ObjectId == _packMetricsTargetId
+            && entityCount == _packMetricsEntityCount)
+            return _packMetrics;
 
-                if (status.TargetObjectId == player)
-                    return true;
-
-                foreach (ref readonly var member in party)
-                {
-                    if (member.ObjectId == status.TargetObjectId)
-                        return true;
-                }
-            }
-        }
-
-        return false;
+        _packMetrics = DungeonTrashQuery.Measure(frame, in target);
+        _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsTargetId = target.ObjectId;
+        _packMetricsEntityCount = entityCount;
+        return _packMetrics;
     }
 
     private static ResolverResult Hit(ActionCatalogEntry action) => IntentBuild.Gcd(action.Key);

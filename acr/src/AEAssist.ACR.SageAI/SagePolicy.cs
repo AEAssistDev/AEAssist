@@ -12,6 +12,7 @@ internal sealed class SagePolicy
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
+    private readonly SageParty _party = new();
     private long _lastObservedSampledAtMs = NeverMs;
     private long _combatStartSampledAtMs = NeverMs;
 
@@ -35,6 +36,7 @@ internal sealed class SagePolicy
 
     public void Reset()
     {
+        _party.Invalidate();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
@@ -97,7 +99,8 @@ internal sealed class SagePolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var allies = new SageParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var esuna = SettingQuery.ReadBoolOrDefault(context, SageSettings.Esuna, true);
@@ -139,7 +142,8 @@ internal sealed class SagePolicy
         if (!TryLevel(frame, out var level))
             return ResolverResult.NoDecision;
 
-        var allies = new SageParty(frame);
+        _party.Refresh(frame);
+        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
@@ -208,7 +212,7 @@ internal sealed class SagePolicy
         ActionReadyQuery.IsReady(frame, entry);
 
     internal static bool CanCast(ICombatFrame frame, ActionCatalogEntry entry) =>
-        Ready(frame, entry) && (frame.Player.IsMoving != true
+        Ready(frame, entry) && (!FrameQuery.CannotHardcast(frame)
             || FrameQuery.Action(frame, entry.Key) is { CastTimeMs: 0 }
             || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus));
 

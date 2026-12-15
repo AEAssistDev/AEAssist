@@ -5,15 +5,52 @@ using static AEAssist4.Jobs.Astrologian.AstrologianJobFacts;
 
 namespace AEAssist.ACR.AstrologianAI;
 
-/// <summary>按距离、存活状态与职能查询占星术士治疗、减伤及发卡目标（零堆分配）。</summary>
-internal readonly ref struct AstrologianParty
+/// <summary>按距离、存活状态与职能查询并单帧缓存占星术士治疗、减伤及发卡目标（零堆分配）。</summary>
+internal sealed class AstrologianParty
 {
-    private readonly ICombatFrame _frame;
+    private const long NeverMs = long.MinValue;
+    private Ally[] _allies = new Ally[8];
+    private int _count;
+    private ulong _playerObjectId;
+    private Vector3? _playerPosition;
+    private long _cachedSampledAtMs = NeverMs;
+    private ulong _cachedRuntimeSessionId;
+    private long _cachedSamplerGeneration;
+    private ulong? _cachedTargetObjectId;
+    private uint? _cachedPlayerHp;
+    private uint? _cachedPlayerMaxHp;
+    private bool? _cachedPlayerDead;
+    private JobRole? _cachedPlayerRole;
+    private ReadOnlyMemory<PartyMemberSnapshot> _cachedParty;
+    private ReadOnlyMemory<StatusSnapshot> _cachedStatuses;
+    private ReadOnlyMemory<BlockedTarget> _cachedBlockedTargets;
 
-    public AstrologianParty(ICombatFrame frame)
+    public Ally? Lowest { get; private set; }
+    public Ally? LowestHeal { get; private set; }
+    public Ally? LowestTank { get; private set; }
+    public Ally? WalkingDead { get; private set; }
+
+    public void Invalidate()
     {
-        _frame = frame;
+        _cachedSampledAtMs = NeverMs;
+        _cachedTargetObjectId = null;
+        _cachedParty = default;
+        _cachedStatuses = default;
+        _cachedBlockedTargets = default;
+    }
+
+    public void Refresh(ICombatFrame frame)
+    {
+        if (IsCachedFor(frame))
+            return;
+
+        _count = 0;
+        _playerObjectId = frame.Player.ObjectId;
+        _playerPosition = frame.Player.PositionYalms;
         var self = ReadSelf(frame);
+        if (self is { } s0)
+            AddAlly(in s0);
+
         Lowest = self;
         LowestHeal = self is { } s && !HealerStatusQuery.HasLivingDead(frame, s.Id) ? s : null;
         LowestTank = self is { Role: JobRole.Tank } selfTank ? selfTank : null;
@@ -28,6 +65,8 @@ internal readonly ref struct AstrologianParty
         {
             if (!TryRead(frame, member, out var ally))
                 continue;
+
+            AddAlly(in ally);
             if (Lowest is not { } previous || ally.Hp < previous.Hp)
                 Lowest = ally;
             if (ally.Role == JobRole.Tank && (LowestTank is not { } prevTank || ally.Hp < prevTank.Hp))
@@ -49,23 +88,52 @@ internal readonly ref struct AstrologianParty
                     LowestHeal = ally;
             }
         }
+
+        _cachedSampledAtMs = frame.Header.SampledAtMs;
+        _cachedRuntimeSessionId = frame.Header.RuntimeSessionId;
+        _cachedSamplerGeneration = frame.Header.SamplerGeneration;
+        _cachedTargetObjectId = frame.CurrentTarget.ObjectId;
+        _cachedPlayerHp = frame.Player.CurrentHp;
+        _cachedPlayerMaxHp = frame.Player.MaxHp;
+        _cachedPlayerDead = frame.Player.IsDead;
+        _cachedPlayerRole = frame.Player.Role;
+        _cachedParty = frame.Party;
+        _cachedStatuses = frame.Statuses;
+        _cachedBlockedTargets = frame.BlockedTargets;
     }
 
-    public Ally? Lowest { get; }
-    public Ally? LowestHeal { get; }
-    public Ally? LowestTank { get; }
-    public Ally? WalkingDead { get; }
+    private bool IsCachedFor(ICombatFrame frame) =>
+        _cachedSampledAtMs == frame.Header.SampledAtMs
+        && _cachedRuntimeSessionId == frame.Header.RuntimeSessionId
+        && _cachedSamplerGeneration == frame.Header.SamplerGeneration
+        && _cachedTargetObjectId == frame.CurrentTarget.ObjectId
+        && _playerObjectId == frame.Player.ObjectId
+        && _playerPosition == frame.Player.PositionYalms
+        && _cachedPlayerHp == frame.Player.CurrentHp
+        && _cachedPlayerMaxHp == frame.Player.MaxHp
+        && _cachedPlayerDead == frame.Player.IsDead
+        && _cachedPlayerRole == frame.Player.Role
+        && _cachedParty.Equals(frame.Party)
+        && _cachedStatuses.Equals(frame.Statuses)
+        && _cachedBlockedTargets.Equals(frame.BlockedTargets);
 
-    public int HurtNearPlayer(float radius, int hp) => HurtAround(_frame.Player.PositionYalms, radius, hp, _frame.Player.ObjectId);
+    private void AddAlly(in Ally ally)
+    {
+        if (_count == _allies.Length)
+            Array.Resize(ref _allies, _allies.Length * 2);
+        _allies[_count++] = ally;
+    }
+
+    public int HurtNearPlayer(float radius, int hp) => HurtAround(_playerPosition, radius, hp, _playerObjectId);
 
     public int HurtAround(Vector3? position, float radius, int hp, ulong centerObjectId)
     {
         var count = 0;
-        if (ReadSelf(_frame) is { } self && Covered(self, position, centerObjectId, radius, hp))
-            count++;
-        foreach (ref readonly var member in _frame.Party.Span)
-            if (TryRead(_frame, member, out var ally) && Covered(ally, position, centerObjectId, radius, hp))
+        for (var i = 0; i < _count; i++)
+        {
+            if (Covered(_allies[i], position, centerObjectId, radius, hp))
                 count++;
+        }
         return count;
     }
 

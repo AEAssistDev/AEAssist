@@ -27,6 +27,7 @@ internal sealed class DancerTargeting(DancerPolicy policy)
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
         var actions = DancerActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
+            && HasReadyHostileAreaOgcd(frame)
             && BestTarget(frame, targets, actions, weave: true, autoPartner, autoImprovisation, saveBurst) is { IsValid: true } ogcd)
         {
             return ogcd;
@@ -35,14 +36,60 @@ internal sealed class DancerTargeting(DancerPolicy policy)
         return BestTarget(frame, targets, actions, weave: false, autoPartner, autoImprovisation, saveBurst);
     }
 
+    private static bool HasReadyHostileAreaOgcd(ICombatFrame frame) =>
+        DancerPolicy.Ready(frame, FanDanceIII) || DancerPolicy.Ready(frame, FanDanceIV);
+
     private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave, bool autoPartner, bool autoImprovisation, bool saveBurst)
     {
         var best = default(AoeTargetingDecision);
         var priority = double.NegativeInfinity;
+        var hasOrigin = frame.Player.PositionYalms is not null;
+        var origin = frame.Player.PositionYalms ?? Vector3.Zero;
+        var checkFanDanceIV = weave && hasOrigin && DancerPolicy.Ready(frame, FanDanceIV);
+        var checkStarfall = !weave && hasOrigin && DancerPolicy.Ready(frame, StarfallDance, forecast: true);
         foreach (ref readonly var candidate in targets.Candidates.Span)
         {
             if (candidate.Entity.PositionYalms is not { } position)
+                continue;
+
+            var circle = new AoeCircle(position, SaberSplashRadius);
+            var hits = 0;
+            foreach (ref readonly var enemy in targets.Enemies.Span)
+            {
+                if (circle.Contains(enemy))
+                    hits++;
+            }
+
+            if (hits < 2 && (checkFanDanceIV || checkStarfall))
+            {
+                var dir = position - origin;
+                var facing = dir.X != 0 || dir.Z != 0
+                    ? MathF.Atan2(dir.X, dir.Z)
+                    : frame.Player.FacingRadians ?? float.NaN;
+                if (checkFanDanceIV)
+                {
+                    var cone = new AoeCone(origin, facing, FanDanceIVRange, FanDanceIVHalfAngleRadians);
+                    hits = 0;
+                    foreach (ref readonly var enemy in targets.Enemies.Span)
+                    {
+                        if (cone.Contains(enemy))
+                            hits++;
+                    }
+                }
+                else if (checkStarfall)
+                {
+                    var line = new AoeRect(origin, facing, StarfallLineLength, StarfallLineHalfWidth);
+                    hits = 0;
+                    foreach (ref readonly var enemy in targets.Enemies.Span)
+                    {
+                        if (line.Contains(enemy))
+                            hits++;
+                    }
+                }
+            }
+
+            if (hits < 2)
                 continue;
 
             var intent = weave

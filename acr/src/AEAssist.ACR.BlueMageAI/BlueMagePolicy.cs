@@ -27,6 +27,10 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     public BlueMageMitigation Mitigation { get; } = new();
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsTargetId;
+    private int _packMetricsEntityCount = -1;
+    private DungeonPackMetrics _packMetrics;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -44,6 +48,10 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         Mitigation.Reset();
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsTargetId = 0;
+        _packMetricsEntityCount = -1;
+        _packMetrics = default;
         WaxingActive = false;
         WaningActive = false;
         WaxingRemainingMs = 0;
@@ -217,7 +225,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         var hits = CircleHits(frame, target, circleHits);
         var aoe = hits >= 3;
         var cleave2 = hits >= 2;
-        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var pack = MeasurePack(frame, in target);
         var saveBurstOnDyingTrash = dungeonSaveBurst && pack.IsDyingPack();
         var isUntimedDungeonBossFinish = dungeonSaveBurst
             && frame.Encounter.IsDungeon == true
@@ -494,8 +502,8 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
                 return IntentBuild.Gcd(Tingle.Key);
         }
 
-        // 7. 移动中瞬发填充（哥布林乱拳）。
-        if (frame.Player.IsMoving == true && !swiftcastActive)
+        // 7. 禁读条/移动中瞬发填充（哥布林乱拳）。
+        if (FrameQuery.CannotHardcast(frame) && !swiftcastActive)
         {
             if (CanCast(GoblinPunch, native) && CanReachTarget(GoblinPunch, MeleeRange))
                 return IntentBuild.Gcd(GoblinPunch.Key);
@@ -594,7 +602,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         var downtimeBurstHold = nextDowntimeInMs is > 0 and <= DowntimeHoldBurstMs;
         var moonFluteEnabled = ReadBoolSetting(context, BlueMageSettings.MoonFlute) && !frame.BurstDisabled;
         var dungeonSaveBurst = ReadBoolSetting(context, BlueMageSettings.DungeonSaveBurst);
-        var pack = DungeonTrashQuery.Measure(frame, in target);
+        var pack = MeasurePack(frame, in target);
         var saveBurstOnDyingTrash = dungeonSaveBurst && pack.IsDyingPack();
         var isUntimedDungeonBossFinish = dungeonSaveBurst
             && frame.Encounter.IsDungeon == true
@@ -812,7 +820,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         if (!HasStatus(frame, MimicryDpsStatus)
             && !HasStatus(frame, MimicryHealerStatus)
             && !HasStatus(frame, MimicryTankStatus)
-            && frame.Player.IsMoving != true
+            && !FrameQuery.CannotHardcast(frame)
             && Ready(frame, AethericMimicry))
         {
             foreach (ref readonly var member in frame.Party.Span)
@@ -933,9 +941,28 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             && (action.RequiresReplacementResolution || future == action.CanonicalId);
     }
 
+    private DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
+    {
+        if (!DungeonTrashQuery.IsDungeonTrash(frame, in target))
+            return new(false, 0, 100f, 100f);
+
+        var sampledAtMs = frame.Header.SampledAtMs;
+        var entityCount = frame.Entities.Length;
+        if (sampledAtMs == _packMetricsSampledAtMs
+            && target.ObjectId == _packMetricsTargetId
+            && entityCount == _packMetricsEntityCount)
+            return _packMetrics;
+
+        _packMetrics = DungeonTrashQuery.Measure(frame, in target);
+        _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsTargetId = target.ObjectId;
+        _packMetricsEntityCount = entityCount;
+        return _packMetrics;
+    }
+
     private static bool CanCastWithMovement(ICombatFrame frame, in ActionCatalogEntry action)
     {
-        if (frame.Player.IsMoving != true || HasStatus(frame, SwiftcastStatus))
+        if (!FrameQuery.CannotHardcast(frame) || HasStatus(frame, SwiftcastStatus))
             return true;
         return (FrameQuery.Action(frame, action.Key)?.CastTimeMs ?? 0) <= 0;
     }

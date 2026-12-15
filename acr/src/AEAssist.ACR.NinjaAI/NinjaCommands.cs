@@ -36,39 +36,34 @@ internal static class NinjaCommands
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!NinjaPolicy.TryLevel(frame, out var level)
-            || level < FeintLevel
-            || NinjaPolicy.HasStatus(frame, MudraStatus)
-            || NinjaPolicy.HasStatus(frame, TenChiJinStatus)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
-            || !TargetQuery.CanReach(frame, Feint.Key, target, FeintRange))
-        {
+        if (!CanExecuteCommand(frame, FeintLevel))
             return NamedCommandResult.Rejected;
-        }
 
-        return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(Feint.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
+        return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
     }
 
     public static NamedCommandResult MitSelfShadeShift(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, ShadeShift, ShadeShiftLevel);
 
-    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, TrueNorth, TrueNorthLevel);
+    public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (!CanExecuteCommand(frame, TrueNorthLevel))
+            return NamedCommandResult.Rejected;
+
+        return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
+    }
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, ArmsLength, ArmsLengthLevel);
 
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel)
-    {
-        if (!NinjaPolicy.TryLevel(frame, out var level)
-            || level < requiredLevel
-            || NinjaPolicy.HasStatus(frame, MudraStatus)
-            || NinjaPolicy.HasStatus(frame, TenChiJinStatus)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
+    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel) =>
+        CanExecuteCommand(frame, requiredLevel)
+            ? MeleeMitigationQuery.TryExecuteSelfDefense(frame, in action)
+            : NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
+    private static bool CanExecuteCommand(ICombatFrame frame, byte requiredLevel) =>
+        NinjaPolicy.TryLevel(frame, out var level)
+        && level >= requiredLevel
+        && !NinjaPolicy.HasStatus(frame, MudraStatus)
+        && !NinjaPolicy.HasStatus(frame, TenChiJinStatus);
 }

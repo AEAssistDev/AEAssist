@@ -93,11 +93,23 @@ internal sealed class ActivePlan
         }
         Add(PlanTransitionKind.Activated, nowMs);
     }
-    // 仅在物理可执行且 IsEligible 为真时消耗步骤预算，避免把倒计时或 GCD 等待计入步骤超时。
-    public void CheckBoundaries(CombatFrame frame, long nowMs, bool canAct)
+    // 仅在 RunLifecycle 期间核对整条 plan 的全局截止时间；步骤预算消耗延后到确认未被上层决策抢占后计算。
+    public void CheckDeadline(long nowMs)
     {
         if (State != PlanState.Active) return;
-        if (_deadlineMs is { } deadline && nowMs >= deadline) { Abort(PlanAbortReason.DeadlineExpired, nowMs); return; }
+        if (_deadlineMs is { } deadline && nowMs >= deadline)
+            Abort(PlanAbortReason.DeadlineExpired, nowMs);
+    }
+
+    // 仅在物理可执行、IsEligible 为真且未被上层非 Plan 决策抢占时消耗步骤预算，避免把倒计时、GCD 等待或上层插队计入步骤超时。
+    public void CheckStepTimeout(in CombatFrame frame, long nowMs, bool canAct, bool preempted)
+    {
+        if (State != PlanState.Active) return;
+        if (preempted)
+        {
+            _stepTickMs = nowMs;
+            return;
+        }
         canAct = canAct && IsEligible(frame);
         var delta = nowMs - _stepTickMs;
         _stepTickMs = nowMs;
@@ -107,6 +119,13 @@ internal sealed class ActivePlan
         _stepElapsedMs += delta;
         if (_stepElapsedMs >= _stepBudgetMs)
             Fail(PlanAbortReason.StepTimedOut, nowMs, _lastIntentKind);
+    }
+
+    // 兼容合并入口：先判全局截止时间，再判本步超时预算。
+    public void CheckBoundaries(CombatFrame frame, long nowMs, bool canAct)
+    {
+        CheckDeadline(nowMs);
+        CheckStepTimeout(in frame, nowMs, canAct, preempted: false);
     }
     public bool IsEligible(CombatFrame frame)
     {
