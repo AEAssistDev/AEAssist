@@ -21,7 +21,7 @@ internal readonly ref struct BlackMageContext
     /// <summary>构造当前帧黑魔法师求值上下文。</summary>
     public BlackMageContext(
         ICombatFrame frame,
-        IResolverContext? resolverContext,
+        ICallbackContext? resolverContext,
         BlackMagePolicy policy,
         byte level,
         in BlackMageGauge gauge,
@@ -248,7 +248,7 @@ internal readonly ref struct BlackMageContext
     }
 
     public ICombatFrame Frame { get; }
-    public IResolverContext? ResolverContext { get; }
+    public ICallbackContext? ResolverContext { get; }
     public BlackMagePolicy Policy { get; }
     public byte Level { get; }
     public BlackMageGauge Gauge { get; }

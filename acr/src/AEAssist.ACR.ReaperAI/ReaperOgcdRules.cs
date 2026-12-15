@@ -72,6 +72,7 @@ internal static class ReaperOgcdRules
             && ctx.FightRemainingMs > 10_000
             && (ctx.Enshrouded || ctx.DdRemaining > 0 || ctx.FightEnding)
             && ctx.Level >= ArcaneCircleLevel
+            && !PartyBuffOverlapQuery.HasOtherPartyMemberBuff(ctx.Frame, ArcaneCircleStatus)
             && ReaperPolicy.Ready(ctx.Frame, ArcaneCircle))
         {
             return ReaperPolicy.SelfOgcd(ArcaneCircle);

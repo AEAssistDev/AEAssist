@@ -22,10 +22,10 @@ internal sealed class RedMageTargeting(RedMagePolicy policy)
         var actions = RedMageActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
             && HasReadyAreaOgcd(frame)
-            && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
+            && BestTarget(frame, context, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
-        return BestTarget(frame, targets, actions, weave: false);
+        return BestTarget(frame, context, targets, actions, weave: false);
     }
 
     private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
@@ -35,6 +35,7 @@ internal sealed class RedMageTargeting(RedMagePolicy policy)
 
     private AoeTargetingDecision BestTarget(
         ICombatFrame frame,
+        ICallbackContext context,
         in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions,
         bool weave)
@@ -62,8 +63,8 @@ internal sealed class RedMageTargeting(RedMagePolicy policy)
                 continue;
 
             var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity, circleHits)
-                : policy.PickGcd(frame, candidate.Entity, circleHits, coneHits, forecast: true);
+                ? policy.PickOgcd(frame, candidate.Entity, circleHits, context: context)
+                : policy.PickGcd(frame, candidate.Entity, circleHits, coneHits, forecast: true, context: context);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action))

@@ -23,10 +23,10 @@ internal sealed class PictomancerTargeting(PictomancerPolicy policy)
         var actions = PictomancerActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
             && HasReadyAreaOgcd(frame)
-            && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
+            && BestTarget(frame, context, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
-        return BestTarget(frame, targets, actions, weave: false);
+        return BestTarget(frame, context, targets, actions, weave: false);
     }
 
     private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
@@ -37,7 +37,7 @@ internal sealed class PictomancerTargeting(PictomancerPolicy policy)
         || PictomancerPolicy.Ready(frame, ClawMuse)
         || PictomancerPolicy.Ready(frame, MawMuse);
 
-    private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
+    private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
     {
         var best = default(AoeTargetingDecision);
@@ -66,8 +66,8 @@ internal sealed class PictomancerTargeting(PictomancerPolicy policy)
 
             // 与实战复用同一套动作优先级，候选的聚怪程度也影响单体与群体彩色魔法的选择。
             var intent = weave
-                ? policy.PickOgcd(frame, out _, candidate.Entity, hits)
-                : policy.PickGcd(frame, out _, candidate.Entity, hits, forecast: true);
+                ? policy.PickOgcd(frame, out _, candidate.Entity, hits, context: context)
+                : policy.PickGcd(frame, out _, candidate.Entity, hits, forecast: true, context: context);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action))

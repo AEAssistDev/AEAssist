@@ -116,6 +116,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (countdown is > 0 and <= HarpePullLeadMs)
         {
             if (SettingQuery.ReadBoolOrDefault(context, ReaperSettings.CountdownPull, true)
+                && !FrameQuery.CannotHardcast(frame)
                 && TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedRange)
                 && target is ({ IsBoss: true } or { IsDummy: true })
                 && ReadyOnTarget(frame, Harpe, target, FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= RangedRange, native))
@@ -208,7 +209,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var withinGeometryMelee = distance is <= MeleeRange;
         var withinMelee = CanReach(frame, Slice, target, withinGeometryMelee);
         var withinRanged = distance is <= RangedRange;
-        var moving = frame.Player.IsMoving == true;
+        var moving = FrameQuery.CannotHardcast(frame);
         var hostile = ActionTarget.ForObjectId(target.ObjectId);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
         var pack = MeasureTrashCached(frame, target);

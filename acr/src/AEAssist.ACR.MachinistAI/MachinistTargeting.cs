@@ -16,7 +16,6 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             return default;
         var best = default(AoeTargetingDecision);
         var bestPriority = double.NegativeInfinity;
-        var resolverContext = context as IResolverContext;
         try
         {
             _preview.Prepare(frame, targets.Enemies);
@@ -25,7 +24,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
                 if (!HasMultiTargetGeometryHit(frame, targets.Enemies.Span, candidate.Entity))
                     continue;
                 _preview.SetTarget(candidate.Entity);
-                var intent = policy.PreviewGcd(_preview, resolverContext);
+                var intent = policy.PreviewGcd(_preview, context);
                 if (intent.Outcome != ResolverOutcome.Execute
                     || !TargetQuery.IsReachableOrUnknown(frame, intent.Intent.ActionKey, candidate.Entity.ObjectId)
                     || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } action)

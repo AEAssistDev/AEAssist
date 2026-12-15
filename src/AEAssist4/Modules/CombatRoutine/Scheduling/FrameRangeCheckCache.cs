@@ -36,6 +36,6 @@ internal sealed class FrameRangeCheckCache
     public void TryAdd((uint ActionId, ulong TargetId) key, bool reachable)
     {
         if (_entries.Count < Capacity)
-            _entries.Add(key, reachable);
+            _entries.TryAdd(key, reachable);
     }
 }

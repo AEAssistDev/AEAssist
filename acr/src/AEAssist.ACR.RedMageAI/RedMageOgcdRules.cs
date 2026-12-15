@@ -240,8 +240,12 @@ internal static class RedMageOgcdRules
             ctx.ResolverContext, RedMageSettings.HoldDisplacementWhileMoving, ctx.Policy.HoldDisplacementWhileMoving);
         var blockMovementDisplacement = ctx.Moving && holdDisplacementWhileMoving;
 
+        var safeBackdash = ctx.Frame.WorldHints.IsBackdashSafe != false
+            && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement;
+
         return ctx.Policy.AutoDisplace
             && !blockMovementDisplacement
+            && safeBackdash
             && ctx.ReadyOnTarget(Displacement)
             && RedMagePolicy.CanSpendCharge(ctx.Frame, Displacement, ctx.Policy.ReserveDisplace)
             && ctx.CanReach(Displacement, DisplacementRange)
@@ -260,8 +264,12 @@ internal static class RedMageOgcdRules
             ctx.ResolverContext, RedMageSettings.HoldDisplacementWhileMoving, ctx.Policy.HoldDisplacementWhileMoving);
         var blockMovementDisplacement = ctx.Moving && holdDisplacementWhileMoving;
 
+        var safeDash = ctx.Frame.WorldHints.IsDashSafe != false
+            && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement;
+
         var canCorps = ctx.Policy.AutoCorps
             && !blockMovementDisplacement
+            && safeDash
             && ctx.Level >= CorpsACorpsLevel
             && ctx.ReadyOnTarget(CorpsACorps)
             && RedMagePolicy.CanSpendCharge(ctx.Frame, CorpsACorps, ctx.Policy.ReserveCorps)

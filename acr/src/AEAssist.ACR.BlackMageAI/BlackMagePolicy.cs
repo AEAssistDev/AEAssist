@@ -82,7 +82,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>评估脱战拉怪前的星灵移位/灵极魂维持决策。</summary>
-    public ResolverResult Pull(ICombatFrame frame, IResolverContext? context = null)
+    public ResolverResult Pull(ICombatFrame frame, ICallbackContext? context = null)
     {
         var result = PickPull(frame, context);
         TrackTransposePending(frame, in result);
@@ -90,11 +90,11 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>评估当前帧 GCD 动作。</summary>
-    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null) =>
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context = null) =>
         Gcd(frame, context, out _);
 
     /// <summary>评估当前帧 GCD 动作并输出命中的稳定规则标识。</summary>
-    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId)
     {
         var result = TrySuggested(frame, ActionKind.Gcd, context, out var suggested, out matchedRuleId)
             ? suggested
@@ -104,11 +104,11 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>评估当前帧 oGCD 动作。</summary>
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context = null) =>
+    public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext? context = null) =>
         Ogcd(frame, context, out _);
 
     /// <summary>评估当前帧 oGCD 动作并输出命中的稳定规则标识。</summary>
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
+    public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId)
     {
         var result = TrySuggested(frame, ActionKind.Ogcd, context, out var suggested, out matchedRuleId)
             ? suggested
@@ -118,11 +118,11 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>在不可正常织入但允许空闲能力技时评估脱战/移动空闲 oGCD 动作。</summary>
-    public ResolverResult IdleOgcd(ICombatFrame frame, IResolverContext? context = null) =>
+    public ResolverResult IdleOgcd(ICombatFrame frame, ICallbackContext? context = null) =>
         IdleOgcd(frame, context, out _);
 
     /// <summary>在不可正常织入但允许空闲能力技时评估脱战/移动空闲 oGCD 动作并输出规则标识。</summary>
-    public ResolverResult IdleOgcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
+    public ResolverResult IdleOgcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId)
     {
         var result = PickOgcd(frame, aimedAt: null, circleHits: null, context: context, out matchedRuleId);
         if (result.Outcome != ResolverOutcome.Execute || !result.Intent.AllowIdleOgcd)
@@ -141,7 +141,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         EntitySnapshot? aimedAt = null,
         int? circleHits = null,
         bool forecast = false,
-        IResolverContext? context = null,
+        ICallbackContext? context = null,
         bool ignoreWorldMaxCastTime = false) =>
         PickGcd(frame, aimedAt, circleHits, forecast, context, ignoreWorldMaxCastTime, out _);
 
@@ -150,7 +150,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         EntitySnapshot? aimedAt,
         int? circleHits,
         bool forecast,
-        IResolverContext? context,
+        ICallbackContext? context,
         bool ignoreWorldMaxCastTime,
         out string? matchedRuleId)
     {
@@ -179,14 +179,14 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         ICombatFrame frame,
         EntitySnapshot? aimedAt = null,
         int? circleHits = null,
-        IResolverContext? context = null) =>
+        ICallbackContext? context = null) =>
         PickOgcd(frame, aimedAt, circleHits, context, out _);
 
     internal ResolverResult PickOgcd(
         ICombatFrame frame,
         EntitySnapshot? aimedAt,
         int? circleHits,
-        IResolverContext? context,
+        ICallbackContext? context,
         out string? matchedRuleId)
     {
         if (!TryState(frame, out var level, out var gauge))
@@ -222,7 +222,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     private bool TrySuggested(
         ICombatFrame frame,
         ActionKind kind,
-        IResolverContext? context,
+        ICallbackContext? context,
         out ResolverResult result,
         out string? matchedRuleId)
     {
@@ -249,7 +249,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         return true;
     }
 
-    private static ResolverResult PickPull(ICombatFrame frame, IResolverContext? context)
+    private static ResolverResult PickPull(ICombatFrame frame, ICallbackContext? context)
     {
         if (!TryState(frame, out var level, out var gauge)
             || frame.Encounter.InCombat == true

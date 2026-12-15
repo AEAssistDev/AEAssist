@@ -28,6 +28,8 @@ internal static class DarkKnightDefense
             return SelfOgcd(LivingDead);
 
         if (hp <= 50
+            && !HasStatus(frame, WalkingDeadStatus)
+            && !HasStatus(frame, UndeadRebirthStatus)
             && (hp <= 35 || !TankMitigationQuery.ShouldHoldShortCooldownForBuster(frame))
             && !HasStatus(frame, TheBlackestNightStatus)
             && Ready(frame, TheBlackestNight)
@@ -37,8 +39,12 @@ internal static class DarkKnightDefense
         }
 
         if (hp <= 55
+            && !HasStatus(frame, WalkingDeadStatus)
+            && !HasStatus(frame, UndeadRebirthStatus)
             && !HasStatus(frame, OblationStatus)
+            && !HasStatus(frame, ArmsLengthStatus)
             && !TankMitigationQuery.RecentlyUsedAnyDefensive(frame, TheBlackestNight, Rampart, ShadowWall, DefensiveDedupWindowMs)
+            && !FrameQuery.RecentlyUsedAction(frame, ArmsLength.Key, DefensiveDedupWindowMs)
             && Ready(frame, Oblation))
         {
             return IntentBuild.Ogcd(Oblation.Key, target: ActionTarget.ForObjectId(frame.Player.ObjectId));
@@ -49,8 +55,10 @@ internal static class DarkKnightDefense
             || HasStatus(frame, RampartStatus)
             || TankMitigationQuery.HasAnyStatusCoveringImpact(frame, frame.Player.ObjectId, MajorStatuses, 0)
             || HasStatus(frame, TheBlackestNightStatus)
+            || HasStatus(frame, ArmsLengthStatus)
             || TankMitigationQuery.RecentlyUsedAnyDefensive(frame, TheBlackestNight, Rampart, ShadowWall, DefensiveDedupWindowMs)
-            || FrameQuery.RecentlyUsedAction(frame, Oblation.Key, DefensiveDedupWindowMs);
+            || FrameQuery.RecentlyUsedAction(frame, Oblation.Key, DefensiveDedupWindowMs)
+            || FrameQuery.RecentlyUsedAction(frame, ArmsLength.Key, DefensiveDedupWindowMs);
         if (guarded || TankMitigationQuery.HasBossCastThreat(frame))
             return null;
 

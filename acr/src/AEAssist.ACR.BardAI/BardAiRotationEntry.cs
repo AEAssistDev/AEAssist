@@ -44,6 +44,10 @@ public sealed class BardAiRotationEntry
     private bool _timelineStateLogged;
 
     private long _lastObservedSampledAtMs = long.MinValue;
+    private ulong _lastObservedSessionId;
+    private ulong _lastObservedTargetId;
+    private bool _lastObservedBurstDisabled;
+    private ReadOnlyMemory<EntitySnapshot> _lastEntities;
     private BardTargetInfo _cachedTargets;
     private bool _dotSettingEnabled = true;
     private bool _autoPotionEnabled = true;
@@ -131,6 +135,10 @@ public sealed class BardAiRotationEntry
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = long.MinValue;
+        _lastObservedSessionId = 0;
+        _lastObservedTargetId = 0;
+        _lastObservedBurstDisabled = false;
+        _lastEntities = default;
         _cachedTargets = default;
     }
 
@@ -168,10 +176,21 @@ public sealed class BardAiRotationEntry
             return;
 
         var sampledAtMs = frame.Header.SampledAtMs;
-        if (_lastObservedSampledAtMs == sampledAtMs)
+        var sessionId = frame.Header.RuntimeSessionId;
+        var targetId = frame.CurrentTarget.ObjectId ?? 0UL;
+        var burstDisabled = frame.BurstDisabled;
+        if (_lastObservedSampledAtMs == sampledAtMs
+            && _lastObservedSessionId == sessionId
+            && _lastObservedTargetId == targetId
+            && _lastObservedBurstDisabled == burstDisabled
+            && _lastEntities.Equals(frame.Entities))
             return;
 
         _lastObservedSampledAtMs = sampledAtMs;
+        _lastObservedSessionId = sessionId;
+        _lastObservedTargetId = targetId;
+        _lastObservedBurstDisabled = burstDisabled;
+        _lastEntities = frame.Entities;
         if (_timelineSource is not null)
             _timeline.Refresh(_timelineSource);
         control.Advance(sampledAtMs);

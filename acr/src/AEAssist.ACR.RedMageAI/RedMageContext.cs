@@ -19,7 +19,7 @@ internal readonly ref struct RedMageContext
     /// <summary>构造当前帧赤魔法师求值上下文。</summary>
     public RedMageContext(
         ICombatFrame frame,
-        IResolverContext? resolverContext,
+        ICallbackContext? resolverContext,
         RedMagePolicy policy,
         byte level,
         in RedMageGauge gauge,
@@ -219,7 +219,7 @@ internal readonly ref struct RedMageContext
     }
 
     public ICombatFrame Frame { get; }
-    public IResolverContext? ResolverContext { get; }
+    public ICallbackContext? ResolverContext { get; }
     public RedMagePolicy Policy { get; }
     public byte Level { get; }
     public RedMageGauge Gauge { get; }

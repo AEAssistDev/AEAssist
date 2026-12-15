@@ -22,6 +22,13 @@ internal static class DancerMitigation
         }
 
         var self = frame.Player.ObjectId;
+        if (ChannelGuard.IsChanneling(frame, ChannelGuard.DancerImprovisationStatus))
+        {
+            return !gauge.IsDancing && DancerPolicy.PickImprovisedFinish(frame) is { } channelFinish
+                ? new(channelFinish.Key, ActionTarget.Self)
+                : null;
+        }
+
         var coveredByRanged = RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining);
         if (!coveredByRanged
             && level >= ShieldSambaLevel

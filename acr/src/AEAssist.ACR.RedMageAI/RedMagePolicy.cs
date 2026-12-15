@@ -116,11 +116,11 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>评估当前帧 GCD 动作。</summary>
-    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null) =>
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context = null) =>
         Gcd(frame, context, out _);
 
     /// <summary>评估当前帧 GCD 动作并输出命中的稳定规则标识。</summary>
-    internal ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, out string? ruleId)
+    internal ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? ruleId)
     {
         if (TryHeal(frame, out var heal))
         {
@@ -189,21 +189,21 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     /// <summary>评估当前帧 oGCD 动作。</summary>
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context = null) =>
+    public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext? context = null) =>
         Ogcd(frame, context, out _);
 
     /// <summary>评估当前帧 oGCD 动作并输出命中的稳定规则标识。</summary>
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, out string? ruleId) =>
+    public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext? context, out string? ruleId) =>
         TrySuggested(frame, ActionKind.Ogcd, context, out var suggested, out ruleId)
             ? suggested
             : PickOgcd(frame, aimedAt: null, circleHits: null, context: context, out ruleId);
 
     /// <summary>在不可正常织入但允许空闲能力技时评估移动空闲 oGCD 动作。</summary>
-    public ResolverResult IdleOgcd(ICombatFrame frame, IResolverContext? context = null) =>
+    public ResolverResult IdleOgcd(ICombatFrame frame, ICallbackContext? context = null) =>
         IdleOgcd(frame, context, out _);
 
     /// <summary>在不可正常织入但允许空闲能力技时评估移动空闲 oGCD 动作并输出规则标识。</summary>
-    public ResolverResult IdleOgcd(ICombatFrame frame, IResolverContext? context, out string? ruleId)
+    public ResolverResult IdleOgcd(ICombatFrame frame, ICallbackContext? context, out string? ruleId)
     {
         var result = PickOgcd(frame, aimedAt: null, circleHits: null, context: context, out ruleId);
         if (result.Outcome == ResolverOutcome.Execute && result.Intent.AllowIdleOgcd)
@@ -216,7 +216,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool TrySuggested(
         ICombatFrame frame,
         ActionKind kind,
-        IResolverContext? context,
+        ICallbackContext? context,
         out ResolverResult result,
         out string? ruleId)
     {
@@ -250,7 +250,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         int? circleHits = null,
         int? coneHits = null,
         bool forecast = false,
-        IResolverContext? context = null) =>
+        ICallbackContext? context = null) =>
         PickGcd(frame, aimedAt, circleHits, coneHits, forecast, context, out _);
 
     internal ResolverResult PickGcd(
@@ -259,7 +259,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         int? circleHits,
         int? coneHits,
         bool forecast,
-        IResolverContext? context,
+        ICallbackContext? context,
         out string? matchedRuleId)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd)
@@ -291,14 +291,14 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         ICombatFrame frame,
         EntitySnapshot? aimedAt = null,
         int? circleHits = null,
-        IResolverContext? context = null) =>
+        ICallbackContext? context = null) =>
         PickOgcd(frame, aimedAt, circleHits, context, out _);
 
     internal ResolverResult PickOgcd(
         ICombatFrame frame,
         EntitySnapshot? aimedAt,
         int? circleHits,
-        IResolverContext? context,
+        ICallbackContext? context,
         out string? matchedRuleId)
     {
         if (!TryState(frame, out var level, out var gauge)

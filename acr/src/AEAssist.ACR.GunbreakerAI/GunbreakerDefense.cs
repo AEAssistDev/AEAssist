@@ -62,8 +62,10 @@ internal static class GunbreakerDefense
             || HasStatus(frame, CamouflageStatus)
             || HasStatus(frame, HeartOfStoneStatus)
             || HasStatus(frame, HeartOfCorundumStatus)
+            || HasStatus(frame, ArmsLengthStatus)
             || TankMitigationQuery.RecentlyUsedAnyDefensive(frame, HeartOfStone, Rampart, Nebula, 1_500)
-            || FrameQuery.RecentlyUsedAction(frame, Camouflage.Key, 1_500))
+            || FrameQuery.RecentlyUsedAction(frame, Camouflage.Key, 1_500)
+            || FrameQuery.RecentlyUsedAction(frame, ArmsLength.Key, 1_500))
         {
             return null;
         }

@@ -14,7 +14,7 @@ internal readonly ref struct PictomancerContext
 {
     private PictomancerContext(
         ICombatFrame frame,
-        IResolverContext? resolverContext,
+        ICallbackContext? resolverContext,
         PictomancerPolicy policy,
         MotionStateTracker? motion,
         byte level,
@@ -156,7 +156,7 @@ internal readonly ref struct PictomancerContext
     }
 
     public ICombatFrame Frame { get; }
-    public IResolverContext? ResolverContext { get; }
+    public ICallbackContext? ResolverContext { get; }
     public PictomancerPolicy Policy { get; }
     public MotionStateTracker? Motion { get; }
     public bool HasState { get; }
@@ -235,7 +235,7 @@ internal readonly ref struct PictomancerContext
         EntitySnapshot? aimedAt,
         int? circleHits,
         bool forecast,
-        IResolverContext? context)
+        ICallbackContext? context)
     {
         var moving = frame.Player.IsMoving == true;
         var cannotHardcast = FrameQuery.CannotHardcast(frame);
@@ -367,7 +367,7 @@ internal readonly ref struct PictomancerContext
         EntitySnapshot target,
         ulong? native,
         int? circleHits,
-        IResolverContext? context)
+        ICallbackContext? context)
     {
         policy.RefreshTimeline();
         var nowMs = policy.TimelineNowMs(frame);

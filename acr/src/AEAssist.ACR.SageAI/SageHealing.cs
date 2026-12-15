@@ -38,23 +38,35 @@ internal static class SageHealing
 
         if (eukrasia)
         {
-            if (party.HurtNearPlayer(PrognosisRadius, GroupGcdHp) >= GroupSize
-                && !HealerStatusQuery.HasShieldBarrier(frame, frame.Player.ObjectId, ShieldBarrierGuardMs)
-                && CastEukrasianPrognosis(frame) is { } eProg)
-            {
-                return eProg;
-            }
             if (party.WalkingDead is { } eukrasiaWalkingDead
                 && !HealerStatusQuery.HasShieldBarrier(frame, eukrasiaWalkingDead.Id, ShieldBarrierGuardMs)
                 && CastEukrasianDiagnosis(frame, eukrasiaWalkingDead.Target(frame)) is { } eWdDiag)
             {
                 return eWdDiag;
             }
-            if (lowest is { Hp: <= SingleGcdHp } singleTarget
-                && !HealerStatusQuery.HasShieldBarrier(frame, singleTarget.Id, ShieldBarrierGuardMs)
-                && CastEukrasianDiagnosis(frame, singleTarget.Target(frame)) is { } eDiag)
+            if (emergencyOnly)
             {
-                return eDiag;
+                if (lowest is { Hp: <= EmergencyGcdHp } emergencyEukrasia
+                    && !HealerStatusQuery.HasShieldBarrier(frame, emergencyEukrasia.Id, ShieldBarrierGuardMs)
+                    && CastEukrasianDiagnosis(frame, emergencyEukrasia.Target(frame)) is { } eEmergencyDiag)
+                {
+                    return eEmergencyDiag;
+                }
+            }
+            else
+            {
+                if (party.HurtNearPlayer(PrognosisRadius, GroupGcdHp) >= GroupSize
+                    && !HealerStatusQuery.HasShieldBarrier(frame, frame.Player.ObjectId, ShieldBarrierGuardMs)
+                    && CastEukrasianPrognosis(frame) is { } eProg)
+                {
+                    return eProg;
+                }
+                if (lowest is { Hp: <= SingleGcdHp } singleTarget
+                    && !HealerStatusQuery.HasShieldBarrier(frame, singleTarget.Id, ShieldBarrierGuardMs)
+                    && CastEukrasianDiagnosis(frame, singleTarget.Target(frame)) is { } eDiag)
+                {
+                    return eDiag;
+                }
             }
         }
 

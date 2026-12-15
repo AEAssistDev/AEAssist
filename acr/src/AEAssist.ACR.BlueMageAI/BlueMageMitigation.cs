@@ -50,9 +50,14 @@ internal sealed class BlueMageMitigation
             || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GobskinStatus) is > 0)
             return null;
 
-        _impactAtMs = request.ImpactAtMs;
+        if (frame.Header.SampledAtMs != _impactRecordedAtSampleMs
+            || _impactAtMs is not { } existing
+            || request.ImpactAtMs < existing)
+        {
+            _impactAtMs = request.ImpactAtMs;
+            _caster = request.CasterObjectId;
+        }
         _impactRecordedAtSampleMs = frame.Header.SampledAtMs;
-        _caster = request.CasterObjectId;
         // 正常穿插窗结束后往往已不足两秒读条。复活优先，且不预支尚未生效的即刻咏唱。
         if (!CanCastGobskin(frame, available)
             && !frame.HoldCasts

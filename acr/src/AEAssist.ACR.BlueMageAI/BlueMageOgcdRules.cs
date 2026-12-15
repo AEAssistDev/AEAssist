@@ -121,7 +121,10 @@ internal static class BlueMageOgcdRules
             return IntentBuild.Ogcd(GlassDance.Key, target: ActionTarget.Self);
         }
 
-        if (Ready(ctx.Frame, JKick, ctx.Native) && IsTargetReachable(ctx.Frame, JKick, in ctx.Target, AttackRange))
+        if (ctx.Frame.WorldHints.IsDashSafe != false
+            && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
+            && Ready(ctx.Frame, JKick, ctx.Native)
+            && IsTargetReachable(ctx.Frame, JKick, in ctx.Target, AttackRange))
             return IntentBuild.Ogcd(JKick.Key);
 
         if (IsTargetInSelfAoe(ctx.Frame, in ctx.Target, QuasarRadius) && Ready(ctx.Frame, Quasar))

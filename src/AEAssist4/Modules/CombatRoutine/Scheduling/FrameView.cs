@@ -19,7 +19,6 @@ internal sealed class FrameView(
     Action<ulong, long>? onLineOfSightBlocked = null,
     FrameRangeCheckCache? sharedRangeCache = null) : ICombatFrame
 {
-    private const int RangeCheckCapacity = FrameRangeCheckCache.Capacity;
     private FrameRangeCheckCache _rangeCache = sharedRangeCache ?? new FrameRangeCheckCache();
     private IMemApiAction? _actions = actions;
     private Action<ulong, long>? _onLineOfSightBlocked = onLineOfSightBlocked;

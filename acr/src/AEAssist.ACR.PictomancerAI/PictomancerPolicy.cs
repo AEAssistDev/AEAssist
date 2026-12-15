@@ -47,17 +47,17 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         _inCombat = inCombat;
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId) =>
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId) =>
         TrySuggested(frame, ActionKind.Gcd, context, out var suggested, out matchedRuleId)
             ? suggested
             : PickGcd(frame, out matchedRuleId, context: context);
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, MotionStateTracker? motion, out string? matchedRuleId) =>
+    public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext? context, MotionStateTracker? motion, out string? matchedRuleId) =>
         TrySuggested(frame, ActionKind.Ogcd, context, out var suggested, out matchedRuleId, motion)
             ? suggested
             : PickOgcd(frame, out matchedRuleId, context: context, motion: motion);
 
-    public ResolverResult IdleOgcd(ICombatFrame frame, IResolverContext? context, MotionStateTracker? motion, out string? matchedRuleId)
+    public ResolverResult IdleOgcd(ICombatFrame frame, ICallbackContext? context, MotionStateTracker? motion, out string? matchedRuleId)
     {
         var result = PickOgcd(frame, out matchedRuleId, context: context, motion: motion);
         if (result.Outcome == ResolverOutcome.Execute && result.Intent.AllowIdleOgcd)
@@ -66,7 +66,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, IResolverContext? context,
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, ICallbackContext? context,
         out ResolverResult result, out string? matchedRuleId, MotionStateTracker? motion = null)
     {
         result = ResolverResult.NoDecision;
@@ -93,7 +93,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickGcd(ICombatFrame frame, out string? matchedRuleId, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, bool forecast = false, IResolverContext? context = null)
+        int? circleHits = null, bool forecast = false, ICallbackContext? context = null)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
         {
@@ -107,7 +107,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, out string? matchedRuleId, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, IResolverContext? context = null, MotionStateTracker? motion = null)
+        int? circleHits = null, ICallbackContext? context = null, MotionStateTracker? motion = null)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true
             || !TryAttackTarget(frame, aimedAt, out var target, out var native))

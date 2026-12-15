@@ -17,7 +17,7 @@ internal static class BlueMageHealing
 
     public static ResolverResult? SelectCleanse(ICombatFrame frame)
     {
-        if (!Ready(frame, Exuviation) || frame.Player.IsMoving == true && !HasStatus(frame, SwiftcastStatus))
+        if (!Ready(frame, Exuviation) || FrameQuery.CannotHardcast(frame) && !HasStatus(frame, SwiftcastStatus))
             return null;
 
         if (FrameQuery.HasDispellableDebuff(frame, frame.Player.ObjectId))
@@ -47,7 +47,7 @@ internal static class BlueMageHealing
 
         var selfHp = FrameQuery.HpPercent(frame.Player) ?? 100;
         var hasHealerMimicry = HasStatus(frame, MimicryHealerStatus);
-        var moving = frame.Player.IsMoving == true && !HasStatus(frame, SwiftcastStatus);
+        var moving = FrameQuery.CannotHardcast(frame) && !HasStatus(frame, SwiftcastStatus);
         if (moving)
             return null;
 
@@ -102,7 +102,7 @@ internal static class BlueMageHealing
         if (inCombat && !HasStatus(frame, SwiftcastStatus))
             return null;
 
-        if (frame.Player.IsMoving == true && !HasStatus(frame, SwiftcastStatus))
+        if (FrameQuery.CannotHardcast(frame) && !HasStatus(frame, SwiftcastStatus))
             return null;
 
         return IntentBuild.Gcd(AngelWhisper.Key, ActionTarget.ForObjectId(targetId));

@@ -216,6 +216,13 @@ public sealed class AcrCommonTests
         Assert.Equal(3_000, remaining);
         Assert.True(RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining));
         Assert.False(RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, 9_000));
+
+        var indefiniteFrame = BaseFrame() with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, RangedMitigationQuery.TroubadourStatus, 22, null, 1) },
+        };
+        Assert.True(RangedMitigationQuery.IsStatusCoveringImpact(indefiniteFrame, PlayerId, RangedMitigationQuery.TroubadourStatus, 10_000));
+        Assert.True(RangedMitigationQuery.IsCoveredByRangedPartyMitigation(indefiniteFrame, 10_000));
     }
 
     [Theory]
@@ -1556,6 +1563,71 @@ public sealed class AcrCommonTests
         tracker.Reset();
         Assert.Equal(0, tracker.StationaryDurationMs(stopped2));
         Assert.False(tracker.IsSettled(stopped2, 1_000));
+
+        // 时间戳回退、会话切换、切换副本区域与角色死亡均应重置停稳锚点。
+        var t0 = BaseFrame() with
+        {
+            Header = new(10_000, 1, 100),
+            Encounter = BaseFrame().Encounter with { TerritoryId = 10 },
+            Player = BasePlayer(JobId.Paladin, 100, isDead: false) with { IsMoving = false },
+        };
+        tracker.Observe(t0, hasAttackTarget: true);
+        var settledAt12s = t0 with { Header = new(12_000, 2, 100) };
+        tracker.Observe(settledAt12s, hasAttackTarget: true);
+        Assert.True(tracker.IsSettled(settledAt12s, 1_000));
+
+        // 1) 时间戳回退：重置锚点后停稳时长归零。
+        var regressed = t0 with { Header = new(8_000, 3, 100) };
+        tracker.Observe(regressed, hasAttackTarget: true);
+        Assert.Equal(0, tracker.StationaryDurationMs(regressed));
+
+        tracker.Observe(t0 with { Header = new(11_000, 4, 100) }, hasAttackTarget: true);
+        Assert.True(tracker.IsSettled(t0 with { Header = new(12_500, 5, 100) }, 1_000));
+
+        // 2) 会话 ID 变化：重置锚点。
+        var newSession = t0 with { Header = new(13_000, 6, 101) };
+        tracker.Observe(newSession, hasAttackTarget: true);
+        Assert.Equal(0, tracker.StationaryDurationMs(newSession));
+
+        // 3) 区域 ID 变化：重置锚点。
+        tracker.Observe(newSession with { Header = new(14_500, 7, 101) }, hasAttackTarget: true);
+        Assert.True(tracker.IsSettled(newSession with { Header = new(14_500, 7, 101) }, 1_000));
+        var newTerritory = newSession with
+        {
+            Header = new(15_000, 8, 101),
+            Encounter = newSession.Encounter with { TerritoryId = 20 },
+        };
+        tracker.Observe(newTerritory, hasAttackTarget: true);
+        Assert.Equal(0, tracker.StationaryDurationMs(newTerritory));
+
+        // 4) 死亡清空停稳锚点，复活首帧不直接继承前一条命的停稳计时。
+        tracker.Observe(newTerritory with { Header = new(16_500, 9, 101) }, hasAttackTarget: true);
+        Assert.True(tracker.IsSettled(newTerritory with { Header = new(16_500, 9, 101) }, 1_000));
+        var deadFrame = newTerritory with
+        {
+            Header = new(17_000, 10, 101),
+            Player = newTerritory.Player with { IsDead = true },
+        };
+        tracker.Observe(deadFrame, hasAttackTarget: false);
+        var respawnFrame = newTerritory with { Header = new(17_500, 11, 101) };
+        tracker.Observe(respawnFrame, hasAttackTarget: false);
+        Assert.Equal(0, tracker.StationaryDurationMs(respawnFrame));
+
+        // 5) 移动中切为 IsMoving == null 时清零移动锚点，保留离线无移动采样兼容性。
+        var movingBeforeNull = respawnFrame with
+        {
+            Header = new(18_000, 12, 101),
+            Player = respawnFrame.Player with { IsMoving = true },
+        };
+        tracker.Observe(movingBeforeNull, hasAttackTarget: true);
+        var nullAfterMoving = movingBeforeNull with
+        {
+            Header = new(19_000, 13, 101),
+            Player = movingBeforeNull.Player with { IsMoving = null },
+        };
+        tracker.Observe(nullAfterMoving, hasAttackTarget: true);
+        Assert.Equal(0, tracker.MovingDurationMs(nullAfterMoving));
+        Assert.True(tracker.IsSettled(nullAfterMoving, 1_000));
     }
 
     [Fact]

@@ -9,10 +9,15 @@ internal static class MachinistMitigation
 {
     public static MitigationAction? Select(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
+        if (ChannelGuard.IsChanneling(frame, ChannelGuard.MachinistFlamethrowerStatus)
+            || !MachinistPolicy.TryReadLevel(frame, out _)
+            || !RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
+            || remaining <= MeleeMitigationQuery.MitigationApplicationMs)
+            return null;
+
         var tacticianReady = FrameQuery.ActionReady(frame, MachinistActions.Tactician.Key);
         var dismantleReady = FrameQuery.ActionReady(frame, MachinistActions.Dismantle.Key);
         if ((!tacticianReady && !dismantleReady)
-            || !RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
             || RangedMitigationQuery.IsCoveredByRangedPartyMitigation(frame, remaining)
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, MachinistJobFacts.DismantledStatus, remaining))
             return null;
@@ -21,9 +26,13 @@ internal static class MachinistMitigation
             return new(MachinistActions.Tactician.Key, ActionTarget.Self);
 
         if (dismantleReady
+            && request.CasterObjectId != 0
             && TargetSelection.Admit(frame, request.CasterObjectId) == TargetAdmission.Admitted
             && TargetSelection.TryFindEntity(frame, request.CasterObjectId, out var caster)
-            && TargetQuery.CanReach(frame, MachinistActions.Dismantle.Key, in caster, MachinistJobFacts.WeaponRangeYalms))
+            && TargetQuery.CanReach(frame, MachinistActions.Dismantle.Key, in caster, MachinistJobFacts.WeaponRangeYalms)
+            && ActionReadyQuery.AcceptsNativeTarget(
+                FrameQuery.Action(frame, MachinistActions.Dismantle.Key),
+                caster.IsHostile == true ? null : request.CasterObjectId))
             return new(MachinistActions.Dismantle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
         return null;
     }

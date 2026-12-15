@@ -27,8 +27,9 @@ internal static class MachinistCommands
     {
         if (!MachinistPolicy.TryReadLevel(frame, out _)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, MachinistActions.Dismantle)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _, MachinistJobFacts.WeaponRangeYalms)
-            || !TargetQuery.CanReach(frame, MachinistActions.Dismantle.Key, in target, MachinistJobFacts.WeaponRangeYalms))
+            || !TargetQuery.TryAttackTarget(frame, out var target, out var native, MachinistJobFacts.WeaponRangeYalms)
+            || !TargetQuery.CanReach(frame, MachinistActions.Dismantle.Key, in target, MachinistJobFacts.WeaponRangeYalms)
+            || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, MachinistActions.Dismantle.Key), native))
         {
             return NamedCommandResult.Rejected;
         }

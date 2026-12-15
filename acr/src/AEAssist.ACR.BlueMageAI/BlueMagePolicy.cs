@@ -43,7 +43,8 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     {
         _timeline.Refresh(timelineSource);
         var inCombat = frame.Encounter.InCombat == true;
-        if (!inCombat || !frame.AutoMitigationEnabled || frame.Player.IsDead == true || frame.Encounter.DutyState != DutyState.InProgress)
+        if (!inCombat || !frame.AutoMitigationEnabled || frame.Player.IsDead == true
+            || frame.Encounter.DutyState == DutyState.Complete || frame.Encounter.IsBetweenAreas == true)
             Mitigation.Reset();
         if (inCombat && !_inCombat)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;

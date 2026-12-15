@@ -41,6 +41,7 @@ internal static class PaladinGcdRules
             return ResolverResult.StopLane;
 
         if (ctx.Level >= HolySpiritLevel
+            && !FrameQuery.CannotHardcast(ctx.Frame)
             && countdown <= HolySpiritLeadMs
             && ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
             return IntentBuild.Gcd(HolySpirit.Key, ctx.Hostile, prePull: true);
@@ -55,7 +56,7 @@ internal static class PaladinGcdRules
     private static ResolverResult GcdAutoClemency(in PaladinGcdContext ctx)
     {
         if (!SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.AutoClemency, false)
-            || ctx.Frame.Player.IsMoving == true
+            || FrameQuery.CannotHardcast(ctx.Frame)
             || ctx.Level < ClemencyLevel
             || ctx.Frame.Player.CurrentMp is not >= 2_000
             || FrameQuery.HpPercent(ctx.Frame.Player) is not { } hp
@@ -258,7 +259,7 @@ internal static class PaladinGcdRules
         if (HasStatus(ctx.Frame, DivineMightStatus) && TryPickDivineMightSpell(in ctx, out var dm))
             return dm;
 
-        if (ctx.Frame.Player.IsMoving != true && ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
+        if (!FrameQuery.CannotHardcast(ctx.Frame) && ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
             return IntentBuild.Gcd(HolySpirit.Key, ctx.Hostile);
 
         return ReadyOnTarget(ctx.Frame, ShieldLob, ctx.Target, ctx.WithinRangedReach)

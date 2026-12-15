@@ -16,10 +16,10 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
             return default;
 
         var actions = BlackMageActionTable.ForLevel(level);
-        return BestTarget(frame, targets, actions);
+        return BestTarget(frame, context, targets, actions);
     }
 
-    private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
+    private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions)
     {
         var best = default(AoeTargetingDecision);
@@ -33,7 +33,7 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
             if (hits < 2)
                 continue;
 
-            var intent = policy.PickGcd(frame, candidate.Entity, hits, forecast: true);
+            var intent = policy.PickGcd(frame, candidate.Entity, hits, forecast: true, context: context);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action))

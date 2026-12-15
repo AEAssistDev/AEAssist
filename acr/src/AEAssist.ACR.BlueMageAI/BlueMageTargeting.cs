@@ -32,18 +32,8 @@ internal sealed class BlueMageTargeting(BlueMagePolicy policy)
     }
 
     private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
-        BlueMagePolicy.Ready(frame, Nightbloom)
-        || BlueMagePolicy.Ready(frame, BothEnds)
-        || BlueMagePolicy.Ready(frame, SeaShanty)
-        || BlueMagePolicy.Ready(frame, BeingMortal)
-        || BlueMagePolicy.Ready(frame, Surpanakha)
-        || BlueMagePolicy.Ready(frame, ShockStrike)
-        || BlueMagePolicy.Ready(frame, GlassDance)
-        || BlueMagePolicy.Ready(frame, JKick)
-        || BlueMagePolicy.Ready(frame, Quasar)
-        || BlueMagePolicy.Ready(frame, Eruption)
-        || BlueMagePolicy.Ready(frame, FeatherRain)
-        || BlueMagePolicy.Ready(frame, PhantomFlurry);
+        BlueMagePolicy.Ready(frame, ShockStrike)
+        || BlueMagePolicy.Ready(frame, JKick);
 
     private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
@@ -64,7 +54,7 @@ internal sealed class BlueMageTargeting(BlueMagePolicy policy)
                 : policy.PickGcd(frame, candidate.Entity, hits, forecast: true, context: context);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
-                || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action))
+                || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action, requireHostileOrigin: true))
             {
                 continue;
             }

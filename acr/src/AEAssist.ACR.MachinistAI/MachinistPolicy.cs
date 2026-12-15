@@ -82,16 +82,16 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         }
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null) =>
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context = null) =>
         ResolveGcdCore(frame, context, out _);
 
-    internal ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, out string? ruleId) =>
+    internal ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? ruleId) =>
         ResolveGcdCore(frame, context, out ruleId);
 
-    internal ResolverResult PreviewGcd(ICombatFrame frame, IResolverContext? context = null) =>
+    internal ResolverResult PreviewGcd(ICombatFrame frame, ICallbackContext? context = null) =>
         ResolveGcdCore(frame, context, out _);
 
-    private ResolverResult ResolveGcdCore(ICombatFrame frame, IResolverContext? context, out string? ruleId)
+    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext? context, out string? ruleId)
     {
         ruleId = null;
         if (ChannelGuard.HoldIfChanneling(frame, ChannelGuard.MachinistFlamethrowerStatus) is { } channelHold)

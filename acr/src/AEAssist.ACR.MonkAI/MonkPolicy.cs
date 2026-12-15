@@ -237,6 +237,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             target = null;
             distance = null;
             withinMeleeRange = false;
+            meleeReachable = false;
+            nativeMeleeBlocked = false;
             hostile = default;
         }
 

@@ -45,6 +45,8 @@ internal static class RedMageOpener
                 return PlanStepResult.Wait;
             var action = Sequence[index];
             if ((action.Key == CorpsACorps.Key && (!RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Corps)
+                    || frame.WorldHints.IsDashSafe == false
+                    || frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement
                     || (frame.Player.IsMoving == true
                         && RedMagePolicy.ReadBoolSetting(context, RedMageSettings.HoldDisplacementWhileMoving, true))
                     || !RedMagePolicy.CanSpendCharge(frame, action, RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveCorps, false))))
