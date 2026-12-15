@@ -47,7 +47,7 @@ internal sealed class StudioWorkspaceDiscovery
     }
 
     /// <summary>构建发送给前端的工作区状态快照。</summary>
-    public StudioStateResponse BuildStateSnapshot(string? currentEncPath, string? currentJobPath)
+    public StudioStateResponse BuildStateSnapshot(string? currentEncPath, string? currentJobPath, bool skipParse = false)
     {
         var encounters = DiscoverEncounters(currentEncPath);
         var jobs = DiscoverJobs(currentJobPath);
@@ -86,7 +86,7 @@ internal sealed class StudioWorkspaceDiscovery
 
         JobPlanProjection? projection = null;
         IReadOnlyList<ParseJobDiagnosticProjection>? parseDiagnostics = null;
-        if (encState is not null && jobState is not null)
+        if (!skipParse && encState is not null && jobState is not null)
         {
             var parsed = ParseJobDraft(encState.Json, encState.Path, jobState.Json, jobState.Path, scriptOverrides: null);
             projection = parsed.Projection;

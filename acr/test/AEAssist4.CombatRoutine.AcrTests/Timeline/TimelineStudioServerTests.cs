@@ -147,6 +147,9 @@ public sealed class TimelineStudioServerTests
             Assert.Contains("/assets/studio-app.js", html);
             Assert.Contains("data-help", html);
             Assert.Contains("helpTooltip", html);
+            Assert.Contains("busyBar", html);
+            Assert.Contains("busyPill", html);
+            Assert.Contains("workspaceBusyOverlay", html);
             Assert.Contains("pane-table", html);
 
             var expectedAssets = new (string Path, string MediaType)[]
@@ -223,11 +226,19 @@ public sealed class TimelineStudioServerTests
             Assert.Equal("lindwurm", loadRoot.GetProperty("projection").GetProperty("encounterId").GetString());
             Assert.Single(loadRoot.GetProperty("projection").GetProperty("burstWindows").EnumerateArray());
 
-            // 4. GET /api/state 在加载后也返回 projection。
+            // 4. GET /api/state 在加载后也返回 projection；skipParse=1 时跳过重复编译解析。
             var stateAfterLoad = await http.GetStringAsync("/api/state", ct);
             using (var stateAfterDoc = JsonDocument.Parse(stateAfterLoad))
             {
                 Assert.Equal("lindwurm", stateAfterDoc.RootElement.GetProperty("projection").GetProperty("encounterId").GetString());
+            }
+
+            var stateSkipParse = await http.GetStringAsync("/api/state?skipParse=1", ct);
+            using (var stateSkipDoc = JsonDocument.Parse(stateSkipParse))
+            {
+                Assert.True(stateSkipDoc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal(JsonValueKind.Object, stateSkipDoc.RootElement.GetProperty("job").ValueKind);
+                Assert.False(stateSkipDoc.RootElement.TryGetProperty("projection", out var projEl) && projEl.ValueKind != JsonValueKind.Null);
             }
 
             // 5. POST /api/parse-job 支持内存草稿脚本覆写重解析与 ReloadFromDisk。

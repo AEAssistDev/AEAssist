@@ -524,7 +524,22 @@
       'toast.reparsedOk': '脚本解析完成（无错误）',
       'toast.reparsedErr': '脚本解析存在 {0} 个错误',
       'toast.reloadedOk': '已从磁盘重载脚本并完成解析',
-      'toast.copiedSnippet': '已复制 OnMechanic C# 片段到剪贴板'
+      'toast.copiedSnippet': '已复制 OnMechanic C# 片段到剪贴板',
+      'busy.init': '正在初始化 Studio 工作区…',
+      'busy.initHint': '正在扫描时间轴并解析已加载的脚本…',
+      'busy.loadingJob': '正在加载职业轴并编译 C# 脚本…',
+      'busy.loadingJobHint': '首次编译 Roslyn 与解析能力清单可能需要 1–5 秒，请稍候…',
+      'busy.loadingEnc': '正在加载副本轴…',
+      'busy.loadingEncHint': '正在读取副本阶段与机制数据…',
+      'busy.clearingJob': '正在切换为仅副本轴…',
+      'busy.reparsing': '正在编译并解析 C# 脚本…',
+      'busy.reloading': '正在从磁盘重载并解析脚本…',
+      'busy.saving': '正在保存…',
+      'busy.savingAndParsing': '正在保存并自动重载解析…',
+      'busy.deploying': '正在部署到 AEAssist4…',
+      'busy.validatingFast': '正在执行快速校验 (L1–L5)…',
+      'busy.validatingFull': '正在执行完整多路径校验 (L1–L5)…',
+      'busy.validatingEnc': '正在执行副本轴校验 (L1–L2)…'
     },
     'en': {
       'file.encounter': 'Encounter (.encounter.json)',
@@ -725,7 +740,22 @@
       'toast.reparsedOk': 'Scripts re-parsed (0 errors)',
       'toast.reparsedErr': 'Script parse reported {0} error(s)',
       'toast.reloadedOk': 'Reloaded scripts from disk & re-parsed',
-      'toast.copiedSnippet': 'Copied OnMechanic C# snippet to clipboard'
+      'toast.copiedSnippet': 'Copied OnMechanic C# snippet to clipboard',
+      'busy.init': 'Initializing Studio workspace…',
+      'busy.initHint': 'Scanning timelines and parsing loaded scripts…',
+      'busy.loadingJob': 'Loading job timeline & compiling C# scripts…',
+      'busy.loadingJobHint': 'First-time Roslyn compilation & capability analysis may take 1–5s…',
+      'busy.loadingEnc': 'Loading encounter timeline…',
+      'busy.loadingEncHint': 'Reading encounter phases & mechanics…',
+      'busy.clearingJob': 'Switching to encounter-only mode…',
+      'busy.reparsing': 'Compiling & parsing C# scripts…',
+      'busy.reloading': 'Reloading scripts from disk & parsing…',
+      'busy.saving': 'Saving changes…',
+      'busy.savingAndParsing': 'Saving & auto-reloading projection…',
+      'busy.deploying': 'Deploying to AEAssist4…',
+      'busy.validatingFast': 'Running fast validation (L1–L5)…',
+      'busy.validatingFull': 'Running full multi-path validation (L1–L5)…',
+      'busy.validatingEnc': 'Running encounter validation (L1–L2)…'
     },
     'ja': {
       'file.encounter': 'コンテンツ軸 (.encounter.json)',
@@ -926,7 +956,22 @@
       'toast.reparsedOk': 'スクリプトを再解析しました（エラー 0）',
       'toast.reparsedErr': 'スクリプト解析で {0} 件のエラー',
       'toast.reloadedOk': 'ディスクから再読込し再解析しました',
-      'toast.copiedSnippet': 'OnMechanic C# スニペットをコピーしました'
+      'toast.copiedSnippet': 'OnMechanic C# スニペットをコピーしました',
+      'busy.init': 'Studio ワークスペースを初期化中…',
+      'busy.initHint': 'タイムラインを検索しスクリプトを解析中…',
+      'busy.loadingJob': 'ジョブ軸を読込・C# スクリプトをコンパイル中…',
+      'busy.loadingJobHint': '初回 Roslyn コンパイルと能力解析には 1〜5 秒かかる場合があります…',
+      'busy.loadingEnc': 'コンテンツ軸を読込中…',
+      'busy.loadingEncHint': 'フェーズとギミックデータを読込中…',
+      'busy.clearingJob': 'コンテンツ軸のみへ切替中…',
+      'busy.reparsing': 'C# スクリプトをコンパイル・解析中…',
+      'busy.reloading': 'ディスクから再読込・解析中…',
+      'busy.saving': '保存中…',
+      'busy.savingAndParsing': '保存＆自動再解析中…',
+      'busy.deploying': 'AEAssist4 へ配備中…',
+      'busy.validatingFast': '高速検証 (L1–L5) を実行中…',
+      'busy.validatingFull': '完全マルチパス検証 (L1–L5) を実行中…',
+      'busy.validatingEnc': 'コンテンツ軸検証 (L1–L2) を実行中…'
     }
   };
 
@@ -978,7 +1023,10 @@
     rawModalTarget: 'job',
     toastTimer: null,
     helpHoverTimer: null,
-    helpActiveEl: null
+    helpActiveEl: null,
+    busy: false,
+    busyTimer: null,
+    busyStartAt: 0
   };
 
   S.$ = id => document.getElementById(id);

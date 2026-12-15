@@ -106,6 +106,84 @@
     S.showToast(t('toast.undone'), 'ok');
   }
 
+  const ASYNC_CONTROL_IDS = [
+    'btnFilePicker', 'btnLoad', 'encSelect', 'jobSelect', 'encPathInput', 'jobPathInput',
+    'btnReparseTop', 'btnReloadTop', 'btnReparseScripts', 'btnReloadScripts',
+    'btnValidate', 'btnValidateFull', 'btnReportRunFull', 'btnSaveInplace', 'btnDeploy'
+  ];
+
+  function pathBaseName(p) {
+    if (!p) return '';
+    const parts = String(p).split(/[\\/]/).filter(Boolean);
+    return parts.length > 0 ? parts[parts.length - 1] : String(p);
+  }
+
+  function setAsyncControlsDisabled(disabled) {
+    for (const id of ASYNC_CONTROL_IDS) {
+      const el = $(id);
+      if (el) el.disabled = !!disabled;
+    }
+    if (!disabled) {
+      S.syncModeControls();
+      $('btnReparseScripts').disabled = !S.state.jobDoc;
+      $('btnReloadScripts').disabled = !S.state.jobDoc;
+    }
+  }
+
+  function formatBusyElapsed(startAt) {
+    return `${Math.max(0, (performance.now() - startAt) / 1000).toFixed(1)}s`;
+  }
+
+  function beginBusy({ title, detail = '', hint = '', blocking = false }) {
+    if (S.state.busyTimer) { clearInterval(S.state.busyTimer); S.state.busyTimer = null; }
+    S.state.busy = true;
+    S.state.busyStartAt = performance.now();
+
+    $('busyBar').classList.add('active');
+
+    const pill = $('busyPill');
+    $('busyPillText').textContent = title || '';
+    $('busyPillElapsed').textContent = '0.0s';
+    pill.classList.add('active');
+    pill.setAttribute('aria-hidden', 'false');
+
+    const overlay = $('workspaceBusyOverlay');
+    if (blocking) {
+      $('busyOverlayTitle').textContent = title || '';
+      const subEl = $('busyOverlaySub');
+      subEl.textContent = detail || '';
+      subEl.style.display = detail ? '' : 'none';
+      $('busyOverlayHint').textContent = hint || '';
+      $('busyOverlayElapsed').textContent = '0.0s';
+      overlay.classList.add('active');
+      overlay.setAttribute('aria-hidden', 'false');
+    } else {
+      overlay.classList.remove('active');
+      overlay.setAttribute('aria-hidden', 'true');
+    }
+
+    S.state.busyTimer = setInterval(() => {
+      const elapsed = formatBusyElapsed(S.state.busyStartAt);
+      $('busyPillElapsed').textContent = elapsed;
+      if (blocking) $('busyOverlayElapsed').textContent = elapsed;
+    }, 100);
+
+    setAsyncControlsDisabled(true);
+  }
+
+  function endBusy() {
+    if (S.state.busyTimer) { clearInterval(S.state.busyTimer); S.state.busyTimer = null; }
+    S.state.busy = false;
+    $('busyBar').classList.remove('active');
+    const pill = $('busyPill');
+    pill.classList.remove('active');
+    pill.setAttribute('aria-hidden', 'true');
+    const overlay = $('workspaceBusyOverlay');
+    overlay.classList.remove('active');
+    overlay.setAttribute('aria-hidden', 'true');
+    setAsyncControlsDisabled(false);
+  }
+
   S.syncModeControls = function () {
     const isCombined = S.state.editMode === 'combined';
     const hasJob = isCombined && !!S.state.jobDoc;
@@ -120,6 +198,7 @@
     $('btnReparseTop').disabled = !hasJob;
     $('btnReloadTop').disabled = !hasJob;
     updateHeaderIndicators();
+    if (S.state.busy) setAsyncControlsDisabled(true);
   };
 
   function setEditMode(mode) {
@@ -335,8 +414,8 @@
     sel.value = S.state.activeScriptPath; $('scriptEditor').value = active ? active.content : '';
     const hasScripts = !!active;
     $('scriptEditor').disabled = !hasScripts; $('btnRemoveScript').disabled = !hasScripts;
-    $('btnReparseScripts').disabled = !S.state.jobDoc;
-    $('btnReloadScripts').disabled = !S.state.jobDoc;
+    $('btnReparseScripts').disabled = S.state.busy || !S.state.jobDoc;
+    $('btnReloadScripts').disabled = S.state.busy || !S.state.jobDoc;
     renderParseDiagnosticsStrip();
     syncScriptCodeView();
   };
@@ -389,11 +468,23 @@
   }
 
   async function loadFiles(encounterPath, jobPath, clearJob = false) {
+    if (S.state.busy) return;
+    $('filePopover').classList.remove('open');
+    const detail = [pathBaseName(encounterPath), clearJob ? '' : pathBaseName(jobPath)].filter(Boolean).join(' · ');
+    const title = (jobPath && !clearJob)
+      ? t('busy.loadingJob')
+      : (clearJob ? t('busy.clearingJob') : t('busy.loadingEnc'));
+    const hint = (jobPath && !clearJob) ? t('busy.loadingJobHint') : t('busy.loadingEncHint');
+    beginBusy({ title, detail, hint, blocking: true });
     try {
       const data = await apiJson('/api/load', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ encounterPath: encounterPath || null, jobPath: jobPath || null, clearJob: clearJob || undefined }) });
-      S.state.lastReport = null; applyServerState(data); $('filePopover').classList.remove('open');
+      S.state.lastReport = null; applyServerState(data);
       S.showToast(clearJob ? t('toast.encOnlyLoaded') : t('toast.loaded'), 'ok');
-    } catch (err) { S.showToast(err.message, 'err'); }
+    } catch (err) {
+      S.showToast(err.message, 'err');
+    } finally {
+      endBusy();
+    }
   }
 
   S.copyMechanicSnippet = function (evInfo) {
@@ -422,8 +513,9 @@
   };
 
   async function reparseScripts(reloadFromDisk = false) {
-    if (!S.state.jobDoc) return;
+    if (!S.state.jobDoc || S.state.busy) return;
     const srv = S.state.serverState || {};
+    beginBusy({ title: reloadFromDisk ? t('busy.reloading') : t('busy.reparsing'), blocking: false });
     try {
       await syncEncounterHashIfNeeded();
       const res = await apiJson('/api/parse-job', {
@@ -460,14 +552,19 @@
       }
     } catch (err) {
       S.showToast(err.message, 'err');
+    } finally {
+      endBusy();
     }
   }
 
   async function runValidation(fastMode = true) {
-    if (!S.state.encounterDoc && !S.state.jobDoc) return;
+    if ((!S.state.encounterDoc && !S.state.jobDoc) || S.state.busy) return;
     const isEncOnly = S.state.editMode === 'encounter';
     $('morePopover').classList.remove('open');
-    S.showToast(t('toast.validating'));
+    beginBusy({
+      title: isEncOnly ? t('busy.validatingEnc') : (fastMode ? t('busy.validatingFast') : t('busy.validatingFull')),
+      blocking: false
+    });
     try {
       await syncEncounterHashIfNeeded();
       const report = await apiJson('/api/validate', {
@@ -482,19 +579,26 @@
       });
       S.state.lastReport = report; renderReportTab(); S.openDrawerTab('report');
       S.showToast(report.summary || (report.passed ? 'PASS' : 'FAIL'), report.passed ? 'ok' : 'err');
-    } catch (err) { S.showToast(err.message, 'err'); }
+    } catch (err) {
+      S.showToast(err.message, 'err');
+    } finally {
+      endBusy();
+    }
   }
 
   async function saveChanges(mode) {
     const isEncOnly = S.state.editMode === 'encounter', sendEnc = !!S.state.encounterDoc, sendJob = !isEncOnly && !!S.state.jobDoc;
-    if (!sendEnc && !sendJob) return;
+    if ((!sendEnc && !sendJob) || S.state.busy) return;
     const editorEl = $('scriptEditor');
     const prevScriptPath = S.state.activeScriptPath;
     const prevScrollTop = editorEl ? editorEl.scrollTop : 0;
     const prevSelStart = editorEl ? editorEl.selectionStart : 0;
     const prevSelEnd = editorEl ? editorEl.selectionEnd : 0;
     const wasScriptsTab = S.state.activeTab === 'scripts';
-    S.showToast(mode === 'deploy' ? t('toast.deploying') : t('toast.saving'));
+    beginBusy({
+      title: mode === 'deploy' ? t('busy.deploying') : (sendJob ? t('busy.savingAndParsing') : t('busy.saving')),
+      blocking: false
+    });
     try {
       await syncEncounterHashIfNeeded();
       const srv = S.state.serverState || {};
@@ -526,7 +630,8 @@
       if (sendJob) S.state.jobDirty = false;
       if (res.validation) { S.state.lastReport = res.validation; }
 
-      const nextSrv = await apiJson('/api/state');
+      const skipStateParse = mode === 'inplace' && sendJob && (res.projection !== undefined || res.parseDiagnostics !== undefined);
+      const nextSrv = await apiJson(skipStateParse ? '/api/state?skipParse=1' : '/api/state');
       S.state.serverState = nextSrv;
 
       let reparsedJob = false;
@@ -576,6 +681,8 @@
     } catch (err) {
       if (err.payload && err.payload.validation) { S.state.lastReport = err.payload.validation; renderReportTab(); S.openDrawerTab('report'); }
       S.showToast(err.message, 'err');
+    } finally {
+      endBusy();
     }
   }
 
@@ -735,10 +842,15 @@
 
   (async () => {
     applyStaticTranslations();
+    beginBusy({ title: t('busy.init'), hint: t('busy.initHint'), blocking: true });
     try {
       const srv = await apiJson('/api/state');
       applyServerState(srv);
       S.showToast(t('toast.connected'), 'ok');
-    } catch (err) { S.showToast(err.message, 'err'); }
+    } catch (err) {
+      S.showToast(err.message, 'err');
+    } finally {
+      endBusy();
+    }
   })();
 })();

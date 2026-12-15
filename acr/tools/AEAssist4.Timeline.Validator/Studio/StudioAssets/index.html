@@ -32,6 +32,11 @@
         </div>
       </div>
     </div>
+    <div class="busy-pill" id="busyPill" role="status" aria-live="polite" aria-hidden="true">
+      <span class="busy-spinner" aria-hidden="true"></span>
+      <span class="busy-pill-text" id="busyPillText"></span>
+      <span class="busy-pill-elapsed" id="busyPillElapsed"></span>
+    </div>
   </div>
 
   <div class="header-center">
@@ -78,6 +83,7 @@
       <option value="ja">日本語</option>
     </select>
   </div>
+  <div class="busy-bar" id="busyBar" aria-hidden="true"></div>
 </header>
 
 <div class="workspace">
@@ -204,6 +210,22 @@
     <div id="inspEmpty"></div>
     <div id="inspForm" class="insp-fields" style="display:none;"></div>
   </aside>
+</div>
+
+<div class="busy-overlay" id="workspaceBusyOverlay" role="status" aria-live="polite" aria-hidden="true">
+  <div class="busy-card">
+    <div class="busy-card-head">
+      <span class="busy-spinner lg" aria-hidden="true"></span>
+      <div class="busy-card-titles">
+        <div class="busy-card-title" id="busyOverlayTitle"></div>
+        <div class="busy-card-sub" id="busyOverlaySub"></div>
+      </div>
+    </div>
+    <div class="busy-card-meta">
+      <span class="busy-card-hint" id="busyOverlayHint"></span>
+      <span class="busy-card-elapsed" id="busyOverlayElapsed">0.0s</span>
+    </div>
+  </div>
 </div>
 
 <div class="modal-backdrop" id="rawModal">

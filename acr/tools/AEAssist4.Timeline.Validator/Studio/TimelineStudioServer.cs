@@ -278,7 +278,8 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
 
         if (method == "GET" && path == "/api/state")
         {
-            await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, BuildCurrentSnapshot()).ConfigureAwait(false);
+            var skipParse = string.Equals(ctx.Request.QueryString["skipParse"], "1", StringComparison.Ordinal);
+            await WriteJsonAsync(ctx.Response, HttpStatusCode.OK, BuildCurrentSnapshot(skipParse)).ConfigureAwait(false);
             return;
         }
 
@@ -316,7 +317,7 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
             .ConfigureAwait(false);
     }
 
-    private StudioStateResponse BuildCurrentSnapshot()
+    private StudioStateResponse BuildCurrentSnapshot(bool skipParse = false)
     {
         string? encPath;
         string? jobPath;
@@ -326,7 +327,7 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
             jobPath = _currentJobPath;
         }
 
-        return _discovery.BuildStateSnapshot(encPath, jobPath);
+        return _discovery.BuildStateSnapshot(encPath, jobPath, skipParse);
     }
 
     private async Task HandleLoadAsync(HttpListenerRequest request, HttpListenerResponse response)
