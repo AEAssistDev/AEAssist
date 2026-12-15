@@ -24,15 +24,16 @@ internal sealed class MainWindow : Window
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly ConfigWindow _configWindow;
     private readonly ReleaseNotesPage _releaseNotes;
-    private enum NotesView { Closed, Recent, History }
-    private NotesView _notesView;
+    private readonly AboutPage _aboutPage;
+    private enum ActiveView { Module, ReleaseNotesRecent, ReleaseNotesHistory, Settings, About }
+    private ActiveView _activeView;
     private readonly string _versionText;
     private readonly string _stackedVersionText;
     private IslandTheme.Scope _theme;
     private bool _openedForSettings;
 
     /// <summary>右侧是否正显示宿主设置页（而不是某个模块）。</summary>
-    public bool SettingsOpen { get; private set; }
+    public bool SettingsOpen => _activeView == ActiveView.Settings;
 
     /// <summary>主窗口开着并且正停在宿主设置页。</summary>
     public bool SettingsShowing => IsOpen && SettingsOpen;
@@ -45,7 +46,7 @@ internal sealed class MainWindow : Window
     {
         if (SettingsShowing)
         {
-            SettingsOpen = false;
+            _activeView = ActiveView.Module;
             if (_openedForSettings)
                 IsOpen = false;
             _openedForSettings = false;
@@ -54,14 +55,12 @@ internal sealed class MainWindow : Window
 
         _openedForSettings = !IsOpen;
         IsOpen = true;
-        _notesView = NotesView.Closed;
-        SettingsOpen = true;
+        _activeView = ActiveView.Settings;
     }
 
     public override void OnClose()
     {
-        _notesView = NotesView.Closed;
-        SettingsOpen = false;
+        _activeView = ActiveView.Module;
         _openedForSettings = false;
     }
 
@@ -73,6 +72,7 @@ internal sealed class MainWindow : Window
         IDalamudPluginInterface pluginInterface,
         ConfigWindow configWindow,
         ReleaseNotesPage releaseNotes,
+        AboutPage aboutPage,
         CoreVersionInfo version)
         : base("AEAssist4##MainWindow")
     {
@@ -80,6 +80,7 @@ internal sealed class MainWindow : Window
         _pluginInterface = pluginInterface;
         _configWindow = configWindow;
         _releaseNotes = releaseNotes;
+        _aboutPage = aboutPage;
         // 标题栏只留关闭按钮：卫月的三条杠菜单（固定窗口、鼠标穿透）对主界面没有用，还容易和关闭按钮点混。
         AllowPinning = false;
         AllowClickthrough = false;
@@ -107,8 +108,8 @@ internal sealed class MainWindow : Window
     public override void Draw()
     {
         UiGlass.WindowBackdrop();
-        if (!SettingsOpen && _releaseNotes.Pending && _notesView == NotesView.Closed)
-            _notesView = NotesView.Recent;
+        if (_activeView == ActiveView.Module && _releaseNotes.Pending)
+            _activeView = ActiveView.ReleaseNotesRecent;
         NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
         LastPosition = ImGui.GetWindowPos();
     }
@@ -129,23 +130,29 @@ internal sealed class MainWindow : Window
         for (var i = 0; i < modules.Count; i++)
         {
             var module = modules[i];
-            var isSelected = !SettingsOpen && _notesView == NotesView.Closed && _moduleManager.SelectedModule == module;
+            var isSelected = _activeView == ActiveView.Module && _moduleManager.SelectedModule == module;
 
             using var id = ImRaii.PushId(i);
             if (NavRailLayout.Item("##main-nav-item", App.Loc(module.Info.LocKey), isSelected, role: UiWidgetRole.Selectable)) // LocKey 取值如 "module.home"→"首页"、"module.combat"→"战斗循环"
             {
                 _moduleManager.SelectModule(i);
-                _notesView = NotesView.Closed;
-                SettingsOpen = false;
+                _activeView = ActiveView.Module;
                 _openedForSettings = false;
             }
         }
 
         if (NavRailLayout.Item("##main-release-notes", App.Loc("main.release_notes"), // 更新日志
-                _notesView != NotesView.Closed, role: UiWidgetRole.Selectable))
+                _activeView is ActiveView.ReleaseNotesRecent or ActiveView.ReleaseNotesHistory,
+                role: UiWidgetRole.Selectable))
         {
-            _notesView = NotesView.History;
-            SettingsOpen = false;
+            _activeView = ActiveView.ReleaseNotesHistory;
+            _openedForSettings = false;
+        }
+
+        if (NavRailLayout.Item("##main-about", App.Loc("main.about"), // 关于
+                _activeView == ActiveView.About, role: UiWidgetRole.Selectable))
+        {
+            _activeView = ActiveView.About;
             _openedForSettings = false;
         }
 
@@ -169,8 +176,7 @@ internal sealed class MainWindow : Window
             : App.Loc("main.open_settings");        // 宿主设置
         if (ScaledButton.Draw($"{settingsLabel}##main-footer-settings", widthLogical: MathF.Max(1f, availW / scale)))
         {
-            _notesView = NotesView.Closed;
-            SettingsOpen = !SettingsOpen;
+            _activeView = SettingsOpen ? ActiveView.Module : ActiveView.Settings;
             _openedForSettings = false;
         }
     }
@@ -178,18 +184,32 @@ internal sealed class MainWindow : Window
     private void DrawRightPanel()
     {
         // 切换左侧模块时右侧内容淡入并滑到位。
-        var pageId = _notesView switch
+        var pageId = _activeView switch
         {
-            NotesView.Recent => -3,
-            NotesView.History => -4,
-            _ => SettingsOpen ? -2 : _moduleManager.SelectedIndex,
+            ActiveView.ReleaseNotesRecent => -3,
+            ActiveView.ReleaseNotesHistory => -4,
+            ActiveView.About => -5,
+            ActiveView.Settings => -2,
+            _ => _moduleManager.SelectedIndex,
         };
         using var page = UiLayout.PageEnter("##main-page", pageId);
-        if (_notesView != NotesView.Closed)
-            _releaseNotes.Draw(_notesView == NotesView.Recent);
-        else if (SettingsOpen)
-            _configWindow.DrawContent();
-        else
-            _moduleManager.SelectedModule?.DrawContent();
+        switch (_activeView)
+        {
+            case ActiveView.ReleaseNotesRecent:
+                _releaseNotes.Draw(recentOnly: true);
+                break;
+            case ActiveView.ReleaseNotesHistory:
+                _releaseNotes.Draw(recentOnly: false);
+                break;
+            case ActiveView.About:
+                _aboutPage.Draw();
+                break;
+            case ActiveView.Settings:
+                _configWindow.DrawContent();
+                break;
+            default:
+                _moduleManager.SelectedModule?.DrawContent();
+                break;
+        }
     }
 }

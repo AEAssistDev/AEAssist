@@ -399,6 +399,7 @@
   "main.release_notes_since": "从 v{0} 升级到 v{1}",
   "main.release_notes_maintenance": "此版本没有单独列出的功能变更。",
   "main.release_notes_empty": "暂无可显示的更新日志。",
+  "main.about": "关于",
   "main.open_settings": "宿主设置",
   "main.dock_tooltip": "点击恢复主界面（可拖动图标）",
   "command.ae_help": "AEAssist4 主命令：/ae [hub|pause|stop|config]",
@@ -564,5 +565,19 @@
   "waymark_peers.result_summary_multiline": "队伍中共有{0}名AE用户与你一同战斗：\n{1}",
   "waymark_peers.result_summary_header": "队伍中共有{0}名AE用户与你一同战斗：",
   "waymark_peers.result_summary_inline_prefix": "队伍中共有{0}名AE用户与你一同战斗：",
-  "waymark_peers.unknown_player": "未知队友"
+  "waymark_peers.unknown_player": "未知队友",
+  "about.title": "关于",
+  "about.tagline": "面向《最终幻想14》的 Dalamud 战斗辅助框架，采用浮岛交互与模块化架构。",
+  "about.github_button": "GitHub 项目主页",
+  "about.discord_button": "Discord 服务器",
+  "about.contributors_title": "项目贡献者",
+  "about.contributors_view_all": "贡献者榜单",
+  "about.contributors_refresh": "刷新",
+  "about.contributors_refresh_tooltip": "从 GitHub 刷新贡献者列表与头像",
+  "about.contributors_loading": "正在从 GitHub 加载贡献者列表...",
+  "about.contributors_load_failed": "暂时无法获取贡献者列表（网络受限或 GitHub 接口限流），可点击下方按钮在浏览器查看。",
+  "about.contributors_empty": "暂无贡献者数据，可在 GitHub 查看完整贡献者榜单。",
+  "about.contributors_refresh_failed": "刷新失败，当前显示本地缓存的贡献者列表。",
+  "about.contributor_commits": "{0} 次提交",
+  "about.contributor_tooltip": "点击访问 {0} 的 GitHub 主页\n{1}"
 }

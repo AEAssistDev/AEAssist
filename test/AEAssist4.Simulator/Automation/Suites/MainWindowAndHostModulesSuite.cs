@@ -1,5 +1,6 @@
 using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
+using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
 
 namespace AEAssist4.Simulator.Automation.Suites;
@@ -231,6 +232,34 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.MainWindow.ToggleSettings();
             session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
             session.StepFrame(2);
+        });
+
+        session.RecordStep("About page displays logo, community links, and contributor cards", () =>
+        {
+            session.OpenedUrls.Clear();
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("main.about")).Click();
+            session.StepFrame(18);
+
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "about-hero").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "about-contributors").ExpectVisible();
+
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##about-github").Click();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##about-discord").Click();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##about-contributors-all").Click();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##about-contributor-AnotherEnd").Click();
+
+            Require(session.OpenedUrls.Count == 4, $"Expected 4 opened URLs, got {session.OpenedUrls.Count}");
+            Require(session.OpenedUrls.Contains(AboutPage.GitHubRepoUrl), "GitHub repo URL was not opened");
+            Require(session.OpenedUrls.Contains(AboutPage.DiscordInviteUrl), "Discord invite URL was not opened");
+            Require(session.OpenedUrls.Contains(AboutPage.ContributorsGraphUrl), "Contributors graph URL was not opened");
+            Require(session.OpenedUrls.Contains("https://github.com/AnotherEnd"), "Contributor profile URL was not opened");
+
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(16);
+            session.CaptureWindow(MainWin, "07_about_page.png");
+
+            session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.home")).Click();
+            session.StepFrame(4);
         });
     }
 

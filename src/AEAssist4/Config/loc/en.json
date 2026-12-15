@@ -399,6 +399,7 @@
   "main.release_notes_since": "Updated from v{0} to v{1}",
   "main.release_notes_maintenance": "No individual feature changes were listed for this release.",
   "main.release_notes_empty": "No release notes are available.",
+  "main.about": "About",
   "main.open_settings": "Settings",
   "main.dock_tooltip": "Click to restore the main window (drag the icon to move it)",
   "command.ae_help": "AEAssist4 commands: /ae [hub|pause|stop|config]",
@@ -564,5 +565,19 @@
   "waymark_peers.result_summary_multiline": "There are {0} AE user(s) fighting alongside you in the party:\n{1}",
   "waymark_peers.result_summary_header": "There are {0} AE user(s) fighting alongside you in the party:",
   "waymark_peers.result_summary_inline_prefix": "There are {0} AE user(s) fighting alongside you in the party: ",
-  "waymark_peers.unknown_player": "Unknown player"
+  "waymark_peers.unknown_player": "Unknown player",
+  "about.title": "About",
+  "about.tagline": "A modular Dalamud combat routine framework for Final Fantasy XIV with Floating Island UI.",
+  "about.github_button": "GitHub Repository",
+  "about.discord_button": "Discord Server",
+  "about.contributors_title": "Contributors",
+  "about.contributors_view_all": "All Contributors",
+  "about.contributors_refresh": "Refresh",
+  "about.contributors_refresh_tooltip": "Refresh contributors and avatars from GitHub",
+  "about.contributors_loading": "Loading contributors from GitHub...",
+  "about.contributors_load_failed": "Unable to load contributors (network error or GitHub API rate limit). You can open the list in your browser below.",
+  "about.contributors_empty": "No contributor data cached yet. View the full list on GitHub.",
+  "about.contributors_refresh_failed": "Refresh failed; showing locally cached contributors.",
+  "about.contributor_commits": "{0} commits",
+  "about.contributor_tooltip": "Click to open {0}'s GitHub profile\n{1}"
 }

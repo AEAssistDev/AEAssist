@@ -1,4 +1,8 @@
+using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Config;
@@ -6,6 +10,7 @@ using AEAssist4.Framework;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.OnlineData;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.Simulation;
@@ -49,6 +54,8 @@ internal sealed class UiTestSession : IDisposable
     public ICombatRoutineService CombatRoutine { get; }
     public Configuration Configuration { get; }
     internal MainWindow MainWindow { get; }
+    internal AboutPage AboutPage { get; }
+    internal List<string> OpenedUrls { get; } = [];
     public SimulatedCombatWorld World => _world;
     public MockKeyState KeyState => _host!.MockKeyState;
 
@@ -123,6 +130,10 @@ internal sealed class UiTestSession : IDisposable
             CombatRoutine = App.Resolve<ICombatRoutineService>();
             Configuration = App.Resolve<Configuration>();
             MainWindow = App.Resolve<MainWindow>();
+            AboutPage = App.Resolve<AboutPage>();
+            AboutPage.OpenUrl = OpenedUrls.Add;
+            if (options.Suite is "host" or "all")
+                SeedContributorsForUiTest(simConfigDir);
 
             MainWindow.IsOpen = true;
 
@@ -392,6 +403,58 @@ internal sealed class UiTestSession : IDisposable
                 services.RemoveAt(i);
         }
         services.AddSingleton(instance);
+    }
+
+    private static void SeedContributorsForUiTest(string simConfigDir)
+    {
+        var avatarsDir = Path.Combine(simConfigDir, "OnlineData", "Avatars");
+        Directory.CreateDirectory(avatarsDir);
+
+        var avatar1 = CreateSampleAvatarPng(avatarsDir, 1001, System.Drawing.Color.FromArgb(99, 102, 241), System.Drawing.Color.FromArgb(56, 189, 248), "AE");
+        var avatar2 = CreateSampleAvatarPng(avatarsDir, 1002, System.Drawing.Color.FromArgb(20, 184, 166), System.Drawing.Color.FromArgb(52, 211, 153), "NG");
+        var avatar3 = CreateSampleAvatarPng(avatarsDir, 1003, System.Drawing.Color.FromArgb(244, 63, 94), System.Drawing.Color.FromArgb(251, 146, 60), "BS");
+        var avatar4 = CreateSampleAvatarPng(avatarsDir, 1004, System.Drawing.Color.FromArgb(139, 92, 246), System.Drawing.Color.FromArgb(236, 72, 153), "NC");
+
+        ImmutableArray<GitHubContributor> contributors =
+        [
+            new(1001, "AnotherEnd", 443, "https://avatars.githubusercontent.com/u/1001?v=4", "https://github.com/AnotherEnd", avatar1),
+            new(1002, "NiGuangOwO", 97, "https://avatars.githubusercontent.com/u/1002?v=4", "https://github.com/NiGuangOwO", avatar2),
+            new(1003, "Big-Shu", 5, "https://avatars.githubusercontent.com/u/1003?v=4", "https://github.com/Big-Shu", avatar3),
+            new(1004, "NicoCHANY", 4, "https://avatars.githubusercontent.com/u/1004?v=4", "https://github.com/NicoCHANY", avatar4),
+            new(1005, "Shiron510", 2, "https://avatars.githubusercontent.com/u/1005?v=4", "https://github.com/Shiron510", null),
+            new(1006, "Kirei1i", 1, "https://avatars.githubusercontent.com/u/1006?v=4", "https://github.com/Kirei1i", null),
+        ];
+
+        App.Resolve<GitHubContributorsService>().SeedSnapshot(
+            new GitHubContributorsSnapshot(contributors, IsLoading: false, UpdatedAtUtc: DateTimeOffset.UtcNow, Failure: null));
+    }
+
+    private static string CreateSampleAvatarPng(
+        string avatarsDir,
+        long id,
+        System.Drawing.Color topColor,
+        System.Drawing.Color bottomColor,
+        string monogram)
+    {
+        var path = Path.Combine(avatarsDir, $"{id}.png");
+        using var bmp = new Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            using var bgBrush = new LinearGradientBrush(new Rectangle(0, 0, 64, 64), topColor, bottomColor, 45f);
+            g.FillRectangle(bgBrush, 0, 0, 64, 64);
+
+            using var highlight = new SolidBrush(System.Drawing.Color.FromArgb(42, 255, 255, 255));
+            g.FillEllipse(highlight, -10, -12, 48, 48);
+
+            using var font = new Font("Segoe UI", 18f, FontStyle.Bold, GraphicsUnit.Pixel);
+            using var textBrush = new SolidBrush(System.Drawing.Color.FromArgb(245, 250, 252, 255));
+            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
+            g.DrawString(monogram, font, textBrush, new RectangleF(0, 0, 64, 64), sf);
+        }
+
+        bmp.Save(path, ImageFormat.Png);
+        return path;
     }
 
     private static void CleanOwnedOutputArtifacts(string outputDir, params string[] ownedSubdirectories)

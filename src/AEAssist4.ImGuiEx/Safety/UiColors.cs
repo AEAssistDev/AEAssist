@@ -84,6 +84,22 @@ public static class UiColors
     /// <summary>进度条边框色。</summary>
     public static readonly Vector4 ProgressBorder = new(0x3A / 255f, 0x3D / 255f, 0x46 / 255f, 1f);
 
+    /// <summary>Discord 品牌强调色。</summary>
+    public static readonly Vector4 BrandDiscord = new(0x58 / 255f, 0x65 / 255f, 0xF2 / 255f, 1f);
+
+    private static readonly Vector4[] AvatarFallbackPalette =
+    [
+        new(0x4F / 255f, 0x46 / 255f, 0xE5 / 255f, 1f),
+        new(0x0D / 255f, 0x94 / 255f, 0x88 / 255f, 1f),
+        new(0xDB / 255f, 0x27 / 255f, 0x77 / 255f, 1f),
+        new(0xD9 / 255f, 0x77 / 255f, 0x06 / 255f, 1f),
+        new(0x7C / 255f, 0x3A / 255f, 0xED / 255f, 1f),
+        new(0x25 / 255f, 0x63 / 255f, 0xEB / 255f, 1f),
+    ];
+
+    /// <summary>根据贡献者标识散列选取无头像时的柔和宝石色底色。</summary>
+    public static Vector4 AvatarFallbackColor(uint hash) => AvatarFallbackPalette[hash % (uint)AvatarFallbackPalette.Length];
+
     private static readonly Vector4 DarkSurfaceCard = new(0x1F / 255f, 0x21 / 255f, 0x26 / 255f, 1f);
     private static readonly Vector4 LightSurfaceCard = new(0.95f, 0.96f, 0.98f, 1f);
     private static readonly Vector4 DarkSurfaceSubtle = new(0x24 / 255f, 0x26 / 255f, 0x2C / 255f, 1f);

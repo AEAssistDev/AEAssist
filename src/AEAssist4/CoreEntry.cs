@@ -120,6 +120,7 @@ public class CoreEntry : IDisposable
             {
                 _onlineData = provider.GetRequiredService<OnlineDataCenter>();
                 _onlineData.Start();
+                provider.GetRequiredService<GitHubContributorsService>().OnlineFetchEnabled = true;
                 _aoeRecorder = provider.GetRequiredService<EnemyAoeRecorder>();
                 _ = _aoeRecorder.Start();
             }
