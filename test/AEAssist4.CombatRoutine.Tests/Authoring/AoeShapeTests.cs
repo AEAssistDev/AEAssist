@@ -115,9 +115,9 @@ public sealed class AoeShapeTests
         Assert.True(withBack.Contains(new Vector3(0, 0, -3)));
         Assert.False(withBack.Contains(new Vector3(0, 0, -3.1f)));
 
-        // 拐角外距离为保守下界（按两条无限直线算报 2，真实 SDF 到原点为 2√2 ≈ 2.828）。
+        // 拐角外距离为精确欧氏 SDF（到原点为 2√2 ≈ 2.8284）。
         var degenerate = new AoeRect(Vector3.Zero, 0f, 0f, 0f);
-        Assert.Equal(2f, degenerate.Distance(new Vector3(2, 0, 2)), 4);
+        Assert.Equal(MathF.Sqrt(8f), degenerate.Distance(new Vector3(2, 0, 2)), 4);
     }
 
     [Fact]

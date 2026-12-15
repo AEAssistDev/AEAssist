@@ -8,7 +8,7 @@ namespace AEAssist4.CombatRoutine.Contracts;
 /// </summary>
 public interface IAoeShape
 {
-    /// <summary>点到形状边界的有符号距离（负为形状内，不含实体 hitbox）；参数非法或非有限时返回 <see cref="float.NaN"/>，正值在拐角区域为保守下界。</summary>
+    /// <summary>点到形状边界的有符号距离（负为形状内，不含实体 hitbox）；参数非法或非有限时返回 <see cref="float.NaN"/>，外部返回精确欧氏距离。</summary>
     float Distance(Vector3 point);
 }
 
@@ -22,7 +22,7 @@ public readonly record struct AoeCircle(
     /// <summary>点到圆边界的有符号距离：负 = 在圆内。这是精确 SDF，不是下界。</summary>
     public float Distance(Vector3 point)
     {
-        if (!AoeShapeMath.ValidSize(RadiusYalms) || !Geometry.IsFinite(point)) return float.NaN;
+        if (!AoeShapeMath.ValidSize(RadiusYalms) || !Geometry.IsFinite(Origin) || !Geometry.IsFinite(point)) return float.NaN;
         var dx = point.X - Origin.X;
         var dz = point.Z - Origin.Z;
         return AoeShapeMath.Length(dx, dz) - RadiusYalms;
@@ -42,7 +42,7 @@ public readonly record struct AoeDonut(
     public float Distance(Vector3 point)
     {
         if (!AoeShapeMath.ValidSize(InnerRadiusYalms) || !AoeShapeMath.ValidSize(OuterRadiusYalms)
-            || InnerRadiusYalms > OuterRadiusYalms || !Geometry.IsFinite(point))
+            || InnerRadiusYalms > OuterRadiusYalms || !Geometry.IsFinite(Origin) || !Geometry.IsFinite(point))
             return float.NaN;
         var distance = AoeShapeMath.Length(point.X - Origin.X, point.Z - Origin.Z);
         // 两条边界各取一侧：外边界之外为正，内边界之内也为正，取较大者。
@@ -61,27 +61,14 @@ public readonly record struct AoeCone(
     // 半角（弧度，[0, π]；0 退化成一条射线，π 退化成整个圆）。
     float HalfAngleRadians) : IAoeShape
 {
-    /// <summary>点到扇形边界的有符号距离：负 = 在扇形内。</summary>
+    /// <summary>点到扇形边界的精确有符号距离：负 = 在扇形内。</summary>
     public float Distance(Vector3 point)
     {
         if (!AoeShapeMath.ValidSize(RadiusYalms) || !AoeShapeMath.ValidHalfAngle(HalfAngleRadians)
-            || !AoeShapeMath.ValidFacing(FacingRadians) || !Geometry.IsFinite(point))
+            || !AoeShapeMath.ValidFacing(FacingRadians) || !Geometry.IsFinite(Origin) || !Geometry.IsFinite(point))
             return float.NaN;
 
-        var dx = point.X - Origin.X;
-        var dz = point.Z - Origin.Z;
-        var circleDistance = AoeShapeMath.Length(dx, dz) - RadiusYalms;
-
-        // 两条边界线都过顶点，各自取"朝外"的法线：中心轴上的点对这两个法线的点积都是负的，
-        // 所以点积为负 = 在这一侧的内侧。
-        var left = AoeShapeMath.WedgeSide(dx, dz, FacingRadians + HalfAngleRadians, leftEdge: true);
-        var right = AoeShapeMath.WedgeSide(dx, dz, FacingRadians - HalfAngleRadians, leftEdge: false);
-
-        // 半角 ≤ 90° 时扇形是这两个半平面的交集，取 max；超过 90° 扇形宽过 180°，
-        // 半平面的交集反而变成中间被挖掉的那块，这时要改成并集（min）。
-        // 90° 处两个分支取值相同，所以这条切换是连续的。
-        var wedge = HalfAngleRadians <= MathF.PI / 2 ? MathF.Max(left, right) : MathF.Min(left, right);
-        return MathF.Max(circleDistance, wedge);
+        return AoeShapeMath.SectorSdf(Origin, FacingRadians, point, 0f, RadiusYalms, HalfAngleRadians, hasInnerBoundary: false);
     }
 }
 
@@ -98,13 +85,15 @@ public readonly record struct AoeDonutSector(
     // 半角（弧度，[0, π]）。
     float HalfAngleRadians) : IAoeShape
 {
-    /// <summary>点到环形扇区边界的有符号距离：负 = 在里面。等于"圆环"与"扇形"两个判定的交集。</summary>
+    /// <summary>点到环形扇区边界的精确有符号距离：负 = 在里面。</summary>
     public float Distance(Vector3 point)
     {
-        var donut = new AoeDonut(Origin, InnerRadiusYalms, OuterRadiusYalms).Distance(point);
-        var cone = new AoeCone(Origin, FacingRadians, OuterRadiusYalms, HalfAngleRadians).Distance(point);
-        // 交集取 max；任一侧是 NaN（参数非法）就整体是 NaN。
-        return float.IsNaN(donut) || float.IsNaN(cone) ? float.NaN : MathF.Max(donut, cone);
+        if (!AoeShapeMath.ValidSize(InnerRadiusYalms) || !AoeShapeMath.ValidSize(OuterRadiusYalms)
+            || InnerRadiusYalms > OuterRadiusYalms || !AoeShapeMath.ValidHalfAngle(HalfAngleRadians)
+            || !AoeShapeMath.ValidFacing(FacingRadians) || !Geometry.IsFinite(Origin) || !Geometry.IsFinite(point))
+            return float.NaN;
+
+        return AoeShapeMath.SectorSdf(Origin, FacingRadians, point, InnerRadiusYalms, OuterRadiusYalms, HalfAngleRadians, hasInnerBoundary: true);
     }
 }
 
@@ -121,19 +110,17 @@ public readonly record struct AoeRect(
     // 反向长度（yalms，非负，默认 0 = 不向后延伸）。
     float BackLengthYalms = 0) : IAoeShape
 {
-    /// <summary>点到矩形边界的有符号距离：负 = 在矩形内。
-    /// <b>正值在四个拐角外会偏小</b>（"离拐角还有 1.4" 会报成 "还有 1.0"），因为两侧边界各按无限直线算。
-    /// 这是保守方向——不会把不安全说成安全——但别拿它当精确余量去做"再走 N yalms 就安全"的规划。</summary>
+    /// <summary>点到矩形边界的精确有符号距离：负 = 在矩形内，四角外侧按到角点的欧氏距离计算。</summary>
     public float Distance(Vector3 point)
     {
         if (!AoeShapeMath.ValidSize(LengthYalms) || !AoeShapeMath.ValidSize(HalfWidthYalms) || !AoeShapeMath.ValidSize(BackLengthYalms)
-            || !AoeShapeMath.ValidFacing(FacingRadians) || !Geometry.IsFinite(point))
+            || !AoeShapeMath.ValidFacing(FacingRadians) || !Geometry.IsFinite(Origin) || !Geometry.IsFinite(point))
             return float.NaN;
 
         AoeShapeMath.Project(Origin, FacingRadians, point, out var forward, out var side);
-        return MathF.Max(
-            MathF.Max(forward - LengthYalms, -forward - BackLengthYalms),
-            MathF.Abs(side) - HalfWidthYalms);
+        var df = MathF.Max(forward - LengthYalms, -forward - BackLengthYalms);
+        var ds = MathF.Abs(side) - HalfWidthYalms;
+        return AoeShapeMath.BoxSdf(df, ds);
     }
 }
 
@@ -148,17 +135,17 @@ public readonly record struct AoeCross(
     // 臂的半宽（yalms，非负）。
     float HalfWidthYalms) : IAoeShape
 {
-    /// <summary>点到十字边界的有符号距离（负为臂内）；拐角区域同样为保守下界（见 <see cref="AoeRect.Distance"/>）。</summary>
+    /// <summary>点到十字边界的有符号距离（负为臂内）；外侧返回到最近臂边或角点的精确欧氏距离。</summary>
     public float Distance(Vector3 point)
     {
         if (!AoeShapeMath.ValidSize(LengthYalms) || !AoeShapeMath.ValidSize(HalfWidthYalms)
-            || !AoeShapeMath.ValidFacing(FacingRadians) || !Geometry.IsFinite(point))
+            || !AoeShapeMath.ValidFacing(FacingRadians) || !Geometry.IsFinite(Origin) || !Geometry.IsFinite(point))
             return float.NaN;
 
         AoeShapeMath.Project(Origin, FacingRadians, point, out var forward, out var side);
-        // 两条臂各是一个矩形；并集取 min。
-        var alongForward = MathF.Max(MathF.Abs(forward) - LengthYalms, MathF.Abs(side) - HalfWidthYalms);
-        var alongSide = MathF.Max(MathF.Abs(side) - LengthYalms, MathF.Abs(forward) - HalfWidthYalms);
+        // 两条臂各是一个矩形（精确盒 SDF）；并集取 min，外侧给出精确欧氏距离。
+        var alongForward = AoeShapeMath.BoxSdf(MathF.Abs(forward) - LengthYalms, MathF.Abs(side) - HalfWidthYalms);
+        var alongSide = AoeShapeMath.BoxSdf(MathF.Abs(side) - LengthYalms, MathF.Abs(forward) - HalfWidthYalms);
         return MathF.Min(alongForward, alongSide);
     }
 }
@@ -215,11 +202,48 @@ internal static class AoeShapeMath
         side = (dx * MathF.Cos(facing)) - (dz * MathF.Sin(facing));
     }
 
-    /// <summary>扇形某一条边界线的带符号侧距：负 = 在这条边界的内侧。
-    /// 边界线过顶点、方向为 <paramref name="edgeRadians"/>；两侧法线取哪一条由 <paramref name="leftEdge"/> 决定，
-    /// 取错会让扇形整体镜像——这也是只保留一处实现、不让调用方自己算的原因。</summary>
-    internal static float WedgeSide(float dx, float dz, float edgeRadians, bool leftEdge)
-        => leftEdge
-            ? (dx * MathF.Cos(edgeRadians)) - (dz * MathF.Sin(edgeRadians))
-            : (dz * MathF.Sin(edgeRadians)) - (dx * MathF.Cos(edgeRadians));
+    /// <summary>二维矩形有符号欧氏距离（四角外按角点欧氏距离计算）。</summary>
+    internal static float BoxSdf(float df, float ds)
+    {
+        var outside = Length(MathF.Max(df, 0f), MathF.Max(ds, 0f));
+        var inside = MathF.Min(MathF.Max(df, ds), 0f);
+        return outside + inside;
+    }
+
+    /// <summary>有界扇形 / 环形扇区的精确二维欧氏有符号距离（径向边投影钳位到 [innerRadius, outerRadius]）。</summary>
+    internal static float SectorSdf(
+        Vector3 origin,
+        float facing,
+        Vector3 point,
+        float innerRadius,
+        float outerRadius,
+        float halfAngleRadians,
+        bool hasInnerBoundary)
+    {
+        Project(origin, facing, point, out var forward, out var side);
+        var absSide = MathF.Abs(side);
+
+        if (halfAngleRadians == 0f)
+        {
+            var clampedForward = Math.Clamp(forward, innerRadius, outerRadius);
+            return Length(absSide, forward - clampedForward);
+        }
+
+        var radial = Length(absSide, forward);
+        var radialDistance = hasInnerBoundary
+            ? MathF.Max(radial - outerRadius, innerRadius - radial)
+            : radial - outerRadius;
+
+        if (halfAngleRadians >= MathF.PI)
+            return radialDistance;
+
+        var edgeSin = MathF.Sin(halfAngleRadians);
+        var edgeCos = MathF.Cos(halfAngleRadians);
+        var projected = Math.Clamp((absSide * edgeSin) + (forward * edgeCos), innerRadius, outerRadius);
+        var edgeDistance = Length(absSide - (projected * edgeSin), forward - (projected * edgeCos));
+
+        // 对称半平面 absSide >= 0 下，外向法线为 (cos α, -sin α)；点积 > 0 表示落在扇形角度之外。
+        var wedgeNormalDot = (absSide * edgeCos) - (forward * edgeSin);
+        return wedgeNormalDot > 0f ? edgeDistance : MathF.Max(radialDistance, -edgeDistance);
+    }
 }

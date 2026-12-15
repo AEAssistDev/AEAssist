@@ -9,10 +9,10 @@ public sealed class SamuraiJobClient : IJobClient
 {
     public IReadOnlyList<JobGaugeBound> GaugeBounds { get; } =
     [
-        new(SimulatedGaugeFieldId.None, "kenki", KenkiCap),
-        new(SimulatedGaugeFieldId.None, "meditation", MeditationCap),
-        new(SimulatedGaugeFieldId.None, "sen", 7),
-        new(SimulatedGaugeFieldId.None, "kaeshi", 4)
+        new(SimulatedGaugeFieldId.Kenki, "kenki", KenkiCap),
+        new(SimulatedGaugeFieldId.Meditation, "meditation", MeditationCap),
+        new(SimulatedGaugeFieldId.Sen, "sen", 7),
+        new(SimulatedGaugeFieldId.Kaeshi, "kaeshi", 4)
     ];
 
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields { get; } =

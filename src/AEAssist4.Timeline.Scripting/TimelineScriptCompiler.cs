@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Emit;
@@ -32,8 +33,10 @@ public static class TimelineScriptCompiler
 
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         AppendLengthPrefixedUtf8(sha, TimelineScriptSecurityAnalyzer.SecurityRuleVersion);
-        AppendLengthPrefixedUtf8(sha, typeof(ITimelineScript).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
-        AppendLengthPrefixedUtf8(sha, typeof(CSharpCompilation).Assembly.GetName().Version?.ToString() ?? "0.0.0.0");
+        AppendLengthPrefixedUtf8(sha, typeof(ITimelineScript).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
+        AppendLengthPrefixedUtf8(sha, typeof(IJobDefinition).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
+        AppendLengthPrefixedUtf8(sha, typeof(TimelineScriptCompiler).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
+        AppendLengthPrefixedUtf8(sha, typeof(CSharpCompilation).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
 
         for (var i = 0; i < sources.Count; i++)
         {
@@ -50,13 +53,16 @@ public static class TimelineScriptCompiler
         string cacheDirectory,
         string? coreAssemblyDirectory = null,
         bool bypassCache = false,
-        Func<Assembly, string>? assemblyLocationSelector = null)
+        Func<Assembly, string>? assemblyLocationSelector = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(sources);
         if (sources.Count == 0)
             throw new ArgumentException("At least one script source is required.", nameof(sources));
         if (string.IsNullOrWhiteSpace(cacheDirectory))
             throw new ArgumentException("Cache directory is required.", nameof(cacheDirectory));
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var sourceHash = ComputeSourceHash(sources);
         var cacheDllPath = Path.Combine(cacheDirectory, sourceHash + ".dll");
@@ -66,7 +72,13 @@ public static class TimelineScriptCompiler
 
         if (!bypassCache && File.Exists(cacheDllPath) && File.Exists(cacheShaPath))
         {
-            var cacheResult = TryLoadFromCache(cacheDllPath, cachePdbPath, cacheShaPath, sourceHash, relativePaths);
+            var cacheResult = TryLoadFromCache(
+                cacheDllPath,
+                cachePdbPath,
+                cacheShaPath,
+                sourceHash,
+                relativePaths,
+                cancellationToken);
             if (cacheResult is not null)
                 return cacheResult;
         }
@@ -80,7 +92,8 @@ public static class TimelineScriptCompiler
             sourceHash,
             relativePaths,
             coreAssemblyDirectory,
-            assemblyLocationSelector);
+            assemblyLocationSelector,
+            cancellationToken);
     }
 
     private static TimelineScriptCompileResult? TryLoadFromCache(
@@ -88,8 +101,11 @@ public static class TimelineScriptCompiler
         string cachePdbPath,
         string cacheShaPath,
         string sourceHash,
-        string[] relativePaths)
+        string[] relativePaths,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         byte[] dllBytes;
         byte[]? pdbBytes;
         try
@@ -113,6 +129,8 @@ public static class TimelineScriptCompiler
             return null;
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         var alc = new TimelineScriptLoadContext("TimelineScript-" + sourceHash[..12]);
         try
         {
@@ -129,7 +147,7 @@ public static class TimelineScriptCompiler
                 return null;
             }
 
-            var instances = InstantiateScripts(assembly, classNames, cacheDllPath, out var initError);
+            var instances = InstantiateScripts(assembly, classNames, cacheDllPath, cancellationToken, out var initError);
             if (initError is not null)
             {
                 alc.Unload();
@@ -139,6 +157,11 @@ public static class TimelineScriptCompiler
             var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNames);
             var compiled = new CompiledTimelineScript(alc, instances, metadata, [], cacheDllPath, fromCache: true);
             return new TimelineScriptCompileResult(true, compiled, [], sourceHash, FromCache: true);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            alc.Unload();
+            throw;
         }
         catch (Exception ex)
         {
@@ -163,8 +186,11 @@ public static class TimelineScriptCompiler
         string sourceHash,
         string[] relativePaths,
         string? coreAssemblyDirectory,
-        Func<Assembly, string>? assemblyLocationSelector)
+        Func<Assembly, string>? assemblyLocationSelector,
+        CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         IReadOnlyList<MetadataReference> references;
         try
         {
@@ -185,15 +211,21 @@ public static class TimelineScriptCompiler
         var syntaxTrees = new SyntaxTree[sources.Count];
         for (var i = 0; i < sources.Count; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var src = sources[i];
-            syntaxTrees[i] = CSharpSyntaxTree.ParseText(src.SourceText, ParseOptions, src.FullPath, Encoding.UTF8);
+            syntaxTrees[i] = CSharpSyntaxTree.ParseText(
+                src.SourceText,
+                ParseOptions,
+                src.FullPath,
+                Encoding.UTF8,
+                cancellationToken);
         }
 
         var assemblyName = "TimelineScript_" + sourceHash[..16];
         var compilation = CSharpCompilation.Create(assemblyName, syntaxTrees, references, CompilationOptions);
 
         var diagnostics = new List<TimelineScriptDiagnostic>();
-        var roslynDiagnostics = compilation.GetDiagnostics();
+        var roslynDiagnostics = compilation.GetDiagnostics(cancellationToken);
         for (var i = 0; i < roslynDiagnostics.Length; i++)
         {
             var d = roslynDiagnostics[i];
@@ -201,26 +233,37 @@ public static class TimelineScriptCompiler
                 diagnostics.Add(ToScriptDiagnostic(d));
         }
 
-        var (securityDiagnostics, classNames) = TimelineScriptSecurityAnalyzer.Analyze(compilation);
+        var (securityDiagnostics, classNames) = TimelineScriptSecurityAnalyzer.Analyze(compilation, cancellationToken);
         diagnostics.AddRange(securityDiagnostics);
 
         if (HasErrors(diagnostics))
             return new TimelineScriptCompileResult(false, null, diagnostics, sourceHash, FromCache: false);
 
+        var instrumentedCompilation = TimelineScriptExecutionGuardRewriter.RewriteCompilation(
+            compilation,
+            ParseOptions,
+            cancellationToken);
+
         using var peStream = new MemoryStream();
         using var pdbStream = new MemoryStream();
         var emitOptions = new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb);
-        var emitResult = compilation.Emit(peStream, pdbStream, options: emitOptions);
+        var emitResult = instrumentedCompilation.Emit(
+            peStream,
+            pdbStream,
+            options: emitOptions,
+            cancellationToken: cancellationToken);
 
         for (var i = 0; i < emitResult.Diagnostics.Length; i++)
         {
             var d = emitResult.Diagnostics[i];
-            if (d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
+            if (d.Severity == DiagnosticSeverity.Error)
                 diagnostics.Add(ToScriptDiagnostic(d));
         }
 
         if (!emitResult.Success || HasErrors(diagnostics))
             return new TimelineScriptCompileResult(false, null, diagnostics, sourceHash, FromCache: false);
+
+        cancellationToken.ThrowIfCancellationRequested();
 
         var dllBytes = peStream.ToArray();
         var pdbBytes = pdbStream.ToArray();
@@ -234,7 +277,8 @@ public static class TimelineScriptCompiler
             var assembly = alc.LoadFromStream(peStream, pdbStream);
 
             var classNameArray = classNames.ToArray();
-            var instances = InstantiateScripts(assembly, classNameArray, sources[0].FullPath, out var initError);
+            Array.Sort(classNameArray, StringComparer.Ordinal);
+            var instances = InstantiateScripts(assembly, classNameArray, sources[0].FullPath, cancellationToken, out var initError);
             if (initError is not null)
             {
                 alc.Unload();
@@ -246,6 +290,11 @@ public static class TimelineScriptCompiler
             var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNameArray);
             var compiled = new CompiledTimelineScript(alc, instances, metadata, warnings, cacheDllPath, fromCache: false);
             return new TimelineScriptCompileResult(true, compiled, diagnostics, sourceHash, FromCache: false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            alc.Unload();
+            throw;
         }
         catch (Exception ex)
         {
@@ -285,11 +334,13 @@ public static class TimelineScriptCompiler
         Assembly assembly,
         string[] classNames,
         string diagnosticPath,
+        CancellationToken cancellationToken,
         out TimelineScriptDiagnostic? error)
     {
         var instances = new ITimelineScript[classNames.Length];
         for (var i = 0; i < classNames.Length; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var className = classNames[i];
             try
             {
@@ -306,6 +357,10 @@ public static class TimelineScriptCompiler
                     return [];
                 }
                 instances[i] = instance;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (Exception ex)
             {

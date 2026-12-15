@@ -5,7 +5,7 @@ using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Warrior;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 

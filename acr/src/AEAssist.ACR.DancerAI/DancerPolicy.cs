@@ -293,9 +293,11 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         if (lastDanceLeft > nextGcdMs && lastDanceLeft <= UrgentProcMs && Ready(frame, LastDance, native, forecast))
             return Hit(LastDance);
 
-        // 3. 技巧舞步（120s 团辅）：存在可用目标且未受时间轴/停手/残血小怪抑制时优先开启
+        // 3. 技巧舞步（120s 团辅）：存在可用目标、场上无同职技巧舞步结束覆盖且未受时间轴/停手/残血小怪抑制时优先开启
         if (!frame.BurstDisabled && !frame.AoeDisabled && !timelineBurstHold && !downtimeDanceHold && !saveDyingTrash
-            && fightRemainingMs > 12_000 && targetInFinishRange && CanStartTechnicalStep(frame, forecast))
+            && fightRemainingMs > 12_000 && targetInFinishRange
+            && !HasActivePartyTechnicalFinish(frame)
+            && CanStartTechnicalStep(frame, forecast))
             return SelfGcd(TechnicalStep);
 
         // 4. 满级爆发期核心循环：拂晓舞 -> 提拉纳（防灵光溢出） -> 流星舞 -> 结束动作 -> 剑舞 -> 落幕舞
@@ -828,6 +830,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
     private static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;
+
+    private static bool HasActivePartyTechnicalFinish(ICombatFrame frame, long minRemainingMs = 2_000) =>
+        FrameQuery.Status(frame, frame.Player.ObjectId, TechnicalFinishStatus) is { } status
+        && (status.RemainingMs is null || status.RemainingMs > minRemainingMs);
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { SourceObjectId: var source }

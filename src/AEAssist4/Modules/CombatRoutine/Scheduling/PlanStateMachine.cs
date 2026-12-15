@@ -85,8 +85,12 @@ internal sealed class ActivePlan
         _initialized = true;
         _deadlineMs = _definition.DeadlineMs is { } duration ? nowMs + duration : null;
         ResetStepBudget(nowMs);
-        if (Step.CountdownOffsetMs != null)
-            _countdownBindingMs = frame.Encounter.CountdownRemainingMs;
+        if (_definition.ActivationPolicy == PlanActivationPolicy.Countdown || Step.CountdownOffsetMs is not null)
+        {
+            _countdownBindingMs = Step.CountdownOffsetMs is not null ? frame.Encounter.CountdownRemainingMs : null;
+            if (frame.Encounter.CountdownRemainingMs is { } initialCountdown)
+                _lastCountdownMs = initialCountdown;
+        }
         Add(PlanTransitionKind.Activated, nowMs);
     }
     // 仅在物理可执行且 IsEligible 为真时消耗步骤预算，避免把倒计时或 GCD 等待计入步骤超时。
@@ -123,11 +127,19 @@ internal sealed class ActivePlan
     // 倒计时观测：区分自然归零与中途取消，防止取消后将 null 当作 0 而误触发 opener。
     public void ObserveCountdown(in CombatFrame frame)
     {
-        if (State != PlanState.Active || Step.CountdownOffsetMs is null)
+        if (State != PlanState.Active
+            || (_definition.ActivationPolicy != PlanActivationPolicy.Countdown && Step.CountdownOffsetMs is null))
             return;
         if (frame.Encounter.CountdownRemainingMs is { } remaining)
         {
             _lastCountdownMs = remaining;
+            if (Step.CountdownOffsetMs is not null && _countdownBindingMs is null)
+                _countdownBindingMs = remaining;
+            return;
+        }
+        if (frame.Encounter.InCombat == true)
+        {
+            _lastCountdownMs = 0;
             return;
         }
         if (_lastCountdownMs is { } last && last > CountdownCancelledAboveMs)
@@ -193,7 +205,7 @@ internal sealed class ActivePlan
     }
     public void Skip(long nowMs) { _previousOutcome = PlanPreviousOutcome.Skipped; Add(PlanTransitionKind.Skipped, nowMs); AdvanceStep(nowMs); }
     public void CompleteStep(long nowMs) => AdvanceStep(nowMs);
-    private void AdvanceStep(long nowMs) { if (++_stepIndex >= _definition.Steps.Count) { State = PlanState.Completed; Add(PlanTransitionKind.Completed, nowMs); return; } _retryCount = 0; _bound = null; ResetStepBudget(nowMs); _countdownBindingMs = null; _lastCountdownMs = null; _countdownCancelled = false; _heldCycleThisStep = false; }
+    private void AdvanceStep(long nowMs) { if (++_stepIndex >= _definition.Steps.Count) { State = PlanState.Completed; Add(PlanTransitionKind.Completed, nowMs); return; } _retryCount = 0; _bound = null; ResetStepBudget(nowMs); _countdownBindingMs = Step.CountdownOffsetMs is not null ? _lastCountdownMs : null; _heldCycleThisStep = false; }
     // 重开一次步骤预算：刚换步/重试时还没给出意图，所以先按动作预算算，给出意图后再按种类修正。
     private void ResetStepBudget(long nowMs) { _stepBudgetMs = ActionStepBudgetMs; _stepElapsedMs = 0; _stepBudgetArmed = false; _stepTickMs = nowMs; _lastIntentKind = null; _lastIntentLane = null; }
     public void Abort(PlanAbortReason reason, long nowMs) { if (State != PlanState.Active) return; AbortReason = reason; State = PlanState.Aborted; Add(PlanTransitionKind.Aborted, nowMs); }

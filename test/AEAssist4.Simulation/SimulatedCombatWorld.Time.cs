@@ -39,23 +39,13 @@ public sealed partial class SimulatedCombatWorld
         return AdvanceUntil(_clock.ElapsedMs + deltaMs);
     }
 
-    // 放出到点的排队动作（两条 lane 各自独立判定），返回放出数量供批处理收敛判断。
+    // 放出到点的单槽排队动作，返回放出数量供批处理收敛判断。
     private int FireDueQueued()
     {
-        var fired = 0;
-        if (_hasQueuedGcd && _queuedGcd.FireAtMs <= _clock.ElapsedMs)
-        {
-            FireQueued(SimulatedActionKind.Gcd);
-            fired++;
-        }
+        if (!_hasQueuedAction || _queuedAction.FireAtMs > _clock.ElapsedMs)
+            return 0;
 
-        if (_hasQueuedOgcd && _queuedOgcd.FireAtMs <= _clock.ElapsedMs)
-        {
-            FireQueued(SimulatedActionKind.Ogcd);
-            fired++;
-        }
-
-        return fired;
+        return FireQueued() ? 1 : 0;
     }
 
     private long AdvanceCore(long deltaMs)

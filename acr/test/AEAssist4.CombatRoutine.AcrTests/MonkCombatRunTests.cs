@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -340,7 +339,10 @@ public sealed class MonkCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.Monk, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+            IsDead: false, InCombat: true, CurrentTargetObjectId: 7)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
         harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
         harness.Entities.Clear();
         harness.Entities.Add(new EntitySnapshot(7, 7, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 0.5f, 0f,
@@ -375,9 +377,7 @@ public sealed class MonkCombatRunTests
         Assert.Equal(JobId.Monk, pack.Job);
         Assert.Equal(JobGaugeKind.Monk, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Monk.MonkJobFacts")!;
-        var computed = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
-        Assert.Equal(computed, pack.FactsHash);
+        Assert.Equal(AEAssist4.Jobs.Monk.MonkJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         string[] expectedFields =
         [

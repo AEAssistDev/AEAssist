@@ -6,7 +6,7 @@ using Dalamud.Interface.Textures.TextureWraps;
 using Dalamud.Plugin.Services;
 using Lumina.Data.Files;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // ITextureProvider 的模拟实现：仅 GetFromFile* 一族返回一个空共享纹理（`GetWrapOrEmpty` 给 0×0 的空白纹理，
 // 让真实 `MemApiTextures.GetIcon` 跑得通），其余成员抛 NotImplementedException——模拟环境里没有创建/改造纹理的能力，

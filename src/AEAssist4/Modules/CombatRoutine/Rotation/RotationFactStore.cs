@@ -103,6 +103,6 @@ public sealed class RotationFactStore : INamedValueSink, ITimelineFactSource
         TimelineValueKind.Bool => SettingValue.FromBool(value.Bool),
         TimelineValueKind.Int64 or TimelineValueKind.DurationMs => SettingValue.FromInt64(value.Int64),
         TimelineValueKind.FiniteDouble => SettingValue.FromFiniteDouble(value.FiniteDouble),
-        _ => SettingValue.FromOptionKey(value.Utf8String ?? string.Empty)
+        _ => SettingValue.FromText(value.Utf8String ?? string.Empty)
     };
 }

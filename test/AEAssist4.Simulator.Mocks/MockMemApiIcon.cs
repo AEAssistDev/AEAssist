@@ -1,7 +1,7 @@
 using AEAssist4.Framework.MemApi;
 using Dalamud.Interface.Textures.TextureWraps;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // `IMemApiIcon` 模拟实现：图标纹理与道具图标 ID 一律返回取不到（纹理 null / ID 0），避免查表路径触发 `MockDataManager` 未实现异常并让 UI 走既定省略分支。
 // 职业图标 ID 为纯算术 `jobId + 62000`（与 `MemApiIcon.GetJobIconIdByJob` 一致），无需查表可直接返回。

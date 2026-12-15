@@ -115,7 +115,7 @@ public sealed partial class SimulatedCombatWorld
         if (_gaugeModel is not { TimeScope: GaugeTimeScope.Timers } model || !CanAdvanceGauge(model))
             return;
 
-        model.AdvanceTime(deltaMs, nowMs, ProcSeed, _procScript);
+        model.AdvanceTime(deltaMs, nowMs, ProcSeed, _procScript, EffectivePlayerLevel);
         // 量谱模型只说"该把某个复唱组往前推多少"，复唱表在世界手里——这里取走并施加。
         while (model.TryTakeRecastAdvance(out var recastGroup, out var advanceMs))
             AdvanceRecastGroup(recastGroup, advanceMs);

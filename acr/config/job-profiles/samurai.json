@@ -30,7 +30,7 @@
       "durationMs": 4000,
       "leadMs": 2000,
       "scope": "self",
-      "effectiveAgainst": ["TankBuster"],
+      "effectiveAgainst": ["TankBuster", "Raidwide", "Stack", "Spread", "MultiHit"],
       "priority": 7
     },
     {

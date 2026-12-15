@@ -4,7 +4,7 @@ using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IChatGui 的模拟实现。
 public class MockChatGui : IChatGui

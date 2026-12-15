@@ -237,16 +237,15 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
                 && ReadyOnTarget(frame, FullThrust, target, distance, MeleeRange, native, forecast))
                 return HostileGcd(FullThrust, target);
 
-            if (comboAction is DisembowelId or SpiralBlowId && level >= ChaosThrustLevel)
+            if (comboAction is DisembowelId or SpiralBlowId && level >= ChaosThrustLevel
+                && ReadyOnTarget(frame, ChaosThrust, target, distance, MeleeRange, native, forecast))
             {
-                var dotBlacklisted = _timeline.IsDotBlacklisted(target.DataId);
-                if (!dotBlacklisted && ReadyOnTarget(frame, ChaosThrust, target, distance, MeleeRange, native, forecast))
-                    return HostileGcd(ChaosThrust, target);
+                return HostileGcd(ChaosThrust, target);
             }
 
             if (comboAction is TrueThrustId or RaidenThrustId)
             {
-                if (ShouldTakeDisembowelBranch(frame, target, level, gcdMs, fightRemainingMs, downtimeInMs, saveBurst)
+                if (ShouldTakeDisembowelBranch(frame, target, level, gcdMs, nowMs, fightRemainingMs, downtimeInMs, saveBurst)
                     && ReadyOnTarget(frame, Disembowel, target, distance, MeleeRange, native, forecast))
                     return HostileGcd(Disembowel, target);
 
@@ -271,7 +270,9 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
                 && ReadyOnTarget(frame, SonicThrust, target, distance, DoomSpikeLineLength, native, forecast))
                 return HostileGcd(SonicThrust, target);
 
-            if (powerSurgeLeft <= 5_000)
+            var refreshBeforeGap = fightRemainingMs > 12_000 && powerSurgeLeft <= 20_000
+                && (downtimeInMs is > 0 and <= 6_000 || AllTargetsUntargetableSoon(nowMs, 6_000));
+            if (powerSurgeLeft <= 5_400 || refreshBeforeGap)
             {
                 if (draconianFire && level >= DraconianFuryLevel
                     && ReadyOnTarget(frame, DraconianFury, target, distance, DoomSpikeLineLength, native, forecast))
@@ -467,7 +468,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     }
 
     private bool ShouldTakeDisembowelBranch(ICombatFrame frame, in EntitySnapshot target, byte level, long gcdMs,
-        long fightRemainingMs, long downtimeInMs, bool saveBurst)
+        long nowMs, long fightRemainingMs, long downtimeInMs, bool saveBurst)
     {
         if (level < DisembowelLevel)
             return false;
@@ -483,12 +484,39 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         if (powerSurgeLeft <= PowerSurgeRefreshThresholdMs)
             return true;
 
+        if (fightRemainingMs > 12_000 && powerSurgeLeft <= 20_000
+            && (downtimeInMs is > 0 and <= 6_000 || AllTargetsUntargetableSoon(nowMs, 6_000)))
+            return true;
+
         if (_timeline.IsDotBlacklisted(target.DataId) || fightRemainingMs < 12_000 || downtimeInMs < 10_000)
             return false;
 
         var dotStatusId = level >= ChaoticSpringLevel ? ChaoticSpringStatus : ChaosThrustStatus;
         var dotRemaining = FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, dotStatusId) ?? 0;
         return dotRemaining <= DotRefreshThresholdMs;
+    }
+
+    private bool AllTargetsUntargetableSoon(long nowMs, long windowMs)
+    {
+        if (timelineSource?.Current?.Targets is not { Count: > 0 } targets)
+            return false;
+
+        var checkAt = nowMs + windowMs;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            if (target.DespawnMs <= checkAt || target.SpawnMs > checkAt)
+                continue;
+            var intervals = target.Targetable;
+            if (intervals.Count == 0)
+                return false;
+            for (var j = 0; j < intervals.Count; j++)
+            {
+                if (intervals[j].StartMs <= checkAt && intervals[j].EndMs > checkAt)
+                    return false;
+            }
+        }
+        return true;
     }
 
     private static bool ShouldUseLifeSurge(byte level, bool aoe, uint comboAction,

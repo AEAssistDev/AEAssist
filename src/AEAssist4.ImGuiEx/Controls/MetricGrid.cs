@@ -13,13 +13,23 @@ namespace AEAssist4.ImGuiEx.Controls;
 /// </summary>
 public static class MetricGrid
 {
+    private static readonly string[] CachedPercents = BuildCachedPercents();
+
+    private static string[] BuildCachedPercents()
+    {
+        var table = new string[101];
+        for (var i = 0; i <= 100; i++)
+            table[i] = string.Concat(i.ToString(CultureInfo.InvariantCulture), "%");
+        return table;
+    }
+
     /// <summary>将进度比例安全钳制到 <c>[0, 1]</c>。</summary>
     public static float ClampFraction(float fraction)
         => float.IsFinite(fraction) ? Math.Clamp(fraction, 0f, 1f) : 0f;
 
-    /// <summary>将比例格式化为整数百分比文本（如 <c>75%</c>）。</summary>
+    /// <summary>将比例格式化为整数百分比文本（如 <c>75%</c>，零每帧堆分配）。</summary>
     public static string FormatPercent(float fraction)
-        => $"{MathF.Round(ClampFraction(fraction) * 100f).ToString("0", CultureInfo.InvariantCulture)}%";
+        => CachedPercents[Math.Clamp((int)MathF.Round(ClampFraction(fraction) * 100f), 0, 100)];
 
     /// <summary>绘制一行键值对指标。</summary>
     public static void MetricRow(string label, string value, Vector4? valueColor = null)
@@ -86,9 +96,10 @@ public static class MetricGrid
         var textPos = new Vector2(
             MathF.Max(min.X + 4f * scale, min.X + (width - textSize.X) * 0.5f),
             min.Y + (height - textSize.Y) * 0.5f);
-        drawList.PushClipRect(min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true);
-        AEAssist4.ImGuiEx.Primitives.UiFont.Text(drawList, textPos, ImGui.GetColorU32(UiColors.TextPrimary), text);
-        drawList.PopClipRect();
+        using (new ClipRectScope(drawList, min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true))
+        {
+            UiFont.Text(drawList, textPos, ImGui.GetColorU32(UiColors.TextPrimary), text);
+        }
         ImGui.Dummy(new Vector2(width, height));
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordCustom(UiWidgetRole.Metric, label, min, max, valueText: text, stripId: false);

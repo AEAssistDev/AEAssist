@@ -1,6 +1,6 @@
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Game.ClientState.Keys;
 
@@ -8,7 +8,7 @@ namespace AEAssist4.Simulator;
 
 // 模拟器的"键盘"面板：把 `MockKeyState` 上的几个键做成 toggle，于是"按一下热键"在模拟器里
 // 变成一件能用鼠标做的事。进程外没有真键盘可读，所以 `IKeyState` 在这个环境里是整体替换的
-// （见 `DalamudMock/AGENTS.md` 的归属说明），唯一的驱动入口是 `MockKeyState.Set`，而这块面板
+// （见 `Simulator.Mocks/AGENTS.md` 的归属说明），唯一的驱动入口是 `MockKeyState.Set`，而这块面板
 // 是它的鼠标侧驱动点。
 //
 // 它不持有按键状态：勾选框的初值从 `MockKeyState` 读、写回也只写回它。两处各存一份的话，

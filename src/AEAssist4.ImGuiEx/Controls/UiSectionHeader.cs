@@ -40,10 +40,11 @@ public static class UiSectionHeader
         {
             if (rightActionWidthLogical > 0f)
             {
+                ImGui.SameLine(0f, gap);
                 var rightW = rightActionWidthLogical * scale;
                 var availX = ImGui.GetContentRegionAvail().X;
-                var targetX = ImGui.GetCursorPosX() + MathF.Max(gap, availX - rightW);
-                ImGui.SameLine(targetX);
+                if (availX > rightW)
+                    ImGui.SetCursorPosX(ImGui.GetCursorPosX() + availX - rightW);
             }
             else
             {

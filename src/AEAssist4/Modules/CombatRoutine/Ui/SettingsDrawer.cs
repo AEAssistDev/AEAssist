@@ -72,7 +72,7 @@ internal sealed class SettingsDrawer
     private Vector2 _anchorMax;
     private string _search = string.Empty;
     private bool _onlyModified;
-    private bool _resetPending;
+    private UiDangerButtonState _resetState;
     private Vector4 _accent;
     private int _filterLabelCount = -1;
     private string _filterLabel = string.Empty;
@@ -122,7 +122,7 @@ internal sealed class SettingsDrawer
         _progress = 0f;
         _search = string.Empty;
         _onlyModified = false;
-        _resetPending = false;
+        _resetState.Reset();
         _tab = TabRotation;
         _width = 0f;
     }
@@ -277,7 +277,7 @@ internal sealed class SettingsDrawer
         if (_open == open)
             return;
         _open = open;
-        _resetPending = false;
+        _resetState.Reset();
         // 每次打开都从完整列表开始，不留上一次的搜索词与筛选。
         if (open)
         {
@@ -308,7 +308,7 @@ internal sealed class SettingsDrawer
         _tabLabels[TabChangelog] = App.Loc("combat.drawer_tab_changelog"); // 日志
         if (SegmentedTabs.Draw("##drawer-tabs", _tabLabels, ref _tab))
         {
-            _resetPending = false;
+            _resetState.Reset();
             // 离开循环页时清掉搜索词：搜索只对循环设置有效，留着会让人以为别的页也被筛过。
             if (_tab != TabRotation)
                 _search = string.Empty;
@@ -472,9 +472,10 @@ internal sealed class SettingsDrawer
         if (hasSub)
         {
             var subTop = MathF.Floor(blockTop + titleHeight + 2f * scale);
-            drawList.PushClipRect(new Vector2(textX, subTop), new Vector2(textX + textWidth, subTop + subLineHeight * subLines + 1f), true);
-            UiFont.DrawWrapped(drawList, new Vector2(MathF.Floor(textX), subTop), ImGui.GetColorU32(UiColors.IslandGrip with { W = dim }), sub!, subSize, textWidth);
-            drawList.PopClipRect();
+            using (new ClipRectScope(drawList, new Vector2(textX, subTop), new Vector2(textX + textWidth, subTop + subLineHeight * subLines + 1f), true))
+            {
+                UiFont.DrawWrapped(drawList, new Vector2(MathF.Floor(textX), subTop), ImGui.GetColorU32(UiColors.IslandGrip with { W = dim }), sub!, subSize, textWidth);
+            }
         }
 
         // 文字可能被右侧控件裁掉，完整的说明放进悬停提示；这一项此刻不生效（被别的设置关掉了）时，提示里说明原因。
@@ -535,9 +536,10 @@ internal sealed class SettingsDrawer
         }
 
         var clipRight = position.X + MathF.Max(1f, maxWidth - UiFont.Measure(Ellipsis, fontSize).X);
-        drawList.PushClipRect(new Vector2(position.X, position.Y - fontSize), new Vector2(clipRight, position.Y + fontSize * 2f), true);
-        UiFont.Draw(drawList, position, ink, text, fontSize);
-        drawList.PopClipRect();
+        using (new ClipRectScope(drawList, new Vector2(position.X, position.Y - fontSize), new Vector2(clipRight, position.Y + fontSize * 2f), true))
+        {
+            UiFont.Draw(drawList, position, ink, text, fontSize);
+        }
         UiFont.Draw(drawList, new Vector2(clipRight, position.Y), ink, Ellipsis, fontSize);
     }
 
@@ -567,7 +569,9 @@ internal sealed class SettingsDrawer
         if (_tab != TabRotation)
             return;
 
-        var resetLabel = _resetPending
+        var nowMs = _clock?.ElapsedMs ?? (long)(ImGui.GetTime() * 1000.0);
+        var armed = _resetState.IsArmed(nowMs);
+        var resetLabel = armed
             ? App.Loc("combat.reset_defaults_confirm") // 再点一次确认恢复默认
             : App.Loc("combat.reset_defaults");        // 恢复本页默认值
         var resetSize = IslandButton.Measure(resetLabel, IslandButtonKind.Bordered);
@@ -576,22 +580,19 @@ internal sealed class SettingsDrawer
         else
             ImGui.SetCursorPosX(ImGui.GetContentRegionMax().X - resetSize.X);
 
-        if (IslandButton.Draw("##drawer-reset-all", resetLabel, IslandButtonKind.Bordered, _accent, isOn: _resetPending, rowHeight: rowHeight))
+        if (IslandButton.Draw("##drawer-reset-all", resetLabel, IslandButtonKind.Bordered, _accent, isOn: armed, rowHeight: rowHeight))
         {
-            if (!_resetPending)
+            if (_resetState.OnClick(nowMs))
             {
-                _resetPending = true;
-                return;
+                if (DefaultsReset.Apply(session) == 0)
+                    CoreLogger.Warning("ACR defaults reset wrote nothing.");
             }
-
-            _resetPending = false;
-            if (DefaultsReset.Apply(session) == 0)
-                CoreLogger.Warning("ACR defaults reset wrote nothing.");
+            return;
         }
 
-        // 点了别处就取消"再点一次确认"，免得过一会儿误触。
-        if (_resetPending && !ImGui.IsItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-            _resetPending = false;
+        // 点击按钮以外的任意区域（含游戏画面）立即取消二次确认，且超时自动回退。
+        if (armed && !ImGui.IsItemHovered() && UiMouse.ClickedAnywhere())
+            _resetState.Reset();
     }
 
     private static void Write(IRotationUiSession session, UiControl definition, bool settings, SettingValue value)

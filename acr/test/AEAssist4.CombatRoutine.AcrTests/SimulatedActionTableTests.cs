@@ -4,7 +4,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Xunit;
 // 两个同名枚举的数值不一样：Contracts 那个是 catalog 声明（Gcd/Ogcd/Item/Potion/Virtual），MemApi 那个是
 // 提交时告诉宿主的种类（Action/Item/Potion）。下面只起别名、不引 `using AEAssist4.Framework.MemApi;`——

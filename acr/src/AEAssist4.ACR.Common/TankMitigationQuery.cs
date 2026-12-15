@@ -193,6 +193,30 @@ public static class TankMitigationQuery
         return FrameQuery.CountHostileHits(frame, circle) > 0;
     }
 
+    /// <summary>检查本地玩家周围指定半径内是否已有可命中的敌对单位携带覆盖到预计命中时刻之后的雪仇状态。</summary>
+    public static bool HasNearbyReprisalCoveringImpact(
+        ICombatFrame frame,
+        uint reprisalStatus,
+        long untilImpactMs,
+        float radiusYalms = ReprisalRadiusYalms)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, radiusYalms);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity is { ObjectId: > 0 and var id, IsHostile: true, IsTargetable: true, IsDead: false }
+                && circle.Contains(entity)
+                && HasStatusCoveringImpact(frame, id, reprisalStatus, untilImpactMs))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>判断本地玩家周围指定半径内是否存在存活且可攻击的敌对单位。</summary>
     public static bool HasEnemyInReach(ICombatFrame frame, float radiusYalms = ReprisalRadiusYalms)
     {

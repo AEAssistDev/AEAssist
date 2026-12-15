@@ -110,17 +110,20 @@ public class Card
             bodyHeight = BodyMaxHeight;
 
         var childFlags = scrolling
-            ? ImGuiWindowFlags.NoBackground
+            ? ImGuiWindowFlags.NoBackground | UiScroll.Flags
             : ImGuiWindowFlags.NoScrollbar | ImGuiWindowFlags.NoScrollWithMouse | ImGuiWindowFlags.NoBackground;
+
+        var childWidth = MathF.Max(1f, width - padX * 2);
 
         // 使用 ImRaii 保证栈安全；子窗口在这个块结束时关闭，之后才能在父窗口里摆光标。
         ImGui.SetCursorScreenPos(new Vector2(start.X + padX, bodyTop));
         using (ImRaii.PushColor(ImGuiCol.ChildBg, Vector4.Zero))
         using (ImRaii.PushStyle(ImGuiStyleVar.WindowPadding, Vector2.Zero))
-        using (var child = ImRaii.Child(cardId, new Vector2(width - padX * 2, bodyHeight), false, childFlags))
+        using (var child = ImRaii.Child(cardId, new Vector2(childWidth, bodyHeight), false, childFlags))
         {
             if (child)
             {
+                using var scroll = scrolling ? UiScroll.Begin() : default;
                 // 内容高度取整组内容的外框：一行里前面的控件比最后一个高时（勾选框后面跟键帽），
                 // 只量最后一个控件会少算，卡片就把内容裁掉一截。
                 using (ImRaii.Group())

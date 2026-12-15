@@ -153,8 +153,19 @@ public sealed class MemApiTarget : IMemApiTarget
     public bool TryFindByName(string name, float range, out IGameObject? result)
     {
         result = null;
+        if (!float.IsFinite(range) || range < 0f) return false;
         var me = _objectTable.LocalPlayer;
         if (string.IsNullOrEmpty(name) || me == null) return false;
+
+        Regex pattern;
+        try
+        {
+            pattern = new Regex(name, RegexOptions.None, TimeSpan.FromMilliseconds(5));
+        }
+        catch (RegexParseException)
+        {
+            return false;
+        }
 
         var pos = me.Position;
         var minD = float.MaxValue;
@@ -162,11 +173,19 @@ public sealed class MemApiTarget : IMemApiTarget
         {
             if (obj is not { EntityId: > 0 }) continue;
             if (obj.ObjectKind == ObjectKind.BattleNpc) continue;
-            if (!Regex.IsMatch(obj.Name.TextValue, name)) continue;
             if (!obj.IsTargetable) continue;
 
             var d = Vector3.Distance(pos, obj.Position);
             if (d > range || d >= minD) continue;
+
+            try
+            {
+                if (!pattern.IsMatch(obj.Name.TextValue)) continue;
+            }
+            catch (RegexMatchTimeoutException)
+            {
+                continue;
+            }
 
             minD = d;
             result = obj;

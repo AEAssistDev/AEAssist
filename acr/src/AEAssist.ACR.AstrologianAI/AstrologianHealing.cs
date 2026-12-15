@@ -231,7 +231,7 @@ internal static class AstrologianHealing
         var isMultiHit = request.IsMultiHit || request.MarkerKind == DamageMarkerKind.MultiHitStack;
         var isHeavy = isMultiHit || request.Severity is TimelineEventSeverity.High or TimelineEventSeverity.Lethal;
 
-        // 宿主 Mitigation 管线只接受 oGCD 技能；GCD 预铺（大宇宙/阳星相位）在 Gcd 车道按时间轴前瞻处理。
+        // 宿主 Mitigation 管线只接受 oGCD 技能；GCD 预铺（大宇宙/阳星相位）在 GCD lane 按时间轴前瞻处理。
         if (impact < 15_000 && HasStatus(frame, self, SuntouchedStatus) && Ready(frame, SunSign))
             return new(SunSign.Key, ActionTarget.Self);
         if (impact < 10_000 && Ready(frame, CollectiveUnconscious))

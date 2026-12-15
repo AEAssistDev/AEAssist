@@ -109,13 +109,13 @@ public class HomeModule : IModule
 
     private string ResolvePotionName(uint itemId)
     {
-        if (_cachedPotionId == itemId && _cachedPotionName is not null)
+        if (_cachedPotionId == itemId && !string.IsNullOrEmpty(_cachedPotionName))
             return _cachedPotionName;
 
         var items = _data.GetPotionItems();
         for (var i = 0; i < items.Count; i++)
         {
-            if (items[i].ItemId == itemId)
+            if (items[i].ItemId == itemId && !string.IsNullOrWhiteSpace(items[i].Name))
             {
                 _cachedPotionId = itemId;
                 _cachedPotionName = items[i].Name;
@@ -123,9 +123,7 @@ public class HomeModule : IModule
             }
         }
 
-        _cachedPotionId = itemId;
-        _cachedPotionName = $"#{itemId}";
-        return _cachedPotionName;
+        return $"#{itemId}";
     }
 
     private void DrawQuickActionsCard()
@@ -206,45 +204,75 @@ public class HomeModule : IModule
 
     private void DrawOnlineDataBadge()
     {
-        var s1 = _onlineData.AoeActionsSnapshot;
-        var s2 = _onlineData.TankDeathSentenceSnapshot;
-        var s3 = _onlineData.InvincibleStatusSnapshot;
-        var s4 = _onlineData.NoCastingStatusSnapshot;
+        var anyRefreshing = false;
+        var anyHardFailure = false;
+        var anyFailure = false;
+        var anyChecked = false;
+        var anyData = false;
 
-        if (s1.IsRefreshing || s2.IsRefreshing || s3.IsRefreshing || s4.IsRefreshing)
+        ObserveSnapshot(_onlineData.AoeActionsSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+        ObserveSnapshot(_onlineData.TankDeathSentenceSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+        ObserveSnapshot(_onlineData.InvincibleStatusSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+        ObserveSnapshot(_onlineData.NoCastingStatusSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+        ObserveSnapshot(_onlineData.MultiHitSharedVfxSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+        ObserveSnapshot(_onlineData.SharedDamageVfxSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+        ObserveSnapshot(_onlineData.SpreadDamageVfxSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+        ObserveSnapshot(_onlineData.TankBusterVfxSnapshot, ref anyRefreshing, ref anyHardFailure, ref anyFailure, ref anyChecked, ref anyData);
+
+        if (anyRefreshing)
         {
             StatusBadge.Info(App.Loc("online_data.checking")); // 正在检查更新
             return;
         }
 
-        if ((s1.Failure is not null && s1.Data is null)
-            || (s2.Failure is not null && s2.Data is null)
-            || (s3.Failure is not null && s3.Data is null)
-            || (s4.Failure is not null && s4.Data is null))
+        if (anyHardFailure)
         {
             StatusBadge.Error(App.Loc("online_data.failed")); // 同步失败，暂无可用名单
             return;
         }
 
-        if (s1.Failure is not null || s2.Failure is not null || s3.Failure is not null || s4.Failure is not null)
+        if (anyFailure)
         {
             StatusBadge.Warning(App.Loc("online_data.cached_after_failure")); // 同步失败，正在使用上次有效名单
             return;
         }
 
-        if (s1.CheckedAtUtc.HasValue || s2.CheckedAtUtc.HasValue || s3.CheckedAtUtc.HasValue || s4.CheckedAtUtc.HasValue)
+        if (anyChecked)
         {
             StatusBadge.Success(App.Loc("online_data.synced")); // 已同步
             return;
         }
 
-        if (s1.Data is not null || s2.Data is not null || s3.Data is not null || s4.Data is not null)
+        if (anyData)
         {
             StatusBadge.Info(App.Loc("online_data.cached")); // 已读取本地缓存
             return;
         }
 
         StatusBadge.Info(App.Loc("online_data.waiting")); // 等待首次同步
+    }
+
+    private static void ObserveSnapshot<T>(
+        OnlineResourceSnapshot<T> snapshot,
+        ref bool anyRefreshing,
+        ref bool anyHardFailure,
+        ref bool anyFailure,
+        ref bool anyChecked,
+        ref bool anyData)
+        where T : class
+    {
+        if (snapshot.IsRefreshing)
+            anyRefreshing = true;
+        if (snapshot.Failure is not null)
+        {
+            anyFailure = true;
+            if (snapshot.Data is null)
+                anyHardFailure = true;
+        }
+        if (snapshot.CheckedAtUtc.HasValue)
+            anyChecked = true;
+        if (snapshot.Data is not null)
+            anyData = true;
     }
 
     private static int CountFailedLoads(IReadOnlyList<RotationLoadRecord> records)

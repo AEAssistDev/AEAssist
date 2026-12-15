@@ -36,11 +36,12 @@ public static class ReleaseDiff
         if (remote is null || options.KeepStale)
             return plan;
 
+        var activeAcrPackages = options.SelectedAcrPackages ?? ExtractLocalAcrPackages(local.Files);
         foreach (var file in remoteEntries.OrderBy(f => f.Path, StringComparer.Ordinal))
         {
             if (localPaths.Contains(file.Path))
                 continue;
-            if (!ShouldDelete(file.Path, options.SelectedAcrPackages))
+            if (!ShouldDelete(file.Path, activeAcrPackages))
                 continue;
             plan.AddDelete(file);
         }
@@ -48,27 +49,50 @@ public static class ReleaseDiff
         return plan;
     }
 
-    // 只清理客户端受管目录；ACR 仅清理本次仍在发布的包，未选中的整包保持原样。
+    // 只清理客户端受管目录（含官方 Timelines/_baseline/ 与 Loader/）；ACR 仅清理本次发布的包作用域，未选中或外部包保持原样。
     public static bool ShouldDelete(string path, IReadOnlyCollection<string>? selectedAcrPackages)
     {
         if (path.StartsWith("Core/", StringComparison.Ordinal)
             || path.StartsWith("Resources/", StringComparison.Ordinal)
             || path.StartsWith("TimelineSkills/", StringComparison.Ordinal)
-            || path.StartsWith("Loader/", StringComparison.Ordinal))
+            || path.StartsWith("Loader/", StringComparison.Ordinal)
+            || (path.StartsWith("Timelines/_baseline/", StringComparison.Ordinal)
+                && path.Length > "Timelines/_baseline/".Length))
         {
             return true;
         }
 
+        if (!TryGetAcrPackageName(path, out var packageName))
+            return false;
+
+        return selectedAcrPackages is { Count: > 0 }
+            && selectedAcrPackages.Contains(packageName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static HashSet<string> ExtractLocalAcrPackages(IReadOnlyList<ReleaseFileEntry> files)
+    {
+        var packages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in files)
+        {
+            if (TryGetAcrPackageName(file.Path, out var packageName))
+                packages.Add(packageName);
+        }
+
+        return packages;
+    }
+
+    private static bool TryGetAcrPackageName(string path, out string packageName)
+    {
+        packageName = string.Empty;
         if (!path.StartsWith("ACR/", StringComparison.Ordinal))
             return false;
 
         var remainder = path["ACR/".Length..];
         var slash = remainder.IndexOf('/');
-        if (slash <= 0)
+        if (slash <= 0 || slash == remainder.Length - 1)
             return false;
 
-        var packageName = remainder[..slash];
-        return selectedAcrPackages is { Count: > 0 }
-            && selectedAcrPackages.Contains(packageName, StringComparer.OrdinalIgnoreCase);
+        packageName = remainder[..slash];
+        return true;
     }
 }

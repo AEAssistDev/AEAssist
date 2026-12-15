@@ -8,31 +8,35 @@ internal readonly record struct ViperPartyBurst(long RemainingMs, long? Expected
 {
     private const long CycleMs = RaidBuffQuery.CycleMs;
     private const long TimelineSettledStartMs = 5_000;
+    private const long MinSettledWindowMs = 15_000;
     private const long ExpectedBuffStartMs = 5_000;
     private const long ReactiveBurstEndMs = 25_000;
-    private const long CarryHorizonMs = 25_000;
+    private const long CarryHorizonMs = 35_000;
 
     public static ViperPartyBurst Read(
         ICombatFrame frame,
         EntitySnapshot? target,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0,
-        bool inOwnBurst = false)
+        bool inOwnBurst = false,
+        long leadMs = 0)
     {
+        _ = inOwnBurst;
+        var effectiveLeadMs = Math.Max(0L, leadMs);
         var remaining = RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId);
-        if (remaining > 0)
-            return new(remaining, null);
+        if (remaining > effectiveLeadMs)
+            return new(remaining - effectiveLeadMs, null);
 
         if (target is not ({ IsBoss: true } or { IsDummy: true }) || !RaidBuffQuery.HasPartyBuffer(frame))
             return new(0, null);
 
-        var phase = Phase(frame);
+        var phase = Phase(frame, effectiveLeadMs);
         if (timeline is { HasBurstWindows: true })
         {
             if (timeline.CurrentAllowedBurstEndMs(timelineNowMs) is { } burstEnd)
             {
                 var windowRemaining = Math.Max(1L, burstEnd - timelineNowMs);
-                if (phase is < TimelineSettledStartMs and var p && windowRemaining > CarryHorizonMs)
+                if (phase is < TimelineSettledStartMs and var p && windowRemaining > MinSettledWindowMs)
                     return new(0, TimelineSettledStartMs - p);
                 return new(windowRemaining, null);
             }
@@ -44,7 +48,7 @@ internal readonly record struct ViperPartyBurst(long RemainingMs, long? Expected
         if (phase is not { } currentPhase)
             return new(0, null);
 
-        if (inOwnBurst && currentPhase is >= ExpectedBuffStartMs and < ReactiveBurstEndMs)
+        if (currentPhase is >= ExpectedBuffStartMs and < ReactiveBurstEndMs)
             return new(ReactiveBurstEndMs - currentPhase, null);
 
         var until = ExpectedBuffStartMs - currentPhase;
@@ -55,6 +59,6 @@ internal readonly record struct ViperPartyBurst(long RemainingMs, long? Expected
 
     public bool ExpectedSoon(long horizonMs) => ExpectedInMs is { } until && until <= horizonMs;
 
-    public static long? Phase(ICombatFrame frame) =>
-        frame.Encounter.CombatElapsedMs is >= 0 and { } ms ? ms % CycleMs : null;
+    public static long? Phase(ICombatFrame frame, long leadMs = 0) =>
+        frame.Encounter.CombatElapsedMs is >= 0 and { } ms ? (ms + Math.Max(0L, leadMs)) % CycleMs : null;
 }

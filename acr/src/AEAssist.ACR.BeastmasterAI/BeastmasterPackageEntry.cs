@@ -81,13 +81,13 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
             })
             .Resolver(ResolverLane.Gcd, "beastmaster-gcd", (frame, context) =>
             {
-                var result = BeastmasterPolicy.Gcd(frame, context, defense, _timeline);
+                var result = BeastmasterPolicy.Gcd(frame, context, defense, _timeline, _timelineSource?.Current);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "bst-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "beastmaster-ogcd", (frame, context) =>
             {
-                var result = BeastmasterPolicy.Ogcd(frame, context, _timeline);
+                var result = BeastmasterPolicy.Ogcd(frame, context, _timeline, _timelineSource?.Current);
                 debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "bst-ogcd", in result);
                 return result;
             });

@@ -18,6 +18,14 @@ internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, lon
 {
     private const int RangeCheckCapacity = 32;
     private readonly Dictionary<(uint ActionId, ulong TargetId), bool> _rangeChecks = new(RangeCheckCapacity);
+    private IMemApiAction? _actions = actions;
+    private Action<ulong, long>? _onLineOfSightBlocked = onLineOfSightBlocked;
+
+    internal void SetActions(IMemApiAction? value, Action<ulong, long>? onLineOfSightBlocked = null)
+    {
+        _actions ??= value;
+        _onLineOfSightBlocked ??= onLineOfSightBlocked;
+    }
 
     public CombatFrameHeader Header { get; private set; }
     public PlayerSnapshot Player { get; private set; }
@@ -48,7 +56,7 @@ internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, lon
 
     public bool? IsActionTargetReachable(ActionCatalogKey action, ulong targetObjectId)
     {
-        if (actions is null || targetObjectId is 0 or 0xE0000000
+        if (_actions is null || targetObjectId is 0 or 0xE0000000
             || FrameQuery.Action(this, action) is not { Availability: Availability.Available, IsUnlocked: true,
                 ResolvedId: > 0 and var actionId, TargetCompatibility: ActionTargetCompatibility.Hostile or ActionTargetCompatibility.Friendly or ActionTargetCompatibility.DeadPartyMember })
             return null;
@@ -59,10 +67,10 @@ internal sealed class FrameView(IMemApiAction? actions = null, Action<ulong, lon
         if (_rangeChecks.Count == RangeCheckCapacity)
             return null;
 
-        var rangeCheck = actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId));
+        var rangeCheck = _actions.CheckActionRange(actionId, ResolvedActionTarget.ForObjectId(targetObjectId));
         // 仅记录 562 视线阻挡以联动选敌切离遮挡目标，不记录 566 超距以免靠近前自锁。
         if (rangeCheck == ActionRangeCheck.LineOfSightBlocked)
-            onLineOfSightBlocked?.Invoke(targetObjectId, Header.SampledAtMs);
+            _onLineOfSightBlocked?.Invoke(targetObjectId, Header.SampledAtMs);
         reachable = rangeCheck == ActionRangeCheck.Ok;
         _rangeChecks.Add(key, reachable);
         return reachable;

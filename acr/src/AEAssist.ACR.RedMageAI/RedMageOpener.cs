@@ -25,7 +25,7 @@ internal static class RedMageOpener
 
     private static PlanStepResult Advance(ICombatFrame frame, IPlanContext context)
     {
-        if (!RedMagePolicy.TryState(frame, out var level, out _))
+        if (!RedMagePolicy.TryState(frame, out var level, out var gauge))
             return PlanStepResult.Complete;
         var custom = RedMagePolicy.ReadBoolSetting(context, RedMageSettings.CustomOpener);
         if (context.StepKey.StartsWith("burst-", StringComparison.Ordinal))
@@ -35,6 +35,14 @@ internal static class RedMageOpener
                 return PlanStepResult.Complete;
             if (frame.Encounter.InCombat != true) return PlanStepResult.Wait;
             var index = int.Parse(context.StepKey.AsSpan(6), System.Globalization.CultureInfo.InvariantCulture);
+            if (index == 0 && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, DualcastStatus) is not > 0)
+                return PlanStepResult.Wait;
+            if (index == 2 && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GrandImpactReadyStatus) is not > 0)
+                return PlanStepResult.Skip;
+            if (index == 5
+                && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, SwiftcastStatus) is not > 0
+                && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, DualcastStatus) is not > 0)
+                return PlanStepResult.Wait;
             var action = Sequence[index];
             if ((action.Key == CorpsACorps.Key && (!RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Corps)
                     || !RedMagePolicy.CanSpendCharge(frame, action, RedMagePolicy.ReadBoolSetting(context, RedMageSettings.ReserveCorps, false))))
@@ -48,6 +56,15 @@ internal static class RedMageOpener
                 || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, ManaficationStatus) > 0
                 || FrameQuery.Action(frame, Manafication.Key)?.CooldownRemainingMs > 80_000))
                 return PlanStepResult.Skip;
+            if (index == 8
+                && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MagickedSwordplayStatus) is not > 0
+                && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, ManaficationStatus) is not > 0)
+            {
+                if (FrameQuery.Action(frame, Manafication.Key)?.CooldownRemainingMs > 100_000)
+                    return PlanStepResult.Wait;
+                if (gauge.BlackMana < 50 || gauge.WhiteMana < 50)
+                    return PlanStepResult.Complete;
+            }
             var self = index is 4 or 6 or 7;
             var gcd = index is 0 or 2 or 5 or 8 or 10 or 12 or 13 or 16 or 19;
             if (!TargetQuery.TryAttackTarget(frame, out var aimed, out var enemy, SpellRange)) return PlanStepResult.Complete;
@@ -76,7 +93,7 @@ internal static class RedMageOpener
         if (context.StepKey == "prepare-acceleration")
         {
             if (!custom || level < 100 || frame.AoeDisabled || frame.BurstDisabled
-                || frame.Encounter.CountdownRemainingMs is not (> 10_000 and <= 15_000)
+                || frame.Encounter.CountdownRemainingMs is not (> 11_000 and <= 15_000)
                 || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, AccelerationStatus) > 0
                 || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, GrandImpactReadyStatus) > 0
                 || !RedMagePolicy.Ready(frame, Acceleration))

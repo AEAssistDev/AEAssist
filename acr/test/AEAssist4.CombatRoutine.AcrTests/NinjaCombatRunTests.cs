@@ -6,7 +6,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -70,15 +70,10 @@ public sealed class NinjaCombatRunTests
     public void JobDefinitionExposesStableFactsHashMatchingOwnFacts()
     {
         var pack = JobCatalog.For(JobId.Ninja)!;
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Ninja.NinjaJobFacts", throwOnError: true)!;
-        var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computed = Assert.IsType<string>(compute.Invoke(null, null));
-
         Assert.Equal("ninja", pack.Id);
         Assert.Equal(JobId.Ninja, pack.Job);
         Assert.Equal(JobGaugeKind.Ninja, pack.GaugeKind);
-        Assert.True(string.Equals(computed, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch: expected '{computed}', actual '{pack.FactsHash}'.");
+        Assert.Equal(AEAssist4.Jobs.Ninja.NinjaJobFacts.ComputeFactsHash(), pack.FactsHash);
     }
 
     [Theory]
@@ -391,7 +386,7 @@ public sealed class NinjaCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.Ninja, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.Ninja, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
                 Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
@@ -445,7 +440,10 @@ public sealed class NinjaCombatRunTests
             harness.Player = new PlayerSnapshot(
                 1, JobId.Ninja, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
                 IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-                IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+                IsDead: false, InCombat: true, CurrentTargetObjectId: 7)
+            {
+                HitboxRadiusYalms = 0.5f
+            };
             harness.CurrentTarget = new CurrentTargetSnapshot(7);
             harness.Entities.Clear();
             harness.Entities.Add(Entity(7, CombatEntityCategory.Hostile, new Vector3(3f, 0f, 0f), 100_000).Snapshot);

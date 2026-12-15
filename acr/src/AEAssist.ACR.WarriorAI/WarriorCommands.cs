@@ -8,6 +8,56 @@ namespace AEAssist.ACR.WarriorAI;
 /// <summary>处理战士手动触发的技能与统一控制面减伤/防击退命名命令。</summary>
 internal static class WarriorCommands
 {
+    public static readonly CommandSpec SpecShirkOtherTank = new(
+        "Shirk 25% enmity to the highest-priority reachable co-tank in combat.",
+        Category: "enmity",
+        UsageExample: "context.InvokeCommand(\"ShirkOtherTank\");");
+
+    public static readonly CommandSpec SpecMitPartyReprisal = new(
+        "Request Reprisal party mitigation within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party.reprisal\");");
+
+    public static readonly CommandSpec SpecMitPartyShakeItOff = new(
+        "Request Shake It Off party barrier within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party.shake_it_off\");");
+
+    public static readonly CommandSpec SpecMitSelfRampart = new(
+        "Request Rampart personal mitigation within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.self.rampart\");");
+
+    public static readonly CommandSpec SpecMitSelfVengeance = new(
+        "Request Vengeance or Damnation personal mitigation within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.self.vengeance\");");
+
+    public static readonly CommandSpec SpecMitSelfBloodwhetting = new(
+        "Request Raw Intuition or Bloodwhetting personal mitigation within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.self.bloodwhetting\");");
+
+    public static readonly CommandSpec SpecMitSelfThrill = new(
+        "Request Thrill of Battle personal HP boost and heal within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.self.thrill\");");
+
+    public static readonly CommandSpec SpecMitSelfHolmgang = new(
+        "Request Holmgang invulnerability within the next oGCD weave window.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.self.holmgang\");");
+
+    public static readonly CommandSpec SpecMitAllyNascentFlash = new(
+        "Request Nascent Flash on the current friendly target or lowest-HP reachable ally.",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.ally.nascent_flash\");");
+
+    public static readonly CommandSpec SpecUtilAntiKb = new(
+        "Request Arm's Length knockback immunity within the next oGCD weave window.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+
     public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context)
     {
         if (frame.Encounter.InCombat != true || !WarriorPolicy.TryLevel(frame, out _)

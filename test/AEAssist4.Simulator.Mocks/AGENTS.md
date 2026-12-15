@@ -1,13 +1,13 @@
 # AEAssist4.Simulator.Mocks — Dalamud/MemApi 离线替身库
 
-纯库，无 `OutputPath`，供 `Simulator`/`CombatRoutine.Tests`/`AcrTests` 共用。引用 Core、Contracts、`Simulation`；Dalamud/Lumina/ImGui/Serilog 为 `Private=false`。无源码子目录；`WorldGameObject.cs` 属 `AEAssist4.Simulation`，其余属 `AEAssist4.Simulator.DalamudMock`。
+纯库，无 `OutputPath`，供 `Simulator`/`CombatRoutine.Tests`/`AcrTests` 共用。引用 Core、Contracts、`Simulation`；Dalamud/Lumina/ImGui/Serilog 为 `Private=false`。无源码子目录；`WorldGameObject.cs` 属 `AEAssist4.Simulation`，其余属 `AEAssist4.Simulator.Mocks`。
 
 ## 直属类型
 
 - 装配：`SimulatorEnvironment` (`EnvironmentMember`/`AdapterVerdict`/`AdapterLedgerEntry`/`NarrowPortBinding`/`FrameworkUpdateSuppression`), `MockDalamudHost`
 - 对象视图 (`WorldGameObject.cs`)：`WorldGameObject`, `WorldCharacter`, `WorldBattleChara`, `WorldPlayerCharacter`, `WorldPartyMember`, `WorldObjects`, `WorldObjectFacts`, `WorldObjectReader`, `WorldCustomizeData`
 - Dalamud：`MockBuddyList`, `MockChatGui`, `MockClientState`, `MockCommandManager`, `MockCondition`, `MockDataManager`, `MockDebouncer`, `MockDtrBar`, `MockDutyState`, `MockFramework`, `MockGameInteropProvider`, `MockJobGauges`, `MockKeyState`, `MockManifest`, `MockObjectTable`, `MockPartyList`, `MockPlayerState`, `MockPluginInterface` (`MockSanitizer`), `MockPluginLog`, `MockTargetManager`, `MockTextureProvider`, `MockToastGui`, `MockUiBuilder`, `MockWindowHost`
-- MemApi：`MockMemApiData`, `MockMemApiDuty`, `MockMemApiIcon`, `MockMemApiJobGauge`, `MockTargetFacts`
+- MemApi：`MockMemApiCombat`, `MockMemApiData`, `MockMemApiDuty`, `MockMemApiIcon`, `MockMemApiJobGauge`, `MockTargetFacts`
 
 ## 环境面与替换边界
 
@@ -17,8 +17,8 @@
 - `SimulatorEnvironment.Ledger` + `SimulatorEnvironment.Ports`：
   - 生产：`IMemApiAura`/`IMemApiClient`/`IMemApiTextures`/`IMemApiTexture`。
   - 窄口子：`IMemApiTarget` 跑生产实现，3 处内存/表读由 `ITargetFacts` (`MockTargetFacts`) 回答。
-  - 整体替身：`IMemApiAction`（世界接管并抑制真 `MemApiAction` 每帧槽）, `IMemApiData`/`IMemApiIcon`/`IMemApiJobGauge`/`IMemApiDuty`。
-  - 无替身：`IMemApiTargetOutline` (`Address==0` 跳过), `IMemApiEnemyActionEffects`/`IMemApiDamageVfx`/`IMemApiCombat`/`IMemApiCountdown`。
+  - 整体替身：`IMemApiAction`（世界接管并抑制真 `MemApiAction` 每帧槽）, `IMemApiCombat`/`IMemApiData`/`IMemApiIcon`/`IMemApiJobGauge`/`IMemApiDuty`。
+  - 无替身：`IMemApiTargetOutline` (`Address==0` 跳过), `IMemApiEnemyActionEffects`/`IMemApiDamageVfx`/`IMemApiCountdown`。
 - `IKeyState` 由 `MockDalamudHost.MockKeyState` 单例替换。
 
 ## 约定与失败模式

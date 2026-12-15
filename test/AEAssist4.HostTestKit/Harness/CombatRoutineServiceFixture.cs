@@ -170,7 +170,7 @@ public sealed class CombatRoutineServiceFixture : ICombatFrameSnapshotSource
     }
     // 把实体表换成给定内容（测试非敌对当前目标、队友等形状）。
     public void SetEntities(params EntitySnapshot[] entities) { ObjectTable.Clear(); ObjectTable.AddRange(entities); }
-    public PlayerSnapshot? ReadPlayer() => new(ActorId, JobId.Bard, 100, default, 0, 100, 100, 10_000, 10_000, IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null, IsDead: false, InCombat: true, CurrentTargetObjectId: Slot);
+    public PlayerSnapshot? ReadPlayer() => new(ActorId, JobId.Bard, 100, default, 0, 100, 100, 10_000, 10_000, IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null, IsDead: false, InCombat: true, CurrentTargetObjectId: Slot) { HitboxRadiusYalms = 0.5f };
     public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count)
     {
         count = ObjectTable.Count;

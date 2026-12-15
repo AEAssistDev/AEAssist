@@ -200,7 +200,11 @@ public sealed record NamedSettingPreset(
     // 预设键（页内唯一；按钮/热键的绑定名）。
     string Key,
     // 要依次应用的 mutation 键。
-    IReadOnlyList<string> MutationKeys);
+    IReadOnlyList<string> MutationKeys)
+{
+    /// <summary>要依次应用的 mutation 键（null 归一化为空列表）。</summary>
+    public IReadOnlyList<string> MutationKeys { get; init; } = MutationKeys ?? [];
+}
 
 /// <summary>宿主渲染并校验的 Standard 控件声明。</summary>
 public sealed record UiControl(

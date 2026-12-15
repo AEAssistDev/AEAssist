@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using AEAssist4.ACR.Common;
@@ -8,7 +7,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Jobs;
 using static AEAssist4.Jobs.RedMage.RedMageJobFacts;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -176,22 +175,38 @@ public sealed class RedMageCombatRunTests
     }
 
     [Fact]
+    public void AoeDisabledDoesNotDeadlockWhenFinisherManaStacksOrComboAreActive()
+    {
+        var attempts = Run(100, enemyCount: 1, duration: 10_000, disableAoe: true, prepare: world =>
+        {
+            world.SetGauge(new(JobGaugeKind.RedMage, 1, null) { RedMage = new(50, 50, 3) });
+        });
+
+        var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).Select(x => x.ActualId).ToArray();
+        Assert.NotEmpty(gcds);
+        Assert.Contains(gcds, id => id is JoltIIIId or VeraeroIIIId or VerthunderIIIId);
+    }
+
+    [Fact]
     public void SustainedShortCooldownWeaveDelay()
     {
+        // 850 咏速下 GCD 为 2450ms，硬读条 1960ms 加 100ms 读条后硬直共占 2060ms（仅余 390ms < 600ms，无插槽）：
+        // 短冷却能力技若在前一发瞬发织入窗刚关闭（剩余 ~700ms）后转好，需跨过整发硬读条并等下一发连续咏唱瞬发 600ms 动画锁结束（~3750ms，同窗第二插槽 ~4350ms <= 4500ms）；
+        // 二剑（1500ms）尾段转好并遇三剑（2200ms）鼓励 + 魔元化双插满载时同理（~3500..4100ms <= 4500ms），且全程总施放次数不减。
         var attempts = Run(100, 1, 295_000, countdownMs: 15_000);
         var delays = new List<string>();
-        foreach (var (id, cooldown) in new[] { (FlecheId, 25_000), (ContreSixteId, 35_000) })
+        foreach (var (id, cooldown, minUses) in new[] { (FlecheId, 25_000, 10), (ContreSixteId, 35_000, 7) })
         {
             var uses = attempts.Where(a => a.ActualId == id).Select(a => a.SubmittedAtMs).ToArray();
-            Assert.True(uses.Length >= 7);
+            Assert.True(uses.Length >= minUses, $"Expected >= {minUses} uses of {id}, actual {uses.Length}.");
             foreach (var (before, after) in uses.Zip(uses.Skip(1)))
             {
                 if (after < 45_000) continue;
                 var delay = after - before - cooldown;
-                if (delay > 2_000) delays.Add($"{id} at {after}: {delay} ms");
+                if (delay > 4_500) delays.Add($"{id} at {after}: {delay} ms");
             }
         }
-        Assert.True(delays.Count == 0, string.Join(", ", delays));
+        Assert.Empty(delays);
     }
 
     [Fact]
@@ -414,9 +429,7 @@ public sealed class RedMageCombatRunTests
         Assert.Equal(JobId.RedMage, pack.Job);
         Assert.Equal(JobGaugeKind.RedMage, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.RedMage.RedMageJobFacts")!;
-        var computedHash = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
-        Assert.Equal(pack.FactsHash, computedHash);
+        Assert.Equal(pack.FactsHash, AEAssist4.Jobs.RedMage.RedMageJobFacts.ComputeFactsHash());
 
         var packageDir = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
         var assemblyPath = Path.Combine(packageDir, PackageFolder + ".dll");
@@ -763,7 +776,7 @@ public sealed class RedMageCombatRunTests
         prepare?.Invoke(world);
 
         using var directory = new TemporaryDirectory();
-        var host = new MockDalamudHost(world, directory.Path);
+        using var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         using var core = CoreEntry.Initialize(services, overrides =>
@@ -850,7 +863,10 @@ public sealed class RedMageCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.RedMage, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+            IsDead: false, InCombat: true, CurrentTargetObjectId: 7)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
         harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
         harness.Gauge = new JobGaugePayload(JobGaugeKind.RedMage, 1, null)
         {
@@ -864,6 +880,7 @@ public sealed class RedMageCombatRunTests
         harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.RedMage, 100, 100_000, 100_000, 10_000, 10_000, false)
         {
             PositionYalms = Vector3.Zero,
+            HitboxRadiusYalms = 0.5f,
             IsTargetable = true
         });
         if (addleAlreadyCovering)

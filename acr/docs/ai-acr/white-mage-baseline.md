@@ -13,7 +13,7 @@
 | 驱散 | `WhiteMageCleanse` 以康复驱散射程内队员可驱散减益 |
 | 玩家控制 | `WhiteMageSettings` 提供 `heal`（自动治疗）、`esuna`（自动康复）与 `moving_lily`（移动蓝花），均默认开启。`delay_caress`（神爱延迟）默认关闭。关闭移动蓝花后，移动中仅在蓝花满 3 朵且血百合未满时主动消耗 1 朵，自动治疗与站定时的策略不变；复活与读条许可在宿主「技能」页配置 |
 
-- **决策优先级（`WhiteMagePolicy`）**：紧急治疗 GCD → 康复驱散 → 常规治疗 GCD → 输出 GCD（`glare4-rescue` → `misery` → `glare4` → `dot-primary` → `dot-secondary` → `lily-blood-feed` → `holy` → `filler` → `dot-movement`）→ 空闲 oGCD（`AllowIdleOgcd` 防止低蓝空闲期卡住法令/神速咏唱）；oGCD 车道优先治疗能力技，空余插槽交输出能力技。
+- **决策优先级（`WhiteMagePolicy`）**：紧急治疗 GCD → 康复驱散 → 常规治疗 GCD → 输出 GCD（`glare4-rescue` → `misery` → `glare4` → `dot-primary` → `dot-secondary` → `lily-blood-feed` → `holy` → `filler` → `dot-movement`）→ 空闲 oGCD（`AllowIdleOgcd` 防止低蓝空闲期卡住法令/神速咏唱）；oGCD lane 优先治疗能力技，空余插槽交输出能力技。
 - **分摊预放**：开启「自动减伤」和「自动治疗」时，普通分摊标记优先放庇护所，连续分摊标记优先放礼仪之铃，无需先掉血。优先放在可达的被点名队友脚下，否则放在自己脚下。明确的分摊标记优先于时间轴多段提示。
 - **避免重复预放**：普通分摊与时间轴或读条指向同一波伤害时，若状态或冷却显示已放出庇护所或礼仪之铃，后续穿插窗口不会为这波伤害再预放另一项。预计命中时间相差不超过 400 毫秒且已知的敌方动作 ID 不冲突时，视为同一波。按血量触发的紧急治疗不受影响。
 - **连续分摊**：若礼仪之铃处于冷却且未在场，优先使用节制，100 级获得前置状态后默认在下一个穿插窗口使用神爱抚。开启「神爱延迟」后，改为等自身周围 20 米内至少 3 人血量不高于 80% 时再使用神爱抚。节制也不可用时沿用原团减判断。

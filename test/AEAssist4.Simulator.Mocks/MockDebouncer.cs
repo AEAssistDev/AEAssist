@@ -1,35 +1,83 @@
+using AEAssist4.Framework.Services;
 using Dalamud.Utility;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
-// IDebouncer 的模拟实现：每次 Debounce 重置定时器，延迟到期后执行一次动作。
-public sealed class MockDebouncer(TimeSpan delay, Action action) : IDebouncer
+// IDebouncer 的确定性模拟实现：锚定虚拟时钟并在 MockFramework.TriggerFrame 上单线程触发，不走 ThreadPool。
+public sealed class MockDebouncer : IDebouncer
 {
-    private CancellationTokenSource? _pending;
+    private readonly TimeSpan _delay;
+    private readonly Action _action;
+    private readonly IClock? _clock;
+    private readonly MockFramework? _framework;
+    private readonly object _sync = new();
+    private long _dueAtMs;
+    private bool _isPending;
+    private bool _disposed;
 
-    public bool IsPending => _pending != null;
+    public MockDebouncer(TimeSpan delay, Action action, IClock? clock = null, MockFramework? framework = null)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        _delay = delay;
+        _action = action;
+        _clock = clock;
+        _framework = framework;
+    }
+
+    public bool IsPending
+    {
+        get
+        {
+            lock (_sync)
+                return _isPending && !_disposed;
+        }
+    }
 
     public void Debounce()
     {
-        Cancel();
-        var cts = new CancellationTokenSource();
-        _pending = cts;
-        _ = Task.Run(async () =>
+        lock (_sync)
         {
-            try { await Task.Delay(delay, cts.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
-            if (_pending != cts)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            CancelLocked();
+            var delayMs = Math.Max(0L, (long)Math.Ceiling(_delay.TotalMilliseconds));
+            _dueAtMs = (_clock?.ElapsedMs ?? 0L) + delayMs;
+            _isPending = true;
+        }
+    }
+
+    public void FlushIfDue(long nowMs)
+    {
+        lock (_sync)
+        {
+            if (!_isPending || _disposed || nowMs < _dueAtMs)
                 return;
-            _pending = null;
-            action();
-        });
+            _isPending = false;
+        }
+
+        _action();
     }
 
     public void Cancel()
     {
-        _pending?.Cancel();
-        _pending = null;
+        lock (_sync)
+            CancelLocked();
     }
 
-    public void Dispose() => Cancel();
+    public void Dispose()
+    {
+        lock (_sync)
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            CancelLocked();
+        }
+
+        _framework?.UnregisterDebouncer(this);
+    }
+
+    private void CancelLocked()
+    {
+        _isPending = false;
+    }
 }

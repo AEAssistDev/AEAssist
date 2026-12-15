@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -74,11 +73,8 @@ public sealed class GunbreakerCombatRunTests
     public void FactsHashMatchesComputedFacts()
     {
         var pack = JobCatalog.For(JobId.Gunbreaker)!;
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts", throwOnError: true)!;
-        var compute = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computed = Assert.IsType<string>(compute.Invoke(null, null));
-        Assert.True(string.Equals(computed, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch. Expected '{computed}', actual '{pack.FactsHash}'.");
+        Assert.Equal(AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts.ComputeFactsHash(), pack.FactsHash);
+        Assert.Matches("^[0-9a-f]{64}$", pack.FactsHash);
     }
 
     [Fact]
@@ -362,7 +358,7 @@ public sealed class GunbreakerCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                    JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(distance, 0, 0), 100_000).Snapshot },
                 Statuses = covered ? new[] { new StatusSnapshot(Enemy, ReprisalStatus, 11, 5000, 1) } : Array.Empty<StatusSnapshot>(),
@@ -397,7 +393,7 @@ public sealed class GunbreakerCombatRunTests
             var frame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
-                Player = default(PlayerSnapshot) with { JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100 },
+                Player = default(PlayerSnapshot) with { JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, HitboxRadiusYalms = 0.5f },
                 Statuses = statusId == 0 ? Array.Empty<StatusSnapshot>() : new[] { new StatusSnapshot(1, statusId, 1, statusRemaining, 1) },
                 ActionStates = entries.Select(entry => default(ActionStateSnapshot) with
                 {
@@ -491,7 +487,7 @@ public sealed class GunbreakerCombatRunTests
                     Header = new(sampledAtMs, 1, 1),
                     Player = default(PlayerSnapshot) with
                     {
-                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100_000, MaxHp = 100_000
+                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100_000, MaxHp = 100_000, HitboxRadiusYalms = 0.5f
                     },
                     Entities = new[] { boss },
                     Statuses = statuses,
@@ -557,7 +553,9 @@ public sealed class GunbreakerCombatRunTests
                         ObjectId = 1,
                         Level = 100,
                         CurrentHp = hpPercent * 1_000,
-                        MaxHp = 100_000
+                        MaxHp = 100_000,
+                        PositionYalms = Vector3.Zero,
+                        HitboxRadiusYalms = 0.5f
                     },
                     Entities = new[]
                     {
@@ -631,7 +629,7 @@ public sealed class GunbreakerCombatRunTests
                     Header = new(500, 1, 1),
                     Player = default(PlayerSnapshot) with
                     {
-                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero
+                        JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                     },
                     Entities = new[] { Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot },
                     Statuses = statuses,
@@ -736,16 +734,19 @@ public sealed class GunbreakerCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.Gunbreaker, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+            IsDead: false, InCombat: true, CurrentTargetObjectId: 7)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
         harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
         harness.Party.Clear();
         harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.Gunbreaker, 100, 100_000, 100_000, 10_000, 10_000, false)
         {
-            PositionYalms = Vector3.Zero, IsTargetable = true
+            PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f, IsTargetable = true
         });
         harness.Party.Add(new PartyMemberSnapshot(2, 2, JobId.Warrior, 100, 70_000, 100_000, 10_000, 10_000, false)
         {
-            Role = JobRole.Tank, PositionYalms = new Vector3(2, 0, 0), IsTargetable = true
+            Role = JobRole.Tank, PositionYalms = new Vector3(2, 0, 0), HitboxRadiusYalms = 0.5f, IsTargetable = true
         });
         harness.ConfigureActions(catalog.Entries.Select(static e =>
             new ActionSamplerEntry(e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution)).ToArray());

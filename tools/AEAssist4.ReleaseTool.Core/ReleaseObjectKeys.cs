@@ -29,7 +29,4 @@ public static class ReleaseObjectKeys
 
     public static string IndexUrl(string bucket, string region, string prefix)
         => $"https://{bucket}.cos.{region}.myqcloud.com/{IndexKey(prefix)}";
-
-    public static string VersionManifestUrl(string bucket, string region, string prefix, string version)
-        => $"https://{bucket}.cos.{region}.myqcloud.com/{ManifestKey(prefix, version)}";
 }

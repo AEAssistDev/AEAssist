@@ -146,6 +146,19 @@ public sealed class BardControl
         _dotSuppressUntilMs = long.MinValue;
     }
 
+    /// <summary>团灭脱战或会话重置时清理单轮战斗内的限时抑制、命令覆盖与挂起请求（保留用户面板设置）。</summary>
+    public void ResetPull()
+    {
+        ClearTimedSuppression();
+        _dotModeOverride = BardDotMode.Default;
+        _holdApexOverride = null;
+        _ignoredBannedMask = 0;
+        _bannedMask = _lastSettingsBannedMask;
+        ClearDefensiveRequest();
+        ClearPotionRequest();
+        ClearSongCutRequest();
+    }
+
     /// <summary>恢复默认控制状态：恢复 DoT 模式、清空限时抑制、清空命令覆盖与当前禁用掩码。</summary>
     public void RestoreDefaults()
     {
@@ -173,16 +186,33 @@ public sealed class BardControl
         _requestedDefensiveUntilMs = until;
     }
 
-    /// <summary>检查当前是否存在有效期内的时间轴防御请求。</summary>
-    public bool TryTakeRequestedDefensive(long nowMs, out BardAction action)
+    /// <summary>查看当前是否存在有效期内的时间轴防御请求（过期时顺带清理时间戳）。</summary>
+    public bool TryPeekRequestedDefensive(long nowMs, out BardAction action)
     {
-        if (_requestedDefensiveUntilMs != long.MinValue && _requestedDefensiveUntilMs > nowMs)
+        if (_requestedDefensiveUntilMs != long.MinValue)
         {
-            action = _requestedDefensive;
-            return true;
+            if (_requestedDefensiveUntilMs > nowMs)
+            {
+                action = _requestedDefensive;
+                return true;
+            }
+
+            _requestedDefensiveUntilMs = long.MinValue;
         }
 
         action = default;
+        return false;
+    }
+
+    /// <summary>认领并清除当前有效期内的时间轴防御请求。</summary>
+    public bool TryTakeRequestedDefensive(long nowMs, out BardAction action)
+    {
+        if (TryPeekRequestedDefensive(nowMs, out action))
+        {
+            _requestedDefensiveUntilMs = long.MinValue;
+            return true;
+        }
+
         return false;
     }
 

@@ -5,7 +5,7 @@ namespace AEAssist4.ReleaseTool.Core;
 // 从 OSS staging + 已构建 ACR 目录生成自动更新清单；校验路径、哈希与 ACR 包结构。
 public static partial class ReleaseManifestBuilder
 {
-    private static readonly string[] AllowedAcrExtensions = [".dll", ".json"];
+    private static readonly string[] AllowedAcrExtensions = [".dll", ".json", ".pdb"];
 
     public static ReleaseBuildResult Build(
         ReleaseBuildOptions options,

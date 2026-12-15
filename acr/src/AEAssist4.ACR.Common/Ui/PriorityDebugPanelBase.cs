@@ -16,13 +16,18 @@ namespace AEAssist4.ACR.Common;
 public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
 {
     private readonly PriorityDebugSnapshot _snapshot;
+    private readonly (long SampledAtMs, long OriginMs, string? Text)[] _timestampCache;
     private UiToastState _copyTraceToast;
     private long _traceOriginMs = long.MinValue;
+    private int _timestampCacheNext;
+    private string? _cachedCopyLabelSource;
+    private string _cachedCopyButtonLabel = string.Empty;
 
     /// <summary>初始化调试面板基类。</summary>
     protected PriorityDebugPanelBase(int traceCapacity = 24)
     {
         _snapshot = new PriorityDebugSnapshot(traceCapacity);
+        _timestampCache = new (long, long, string?)[Math.Max(1, traceCapacity)];
     }
 
     /// <inheritdoc />
@@ -138,7 +143,11 @@ public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
             }
         }
 
-        if (_snapshot.TraceCount > 0)
+        if (_snapshot.TraceCount == 0)
+        {
+            _traceOriginMs = long.MinValue;
+        }
+        else
         {
             UiLayout.Spacer();
             var traces = _snapshot.Traces;
@@ -156,23 +165,47 @@ public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
             for (var i = traces.Length - 1; i >= 0; i--)
             {
                 ref readonly var entry = ref traces[i];
-                var ts = FormatTraceTimestamp(entry.SampledAtMs, _traceOriginMs);
-                var laneColor = entry.Lane switch
+                var ts = GetCachedTraceTimestamp(entry.SampledAtMs, _traceOriginMs);
+                var (laneLabel, laneColor) = entry.Lane switch
                 {
-                    ResolverLane.Gcd => UiColors.StateRunning,
-                    ResolverLane.Ogcd => UiColors.Highlight,
-                    _ => UiColors.Warning,
+                    ResolverLane.Always => ("Always", UiColors.Warning),
+                    ResolverLane.Gcd => ("Gcd", UiColors.StateRunning),
+                    ResolverLane.Ogcd => ("Ogcd", UiColors.Highlight),
+                    ResolverLane.Pull => ("Pull", UiColors.Warning),
+                    _ => ("Unknown", UiColors.Warning),
                 };
-                MetricGrid.TraceRow(ts, entry.Lane.ToString(), entry.RuleId, entry.ActionKey.Value, laneColor);
+                MetricGrid.TraceRow(ts, laneLabel, entry.RuleId, entry.ActionKey.Value, laneColor);
             }
         }
 
         DrawExtra(context);
     }
 
+    private string GetCachedTraceTimestamp(long sampledAtMs, long originMs)
+    {
+        for (var i = 0; i < _timestampCache.Length; i++)
+        {
+            ref readonly var slot = ref _timestampCache[i];
+            if (slot.Text is not null && slot.SampledAtMs == sampledAtMs && slot.OriginMs == originMs)
+                return slot.Text;
+        }
+
+        var formatted = FormatTraceTimestamp(sampledAtMs, originMs);
+        _timestampCache[_timestampCacheNext] = (sampledAtMs, originMs, formatted);
+        _timestampCacheNext = (_timestampCacheNext + 1) % _timestampCache.Length;
+        return formatted;
+    }
+
     private void DrawCopyTraceControls(IAcrPanelContext context, ReadOnlySpan<DecisionTraceEntry> traces, long nowMs)
     {
-        if (ScaledButton.Small($"{context.Resolve("combat.debug_copy_trace")}##copy-trace")) // 复制轨迹
+        var copyLabel = context.Resolve("combat.debug_copy_trace"); // 复制轨迹
+        if (!ReferenceEquals(copyLabel, _cachedCopyLabelSource) && !string.Equals(copyLabel, _cachedCopyLabelSource, StringComparison.Ordinal))
+        {
+            _cachedCopyLabelSource = copyLabel;
+            _cachedCopyButtonLabel = string.Concat(copyLabel, "##copy-trace");
+        }
+
+        if (ScaledButton.Small(_cachedCopyButtonLabel))
         {
             ImGui.SetClipboardText(BuildTraceCopyText(traces, _traceOriginMs));
             _copyTraceToast.Show(context.Resolve("combat.copied_toast"), nowMs); // 已复制

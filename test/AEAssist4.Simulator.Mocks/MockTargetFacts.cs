@@ -2,7 +2,7 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Simulation;
 using Dalamud.Game.ClientState.Objects.Types;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // `ITargetFacts` 在模拟环境下的实现：三个事实里的一个从世界实体读，两个由场景声明。
 //

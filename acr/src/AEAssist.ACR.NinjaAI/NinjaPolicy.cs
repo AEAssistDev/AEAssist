@@ -15,7 +15,8 @@ internal sealed class NinjaPolicy
     private const long ProcMarginMs = 250;
     private const long SuitonPrepLeadMs = 14_000;
     private const long PrePullMudraLeadMs = 3_500;
-    private const long PrePullSuitonReleaseMs = 1_600;
+    private const long PrePullSuitonReleaseMs = 1_300;
+    private const long CountdownCancelThresholdMs = 1_000;
     private const long BurstHoldWindowMs = 8_500;
     private const long BurstHoldArriveThresholdMs = 1_500;
 
@@ -35,11 +36,13 @@ internal sealed class NinjaPolicy
 
     private MudraGoal _mudraGoal;
     private long _stationarySinceMs = long.MaxValue;
+    private long? _lastPrePullCountdownMs;
 
     public void Reset()
     {
         _mudraGoal = MudraGoal.None;
         _stationarySinceMs = long.MaxValue;
+        _lastPrePullCountdownMs = null;
     }
 
     public void Observe(ICombatFrame frame)
@@ -49,11 +52,36 @@ internal sealed class NinjaPolicy
         else if (_stationarySinceMs == long.MaxValue)
             _stationarySinceMs = frame.Header.SampledAtMs;
 
-        // 取消倒计时后双方仍脱战时宿主不再调度 GCD，不能等到下次结印才清理旧意图。
-        if (_mudraGoal != MudraGoal.None && frame.Encounter.InCombat != true
-            && frame.ExecutionWindow.PrePullOpenMs is not > 0 && frame.Encounter.CountdownRemainingMs is not > 0
-            && !FrameQuery.IsCurrentTargetInCombat(frame))
-            _mudraGoal = MudraGoal.None;
+        if (frame.Encounter.InCombat == true)
+        {
+            _lastPrePullCountdownMs = null;
+            return;
+        }
+
+        if (frame.Encounter.CountdownRemainingMs is > 0 and var activeCountdown)
+        {
+            _lastPrePullCountdownMs = activeCountdown;
+            return;
+        }
+
+        if (frame.Encounter.CountdownRemainingMs is 0)
+        {
+            _lastPrePullCountdownMs = 0;
+            return;
+        }
+
+        if (_lastPrePullCountdownMs is > CountdownCancelThresholdMs)
+        {
+            Reset();
+            return;
+        }
+
+        // 取消倒计时后双方仍脱战且无激活结印时宿主不再调度 GCD，不能等到下次结印才清理旧意图。
+        if (_mudraGoal != MudraGoal.None
+            && frame.ExecutionWindow.PrePullOpenMs is not > 0
+            && !FrameQuery.IsCurrentTargetInCombat(frame)
+            && !HasStatus(frame, MudraStatus))
+            Reset();
     }
 
     public ResolverResult Pull(ICombatFrame frame, IResolverContext? context = null)
@@ -96,6 +124,8 @@ internal sealed class NinjaPolicy
         var withinMeleeRange = distance is <= MeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
 
+        Observe(frame);
+
         // 倒计时预备水遁开怪：仅在启用倒计时开关且面对首领/木桩时于开怪前结印释放。
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown && target is not { InCombat: true })
         {
@@ -123,11 +153,12 @@ internal sealed class NinjaPolicy
             return ResolverResult.NoDecision;
         }
 
-        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame))
         {
-            if (_mudraGoal == MudraGoal.Suiton && HasStatus(frame, MudraStatus)
+            if (_mudraGoal == MudraGoal.Suiton && _lastPrePullCountdownMs is <= CountdownCancelThresholdMs
+                && HasStatus(frame, MudraStatus)
                 && SettingQuery.ReadBoolOrDefault(context, NinjaSettings.CountdownPull, true)
-                && target is { InCombat: true } and ({ IsBoss: true } or { IsDummy: true }))
+                && target is ({ IsBoss: true } or { IsDummy: true }))
                 return ContinuePrePullSuiton(frame, level, target, distance, hostile, 0);
             if (!HasStatus(frame, MudraStatus))
                 _mudraGoal = MudraGoal.None;
@@ -782,8 +813,7 @@ internal sealed class NinjaPolicy
 
     private static bool HasTargetDebuff(ICombatFrame frame, EntitySnapshot? target, uint statusId) =>
         target is { } enemy
-        && FrameQuery.Status(frame, enemy.ObjectId, statusId) is { RemainingMs: null or > 0 } status
-        && status.SourceObjectId == frame.Player.ObjectId;
+        && FrameQuery.OwnedStatusRemaining(frame, enemy.ObjectId, statusId) is > 0;
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;

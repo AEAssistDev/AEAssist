@@ -3,7 +3,7 @@ using Dalamud.Game.Gui.Dtr;
 using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // 离线保留 DTR 条目和点击回调，供模拟器和宿主测试观察。
 internal sealed class MockDtrBar : IDtrBar

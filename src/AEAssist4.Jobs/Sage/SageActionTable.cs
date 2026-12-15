@@ -186,18 +186,18 @@ public static class SageActionTable
                 AppliedStatuses = [SelfStatus(EukrasiaStatus, int.MaxValue)]
             },
             Spell(Diagnosis, 2, 400, 1500),
-            EukrasianSpell(EukrasianDiagnosis, EukrasiaLevel, 800, HealRange) with
+            EukrasianSpell(EukrasianDiagnosis, EukrasiaLevel, 900, HealRange) with
             {
                 AppliedStatuses = [new(EukrasianDiagnosisStatus, 30_000)]
             },
             Spell(Prognosis, 10, 700, 2000),
-            EukrasianSpell(EukrasianPrognosis, EukrasiaLevel, 800, 0) with
+            EukrasianSpell(EukrasianPrognosis, EukrasiaLevel, 900, 0) with
             {
                 AppliedStatuses = [SelfStatus(EukrasianPrognosisStatus, 30_000)],
                 ReplacementInto = EukrasianPrognosisIIId,
                 ReplacementMinLevel = EukrasianPrognosisIILevel
             },
-            EukrasianSpell(EukrasianPrognosis, EukrasianPrognosisIILevel, 800, 0, EukrasianPrognosisIIId) with
+            EukrasianSpell(EukrasianPrognosis, EukrasianPrognosisIILevel, 900, 0, EukrasianPrognosisIIId) with
             {
                 AppliedStatuses = [SelfStatus(EukrasianPrognosisStatus, 30_000)]
             },

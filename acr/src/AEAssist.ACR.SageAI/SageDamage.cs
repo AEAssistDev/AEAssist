@@ -12,12 +12,12 @@ namespace AEAssist.ACR.SageAI;
 /// <summary>以零分配纯优先级规则链、时间轴前瞻与团辅对齐裁决贤者伤害 GCD 与 oGCD。</summary>
 internal static class SageDamage
 {
-    private const long DotRefreshMs = 3600;
+    private const long DotRefreshMs = 4500;
     private const long DotMovementRefreshMs = 7500;
     private const long OpenerBurstMs = 5000;
     private const long PhlegmaNearCapMs = 2600;
     private const long PhlegmaOpenerPoolMs = 7000;
-    private const long PsycheBurstPoolMs = 5000;
+    private const long PsycheBurstPoolMs = 10_000;
     private const long FightEndDumpMs = 10_000;
     private const long DowntimeDumpMs = 4_000;
     private const long MinDotLife94Ms = 13_500;
@@ -104,6 +104,7 @@ internal static class SageDamage
         var dyskrasiaValue = dyskrasiaSpec?.Potency * dyskrasiaHits ?? 0;
         var dosisPotency = dosisSpec?.Potency ?? 0;
 
+        var gcdLeadMs = Math.Max(0L, frame.ExecutionWindow.GcdRemainingMs ?? 0);
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
         var nextDowntimeInMs = timeline.NextDowntimeInMs(timelineNowMs);
         // 均衡时基础失衡不可用，变招按自身范围判断，即使此时已丢失主目标。
@@ -112,12 +113,19 @@ internal static class SageDamage
             && nextDowntimeInMs >= MinDotLifeDowntimeMs
             && SageActionTable.Resolve(EukrasianDyskrasia, level) is { } eDyskArea
             && CountEnemiesNeedingStatus(frame, frame.Player.PositionYalms, eDyskArea.AoeRadiusYalms,
-                EukrasianDyskrasiaStatus, DotRefreshMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs) >= 3;
+                EukrasianDyskrasiaStatus, DotRefreshMs + gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs) >= 3;
 
         if (!hasTarget)
         {
-            if (eukrasia && canUseAoeDot && CastEukrasianDyskrasia(frame) is { } eDyskNoTarget)
+            if (eukrasia
+                && !frame.AoeDisabled
+                && level >= EukrasianDyskrasiaLevel
+                && CountHits(frame, frame.Player.PositionYalms, DyskrasiaRadius) >= 1
+                && CastEukrasianDyskrasia(frame) is { } eDyskNoTarget)
+            {
                 return eDyskNoTarget;
+            }
+
             if (!eukrasia && dyskrasiaHits >= 2 && dyskrasiaValue >= dosisPotency && CanCastBase(frame, Dyskrasia, eukrasia))
                 return IntentBuild.Gcd(Dyskrasia.Key, ActionTarget.Self);
             return ResolverResult.NoDecision;
@@ -133,13 +141,13 @@ internal static class SageDamage
         var maintainPrimaryDot = (target.IsBoss == true || target.IsDummy == true || dyskrasiaHits < 3)
             && dotStatusId != 0
             && ShouldApplyDot(in target, dotRemaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs);
-        var shouldRefreshPrimaryDot = maintainPrimaryDot && dotRemaining <= DotRefreshMs;
+        var shouldRefreshPrimaryDot = maintainPrimaryDot && dotRemaining <= DotRefreshMs + gcdLeadMs;
 
         ulong secondaryDotId = 0;
         if (!shouldRefreshPrimaryDot && !canUseAoeDot && dotStatusId != 0)
         {
             secondaryDotId = FindSecondaryDotTarget(
-                frame, target.ObjectId, dotStatusId, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs);
+                frame, target.ObjectId, dotStatusId, gcdLeadMs, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs);
         }
 
         // 已处于均衡状态时优先消费掉，先打均衡失衡（3+ 目标），其次均衡注药（主目标或副目标）。
@@ -154,12 +162,12 @@ internal static class SageDamage
         var waitingForCycleSupport = hasPartyBuffer
             && !hasPartySupport
             && frame.Encounter.CombatElapsedMs is >= 0 and var elapsed
-            && (elapsed % RaidBuffQuery.CycleMs) < OpenerBurstMs;
+            && ((elapsed + gcdLeadMs) % RaidBuffQuery.CycleMs) < OpenerBurstMs;
         var inTimelineBurst = timeline.HasBurstWindows
-            && timeline.CurrentAllowedBurstEndMs(timelineNowMs) is not null
+            && timeline.CurrentAllowedBurstEndMs(timelineNowMs + gcdLeadMs) is not null
             && !waitingForCycleSupport;
         var inBurstNow = hasPartySupport || inTimelineBurst;
-        var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, inTimelineBurst, waitingForCycleSupport);
+        var nextBurstInMs = EstimateNextBurstInMs(frame, timeline, timelineNowMs, inTimelineBurst, waitingForCycleSupport, gcdLeadMs);
 
         // 发炎：2 层充能 40s，入团辅吃双层增伤，平时只在满层或即将满层时泄 1 层防溢出。
         var phlegmaReady = !frame.AoeDisabled
@@ -187,7 +195,7 @@ internal static class SageDamage
         var pneumaUsable = !eukrasia && level >= PneumaLevel && CanCastOnTarget(frame, Pneuma, nativeTarget);
         var pneumaSpec = pneumaUsable ? SageActionTable.Resolve(Pneuma, level) : null;
         var pneumaHits = pneumaSpec is { } pSpec ? CountPneumaHits(frame, target, pSpec) : 0;
-        // 单体与注药 III 同威力，保留给治疗车道处理群伤。
+        // 单体与注药 III 同威力，保留给治疗侧处理群伤。
         var shouldCastPneumaBurst = pneumaHits >= 2 && (inBurstNow || fightRemainingMs <= FightEndDumpMs || nextDowntimeInMs <= DowntimeDumpMs || (!hasPartyBuffer && !timeline.HasBurstWindows));
         var shouldCastPneumaAny = pneumaHits >= 2 && !shouldCastPneumaBurst && nextBurstInMs > 20_000;
 
@@ -201,7 +209,7 @@ internal static class SageDamage
 
         var shouldCastDyskrasiaAoe = !eukrasia && dyskrasiaHits >= 2 && dyskrasiaValue > dosisPotency && CanCastBase(frame, Dyskrasia, eukrasia);
         var canCastDosis = !eukrasia && CanCastBaseOnTarget(frame, Dosis, nativeTarget, eukrasia);
-        var canCastEukrasia = !eukrasia && level >= EukrasiaLevel && CanCast(frame, Eukrasia);
+        var canCastEukrasia = !eukrasia && level >= EukrasiaLevel && (frame.Player.CurrentMp ?? 10_000u) >= 400u && CanCast(frame, Eukrasia);
 
         var shouldStartEukrasianDyskrasia = canCastEukrasia && canUseAoeDot;
         var shouldStartPrimaryDot = canCastEukrasia && !shouldStartEukrasianDyskrasia && shouldRefreshPrimaryDot;
@@ -311,6 +319,10 @@ internal static class SageDamage
         if (charges >= maxCharges)
             return nextBurstInMs > PhlegmaOpenerPoolMs;
 
+        // 团辅在 2 个 GCD 内即开启时短暂保留最后 1 层发炎以吃满团辅增伤。
+        if (nextBurstInMs is > 0 and <= 5_000 && fightRemainingMs > nextBurstInMs + 5_000 && nextDowntimeInMs > nextBurstInMs + 5_000)
+            return false;
+
         // 单层即将回满 2 层时立刻打一发防止冷却停转；或者下一个爆发 > 42s（打掉也能完整攒回 2 层）。
         if (nextChargeMs <= PhlegmaNearCapMs)
             return true;
@@ -328,15 +340,16 @@ internal static class SageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool inTimelineBurst,
-        bool waitingForCycleSupport)
+        bool waitingForCycleSupport,
+        long queueLeadMs = 0)
     {
         if (waitingForCycleSupport && frame.Encounter.CombatElapsedMs is >= 0 and var elapsedNow)
-            return OpenerBurstMs - (elapsedNow % RaidBuffQuery.CycleMs);
+            return OpenerBurstMs - ((elapsedNow + queueLeadMs) % RaidBuffQuery.CycleMs);
 
         if (timeline.HasBurstWindows)
-            return inTimelineBurst ? 0 : timeline.NextAllowedBurstInMs(timelineNowMs);
+            return inTimelineBurst ? 0 : timeline.NextAllowedBurstInMs(timelineNowMs + queueLeadMs);
 
-        var elapsed = frame.Encounter.CombatElapsedMs;
+        var elapsed = frame.Encounter.CombatElapsedMs is { } raw ? raw + queueLeadMs : (long?)null;
         if (elapsed is >= 0 and < OpenerBurstMs)
             return OpenerBurstMs - elapsed.Value;
 
@@ -386,6 +399,7 @@ internal static class SageDamage
         ICombatFrame frame,
         ulong primaryId,
         uint dotStatusId,
+        long gcdLeadMs,
         AcrTimelineView timeline,
         long timelineNowMs,
         long fightRemainingMs,
@@ -410,7 +424,7 @@ internal static class SageDamage
                 continue;
 
             var remaining = FrameQuery.OwnedStatusRemaining(frame, candidate.ObjectId, dotStatusId) ?? 0;
-            if (remaining > DotRefreshMs)
+            if (remaining > DotRefreshMs + gcdLeadMs)
                 continue;
             if (!ShouldApplyDot(in candidate, remaining, timeline, timelineNowMs, fightRemainingMs, nextDowntimeInMs, minDotLifeMs))
                 continue;

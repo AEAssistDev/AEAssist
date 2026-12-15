@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Localization;
 using Dalamud.Bindings.ImGui;
@@ -5,7 +6,6 @@ using Dalamud.Interface.Utility.Raii;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
-using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
@@ -13,60 +13,33 @@ using AEAssist4.ImGuiEx.Primitives;
 namespace AEAssist4.CombatRoutine;
 
 /// <summary>
-/// ACR 作者面板的控件渲染器与辅助方法。全部 static，无状态（除缺失标签诊断缓存）。
+/// ACR 作者面板的控件渲染器与辅助方法。运行状态与分组/热键角标缓存归属 <see cref="RotationUiService"/> 实例与会话。
 /// 从 CombatRoutineModule 中提取，便于独立测试和复用。
 /// </summary>
 internal static class AcrComponentRenderer
 {
-    private const int MissingLabelDiagnosticCapacity = 32;
-    private const long RejectionDisplayDurationMs = 2_500;
-    private static readonly HashSet<string> MissingLabelKeys = new(StringComparer.Ordinal);
-    private static readonly Queue<string> MissingLabelOrder = new();
-    private static RejectionNotice? _lastRejection;
+    // 无 DI 容器启动的纯单元测试回退服务实例；生产与集成环境均走会话关联的 RotationUiService 实例。
+    private static readonly RotationUiService DetachedFallbackUiService = new();
 
-    private readonly record struct RejectionNotice(
-        PackageSessionKey SessionKey,
-        string ControlKey,
-        string MessageKey,
-        long ExpiresAtMs);
+    private static RotationUiService ResolveUiService(IRotationUiSession? ui = null) =>
+        RotationUiService.TryGetOwnerService(ui)
+        ?? App.GetService<IRotationUiService>() as RotationUiService
+        ?? DetachedFallbackUiService;
 
     /// <summary>记录一次作者控件/按钮被拒绝的提示，保持 2500ms。</summary>
-    internal static void RecordRejection(PackageSessionKey sessionKey, string controlKey, string messageKey, long nowMs)
-        => _lastRejection = new(sessionKey, controlKey, messageKey, nowMs + RejectionDisplayDurationMs);
+    internal static void RecordRejection(PackageSessionKey sessionKey, string controlKey, string messageKey, long nowMs, IRotationUiSession? ui = null)
+        => ResolveUiService(ui).RecordRejectionNotice(sessionKey, controlKey, messageKey, nowMs);
 
     /// <summary>查询指定控件当前尚未过期的拒绝提示键；已过期或无记录时返回 null。</summary>
-    internal static string? ActiveRejectionMessageKey(PackageSessionKey sessionKey, string controlKey, long nowMs)
-    {
-        if (_lastRejection is not { } notice)
-            return null;
-        if (notice.SessionKey != sessionKey || !string.Equals(notice.ControlKey, controlKey, StringComparison.Ordinal))
-            return null;
-        return nowMs < notice.ExpiresAtMs ? notice.MessageKey : null;
-    }
+    internal static string? ActiveRejectionMessageKey(PackageSessionKey sessionKey, string controlKey, long nowMs, IRotationUiSession? ui = null)
+        => ResolveUiService(ui).GetActiveRejectionMessageKey(sessionKey, controlKey, nowMs);
 
     /// <summary>清空拒绝提示状态（供单元测试隔离）。</summary>
-    internal static void ClearRejectionForTests() => _lastRejection = null;
-
-    /// <summary>渲染 ACR 声明式控件列表。</summary>
-    public static void DrawComponents(IRotationUiSession ui, IReadOnlyList<Contracts.UiControl> definitions, bool settings, IBindingDispatcher dispatcher, IClock? clock = null)
+    internal static void ClearRejectionForTests(IRotationUiSession? ui = null)
     {
-        var snapshot = settings ? ui.Snapshot.Settings : ui.Snapshot.Controls;
-        // 热键贴行：只有 Mutation 档查得出来（它写的是一个设置）。`settings == true` 的私有设置页不显示——
-        // 那里是"调参"，不是"打的时候要按的东西"。
-        IReadOnlyDictionary<string, IReadOnlyList<string>> chords = settings
-            ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-            : HotkeyBindingIndex.ChordsByControl(ui.Definition, key => HotkeyFormatter.Format(ui.ReadHotkey(key).Chord));
-        foreach (var section in UiSections.Group(definitions))
-        {
-            // 段标题只是分隔与标签，不折叠：20 行控件分四段折叠是负收益（多四次点击换 20 行显隐）。
-            if (section.Key is { } key)
-            {
-                UiLayout.Divider();
-                UiText.Disabled(LocalizeLabel(key));
-            }
-            foreach (var definition in section.Controls)
-                DrawOne(ui, snapshot, definition, settings, dispatcher, chords, clock);
-        }
+        RotationUiService.TryGetOwnerService(ui)?.ClearRejectionNotice();
+        (App.GetService<IRotationUiService>() as RotationUiService)?.ClearRejectionNotice();
+        DetachedFallbackUiService.ClearRejectionNotice();
     }
 
     /// <summary>按分段将 ACR 声明式控件分组渲染到独立 <see cref="Card"/> 容器中。</summary>
@@ -83,14 +56,13 @@ internal static class AcrComponentRenderer
             return;
 
         var snapshot = settings ? ui.Snapshot.Settings : ui.Snapshot.Controls;
-        IReadOnlyDictionary<string, IReadOnlyList<string>> chords = settings
-            ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
-            : HotkeyBindingIndex.ChordsByControl(ui.Definition, key => HotkeyFormatter.Format(ui.ReadHotkey(key).Chord));
+        var chords = RotationUiService.GetCachedControlChords(ui, settings);
+        var sections = RotationUiService.GetCachedSections(ui, definitions);
 
-        var sectionIndex = 0;
-        foreach (var section in UiSections.Group(definitions))
+        for (var sectionIndex = 0; sectionIndex < sections.Count; sectionIndex++)
         {
-            var title = section.Key is { } key ? LocalizeLabel(key) : fallbackTitle;
+            var section = sections[sectionIndex];
+            var title = section.Key is { } key ? LocalizeLabel(key, ui) : fallbackTitle;
             var controls = section.Controls;
             new Card
             {
@@ -103,12 +75,8 @@ internal static class AcrComponentRenderer
                 },
             }.Draw();
             UiLayout.Spacer();
-            sectionIndex++;
         }
     }
-
-    private static readonly IReadOnlyDictionary<string, IReadOnlyList<string>> NoChords =
-        new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
     /// <summary>
     /// 只画控件本身（不带悬停说明与键位角标），标题由调用方自己排版——设置抽屉的行用它来放下拉、滑块这类控件。
@@ -116,7 +84,7 @@ internal static class AcrComponentRenderer
     /// </summary>
     internal static void DrawWidgetOnly(IRotationUiSession ui, Contracts.UiControl definition, bool settings, IBindingDispatcher dispatcher, string widgetLabel, IClock? clock = null,
         float selectWidthLogical = SelectWidgetWidth)
-        => DrawOne(ui, settings ? ui.Snapshot.Settings : ui.Snapshot.Controls, definition, settings, dispatcher, NoChords, clock, widgetLabel, decorations: false, selectWidthLogical);
+        => DrawOne(ui, settings ? ui.Snapshot.Settings : ui.Snapshot.Controls, definition, settings, dispatcher, ReadOnlyDictionary<string, IReadOnlyList<string>>.Empty, clock, widgetLabel, decorations: false, selectWidthLogical);
 
     private static void DrawOne(IRotationUiSession ui, SettingSnapshot snapshot, Contracts.UiControl definition, bool settings, IBindingDispatcher dispatcher, IReadOnlyDictionary<string, IReadOnlyList<string>> chords, IClock? clock,
         string? labelOverride = null, bool decorations = true, float selectWidthLogical = SelectWidgetWidth)
@@ -124,7 +92,7 @@ internal static class AcrComponentRenderer
         // 用 ImRaii 而不是手写 PushID/PopID：派发与写回都会走进别的代码，手工配对漏一处就是 ID 栈泄漏，
         // 而这种泄漏在没有 ImGui context 的无头测试里查不出来（进程级访问违例，连 catch 都走不到）。
         using var id = ImRaii.PushId($"rotation-ui-{ui.Owner.Rotation}-{definition.Key}");
-        var label = labelOverride ?? LocalizeLabel(definition.LabelKey);
+        var label = labelOverride ?? LocalizeLabel(definition.LabelKey, ui);
         var read = snapshot.Read(definition.Key, ExpectedKind(definition.Kind));
         var resolvedClock = clock ?? App.GetService<IClock>();
         var applicable = ui.IsApplicable(definition.Key);
@@ -140,7 +108,7 @@ internal static class AcrComponentRenderer
                     {
                         immediateRejectionKey = "combat.authoring_request_rejected";
                         if (resolvedClock is not null)
-                            RecordRejection(ui.SessionKey, definition.Key, immediateRejectionKey, resolvedClock.ElapsedMs);
+                            RecordRejection(ui.SessionKey, definition.Key, immediateRejectionKey, resolvedClock.ElapsedMs, ui);
                     }
                 }
             }
@@ -166,7 +134,7 @@ internal static class AcrComponentRenderer
                     {
                         immediateRejectionKey = "combat.authoring_value_rejected";
                         if (resolvedClock is not null)
-                            RecordRejection(ui.SessionKey, definition.Key, immediateRejectionKey, resolvedClock.ElapsedMs);
+                            RecordRejection(ui.SessionKey, definition.Key, immediateRejectionKey, resolvedClock.ElapsedMs, ui);
                     }
                 }
             }
@@ -176,14 +144,14 @@ internal static class AcrComponentRenderer
 
         if (decorations)
         {
-            ShowDescription(definition);
+            ShowDescription(definition, ui);
             // 在 ShowDescription 之后同行绘制缩写键位角标（ShowDescription 内依赖 IsItemHovered()）。
             if (chords.TryGetValue(definition.Key, out var controlChords))
                 UiLayout.SameLine(() => DrawChordCaps(controlChords));
         }
 
         var activeRejectionKey = resolvedClock is not null
-            ? ActiveRejectionMessageKey(ui.SessionKey, definition.Key, resolvedClock.ElapsedMs)
+            ? ActiveRejectionMessageKey(ui.SessionKey, definition.Key, resolvedClock.ElapsedMs, ui)
             : immediateRejectionKey;
         if (activeRejectionKey is not null)
             StatusBadge.Warning(App.Loc(activeRejectionKey)); // 请求或设置值被拒绝
@@ -202,11 +170,11 @@ internal static class AcrComponentRenderer
     }
 
     // 悬停说明只在鼠标真的落在控件上时弹。空键不弹：没有描述就该安静，而不是弹一个空框。
-    private static void ShowDescription(Contracts.UiControl definition)
+    private static void ShowDescription(Contracts.UiControl definition, IRotationUiSession? ui = null)
     {
         if (string.IsNullOrEmpty(definition.DescriptionKey))
             return;
-        UiTooltip.ForLast(LocalizeLabel(definition.DescriptionKey));
+        UiTooltip.ForLast(LocalizeLabel(definition.DescriptionKey, ui));
     }
 
     /// <summary>返回 ACR 设置保存失败提示；全部持久化文件正常时返回 null（纯函数，便于无头测试）。</summary>
@@ -241,8 +209,6 @@ internal static class AcrComponentRenderer
     {
         var value = read.Value.Bool;
         var pressed = ConfigCheckbox.Draw(label, ref value);
-        if (UiAutomationProbe.Enabled)
-            UiAutomationProbe.RecordLastItem(UiWidgetRole.Checkbox, label, isChecked: value);
         if (!pressed)
             return false;
         read = read with { Value = Contracts.SettingValue.FromBool(value) };
@@ -481,19 +447,16 @@ internal static class AcrComponentRenderer
         return false;
     }
 
-    internal static string LocalizeLabel(string key)
+    internal static string LocalizeLabel(string key) => LocalizeLabel(key, null);
+
+    internal static string LocalizeLabel(string key, IRotationUiSession? ui)
     {
         var label = App.Loc(key); // ACR 控件标签
         if (!string.Equals(label, key, StringComparison.Ordinal))
             return label;
 
-        if (MissingLabelKeys.Add(key))
-        {
-            if (MissingLabelOrder.Count == MissingLabelDiagnosticCapacity)
-                MissingLabelKeys.Remove(MissingLabelOrder.Dequeue());
-            MissingLabelOrder.Enqueue(key);
+        if (ResolveUiService(ui).TryRecordMissingLabel(key))
             CoreLogger.Warning($"Missing ACR localization key: {key}");
-        }
         return $"[{key}]";
     }
 }

@@ -7,20 +7,7 @@ def load(p):
 SEV = {'Lethal': 4, 'High': 3, 'Medium': 2, 'Low': 1}
 
 
-def finalize(doc, meta, acts):
-    doc['id'] = meta['slug']
-    doc['title'] = meta['title']
-    doc['territoryId'] = meta['territory']
-    doc['contentId'] = meta['contentId']
-    doc['zone'] = meta['zone']
-    doc['patch'] = meta['patch']
-
-    sched = doc['schedule']
-    events = []
-    for ph in sched.get('phaseGraph', {}).get('phases', []):
-        events.extend(ph.get('events') or [])
-    events.extend(sched.get('events') or [])
-
+def clean_event_list(events, acts):
     seen = {}
     for ev in events:
         aid = ev.get('actionId') or 0
@@ -29,7 +16,7 @@ def finalize(doc, meta, acts):
         key = (aid, (ev.get('offsetMs') or 0) // 250)
         cur = seen.get(key)
         if cur is None:
-            seen[key] = ev
+            seen[key] = dict(ev)
             continue
         if SEV.get(ev.get('severity'), 2) > SEV.get(cur.get('severity'), 2) or (
             SEV.get(ev.get('severity'), 2) == SEV.get(cur.get('severity'), 2)
@@ -67,19 +54,36 @@ def finalize(doc, meta, acts):
             by_name[key] = merged
         else:
             cur['castMs'] = max(cur.get('castMs') or 0, ev.get('castMs') or 0)
-    cleaned = sorted(by_name.values(), key=lambda e: (e.get('offsetMs') or 0, e.get('actionId') or 0))
+    return sorted(by_name.values(), key=lambda e: (e.get('offsetMs') or 0, e.get('actionId') or 0))
 
-    phases = sched['phaseGraph']['phases']
-    phases[0]['events'] = cleaned
-    for other in phases[1:]:
-        other['events'] = []
+
+def finalize(doc, meta, acts):
+    doc['id'] = meta['slug']
+    doc['title'] = meta['title']
+    doc['territoryId'] = meta['territory']
+    doc['contentId'] = meta['contentId']
+    doc['zone'] = meta['zone']
+    doc['patch'] = meta['patch']
+
+    sched = doc['schedule']
+    kept_total = 0
+    phases = sched.get('phaseGraph', {}).get('phases', [])
+    for ph in phases:
+        ph_cleaned = clean_event_list(ph.get('events') or [], acts)
+        ph['events'] = ph_cleaned
+        kept_total += len(ph_cleaned)
+
+    if sched.get('events'):
+        top_cleaned = clean_event_list(sched.get('events') or [], acts)
+        sched['events'] = top_cleaned
+        kept_total += len(top_cleaned)
 
     # 保留可解释的未决项，去掉纯占位条目
     doc['unresolved'] = [u for u in doc.get('unresolved', []) if u.get('kind') in ('downtime-source',)]
     doc.setdefault('evidence', []).append({
         'kind': 'post-processing',
         'claim': 'Dropped universal auto-attacks (actionId 48039), de-duplicated co-timed casts within 250ms, renamed abilities and filled cast times from CN game data.',
-        'metrics': {'keptEvents': len(cleaned)},
+        'metrics': {'keptEvents': kept_total},
     })
     return doc
 
@@ -94,7 +98,6 @@ def merge(docs, metas):
         part = finalize(doc, meta, acts_global)
         for ev in part['schedule']['phaseGraph']['phases'][0]['events']:
             ev['offsetMs'] = (ev.get('offsetMs') or 0) + off
-            ev['impactOffsetMs'] = (ev.get('impactOffsetMs') or 0) + off
             ev['id'] = ev['id'].replace(meta['zone'], metas[0]['zone']) if meta['zone'] != metas[0]['zone'] else ev['id']
             base['schedule']['phaseGraph']['phases'][0]['events'].append(ev)
         base['schedule']['lengthMs'] = off + part['schedule']['lengthMs']

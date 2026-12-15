@@ -2,7 +2,7 @@ using AEAssist4.Simulation;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // ITargetManager 的模拟实现：目标槽位由世界供给，写回世界。
 //

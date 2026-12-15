@@ -270,8 +270,15 @@
     S.renderScriptsTab();
   };
 
+  const studioTokenEl = document.querySelector('meta[name="ae-studio-token"]');
+  const studioAuthToken = (studioTokenEl && studioTokenEl.getAttribute('content')) || '';
+
   async function apiJson(url, options) {
-    const res = await fetch(url, options), data = await res.json();
+    const opts = Object.assign({}, options);
+    const headers = Object.assign({}, opts.headers);
+    if (studioAuthToken) headers['X-Studio-Token'] = studioAuthToken;
+    opts.headers = headers;
+    const res = await fetch(url, opts), data = await res.json();
     if (!res.ok && data && data.error) { const err = new Error(data.error); err.payload = data; throw err; }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return data;
@@ -321,13 +328,28 @@
     try {
       await syncEncounterHashIfNeeded();
       const srv = S.state.serverState || {};
+      let deployRepo;
+      if (mode === 'deploy') {
+        deployRepo = 'local';
+        const refPath = (sendJob && srv.job && srv.job.path) || (srv.encounter && srv.encounter.path) || '';
+        const baseDir = (srv.timelinesDir || '').replace(/\\/g, '/').replace(/\/+$/, '');
+        const normRef = refPath.replace(/\\/g, '/');
+        if (baseDir && normRef.toLowerCase().startsWith((baseDir + '/').toLowerCase())) {
+          const rest = normRef.slice(baseDir.length + 1);
+          const firstSeg = rest.split('/')[0];
+          if (firstSeg && firstSeg !== '_baseline' && firstSeg !== 'encounters' && firstSeg !== 'jobs') {
+            deployRepo = firstSeg;
+          }
+        }
+      }
       const res = await apiJson('/api/save', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           mode, encounterJson: sendEnc ? JSON.stringify(S.state.encounterDoc, null, 2) : null,
           jobJson: sendJob ? JSON.stringify(S.state.jobDoc, null, 2) : null,
           encounterPath: srv.encounter ? srv.encounter.path : null, jobPath: sendJob && srv.job ? srv.job.path : null,
-          scripts: sendJob ? S.state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })) : [], backup: true
+          scripts: sendJob ? S.state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })) : [], backup: true,
+          repository: deployRepo
         })
       });
       if (sendEnc) S.state.encounterDirty = false; if (sendJob) S.state.jobDirty = false;

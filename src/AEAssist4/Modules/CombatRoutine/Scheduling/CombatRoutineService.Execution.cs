@@ -17,6 +17,26 @@ public sealed partial class CombatRoutineService
     private const long CodePathRequestTtlMs = 3_000;
     private const int CodePathRequestPriority = 100;
 
+    private PendingQueuedGcd? _pendingQueuedGcd;
+    private TrackedQueuedGcd? _trackedQueuedGcd;
+
+    private readonly record struct PendingQueuedGcd(
+        ActionQueueRead Queue,
+        long GcdCycle,
+        float LastGcdRemainingMs,
+        ulong SessionId,
+        uint TerritoryId,
+        JobId? JobId);
+
+    private readonly record struct TrackedQueuedGcd(
+        AttemptId AttemptId,
+        ActionQueueRead Queue,
+        long GcdCycle,
+        float LastGcdRemainingMs,
+        ulong SessionId,
+        uint TerritoryId,
+        JobId? JobId);
+
     public ContractExecutionResult RequestSprint(string source = "ui-sprint") => RequestUtility(new(UtilityKind.Sprint, "sprint", source));
 
     public bool InvokeNamedCommand(string name, string? invokerKey = null)
@@ -290,12 +310,95 @@ public sealed partial class CombatRoutineService
         if (result.Succeeded && intent.PrePull && actualId == AEAssist4.Jobs.RedMage.RedMageActions.Acceleration.CanonicalId)
             _actions.SchedulePrepullAccelerationRemoval(Math.Max(0L, (_execution.LastFrame.Encounter.CountdownRemainingMs ?? 15_000) - 10_000));
         if (result.Succeeded && before is not null)
-            _hotbarPresses.Track(before, _actions.ReadActionQueue(), adjusted, target.ObjectId, _execution.LastFrame, state);
+        {
+            var after = _actions.ReadActionQueue();
+            _hotbarPresses.Track(before, after, adjusted, target.ObjectId, _execution.LastFrame, state);
+            TrackPendingQueuedGcd(before, after, adjusted, target.ObjectId, _execution.LastFrame, state);
+        }
         if (result.Succeeded)
             _targetOutlineController?.ObserveSubmitted(_execution.LastFrame, intent, target, state.NowMs);
         // 探针在 `TryUseAction` 之后读：提交瞬间的"可用性/复唱/射程"读数与动作结果必须在同一行里，
         // 否则事后对不上"这一发是为什么出去的"。`LastFrame` 就是本帧 ACR 看过的那份帧。
         _probe.ObserveUse(intent, actualId, target, result, _execution.LastFrame, ProbeRotationSettings);
         return result.Succeeded;
+    }
+
+    private void TrackPendingQueuedGcd(ActionQueueRead? before, ActionQueueRead? after, uint actionId, ulong targetId,
+        in CombatFrame frame, in ExecutionHostState state)
+    {
+        if (before is not { } previous || after is not { } current || current == previous
+            || current.Sequence != previous.Sequence || current.ActionId == 0
+            || current.ActionId != actionId || current.TargetObjectId != targetId
+            || !HotbarPressSequence.InQueueWindow(state.GcdRemainingMs))
+            return;
+
+        _pendingQueuedGcd = new PendingQueuedGcd(
+            current,
+            state.GcdCycle,
+            state.GcdRemainingMs,
+            frame.Header.RuntimeSessionId,
+            frame.Header.TerritoryId,
+            frame.Player.JobId);
+    }
+
+    private void FinalizePendingQueuedGcd(in ContractExecutionResult result)
+    {
+        if (_pendingQueuedGcd is not { } pending)
+            return;
+
+        _pendingQueuedGcd = null;
+        if (result is { Succeeded: true, AttemptId: { } attemptId })
+        {
+            _trackedQueuedGcd = new TrackedQueuedGcd(
+                attemptId,
+                pending.Queue,
+                pending.GcdCycle,
+                pending.LastGcdRemainingMs,
+                pending.SessionId,
+                pending.TerritoryId,
+                pending.JobId);
+        }
+    }
+
+    private void ObserveQueuedGcdQueueState(in CombatFrame frame, in ExecutionHostState state, bool deliver)
+    {
+        if (_trackedQueuedGcd is not { } tracked)
+            return;
+
+        if (frame.Header.RuntimeSessionId != tracked.SessionId
+            || frame.Header.TerritoryId != tracked.TerritoryId
+            || frame.Player.JobId != tracked.JobId
+            || !_execution.IsAttemptSubmitted(tracked.AttemptId))
+        {
+            _trackedQueuedGcd = null;
+            return;
+        }
+
+        var nowQueue = _actions.ReadActionQueue();
+        if (nowQueue == tracked.Queue)
+        {
+            var lowestRemaining = Math.Min(tracked.LastGcdRemainingMs, state.GcdRemainingMs);
+            if (lowestRemaining != tracked.LastGcdRemainingMs)
+                _trackedQueuedGcd = tracked with { LastGcdRemainingMs = lowestRemaining };
+            return;
+        }
+
+        _trackedQueuedGcd = null;
+        // 仅当队列清零且序号未推进（未真正出手/起读/进入动画锁，且仍处同一 GCD 周期）时取消本地丢失的预排队。
+        if (nowQueue is { ActionId: 0 } current
+            && current.Sequence == tracked.Queue.Sequence
+            && !state.IsCasting
+            && !_execution.IsEffectivelyAnimationLocked(in state)
+            && state.GcdCycle == tracked.GcdCycle
+            && state.GcdRemainingMs <= tracked.LastGcdRemainingMs)
+        {
+            _execution.CancelSubmittedAttempt(tracked.AttemptId, in frame, _rotation?.Rotation, deliver, state.NowMs);
+        }
+    }
+
+    private void ResetQueuedGcdTracking()
+    {
+        _pendingQueuedGcd = null;
+        _trackedQueuedGcd = null;
     }
 }

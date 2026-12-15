@@ -31,8 +31,9 @@ internal sealed class AcrHubWindow
     private readonly CustomUiTabContext _customUiTabContext = new();
     private readonly AcrPanelContext _inlinePanelContext = new(isPoppedOut: false);
     private int _selectedNavIndex = DefaultNavIndex;
-    private bool _resetDefaultsPending;
+    private UiDangerButtonState _resetDefaultsState;
     private bool _hotkeyPageSeen;
+    private int _lastHotkeyPageFrame = -1;
     private bool _previewPillOn = true;
 
     public AcrHubWindow(IBindingDispatcher dispatcher, HotkeyCapture? hotkeyCapture, HotkeyIconSkin skin, IClock? clock = null)
@@ -104,20 +105,40 @@ internal sealed class AcrHubWindow
     public void Reset()
     {
         _selectedNavIndex = DefaultNavIndex;
-        _resetDefaultsPending = false;
+        _resetDefaultsState.Reset();
         _hotkeyPageSeen = false;
+        _lastHotkeyPageFrame = -1;
         _hotkeyCapture?.Cancel();
     }
 
-    // 在每帧 Update 调用：只要自定义面板（含热键录制）上一帧未渲染（切换页签或关闭窗口），立刻作废录制态。
+    // 在每帧 Update 调用：仅当 ImGui 绘制帧已推进且最新一帧未渲染热键面板（或从未进入热键面板）时作废录制态，
+    // 避免失焦限帧等 Update 连续执行多次而尚未经过新一轮 Draw 时误取消录制。
     public void TickHotkeyRecording()
     {
-        if (_hotkeyPageSeen)
+        if (_hotkeyCapture is null || !_hotkeyCapture.IsRecording)
         {
             _hotkeyPageSeen = false;
             return;
         }
-        _hotkeyCapture?.Cancel();
+
+        if (!_hotkeyPageSeen)
+        {
+            _hotkeyCapture.Cancel();
+            return;
+        }
+
+        var currentFrame = CurrentImGuiFrameOrNegativeOne();
+        if (currentFrame < 0 || currentFrame != _lastHotkeyPageFrame)
+        {
+            _hotkeyPageSeen = false;
+            _hotkeyCapture.Cancel();
+        }
+    }
+
+    private static unsafe int CurrentImGuiFrameOrNegativeOne()
+    {
+        var context = ImGui.GetCurrentContext();
+        return context.IsNull ? -1 : ImGui.GetFrameCount();
     }
 
     public void Draw(IRotationUiSession session, LoadedRotation? rotation, Func<OverlayLayout, bool> applyLayout)
@@ -275,28 +296,26 @@ internal sealed class AcrHubWindow
 
     private void DrawResetDefaults(IRotationUiSession session)
     {
-        if (ScaledButton.Draw(_resetDefaultsPending
-                ? App.Loc("combat.reset_defaults_confirm") // 再点一次确认恢复默认
-                : App.Loc("combat.reset_defaults")))        // 恢复本页默认值
+        var nowMs = _clock?.ElapsedMs ?? (long)(ImGui.GetTime() * 1000.0);
+        if (UiDangerButton.Draw(
+                App.Loc("combat.reset_defaults"),          // 恢复本页默认值
+                App.Loc("combat.reset_defaults_confirm"),  // 再点一次确认恢复默认
+                ref _resetDefaultsState,
+                nowMs))
         {
-            if (!_resetDefaultsPending)
-            {
-                _resetDefaultsPending = true;
-                return;
-            }
-
-            _resetDefaultsPending = false;
             if (DefaultsReset.Apply(session) == 0)
                 CoreLogger.Warning("ACR defaults reset wrote nothing.");
+            return;
         }
 
-        if (_resetDefaultsPending && !ImGui.IsItemHovered() && ImGui.IsMouseClicked(ImGuiMouseButton.Left))
-            _resetDefaultsPending = false;
+        if (_resetDefaultsState.IsArmed(nowMs) && !ImGui.IsItemHovered() && UiMouse.ClickedAnywhere())
+            _resetDefaultsState.Reset();
     }
 
     private void DrawCustomPanelsPage(IRotationUiSession session, LoadedRotation? rotation, Func<OverlayLayout, bool> applyLayout)
     {
         _hotkeyPageSeen = true;
+        _lastHotkeyPageFrame = CurrentImGuiFrameOrNegativeOne();
 
         var layout = session.OverlayLayout;
         if (ScaledButton.Draw(App.Loc("combat.overlay_show_all"))) // 全部显示
@@ -495,7 +514,7 @@ internal sealed class AcrHubWindow
             {
                 if (ImGui.IsKeyPressed(ImGuiKey.Backspace))
                 {
-                    // 录制时按退格键：清掉这个热键（和常见的快捷键录制器一样），不把退格本身绑上去。
+                    // 录制时按退格键：清掉这个热键（和常见的热键录制器一样），不把退格本身绑上去。
                     _hotkeyCapture.Cancel();
                     session.ClearHotkey(hotkey.Key);
                 }

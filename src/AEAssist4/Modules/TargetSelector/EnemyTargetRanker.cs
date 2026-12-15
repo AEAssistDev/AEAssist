@@ -36,7 +36,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         var ordinaryField = context.Scene == SmartTargetScene.Field;
         var inDutyCombat = context.Scene == SmartTargetScene.Fixed && inCombat
             && frame.Encounter is { IsDutyStarted: not false, DutyState: not DutyState.Complete };
-        if (ordinaryField && settings.ExcludeTrainingDummies && enemyList.Entries.IsEmpty)
+        if (ordinaryField && settings.ExcludeTrainingDummies && (!enemyList.IsAvailable || enemyList.Entries.IsEmpty))
             return null;
 
         var restrictToList = enemyList.IsAvailable && (inCombat || !enemyList.Entries.IsEmpty);
@@ -120,7 +120,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 canUseAoe = false;
 
             // 仇恨列表限制自动锁定的主目标。已经通过副本规则的敌人仍可被溅射命中。
-            if (!canSelect || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
+            if (!canSelect
+                || ordinaryField && !onEnemyList && !SmartTargetContext.CanSelectUnlistedFieldTarget(frame, entity)
                 || !treasureEnemy && !mechanicTarget && !unlistedAttackableNpc && !partyCombatTarget && context.Scene == SmartTargetScene.Fixed
                     && (restrictToList ? !onEnemyList : inCombat && entity.InCombat != true))
                 continue;

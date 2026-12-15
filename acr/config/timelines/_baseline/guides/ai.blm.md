@@ -7,7 +7,7 @@
 - **角色**：Caster（法系远程），纯自嗨型输出——没有团队增益，也没有复活（另外两个法系有）。
 - **团队贡献**：只有 `mit.party.addle`（昏乱）与「不死」这两项。
 - **输出形状**：`burstProfile.cycleMs = 120000`，120 秒一个完整循环体，`windowDurationMs = 20000`，`openerOffsetMs = 5000`。
-- **为什么是 120 秒**：黑魔纹（`Ley Lines`，2 层 / 120 秒 / 20 秒）与增幅（`Amplifier`，120 秒）都以 120 秒为节奏；魔泉（`Manafont`，100 秒）略快于周期，每 10 分钟自然漂移一次。
+- **为什么是 120 秒**：黑魔纹（`Ley Lines`，2 层 / 120 秒 / 20 秒）与增幅（`Amplifier`，120 秒）都以 120 秒为节奏；魔泉（`Manafont`，100 秒）略快于周期，每 10 分钟自然错开一次。
 - **职责一（窗口）**：让 120 秒爆发窗口与黑魔纹落点重合，耀星（`Flare Star`）与绝望（`Despair`）压在窗口尾部。
 - **职责二（团减）**：昏乱覆盖「魔法占比最高的团减事件」，而不是均匀铺开。
 - **职责三（自保）**：魔罩只在会被打死的场合交——它是 30% 最大生命的吸收盾，不是减伤。
@@ -87,4 +87,4 @@
 - [Black Mage DPS Rotation, Openers, and Abilities — Dawntrail 7.55（Icy Veins）](https://www.icy-veins.com/ffxiv/black-mage-pve-dps-rotation-openers-abilities) — 单体循环「冰 3→冰 4→悖论→火 3→火 4×3→悖论→火 4×3→耀星→绝望」、标准 5+7 起手、7.2 后三连 / 即刻只用于移动不再省时、黑魔纹 / 归位 / 以太步 / 魔罩的定位。
 - [黑魔法师：7.05 的技改以及起手和循环调整（17173）](https://ff14.17173.com/content/01112025/105441193.shtml) — 起手中药水与黑魔纹的插入位置、火 3（火苗）单独收益下降、冰起手收益、雷 DOT 不宜提前补的结论。
 
-以上四份来源均在 2026-12-12 实际抓取（HTTP 200），未使用二手转述；本指南的指令口径与 `acr/config/job-profiles/blackmage.json` 一致。
+以上四份来源均在 2026-12-12 实际捕获（HTTP 200），未使用二手转述；本指南的指令口径与 `acr/config/job-profiles/blackmage.json` 一致。

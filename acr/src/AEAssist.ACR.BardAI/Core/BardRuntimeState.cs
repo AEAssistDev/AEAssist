@@ -28,6 +28,8 @@ public sealed class BardRuntimeState
 
     private long? _lastEpoch;
     private long _lastSampledAtMs = NeverMs;
+    private uint _lastTerritoryId;
+    private ulong _lastRuntimeSessionId;
 
     private bool _inCombat;
     private long _combatStartSampledAtMs = NeverMs;
@@ -139,6 +141,8 @@ public sealed class BardRuntimeState
     {
         _lastEpoch = null;
         _lastSampledAtMs = NeverMs;
+        _lastTerritoryId = 0;
+        _lastRuntimeSessionId = 0;
         ResetSession();
     }
 
@@ -177,21 +181,48 @@ public sealed class BardRuntimeState
         Trace.Clear();
     }
 
-    /// <summary>每帧同步执行会话与跨帧状态（必须在双车道决策前调用）。</summary>
-    public void ObserveFrame(ICombatFrame frame, long executionEpoch, AcrTimelineView timeline)
+    /// <summary>每帧同步执行会话与跨帧状态（必须在双路决策前调用）；发生会话或团灭脱战重置时返回 <c>true</c>。</summary>
+    public bool ObserveFrame(ICombatFrame frame, long executionEpoch, AcrTimelineView timeline)
     {
+        var resetOccurred = false;
         if (_lastEpoch != executionEpoch)
         {
+            var hadEpoch = _lastEpoch is not null;
             _lastEpoch = executionEpoch;
             ResetSession();
+            if (hadEpoch)
+                resetOccurred = true;
         }
+
+        var territoryId = frame.Header.TerritoryId != 0
+            ? frame.Header.TerritoryId
+            : frame.Encounter.TerritoryId ?? 0u;
+        if (_lastTerritoryId != 0 && territoryId != 0 && territoryId != _lastTerritoryId)
+        {
+            ResetSession();
+            resetOccurred = true;
+        }
+        if (territoryId != 0)
+            _lastTerritoryId = territoryId;
+
+        var runtimeSessionId = frame.Header.RuntimeSessionId;
+        if (_lastRuntimeSessionId != 0 && runtimeSessionId != 0 && runtimeSessionId != _lastRuntimeSessionId)
+        {
+            ResetSession();
+            resetOccurred = true;
+        }
+        if (runtimeSessionId != 0)
+            _lastRuntimeSessionId = runtimeSessionId;
 
         var nowMs = frame.Header.SampledAtMs;
         if (_lastSampledAtMs != NeverMs && nowMs < _lastSampledAtMs)
+        {
             ResetSession();
+            resetOccurred = true;
+        }
         _lastSampledAtMs = nowMs;
 
-        UpdateCombatClock(frame, nowMs);
+        UpdateCombatClock(frame, nowMs, ref resetOccurred);
         var timelineNowMs = GetTimelineNowMs(frame);
 
         UpdateDeathAndRecovery(frame, timeline, nowMs, timelineNowMs);
@@ -206,11 +237,12 @@ public sealed class BardRuntimeState
             _liveBattleVoiceRemainingMs = 0;
             _liveRadiantFinaleRemainingMs = 0;
             _liveRagingCooldownMs = 0;
-            return;
+            return resetOccurred;
         }
 
         UpdateSongTracking(frame, nowMs);
         UpdateBurstTracking(frame, nowMs);
+        return resetOccurred;
     }
 
     /// <summary>同步本帧目标分析结果到轻量标量快照供调试面板只读展示（零堆分配）。</summary>
@@ -304,16 +336,70 @@ public sealed class BardRuntimeState
         }
     }
 
-    private void UpdateCombatClock(ICombatFrame frame, long nowMs)
+    private void UpdateCombatClock(ICombatFrame frame, long nowMs, ref bool resetOccurred)
     {
         var inCombat = frame.Encounter.InCombat == true;
+        var isDead = frame.Player.IsDead == true;
+        var song = frame.JobGauge?.Bard?.ActiveSong ?? BardSong.None;
+
         if (inCombat && !_inCombat)
+        {
             _combatStartSampledAtMs = nowMs;
+        }
         else if (!inCombat && _inCombat)
+        {
             _combatStartSampledAtMs = NeverMs;
+            ResetPullScopedState(song, songsOffCooldown: AreAllSongsOffCooldown(frame), isDead);
+            resetOccurred = true;
+        }
+        else if (!inCombat && song == BardSong.None && AreAllSongsOffCooldown(frame) && HasDirtyPullState(isDead))
+        {
+            ResetPullScopedState(song, songsOffCooldown: true, isDead);
+            resetOccurred = true;
+        }
 
         _inCombat = inCombat;
     }
+
+    private bool HasDirtyPullState(bool isDead) =>
+        _recoveryBurstLockUntilMs != NeverMs
+        || _lastNonEmptySong != BardSong.None
+        || _observedSong != BardSong.None
+        || _songCycleAnchorMs != NeverMs
+        || _hasOpenedBurstOnce
+        || _lastBurstAnchorMs != NeverMs
+        || (_wasDead && !isDead);
+
+    private void ResetPullScopedState(BardSong activeSong, bool songsOffCooldown, bool isDead)
+    {
+        _recoveryBurstLockUntilMs = NeverMs;
+        _lastLiveBurstRemainingMs = 0;
+        _diedTimelineMs = NeverMs;
+        _hasOpenedBurstOnce = false;
+        _lastBurstAnchorMs = NeverMs;
+        if (!isDead)
+            _wasDead = false;
+
+        if (activeSong == BardSong.None)
+        {
+            _observedSong = BardSong.None;
+            _songCycleAnchorMs = NeverMs;
+            if (songsOffCooldown)
+                _lastNonEmptySong = BardSong.None;
+        }
+    }
+
+    private static bool AreAllSongsOffCooldown(ICombatFrame frame) =>
+        IsSongOffCooldown(frame, BardAction.WanderersMinuet)
+        && IsSongOffCooldown(frame, BardAction.MagesBallad)
+        && IsSongOffCooldown(frame, BardAction.ArmysPaeon);
+
+    private static bool IsSongOffCooldown(ICombatFrame frame, BardAction songAction) =>
+        FrameQuery.Action(frame, BardActions.Of(songAction).Key) is not
+        {
+            IsOffCooldown: false,
+            CooldownRemainingMs: > 0
+        };
 
     private void UpdateSongTracking(ICombatFrame frame, long nowMs)
     {

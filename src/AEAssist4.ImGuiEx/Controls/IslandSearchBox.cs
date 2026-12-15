@@ -17,7 +17,7 @@ public static class IslandSearchBox
     private const float PadY = 9f;
     private const float IconSlot = 23f;
 
-    /// <summary>画搜索框并返回文字是否变化。<paramref name="width"/> 为屏幕像素；<paramref name="focus"/> 为 true 时把键盘焦点交给它（快捷键 Ctrl+F 用）。</summary>
+    /// <summary>画搜索框并返回文字是否变化。<paramref name="width"/> 为屏幕像素；<paramref name="focus"/> 为 true 时把键盘焦点交给它（热键 Ctrl+F 用）。</summary>
     public static bool Draw(string id, string hint, ref string text, float width, int maxLength = 64, bool focus = false)
     {
         var scale = ImGuiHelpers.GlobalScale;

@@ -212,19 +212,19 @@ public static class TimelineL2Validator
             var seen = new Dictionary<string, TimelinePhaseTransition>(StringComparer.Ordinal);
             foreach (var tr in phase.Transitions)
             {
-                var desc = tr.Trigger.Describe();
-                if (seen.TryGetValue(desc, out var prev))
+                var key = BuildTriggerIdentityKey(tr.Trigger);
+                if (seen.TryGetValue(key, out var prev))
                 {
                     findings.Add(new ValidationFinding(
                         ValidationLevel.L2,
                         ValidationSeverity.Error,
                         "L2-DUPLICATE-TRANSITION",
-                        $"Phase '{phase.Id}' has duplicate or conflicting transitions with identical trigger '{desc}' (targets: '{prev.TargetPhaseId}' and '{tr.TargetPhaseId}').",
+                        $"Phase '{phase.Id}' has duplicate or conflicting transitions with identical trigger '{key}' (targets: '{prev.TargetPhaseId}' and '{tr.TargetPhaseId}').",
                         phase.Id));
                 }
                 else
                 {
-                    seen[desc] = tr;
+                    seen[key] = tr;
                 }
             }
         }
@@ -237,11 +237,11 @@ public static class TimelineL2Validator
             var byTrigger = new Dictionary<string, List<TimelinePhaseSyncPoint>>(StringComparer.Ordinal);
             foreach (var sync in phase.SyncPoints)
             {
-                var desc = sync.Trigger.Describe();
-                if (!byTrigger.TryGetValue(desc, out var list))
+                var key = BuildTriggerIdentityKey(sync.Trigger);
+                if (!byTrigger.TryGetValue(key, out var list))
                 {
                     list = [];
-                    byTrigger[desc] = list;
+                    byTrigger[key] = list;
                 }
                 list.Add(sync);
             }
@@ -273,5 +273,29 @@ public static class TimelineL2Validator
                 }
             }
         }
+    }
+
+    private static string BuildTriggerIdentityKey(TimelinePhaseTrigger trigger)
+    {
+        var entityTag = (trigger.EntityDataId, trigger.BnpcNameId) switch
+        {
+            (null, null) => string.Empty,
+            (var ed, var bn) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $" [ed={ed ?? 0},bn={bn ?? 0}]"),
+        };
+
+        return trigger.Kind switch
+        {
+            TimelinePhaseTriggerKind.Time => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"time {trigger.AtMs}ms"),
+            TimelinePhaseTriggerKind.HpBelow => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"hp<{trigger.HpPercent:0.##}%{entityTag}"),
+            TimelinePhaseTriggerKind.AbilityCast => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"cast {trigger.ActionId}x{trigger.Occurrence}{entityTag}"),
+            TimelinePhaseTriggerKind.ActionEffect => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"effect {trigger.ActionId}x{trigger.Occurrence}{entityTag}"),
+            TimelinePhaseTriggerKind.ActorSpawn => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"spawn {trigger.NameId}/{trigger.EntityDataId ?? 0}{entityTag}"),
+            TimelinePhaseTriggerKind.TargetableChanged => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"targetable={trigger.Targetable}{entityTag}"),
+            TimelinePhaseTriggerKind.VoiceLine => $"line \"{trigger.Text}\"",
+            TimelinePhaseTriggerKind.Variable => $"var {trigger.VariableName}={trigger.VariableValue}",
+            TimelinePhaseTriggerKind.Any => $"any({string.Join(",", trigger.Children.Select(BuildTriggerIdentityKey))})",
+            TimelinePhaseTriggerKind.All => $"all({string.Join(",", trigger.Children.Select(BuildTriggerIdentityKey))})",
+            _ => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"unknown({(byte)trigger.Kind}){entityTag}"),
+        };
     }
 }

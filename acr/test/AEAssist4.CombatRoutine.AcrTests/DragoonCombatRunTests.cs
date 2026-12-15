@@ -1,5 +1,4 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
@@ -7,7 +6,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -72,11 +71,7 @@ public sealed class DragoonCombatRunTests
         Assert.Equal(JobId.Dragoon, pack.Job);
         Assert.Equal(JobGaugeKind.Dragoon, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Dragoon.DragoonJobFacts", throwOnError: true)!;
-        var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
-        Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
+        Assert.Equal(AEAssist4.Jobs.Dragoon.DragoonJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Dragoon, Level = 100, Role = JobRole.MeleeDps });

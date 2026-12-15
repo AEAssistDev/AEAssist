@@ -154,12 +154,26 @@ public partial class MainWindow : Window
         if (_busy)
             return;
 
-        var options = BuildOptions();
-        if (options is null)
-            return;
-
         SetBusy(true);
         _cancellation = new CancellationTokenSource();
+        try
+        {
+            await RunValidateCoreAsync(_cancellation.Token);
+        }
+        finally
+        {
+            _cancellation?.Dispose();
+            _cancellation = null;
+            SetBusy(false);
+        }
+    }
+
+    private async Task<bool> RunValidateCoreAsync(CancellationToken cancellationToken)
+    {
+        var options = BuildOptions();
+        if (options is null)
+            return false;
+
         try
         {
             _manifest = null;
@@ -171,8 +185,8 @@ public partial class MainWindow : Window
             });
 
             _buildResult = await Task.Run(
-                () => ReleaseManifestBuilder.Build(options, progress, _cancellation.Token),
-                _cancellation.Token);
+                () => ReleaseManifestBuilder.Build(options, progress, cancellationToken),
+                cancellationToken);
             _manifest = _buildResult.Manifest;
 
             var manifestPath = LocalManifestPath(options.OssDirectory);
@@ -185,23 +199,20 @@ public partial class MainWindow : Window
                 AppendLog("警告：" + warning);
             StatusText.Text = "清单校验通过";
             ProgressBar.Value = 100;
+            return true;
         }
         catch (OperationCanceledException)
         {
             StatusText.Text = "已取消";
             AppendLog("校验已取消。");
+            return false;
         }
         catch (Exception ex)
         {
             StatusText.Text = "校验失败";
             AppendLog("校验失败：" + ex.Message);
             MessageBox.Show(this, ex.Message, "校验失败", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-        finally
-        {
-            _cancellation.Dispose();
-            _cancellation = null;
-            SetBusy(false);
+            return false;
         }
     }
 
@@ -264,27 +275,25 @@ public partial class MainWindow : Window
         if (_busy)
             return;
 
-        if (_manifest is null)
-        {
-            await ValidateAsync();
-            if (_manifest is null)
-                return;
-        }
-
-        if (_version is not { } version)
-        {
-            MessageBox.Show(this, $"版本文件无效：{_versionFilePath}", "版本无效", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        var publisher = CreatePublisher();
-        if (publisher is null)
-            return;
-
         SetBusy(true);
         _cancellation = new CancellationTokenSource();
         try
         {
+            if (_manifest is null && !await RunValidateCoreAsync(_cancellation.Token))
+                return;
+
+            if (_manifest is null)
+                return;
+
+            if (_version is not { } version)
+            {
+                MessageBox.Show(this, $"版本文件无效：{_versionFilePath}", "版本无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var publisher = CreatePublisher();
+            if (publisher is null)
+                return;
             StatusText.Text = "读取云端清单...";
             string? error = null;
             var remote = await Task.Run(() => publisher.TryGetRemoteManifest(version.ToString(), out error), _cancellation.Token);
@@ -320,7 +329,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _cancellation.Dispose();
+            _cancellation?.Dispose();
             _cancellation = null;
             SetBusy(false);
         }
@@ -333,78 +342,76 @@ public partial class MainWindow : Window
         if (_busy)
             return;
 
-        if (_manifest is null)
-        {
-            await ValidateAsync();
-            if (_manifest is null)
-                return;
-        }
-
-        if (_version is not { } version)
-        {
-            MessageBox.Show(this, $"版本文件无效：{_versionFilePath}", "版本无效", MessageBoxButton.OK, MessageBoxImage.Warning);
-            return;
-        }
-
-        var publisher = CreatePublisher();
-        if (publisher is null)
-            return;
-
-        string? error = null;
-        StatusText.Text = "读取版本索引...";
-        var index = await Task.Run(() => publisher.TryGetIndex(out error), CancellationToken.None);
-        if (index is null)
-        {
-            MessageBox.Show(this, error ?? "读取 versions.json 失败。", "读取版本索引失败", MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
-
-        var remote = await Task.Run(() => publisher.TryGetRemoteManifest(version.ToString(), out error), CancellationToken.None);
-        if (error is not null)
-        {
-            MessageBox.Show(this, error, "读取云端清单失败", MessageBoxButton.OK, MessageBoxImage.Error);
-            return;
-        }
-
-        _plan = ReleaseDiff.Compute(
-            _manifest,
-            remote,
-            new ReleaseDiffOptions
-            {
-                KeepStale = KeepStaleBox.IsChecked == true,
-                SelectedAcrPackages = SelectedPackageNames(),
-            });
-        var entry = new ReleaseVersionEntry
-        {
-            Version = version.ToString(),
-            ReleaseId = _manifest.ReleaseId ?? string.Empty,
-            PublishedAtUtc = DateTimeOffset.UtcNow,
-            FileCount = _manifest.Files.Count,
-            TotalBytes = _manifest.Files.Sum(file => file.Size),
-        };
-        index.Upsert(entry);
-        var expired = index.Trim(3);
-        var expiredText = expired.Count == 0 ? "无" : string.Join(", ", expired.Select(item => item.Version));
-
-        var confirm = MessageBox.Show(
-            this,
-            $"发布 {version} 到\n{publisher.IndexUrl}\n\n" +
-            $"上传 {_plan.Upload.Count} 个文件（{_plan.UploadBytes / 1024.0 / 1024.0:F2} MB），删除 {_plan.Delete.Count} 个旧文件。\n" +
-            $"保留最近 3 个版本，本次删除过期版本：{expiredText}\n继续？",
-            "确认发布",
-            MessageBoxButton.OKCancel,
-            MessageBoxImage.Question);
-        if (confirm != MessageBoxResult.OK)
-            return;
-
-        var oss = Path.GetFullPath(OssDirectoryBox.Text.Trim());
-        var acr = Path.GetFullPath(AcrDirectoryBox.Text.Trim());
-        var manifestPath = LocalManifestPath(oss);
-
         SetBusy(true);
         _cancellation = new CancellationTokenSource();
         try
         {
+            if (_manifest is null && !await RunValidateCoreAsync(_cancellation.Token))
+                return;
+
+            if (_manifest is null)
+                return;
+
+            if (_version is not { } version)
+            {
+                MessageBox.Show(this, $"版本文件无效：{_versionFilePath}", "版本无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var publisher = CreatePublisher();
+            if (publisher is null)
+                return;
+
+            string? error = null;
+            StatusText.Text = "读取版本索引...";
+            var index = await Task.Run(() => publisher.TryGetIndex(out error), _cancellation.Token);
+            if (index is null)
+            {
+                MessageBox.Show(this, error ?? "读取 versions.json 失败。", "读取版本索引失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            var remote = await Task.Run(() => publisher.TryGetRemoteManifest(version.ToString(), out error), _cancellation.Token);
+            if (error is not null)
+            {
+                MessageBox.Show(this, error, "读取云端清单失败", MessageBoxButton.OK, MessageBoxImage.Error);
+                return;
+            }
+
+            _plan = ReleaseDiff.Compute(
+                _manifest,
+                remote,
+                new ReleaseDiffOptions
+                {
+                    KeepStale = KeepStaleBox.IsChecked == true,
+                    SelectedAcrPackages = SelectedPackageNames(),
+                });
+            var entry = new ReleaseVersionEntry
+            {
+                Version = version.ToString(),
+                ReleaseId = _manifest.ReleaseId ?? string.Empty,
+                PublishedAtUtc = DateTimeOffset.UtcNow,
+                FileCount = _manifest.Files.Count,
+                TotalBytes = _manifest.Files.Sum(file => file.Size),
+            };
+            index.Upsert(entry);
+            var expired = index.Trim(3);
+            var expiredText = expired.Count == 0 ? "无" : string.Join(", ", expired.Select(item => item.Version));
+
+            var confirm = MessageBox.Show(
+                this,
+                $"发布 {version} 到\n{publisher.IndexUrl}\n\n" +
+                $"上传 {_plan.Upload.Count} 个文件（{_plan.UploadBytes / 1024.0 / 1024.0:F2} MB），删除 {_plan.Delete.Count} 个旧文件。\n" +
+                $"保留最近 3 个版本，本次删除过期版本：{expiredText}\n继续？",
+                "确认发布",
+                MessageBoxButton.OKCancel,
+                MessageBoxImage.Question);
+            if (confirm != MessageBoxResult.OK)
+                return;
+
+            var oss = Path.GetFullPath(OssDirectoryBox.Text.Trim());
+            var acr = Path.GetFullPath(AcrDirectoryBox.Text.Trim());
+            var manifestPath = LocalManifestPath(oss);
             var progress = new Progress<ReleaseProgress>(value =>
             {
                 StatusText.Text = value.Message;
@@ -468,7 +475,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            _cancellation.Dispose();
+            _cancellation?.Dispose();
             _cancellation = null;
             ProgressBar.IsIndeterminate = false;
             SetBusy(false);

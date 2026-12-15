@@ -6,7 +6,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.DutyState;
 using Dalamud.Plugin;

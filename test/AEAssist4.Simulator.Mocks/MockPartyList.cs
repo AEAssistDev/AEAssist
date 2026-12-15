@@ -2,7 +2,7 @@ using AEAssist4.Simulation;
 using Dalamud.Game.ClientState.Party;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IPartyList 的模拟实现：世界的队伍表里有几个人，这里就有几个。
 //

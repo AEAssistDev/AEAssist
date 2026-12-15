@@ -1,7 +1,7 @@
 using Dalamud.Game.ClientState.Keys;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // 键盘按键状态模拟实现：以实例级 `_rawValues` 为单一真值源供测试与面板驱动，避免并行测试串状态。
 public class MockKeyState : IKeyState

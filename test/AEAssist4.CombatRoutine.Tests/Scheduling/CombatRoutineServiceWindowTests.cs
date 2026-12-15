@@ -596,11 +596,12 @@ public sealed class CombatRoutineServiceWindowTests
         service.ProcessFrame(hotkeys, timeline, dispatcher);
         Assert.False(service.Snapshot.HostState.HoldCasts);
 
-        // t=2800（GCD 也已转好）：恢复允许读条。
+        // t=2800（GCD 也已转好）：恢复允许读条；读条技能在开始读条时记录 LastActionId 与 CurrentCastingActionId，ActionRequests 在读条完成时再结算。
         world.Advance(2_100);
         service.ProcessFrame(hotkeys, timeline, dispatcher);
         Assert.False(service.Snapshot.HostState.HoldCasts);
-        Assert.Equal(3, world.ActionRequests);
+        Assert.Equal(2, world.ActionRequests);
+        Assert.Equal(castSpellId, world.CurrentCastingActionId());
         Assert.Equal(castSpellId, world.LastActionId);
 
         // 坐骑/任务道具被打断不触发防抖窗与断条归因。

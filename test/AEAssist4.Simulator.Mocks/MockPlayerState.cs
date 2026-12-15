@@ -5,7 +5,7 @@ using Lumina.Excel;
 using Lumina.Excel.Sheets;
 using ClassJobRow = Lumina.Excel.Sheets.ClassJob;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IPlayerState 的模拟实现：真实 `MemApiClient` 读的那四项（名字/等级/职业/EntityId）由世界供给。
 //

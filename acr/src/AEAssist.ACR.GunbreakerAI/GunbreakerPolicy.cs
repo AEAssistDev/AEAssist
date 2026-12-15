@@ -180,14 +180,8 @@ internal static class GunbreakerPolicy
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
             return ResolverResult.NoDecision;
 
-        if (GunbreakerDefense.Personal(frame) is { } defense)
-            return defense;
-        if (GunbreakerDefense.AllyEmergency(frame, level) is { } allyDefense)
-            return allyDefense;
-        if (TankMitigationPlanner.TrashMitigation(frame, Rampart, RampartStatus, Reprisal, ReprisalStatus) is { } trash)
-            return trash;
-        if (GunbreakerEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
-            return enmity;
+        if (GunbreakerDefense.EmergencyInvuln(frame) is { } invuln)
+            return invuln;
 
         var target = AttackTarget(frame) ?? GunbreakerEnmity.OwnedTarget(frame, context);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
@@ -197,17 +191,25 @@ internal static class GunbreakerPolicy
         var hits = NearbyTargets(frame);
         var hasUptime = melee || hits > 0;
 
+        // 单插窗口内续剑优先于非无敌自保，避免自保占满双插导致下一发战技顶掉续剑预备。
+        if (frame.ExecutionWindow.RemainingWeaveCapacity <= 1
+            && TryPickContinuation(frame, target, withinMeleeRange, hostile, hits) is { } urgentContinuation)
+        {
+            return urgentContinuation;
+        }
+
+        if (GunbreakerDefense.Personal(frame) is { } defense)
+            return defense;
+        if (GunbreakerDefense.AllyEmergency(frame, level) is { } allyDefense)
+            return allyDefense;
+        if (TankMitigationPlanner.TrashMitigation(frame, Rampart, RampartStatus, Reprisal, ReprisalStatus) is { } trash)
+            return trash;
+        if (GunbreakerEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
+            return enmity;
+
         // 1. 续剑 oGCD 永远处于最高攻击优先级，确保绝不丢失或被下一发战技顶掉。
-        if (HasStatus(frame, ReadyToRipStatus) && ReadyOnTarget(frame, JugularRip, target, withinMeleeRange))
-            return IntentBuild.Ogcd(JugularRip.Key, target: hostile);
-        if (HasStatus(frame, ReadyToTearStatus) && ReadyOnTarget(frame, AbdomenTear, target, withinMeleeRange))
-            return IntentBuild.Ogcd(AbdomenTear.Key, target: hostile);
-        if (HasStatus(frame, ReadyToGougeStatus) && ReadyOnTarget(frame, EyeGouge, target, withinMeleeRange))
-            return IntentBuild.Ogcd(EyeGouge.Key, target: hostile);
-        if (HasStatus(frame, ReadyToBlastStatus) && ReadyOnTarget(frame, Hypervelocity, target, withinMeleeRange))
-            return IntentBuild.Ogcd(Hypervelocity.Key, target: hostile);
-        if (hits > 0 && HasStatus(frame, ReadyToRazeStatus) && Ready(frame, FatedBrand))
-            return SelfOgcd(FatedBrand);
+        if (TryPickContinuation(frame, target, withinMeleeRange, hostile, hits) is { } continuation)
+            return continuation;
 
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
@@ -286,6 +288,26 @@ internal static class GunbreakerPolicy
             return IntentBuild.Ogcd(DangerZone.Key, target: hostile);
 
         return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult? TryPickContinuation(
+        ICombatFrame frame,
+        EntitySnapshot? target,
+        bool withinMeleeRange,
+        ActionTarget hostile,
+        int hits)
+    {
+        if (HasStatus(frame, ReadyToRipStatus) && ReadyOnTarget(frame, JugularRip, target, withinMeleeRange))
+            return IntentBuild.Ogcd(JugularRip.Key, target: hostile);
+        if (HasStatus(frame, ReadyToTearStatus) && ReadyOnTarget(frame, AbdomenTear, target, withinMeleeRange))
+            return IntentBuild.Ogcd(AbdomenTear.Key, target: hostile);
+        if (HasStatus(frame, ReadyToGougeStatus) && ReadyOnTarget(frame, EyeGouge, target, withinMeleeRange))
+            return IntentBuild.Ogcd(EyeGouge.Key, target: hostile);
+        if (HasStatus(frame, ReadyToBlastStatus) && ReadyOnTarget(frame, Hypervelocity, target, withinMeleeRange))
+            return IntentBuild.Ogcd(Hypervelocity.Key, target: hostile);
+        if (hits > 0 && HasStatus(frame, ReadyToRazeStatus) && Ready(frame, FatedBrand))
+            return SelfOgcd(FatedBrand);
+        return null;
     }
 
     private static ActionCatalogEntry? PickCombo(ICombatFrame frame, byte level, EntitySnapshot? target,

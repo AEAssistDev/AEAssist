@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.ACR.Common;
 
-/// <summary>单条决策轨迹记录：采样时刻、执行车道、命中规则标识与动作键。</summary>
+/// <summary>单条决策轨迹记录：采样时刻、执行 lane、命中规则标识与动作键。</summary>
 public readonly record struct DecisionTraceEntry(
     long SampledAtMs,
     ResolverLane Lane,

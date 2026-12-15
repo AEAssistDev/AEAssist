@@ -411,7 +411,7 @@ public static partial class MultiLogPhaseAnalyzer
     }
 
     // 同一战斗里可能存在与 Boss 同名、由 Boss 本体驱动的镜像 NPC；它们会把同一次机制重复上报。
-    // 时间线事件不含施法者信息，同一技能在 ±50ms 内只保留一条，避免 occurrence 计数被重复项撑爆。
+    // 时间轴事件不含施法者信息，同一技能在 ±50ms 内只保留一条，避免 occurrence 计数被重复项撑爆。
     private static List<NormalizedEvent> DeduplicateMirroredCasts(List<NormalizedEvent> events)
     {
         var result = new List<NormalizedEvent>(events.Count);

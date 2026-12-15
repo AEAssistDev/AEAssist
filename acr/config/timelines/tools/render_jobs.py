@@ -1,14 +1,20 @@
 import glob, json, os, re
+from pathlib import Path
 
-ENC = 'acr/config/timelines/_baseline/encounters'
-JOBS = 'acr/config/timelines/_baseline/jobs'
-OUT = 'acr/config/timelines/_baseline/reports'
+TOOLS_DIR = Path(__file__).resolve().parent
+BASELINE_DIR = TOOLS_DIR.parent / '_baseline'
+REPO_ROOT = TOOLS_DIR.parents[3]
+
+ENC = str(BASELINE_DIR / 'encounters')
+JOBS = str(BASELINE_DIR / 'jobs')
+OUT = str(BASELINE_DIR / 'reports')
+LUMINA = REPO_ROOT / 'artifacts' / 'timeline-gen' / 'lumina.json'
 
 JOB_CN = {
     'ai.war': '战士', 'ai.pld': '骑士', 'ai.whm': '白魔法师', 'ai.sch': '学者',
-    'ai.brd': '诗人', 'ai.mch': '机工士', 'ai.sam': '武士', 'ai.blm': '黑魔法师',
+    'ai.bard': '诗人', 'ai.mch': '机工士', 'ai.sam': '武士', 'ai.blm': '黑魔法师',
 }
-ORDER = ['ai.war', 'ai.pld', 'ai.whm', 'ai.sch', 'ai.sam', 'ai.brd', 'ai.mch', 'ai.blm']
+ORDER = ['ai.war', 'ai.pld', 'ai.whm', 'ai.sch', 'ai.sam', 'ai.bard', 'ai.mch', 'ai.blm']
 
 
 def mmss(ms):
@@ -19,7 +25,7 @@ def mmss(ms):
 def skill_names():
     names = {}
     try:
-        with open('artifacts/timeline-gen/lumina.json', encoding='utf-8') as f:
+        with open(LUMINA, encoding='utf-8') as f:
             for k, v in json.load(f).get('actions', {}).items():
                 names[k] = v.get('name') or ''
     except FileNotFoundError:
@@ -73,7 +79,7 @@ def render(enc_path):
             spans = '、'.join(f"{mmss(w.get('startMs'))}–{mmss(w.get('endMs'))}" for w in allowed)
             lines.append(f"爆发/药水窗口：{spans}")
         guide = f"guides/{acr}.md"
-        if os.path.exists(os.path.join('acr/config/timelines/_baseline', guide)):
+        if (BASELINE_DIR / guide).exists():
             lines.append('')
             lines.append(f"职业攻略：[{guide}](../{guide})")
         lines.append('')

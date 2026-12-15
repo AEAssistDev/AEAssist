@@ -8,7 +8,7 @@ public static class SummonerJobFacts
     /// <summary>
     /// 这份召唤师事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "147e3ec78f0f6a56accb2a6ce4c49db2408e66f778d997b5014dfb42204e6a5c";
+    public const string FactsHash = "2265d5e7844ac900a0d4084c60d4de352ae3aa81a3a04edf7ed2ab40b93d3e97";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

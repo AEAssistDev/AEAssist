@@ -14,7 +14,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
     private const long DowntimeDumpMs = 5_000;
     private const long DowntimeBurstHoldMs = 12_000;
     private const long UrgentProcMs = 4_500;
-    private const long DeathsDesignRefreshMs = 4_500;
+    private const long DeathsDesignRefreshMs = 5_500;
     private const long ProcMarginMs = 250;
 
     private readonly AcrTimelineView _timeline = new();
@@ -138,6 +138,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (frame.Encounter.InCombat == true
             || frame.Encounter.DutyState == DutyState.Complete
             || frame.Encounter.IsBetweenAreas == true
+            || FrameQuery.IsCurrentTargetInCombat(frame)
             || !frame.ExecutionWindow.CanSubmitGcd
             || !TryState(frame, out var level, out _))
         {
@@ -177,7 +178,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         if (!forecast && !frame.ExecutionWindow.CanSubmitGcd)
             return ResolverResult.NoDecision;
 
-        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack)
+        if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame))
             return forecast ? ResolverResult.NoDecision : PickPull(frame, context);
 
         if (!TryState(frame, out var level, out var gauge)
@@ -192,6 +193,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         var downtimeInMs = _timeline.NextDowntimeInMs(nowMs);
         var fightEnding = fightRemainingMs <= FightEndDumpMs;
         var downtimeSoon = downtimeInMs is > 0 and <= DowntimeDumpMs;
+        var gcdMs = GcdDuration(frame);
 
         var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
         var withinGeometryMelee = distance is <= MeleeRange;
@@ -210,17 +212,18 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             ? 0
             : CountHostileInCone(frame, target, ConeRange, ConeHalfAngleRadians);
 
-        var nextGcdMs = Math.Max(0, forecast ? frame.ExecutionWindow.GcdRemainingMs ?? 0 : 0);
+        var gcdLeadMs = Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0);
+        var nextGcdMs = forecast ? gcdLeadMs : 0;
         var arcaneCircleLeft = Remaining(frame, ArcaneCircleStatus);
         var allyRaidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inBurst = arcaneCircleLeft > nextGcdMs
             || allyRaidBuffLeft > nextGcdMs
-            || _timeline.CurrentAllowedBurstEndMs(nowMs) is not null;
+            || _timeline.CurrentAllowedBurstEndMs(nowMs + gcdLeadMs) is not null;
         var arcaneCircleCd = ArcaneCircleCooldown(frame);
 
         var ddRemaining = RemainingOnTarget(frame, target.ObjectId, DeathsDesignStatus);
-        var recentlyAppliedDd = FrameQuery.RecentlyUsedAction(frame, ShadowOfDeath.Key, 500)
-            || FrameQuery.RecentlyUsedAction(frame, WhorlOfDeath.Key, 500);
+        var recentlyAppliedDd = FrameQuery.RecentlyUsedAction(frame, ShadowOfDeath.Key, 900)
+            || FrameQuery.RecentlyUsedAction(frame, WhorlOfDeath.Key, 900);
         var enshrouded = HasStatus(frame, EnshroudedStatus) && gauge.LemureShroud > 0;
 
         // 1. 夜游魂化身窗口：优先完成 4 发收割 + 团契，断档时仅在足够安全的前提下补死亡烙印；
@@ -397,11 +400,12 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return GcdIntent(PlentifulHarvest, hostile);
         }
 
-        // 7. 爆发或魂衣入神前提前垫满死亡烙印（最大可延长至 60s，<=20s 续期零浪费，4 人本残血小怪跳过）
+        // 7. 爆发、魂衣或暴食前提前垫满死亡烙印（最大可延长至 60s，避免长连段中途断档；4 人本残血小怪跳过）。
         if (!packDying && !recentlyAppliedDd && ddRemaining < fightRemainingMs && fightRemainingMs > 8_000
             && downtimeInMs > 12_000
             && ((!frame.BurstDisabled && arcaneCircleCd <= 4_500 && ddRemaining <= 20_000)
-                || (level >= EnshroudLevel && gauge.Shroud >= ShroudCost && ddRemaining <= 12_000))
+                || (level >= EnshroudLevel && (gauge.Shroud >= ShroudCost || HasStatus(frame, IdealHostStatus)) && ddRemaining <= 12_000)
+                || (level >= GluttonyLevel && !frame.AoeDisabled && GluttonyCooldown(frame) <= 2_500 && gauge.Soul >= SoulCost && ddRemaining <= 8_000))
             && PickDeathsDesign(frame, target, withinMelee, circleHits, native, forecast) is { } preBurstDd)
         {
             return GcdIntent(preBurstDd, hostile);
@@ -550,10 +554,11 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             ? _timeline.NextAllowedBurstInMs(nowMs)
             : long.MaxValue;
 
-        // 5. 夜游魂衣：不与妖异之镰/处刑人/完人预备冲突；支持团辅前 3.5s 提前进魂衣打双附体（4 人本残血小怪保留）
+        // 5. 夜游魂衣：不与妖异之镰/处刑人/完人预备冲突；支持团辅前 3.5s 提前进魂衣打双附体（4 人本残血小怪保留）。
+        var idealHostExpiring = HasStatus(frame, IdealHostStatus) && Remaining(frame, IdealHostStatus) <= 6_000;
         if (!packDying && level >= EnshroudLevel && !hasReaverOrExecutioner && !hasPerfectio
             && (withinMelee || circleHits > 0)
-            && (ddRemaining >= 4_500 || fightEnding)
+            && (ddRemaining >= 9_000 || fightEnding || downtimeSoon || idealHostExpiring)
             && Ready(frame, Enshroud))
         {
             if (HasStatus(frame, IdealHostStatus))
@@ -581,7 +586,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             && (withinMelee || coneHits >= 3)
             && gauge.Soul >= SoulCost
             && (gauge.Shroud <= ShroudCap - 20 || fightEnding)
-            && (ddRemaining > 0 || fightEnding)
+            && (ddRemaining >= 5_500 || fightEnding || downtimeSoon)
             && ReadyOnTarget(frame, Gluttony, target, withinRanged, native))
         {
             var holdForArcaneCircle = !frame.BurstDisabled && !inBurst && !fightEnding
@@ -829,7 +834,10 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         && withinMelee
         && target is ({ IsBoss: true } or { IsDummy: true })
         && SettingQuery.ReadBoolOrDefault(context, ReaperSettings.Potion, false)
-        && (arcaneCircleLeft > 12_000 || inBurst && frame.Encounter.CombatElapsedMs is <= 25_000 or >= 115_000)
+        && (arcaneCircleLeft > 12_000
+            || (inBurst
+                && frame.Encounter.CombatElapsedMs is >= 0 and { } ms
+                && (ms % RaidBuffQuery.CycleMs) is <= 25_000 or >= 115_000))
         && FrameQuery.ActionReady(frame, Potion.Key);
 
     private static bool NearChargeCap(ActionStateSnapshot? action, long horizonMs) =>
@@ -949,6 +957,9 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         native = candidate.IsHostile == true ? null : candidate.ObjectId;
         return true;
     }
+
+    private static long GcdDuration(ICombatFrame frame) =>
+        frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2_500;
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0, SourceObjectId: var src }

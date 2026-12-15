@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
+using System.Threading;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -9,7 +11,7 @@ namespace AEAssist4.Analyzers;
 
 /// <summary>
 /// AEAS0008：禁止在 Core 中直接获取系统或高精度时间，帧内用 <c>frame.Header.SampledAtMs</c>，帧外用 <c>IClock</c>。
-/// 禁用 <c>Environment.TickCount*</c>、<c>DateTime*</c>、<c>Stopwatch</c> 与 <c>TimeProvider.System</c>；
+/// 禁用 <c>Environment.TickCount*</c>、<c>DateTime*</c>（含 <c>Today</c>）、<c>Stopwatch</c>（含 <c>GetElapsedTime</c>）与 <c>TimeProvider.System</c>；
 /// 仅放行 <c>Clock</c> 实现本身，墙上 UTC 等明确接缝须以 <c>[SuppressMessage("AEAssist4", "AEAS0008")]</c> 豁免。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -32,7 +34,9 @@ public sealed class NoDirectClockAnalyzer : DiagnosticAnalyzer
         "TickCount64",
         "Now",
         "UtcNow",
+        "Today",
         "GetTimestamp",
+        "GetElapsedTime",
         "StartNew",
         "System");
 
@@ -53,6 +57,9 @@ public sealed class NoDirectClockAnalyzer : DiagnosticAnalyzer
         context.RegisterSyntaxNodeAction(
             ctx => AnalyzeMemberAccess(ctx, symbols),
             SyntaxKind.SimpleMemberAccessExpression);
+        context.RegisterSyntaxNodeAction(
+            ctx => AnalyzeMemberBinding(ctx, symbols),
+            SyntaxKind.MemberBindingExpression);
         // `using static System.Environment;` 之后可以直接写 TickCount64——没有成员访问节点，
         // 只能从标识符本身找绑定；先按名字预过滤避免对所有标识符触发语义解析。
         context.RegisterSyntaxNodeAction(
@@ -73,21 +80,43 @@ public sealed class NoDirectClockAnalyzer : DiagnosticAnalyzer
         var node = (MemberAccessExpressionSyntax)context.Node;
         if (!ForbiddenMemberNames.Contains(node.Name.Identifier.ValueText))
             return;
+        if (IsInsideNameOf(node, context.SemanticModel, context.CancellationToken))
+            return;
 
-        ReportMember(context, context.SemanticModel.GetSymbolInfo(node, context.CancellationToken).Symbol, node, symbols);
+        var info = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken);
+        ReportMember(context, info.Symbol ?? info.CandidateSymbols.FirstOrDefault(), node, symbols);
+    }
+
+    private static void AnalyzeMemberBinding(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
+    {
+        var node = (MemberBindingExpressionSyntax)context.Node;
+        if (!ForbiddenMemberNames.Contains(node.Name.Identifier.ValueText))
+            return;
+
+        var info = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken);
+        ReportMember(context, info.Symbol ?? info.CandidateSymbols.FirstOrDefault(), node, symbols);
     }
 
     private static void AnalyzeIdentifier(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
     {
         var node = (IdentifierNameSyntax)context.Node;
-        // 成员访问里右侧那个标识符由上面那条处理，别报两次。
-        if (node.Parent is MemberAccessExpressionSyntax access && access.Name == node)
+        // 成员访问或条件成员访问右侧的标识符由对应节点处理，避免重复上报。
+        if ((node.Parent is MemberAccessExpressionSyntax access && access.Name == node)
+            || (node.Parent is MemberBindingExpressionSyntax binding && binding.Name == node)
+            || (node.Parent is QualifiedNameSyntax qualified && qualified.Right == node)
+            || (node.Parent is AliasQualifiedNameSyntax alias && alias.Name == node)
+            || node.Parent is NameColonSyntax)
+        {
             return;
+        }
 
         if (!ForbiddenMemberNames.Contains(node.Identifier.ValueText))
             return;
+        if (IsInsideNameOf(node, context.SemanticModel, context.CancellationToken))
+            return;
 
-        ReportMember(context, context.SemanticModel.GetSymbolInfo(node, context.CancellationToken).Symbol, node, symbols);
+        var info = context.SemanticModel.GetSymbolInfo(node, context.CancellationToken);
+        ReportMember(context, info.Symbol ?? info.CandidateSymbols.FirstOrDefault(), node, symbols);
     }
 
     private static void AnalyzeObjectCreation(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
@@ -131,6 +160,23 @@ public sealed class NoDirectClockAnalyzer : DiagnosticAnalyzer
         return type is not null && symbols.IsAllowedClockOwner(type);
     }
 
+    private static bool IsInsideNameOf(SyntaxNode node, SemanticModel semanticModel, CancellationToken ct)
+    {
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is InvocationExpressionSyntax
+                {
+                    Expression: IdentifierNameSyntax { Identifier.ValueText: "nameof" }
+                } inv
+                && semanticModel.GetConstantValue(inv, ct).HasValue)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     // 缓存一次编译内用于时钟检测的 BCL 与 Clock 类型符号。
     private sealed class WellKnownSymbols
     {
@@ -164,10 +210,12 @@ public sealed class NoDirectClockAnalyzer : DiagnosticAnalyzer
             var cmp = SymbolEqualityComparer.Default;
             if (cmp.Equals(containingType, _environment))
                 return memberName is "TickCount" or "TickCount64";
-            if (cmp.Equals(containingType, _dateTime) || cmp.Equals(containingType, _dateTimeOffset))
+            if (cmp.Equals(containingType, _dateTime))
+                return memberName is "Now" or "UtcNow" or "Today";
+            if (cmp.Equals(containingType, _dateTimeOffset))
                 return memberName is "Now" or "UtcNow";
             if (cmp.Equals(containingType, _stopwatch))
-                return memberName is "GetTimestamp" or "StartNew";
+                return memberName is "GetTimestamp" or "GetElapsedTime" or "StartNew";
             if (cmp.Equals(containingType, _timeProvider))
                 return memberName == "System";
             return false;

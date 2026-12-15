@@ -10,17 +10,81 @@ namespace AEAssist4.Simulation;
 // 动作可用性读数与提交：`SimulatedCombatWorld` 的这一部分。
 public sealed partial class SimulatedCombatWorld
 {
-    // 就绪判据：未锁行动 + 已声明 + 复唱就绪 + 无动画锁/咏唱 + 资源够 + 等级够 + 前提满足。
+    /// <summary>滑步窗口（毫秒）：读条剩余不超过该值时移动不打断咏唱。</summary>
+    public const long SlidecastWindowMs = 500;
+
+    /// <summary>读条完成后的动作硬直（毫秒，俗称读条税）。</summary>
+    public const float PostCastAnimationLockMs = 100f;
+
+    // 对齐 `MemApiAction.GcdQueueLeadMs`：仅在当前 GCD 剩余处于队列前瞻窗内时接受预入队。
+    private const float GcdQueueLeadMs = 450f;
+
+    private readonly record struct ActiveCastState(
+        uint ActionId,
+        SimulatedActionSpec Spec,
+        ResolvedActionTarget Target,
+        ulong StatusTarget,
+        long TotalCastMs,
+        ushort MainRecastGroup,
+        long MainRecastPerChargeMs,
+        bool UsedAdditionalGcd,
+        long AdditionalGcdPerChargeMs);
+
+    // 就绪判据：未失联 + 未锁行动 + 已声明 + 复唱就绪 + 无动画锁/咏唱 + 非移动硬读条 + 资源够 + 等级够 + 前提满足。
     // 对齐 `MemApiAction.IsReady`（`GetActionStatus == 0`），其中 `PreconditionsMet` 与 `TryUseAction` 共用实现。
     public bool IsReady(uint spellId) =>
-        !IsPlayerActionLocked
+        !_sourceLost
+        && !IsPlayerActionLocked
         && TryFindSpec(spellId, out var spec)
         && RecastReadyInMs(spec) <= 0
         && _animationLockMs <= 0f
         && _castingActionId == 0
+        && (!_player.IsMoving || EffectiveCastMs(spec) == 0)
         && _player.CurrentMp >= ResourceCostOf(spec)
         && IsLevelEnoughFor(spec)
         && PreconditionsMet(spec, out _);
+
+    public bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000)
+    {
+        if (_sourceLost || IsPlayerActionLocked || _animationLockMs > 0f || _castingActionId != 0 || _hasQueuedAction)
+            return false;
+        if (!(cooldownRemainingMs is >= 0f and <= GcdQueueLeadMs))
+            return false;
+        if (!TryFindSpec(spellId, out var spec) || spec.Kind != SimulatedActionKind.Gcd)
+            return false;
+
+        var readyInMs = RecastReadyInMs(spec);
+        var gcdRemaining = GetRemainingGCDMs();
+        if (!(gcdRemaining is > 0f and <= GcdQueueLeadMs)
+            || readyInMs > gcdRemaining + 1f
+            || cooldownRemainingMs > gcdRemaining + 1f)
+            return false;
+
+        if (_player.IsMoving && EffectiveCastMs(spec) > 0)
+            return false;
+        if (_player.CurrentMp < ResourceCostOf(spec) || !IsLevelEnoughFor(spec) || !PreconditionsMet(spec, out _))
+            return false;
+        if (targetObjectId is not (0 or 0xE000_0000)
+            && TryReadActionUsableOnTarget(targetObjectId, spec.ActionId, out var targetAccepted)
+            && !targetAccepted)
+            return false;
+        return true;
+    }
+
+    public ActionQueueRead? ReadActionQueue() =>
+        _sourceLost
+            ? null
+            : _hasQueuedAction && _queuedAction.Kind == NativeActionKind.Action
+                ? new ActionQueueRead(_queuedAction.ResolvedActionId, _queuedAction.Target.ObjectId, _actionSequence)
+                : new ActionQueueRead(0, 0, _actionSequence);
+
+    public void SuppressCombatActions(ulong expectedPlayerId)
+    {
+        if (_sourceLost || _player.ObjectId != expectedPlayerId)
+            return;
+        CancelQueuedAction();
+        CancelActiveCast(refundRecast: true);
+    }
 
     // GCD 的两个读数就是 GCD 复唱组自己的读数（真实适配器也是这么读的：GetRecastTimeForGroup(57) 与
     // GetRecastGroupDetail(57)->Elapsed）。一组还没被碰过时报"_gcdDurationMs / 剩余 0"。
@@ -71,9 +135,12 @@ public sealed partial class SimulatedCombatWorld
         if (!TryReadLiveEntity(frozenTarget.ObjectId, out var entity) || entity.PositionYalms is not { } position)
             return ActionRangeCheck.TargetUnresolved;
 
-        // 几何只算到"够不够远"这一档，不扣碰撞箱半径：先判超距，再判声明过的视线阻挡
-        // （真机上这两件事由 `GetActionInRangeOrLoS` 分别报 566 / 562）。
-        if (Vector3.Distance(_player.PositionYalms, position) > GetActionRange(spellId))
+        // 水平（X/Z）碰撞箱边缘距离：中心距减去玩家与目标的碰撞箱半径，对齐 `FrameQuery.HitboxDistanceYalms` 与游戏射程判定。
+        var dx = _player.PositionYalms.X - position.X;
+        var dz = _player.PositionYalms.Z - position.Z;
+        var centerDistance = MathF.Sqrt((dx * dx) + (dz * dz));
+        var hitboxDistance = MathF.Max(0f, centerDistance - (_player.HitboxRadiusYalms + (entity.HitboxRadiusYalms ?? 0f)));
+        if (hitboxDistance > GetActionRange(spellId))
             return ActionRangeCheck.OutOfRange;
         return IsLineOfSightBlocked(frozenTarget.ObjectId)
             ? ActionRangeCheck.LineOfSightBlocked
@@ -88,23 +155,23 @@ public sealed partial class SimulatedCombatWorld
 
     public ushort? RecastGroup(uint spellId) => TryFindSpec(spellId, out var spec) ? spec.RecastGroup : null;
 
-    private ulong _castingTargetObjectId;
-
     public uint CurrentCastingActionId() => _castingActionId;
 
-    public BattleCastRead? ReadCurrentCast() => _castingActionId == 0
+    public BattleCastRead? ReadCurrentCast() => _sourceLost || _castingActionId == 0
         ? null
-        : new BattleCastRead(_castingActionId, 1, _castingTargetObjectId, false);
+        : new BattleCastRead(_activeCast.ActionId, 1, _activeCast.Target.Kind == ResolvedActionTargetKind.ObjectId ? _activeCast.Target.ObjectId : 0UL, false);
 
     public long GetCastTimeMs(uint spellId) => TryFindSpec(spellId, out var spec) ? EffectiveCastMs(spec) : 0;
 
-    // 读条时间吃两层：满级咏唱速度倍率 × 量谱动作速度倍率（诗人 Repertoire 的官方口径同时覆盖
-    // weaponskill/spell 的 cast 与 recast）。
+    // 读条时间吃两层：满级咏唱速度公式（`CastMsForSpellSpeed`）× 量谱动作速度倍率（诗人 Repertoire 同时覆盖 cast 与 recast）。
     private long EffectiveCastMs(in SimulatedActionSpec spec)
     {
         if (spec.CastMs <= 0 || HasActionStatus(spec.InstantCastStatus))
             return 0;
-        var castMs = Math.Max(1, (long)(spec.CastMs * _spellSpeedMultiplier * ActionSpeedMultiplier));
+        var scaledBase = _spellSpeed is { } spellSpeed
+            ? SimulatedActionTiming.CastMsForSpellSpeed(spec.CastMs, spellSpeed)
+            : (float)spec.CastMs;
+        var castMs = Math.Max(1, (long)(scaledBase * ActionSpeedMultiplier));
         return Math.Max(0, _simulationHooks?.AdjustCastMs(spec.ActionId, castMs, HookWorldView) ?? castMs);
     }
 
@@ -112,8 +179,11 @@ public sealed partial class SimulatedCombatWorld
 
     private uint ResourceCostOf(in SimulatedActionSpec spec) => HasActionStatus(spec.FreeResourceStatus) ? 0 : spec.ResourceCost;
 
-    private void RestoreMp(long amount) =>
+    private void RestoreMp(long amount)
+    {
         _player = _player with { CurrentMp = ClampHp(_player.CurrentMp + amount, _player.MaxMp) };
+        SyncPlayerToParty();
+    }
 
     /// <summary>
     /// 提交一个动作。校验全过才改状态：任何一条不过都是一个字段都不改，并返回带原因的失败——
@@ -183,57 +253,61 @@ public sealed partial class SimulatedCombatWorld
             return Fail(actionId, ActionUseFailureKind.TargetResolutionFailed,
                 $"目标 {statusTarget} 在 DoT 黑名单里，不能施加 {blockedStatusId}");
 
-        // 冷却剩余在队列窗口（`QueueWindowMs`）内时按动作队列接收并延迟放出，窗口外拒绝。
+        if (itemPath && ItemRecastElapsedMs(spec.ActionId) is not null)
+            return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"道具 {actionId} 仍在复唱中");
+
+        var castMs = EffectiveCastMs(spec);
+        if (castMs > 0 && _player.IsMoving)
+            return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 移动中无法读条");
+
+        // 冷却剩余在队列窗口（`QueueWindowMs`）内时按原生单槽动作队列接收并延迟放出，窗口外或道具拒绝。
         var waitMs = UsableInMs(spec);
         if (waitMs > 0)
         {
-            if (!allowQueue || waitMs > QueueWindowMs)
+            if (itemPath || !allowQueue || waitMs > QueueWindowMs)
                 return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"动作 {actionId} 当前不就绪");
-            // GCD / oGCD 两条 lane 各自独立占一格：同 lane 已有排队时拒绝（不顶掉），另一条 lane 可正常 weave。
-            if (HasQueuedOn(spec.Kind))
+            if (_hasQueuedAction)
             {
                 return Fail(actionId, ActionUseFailureKind.UseActionFailed,
-                    $"动作 {actionId} 当前不就绪：{spec.Kind} 车道上已有一发 {PeekQueuedOn(spec.Kind).ActionId} 在等");
+                    $"动作 {actionId} 当前不就绪：动作队列已有 {_queuedAction.ActionId} 在等待");
             }
 
             Enqueue(actionId, actionKind, in spec, target, waitMs);
             return ActionUseResult.Success;
         }
 
-        var castGauge = CurrentGauge;
-        var useOrdinal = StorageSlotOf(spec, out var useSlot) ? _usedActionCounts[useSlot] + 1 : 1;
-        var weaponUseOrdinal = spec.Kind == SimulatedActionKind.Gcd ? _weaponUseCount + 1 : 0;
-        var appliedStatuses = spec.AppliedStatuses;
-        var appliedStatusCount = appliedStatuses?.Count ?? 0;
-        Span<bool> procAllowed = appliedStatusCount <= ProcBitmapInline
-            ? stackalloc bool[ProcBitmapInline] : new bool[appliedStatusCount];
-        Span<ulong> statusHosts = stackalloc ulong[_entityCount + 1];
-
-        // 范围状态必须整批放得下；在扣充能、启动 GCD 或改量谱之前预检，不能半途失败。
-        // proc 只裁决一次，施加时复用结果；条件始终读取本次动作开始时的量谱。
-        if (appliedStatuses is not null)
-        {
-            var newStatuses = 0;
-            for (var index = 0; index < appliedStatusCount; index++)
-            {
-                var status = appliedStatuses[index];
-                procAllowed[index] = ProcAllows(actionId, status, useOrdinal, weaponUseOrdinal);
-                var hostCount = CopyActionStatusHosts(spec, status, statusTarget, statusHosts);
-                for (var hostIndex = 0; hostIndex < hostCount; hostIndex++)
-                {
-                    var statusHost = statusHosts[hostIndex];
-                    if (!ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
-                        continue;
-                    if (IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) < 0)
-                        newStatuses++;
-                    if (!CanApplyStatus(statusHost, status) || _statusCount + newStatuses > _statuses.Length)
-                        return Fail(actionId, ActionUseFailureKind.UseActionFailed, $"状态表满了，挂不上 {status.StatusId}");
-                }
-            }
-        }
+        if (!TryPrecheckStatusCapacity(actionId, in spec, statusTarget, CurrentGauge, out var capacityFailure))
+            return Fail(actionId, ActionUseFailureKind.UseActionFailed, capacityFailure);
 
         // ── ② 改状态 ──
-        if (spec.Kind is SimulatedActionKind.Item or SimulatedActionKind.Potion)
+        if (castMs > 0)
+        {
+            var mainGroup = RecastGroupOf(spec);
+            var mainPerCharge = PerChargeOf(spec);
+            var usedAdditionalGcd = spec.UsesAdditionalGlobalCooldown;
+            var additionalGcdPerCharge = usedAdditionalGcd ? Math.Max(1, (long)(_gcdDurationMs * ActionSpeedMultiplier)) : 0L;
+            UseRecastCharge(spec);
+            _castingActionId = actionId;
+            _castRemainingMs = castMs;
+            _castGeneration++;
+            _activeCast = new ActiveCastState(
+                actionId,
+                spec,
+                target,
+                statusTarget,
+                castMs,
+                mainGroup,
+                mainPerCharge,
+                usedAdditionalGcd,
+                additionalGcdPerCharge);
+            ScheduleCastEvent(_castGeneration);
+            LastActionId = actionId;
+            LastFailureActionId = 0;
+            LastFailureReason = null;
+            return ActionUseResult.Success;
+        }
+
+        if (itemPath)
             StartItemRecast(actionId, spec);
         else
             UseRecastCharge(spec);
@@ -241,24 +315,73 @@ public sealed partial class SimulatedCombatWorld
         if (spec.AnimationLockMs > 0)
             _animationLockMs = MathF.Max(_animationLockMs, spec.AnimationLockMs);
 
-        var castMs = EffectiveCastMs(spec);
-        if (castMs > 0)
+        ScheduleAnimationLockEvent();
+        SettleActionEffects(actionId, in spec, statusTarget, consumedInstantStatus: spec.CastMs > 0);
+        return ActionUseResult.Success;
+    }
+
+    private bool TryPrecheckStatusCapacity(uint actionId, in SimulatedActionSpec spec, ulong statusTarget,
+        in JobGaugePayload gauge, out string failureReason)
+    {
+        var appliedStatuses = spec.AppliedStatuses;
+        if (appliedStatuses is null)
         {
-            _castingActionId = actionId;
-            _castingTargetObjectId = target.Kind == ResolvedActionTargetKind.ObjectId ? target.ObjectId : 0UL;
-            _castRemainingMs = castMs;
+            failureReason = string.Empty;
+            return true;
         }
 
-        // 离散事件：动画锁结束是下一次能织入 oGCD 的时刻，读条结束是策略该重新决策的时刻。
-        // 复唱事件由 `UseRecastCharge` 自己排（它知道这一发落在哪个组）。
-        ScheduleAnimationLockEvent();
-        ScheduleCastEvent();
+        var useOrdinal = StorageSlotOf(spec, out var useSlot) ? _usedActionCounts[useSlot] + 1 : 1;
+        var weaponUseOrdinal = spec.Kind == SimulatedActionKind.Gcd ? _weaponUseCount + 1 : 0;
+        var appliedStatusCount = appliedStatuses.Count;
+        Span<ulong> statusHosts = stackalloc ulong[_entityCount + 1];
+        var newStatuses = 0;
+        for (var index = 0; index < appliedStatusCount; index++)
+        {
+            var status = appliedStatuses[index];
+            var procAllowed = ProcAllows(actionId, status, useOrdinal, weaponUseOrdinal);
+            var hostCount = CopyActionStatusHosts(spec, status, statusTarget, statusHosts);
+            for (var hostIndex = 0; hostIndex < hostCount; hostIndex++)
+            {
+                var statusHost = statusHosts[hostIndex];
+                if (!ShouldApplyStatus(status, statusHost, procAllowed, gauge))
+                    continue;
+                if (IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) < 0)
+                    newStatuses++;
+                if (!CanApplyStatus(statusHost, status) || _statusCount + newStatuses > _statuses.Length)
+                {
+                    failureReason = $"状态表满了，挂不上 {status.StatusId}";
+                    return false;
+                }
+            }
+        }
+
+        failureReason = string.Empty;
+        return true;
+    }
+
+    // 动作真正结算时刻的效果施加：瞬发在提交当下（`t`）执行，读条在读条完成（`t + castMs`）执行。
+    private void SettleActionEffects(uint actionId, in SimulatedActionSpec spec, ulong statusTarget, bool consumedInstantStatus)
+    {
+        var castGauge = CurrentGauge;
+        var mpCost = ResourceCostOf(spec);
+        var useOrdinal = StorageSlotOf(spec, out var useSlot) ? _usedActionCounts[useSlot] + 1 : 1;
+        var weaponUseOrdinal = spec.Kind == SimulatedActionKind.Gcd ? _weaponUseCount + 1 : 0;
+        var appliedStatuses = spec.AppliedStatuses;
+        var appliedStatusCount = appliedStatuses?.Count ?? 0;
+        Span<bool> procAllowed = appliedStatusCount <= ProcBitmapInline
+            ? stackalloc bool[ProcBitmapInline] : new bool[appliedStatusCount];
+        Span<ulong> statusHosts = stackalloc ulong[_entityCount + 1];
+        if (appliedStatuses is not null)
+        {
+            for (var index = 0; index < appliedStatusCount; index++)
+                procAllowed[index] = ProcAllows(actionId, appliedStatuses[index], useOrdinal, weaponUseOrdinal);
+        }
 
         if (mpCost > 0)
             RestoreMp(-(long)mpCost);
         if (spec.RestoreMpPercent > 0)
             RestoreMp((long)_player.MaxMp * spec.RestoreMpPercent / 100);
-        if (castMs == 0 && spec.InstantCastStatus != 0)
+        if (consumedInstantStatus && spec.InstantCastStatus != 0)
             RemoveOwnedStatus(spec.InstantCastStatus);
         if (mpCost == 0 && spec.FreeResourceStatus != 0)
             RemoveOwnedStatus(spec.FreeResourceStatus);
@@ -266,10 +389,6 @@ public sealed partial class SimulatedCombatWorld
             DispelTargetStatus(statusTarget);
 
         // ── ③ 施加后果：量谱效果 → 状态 → 累积规则 ──
-        //   1. 量谱效果与状态条件均读取动作落下前的 `castGauge` 快照（避免效果先清量谱导致条件失效）；
-        //   2. 状态延迟落地仅在 use 时刻做一次 `ShouldApplyStatus` 裁决并捕获 `WithGaugeStacks`；
-        //   3. 累积规则最后执行，读取最新量谱使当发效果可立即触发累积；
-        //   4. 均用下标循环避免 `IReadOnlyList<T>` 枚举器装箱。
         if (spec.GaugeEffects is { } gaugeEffects)
         {
             for (var index = 0; index < gaugeEffects.Count; index++)
@@ -290,17 +409,15 @@ public sealed partial class SimulatedCombatWorld
                 {
                     var statusHost = statusHosts[hostIndex];
                     if (ShouldApplyStatus(status, statusHost, procAllowed[index], castGauge))
-                        ScheduleStatusLanding(statusHost, WithGaugeStacks(status, castGauge));
+                    {
+                        var allowDeadHost = (spec.RequiresDeadPartyMember || spec.RequiresDeadPlayer)
+                            && status.Side != SimulatedStatusSide.Self;
+                        ScheduleStatusLanding(statusHost, WithGaugeStacks(status, castGauge), allowDeadHost);
+                    }
                 }
             }
         }
 
-        // 累积规则段：在本动作自身的 `GaugeEffects` 之后逐条判定——条件用的是"本动作效果已经落下"
-        // 的那份量谱，于是"唱了那首歌的那个 GCD"本身就能吃到累积。这个顺序是有意的：反过来，第一首歌的
-        // 第一个 GCD 不攒，此后每一拍都差一，而那种错从读数上几乎看不出来。
-        //
-        // 触发类别比的是声明里的那一份（`spec.Kind`），不是调用方传进来的 `actionKind`：
-        // "这个动作是 GCD 还是 oGCD"由技能表定义，调用方那一位只管"它是动作还是道具"。
         for (var index = 0; index < _gaugeRuleCount; index++)
         {
             var rule = _gaugeRules[index];
@@ -308,8 +425,6 @@ public sealed partial class SimulatedCombatWorld
                 ApplyGaugeEffect(rule.Effect);
         }
 
-        // 直伤记账：用当前增伤面板（不是快照）；DoT 才锁面板。威力与段数都按动作落下前的量谱取档。
-        // 逐段记账 = 每段各判一次暴击/直击（真机行为），所以纷乱箭那一发是 3 个伤害事件、3 次判定。
         var potency = ResolvePotency(spec, castGauge);
         var hits = ResolveHits(spec, castGauge);
         var damageMultiplier = DamageMultiplierFor(statusTarget);
@@ -320,20 +435,17 @@ public sealed partial class SimulatedCombatWorld
             for (var hit = 0; hit < hits; hit++)
                 DealDamage(actionId, potency, damageMultiplier, isDot: false, targetObjectId: statusTarget,
                     guaranteedHit: guaranteedHit, guaranteedCrit: guaranteedCrit);
-        // AoE：范围内其余敌对实体各吃一份同样的直伤；圆形与扇形共用范围状态的命中判定。
-        // 单体动作（半径 0）与圈内没有别的目标时，这一行什么都不做，读数与没有这段代码逐位相同。
         if (spec.AoeRadiusYalms > 0f)
             DealAoeSplash(actionId, potency, hits, statusTarget, spec, guaranteedHit, guaranteedCrit);
 
-        // 消耗放在伤害结算之后：段数与威力取档要看到这一发落下时身上还挂着的那条状态。
-        // 先消耗会把"纷乱箭的 3 段"算成 1 段，而那时没有任何东西会红——伤害只是变小了。
         ConsumeStatuses(spec);
         if (spec.ConsumedStatusStack != 0)
             RemoveOwnedStatus(spec.ConsumedStatusStack, singleStack: true);
         if (spec.ReducedRecastActionId != 0 && TryFindSpec(spec.ReducedRecastActionId, out var reduced))
             AdvanceRecastGroup(RecastGroupOf(reduced), spec.RecastReductionMs);
 
-        if (spec.BreaksCombo || (spec.ComboDurationMs > 0 && spec.ComboFromActionId != 0 && !IsComboAfter(spec.ComboFromActionId)))
+        if (spec.BreaksCombo
+            || (spec.ComboFromActionId != 0 && (spec.ComboDurationMs <= 0 || !IsComboAfter(spec.ComboFromActionId))))
         {
             _comboActionId = 0;
             _comboExpiresAtMs = 0;
@@ -358,19 +470,15 @@ public sealed partial class SimulatedCombatWorld
         }
 
         RecordActionUsed(actionId, spec);
-        // 武器技能序号只在成功路径上推进，与 `RecordActionUsed` 同一时刻——失败不消耗序号，
-        // 于是"第 k 发武器技能"永远指真的打出去的那一发。
         if (spec.Kind == SimulatedActionKind.Gcd)
             _weaponUseCount++;
         ActionRequests++;
-        // 成功提交的 GCD 数（只这一条成功路径会走到这里；oGCD 与道具不算）。
         if (spec.Kind == SimulatedActionKind.Gcd && InRecoveryWindow(_clock.ElapsedMs))
             PostResurrectionGcds++;
         LastActionId = actionId;
         LastSuccessfulActionId = actionId;
         LastFailureActionId = 0;
         LastFailureReason = null;
-        return ActionUseResult.Success;
     }
 }
 

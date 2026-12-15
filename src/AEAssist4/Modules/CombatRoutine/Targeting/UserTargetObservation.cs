@@ -21,4 +21,6 @@ public readonly record struct UserTargetObservation(
     // 目标类别；未知为 null。
     CombatEntityCategory? Category,
     // 观察时刻（单调毫秒）。
-    long ObservedAtMs);
+    long ObservedAtMs,
+    // 目标 DataId（0 表示未知/未上报）。
+    uint DataId = 0);

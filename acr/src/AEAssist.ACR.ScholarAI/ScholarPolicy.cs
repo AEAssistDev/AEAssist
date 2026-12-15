@@ -110,6 +110,11 @@ internal sealed class ScholarPolicy
 
         if (frame.ExecutionWindow.CanSubmitOgcd && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs) is not null)
             return ResolverResult.NoDecision;
+        if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
+            && heal
+            && allies.Lowest is { Hp: <= 35 }
+            && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs) is { Outcome: ResolverOutcome.Execute } urgentIdleHeal)
+            return ResolverResult.Execute(urgentIdleHeal.Intent with { AllowIdleOgcd = true });
         if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
             return emergency;
         if (context.ReadBool(ScholarSettings.Esuna) && ScholarCleanse.Select(frame, allies) is { } cleanse)

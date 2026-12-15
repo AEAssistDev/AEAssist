@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Validator.Validation;
 
 namespace AEAssist4.Timeline.Validator;
 
@@ -72,7 +73,7 @@ public static class TimelineDeployer
         var repositoryId = ResolveRepositoryId(options, out var repositoryError);
         if (repositoryId is null)
             throw new ArgumentException(repositoryError, nameof(options));
-        EnsureRepositoryManifest(timelinesDir, repositoryId);
+
         var deployedFiles = new List<string>();
         var backupFiles = new List<string>();
         var scriptTargets = new List<string>();
@@ -80,16 +81,18 @@ public static class TimelineDeployer
         string? jobTargetPath = null;
 
         string territoryFolder = "default";
+        string? encSourcePath = null;
+        string? encJson = null;
         string? encounterIdFromEncounter = null;
         TimelineSchedule? deployedEncounterSchedule = null;
 
         if (hasEncounter)
         {
-            var encSourcePath = Path.GetFullPath(options.EncounterPath!);
+            encSourcePath = Path.GetFullPath(options.EncounterPath!);
             if (!File.Exists(encSourcePath))
                 throw new FileNotFoundException($"Encounter file not found: {encSourcePath}", encSourcePath);
 
-            var encJson = File.ReadAllText(encSourcePath);
+            encJson = File.ReadAllText(encSourcePath);
             TimelineDocumentValidator.Validate(encJson, encSourcePath, requireAcrId: false);
 
             using var encDoc = JsonDocument.Parse(encJson);
@@ -103,21 +106,20 @@ public static class TimelineDeployer
                 deployedEncounterSchedule = TimelineScheduleReader.Read(deployedScheduleElement, encSourcePath);
             var encDestDir = Path.Combine(timelinesDir, repositoryId, "encounters", territoryFolder);
             encounterTargetPath = Path.GetFullPath(Path.Combine(encDestDir, $"{encounterIdFromEncounter}.encounter.json"));
-
-            Directory.CreateDirectory(encDestDir);
-            if (BackupIfExists(encounterTargetPath, options.Backup) is { } encBackup)
-                backupFiles.Add(encBackup);
-            File.WriteAllText(encounterTargetPath, encJson);
-            deployedFiles.Add(encounterTargetPath);
         }
+
+        string? jobSourcePath = null;
+        string? jobJson = null;
+        string? jobDestDir = null;
+        List<(string SourcePath, string DestPath)> scriptCopies = [];
 
         if (hasJob)
         {
-            var jobSourcePath = Path.GetFullPath(options.JobPath!);
+            jobSourcePath = Path.GetFullPath(options.JobPath!);
             if (!File.Exists(jobSourcePath))
                 throw new FileNotFoundException($"Job file not found: {jobSourcePath}", jobSourcePath);
 
-            var jobJson = File.ReadAllText(jobSourcePath);
+            jobJson = File.ReadAllText(jobSourcePath);
             using var jobDoc = JsonDocument.Parse(jobJson);
             var root = jobDoc.RootElement;
 
@@ -146,7 +148,7 @@ public static class TimelineDeployer
                 ?? StripCompoundExtension(jobSourcePath, ".job"),
                 "encounterId");
 
-            var jobDestDir = Path.GetFullPath(Path.Combine(timelinesDir, repositoryId, "jobs", territoryFolder, acrId));
+            jobDestDir = Path.GetFullPath(Path.Combine(timelinesDir, repositoryId, "jobs", territoryFolder, acrId));
             var jobDestDirWithSep = EnsureTrailingSeparator(jobDestDir);
             jobTargetPath = Path.GetFullPath(Path.Combine(jobDestDir, $"{encounterId}.job.json"));
 
@@ -156,8 +158,24 @@ public static class TimelineDeployer
             var sourceScriptsBaseWithSep = EnsureTrailingSeparator(sourceScriptsBase);
 
             // 先校验所有脚本路径和源存在性，避免部分写入后失败。
-            var scriptCopies = CollectScriptCopies(root, jobSourcePath, sourceScriptsBase, sourceScriptsBaseWithSep, jobDestDir, jobDestDirWithSep);
+            scriptCopies = CollectScriptCopies(root, jobSourcePath, sourceScriptsBase, sourceScriptsBaseWithSep, jobDestDir, jobDestDirWithSep);
+        }
 
+        ValidateBeforeDeploy(encJson, encSourcePath, jobJson, jobSourcePath, options.ScriptsBaseDir, scriptCopies.Count > 0);
+
+        EnsureRepositoryManifest(timelinesDir, repositoryId);
+
+        if (hasEncounter && encounterTargetPath is not null && encJson is not null)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(encounterTargetPath)!);
+            if (BackupIfExists(encounterTargetPath, options.Backup) is { } encBackup)
+                backupFiles.Add(encBackup);
+            File.WriteAllText(encounterTargetPath, encJson);
+            deployedFiles.Add(encounterTargetPath);
+        }
+
+        if (hasJob && jobDestDir is not null && jobTargetPath is not null && jobJson is not null)
+        {
             Directory.CreateDirectory(jobDestDir);
             if (BackupIfExists(jobTargetPath, options.Backup) is { } jobBackup)
                 backupFiles.Add(jobBackup);
@@ -212,15 +230,90 @@ public static class TimelineDeployer
         writer.WriteEndObject();
     }
 
+    private static void ValidateBeforeDeploy(
+        string? encJson,
+        string? encSourcePath,
+        string? jobJson,
+        string? jobSourcePath,
+        string? scriptsBaseDir,
+        bool hasScripts)
+    {
+        var (l1Findings, context) = TimelineL1Validator.Validate(encJson, encSourcePath, jobJson, jobSourcePath);
+        ThrowIfValidationErrors(l1Findings);
+
+        var (l2Findings, publication) = TimelineL2Validator.Validate(context, jobSourcePath);
+        ThrowIfValidationErrors(l2Findings);
+
+        if (!hasScripts || jobJson is null || jobSourcePath is null)
+            return;
+
+        string? stagedTempDir = null;
+        var l4JobOrigin = jobSourcePath;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(scriptsBaseDir))
+            {
+                var fullBase = Path.GetFullPath(scriptsBaseDir);
+                var jobDir = Path.GetDirectoryName(jobSourcePath)!;
+                if (!string.Equals(EnsureTrailingSeparator(fullBase), EnsureTrailingSeparator(jobDir), StringComparison.OrdinalIgnoreCase))
+                {
+                    stagedTempDir = Path.Combine(Path.GetTempPath(), "ae-deploy-l4-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(stagedTempDir);
+                    l4JobOrigin = Path.Combine(stagedTempDir, Path.GetFileName(jobSourcePath));
+                    File.WriteAllText(l4JobOrigin, jobJson);
+                    foreach (var rawRel in publication?.ScriptPaths ?? [])
+                    {
+                        if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(rawRel, out var clean, out _))
+                            continue;
+                        var src = Path.GetFullPath(Path.Combine(fullBase, clean));
+                        var dst = Path.GetFullPath(Path.Combine(stagedTempDir, clean));
+                        if (!File.Exists(src))
+                            continue;
+                        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+                        File.Copy(src, dst, overwrite: true);
+                    }
+                }
+            }
+
+            AcrCapabilityManifest? manifest = null;
+            if (!string.IsNullOrWhiteSpace(context.AcrId))
+                manifest = CapabilitiesCommand.ResolveManifestForAcr(context.AcrId!, null, null);
+
+            var (l4Findings, _) = TimelineL4Validator.Validate(context, publication, manifest, l4JobOrigin);
+            ThrowIfValidationErrors(l4Findings);
+        }
+        finally
+        {
+            if (stagedTempDir is not null && Directory.Exists(stagedTempDir))
+            {
+                try { Directory.Delete(stagedTempDir, recursive: true); }
+                catch { }
+            }
+        }
+    }
+
+    private static void ThrowIfValidationErrors(List<ValidationFinding> findings)
+    {
+        var errors = findings.Where(static f => f.Severity == ValidationSeverity.Error).ToList();
+        if (errors.Count == 0)
+            return;
+
+        var msg = string.Join("; ", errors.Select(static f => $"[{f.Code}] {f.Message}"));
+        throw new FormatException(msg);
+    }
+
     private static string? ResolveRepositoryId(TimelineDeployOptions options, out string? error)
     {
         error = null;
-        if (string.IsNullOrWhiteSpace(options.Repository))
-            return TimelineRepositoryLayout.BaselineRepositoryId;
+        var repository = string.IsNullOrWhiteSpace(options.Repository)
+            ? TimelineRepositoryLayout.BaselineRepositoryId
+            : options.Repository.Trim();
 
-        var repository = options.Repository.Trim();
-        if (!TimelineRepositoryLayout.TryValidateRepositoryId(repository, out error))
+        if (!TimelineRepositoryLayout.IsBaselineRepositoryId(repository)
+            && !TimelineRepositoryLayout.TryValidateRepositoryId(repository, out error))
+        {
             return null;
+        }
 
         if (TimelineRepositoryLayout.IsBaselineRepositoryId(repository) && !options.AllowBaselineDeploy)
         {

@@ -194,7 +194,7 @@ internal sealed class StatusCapsule
             RowText(drawList, stateText, UiColors.IslandText with { W = 0.25f + 0.75f * stateSwitch }, row);
             // 精简模式下胶囊上没有 ACR 名：停在状态文字上时用提示补上当前 ACR 与起手（只在悬停那几帧拼字符串）。
             if (layout.CapsuleCompact && ImGui.IsItemHovered())
-                UiTooltip.ForLast(string.Format(App.Loc("combat.capsule_compact_tip"), acrName, CurrentOpenerLabel())); // {ACR 名}\n起手：{当前起手}
+                UiTooltip.ForLast(App.Loc("combat.capsule_compact_tip", acrName, CurrentOpenerLabel())); // {0}\n起手：{1}
 
             // 精简模式的收放：full 从 1 滑到 0。完全展开时画真正的控件；收放途中用等比缩小的占位撑着宽度，胶囊平滑变窄 / 变宽。
             var compact = layout.CapsuleCompact;
@@ -297,9 +297,10 @@ internal sealed class StatusCapsule
 
         // 环绕光：沿胶囊整圈描边匀速转。垫底矩形每帧取，所以胶囊拖到哪光跟到哪；描边在窗口内边距里，放开裁剪再画。
         var orbit = OrbitFor(state);
-        drawList.PushClipRectFullScreen();
-        UiFx.DrawOrbit(drawList, backingMin, backingMax, Radius * scale, stateColor, time, orbit.PeriodSeconds, orbit.TailFraction, orbit.Comets, orbit.Intensity * (0.2f + 0.8f * stateSwitch));
-        drawList.PopClipRect();
+        using (ClipRectScope.FullScreen(drawList))
+        {
+            UiFx.DrawOrbit(drawList, backingMin, backingMax, Radius * scale, stateColor, time, orbit.PeriodSeconds, orbit.TailFraction, orbit.Comets, orbit.Intensity * (0.2f + 0.8f * stateSwitch));
+        }
 
         var mainViewport = ImGui.GetMainViewport();
         quickX = MathF.Floor(QuickPanelX(backingMin.X, QuickWidth * scale, mainViewport.Pos.X, mainViewport.Pos.X + mainViewport.Size.X, PopupGap * scale));
@@ -366,7 +367,7 @@ internal sealed class StatusCapsule
         // 浮层一行：先量出右侧整组按钮的宽度，再靠右排。
         var hotkeysLabel = App.Loc("combat.capsule_pane_hotkeys"); // 热键面板
         var controlsLabel = App.Loc("combat.launcher_controls"); // 开关面板
-        // "调整位置"是一个开关：开着 = 浮层解锁、可以直接拖（期间里面的开关和热键不响应点击）；关掉 = 锁定。
+        // "调整位置"是一个开关：开着 = 浮层解锁、按住空白处或边缘即可拖动（里面的开关和热键仍可正常点击）；关掉 = 锁定。
         var anyUnlocked = OverlayLayoutEdit.AnyPaneUnlocked(view);
         var lockLabel = App.Loc("combat.capsule_adjust"); // 调整位置
         var panes = session.Panes;
@@ -401,7 +402,7 @@ internal sealed class StatusCapsule
 
         if (IslandButton.Draw("##quick-lock", lockLabel, IslandButtonKind.Check, _accent, isOn: anyUnlocked, rowHeight: row))
             _apply(OverlayLayoutEdit.SetAllLocked(_current(), anyUnlocked));
-        UiTooltip.ForLast(App.Loc("combat.capsule_adjust_tip")); // 打开后直接拖动浮层摆位置；期间浮层里的开关和热键点不动，摆好后关掉
+        UiTooltip.ForLast(App.Loc("combat.capsule_adjust_tip")); // 打开后按住浮层空白处或边缘即可拖动摆位置；浮层内的开关和热键仍可正常点击，摆好后关掉
 
         // 页脚：左边是"隐藏状态胶囊"，右边是进入全部设置的主按钮。
         UiLayout.Placeholder(new Vector2(1f, QuickFooterGap * scale));

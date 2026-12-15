@@ -470,7 +470,10 @@ public sealed class DutyActionSchedulingTests
     {
         Header = new(1000, territory, 1),
         Player = new(Player, JobId.Bard, 100, Vector3.Zero, 0, 100, 100, 10_000, 10_000,
-            IsMoving: false, IsDead: false, InCombat: true),
+            IsMoving: false, IsDead: false, InCombat: true)
+        {
+            HitboxRadiusYalms = 0.5f
+        },
         CurrentTarget = new(Enemy),
         Encounter = new() { InCombat = true, IsPvp = false },
         Entities = new[]

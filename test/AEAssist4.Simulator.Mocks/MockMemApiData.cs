@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IMemApiData 的富数据 Mock（内置字典查名）。
 public sealed class MockMemApiData : IMemApiData

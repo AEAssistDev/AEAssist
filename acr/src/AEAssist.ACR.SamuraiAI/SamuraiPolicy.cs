@@ -22,28 +22,57 @@ internal static class SamuraiPolicy
             return ResolverResult.NoDecision;
 
         var target = AttackTarget(frame);
-        if (target is not { } selected)
-            return ResolverResult.NoDecision;
-
-        var distance = FrameQuery.HitboxDistanceYalms(frame.Player, selected);
+        var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMelee = distance is <= MeleeRange;
-        var meleeReach = CanReach(frame, Hakaze, selected, withinMelee);
-        var nativeMeleeBlocked = withinMelee && frame.IsActionTargetReachable(Hakaze.Key, selected.ObjectId) == false;
+        var meleeReach = target is { } meleeTarget && CanReach(frame, Hakaze, meleeTarget, withinMelee);
+        var nativeMeleeBlocked = target is { } blockedTarget && withinMelee && frame.IsActionTargetReachable(Hakaze.Key, blockedTarget.ObjectId) == false;
         var moving = frame.Player.IsMoving == true;
-        var hostile = ActionTarget.ForObjectId(selected.ObjectId);
+        var hostile = target is { } selectedTarget ? ActionTarget.ForObjectId(selectedTarget.ObjectId) : default;
 
         if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
-            return countdown <= EnpiPullLeadMs && selected is { IsBoss: true } or { IsDummy: true }
+            return countdown <= EnpiPullLeadMs
+                && target is { } preTarget
+                && (preTarget.IsBoss == true || preTarget.IsDummy == true)
                 && SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.CountdownPull, false)
-                && ReadyOnTarget(frame, selected, distance is <= EnpiRange, Enpi)
+                && ReadyOnTarget(frame, preTarget, distance is <= EnpiRange, Enpi)
                 ? IntentBuild.Gcd(Enpi.Key, hostile, prePull: true)
                 : ResolverResult.NoDecision;
 
+        var allowCountdownZeroPull = SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.CountdownPull, false)
+            && target is ({ IsBoss: true } or { IsDummy: true })
+            && frame.Encounter.CountdownRemainingMs is >= 0 and <= EnpiPullLeadMs;
+        var bypassedOutOfCombatForPull = frame.Encounter.InCombat != true
+            && !frame.IsProactiveAttack
+            && !FrameQuery.IsCurrentTargetInCombat(frame);
+        if (bypassedOutOfCombatForPull && !allowCountdownZeroPull)
+            return ResolverResult.NoDecision;
+
+        var result = PickCombatGcd(frame, context, timeline, level, target, distance, withinMelee, meleeReach, nativeMeleeBlocked, moving, hostile);
+        return bypassedOutOfCombatForPull && result.Outcome == ResolverOutcome.Execute
+            ? ResolverResult.Execute(result.Intent with { PrePull = true })
+            : result;
+    }
+
+    private static ResolverResult PickCombatGcd(
+        ICombatFrame frame,
+        IResolverContext? context,
+        AcrTimelineView? timeline,
+        byte level,
+        EntitySnapshot? target,
+        float? distance,
+        bool withinMelee,
+        bool meleeReach,
+        bool nativeMeleeBlocked,
+        bool moving,
+        ActionTarget hostile)
+    {
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.DungeonSaveBurst, true);
-        var pack = DungeonTrashQuery.Measure(frame, selected);
-        var packDying = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
+        var pack = target is { } packTarget ? DungeonTrashQuery.Measure(frame, packTarget) : default;
+        var packDying = target is not null && pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
 
         var (circleHits, gokenHits) = NearbyTargets(frame);
+        if (target is null && circleHits == 0 && gokenHits == 0)
+            return ResolverResult.NoDecision;
         var gcdMs = GcdDuration(frame);
         var timelineNowMs = TimelineNowMs(frame);
         var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
@@ -63,11 +92,11 @@ internal static class SamuraiPolicy
             || HasStatus(frame, OgiNamikiriReadyStatus)
             || HasStatus(frame, ZanshinReadyStatus)
             || FrameQuery.RecentlyUsedAction(frame, Ikishoten.Key, 20_000);
-        var raid = SamuraiPartyBurst.Read(frame, selected, timeline, timelineNowMs, inOwnBurst);
+        var raid = SamuraiPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
 
         // 1. 立即兑现已触发的燕回返（含回返斩浪、天道回返与常规回返）。
-        if (ReadyOnTarget(frame, KaeshiNamikiri, selected, distance is <= ConeRadius))
+        if (ReadyOnTarget(frame, KaeshiNamikiri, target, distance is <= ConeRadius))
             return IntentBuild.Gcd(KaeshiNamikiri.Key, hostile);
 
         if (!frame.AoeDisabled && gokenHits >= 3)
@@ -78,9 +107,9 @@ internal static class SamuraiPolicy
                 return SelfGcd(KaeshiGoken);
         }
 
-        if (ReadyOnTarget(frame, TendoKaeshiSetsugekka, selected, distance is <= IaijutsuRange))
+        if (ReadyOnTarget(frame, TendoKaeshiSetsugekka, target, distance is <= IaijutsuRange))
             return IntentBuild.Gcd(TendoKaeshiSetsugekka.Key, hostile);
-        if (ReadyOnTarget(frame, KaeshiSetsugekka, selected, distance is <= IaijutsuRange))
+        if (ReadyOnTarget(frame, KaeshiSetsugekka, target, distance is <= IaijutsuRange))
             return IntentBuild.Gcd(KaeshiSetsugekka.Key, hostile);
         if (!frame.AoeDisabled && gokenHits > 0)
         {
@@ -92,7 +121,7 @@ internal static class SamuraiPolicy
 
         // 2. 奥义斩浪：优先落在风月+风花与团辅窗内，临期/停手/终战前抢救（移动中暂缓读条）。
         var ogiRemaining = Remaining(frame, OgiNamikiriReadyStatus);
-        var ogiReady = !moving && ogiRemaining > 0 && ReadyOnTarget(frame, OgiNamikiri, selected, distance is <= ConeRadius);
+        var ogiReady = !moving && ogiRemaining > 0 && ReadyOnTarget(frame, OgiNamikiri, target, distance is <= ConeRadius);
         if (ogiReady && (ogiRemaining <= gcdMs + 1_500 || dumpBeforeFightEnd || downtimeSoon
             || hasFugetsu && hasFuka && (raid.RemainingMs > ProcMarginMs || inOwnBurst || !expectedSoon || ogiRemaining <= 10_000)))
         {
@@ -102,13 +131,14 @@ internal static class SamuraiPolicy
         // 3. 居合术：3 闪雪月花（优先天道）与 3+ 目标 2 闪五剑（移动中暂缓读条居合）。
         if (!moving && senCount == 3)
         {
-            if (hasTendo && ReadyOnTarget(frame, TendoSetsugekka, selected, distance is <= IaijutsuRange))
+            if (hasTendo && ReadyOnTarget(frame, TendoSetsugekka, target, distance is <= IaijutsuRange))
                 return IntentBuild.Gcd(TendoSetsugekka.Key, hostile);
-            if (ReadyOnTarget(frame, MidareSetsugekka, selected, distance is <= IaijutsuRange))
+            if (ReadyOnTarget(frame, MidareSetsugekka, target, distance is <= IaijutsuRange))
                 return IntentBuild.Gcd(MidareSetsugekka.Key, hostile);
         }
 
-        var useAoeRotation = !frame.AoeDisabled && (circleHits >= 3 || !nativeMeleeBlocked && !meleeReach && circleHits > 0 && level >= FukoLevel);
+        var useAoeRotation = !frame.AoeDisabled
+            && (circleHits >= 3 || !nativeMeleeBlocked && !meleeReach && circleHits > 0 && (level >= FukoLevel || hasMeikyo && level >= MangetsuLevel));
         // 40–49 级还没有雪风，月花两闪已是上限。保留两闪会卡住下次彼岸花。
         var useAoeIaijutsu = !frame.AoeDisabled && (gokenHits >= 3
             || level is >= TenkaGokenLevel and < YukikazeLevel && gokenHits > 0
@@ -122,10 +152,11 @@ internal static class SamuraiPolicy
         }
 
         // 4. 1 闪彼岸花 DoT：确保风月快照、尊重时间轴黑名单/离场/停手且避免打断明镜三闪，4 人本残血小怪跳过。
-        var needsHiganbana = !packDying && NeedsHiganbana(frame, selected, level, timeline, timelineNowMs,
-            fightRemainingMs, downtimeInMs, gcdMs, raid.RemainingMs, !frame.AoeDisabled && gokenHits >= 3);
+        var needsHiganbana = !packDying && target is { } higanTarget
+            && NeedsHiganbana(frame, higanTarget, level, timeline, timelineNowMs,
+                fightRemainingMs, downtimeInMs, gcdMs, raid.RemainingMs, !frame.AoeDisabled && gokenHits >= 3);
         if (!moving && senCount == 1 && !hasMeikyo && hasFugetsu && needsHiganbana
-            && ReadyOnTarget(frame, Higanbana, selected, distance is <= IaijutsuRange))
+            && ReadyOnTarget(frame, Higanbana, target, distance is <= IaijutsuRange))
         {
             return IntentBuild.Gcd(Higanbana.Key, hostile);
         }
@@ -134,19 +165,19 @@ internal static class SamuraiPolicy
         //    若近战单体不可达且 5m 圈内仍有 2+ 目标，降级满月/樱花避免浪费明镜或断 buff。
         if (hasMeikyo)
         {
-            var meikyoSkill = PickMeikyoWeaponskill(frame, level, selected, withinMelee, sen, useAoeRotation, circleHits);
+            var meikyoSkill = PickMeikyoWeaponskill(frame, level, target, withinMelee, sen, useAoeRotation, circleHits);
             if (meikyoSkill is { } selectedMeikyo)
                 return WeaponSkill(selectedMeikyo, hostile);
         }
 
         // 6. 常规连击：维持风月/风花与三闪循环。
-        var comboSkill = PickNormalCombo(frame, selected, level, distance, withinMelee, sen, senCount,
+        var comboSkill = PickNormalCombo(frame, target, level, distance, withinMelee, sen, senCount,
             needsHiganbana, useAoeRotation, circleHits);
         if (comboSkill is { } selectedCombo)
             return WeaponSkill(selectedCombo, hostile);
 
         // 7. 离开近战范围或原生不可达时使用燕飞过渡。
-        if (!meleeReach && ReadyOnTarget(frame, Enpi, selected, distance is <= EnpiRange))
+        if (!meleeReach && ReadyOnTarget(frame, Enpi, target, distance is <= EnpiRange))
             return IntentBuild.Gcd(Enpi.Key, hostile);
 
         return ResolverResult.NoDecision;
@@ -211,7 +242,9 @@ internal static class SamuraiPolicy
         }
 
         // 2. 刚力爆发药（可选开关，偶数分钟或自身爆发窗内）。
-        if (!frame.BurstDisabled && melee && target is ({ IsBoss: true } or { IsDummy: true })
+        if (!frame.BurstDisabled && melee && hasFugetsu && downtimeInMs > 15_000
+            && (inOwnBurst || raid.RemainingMs > ProcMarginMs)
+            && target is ({ IsBoss: true } or { IsDummy: true })
             && SamuraiPartyBurst.Phase(frame) is <= 22_000
             && SettingQuery.ReadBoolOrDefault(context, SamuraiSettings.Potion, false)
             && FrameQuery.ActionReady(frame, Potion.Key))
@@ -371,7 +404,7 @@ internal static class SamuraiPolicy
     private static ActionCatalogEntry? PickMeikyoWeaponskill(
         ICombatFrame frame,
         byte level,
-        EntitySnapshot target,
+        EntitySnapshot? target,
         bool withinMelee,
         SamuraiSen sen,
         bool useAoe,
@@ -448,7 +481,7 @@ internal static class SamuraiPolicy
 
     private static ActionCatalogEntry? PickNormalCombo(
         ICombatFrame frame,
-        EntitySnapshot target,
+        EntitySnapshot? target,
         byte level,
         float? distance,
         bool withinMelee,

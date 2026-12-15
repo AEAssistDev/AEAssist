@@ -44,17 +44,21 @@ internal sealed class BlackMageGaugeModel : JobGaugeModel
 
     public override void Apply(in SimulatedGaugeEffect effect) { }
 
-    public override void AdvanceTime(long deltaMs, long nowMs, ulong procSeed, SimulatedProcScript? procScript)
+    public override void AdvanceTime(long deltaMs, long nowMs, ulong procSeed, SimulatedProcScript? procScript) =>
+        AdvanceTime(deltaMs, nowMs, procSeed, procScript, MaxLevel);
+
+    public override void AdvanceTime(long deltaMs, long nowMs, ulong procSeed, SimulatedProcScript? procScript, byte playerLevel)
     {
         if (_gauge is not { IsEnochianActive: true } gauge)
             return;
 
-        var polyglot = gauge.PolyglotStacks;
+        var cap = MaxPolyglotForLevel(playerLevel);
+        var polyglot = Math.Min(gauge.PolyglotStacks, cap);
         var remaining = gauge.EnochianRemainingMs > 0 ? gauge.EnochianRemainingMs : EnochianTimerMs;
         while (deltaMs >= remaining)
         {
             deltaMs -= remaining;
-            if (polyglot < PolyglotCap)
+            if (polyglot < cap)
                 polyglot++;
             remaining = EnochianTimerMs;
         }

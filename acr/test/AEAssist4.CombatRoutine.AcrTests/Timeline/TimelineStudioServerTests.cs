@@ -90,6 +90,7 @@ public sealed class TimelineStudioServerTests
             server.Start();
 
             using var http = new HttpClient { BaseAddress = server.BaseUri };
+            http.DefaultRequestHeaders.Add("X-Studio-Token", server.AuthToken);
 
             // 1. GET / 返回引用模块化 /assets/* 的精简 HTML，并验证每个内置资源（含 ETag 304 与 404）。
             var homeResp = await http.GetAsync("/", ct);
@@ -202,6 +203,7 @@ public sealed class TimelineStudioServerTests
             server.Start();
 
             using var http = new HttpClient { BaseAddress = server.BaseUri };
+            http.DefaultRequestHeaders.Add("X-Studio-Token", server.AuthToken);
 
             // 1. 合法草稿（含脚本）通过 L1-L5 全量校验与快速单轨校验。
             var okResp = await http.PostAsJsonAsync("/api/validate", new
@@ -329,6 +331,7 @@ public sealed class TimelineStudioServerTests
             server.Start();
 
             using var http = new HttpClient { BaseAddress = server.BaseUri };
+            http.DefaultRequestHeaders.Add("X-Studio-Token", server.AuthToken);
 
             // 1. 拒绝 .. 路径穿越与非法扩展名（HTTP 400）。
             var traversalResp = await http.PostAsJsonAsync("/api/save", new
@@ -393,6 +396,7 @@ public sealed class TimelineStudioServerTests
                 jobJson = updatedJobJson,
                 scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = updatedScript } },
                 backup = true,
+                allowBaselineDeploy = true,
             }, ct);
             Assert.Equal(HttpStatusCode.OK, deployResp1.StatusCode);
 
@@ -410,6 +414,7 @@ public sealed class TimelineStudioServerTests
                 jobJson = updatedJobJson,
                 scripts = new[] { new { relativePath = "scripts/StudioSampleHook.cs", content = updatedScript } },
                 backup = true,
+                allowBaselineDeploy = true,
             }, ct);
             Assert.Equal(HttpStatusCode.OK, deployResp2.StatusCode);
             using (var doc2 = JsonDocument.Parse(await deployResp2.Content.ReadAsStringAsync(ct)))
@@ -454,6 +459,7 @@ public sealed class TimelineStudioServerTests
             server.Start();
 
             using var http = new HttpClient { BaseAddress = server.BaseUri };
+            http.DefaultRequestHeaders.Add("X-Studio-Token", server.AuthToken);
 
             // 1. POST /api/compute-hash 返回精确的 TimelineScheduleHash，畸形 JSON 返回 HTTP 400。
             var expectedHash = TimelineScheduleHash.Of(encResult.Schedule);
@@ -497,6 +503,7 @@ public sealed class TimelineStudioServerTests
                 mode = "deploy",
                 encounterJson = modifiedEncJson,
                 backup = true,
+                allowBaselineDeploy = true,
             }, ct);
             Assert.Equal(HttpStatusCode.OK, deployEncResp.StatusCode);
 

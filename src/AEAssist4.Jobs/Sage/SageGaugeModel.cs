@@ -64,10 +64,35 @@ internal sealed class SageGaugeModel : JobGaugeModel
     public override long NextTimerBoundaryAtMs(long nowMs) =>
         _gauge is { Addersgall: < AddersgallCap } gauge ? nowMs + gauge.AddersgallRemainingMs : long.MaxValue;
 
-    public override bool TryReadField(SimulatedGaugeFieldId field, out int value)
+    public override bool TryReadField(SimulatedGaugeFieldId field, out int value) =>
+        TryReadFieldOf(_gauge, field, out value);
+
+    internal static bool TryReadFieldOf(SageGauge? gauge, SimulatedGaugeFieldId field, out int value)
     {
-        value = 0;
-        return false;
+        if (gauge is not { } g)
+        {
+            value = 0;
+            return false;
+        }
+
+        switch (field)
+        {
+            case SimulatedGaugeFieldId.Addersgall:
+                value = g.Addersgall;
+                return true;
+            case SimulatedGaugeFieldId.Addersting:
+                value = g.Addersting;
+                return true;
+            case SimulatedGaugeFieldId.Eukrasia:
+                value = g.Eukrasia ? 1 : 0;
+                return true;
+            case SimulatedGaugeFieldId.AddersgallRemainingMs:
+                value = (int)g.AddersgallRemainingMs;
+                return true;
+            default:
+                value = 0;
+                return false;
+        }
     }
 
     public override bool TryReadCustomField(byte slot, out int value)

@@ -5,7 +5,7 @@ using static AEAssist4.Jobs.BlueMage.BlueMageJobFacts;
 
 namespace AEAssist.ACR.BlueMageAI;
 
-/// <summary>团伤优先昏乱，无法使用时将预计命中时刻交给 GCD 车道判断哥布防御。</summary>
+/// <summary>团伤优先昏乱，无法使用时将预计命中时刻交给 GCD lane 判断哥布防御。</summary>
 internal sealed class BlueMageMitigation
 {
     private const long MinimumCastMitigationLeadMs = 2_200;

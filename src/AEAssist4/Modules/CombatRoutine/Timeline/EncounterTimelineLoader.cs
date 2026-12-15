@@ -568,12 +568,15 @@ public sealed class EncounterTimelineLoader
     }
 
     /// <summary>执行已准备好的时间轴脚本编译请求（纯 CPU/缓存 IO，可在后台线程调用）。</summary>
-    internal static TimelineScriptCompileOutcome CompilePreparedScripts(TimelineScriptCompileRequest request)
+    internal static TimelineScriptCompileOutcome CompilePreparedScripts(
+        TimelineScriptCompileRequest request,
+        CancellationToken cancellationToken = default)
     {
         var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(
             request.Sources,
             request.CacheDirectory,
-            request.CoreAssemblyDirectory);
+            request.CoreAssemblyDirectory,
+            cancellationToken: cancellationToken);
 
         var warnings = new List<TimelineScriptDiagnostic>();
         for (var i = 0; i < compileResult.Diagnostics.Count; i++)

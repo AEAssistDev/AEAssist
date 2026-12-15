@@ -13,14 +13,25 @@ internal readonly ref struct SageParty
     public SageParty(ICombatFrame frame)
     {
         _frame = frame;
-        Lowest = ReadSelf(frame);
-        LowestTank = Lowest is { Role: JobRole.Tank } selfTank ? selfTank : null;
+        var self = ReadSelf(frame);
+        Lowest = self;
+        LowestTank = self is { Role: JobRole.Tank } selfTank ? selfTank : null;
         KardiaTarget = null;
-        var hasKardia = SagePolicy.HasStatus(frame, frame.Player.ObjectId, KardiaStatus);
-        var hasKardionOnTank = false;
+        var hasKardia = SagePolicy.HasOwnedStatus(frame, frame.Player.ObjectId, KardiaStatus)
+            || SagePolicy.HasStatus(frame, frame.Player.ObjectId, KardiaStatus);
+        var hasOwnedKardionOnTank = false;
+        var hasOwnedKardionOnLiving = self is { } s && SagePolicy.HasOwnedStatus(frame, s.Id, KardionStatus);
+        var hasOtherPartyMember = false;
 
         foreach (ref readonly var member in frame.Party.Span)
         {
+            if (member.ObjectId != 0 && member.ObjectId != frame.Player.ObjectId)
+            {
+                hasOtherPartyMember = true;
+                if (member.IsDead == false && SagePolicy.HasOwnedStatus(frame, member.ObjectId, KardionStatus))
+                    hasOwnedKardionOnLiving = true;
+            }
+
             if (!TryRead(frame, member, out var ally))
                 continue;
 
@@ -32,18 +43,21 @@ internal readonly ref struct SageParty
                 if (LowestTank is not { } prevTank || ally.Hp < prevTank.Hp)
                     LowestTank = ally;
 
-                if (SagePolicy.HasStatus(frame, ally.Id, KardionStatus))
-                    hasKardionOnTank = true;
+                if (SagePolicy.HasOwnedStatus(frame, ally.Id, KardionStatus))
+                    hasOwnedKardionOnTank = true;
                 else if (KardiaTarget is null)
                     KardiaTarget = ally;
             }
         }
 
-        // 坦克已带关心或当前小队已有有效心关目标时，不重复补心关；无坦克单人场景则挂给自己。
-        if (hasKardionOnTank)
+        if (!hasOtherPartyMember && hasKardia)
+            hasOwnedKardionOnLiving = true;
+
+        // 存活可达坦克已带自身关心时不重复补心关；无存活坦克且场上无存活目标持有自身关心时改挂最低血量可达目标或自身。
+        if (hasOwnedKardionOnTank)
             KardiaTarget = null;
-        else if (KardiaTarget is null && !hasKardia && Lowest is { } fallbackSelf && fallbackSelf.Id == frame.Player.ObjectId)
-            KardiaTarget = fallbackSelf;
+        else if (KardiaTarget is null && !hasOwnedKardionOnLiving)
+            KardiaTarget = Lowest ?? self;
     }
 
     public Ally? Lowest { get; }

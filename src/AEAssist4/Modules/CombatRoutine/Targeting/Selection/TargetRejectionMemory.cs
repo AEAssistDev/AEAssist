@@ -13,23 +13,42 @@ public sealed class TargetRejectionMemory
 
     private readonly ulong[] _objectIds = new ulong[Capacity];
     private readonly long[] _expiresAtMs = new long[Capacity];
-    private long _writes;
 
-    /// <summary>记一次视线拒绝。同一目标重复拒绝只刷新过期时刻；表满时按写入次序覆盖最旧的一条。</summary>
+    /// <summary>记一次视线拒绝。同一目标重复拒绝只刷新过期时刻；新增时优先复用空槽或已过期槽位，全满时覆盖最早过期的条目。</summary>
     public void Observe(ulong objectId, long nowMs)
     {
         if (objectId == 0)
             return;
 
         var expiresAtMs = nowMs + TtlMs;
+        var freeSlot = -1;
+        var earliestSlot = 0;
+        var earliestExpiresAtMs = long.MaxValue;
+
         for (var index = 0; index < Capacity; index++)
         {
-            if (_objectIds[index] != objectId) continue;
-            _expiresAtMs[index] = expiresAtMs;
-            return;
+            var existingId = _objectIds[index];
+            if (existingId == objectId)
+            {
+                _expiresAtMs[index] = expiresAtMs;
+                return;
+            }
+
+            if (existingId == 0 || _expiresAtMs[index] <= nowMs)
+            {
+                if (freeSlot < 0)
+                    freeSlot = index;
+                continue;
+            }
+
+            if (_expiresAtMs[index] < earliestExpiresAtMs)
+            {
+                earliestExpiresAtMs = _expiresAtMs[index];
+                earliestSlot = index;
+            }
         }
 
-        var slot = (int)(_writes++ % Capacity);
+        var slot = freeSlot >= 0 ? freeSlot : earliestSlot;
         _objectIds[slot] = objectId;
         _expiresAtMs[slot] = expiresAtMs;
     }
@@ -60,6 +79,5 @@ public sealed class TargetRejectionMemory
     {
         Array.Clear(_objectIds);
         Array.Clear(_expiresAtMs);
-        _writes = 0;
     }
 }

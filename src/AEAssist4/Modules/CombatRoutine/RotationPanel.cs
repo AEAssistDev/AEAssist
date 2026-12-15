@@ -162,7 +162,7 @@ internal sealed partial class RotationPanel
         if (hasHotkeysPane)
         {
             var hotkeysOn = IsPaneKindVisible(layout, ui.Panes, OverlayPaneKind.Hotkeys);
-            var label = App.Loc("combat.launcher_hotkeys"); // 快捷键面板
+            var label = App.Loc("combat.launcher_hotkeys"); // 热键面板
             var size = PillToggle.MeasureScreen(label, LauncherPillHeight, LauncherPillPadding);
             if (PillToggle.Draw("##launch-hotkeys", label, hotkeysOn, accent, size))
                 ui.ApplyOverlayLayout(TogglePaneKindVisible(layout, ui.Panes, OverlayPaneKind.Hotkeys));
@@ -211,14 +211,6 @@ internal sealed partial class RotationPanel
             ImGui.SameLine();
         if (PillToggle.Draw("##launch-capsule", capsuleLabel, capsuleOn, accent, capsuleSize))
             ui.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleVisible(ui.OverlayLayout, !capsuleOn));
-    }
-
-    internal static bool HasPaneKind(IReadOnlyList<OverlayPane> panes, OverlayPaneKind kind)
-    {
-        for (var i = 0; i < panes.Count; i++)
-            if (panes[i].Kind == kind)
-                return true;
-        return false;
     }
 
     internal static bool HasNonEmptyPaneKind(IReadOnlyList<OverlayPane> panes, OverlayPaneKind kind)

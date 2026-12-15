@@ -137,6 +137,35 @@ public sealed class TimelineInterpreter(
         return TimelineRejectionReason.None;
     }
 
+    /// <summary>卸载当前已发布的节点树与变量，并通过 <see cref="ResetRun"/> 复位运行态与 generation。</summary>
+    public void Clear()
+    {
+        _kinds = [];
+        _childStarts = [];
+        _childCounts = [];
+        _childIndices = [];
+        _subtreeEnds = [];
+        _loopTimes = [];
+        _parallelModes = [];
+        _delayMs = [];
+        _payloadIndex = [];
+        _payloadCounts = [];
+        _conditions = [];
+        _actions = [];
+        _strategyNodes = [];
+        _entryMarkers = [];
+        _done = [];
+        _cursor = [];
+        _deadlineMs = [];
+        _firedFrame = [];
+        _confirmUndecidable = [];
+        _dispatched = [];
+        _variables = [];
+        _ownerSessionKey = default;
+        _phaseTracker.SetGraph(null);
+        ResetRun();
+    }
+
     /// <summary>设置暂停。暂停期间不推进，恢复后也不重放——树是阻塞的，错过的边沿天然不存在。</summary>
     public void SetPaused(bool paused) => _paused = paused;
 

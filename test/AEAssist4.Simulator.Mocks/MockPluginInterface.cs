@@ -11,26 +11,78 @@ using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.VersionInfo;
 using Newtonsoft.Json;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
-// IDalamudPluginInterface 的模拟实现：内存/临时目录配置、MockManifest、IPC 全部抛 NotImplementedException。
-public class MockPluginInterface : IDalamudPluginInterface
+// IDalamudPluginInterface 的模拟实现：默认按实例分配独立临时目录并在释放时清理，避免并行测试共享配置文件冲突。
+public class MockPluginInterface : IDalamudPluginInterface, IDisposable
 {
     private IPluginConfiguration? _config;
     private readonly string _configDir;
     private readonly string _configFile;
     private readonly string _uiLanguage;
+    private readonly bool _ownsConfigDir;
     private readonly MockManifest _manifest = new();
+    private bool _disposed;
 
-    public MockPluginInterface(IUiBuilder uiBuilder, string? configDirectory = null, string uiLanguage = "en")
+    public MockPluginInterface(
+        IUiBuilder uiBuilder,
+        string? configDirectory = null,
+        string uiLanguage = "en",
+        bool isolateRuntimeDirectory = true)
     {
         UiBuilder = uiBuilder;
-        _configDir = configDirectory ?? Path.Combine(Path.GetTempPath(), "AEAssist4Sim");
+        _ownsConfigDir = configDirectory is null;
+        _configDir = configDirectory ?? Path.Combine(Path.GetTempPath(), "AEAssist4Sim", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_configDir);
-        // 指定隔离目录时，让宿主也从这里解析 ACR，避免并行测试互相覆盖包文件。
-        AssemblyLocation = new(configDirectory is null ? typeof(CoreEntry).Assembly.Location : Path.Combine(_configDir, "AEAssist4.Loader.dll"));
+        // 指定隔离目录且启用运行时隔离时，让宿主也从这里解析 ACR，避免并行测试互相覆盖包文件；未启用时回落到产物目录以加载本地 ACR。
+        AssemblyLocation = configDirectory is not null && isolateRuntimeDirectory
+            ? new(Path.Combine(_configDir, "AEAssist4.Loader.dll"))
+            : ResolveAssemblyLocation(_configDir);
         _configFile = Path.Combine(_configDir, "config.json");
         _uiLanguage = string.IsNullOrWhiteSpace(uiLanguage) ? "en" : uiLanguage;
+    }
+
+    private static FileInfo ResolveAssemblyLocation(string configDirectory)
+    {
+        var coreLocation = typeof(CoreEntry).Assembly.Location;
+        var coreDir = string.IsNullOrWhiteSpace(coreLocation) ? null : Path.GetDirectoryName(coreLocation);
+        var parent = string.IsNullOrWhiteSpace(coreDir) ? null : Directory.GetParent(coreDir);
+        // 测试工程输出位于 bin/x64/<Config>/：按实例隔离运行时根目录，防止多分片进程并发向同一 bin/x64/<Config>/ACR 复制包触发文件锁冲突；
+        // 离线模拟器位于 Output/<Config>/Simulator/（父目录为 Debug/Release），保留真实位置以直连同级 Output/<Config>/ACR。
+        if (parent is not null && string.Equals(parent.Name, "x64", StringComparison.OrdinalIgnoreCase))
+        {
+            var isolatedRuntimeDir = Path.Combine(configDirectory, "Runtime");
+            Directory.CreateDirectory(isolatedRuntimeDir);
+            return new FileInfo(Path.Combine(isolatedRuntimeDir, "AEAssist4.dll"));
+        }
+
+        return new FileInfo(coreLocation);
+    }
+
+    ~MockPluginInterface() => Dispose(disposing: false);
+
+    public void Dispose()
+    {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        if (!_ownsConfigDir)
+            return;
+        try
+        {
+            if (Directory.Exists(_configDir))
+                Directory.Delete(_configDir, recursive: true);
+        }
+        catch
+        {
+            // 临时目录清理受文件句柄延迟影响时静默忽略，不中断宿主卸载。
+        }
     }
 
     public IUiBuilder UiBuilder { get; }

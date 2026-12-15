@@ -10,7 +10,9 @@ namespace AEAssist4.Timeline.Validator.Studio;
 /// </summary>
 internal sealed class StudioPathGuard
 {
-    public static readonly string[] AllowedTimelineExtensions = [".encounter.json", ".job.json", ".json"];
+    public static readonly string[] AllowedTimelineExtensions = [".encounter.json", ".job.json"];
+    public static readonly string[] AllowedEncounterExtensions = [".encounter.json"];
+    public static readonly string[] AllowedJobExtensions = [".job.json"];
     public static readonly string[] AllowedScriptExtensions = [".cs"];
 
     private readonly string _timelinesDir;

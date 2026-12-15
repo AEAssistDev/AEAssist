@@ -15,7 +15,7 @@ namespace AEAssist4.Timeline.Scripting;
 public static class TimelineScriptSecurityAnalyzer
 {
     /// <summary>安全规则版本（参与编译缓存哈希键计算）。</summary>
-    public const string SecurityRuleVersion = "sec-v2";
+    public const string SecurityRuleVersion = "sec-v4";
 
     private static readonly HashSet<string> AllowedNamespaces = new(StringComparer.Ordinal)
     {
@@ -53,6 +53,18 @@ public static class TimelineScriptSecurityAnalyzer
         "System.AppContext",
         "System.GC",
         "System.Activator",
+        "System.Delegate",
+        "System.MulticastDelegate",
+        "System.RuntimeTypeHandle",
+        "System.RuntimeMethodHandle",
+        "System.RuntimeFieldHandle",
+        "System.ModuleHandle",
+        "System.TypedReference",
+        "System.ArgIterator",
+        "System.RuntimeArgumentHandle",
+        "System.MarshalByRefObject",
+        "System.Numerics.BigInteger",
+        "AEAssist4.CombatRoutine.Contracts.TimelineRepositoryLayout",
         "AEAssist4.Jobs.JobCatalog",
     };
 
@@ -70,9 +82,24 @@ public static class TimelineScriptSecurityAnalyzer
         "GetMembers",
         "GetEvent",
         "GetEvents",
+        "GetNestedType",
+        "GetNestedTypes",
+        "GetInterface",
+        "GetInterfaces",
+        "GetInterfaceMap",
+        "GetDefaultMembers",
+        "FindMembers",
+        "FindInterfaces",
         "InvokeMember",
         "Assembly",
+        "Module",
+        "TypeHandle",
+        "TypeInitializer",
         "GetType",
+        "GetTypeFromHandle",
+        "GetTypeFromProgID",
+        "GetTypeFromCLSID",
+        "ReflectionOnlyGetType",
     };
 
     private static readonly HashSet<string> ForbiddenAttributeShortNames = new(StringComparer.Ordinal)
@@ -89,24 +116,29 @@ public static class TimelineScriptSecurityAnalyzer
         "UnsafeAccessorAttribute",
     };
 
-    /// <summary>分析编译单元并产出安全诊断与合法的 <see cref="ITimelineScript"/> 实现类名列表。</summary>
+    /// <summary>分析编译单元并产出安全诊断与按序号排序的合法 <see cref="ITimelineScript"/> 实现类名列表。</summary>
     public static (IReadOnlyList<TimelineScriptDiagnostic> Diagnostics, IReadOnlyList<string> ScriptClassNames) Analyze(
-        CSharpCompilation compilation)
+        CSharpCompilation compilation,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(compilation);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var diagnostics = new List<TimelineScriptDiagnostic>();
         var scriptClassNames = new List<string>();
         var seenLocations = new HashSet<(string FilePath, int Start, string Code)>();
         var scriptInterface = compilation.GetTypeByMetadataName(typeof(ITimelineScript).FullName!);
-        var userNamespaces = CollectUserDeclaredNamespaces(compilation);
+        var userNamespaces = CollectUserDeclaredNamespaces(compilation, cancellationToken);
 
         foreach (var tree in compilation.SyntaxTrees)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var semanticModel = compilation.GetSemanticModel(tree);
             var walker = new SecurityWalker(compilation, semanticModel, scriptInterface, userNamespaces, diagnostics, scriptClassNames, seenLocations);
-            walker.Visit(tree.GetRoot());
+            walker.Visit(tree.GetRoot(cancellationToken));
         }
+
+        scriptClassNames.Sort(StringComparer.Ordinal);
 
         if (scriptClassNames.Count == 0)
         {
@@ -123,13 +155,16 @@ public static class TimelineScriptSecurityAnalyzer
         return (diagnostics, scriptClassNames);
     }
 
-    private static HashSet<string> CollectUserDeclaredNamespaces(CSharpCompilation compilation)
+    private static HashSet<string> CollectUserDeclaredNamespaces(
+        CSharpCompilation compilation,
+        CancellationToken cancellationToken)
     {
         var userNamespaces = new HashSet<string>(StringComparer.Ordinal);
         foreach (var tree in compilation.SyntaxTrees)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var semanticModel = compilation.GetSemanticModel(tree);
-            foreach (var nsNode in tree.GetRoot().DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>())
+            foreach (var nsNode in tree.GetRoot(cancellationToken).DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>())
             {
                 if (semanticModel.GetDeclaredSymbol(nsNode) is not INamespaceSymbol ns)
                     continue;
@@ -195,8 +230,26 @@ public static class TimelineScriptSecurityAnalyzer
         {
             if (token.IsKind(SyntaxKind.UnsafeKeyword))
                 Report(token.GetLocation(), "SEC001", "The 'unsafe' keyword is forbidden in timeline scripts.");
+            else if (token.IsKind(SyntaxKind.AsyncKeyword))
+                Report(token.GetLocation(), "SEC009", "The 'async' modifier is forbidden in timeline scripts.");
 
             base.VisitToken(token);
+        }
+
+        public override void VisitDestructorDeclaration(DestructorDeclarationSyntax node)
+        {
+            Report(node.GetLocation(), "SEC010", "Finalizers (destructors) are forbidden in timeline scripts.");
+            base.VisitDestructorDeclaration(node);
+        }
+
+        public override void VisitArrayCreationExpression(ArrayCreationExpressionSyntax node)
+        {
+            foreach (var rank in node.Type.RankSpecifiers)
+            {
+                if (rank.Sizes.Count > 16)
+                    Report(rank.GetLocation(), "SEC006", "Multidimensional arrays with rank > 16 are forbidden in timeline scripts.");
+            }
+            base.VisitArrayCreationExpression(node);
         }
 
         public override void VisitUnsafeStatement(UnsafeStatementSyntax node)
@@ -345,13 +398,22 @@ public static class TimelineScriptSecurityAnalyzer
         public override void VisitObjectCreationExpression(ObjectCreationExpressionSyntax node)
         {
             InspectTypeInfo(node);
+            InspectSymbolNode(node);
             base.VisitObjectCreationExpression(node);
         }
 
         public override void VisitImplicitObjectCreationExpression(ImplicitObjectCreationExpressionSyntax node)
         {
             InspectTypeInfo(node);
+            InspectSymbolNode(node);
             base.VisitImplicitObjectCreationExpression(node);
+        }
+
+        public override void VisitElementAccessExpression(ElementAccessExpressionSyntax node)
+        {
+            InspectTypeInfo(node);
+            InspectSymbolNode(node);
+            base.VisitElementAccessExpression(node);
         }
 
         public override void VisitInvocationExpression(InvocationExpressionSyntax node)
@@ -362,38 +424,54 @@ public static class TimelineScriptSecurityAnalyzer
 
         public override void VisitClassDeclaration(ClassDeclarationSyntax node)
         {
+            ValidateScriptTypeDeclaration(node);
+            base.VisitClassDeclaration(node);
+        }
+
+        public override void VisitRecordDeclaration(RecordDeclarationSyntax node)
+        {
+            ValidateScriptTypeDeclaration(node);
+            base.VisitRecordDeclaration(node);
+        }
+
+        public override void VisitStructDeclaration(StructDeclarationSyntax node)
+        {
+            ValidateScriptTypeDeclaration(node);
+            base.VisitStructDeclaration(node);
+        }
+
+        private void ValidateScriptTypeDeclaration(TypeDeclarationSyntax node)
+        {
             var symbol = semanticModel.GetDeclaredSymbol(node);
-            if (symbol is not null && ImplementsScriptInterface(symbol))
+            if (symbol is null || !ImplementsScriptInterface(symbol))
+                return;
+
+            var valid = true;
+            if (!IsEffectivelyPublic(symbol))
             {
-                var valid = true;
-                if (!IsEffectivelyPublic(symbol))
-                {
-                    Report(node.Identifier.GetLocation(), "SEC007",
-                        $"Timeline script class '{symbol.Name}' implementing ITimelineScript must be public.");
-                    valid = false;
-                }
-
-                if (!symbol.IsSealed || symbol.IsAbstract || symbol.IsGenericType)
-                {
-                    Report(node.Identifier.GetLocation(), "SEC007",
-                        $"Timeline script class '{symbol.Name}' implementing ITimelineScript must be a non-abstract, non-generic sealed class.");
-                    valid = false;
-                }
-
-                var hasPublicParameterlessCtor = symbol.InstanceConstructors.Any(static c =>
-                    c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0);
-                if (!hasPublicParameterlessCtor)
-                {
-                    Report(node.Identifier.GetLocation(), "SEC007",
-                        $"Timeline script class '{symbol.Name}' must expose a public parameterless constructor.");
-                    valid = false;
-                }
-
-                if (valid)
-                    scriptClassNames.Add(GetClrMetadataName(symbol));
+                Report(node.Identifier.GetLocation(), "SEC007",
+                    $"Timeline script type '{symbol.Name}' implementing ITimelineScript must be public.");
+                valid = false;
             }
 
-            base.VisitClassDeclaration(node);
+            if (symbol.TypeKind != TypeKind.Class || !symbol.IsSealed || symbol.IsAbstract || symbol.IsGenericType)
+            {
+                Report(node.Identifier.GetLocation(), "SEC007",
+                    $"Timeline script type '{symbol.Name}' implementing ITimelineScript must be a non-abstract, non-generic sealed class.");
+                valid = false;
+            }
+
+            var hasPublicParameterlessCtor = symbol.InstanceConstructors.Any(static c =>
+                c.DeclaredAccessibility == Accessibility.Public && c.Parameters.Length == 0);
+            if (!hasPublicParameterlessCtor)
+            {
+                Report(node.Identifier.GetLocation(), "SEC007",
+                    $"Timeline script class '{symbol.Name}' must expose a public parameterless constructor.");
+                valid = false;
+            }
+
+            if (valid)
+                scriptClassNames.Add(GetClrMetadataName(symbol));
         }
 
         private void InspectTypeInfo(SyntaxNode node)
@@ -436,9 +514,21 @@ public static class TimelineScriptSecurityAnalyzer
                             break;
                         }
 
-                        if (IsSystemType(owner) && ForbiddenTypeMemberNames.Contains(symbol.Name))
+                        if (IsSystemTypeOrReflection(owner) && ForbiddenTypeMemberNames.Contains(symbol.Name))
                         {
-                            Report(node.GetLocation(), "SEC006", $"Reflection API 'System.Type.{symbol.Name}' is forbidden in timeline scripts.");
+                            Report(node.GetLocation(), "SEC006", $"Reflection API '{owner.ToDisplayString()}.{symbol.Name}' is forbidden in timeline scripts.");
+                            break;
+                        }
+
+                        if (IsSystemArray(owner) && symbol.Name is "CreateInstance" or "CreateInstanceFromArrayType")
+                        {
+                            Report(node.GetLocation(), "SEC006", $"Dynamic reflection array creation 'System.Array.{symbol.Name}' is forbidden in timeline scripts.");
+                            break;
+                        }
+
+                        if (IsSystemString(owner) && string.Equals(symbol.Name, "Create", StringComparison.Ordinal))
+                        {
+                            Report(node.GetLocation(), "SEC006", "Dynamic string factory 'System.String.Create' is forbidden in timeline scripts.");
                             break;
                         }
                     }
@@ -587,9 +677,31 @@ public static class TimelineScriptSecurityAnalyzer
             return !IsAllowedNamespace(ns, allowGlobal: false);
         }
 
-        private static bool IsSystemType(ITypeSymbol type)
+        private static bool IsSystemTypeOrReflection(ITypeSymbol type)
+        {
+            for (var current = type; current is not null; current = current.BaseType)
+            {
+                var ns = GetNamespaceName(current.ContainingNamespace);
+                if (string.Equals(ns, "System", StringComparison.Ordinal)
+                    && string.Equals(current.MetadataName, "Type", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                if (string.Equals(ns, "System.Reflection", StringComparison.Ordinal))
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsSystemArray(ITypeSymbol type)
             => string.Equals(GetNamespaceName(type.ContainingNamespace), "System", StringComparison.Ordinal)
-                && string.Equals(type.MetadataName, "Type", StringComparison.Ordinal);
+                && string.Equals(type.MetadataName, "Array", StringComparison.Ordinal);
+
+        private static bool IsSystemString(ITypeSymbol type)
+            => string.Equals(GetNamespaceName(type.ContainingNamespace), "System", StringComparison.Ordinal)
+                && string.Equals(type.MetadataName, "String", StringComparison.Ordinal);
 
         private static bool IsBlacklistedNamespaceOrTypeName(string name)
         {

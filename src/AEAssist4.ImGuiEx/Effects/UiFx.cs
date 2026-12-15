@@ -6,7 +6,7 @@ namespace AEAssist4.ImGuiEx.Effects;
 
 /// <summary>
 /// 零堆分配的即时模式动效：开关翻转时向外扩散的描边，加上从胶囊边缘飞出的几颗粒子。
-/// 粒子不存状态：每一帧都由"控件当前矩形 + 种子 + 已过时间"算出位置，所以始终跟着窗口走，不会漂移。
+/// 粒子不存状态：每一帧都由"控件当前矩形 + 种子 + 已过时间"算出位置，所以始终跟着窗口走，不会错位。
 /// </summary>
 public static class UiFx
 {
@@ -129,38 +129,42 @@ public static class UiFx
         }
 
         // 动效要越过紧贴内容的小窗口边界，所以临时放开裁剪；画在窗口自己的绘制列表里，层级仍跟着窗口。
-        drawList.PushClipRectFullScreen();
-
-        if (age < PulseSeconds)
+        try
         {
-            var t = age / PulseSeconds;
-            var grow = PulseGrowLogical * scale * EaseOut(t);
-            var fade = (1f - t) * (1f - t);
-            var ring = new Vector2(grow, grow);
-            drawList.AddRect(
-                min - ring,
-                max + ring,
-                ImGui.GetColorU32(color with { W = 0.85f * fade }),
-                half.Y + grow,
-                ImDrawFlags.None,
-                MathF.Max(1f, 2f * scale * (1f - t)));
-        }
+            using var _ = AEAssist4.ImGuiEx.Primitives.ClipRectScope.FullScreen(drawList);
 
-        if (withParticles && age < ParticleSeconds)
-        {
-            var t = age / ParticleSeconds;
-            var travel = ParticleTravelLogical * scale;
-            var radius = ParticleRadiusLogical * scale;
-            for (var i = 0; i < ParticleCount; i++)
+            if (age < PulseSeconds)
             {
-                ParticleAt(seed, i, t, half.X, half.Y, travel, out var offset, out var alpha, out var radiusScale);
-                drawList.AddCircleFilled(center + offset, radius * radiusScale, ImGui.GetColorU32(color with { W = alpha }), 8);
+                var t = age / PulseSeconds;
+                var grow = PulseGrowLogical * scale * EaseOut(t);
+                var fade = (1f - t) * (1f - t);
+                var ring = new Vector2(grow, grow);
+                drawList.AddRect(
+                    min - ring,
+                    max + ring,
+                    ImGui.GetColorU32(color with { W = 0.85f * fade }),
+                    half.Y + grow,
+                    ImDrawFlags.None,
+                    MathF.Max(1f, 2f * scale * (1f - t)));
+            }
+
+            if (withParticles && age < ParticleSeconds)
+            {
+                var t = age / ParticleSeconds;
+                var travel = ParticleTravelLogical * scale;
+                var radius = ParticleRadiusLogical * scale;
+                for (var i = 0; i < ParticleCount; i++)
+                {
+                    ParticleAt(seed, i, t, half.X, half.Y, travel, out var offset, out var alpha, out var radiusScale);
+                    drawList.AddCircleFilled(center + offset, radius * radiusScale, ImGui.GetColorU32(color with { W = alpha }), 8);
+                }
             }
         }
-
-        drawList.PopClipRect();
-        if (layered)
-            drawList.ChannelsSetCurrent(_layerContentChannel);
+        finally
+        {
+            if (layered)
+                drawList.ChannelsSetCurrent(_layerContentChannel);
+        }
     }
 
     /// <summary>纯函数：先快后慢并冲过终点一点再弹回的缓动（0 → 0，1 → 1，途中最高约 1.1）。用于开关滑块的回弹。</summary>

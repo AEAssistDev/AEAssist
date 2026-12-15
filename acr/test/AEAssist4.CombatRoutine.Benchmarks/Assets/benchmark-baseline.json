@@ -80,6 +80,78 @@
     {
       "name": "warrior decisions",
       "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "paladin decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "dark knight decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "gunbreaker decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "scholar decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "astrologian decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "sage decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "dancer decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "black mage decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "summoner decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "red mage decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "monk decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "dragoon decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "ninja decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "samurai decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "reaper decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "viper decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "blue mage decisions",
+      "bytesPerFrame": 0.00256
+    },
+    {
+      "name": "beastmaster decisions",
+      "bytesPerFrame": 0.00256
     }
   ]
 }

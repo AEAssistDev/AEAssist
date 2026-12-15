@@ -3,13 +3,15 @@ using AEAssist4.Framework.Services;
 using Dalamud.Plugin.Services;
 using Dalamud.Utility;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // `IFramework` 模拟实现：按 Dalamud 语义调度线程（已在框架线程则内联，否则入队于下次 `TriggerFrame` 执行）。
 // `LastUpdate` / `UpdateDelta` 由模拟战斗世界的虚拟时钟供给（起点为 Unix epoch 常量，不与墙钟比较），保证进程内单一时基。
 public class MockFramework(IClock clock) : IFramework
 {
     private readonly ConcurrentQueue<Action> _posted = new();
+    private readonly List<MockDebouncer> _debouncers = [];
+    private readonly object _debouncerSync = new();
     private readonly int _frameworkThreadId = Environment.CurrentManagedThreadId;
     private long _lastUpdateMs;
     private TimeSpan _updateDelta;
@@ -34,14 +36,40 @@ public class MockFramework(IClock clock) : IFramework
         _updateDelta = TimeSpan.FromMilliseconds(Math.Max(0, elapsedMs - _lastUpdateMs));
         _lastUpdateMs = elapsedMs;
 
-        // 先清投递队列、再发 Update：投递进来的工作在框架线程上、于本帧 Update 之前执行。
-        // 回调内部都自带 try/catch（异常写回各自的 TCS），所以这里不需要额外兜。
+        // 先清投递队列与到期防抖器、再发 Update：两者均在框架线程上、于本帧 Update 之前确定性执行。
         while (_posted.TryDequeue(out var action))
             action();
+        FlushDueDebouncers(elapsedMs);
         Update?.Invoke(this);
     }
 
-    public IDebouncer CreateDebouncer(TimeSpan delay, Action action) => new MockDebouncer(delay, action);
+    public IDebouncer CreateDebouncer(TimeSpan delay, Action action)
+    {
+        var debouncer = new MockDebouncer(delay, action, clock, this);
+        lock (_debouncerSync)
+            _debouncers.Add(debouncer);
+        return debouncer;
+    }
+
+    internal void UnregisterDebouncer(MockDebouncer debouncer)
+    {
+        lock (_debouncerSync)
+            _debouncers.Remove(debouncer);
+    }
+
+    private void FlushDueDebouncers(long elapsedMs)
+    {
+        MockDebouncer[] snapshot;
+        lock (_debouncerSync)
+        {
+            if (_debouncers.Count == 0)
+                return;
+            snapshot = [.. _debouncers];
+        }
+
+        foreach (var debouncer in snapshot)
+            debouncer.FlushIfDue(elapsedMs);
+    }
 
     public Task DelayTicks(long numTicks, CancellationToken cancellationToken) => Task.Delay(TimeSpan.FromMilliseconds(numTicks * 16), cancellationToken);
 

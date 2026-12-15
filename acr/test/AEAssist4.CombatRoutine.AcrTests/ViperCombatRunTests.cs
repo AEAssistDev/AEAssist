@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -103,10 +102,7 @@ public sealed class ViperCombatRunTests
         Assert.Equal(JobId.Viper, pack.Job);
         Assert.Equal(JobGaugeKind.Viper, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Viper.ViperJobFacts", throwOnError: true)!;
-        var computed = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
-        Assert.True(string.Equals(computed, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch. Computed={computed}, Actual={pack.FactsHash}");
+        Assert.Equal(AEAssist4.Jobs.Viper.ViperJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var payload = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
         {
@@ -218,6 +214,21 @@ public sealed class ViperCombatRunTests
         var opener = Assert.Single(attempts);
         Assert.Equal(WrithingSnapId, opener.ActualId);
         Assert.InRange(opener.SubmittedAtMs, 1_500, 1_999);
+    }
+
+    [Fact]
+    public void NullCountdownOutOfCombatWithBossDoesNotPullEvenWhenCountdownPullEnabled()
+    {
+        var world = World();
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = null });
+        var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(12f, 0, 0), 100_000);
+        world.SetEntities([
+            Entity(world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 100),
+            boss with { Snapshot = boss.Snapshot with { InCombat = false, IsBoss = true } }
+        ]);
+
+        var attempts = RunWithTimeline(world, null, 1_900, null, countdownPull: true);
+        Assert.Empty(attempts);
     }
 
     [Fact]

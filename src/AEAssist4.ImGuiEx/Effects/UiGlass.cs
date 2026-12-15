@@ -57,6 +57,8 @@ public static class UiGlass
 
     private static readonly Vector2[] Directions = BuildDirections();
     private static bool _blurBroken;
+    private static Vector2 _lastValidMouse;
+    private static bool _hasValidMouse;
 
     /// <summary>用户开关（宿主设置里的"毛玻璃与鼠标光"）。</summary>
     public static bool Enabled { get; set; } = true;
@@ -143,9 +145,10 @@ public static class UiGlass
         var max = min + ImGui.GetWindowSize();
         var rounding = ImGui.GetStyle().WindowRounding;
         BlurBehind(drawList, min, max, rounding, prepend: true);
-        drawList.PushClipRectFullScreen();
-        HoverGlow(drawList, min, max, rounding, UiColors.Accent());
-        drawList.PopClipRect();
+        using (Primitives.ClipRectScope.FullScreen(drawList))
+        {
+            HoverGlow(drawList, min, max, rounding, UiColors.Accent());
+        }
     }
 
     /// <summary>
@@ -163,7 +166,23 @@ public static class UiGlass
         if (amount <= 0.01f || size.X < 4f || size.Y < 4f)
             return;
 
-        var mouse = ImGui.GetIO().MousePos;
+        Vector2 mouse;
+        if (ImGui.IsMousePosValid())
+        {
+            var rawMouse = ImGui.GetIO().MousePos;
+            mouse = rawMouse;
+            _lastValidMouse = rawMouse;
+            _hasValidMouse = true;
+        }
+        else if (_hasValidMouse)
+        {
+            mouse = _lastValidMouse;
+        }
+        else
+        {
+            return;
+        }
+
         var time = (float)ImGui.GetTime();
         var pulse = 0.78f + 0.22f * MathF.Sin(time * 2.15f);
         var phase = mouse.X * 0.007f - mouse.Y * 0.005f + time * 0.55f;

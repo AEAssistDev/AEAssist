@@ -6,6 +6,7 @@ internal sealed class BoundedHistory<T>
     private readonly List<T> _items = [];
     private readonly int _capacity;
     private T[] _cache = [];
+    private ReadOnlyArrayMemoryManager<T>? _cacheView;
     private long _version;
     private long _cachedVersion = -1;
 
@@ -23,6 +24,12 @@ internal sealed class BoundedHistory<T>
         _version++;
     }
 
+    public void ReplaceAt(int index, T entry)
+    {
+        _items[index] = entry;
+        _version++;
+    }
+
     // 快照：版本变化时把条目刷进预分配缓冲，返回其前 Count 段。
     // 缓冲按容量预分配且就地复用以消除每帧分配；返回的内存会在下次版本变化时被就地改写（调用方仅限在当前帧/回调内读取）。
     public ReadOnlyMemory<T> Snapshot()
@@ -30,10 +37,13 @@ internal sealed class BoundedHistory<T>
         if (_cachedVersion != _version)
         {
             if (_cache.Length < _capacity)
+            {
                 _cache = new T[_capacity];
+                _cacheView = new ReadOnlyArrayMemoryManager<T>(_cache);
+            }
             _items.CopyTo(_cache);
             _cachedVersion = _version;
         }
-        return _cache.AsMemory(0, _items.Count);
+        return _cacheView is null ? ReadOnlyMemory<T>.Empty : _cacheView.Slice(_items.Count);
     }
 }

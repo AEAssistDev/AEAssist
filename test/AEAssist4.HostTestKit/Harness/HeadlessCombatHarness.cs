@@ -58,9 +58,9 @@ public sealed class HeadlessCombatHarness
         public long NowMs = 100;
         public List<CombatEvent> Events { get; } = [];
         public List<EntitySnapshot> Entities { get; } = [new(7, 1, CombatEntityCategory.Hostile, default, 1, 0, null, null, null, null, true, null, false, null, null, null, null, null, null)];
-        public List<PartyMemberSnapshot> Party { get; } = [new(1, 1, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)];
+        public List<PartyMemberSnapshot> Party { get; } = [new(1, 1, JobId.Bard, 100, 100, 100, 10_000, 10_000, false) { HitboxRadiusYalms = 0.5f }];
         public List<StatusSnapshot> Statuses { get; } = [];
-        public PlayerSnapshot? Player = new(1, JobId.Bard, 100, default, 0, 100, 100, 10_000, 10_000, IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null, IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+        public PlayerSnapshot? Player = new(1, JobId.Bard, 100, default, 0, 100, 100, 10_000, 10_000, IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null, IsDead: false, InCombat: true, CurrentTargetObjectId: 7) { HitboxRadiusYalms = 0.5f };
         public CurrentTargetSnapshot CurrentTarget = new(7);
         public JobGaugePayload? Gauge = new(JobGaugeKind.Bard, 1, new BardGauge(BardSong.None, 0, 0, 0, BardCoda.None, BardCoda.None, BardCoda.None));
         public EncounterSnapshot Encounter = new(true, 10_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);

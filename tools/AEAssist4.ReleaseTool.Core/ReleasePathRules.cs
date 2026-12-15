@@ -5,12 +5,15 @@ public static class ReleasePathRules
 {
     public const int MaxPathLength = 512;
 
+    public const int MaxAcrPackageNameLength = 64;
+
+    private static readonly string[] ForbiddenLoaderPrefixes = ["AEAssist4.Loader"];
+
     private static readonly string[] ForbiddenAcrAssemblies =
     [
         "AEAssist4.CombatRoutine.Contracts.dll",
         "AEAssist4.Jobs.dll",
         "AEAssist4.dll",
-        "AEAssist4.Loader.dll",
         "AEAssist4.ImGuiEx.dll",
     ];
 
@@ -19,6 +22,9 @@ public static class ReleasePathRules
         "Dalamud",
         "Lumina",
         "FFXIVClientStructs",
+        "InteropGenerator",
+        "Serilog",
+        "TerraFX",
     ];
 
     private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
@@ -55,6 +61,40 @@ public static class ReleasePathRules
                 return $"path '{path}' has no supported top-level module";
         }
 
+        if (path.StartsWith("Loader/", StringComparison.Ordinal))
+            return ValidateLoaderPath(path);
+
+        if (path.StartsWith("Timelines/", StringComparison.Ordinal))
+        {
+            const string baselinePrefix = "Timelines/_baseline/";
+            if (!path.StartsWith(baselinePrefix, StringComparison.Ordinal)
+                || path.Length <= baselinePrefix.Length
+                || path.EndsWith('/'))
+            {
+                return $"Timelines path '{path}' must name a file under Timelines/_baseline/.";
+            }
+        }
+
+        var fileName = path[(path.LastIndexOf('/') + 1)..];
+        if (IsForbiddenLoaderFile(fileName))
+            return $"bundle must not contain loader assembly '{fileName}'";
+
+        if (path.StartsWith("ACR/", StringComparison.Ordinal))
+        {
+            var remainder = path["ACR/".Length..];
+            var slash = remainder.IndexOf('/');
+            if (slash <= 0 || slash == remainder.Length - 1)
+                return $"ACR path '{path}' must be ACR/<package>/<file>.";
+
+            var package = remainder[..slash];
+            if (!IsValidAcrPackageName(package))
+                return $"ACR package folder '{package}' is not a valid folder name.";
+
+            var acrFileError = ValidateAcrFileName(fileName);
+            if (acrFileError is not null)
+                return acrFileError;
+        }
+
         return null;
     }
 
@@ -66,8 +106,16 @@ public static class ReleasePathRules
             return error;
 
         var fileName = relativePath.Split('/')[^1];
-        if (ForbiddenAcrAssemblies.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+        return ValidateAcrFileName(fileName);
+    }
+
+    private static string? ValidateAcrFileName(string fileName)
+    {
+        if (IsForbiddenLoaderFile(fileName)
+            || ForbiddenAcrAssemblies.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+        {
             return $"ACR package must not contain host assembly '{fileName}'";
+        }
 
         foreach (var prefix in ForbiddenAcrPrefixes)
         {
@@ -76,6 +124,35 @@ public static class ReleasePathRules
         }
 
         return null;
+    }
+
+    private static bool IsForbiddenLoaderFile(string fileName)
+    {
+        foreach (var prefix in ForbiddenLoaderPrefixes)
+        {
+            if (fileName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsValidAcrPackageName(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > MaxAcrPackageNameLength)
+            return false;
+
+        if (value is "." or "..")
+            return false;
+
+        foreach (var c in value)
+        {
+            var allowed = c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '.' or '_' or '-';
+            if (!allowed)
+                return false;
+        }
+
+        return true;
     }
 
     // 校验 Loader 自举更新包相对路径（仅允许白名单根目录文件与单层 images/<file>）。

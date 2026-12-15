@@ -31,9 +31,11 @@ internal static class WarriorPolicy
 
         var (hits, preferAreaSpenders) = NearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
+        var gcdLeadMs = frame.Encounter.InCombat == true && frame.ExecutionWindow.GcdRemainingMs is > 0 and { } rem ? rem : 0L;
         var timelineNowMs = TimelineNowMs(frame);
-        var fightRemainingMs = timeline?.FightRemainingMs(timelineNowMs) ?? long.MaxValue;
-        var downtimeInMs = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var effectiveNowMs = timelineNowMs + gcdLeadMs;
+        var fightRemainingMs = timeline?.FightRemainingMs(effectiveNowMs) ?? long.MaxValue;
+        var downtimeInMs = timeline?.NextDowntimeInMs(effectiveNowMs) ?? long.MaxValue;
         var dumpBeforeFightEnd = fightRemainingMs <= 3 * gcdMs;
         var downtimeSoon = downtimeInMs <= 2 * gcdMs;
 
@@ -44,7 +46,7 @@ internal static class WarriorPolicy
             || HasStatus(frame, RuinationReadyStatus)
             || HasStatus(frame, WrathReadyStatus)
             || FrameQuery.RecentlyUsedAction(frame, Burst.Key, 20_000);
-        var raid = WarriorPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var raid = WarriorPartyBurst.Read(frame, target, timeline, effectiveNowMs, inOwnBurst, gcdLeadMs);
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
         var tempest = Remaining(frame, TempestStatus);
         var beast = frame.JobGauge?.Warrior?.Beast;
@@ -79,14 +81,15 @@ internal static class WarriorPolicy
             return IntentBuild.Gcd(Ruination.Key, hostile);
         if (rendReady && Remaining(frame, RendReadyStatus) <= gcdMs + ProcMarginMs)
             return IntentBuild.Gcd(Rend.Key, hostile);
-        if (chaos is { } urgentChaos && Remaining(frame, NascentChaosStatus) <= gcdMs + ProcMarginMs)
+        var chaosRemaining = Math.Max(0L, Remaining(frame, NascentChaosStatus) - gcdLeadMs);
+        if (chaos is { } urgentChaos && chaosRemaining <= gcdMs + ProcMarginMs)
             return WeaponSkill(urgentChaos, hostile);
         // 先完成能建立战场风暴的连击，并在有余裕时把混沌留到团辅。
         if (tempest == 0 && !overflow && combo is { } setup && (setup == StormsEye || setup == Tempest))
             return WeaponSkill(setup, hostile);
         if (chaos is { } chaosAction && (overflow || dumpBeforeFightEnd
-            || downtimeSoon && Remaining(frame, NascentChaosStatus) <= 18_000
-            || tempest > 0 && !raid.CanCarry(Remaining(frame, NascentChaosStatus), gcdMs + ProcMarginMs)))
+            || downtimeSoon && chaosRemaining <= 18_000
+            || tempest > 0 && (raid.RemainingMs > ProcMarginMs || !raid.CanCarry(chaosRemaining, gcdMs + ProcMarginMs))))
             return WeaponSkill(chaosAction, hostile);
         if ((dumpBeforeFightEnd || downtimeSoon && Remaining(frame, RuinationReadyStatus) <= 18_000) && ruinationReady)
             return IntentBuild.Gcd(Ruination.Key, hostile);
@@ -173,7 +176,7 @@ internal static class WarriorPolicy
             && FrameQuery.ActionReady(frame, Potion.Key))
             return IntentBuild.Potion(Potion.Key);
 
-        // 第一层战嚎可在飞斧之后开始回转，原初混沌留到战场风暴建立。
+        // 第一层战嚎可于飞斧之后开始回转，原初混沌留到战场风暴建立。
         var infuriate = FrameQuery.Action(frame, Infuriate.Key);
         var capSoon = NearChargeCap(infuriate, InfuriateCapHorizon(level, gcdMs));
         if ((hasUptime || distance is <= RangedReach) && beast is <= BeastCap - BeastCost

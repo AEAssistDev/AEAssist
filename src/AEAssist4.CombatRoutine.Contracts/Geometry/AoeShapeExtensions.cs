@@ -27,7 +27,10 @@ public static class AoeShapeExtensions
             return false;
         if (!Geometry.IsFinite(position) || !float.IsFinite(hitboxRadius) || hitboxRadius < 0f)
             return false;
-        distanceYalms = shape.Distance(position) - hitboxRadius;
+        var shapeDistance = shape.Distance(position);
+        if (!float.IsFinite(shapeDistance))
+            return false;
+        distanceYalms = shapeDistance - hitboxRadius;
         return true;
     }
 }

@@ -6,6 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 // 框架自身那一段（runtime）的调试投影测试。
+[Collection("CoreLogger Dalamud sink")]
 public sealed class DebugRpcRuntimeSectionTests
 {
     private static readonly string[] Expected = ["runtime"];

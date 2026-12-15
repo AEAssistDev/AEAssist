@@ -102,9 +102,9 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>复活后的恢复窗口长度：验收口径 30 秒。</summary>
     public const long RecoveryWindowMs = 30_000;
 
-    /// <summary>玩家此刻是否被锁行动（含死亡窗口）。</summary>
+    /// <summary>玩家此刻是否被锁行动（含玩家死亡与时间轴死亡窗口）。</summary>
     public bool IsPlayerActionLocked =>
-        (_window & (FightWindow.ActionLocked | FightWindow.PlayerDead)) != 0;
+        _player.IsDead || (_window & (FightWindow.ActionLocked | FightWindow.PlayerDead)) != 0;
 
     /// <summary>目标此刻是否免疫（能打，但伤害不成立）。</summary>
     public bool IsTargetInvulnerable => (_window & FightWindow.Invulnerable) != 0;
@@ -237,22 +237,32 @@ public sealed partial class SimulatedCombatWorld
     // 不是另一条会覆盖它的路径。两条路各写一遍，正是"目标 A 在上天、目标 B 还能打"会串味的地方。
     private void ApplyWindow(FightWindow window)
     {
-        var wasDead = (_window & FightWindow.PlayerDead) != 0;
+        var wasWindowDead = (_window & FightWindow.PlayerDead) != 0;
+        var wasDead = wasWindowDead || _player.IsDead;
         var isDead = (window & FightWindow.PlayerDead) != 0;
         _window = window;
+        if ((window & (FightWindow.ActionLocked | FightWindow.PlayerDead)) != 0)
+        {
+            CancelQueuedAction();
+            CancelActiveCast(refundRecast: true);
+        }
         if (isDead && !wasDead)
         {
             // "死亡清 buff、不清 CD"：玩家记录翻成死亡（帧与 `IsPlayerDead` 读的是同一条），
-            // 状态与量谱归零，复唱表一个字不动。
+            // 在途咏唱与队列撤掉，状态与量谱归零，复唱表不动。
             _player = _player with { IsDead = true };
+            _comboActionId = 0;
             _comboExpiresAtMs = 0;
+            CancelQueuedAction();
             ClearPlayerStatuses();
             ResetGaugeToStart();
+            SyncPlayerToParty();
         }
-        else if (wasDead && !isDead)
+        else if (wasWindowDead && !isDead)
         {
             // 复活。buff 早已被清掉，没有"复活送 buff"这回事——重新起手是策略的活。
             _player = _player with { IsDead = false };
+            SyncPlayerToParty();
             // 复活边：恢复窗从这里开始量（策略无状态，只有世界知道这条边在哪）。
             LastResurrectionAtMs = _clock.ElapsedMs;
             ResurrectionCount++;
