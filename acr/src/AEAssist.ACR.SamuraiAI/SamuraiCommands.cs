@@ -13,25 +13,21 @@ internal static class SamuraiCommands
     public const string CommandTrueNorth = "util.true_north";
     public const string CommandAntiKb = "util.anti_kb";
 
-    public static readonly CommandSpec SpecFeint = new(
+    public static readonly CommandSpec SpecFeint = AcrCommonCommands.MitigationSpec(
         "Apply Feint to the current hostile target within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.feint\");");
+        CommandFeint);
 
-    public static readonly CommandSpec SpecTengentsu = new(
+    public static readonly CommandSpec SpecTengentsu = AcrCommonCommands.MitigationSpec(
         "Use Tengentsu (or Third Eye below Lv.82) within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.tengentsu\");");
+        CommandTengentsu);
 
-    public static readonly CommandSpec SpecTrueNorth = new(
+    public static readonly CommandSpec SpecTrueNorth = AcrCommonCommands.UtilitySpec(
         "Use True North to ignore positional requirements within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.true_north\");");
+        CommandTrueNorth);
 
-    public static readonly CommandSpec SpecAntiKb = new(
+    public static readonly CommandSpec SpecAntiKb = AcrCommonCommands.UtilitySpec(
         "Use Arm's Length for knockback immunity within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        CommandAntiKb);
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
@@ -41,13 +37,8 @@ internal static class SamuraiCommands
         return MeleeMitigationQuery.TryExecuteFeintCommand(frame, in Feint, FeintRange);
     }
 
-    public static NamedCommandResult MitSelfTengentsu(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (!SamuraiPolicy.TryLevel(frame, out var level) || level < ThirdEyeLevel)
-            return NamedCommandResult.Rejected;
-
-        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in ThirdEye);
-    }
+    public static NamedCommandResult MitSelfTengentsu(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ThirdEye, JobId.Samurai, ThirdEyeLevel, MaxLevel);
 
     public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
     {
@@ -57,11 +48,6 @@ internal static class SamuraiCommands
         return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
     }
 
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (!SamuraiPolicy.TryLevel(frame, out var level) || level < ArmsLengthLevel)
-            return NamedCommandResult.Rejected;
-
-        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in ArmsLength);
-    }
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, JobId.Samurai, ArmsLengthLevel, MaxLevel);
 }

@@ -24,21 +24,21 @@ internal static class ScholarDamage
 
     private static readonly PriorityRule<DamageContext>[] GcdRules =
     [
-        new("dot-primary", static (in ctx) =>
+        new("sch.gcd.dot-primary", static (in ctx) =>
             ctx.ShouldRefreshPrimaryDot
                 ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("dot-secondary", static (in ctx) =>
+        new("sch.gcd.dot-secondary", static (in ctx) =>
             ctx.HasSecondaryDotTarget
                 ? IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(ctx.SecondaryDotTargetId))
                 : ResolverResult.NoDecision),
-        new("art-of-war", static (in ctx) =>
+        new("sch.gcd.art-of-war", static (in ctx) =>
             ctx.CanArtOfWar ? IntentBuild.Gcd(ArtOfWar.Key, ActionTarget.Self) : ResolverResult.NoDecision),
-        new("filler", static (in ctx) =>
+        new("sch.gcd.filler", static (in ctx) =>
             ctx.CanCastFiller ? IntentBuild.Gcd(Filler.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
-        new("ruin2-movement", static (in ctx) =>
+        new("sch.gcd.ruin2-movement", static (in ctx) =>
             ctx.CanCastRuinII ? IntentBuild.Gcd(RuinII.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
-        new("dot-movement", static (in ctx) =>
+        new("sch.gcd.dot-movement", static (in ctx) =>
             ctx.ShouldRefreshMovementDot
                 ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
@@ -50,7 +50,8 @@ internal static class ScholarDamage
         ScholarGauge? gauge,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool dungeonSaveBurst = true)
+        bool dungeonSaveBurst,
+        out string? ruleId)
     {
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
         var filler = ScholarActionTable.Resolve(Filler, level);
@@ -62,7 +63,11 @@ internal static class ScholarDamage
         if (!hasTarget)
         {
             if (canArtOfWar)
+            {
+                ruleId = "sch.gcd.art-of-war";
                 return IntentBuild.Gcd(ArtOfWar.Key, ActionTarget.Self);
+            }
+            ruleId = null;
             return ResolverResult.NoDecision;
         }
 
@@ -128,28 +133,35 @@ internal static class ScholarDamage
             canCastRuinII,
             shouldRefreshMovementDot);
 
-        return PriorityChain.Evaluate(GcdRules, in ctx, out _);
+        return PriorityChain.Evaluate(GcdRules, in ctx, out ruleId);
     }
 
     public static ResolverResult Ogcd(
         ICombatFrame frame,
         byte level,
         ScholarGauge? gauge,
-        ScholarParty allies,
+        HealerPartySnapshot allies,
         bool heal,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool dungeonSaveBurst = true)
+        bool dungeonSaveBurst,
+        out string? ruleId)
     {
         var self = frame.Player.ObjectId;
         var aetherflow = gauge?.Aetherflow ?? 0;
 
         // 1. 以太超流：在战斗中且叠层为 0 时立即施放（回 20% MP 并补充 3 层）。
         if (frame.Encounter.InCombat == true && aetherflow == 0 && Ready(frame, Aetherflow))
+        {
+            ruleId = "sch.ogcd.aetherflow";
             return IntentBuild.Ogcd(Aetherflow.Key, target: ActionTarget.Self);
+        }
 
         if (!AttackTarget(frame, out var target, out var nativeTarget))
+        {
+            ruleId = null;
             return ResolverResult.NoDecision;
+        }
 
         var pack = DungeonTrashQuery.Measure(frame, in target);
         var holdBurstForDyingTrash = dungeonSaveBurst && pack.IsDyingPack();
@@ -172,6 +184,7 @@ internal static class ScholarDamage
             && !delayOpenerChain
             && !HasStatus(frame, target.ObjectId, ChainStratagemStatus, 2_000))
         {
+            ruleId = "sch.ogcd.chain-stratagem";
             return IntentBuild.Ogcd(ChainStratagem.Key, target: ActionTarget.ForObjectId(target.ObjectId));
         }
 
@@ -184,6 +197,7 @@ internal static class ScholarDamage
             && fightRemainingMs > 3_000
             && nextDowntimeInMs > 3_000)
         {
+            ruleId = "sch.ogcd.baneful-impaction";
             return IntentBuild.Ogcd(BanefulImpaction.Key, target: ActionTarget.ForObjectId(target.ObjectId));
         }
 
@@ -210,7 +224,10 @@ internal static class ScholarDamage
             var dumpExcess = !heal && aetherflowCd <= 20_000;
 
             if (dumpBeforeRefresh || dumpBeforeEnd || dumpInBurst || dumpExcess)
+            {
+                ruleId = "sch.ogcd.energy-drain";
                 return IntentBuild.Ogcd(EnergyDrain.Key, target: ActionTarget.ForObjectId(target.ObjectId));
+            }
         }
 
         // 5. 转化：爆发内以太超流已耗尽、炽天未在场、小队健康且未来 20s 无高压团伤时补充 3 层以太超流进爆发。
@@ -232,9 +249,11 @@ internal static class ScholarDamage
             && (!heal || (allies.LowestWithoutLivingDead is not { Hp: < DissipationHealthyHp } && allies.WalkingDead is null))
             && Ready(frame, Dissipation))
         {
+            ruleId = "sch.ogcd.dissipation";
             return IntentBuild.Ogcd(Dissipation.Key, target: ActionTarget.Self);
         }
 
+        ruleId = null;
         return ResolverResult.NoDecision;
     }
 

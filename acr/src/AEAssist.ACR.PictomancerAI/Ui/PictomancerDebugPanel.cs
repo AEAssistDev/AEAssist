@@ -4,19 +4,45 @@ using AEAssist4.Jobs.Pictomancer;
 
 namespace AEAssist.ACR.PictomancerAI;
 
+/// <summary>绘灵法师调试面板冷路径指标快照。</summary>
+internal readonly record struct PictomancerDebugMetrics(
+    byte PaletteGauge,
+    byte PaintCharges,
+    PictomancerCanvasFlags CanvasFlags,
+    long StarryRemainingMs,
+    long StarryCooldownMs,
+    bool SubtractiveActive);
+
 /// <summary>
 /// 绘灵法师独立调试面板：继承 <see cref="PriorityDebugPanelBase"/>，展示调色板/白画颜料进度、
 /// 画布/肖像、星空窗口与减色混合状态，以及近期决策轨迹。
 /// </summary>
 internal sealed class PictomancerDebugPanel : PriorityDebugPanelBase
 {
-    private readonly PictomancerPolicy _policy;
+    private readonly AcrDebugMonitor<PictomancerDebugMetrics> _monitor;
+
+    /// <summary>静态无分配调试采样委托。</summary>
+    internal static readonly Func<ICombatFrame, PictomancerDebugMetrics> SampleMetrics = static frame =>
+    {
+        var gauge = frame.JobGauge?.Pictomancer;
+        var starryRemaining = Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, PictomancerJobFacts.Starry) ?? 0);
+        var starryCooldown = Math.Max(0, FrameQuery.Action(frame, PictomancerActions.StarryMuse.Key)?.CooldownRemainingMs ?? 0);
+        var subtractive = FrameQuery.Status(frame, frame.Player.ObjectId, PictomancerJobFacts.Subtractive) is { SourceObjectId: var src }
+            && src == frame.Player.ObjectId;
+        return new(
+            gauge?.Palette ?? 0,
+            gauge?.Paint ?? 0,
+            gauge?.CanvasFlags ?? PictomancerCanvasFlags.None,
+            starryRemaining,
+            starryCooldown,
+            subtractive);
+    };
 
     /// <summary>创建绘灵法师调试面板实例。</summary>
-    public PictomancerDebugPanel(PictomancerPolicy policy)
+    public PictomancerDebugPanel(AcrDebugMonitor<PictomancerDebugMetrics> monitor)
         : base(traceCapacity: 24)
     {
-        _policy = policy;
+        _monitor = monitor;
     }
 
     /// <inheritdoc />
@@ -37,38 +63,30 @@ internal sealed class PictomancerDebugPanel : PriorityDebugPanelBase
     /// <inheritdoc />
     protected override void PopulateSnapshot(IAcrPanelContext context, PriorityDebugSnapshot snapshot)
     {
+        var metrics = _monitor.Metrics;
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.pct.debug.bar_palette"),
-            Math.Clamp(_policy.PaletteGauge / (float)PictomancerJobFacts.PaletteCap, 0f, 1f),
-            $"{_policy.PaletteGauge}/{PictomancerJobFacts.PaletteCap}"));
+            Math.Clamp(metrics.PaletteGauge / (float)PictomancerJobFacts.PaletteCap, 0f, 1f),
+            $"{metrics.PaletteGauge}/{PictomancerJobFacts.PaletteCap}"));
 
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.pct.debug.bar_paint"),
-            Math.Clamp(_policy.PaintCharges / (float)PictomancerJobFacts.PaintCap, 0f, 1f),
-            $"{_policy.PaintCharges}/{PictomancerJobFacts.PaintCap}"));
+            Math.Clamp(metrics.PaintCharges / (float)PictomancerJobFacts.PaintCap, 0f, 1f),
+            $"{metrics.PaintCharges}/{PictomancerJobFacts.PaintCap}"));
 
-        string starryText;
-        bool starryHighlight;
-        if (_policy.StarryRemainingMs > 0)
-        {
-            starryText = context.Resolve("ai.pct.debug.active_sec", _policy.StarryRemainingMs / 1000.0);
-            starryHighlight = true;
-        }
-        else if (_policy.StarryCooldownMs <= 0)
-        {
-            starryText = context.Resolve("ai.pct.debug.ready");
-            starryHighlight = false;
-        }
-        else
-        {
-            starryText = context.Resolve("ai.pct.debug.cd_sec", _policy.StarryCooldownMs / 1000.0);
-            starryHighlight = false;
-        }
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pct.debug.starry"), starryText, starryHighlight));
+        AddActiveOrCooldownMetric(
+            context,
+            snapshot,
+            "ai.pct.debug.starry",
+            metrics.StarryRemainingMs,
+            metrics.StarryCooldownMs,
+            "ai.pct.debug.active_sec",
+            "ai.pct.debug.ready",
+            "ai.pct.debug.cd_sec");
 
-        var creatureReady = (_policy.CanvasFlags & PictomancerJobFacts.CreatureCanvas) != 0;
-        var weaponReady = (_policy.CanvasFlags & PictomancerCanvasFlags.Weapon) != 0;
-        var landscapeReady = (_policy.CanvasFlags & PictomancerCanvasFlags.Landscape) != 0;
+        var creatureReady = (metrics.CanvasFlags & PictomancerJobFacts.CreatureCanvas) != 0;
+        var weaponReady = (metrics.CanvasFlags & PictomancerCanvasFlags.Weapon) != 0;
+        var landscapeReady = (metrics.CanvasFlags & PictomancerCanvasFlags.Landscape) != 0;
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.pct.debug.canvases"),
             context.Resolve(
@@ -79,15 +97,9 @@ internal sealed class PictomancerDebugPanel : PriorityDebugPanelBase
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.pct.debug.subtractive"),
-            context.Resolve(_policy.SubtractiveActive ? "ai.pct.debug.state_on" : "ai.pct.debug.state_off"),
-            _policy.SubtractiveActive));
+            context.Resolve(metrics.SubtractiveActive ? "ai.pct.debug.state_on" : "ai.pct.debug.state_off"),
+            metrics.SubtractiveActive));
 
-        snapshot.Switches.Add(new DebugSwitchEntry(
-            "pct-trace-capture",
-            context.Resolve("ai.pct.debug.switch_trace"),
-            !_policy.TraceCapturePaused,
-            enabled => _policy.TraceCapturePaused = !enabled));
-
-        snapshot.CaptureTrace(_policy.Trace);
+        AddTraceSwitch(context, snapshot, _monitor, "pct-trace-capture", "ai.pct.debug.switch_trace");
     }
 }

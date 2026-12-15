@@ -40,8 +40,8 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
-        var debugState = new PaladinDebugState();
-        var debugPanel = new PaladinDebugPanel(debugState);
+        var monitor = new AcrDebugMonitor<PaladinDebugMetrics>();
+        var debugPanel = new PaladinDebugPanel(monitor);
         var policy = new PaladinPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
@@ -68,7 +68,7 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
-                debugState.Reset();
+                monitor.Reset();
                 policy.Reset();
                 motion.Reset();
                 motionObserved = false;
@@ -77,38 +77,38 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             {
                 _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
-                debugState.Observe(frame);
+                monitor.Observe(frame, PaladinDebugPanel.Sampler);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "paladin-pull", (frame, context) =>
             {
-                var result = PaladinEnmity.Pull(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "pld-pull", in result);
+                var result = TankDungeonEnmity.Pull(frame, context, in PaladinPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "pld-pull", in result);
                 return result;
             })
             .Resolver(ResolverLane.Always, "paladin-idle-enmity-ogcd", (frame, context) =>
             {
-                var result = PaladinEnmity.IdleOgcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "pld-idle-enmity", in result);
+                var result = TankDungeonEnmity.IdleOgcd(frame, context, in PaladinPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, "pld-idle-enmity", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "paladin-enmity-gcd", (frame, context) =>
             {
-                var result = PaladinEnmity.Gcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "pld-enmity-gcd", in result);
+                var result = TankDungeonEnmity.Gcd(frame, context, in PaladinPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "pld-enmity-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "paladin-gcd", (frame, context) =>
             {
                 var result = policy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "pld-gcd", in result);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "pld-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "paladin-ogcd", (frame, context) =>
             {
                 var result = policy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "pld-ogcd", in result);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "pld-ogcd", in result);
                 return result;
             });
     }

@@ -54,7 +54,7 @@ internal sealed class WhiteMageHealing
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
-        WhiteMageParty party,
+        HealerPartySnapshot party,
         WhiteMageGauge? gauge,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
@@ -110,7 +110,7 @@ internal sealed class WhiteMageHealing
 
     public ResolverResult? Ogcd(
         ICombatFrame frame,
-        WhiteMageParty party,
+        HealerPartySnapshot party,
         bool heal,
         bool delayCaress,
         AcrTimelineView? timeline = null,
@@ -272,7 +272,7 @@ internal sealed class WhiteMageHealing
         return null;
     }
 
-    private static ResolverResult? TryDetonateBell(ICombatFrame frame, WhiteMageParty party, bool incomingParty, long partyImpactMs)
+    private static ResolverResult? TryDetonateBell(ICombatFrame frame, HealerPartySnapshot party, bool incomingParty, long partyImpactMs)
     {
         var self = frame.Player.ObjectId;
         var bellRemaining = FrameQuery.OwnedStatusRemaining(frame, self, BellStatus);
@@ -324,13 +324,13 @@ internal sealed class WhiteMageHealing
     private static Vector3? GroundHealCenter(ICombatFrame frame, ulong markedTarget)
     {
         foreach (ref readonly var member in frame.Party.Span)
-            if (member.ObjectId == markedTarget && WhiteMageParty.InReach(frame, member)
+            if (member.ObjectId == markedTarget && HealerPartySnapshot.InReach(frame, member, HealRange)
                 && member.PositionYalms is { } markedPosition && Geometry.IsFinite(markedPosition))
                 return markedPosition;
         return frame.Player.PositionYalms is { } self && Geometry.IsFinite(self) ? self : null;
     }
 
-    private static ResolverResult? Single(ICombatFrame frame, WhiteMageParty.Ally ally, bool useLily)
+    private static ResolverResult? Single(ICombatFrame frame, in HealerAlly ally, bool useLily)
     {
         var target = ally.Target(frame);
         if (useLily && CanCast(frame, Solace))

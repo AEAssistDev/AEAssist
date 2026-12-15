@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.BlackMage;
 
@@ -25,7 +26,8 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
 
         var policy = new BlackMagePolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new BlackMageTargeting(policy);
-        var debugPanel = new BlackMageDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<BlackMageDebugMetrics>();
+        var debugPanel = new BlackMageDebugPanel(debugMonitor);
         return Rotation.Create()
             .ActionCatalog(BlackMageActions.Catalog)
             .Ui(BlackMageSettings.Ui)
@@ -36,14 +38,42 @@ public sealed class BlackMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Command(BlackMageCommands.CommandMitPartyAddle, BlackMageCommands.MitPartyAddle, BlackMageCommands.SpecMitPartyAddle)
             .Command(BlackMageCommands.CommandMitSelfManaward, BlackMageCommands.MitSelfManaward, BlackMageCommands.SpecMitSelfManaward)
             .Command(BlackMageCommands.CommandUtilAntiKb, BlackMageCommands.UtilAntiKb, BlackMageCommands.SpecUtilAntiKb)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
-            .Resolver(ResolverLane.Pull, "blackmage-pull", (frame, context) => policy.Pull(frame, context))
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                policy.Observe(frame);
+                debugMonitor.Observe(frame, BlackMageDebugPanel.SampleMetrics);
+            })
+            .Resolver(ResolverLane.Pull, "blackmage-pull", (frame, context) =>
+            {
+                var result = policy.Pull(frame, context);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "blm-pull", in result);
+                return result;
+            })
             .Resolver(ResolverLane.Always, "blackmage-idle-ogcd", (frame, context) =>
-                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Gcd, "blackmage-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "blackmage-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            {
+                if (frame.ExecutionWindow is not { CanSubmitOgcd: false, CanSubmitIdleOgcd: true })
+                    return ResolverResult.NoDecision;
+                var result = policy.IdleOgcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, ruleId ?? "blm-idle-ogcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "blackmage-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "blm-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "blackmage-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "blm-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

@@ -1,0 +1,379 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Paladin;
+using static AEAssist.ACR.PaladinAI.PaladinPolicy;
+using static AEAssist4.Jobs.Paladin.PaladinActions;
+using static AEAssist4.Jobs.Paladin.PaladinJobFacts;
+
+namespace AEAssist.ACR.PaladinAI;
+
+/// <summary>骑士 GCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class PaladinGcdRules
+{
+    private const long ShieldLobLeadMs = 500;
+    private const long HolySpiritLeadMs = 1_500;
+
+    private static readonly PriorityRule<PaladinGcdContext>[] Rules =
+    [
+        new("pld.gcd.countdown-pull", GcdCountdownPull),
+        new("pld.gcd.auto-clemency", GcdAutoClemency),
+        new("pld.gcd.requiescat-urgent", GcdRequiescatUrgent),
+        new("pld.gcd.expiring-procs", GcdExpiringProcs),
+        new("pld.gcd.blade-combo", GcdBladeCombo),
+        new("pld.gcd.dump-window", GcdDumpWindow),
+        new("pld.gcd.burst-spenders", GcdBurstSpenders),
+        new("pld.gcd.filler-spenders", GcdFillerSpenders),
+        new("pld.gcd.combo", GcdCombo),
+        new("pld.gcd.ranged-fallback", GcdRangedFallback),
+    ];
+
+    /// <summary>按优先级链评估骑士 GCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in PaladinGcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+
+    private static ResolverResult GcdCountdownPull(in PaladinGcdContext ctx)
+    {
+        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown))
+            return ResolverResult.NoDecision;
+
+        if (ctx.Target is not ({ IsBoss: true } or { IsDummy: true })
+            || !SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.CountdownPull, false))
+            return ResolverResult.StopLane;
+
+        if (ctx.Level >= HolySpiritLevel
+            && countdown <= HolySpiritLeadMs
+            && ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
+            return IntentBuild.Gcd(HolySpirit.Key, ctx.Hostile, prePull: true);
+
+        if (countdown <= ShieldLobLeadMs
+            && ReadyOnTarget(ctx.Frame, ShieldLob, ctx.Target, ctx.WithinRangedReach))
+            return IntentBuild.Gcd(ShieldLob.Key, ctx.Hostile, prePull: true);
+
+        return ResolverResult.StopLane;
+    }
+
+    private static ResolverResult GcdAutoClemency(in PaladinGcdContext ctx)
+    {
+        if (!SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.AutoClemency, false)
+            || ctx.Frame.Player.IsMoving == true
+            || ctx.Level < ClemencyLevel
+            || ctx.Frame.Player.CurrentMp is not >= 2_000
+            || FrameQuery.HpPercent(ctx.Frame.Player) is not { } hp
+            || (hp > 30 && (hp > 50 || !AllPartyHealersDead(ctx.Frame)))
+            || ctx.Frame.Player.ObjectId == 0
+            || !Ready(ctx.Frame, Clemency)
+            || !TargetQuery.CanReach(ctx.Frame, Clemency.Key, ctx.Frame.Player.ObjectId, withinGeometryRange: true))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return IntentBuild.Gcd(Clemency.Key, ActionTarget.Self);
+    }
+
+    private static ResolverResult GcdRequiescatUrgent(in PaladinGcdContext ctx)
+    {
+        if (ctx.RequiescatStacks <= 0 || ctx.RequiescatRemainingMs > ctx.RequiescatStacks * ctx.GcdMs + ProcMarginMs)
+            return ResolverResult.NoDecision;
+
+        return TryPickBladeCombo(in ctx, out var blade)
+            ? blade
+            : TryPickRequiescatSpell(in ctx, out var spell)
+                ? spell
+                : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult GcdExpiringProcs(in PaladinGcdContext ctx)
+    {
+        var urgentThreshold = ctx.GcdMs + ProcMarginMs;
+
+        if (HasStatus(ctx.Frame, GoringBladeReadyStatus)
+            && Remaining(ctx.Frame, GoringBladeReadyStatus) <= urgentThreshold
+            && ReadyOnTarget(ctx.Frame, GoringBlade, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(GoringBlade.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, DivineMightStatus)
+            && Remaining(ctx.Frame, DivineMightStatus) <= urgentThreshold
+            && TryPickDivineMightSpell(in ctx, out var dm))
+            return dm;
+
+        if (HasStatus(ctx.Frame, SepulchreReadyStatus)
+            && Remaining(ctx.Frame, SepulchreReadyStatus) <= urgentThreshold
+            && ReadyOnTarget(ctx.Frame, Sepulchre, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Sepulchre.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, SupplicationReadyStatus)
+            && Remaining(ctx.Frame, SupplicationReadyStatus) <= urgentThreshold
+            && ReadyOnTarget(ctx.Frame, Supplication, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Supplication.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, AtonementReadyStatus)
+            && Remaining(ctx.Frame, AtonementReadyStatus) <= urgentThreshold
+            && ReadyOnTarget(ctx.Frame, Atonement, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Atonement.Key, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult GcdBladeCombo(in PaladinGcdContext ctx) =>
+        TryPickBladeCombo(in ctx, out var result) ? result : ResolverResult.NoDecision;
+
+    private static ResolverResult GcdDumpWindow(in PaladinGcdContext ctx)
+    {
+        var dumpAny = ctx.DumpBeforeFightEnd;
+        var dumpDowntime = ctx.DowntimeSoon;
+        if (!dumpAny && !dumpDowntime)
+            return ResolverResult.NoDecision;
+
+        if (HasStatus(ctx.Frame, GoringBladeReadyStatus)
+            && (dumpAny || Remaining(ctx.Frame, GoringBladeReadyStatus) <= 18_000)
+            && ReadyOnTarget(ctx.Frame, GoringBlade, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(GoringBlade.Key, ctx.Hostile);
+
+        if (ctx.RequiescatStacks > 0
+            && (dumpAny || ctx.RequiescatRemainingMs <= 18_000)
+            && TryPickRequiescatSpell(in ctx, out var reqSpell))
+            return reqSpell;
+
+        if (HasStatus(ctx.Frame, SepulchreReadyStatus)
+            && (dumpAny || Remaining(ctx.Frame, SepulchreReadyStatus) <= 18_000)
+            && ReadyOnTarget(ctx.Frame, Sepulchre, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Sepulchre.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, DivineMightStatus)
+            && (dumpAny || Remaining(ctx.Frame, DivineMightStatus) <= 18_000)
+            && TryPickDivineMightSpell(in ctx, out var dm))
+            return dm;
+
+        if (HasStatus(ctx.Frame, SupplicationReadyStatus)
+            && (dumpAny || Remaining(ctx.Frame, SupplicationReadyStatus) <= 18_000)
+            && ReadyOnTarget(ctx.Frame, Supplication, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Supplication.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, AtonementReadyStatus)
+            && (dumpAny || Remaining(ctx.Frame, AtonementReadyStatus) <= 18_000)
+            && ReadyOnTarget(ctx.Frame, Atonement, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Atonement.Key, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult GcdBurstSpenders(in PaladinGcdContext ctx)
+    {
+        if (ctx.FightOrFlightRemainingMs <= 0 && ctx.Raid.RemainingMs <= ProcMarginMs)
+            return ResolverResult.NoDecision;
+
+        if (HasStatus(ctx.Frame, GoringBladeReadyStatus)
+            && ReadyOnTarget(ctx.Frame, GoringBlade, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(GoringBlade.Key, ctx.Hostile);
+
+        // 神圣魔法效果提高与安魂祈祷并存时游戏优先耗前者；若仍在安魂期且无悔罪连击，先清掉神圣魔法效果提高或直接打安魂圣灵/圣环。
+        if (ctx.RequiescatStacks > 0 && TryPickRequiescatSpell(in ctx, out var reqSpell))
+            return reqSpell;
+
+        // 94 级起葬送剑高于强化圣灵。能在战逃内接完且神圣魔法效果提高不会过期时，先推进赎罪连。
+        var stepsToSepulchre = HasStatus(ctx.Frame, SepulchreReadyStatus) ? 0
+            : HasStatus(ctx.Frame, SupplicationReadyStatus) ? 1 : 2;
+        var next = stepsToSepulchre switch { 0 => Sepulchre, 1 => Supplication, _ => Atonement };
+        var chainReady = (stepsToSepulchre < 2 || HasStatus(ctx.Frame, AtonementReadyStatus))
+            && ReadyOnTarget(ctx.Frame, next, ctx.Target, ctx.WithinMeleeRange);
+        var burstRemainingMs = ctx.FightOrFlightRemainingMs > 0 ? ctx.FightOrFlightRemainingMs : ctx.Raid.RemainingMs;
+        var prioritizeChain = chainReady && ctx.Hits < 3
+            && PaladinActionTable.SepulchrePotency(ctx.Level) > PaladinActionTable.HolySpiritDivineMightPotency(ctx.Level)
+            && burstRemainingMs > stepsToSepulchre * ctx.GcdMs + ProcMarginMs
+            && Remaining(ctx.Frame, DivineMightStatus) > (stepsToSepulchre + 1) * ctx.GcdMs + ProcMarginMs;
+        if (!prioritizeChain && HasStatus(ctx.Frame, DivineMightStatus) && TryPickDivineMightSpell(in ctx, out var dm))
+            return dm;
+
+        return chainReady ? IntentBuild.Gcd(next.Key, ctx.Hostile) : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult GcdFillerSpenders(in PaladinGcdContext ctx)
+    {
+        if (ctx.RequiescatStacks > 0 && TryPickRequiescatSpell(in ctx, out var reqSpell))
+            return reqSpell;
+
+        var combo = ActiveCombo(ctx.Frame);
+        var nextFinishesSingleCombo = combo == RiotBlade.CanonicalId && ctx.Level >= DivineMagicMasteryLevel;
+        var nextFinishesAreaCombo = combo == TotalEclipse.CanonicalId && ctx.Level >= HolyCircleLevel && ctx.Hits > 0 && Ready(ctx.Frame, Prominence);
+        var aboutToOverwrite = nextFinishesSingleCombo || nextFinishesAreaCombo;
+
+        // 战逃反应即将就绪时，只要不覆盖王权剑/日珥斩赋予的新预备，就把高威力葬送剑与神圣魔法效果提高留进战逃。
+        var fofSoon = !ctx.Frame.BurstDisabled && FrameQuery.ActionReadySoon(ctx.Frame, FightOrFlight.Key, 2 * ctx.GcdMs);
+        var raidSoon = ctx.Raid.ExpectedSoon(ctx.GcdMs);
+        var holdHighProcForBurst = !aboutToOverwrite && (fofSoon || raidSoon);
+
+        if (HasStatus(ctx.Frame, GoringBladeReadyStatus)
+            && (!holdHighProcForBurst || !CanCarryPastBurst(ctx.Frame, GoringBladeReadyStatus, ctx.GcdMs))
+            && ReadyOnTarget(ctx.Frame, GoringBlade, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(GoringBlade.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, SepulchreReadyStatus)
+            && (!holdHighProcForBurst || !CanCarryPastBurst(ctx.Frame, SepulchreReadyStatus, ctx.GcdMs))
+            && ReadyOnTarget(ctx.Frame, Sepulchre, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Sepulchre.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, DivineMightStatus)
+            && (!holdHighProcForBurst || !CanCarryPastBurst(ctx.Frame, DivineMightStatus, ctx.GcdMs))
+            && TryPickDivineMightSpell(in ctx, out var dm))
+            return dm;
+
+        if (HasStatus(ctx.Frame, SupplicationReadyStatus)
+            && (!aboutToOverwrite || HasStatus(ctx.Frame, AtonementReadyStatus) || nextFinishesSingleCombo)
+            && ReadyOnTarget(ctx.Frame, Supplication, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Supplication.Key, ctx.Hostile);
+
+        if (HasStatus(ctx.Frame, AtonementReadyStatus)
+            && ReadyOnTarget(ctx.Frame, Atonement, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(Atonement.Key, ctx.Hostile);
+
+        // 下一步王权剑/日珥斩将刷新预备且仍有未打掉的远程神圣魔法效果提高时，先打掉防覆盖。
+        if (aboutToOverwrite && HasStatus(ctx.Frame, DivineMightStatus) && TryPickDivineMightSpell(in ctx, out var antiOverwriteDm))
+            return antiOverwriteDm;
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult GcdCombo(in PaladinGcdContext ctx)
+    {
+        var combo = ActiveCombo(ctx.Frame);
+        if (ctx.Hits > 0 && combo == TotalEclipse.CanonicalId && Ready(ctx.Frame, Prominence))
+            return WeaponSkill(Prominence, ctx.Hostile);
+
+        if (ShouldUseAreaCombo(in ctx) && Ready(ctx.Frame, TotalEclipse))
+            return WeaponSkill(TotalEclipse, ctx.Hostile);
+
+        if (combo == RiotBlade.CanonicalId && ReadyOnTarget(ctx.Frame, RageOfHalone, ctx.Target, ctx.WithinMeleeRange))
+            return WeaponSkill(RageOfHalone, ctx.Hostile);
+
+        if (combo == FastBlade.CanonicalId && ReadyOnTarget(ctx.Frame, RiotBlade, ctx.Target, ctx.WithinMeleeRange))
+            return WeaponSkill(RiotBlade, ctx.Hostile);
+
+        return ReadyOnTarget(ctx.Frame, FastBlade, ctx.Target, ctx.WithinMeleeRange)
+            ? WeaponSkill(FastBlade, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult GcdRangedFallback(in PaladinGcdContext ctx)
+    {
+        if (HasStatus(ctx.Frame, DivineMightStatus) && TryPickDivineMightSpell(in ctx, out var dm))
+            return dm;
+
+        if (ctx.Frame.Player.IsMoving != true && ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
+            return IntentBuild.Gcd(HolySpirit.Key, ctx.Hostile);
+
+        return ReadyOnTarget(ctx.Frame, ShieldLob, ctx.Target, ctx.WithinRangedReach)
+            ? IntentBuild.Gcd(ShieldLob.Key, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    private static bool TryPickBladeCombo(in PaladinGcdContext ctx, out ResolverResult result)
+    {
+        if (ReadyOnTarget(ctx.Frame, BladeOfValor, ctx.Target, ctx.WithinSpellRange))
+        {
+            result = IntentBuild.Gcd(BladeOfValor.Key, ctx.Hostile);
+            return true;
+        }
+        if (ReadyOnTarget(ctx.Frame, BladeOfTruth, ctx.Target, ctx.WithinSpellRange))
+        {
+            result = IntentBuild.Gcd(BladeOfTruth.Key, ctx.Hostile);
+            return true;
+        }
+        if (ReadyOnTarget(ctx.Frame, BladeOfFaith, ctx.Target, ctx.WithinSpellRange))
+        {
+            result = IntentBuild.Gcd(BladeOfFaith.Key, ctx.Hostile);
+            return true;
+        }
+        if (HasStatus(ctx.Frame, ConfiteorReadyStatus)
+            && ReadyOnTarget(ctx.Frame, Confiteor, ctx.Target, ctx.WithinSpellRange))
+        {
+            result = IntentBuild.Gcd(Confiteor.Key, ctx.Hostile);
+            return true;
+        }
+
+        result = ResolverResult.NoDecision;
+        return false;
+    }
+
+    private static bool TryPickDivineMightSpell(in PaladinGcdContext ctx, out ResolverResult result)
+    {
+        if (ctx.Hits > 0
+            && (ctx.Hits * PaladinActionTable.HolyCircleDivineMightPotency > PaladinActionTable.HolySpiritDivineMightPotency(ctx.Level) || !ctx.WithinMeleeRange && !ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
+            && Ready(ctx.Frame, HolyCircle))
+        {
+            result = IntentBuild.Gcd(HolyCircle.Key, ActionTarget.Self);
+            return true;
+        }
+
+        if (ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
+        {
+            result = IntentBuild.Gcd(HolySpirit.Key, ctx.Hostile);
+            return true;
+        }
+
+        if (ctx.Hits > 0 && Ready(ctx.Frame, HolyCircle))
+        {
+            result = IntentBuild.Gcd(HolyCircle.Key, ActionTarget.Self);
+            return true;
+        }
+
+        result = ResolverResult.NoDecision;
+        return false;
+    }
+
+    private static bool TryPickRequiescatSpell(in PaladinGcdContext ctx, out ResolverResult result)
+    {
+        if (ctx.Hits > 0
+            && ctx.Hits * PaladinActionTable.HolyCircleRequiescatPotency > PaladinActionTable.HolySpiritRequiescatPotency(ctx.Level)
+            && Ready(ctx.Frame, HolyCircle))
+        {
+            result = IntentBuild.Gcd(HolyCircle.Key, ActionTarget.Self);
+            return true;
+        }
+
+        if (ReadyOnTarget(ctx.Frame, HolySpirit, ctx.Target, ctx.WithinSpellRange))
+        {
+            result = IntentBuild.Gcd(HolySpirit.Key, ctx.Hostile);
+            return true;
+        }
+
+        if (ctx.Hits > 0 && Ready(ctx.Frame, HolyCircle))
+        {
+            result = IntentBuild.Gcd(HolyCircle.Key, ActionTarget.Self);
+            return true;
+        }
+
+        result = ResolverResult.NoDecision;
+        return false;
+    }
+
+    private static bool ShouldUseAreaCombo(in PaladinGcdContext ctx)
+    {
+        if (ctx.Hits >= 3)
+            return true;
+        if (ctx.Hits != 2)
+            return false;
+        return ctx.Level < AtonementLevel || ctx.Target is { IsHostile: true, IsBoss: not true, IsDummy: not true };
+    }
+
+    private static bool CanCarryPastBurst(ICombatFrame frame, uint statusId, long gcdMs) =>
+        Remaining(frame, statusId) > 2 * gcdMs + ProcMarginMs;
+
+    private static bool AllPartyHealersDead(ICombatFrame frame)
+    {
+        var hasHealer = false;
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.Role != JobRole.Healer
+                && member.JobId is not (JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage))
+            {
+                continue;
+            }
+
+            hasHealer = true;
+            if (member.IsDead != true && member.CurrentHp is not 0)
+                return false;
+        }
+
+        return hasHealer;
+    }
+}

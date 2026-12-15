@@ -1,0 +1,336 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Pictomancer;
+using static AEAssist.ACR.PictomancerAI.PictomancerPolicy;
+using static AEAssist4.Jobs.Pictomancer.PictomancerActions;
+using static AEAssist4.Jobs.Pictomancer.PictomancerJobFacts;
+
+namespace AEAssist.ACR.PictomancerAI;
+
+/// <summary>绘灵法师 GCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class PictomancerGcdRules
+{
+    /// <summary>战前与拉怪阶段 GCD 优先级规则表。</summary>
+    public static readonly PriorityRule<PictomancerContext>[] PrecombatRules =
+    [
+        new("pct.gcd.precombat-combat-opening", PrecombatCombatOpening),
+        new("pct.gcd.precombat-paint", PrecombatPaint),
+        new("pct.gcd.precombat-opening", PrecombatOpening),
+    ];
+
+    /// <summary>战中停机（无有效可攻击目标）画布预绘规则表。</summary>
+    public static readonly PriorityRule<PictomancerContext>[] DowntimeRules =
+    [
+        new("pct.gcd.downtime-landscape", DowntimeLandscape),
+        new("pct.gcd.downtime-creature", DowntimeCreature),
+        new("pct.gcd.downtime-weapon", DowntimeWeapon),
+    ];
+
+    /// <summary>临期预备技能抢救规则表。</summary>
+    public static readonly PriorityRule<PictomancerContext>[] UrgentProcRules =
+    [
+        new("pct.gcd.urgent-prism", UrgentPrism),
+        new("pct.gcd.urgent-rainbow", UrgentRainbow),
+    ];
+
+    /// <summary>星空窗口内 GCD 优先级规则表。</summary>
+    public static readonly PriorityRule<PictomancerContext>[] StarryRules =
+    [
+        new("pct.gcd.starry-rainbow", StarryRainbow),
+        new("pct.gcd.starry-burst-hammer", StarryBurstHammer),
+        new("pct.gcd.starry-prism-early", StarryPrismEarly),
+        new("pct.gcd.starry-aoe-holy", StarryAoeHoly),
+        new("pct.gcd.starry-comet", StarryComet),
+        new("pct.gcd.starry-subtractive-filler", StarrySubtractiveFiller),
+        new("pct.gcd.starry-prism", StarryPrism),
+        new("pct.gcd.starry-accelerated-holy", StarryAcceleratedHoly),
+        new("pct.gcd.starry-accelerated-filler", StarryAcceleratedFiller),
+        new("pct.gcd.starry-hammer", StarryHammer),
+        new("pct.gcd.starry-holy", StarryHoly),
+        new("pct.gcd.starry-filler", StarryFiller),
+    ];
+
+    /// <summary>常规战斗阶段 GCD 优先级规则表。</summary>
+    public static readonly PriorityRule<PictomancerContext>[] Rules =
+    [
+        new("pct.gcd.prism", PrismRule),
+        new("pct.gcd.rainbow", RainbowRule),
+        new("pct.gcd.comet", CometRule),
+        new("pct.gcd.cap-creature-paint", CapCreaturePaint),
+        new("pct.gcd.urgent-hammer", UrgentHammer),
+        new("pct.gcd.paint-landscape", PaintLandscape),
+        new("pct.gcd.paint-creature", PaintCreature),
+        new("pct.gcd.paint-weapon", PaintWeapon),
+        new("pct.gcd.paint-landscape-wait-ally", PaintLandscapeWaitAlly),
+        new("pct.gcd.hammer", HammerRule),
+        new("pct.gcd.holy", HolyRule),
+        new("pct.gcd.filler", FillerRule),
+    ];
+
+    /// <summary>在给定单帧上下文中评估 GCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in PictomancerContext ctx, out string? matchedRuleId)
+    {
+        if ((!ctx.Forecast && !ctx.Frame.ExecutionWindow.CanSubmitGcd) || !ctx.HasState)
+        {
+            matchedRuleId = null;
+            return ResolverResult.NoDecision;
+        }
+
+        if (ctx.IsPrecombat)
+        {
+            if (ctx.IsCountdown)
+            {
+                matchedRuleId = null;
+                return ResolverResult.NoDecision;
+            }
+
+            return PriorityChain.Evaluate<PictomancerContext>(PrecombatRules, in ctx, out matchedRuleId);
+        }
+
+        if (!ctx.HasTarget)
+        {
+            if (!ctx.CanPaint)
+            {
+                matchedRuleId = null;
+                return ResolverResult.NoDecision;
+            }
+
+            return PriorityChain.Evaluate<PictomancerContext>(DowntimeRules, in ctx, out matchedRuleId);
+        }
+
+        var urgent = PriorityChain.Evaluate<PictomancerContext>(UrgentProcRules, in ctx, out matchedRuleId);
+        if (urgent.Outcome != ResolverOutcome.NoDecision)
+            return urgent;
+
+        return ctx.StarryLeft > 0
+            ? PriorityChain.Evaluate<PictomancerContext>(StarryRules, in ctx, out matchedRuleId)
+            : PriorityChain.Evaluate<PictomancerContext>(Rules, in ctx, out matchedRuleId);
+    }
+
+    // 队友已开怪时，能打到就先参战，空画布随后由战斗循环处理。
+    private static ResolverResult PrecombatCombatOpening(in PictomancerContext ctx) =>
+        ctx.PrecombatHasTarget && ctx.PrecombatTargetInCombat
+            ? OpeningAttack(ctx.Frame, ctx.Level, ctx.Gauge, ctx.Target, ctx.NativeTarget)
+            : ResolverResult.NoDecision;
+
+    // 战前对自身补画（零伤害画布即使开启 AoeDisabled 也允许绘制）。
+    private static ResolverResult PrecombatPaint(in PictomancerContext ctx)
+    {
+        if (ctx.Frame.Encounter.DutyState == DutyState.Complete
+            || ctx.Frame.Encounter.IsBetweenAreas == true
+            || !SettingQuery.ReadBoolOrDefault(ctx.ResolverContext, PictomancerSettings.AutoPaint, true)
+            || !ctx.CanPaint)
+            return ResolverResult.NoDecision;
+
+        if (CreatureMotif(ctx.Gauge, ctx.Level) is { } creature && Ready(ctx.Frame, creature))
+            return Paint(creature);
+        if ((ctx.Gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) == 0 && Ready(ctx.Frame, HammerMotif))
+            return Paint(HammerMotif);
+        if (!ctx.Frame.BurstDisabled && (ctx.Gauge.CanvasFlags & PictomancerCanvasFlags.Landscape) == 0 && Ready(ctx.Frame, StarrySkyMotif))
+            return Paint(StarrySkyMotif);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult PrecombatOpening(in PictomancerContext ctx) =>
+        ctx.PrecombatHasTarget && !ctx.PrecombatTargetInCombat
+            ? OpeningAttack(ctx.Frame, ctx.Level, ctx.Gauge, ctx.Target, ctx.NativeTarget)
+            : ResolverResult.NoDecision;
+
+    // 停机阶段优先补下一次能兑现的画，不消耗当前画布。
+    private static ResolverResult DowntimeLandscape(in PictomancerContext ctx) =>
+        !ctx.Frame.BurstDisabled && ctx.LandscapeMissing && ctx.StarryLeft == 0
+        && ctx.FightRemainingMs >= 14_000 && ctx.RawStarryCd + MotifRecastMs <= ctx.FightRemainingMs
+        && Ready(ctx.Frame, StarrySkyMotif, forecast: ctx.Forecast)
+            ? Paint(StarrySkyMotif)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult DowntimeCreature(in PictomancerContext ctx) =>
+        ctx.CreatureMotif is { } downtimeMotif && ctx.FightRemainingMs >= 5_000
+        && Ready(ctx.Frame, downtimeMotif, forecast: ctx.Forecast)
+            ? Paint(downtimeMotif)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult DowntimeWeapon(in PictomancerContext ctx) =>
+        ctx.WeaponMissing && ctx.HammerLeft == 0 && ctx.FightRemainingMs >= 8_000
+        && Ready(ctx.Frame, HammerMotif, forecast: ctx.Forecast)
+            ? Paint(HammerMotif)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult UrgentPrism(in PictomancerContext ctx) =>
+        Remaining(ctx.Frame, PrismReady) is > 0 and <= UrgentProcMs && ctx.IsPrismReady
+            ? Hit(Prism)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult UrgentRainbow(in PictomancerContext ctx) =>
+        Remaining(ctx.Frame, RainbowReady) is > 0 and <= UrgentProcMs && ctx.IsRainbowReady
+            ? Hit(Rainbow)
+            : ResolverResult.NoDecision;
+
+    // 幻景耗尽后立即打瞬发彩虹和重锤，让短复唱占据团辅的后半段。
+    private static ResolverResult StarryRainbow(in PictomancerContext ctx) =>
+        ctx.IsRainbowReady ? Hit(Rainbow) : ResolverResult.NoDecision;
+
+    // 星空内通常先消耗加速层；若再打一发加速魔法就会掉锤，先保住剩余锤击。
+    private static ResolverResult StarryBurstHammer(in PictomancerContext ctx)
+    {
+        if (ctx.Hammer is not { } burstHammer)
+            return ResolverResult.NoDecision;
+
+        var followUps = ctx.Level < HammerComboLevel || burstHammer == Polish ? 0 : burstHammer == Brush ? 1 : 2;
+        var delayMs = NormalRecastMs * HyperphantasiaSpeed + followUps * NormalRecastMs;
+        return !ctx.IsAccelerated || ctx.HammerLeft <= delayMs
+            ? Hit(burstHammer)
+            : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult StarryPrismEarly(in PictomancerContext ctx) =>
+        ctx.IsPrismReady && (Remaining(ctx.Frame, PrismReady) <= SubtractiveRecastMs || !ctx.HasSubtracting)
+            ? Hit(Prism)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryAoeHoly(in PictomancerContext ctx) =>
+        ctx.Aoe && ctx.IsAccelerated && ctx.IsHolyReady && (!ctx.HasSubtracting || ctx.Gauge.Paint >= 2)
+            ? Hit(Holy)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryComet(in PictomancerContext ctx) =>
+        ctx.IsCometReady && (!ctx.HasSubtracting || ctx.IsFinishingSubtractive && ctx.Gauge.Paint == PaintCap || !ctx.ReadyFiller)
+            ? Hit(Comet)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult StarrySubtractiveFiller(in PictomancerContext ctx) =>
+        ctx.HasSubtracting && ctx.ReadyFiller ? Hit(ctx.Filler) : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryPrism(in PictomancerContext ctx) =>
+        ctx.IsPrismReady ? Hit(Prism) : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryAcceleratedHoly(in PictomancerContext ctx) =>
+        ctx.IsAccelerated && ctx.IsHolyReady ? Hit(Holy) : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryAcceleratedFiller(in PictomancerContext ctx) =>
+        ctx.IsAccelerated && ctx.ReadyFiller ? Hit(ctx.Filler) : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryHammer(in PictomancerContext ctx) =>
+        ctx.Hammer is { } instantHammer ? Hit(instantHammer) : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryHoly(in PictomancerContext ctx) =>
+        ctx.IsHolyReady ? Hit(Holy) : ResolverResult.NoDecision;
+
+    private static ResolverResult StarryFiller(in PictomancerContext ctx) =>
+        ctx.ReadyFiller ? Hit(ctx.Filler) : ResolverResult.NoDecision;
+
+    private static ResolverResult PrismRule(in PictomancerContext ctx) =>
+        ctx.IsPrismReady ? Hit(Prism) : ResolverResult.NoDecision;
+
+    private static ResolverResult RainbowRule(in PictomancerContext ctx) =>
+        ctx.IsRainbowReady ? Hit(Rainbow) : ResolverResult.NoDecision;
+
+    private static ResolverResult CometRule(in PictomancerContext ctx) =>
+        ctx.IsCometReady && (ctx.WaitForAllyStarry || ctx.FightEnding || ctx.RaidBuffEnding || ctx.PaletteCapping
+            || (ctx.CannotHardcast || !ctx.ReservePalette || ctx.InHighBuff || ctx.Gauge.Paint == PaintCap)
+            && (!ctx.HasSubtracting || ctx.CannotHardcast || ctx.Gauge.Paint == PaintCap || ctx.Gauge.Palette >= PaletteCost))
+            ? Hit(Comet)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult CapCreaturePaint(in PictomancerContext ctx) =>
+        ctx.CanPaint && !ctx.FightEnding && !ctx.HoldDungeonBurst && !ctx.CannotHardcast && !ctx.HammerUrgent
+        && ctx.CreatureMotif is { } capCreature
+        && ctx.FightRemainingMs >= 5_000 && Ready(ctx.Frame, capCreature, forecast: ctx.Forecast)
+        && WillCap(ctx.Frame, NextCreatureMuse(ctx.Gauge, ctx.Level), 11_000)
+            ? Paint(capCreature)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult UrgentHammer(in PictomancerContext ctx) =>
+        ctx.Hammer is { } urgentHammer && (ctx.WaitForAllyStarry || ctx.FightEnding || ctx.CannotHardcast || ctx.HammerUrgent || ctx.Aoe
+            || ctx.FillerHammer || ctx.InHighBuff && !ctx.ReserveWeapon)
+            ? Hit(urgentHammer)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult PaintLandscape(in PictomancerContext ctx) =>
+        ctx.CanPaint && !ctx.FightEnding && !ctx.HoldDungeonBurst
+        && !ctx.WaitForAllyStarry && ctx.PrepareLandscape && (ctx.StarryCd <= 2 * MotifRecastMs || !ctx.HasSubtracting)
+            ? Paint(StarrySkyMotif)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult PaintCreature(in PictomancerContext ctx) =>
+        ctx.CanPaint && !ctx.FightEnding && !ctx.HoldDungeonBurst
+        && ctx.CreatureMotif is { } creature && ctx.FightRemainingMs >= 5_000
+        && Ready(ctx.Frame, creature, forecast: ctx.Forecast)
+        && ShouldPaintCreature(ctx.Frame, ctx.Gauge, ctx.Level, ctx.RawStarryCd, ctx.StarryCd, ctx.Aoe, ctx.HasSubtracting)
+            ? Paint(creature)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult PaintWeapon(in PictomancerContext ctx) =>
+        ctx.CanPaint && !ctx.FightEnding && !ctx.HoldDungeonBurst
+        && ctx.WeaponMissing && ctx.HammerLeft == 0 && ctx.FightRemainingMs >= 8_000
+        && Ready(ctx.Frame, HammerMotif, forecast: ctx.Forecast)
+        && (ctx.ReserveWeapon || ctx.WaitForAllyStarry || ctx.Aoe || ctx.FillerHammer
+            || (ctx.CannotHardcast && ctx.HasSwift) || ctx.Level < HammerComboLevel && !ctx.HasSubtracting)
+            ? Paint(HammerMotif)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult PaintLandscapeWaitAlly(in PictomancerContext ctx) =>
+        ctx.CanPaint && !ctx.FightEnding && !ctx.HoldDungeonBurst
+        && ctx.WaitForAllyStarry && ctx.PrepareLandscape && !ctx.HasSubtracting
+            ? Paint(StarrySkyMotif)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult HammerRule(in PictomancerContext ctx) =>
+        ctx.Hammer is { } availableHammer && !ctx.HasSubtracting && !ctx.ReserveWeapon
+            ? Hit(availableHammer)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult HolyRule(in PictomancerContext ctx)
+    {
+        if (!ctx.IsHolyReady)
+            return ResolverResult.NoDecision;
+
+        var fillerCastMs = FrameQuery.Action(ctx.Frame, ctx.Filler.Key)?.CastTimeMs ?? 0;
+        var fightEndClip = ctx.FightRemainingMs < long.MaxValue && fillerCastMs > 0 && fillerCastMs >= ctx.FightRemainingMs - 200;
+        var paintWouldOvercap = ctx.Gauge.Paint == PaintCap && (ctx.Filler == Blue || ctx.Filler == AreaBlue
+            || ctx.Filler == Magenta || ctx.Filler == AreaMagenta);
+
+        return paintWouldOvercap || (ctx.CannotHardcast && !ctx.HasSwift)
+            || ctx.Aoe && (ctx.Gauge.Paint >= 2 || !ctx.HasSubtracting)
+            || ctx.Cleave2 && !ctx.HasSubtracting && (ctx.Gauge.Paint >= 2 || ctx.Gauge.Palette < PaletteCost)
+            || fightEndClip || ctx.FightRemainingMs <= 3_500
+            ? Hit(Holy)
+            : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult FillerRule(in PictomancerContext ctx) =>
+        ctx.ReadyFiller ? Hit(ctx.Filler) : ResolverResult.NoDecision;
+
+    private static ResolverResult OpeningAttack(
+        ICombatFrame frame, byte level, PictomancerGauge gauge, in EntitySnapshot target, ulong? native)
+    {
+        var targetId = target.ObjectId;
+        var withinAttackRange = FrameQuery.HitboxDistanceYalms(frame.Player, target) is <= AttackRange;
+
+        if (Remaining(frame, PrismReady) > 0 && CanHit(frame, Prism, targetId, native, withinAttackRange))
+            return Hit(Prism);
+
+        if (HammerSpell(frame, level, Remaining(frame, Hammer), native, forecast: false) is { } hammer
+            && CanHit(frame, hammer, targetId, native, withinAttackRange))
+            return Hit(hammer);
+
+        var aoe = CircleHits(frame, target, null) >= 3;
+        var color = Color(frame, level, aoe, subtracting: HasStatus(frame, Subtractive));
+        if ((!FrameQuery.CannotHardcast(frame) || Remaining(frame, Swift) > 0)
+            && CanHit(frame, color, targetId, native, withinAttackRange))
+            return Hit(color);
+
+        var pigment = HasStatus(frame, Monochrome) ? Comet : Holy;
+        if (gauge.Paint > 0 && CanHit(frame, pigment, targetId, native, withinAttackRange))
+            return Hit(pigment);
+        if (Remaining(frame, RainbowReady) > 0 && CanHit(frame, Rainbow, targetId, native, withinAttackRange))
+            return Hit(Rainbow);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static bool CanHit(ICombatFrame frame, in ActionCatalogEntry action, ulong targetId, ulong? native, bool withinAttackRange) =>
+        Ready(frame, action, native)
+        && TargetQuery.CanReach(frame, action.Key, targetId, withinAttackRange);
+}

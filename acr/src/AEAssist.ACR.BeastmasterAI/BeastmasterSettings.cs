@@ -37,8 +37,7 @@ internal static class BeastmasterSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.bst.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.bst.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.bst", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 AutoSummonBattlehorn,
                 "ai.bst.auto_summon", // 无同行魔兽时自动召唤一号兽笛
@@ -87,40 +86,40 @@ internal static class BeastmasterSettings
                 sectionKey: "ai.bst.section.dungeon", // 副本与日随
                 descriptionKey: "ai.bst.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyBattlehorn1,
                 "ai.bst.hotkey.battlehorn_1", // 召唤一号兽笛
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BeastmasterCommands.CommandBattlehorn1),
-                iconActionId: BeastmasterActions.Battlehorn1.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BeastmasterActions.Battlehorn1.CanonicalId,
+                BeastmasterCommands.CommandBattlehorn1)
+            .AddOverlayHotkey(
                 HotkeyBattlehorn2,
                 "ai.bst.hotkey.battlehorn_2", // 召唤二号兽笛
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BeastmasterCommands.CommandBattlehorn2),
-                iconActionId: BeastmasterActions.Battlehorn2.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BeastmasterActions.Battlehorn2.CanonicalId,
+                BeastmasterCommands.CommandBattlehorn2)
+            .AddOverlayHotkey(
                 HotkeyBattlehorn3,
                 "ai.bst.hotkey.battlehorn_3", // 召唤三号兽笛
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BeastmasterCommands.CommandBattlehorn3),
-                iconActionId: BeastmasterActions.Battlehorn3.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BeastmasterActions.Battlehorn3.CanonicalId,
+                BeastmasterCommands.CommandBattlehorn3)
+            .AddOverlayHotkey(
                 HotkeyBorrow,
                 "ai.bst.hotkey.borrow", // 借用同行魔兽本能
                 new HotkeyChord(VirtualKeys.VK_B, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BeastmasterCommands.CommandMitSelfBorrow),
-                iconActionId: BeastmasterActions.Borrow.CanonicalId,
-                includeInOverlay: true)
+                BeastmasterActions.Borrow.CanonicalId,
+                BeastmasterCommands.CommandMitSelfBorrow)
             .AddMutation(MutAutoSummonOn, AutoSummonBattlehorn, SettingValue.FromBool(true), "Auto-summon Battlehorn I when no familiar is active")
             .AddMutation(MutAutoCaptureOff, AutoCapture, SettingValue.FromBool(false), "Disable automatic Capture during high-end encounters")
             .AddMutation(MutUseFinalStingOff, UseFinalSting, SettingValue.FromBool(false), "Disable automatic Final Sting in dungeon trash")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Hold Signature Move, horn cooldowns, and finishers on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst and finishers normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Hold Signature Move, horn cooldowns, and finishers on dying dungeon packs",
+                "Spend burst and finishers normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutAutoSummonOn,

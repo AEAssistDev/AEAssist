@@ -1,7 +1,23 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.Jobs.Astrologian.AstrologianActions;
+using static AEAssist4.Jobs.Astrologian.AstrologianJobFacts;
 
 namespace AEAssist.ACR.AstrologianAI;
+
+/// <summary>占星术士调试面板的每帧只读指标快照。</summary>
+internal readonly record struct AstrologianDebugMetrics(
+    AstrologianCard Card1,
+    AstrologianCard Card2,
+    AstrologianCard Card3,
+    AstrologianCard CrownCard,
+    AstrologianDraw ActiveDraw,
+    uint PlayerMp,
+    long DivinationRemainingMs,
+    long DivinationCooldownMs,
+    bool OracleReady,
+    byte LightspeedCharges,
+    long LightspeedRemainingMs);
 
 /// <summary>
 /// 占星术士独立调试面板：继承 <see cref="PriorityDebugPanelBase"/>，展示当前抽卡组、奥秘卡槽位、
@@ -9,13 +25,32 @@ namespace AEAssist.ACR.AstrologianAI;
 /// </summary>
 internal sealed class AstrologianDebugPanel : PriorityDebugPanelBase
 {
-    private readonly AstrologianPolicy _policy;
+    private readonly AcrDebugMonitor<AstrologianDebugMetrics> _monitor;
 
     /// <summary>创建占星术士调试面板实例。</summary>
-    public AstrologianDebugPanel(AstrologianPolicy policy)
+    public AstrologianDebugPanel(AcrDebugMonitor<AstrologianDebugMetrics> monitor)
         : base(traceCapacity: 24)
     {
-        _policy = policy;
+        _monitor = monitor;
+    }
+
+    /// <summary>无状态采样当前帧的占星术士调试指标。</summary>
+    public static AstrologianDebugMetrics Sample(ICombatFrame frame)
+    {
+        var gauge = frame.JobGauge?.Astrologian;
+        var self = frame.Player.ObjectId;
+        return new AstrologianDebugMetrics(
+            Card1: gauge?.Card1 ?? AstrologianCard.None,
+            Card2: gauge?.Card2 ?? AstrologianCard.None,
+            Card3: gauge?.Card3 ?? AstrologianCard.None,
+            CrownCard: gauge?.CrownCard ?? AstrologianCard.None,
+            ActiveDraw: gauge?.ActiveDraw ?? AstrologianDraw.Astral,
+            PlayerMp: frame.Player.CurrentMp ?? 0,
+            DivinationRemainingMs: Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, self, DivinationStatus) ?? 0),
+            DivinationCooldownMs: Math.Max(0, FrameQuery.Action(frame, Divination.Key)?.CooldownRemainingMs ?? 0),
+            OracleReady: AstrologianPolicy.HasStatus(frame, self, DiviningStatus),
+            LightspeedCharges: FrameQuery.Action(frame, Lightspeed.Key)?.CurrentCharges ?? 0,
+            LightspeedRemainingMs: Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, self, LightspeedStatus) ?? 0));
     }
 
     /// <inheritdoc />
@@ -36,67 +71,53 @@ internal sealed class AstrologianDebugPanel : PriorityDebugPanelBase
     /// <inheritdoc />
     protected override void PopulateSnapshot(IAcrPanelContext context, PriorityDebugSnapshot snapshot)
     {
-        var drawKey = _policy.ActiveDraw == AstrologianDraw.Umbral
+        var metrics = _monitor.Metrics;
+
+        var drawKey = metrics.ActiveDraw == AstrologianDraw.Umbral
             ? "ai.ast.debug.draw_umbral"
             : "ai.ast.debug.draw_astral";
         snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.ast.debug.draw"), context.Resolve(drawKey)));
 
-        var cardCount = (_policy.Card1 != AstrologianCard.None ? 1 : 0)
-            + (_policy.Card2 != AstrologianCard.None ? 1 : 0)
-            + (_policy.Card3 != AstrologianCard.None ? 1 : 0);
+        var cardCount = (metrics.Card1 != AstrologianCard.None ? 1 : 0)
+            + (metrics.Card2 != AstrologianCard.None ? 1 : 0)
+            + (metrics.Card3 != AstrologianCard.None ? 1 : 0);
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.ast.debug.bar_cards"),
             cardCount / 3f,
-            $"{FormatCard(context, _policy.Card1)} / {FormatCard(context, _policy.Card2)} / {FormatCard(context, _policy.Card3)}"));
+            $"{FormatCard(context, metrics.Card1)} / {FormatCard(context, metrics.Card2)} / {FormatCard(context, metrics.Card3)}"));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.ast.debug.crown"),
-            FormatCard(context, _policy.CrownCard),
-            _policy.CrownCard != AstrologianCard.None));
+            FormatCard(context, metrics.CrownCard),
+            metrics.CrownCard != AstrologianCard.None));
 
-        string divText;
-        bool divHighlight;
-        if (_policy.DivinationRemainingMs > 0)
-        {
-            divText = context.Resolve("ai.ast.debug.active_sec", _policy.DivinationRemainingMs / 1000.0);
-            divHighlight = true;
-        }
-        else if (_policy.DivinationCooldownMs <= 0)
-        {
-            divText = context.Resolve("ai.ast.debug.ready");
-            divHighlight = false;
-        }
-        else
-        {
-            divText = context.Resolve("ai.ast.debug.cd_sec", _policy.DivinationCooldownMs / 1000.0);
-            divHighlight = false;
-        }
-
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.ast.debug.divination"), divText, divHighlight));
+        AddActiveOrCooldownMetric(
+            context,
+            snapshot,
+            "ai.ast.debug.divination",
+            metrics.DivinationRemainingMs,
+            metrics.DivinationCooldownMs,
+            "ai.ast.debug.active_sec",
+            "ai.ast.debug.ready",
+            "ai.ast.debug.cd_sec");
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.ast.debug.oracle"),
-            context.Resolve(_policy.OracleReady ? "ai.ast.debug.ready" : "ai.ast.debug.none"),
-            _policy.OracleReady));
+            context.Resolve(metrics.OracleReady ? "ai.ast.debug.ready" : "ai.ast.debug.none"),
+            metrics.OracleReady));
 
-        var lightspeedText = _policy.LightspeedRemainingMs > 0
-            ? context.Resolve("ai.ast.debug.active_sec", _policy.LightspeedRemainingMs / 1000.0)
-            : context.Resolve("ai.ast.debug.charges_fmt", _policy.LightspeedCharges);
+        var lightspeedText = metrics.LightspeedRemainingMs > 0
+            ? context.Resolve("ai.ast.debug.active_sec", metrics.LightspeedRemainingMs / 1000.0)
+            : context.Resolve("ai.ast.debug.charges_fmt", metrics.LightspeedCharges);
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.ast.debug.lightspeed"),
             lightspeedText,
-            _policy.LightspeedRemainingMs > 0));
+            metrics.LightspeedRemainingMs > 0));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.ast.debug.mp"),
-            $"{_policy.PlayerMp}/10000"));
+            $"{metrics.PlayerMp}/10000"));
 
-        snapshot.Switches.Add(new DebugSwitchEntry(
-            "ast-trace-capture",
-            context.Resolve("ai.ast.debug.switch_trace"),
-            !_policy.TraceCapturePaused,
-            enabled => _policy.TraceCapturePaused = !enabled));
-
-        snapshot.CaptureTrace(_policy.Trace);
+        AddTraceSwitch(context, snapshot, _monitor, "ast-trace-capture", "ai.ast.debug.switch_trace");
     }
 
     private static string FormatCard(IAcrPanelContext context, AstrologianCard card) => context.Resolve(card switch

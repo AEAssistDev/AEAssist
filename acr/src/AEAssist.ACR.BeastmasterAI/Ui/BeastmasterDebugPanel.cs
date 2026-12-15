@@ -4,19 +4,47 @@ using AEAssist4.Jobs.Beastmaster;
 
 namespace AEAssist.ACR.BeastmasterAI;
 
+/// <summary>驯兽师调试面板冷路径指标快照。</summary>
+internal readonly record struct BeastmasterDebugMetrics(
+    byte TpGauge,
+    byte PetTpGauge,
+    byte ActiveBattlehorn,
+    BeastmasterAffinity CurrentAffinity,
+    byte ChainCount,
+    byte NaturalInstinct,
+    byte MasteredInstinct,
+    bool HasKinship);
+
 /// <summary>
 /// 驯兽师独立调试面板：继承 <see cref="PriorityDebugPanelBase"/>，展示 TP/魔兽 TP 进度条、
 /// 活跃兽笛、兽心属性、协作连击与本能之心层数及近期决策轨迹。
 /// </summary>
 internal sealed class BeastmasterDebugPanel : PriorityDebugPanelBase
 {
-    private readonly BeastmasterDebugState _state;
+    private readonly AcrDebugMonitor<BeastmasterDebugMetrics> _monitor;
+
+    /// <summary>静态无分配调试采样委托。</summary>
+    internal static readonly Func<ICombatFrame, BeastmasterDebugMetrics> SampleMetrics = static frame =>
+    {
+        var gauge = frame.JobGauge?.Beastmaster;
+        var hasKinship = FrameQuery.Status(frame, frame.Player.ObjectId, BeastmasterJobFacts.KinshipStatus)
+            is { RemainingMs: null or > 0 };
+        return new(
+            gauge?.TpGauge ?? 0,
+            gauge?.PetTpGauge ?? 0,
+            gauge?.ActiveBattlehorn ?? 0,
+            gauge?.CurrentAffinity ?? BeastmasterAffinity.None,
+            gauge?.ChainCount ?? 0,
+            gauge?.NaturalInstinct ?? 0,
+            gauge?.MasteredInstinct ?? 0,
+            hasKinship);
+    };
 
     /// <summary>创建驯兽师调试面板实例。</summary>
-    public BeastmasterDebugPanel(BeastmasterDebugState state)
+    public BeastmasterDebugPanel(AcrDebugMonitor<BeastmasterDebugMetrics> monitor)
         : base(traceCapacity: 24)
     {
-        _state = state;
+        _monitor = monitor;
     }
 
     /// <inheritdoc />
@@ -37,24 +65,25 @@ internal sealed class BeastmasterDebugPanel : PriorityDebugPanelBase
     /// <inheritdoc />
     protected override void PopulateSnapshot(IAcrPanelContext context, PriorityDebugSnapshot snapshot)
     {
+        var metrics = _monitor.Metrics;
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.bst.debug.bar_tp"),
-            Math.Clamp(_state.TpGauge / (float)BeastmasterJobFacts.TpCap, 0f, 1f),
-            $"{_state.TpGauge}/{BeastmasterJobFacts.TpCap}"));
+            Math.Clamp(metrics.TpGauge / (float)BeastmasterJobFacts.TpCap, 0f, 1f),
+            $"{metrics.TpGauge}/{BeastmasterJobFacts.TpCap}"));
 
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.bst.debug.bar_pet_tp"),
-            Math.Clamp(_state.PetTpGauge / (float)BeastmasterJobFacts.PetTpCap, 0f, 1f),
-            $"{_state.PetTpGauge}/{BeastmasterJobFacts.PetTpCap}"));
+            Math.Clamp(metrics.PetTpGauge / (float)BeastmasterJobFacts.PetTpCap, 0f, 1f),
+            $"{metrics.PetTpGauge}/{BeastmasterJobFacts.PetTpCap}"));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.bst.debug.battlehorn"),
-            _state.ActiveBattlehorn > 0
-                ? context.Resolve("ai.bst.debug.horn_fmt", _state.ActiveBattlehorn)
+            metrics.ActiveBattlehorn > 0
+                ? context.Resolve("ai.bst.debug.horn_fmt", metrics.ActiveBattlehorn)
                 : context.Resolve("ai.bst.debug.inactive"),
-            _state.ActiveBattlehorn > 0));
+            metrics.ActiveBattlehorn > 0));
 
-        var affinityKey = _state.CurrentAffinity switch
+        var affinityKey = metrics.CurrentAffinity switch
         {
             BeastmasterAffinity.Volant => "ai.bst.debug.affinity_volant",
             BeastmasterAffinity.Rampant => "ai.bst.debug.affinity_rampant",
@@ -67,23 +96,17 @@ internal sealed class BeastmasterDebugPanel : PriorityDebugPanelBase
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.bst.debug.affinity"),
             context.Resolve(affinityKey),
-            _state.CurrentAffinity != BeastmasterAffinity.None));
+            metrics.CurrentAffinity != BeastmasterAffinity.None));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.bst.debug.chain"),
-            context.Resolve("ai.bst.debug.chain_fmt", _state.ChainCount, _state.NaturalInstinct, _state.MasteredInstinct)));
+            context.Resolve("ai.bst.debug.chain_fmt", metrics.ChainCount, metrics.NaturalInstinct, metrics.MasteredInstinct)));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.bst.debug.kinship"),
-            context.Resolve(_state.HasKinship ? "ai.bst.debug.state_on" : "ai.bst.debug.state_off"),
-            _state.HasKinship));
+            context.Resolve(metrics.HasKinship ? "ai.bst.debug.state_on" : "ai.bst.debug.state_off"),
+            metrics.HasKinship));
 
-        snapshot.Switches.Add(new DebugSwitchEntry(
-            "bst-trace-capture",
-            context.Resolve("ai.bst.debug.switch_trace"),
-            !_state.TraceCapturePaused,
-            enabled => _state.TraceCapturePaused = !enabled));
-
-        snapshot.CaptureTrace(_state.Trace);
+        AddTraceSwitch(context, snapshot, _monitor, "bst-trace-capture", "ai.bst.debug.switch_trace");
     }
 }

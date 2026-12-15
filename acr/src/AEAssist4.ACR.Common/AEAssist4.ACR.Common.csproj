@@ -14,6 +14,10 @@
       <Private>false</Private>
       <PrivateAssets>all</PrivateAssets>
     </ProjectReference>
+    <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj">
+      <Private>false</Private>
+      <PrivateAssets>all</PrivateAssets>
+    </ProjectReference>
     <ProjectReference Include="..\..\..\src\AEAssist4.ImGuiEx\AEAssist4.ImGuiEx.csproj">
       <Private>false</Private>
       <PrivateAssets>all</PrivateAssets>

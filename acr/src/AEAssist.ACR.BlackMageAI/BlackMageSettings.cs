@@ -32,8 +32,7 @@ internal static class BlackMageSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.blm.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.blm.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.blm", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 AutoPull,
                 "ai.blm.countdown_pull", // 倒计时预读爆炎
@@ -58,33 +57,39 @@ internal static class BlackMageSettings
                 sectionKey: "ai.blm.section.dungeon", // 副本与日随
                 descriptionKey: "ai.blm.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyAddle,
                 "ai.blm.hotkey.addle", // 昏乱
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyAddle),
-                iconActionId: BlackMageActions.Addle.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BlackMageActions.Addle.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyManaward,
                 "ai.blm.hotkey.manaward", // 魔罩
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyManaward),
-                iconActionId: BlackMageActions.Manaward.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BlackMageActions.Manaward.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySurecast,
                 "ai.blm.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: BlackMageActions.Surecast.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutCountdownPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown precast Fire III opener")
-            .AddMutation(MutCountdownPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown precast Fire III opener")
-            .AddMutation(MutAutoUmbralSoulOn, AutoUmbralSoul, SettingValue.FromBool(true), "Enable out-of-combat Transpose and Umbral Soul upkeep")
-            .AddMutation(MutAutoUmbralSoulOff, AutoUmbralSoul, SettingValue.FromBool(false), "Disable out-of-combat Umbral Soul upkeep")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+                BlackMageActions.Surecast.CanonicalId)
+            .AddBoolMutations(
+                MutCountdownPullOn,
+                MutCountdownPullOff,
+                AutoPull,
+                "Enable countdown precast Fire III opener",
+                "Disable countdown precast Fire III opener")
+            .AddBoolMutations(
+                MutAutoUmbralSoulOn,
+                MutAutoUmbralSoulOff,
+                AutoUmbralSoul,
+                "Enable out-of-combat Transpose and Umbral Soul upkeep",
+                "Disable out-of-combat Umbral Soul upkeep")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutCountdownPullOn,

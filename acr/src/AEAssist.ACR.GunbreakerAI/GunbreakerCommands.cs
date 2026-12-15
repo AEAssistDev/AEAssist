@@ -13,178 +13,90 @@ internal static class GunbreakerCommands
         Category: "enmity",
         UsageExample: "context.InvokeCommand(\"ShirkOtherTank\");");
 
-    public static readonly CommandSpec SpecMitPartyReprisal = new(
+    public static readonly CommandSpec SpecMitPartyReprisal = AcrCommonCommands.MitigationSpec(
         "Use Reprisal party damage reduction on nearby enemies.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.reprisal\");");
+        "mit.party.reprisal");
 
-    public static readonly CommandSpec SpecMitPartyHeartOfLight = new(
+    public static readonly CommandSpec SpecMitPartyHeartOfLight = AcrCommonCommands.MitigationSpec(
         "Use Heart of Light party mitigation.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.heart_of_light\");");
+        "mit.party.heart_of_light");
 
-    public static readonly CommandSpec SpecMitSelfRampart = new(
+    public static readonly CommandSpec SpecMitSelfRampart = AcrCommonCommands.MitigationSpec(
         "Use Rampart personal mitigation.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.rampart\");");
+        "mit.self.rampart");
 
-    public static readonly CommandSpec SpecMitSelfNebula = new(
+    public static readonly CommandSpec SpecMitSelfNebula = AcrCommonCommands.MitigationSpec(
         "Use Nebula or Great Nebula personal mitigation.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.nebula\");");
+        "mit.self.nebula");
 
-    public static readonly CommandSpec SpecMitSelfCamouflage = new(
+    public static readonly CommandSpec SpecMitSelfCamouflage = AcrCommonCommands.MitigationSpec(
         "Use Camouflage personal mitigation.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.camouflage\");");
+        "mit.self.camouflage");
 
-    public static readonly CommandSpec SpecMitSelfHeartOfCorundum = new(
+    public static readonly CommandSpec SpecMitSelfHeartOfCorundum = AcrCommonCommands.MitigationSpec(
         "Use Heart of Stone or Heart of Corundum on self.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.heart_of_corundum\");");
+        "mit.self.heart_of_corundum");
 
-    public static readonly CommandSpec SpecMitSelfAurora = new(
+    public static readonly CommandSpec SpecMitSelfAurora = AcrCommonCommands.MitigationSpec(
         "Use Aurora regeneration on self.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.aurora\");");
+        "mit.self.aurora");
 
-    public static readonly CommandSpec SpecMitSelfSuperbolide = new(
+    public static readonly CommandSpec SpecMitSelfSuperbolide = AcrCommonCommands.MitigationSpec(
         "Use Superbolide invulnerability on self.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.superbolide\");");
+        "mit.self.superbolide");
 
-    public static readonly CommandSpec SpecMitAllyHeartOfCorundum = new(
+    public static readonly CommandSpec SpecMitAllyHeartOfCorundum = AcrCommonCommands.MitigationSpec(
         "Use Heart of Stone or Heart of Corundum on the current ally target or lowest-HP reachable party member.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.heart_of_corundum\");");
+        "mit.ally.heart_of_corundum");
 
-    public static readonly CommandSpec SpecMitAllyAurora = new(
+    public static readonly CommandSpec SpecMitAllyAurora = AcrCommonCommands.MitigationSpec(
         "Use Aurora regeneration on the current ally target or lowest-HP reachable party member.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.aurora\");");
+        "mit.ally.aurora");
 
-    public static readonly CommandSpec SpecUtilAntiKb = new(
+    public static readonly CommandSpec SpecUtilAntiKb = AcrCommonCommands.UtilitySpec(
         "Use Arm's Length knockback immunity.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        "util.anti_kb");
 
-    public static readonly CommandSpec SpecUtilInterrupt = new(
+    public static readonly CommandSpec SpecUtilInterrupt = AcrCommonCommands.UtilitySpec(
         "Interrupt the current or nearest interruptible hostile cast with Interject within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
+        "util.interrupt");
 
-    public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (frame.Encounter.InCombat != true || !GunbreakerPolicy.TryLevel(frame, out _)
-            || FrameQuery.Action(frame, Shirk.Key) is not
-                { Availability: Availability.Available, IsUnlocked: true, IsOffCooldown: true })
-            return NamedCommandResult.Rejected;
-
-        PartyMemberSnapshot? target = null;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.Role != JobRole.Tank
-                || !PartyQuery.IsAllyReachable(frame, member, ShirkRange)
-                || (target is { } best && member.Slot >= best.Slot))
-                continue;
-
-            target = member;
-        }
-
-        return target is { } tank
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(Shirk.Key, target: ActionTarget.ForObjectId(tank.ObjectId)).Intent)
-            : NamedCommandResult.Rejected;
-    }
+    public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteShirkCoTank(frame, Shirk, ShirkRange, JobId.Gunbreaker);
 
     public static NamedCommandResult MitPartyReprisal(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Reprisal);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Reprisal, JobId.Gunbreaker);
 
     public static NamedCommandResult MitPartyHeartOfLight(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, HeartOfLight);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, HeartOfLight, JobId.Gunbreaker);
 
     public static NamedCommandResult MitSelfRampart(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Rampart);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Rampart, JobId.Gunbreaker);
 
     public static NamedCommandResult MitSelfNebula(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Nebula);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Nebula, JobId.Gunbreaker);
 
     public static NamedCommandResult MitSelfCamouflage(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Camouflage);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Camouflage, JobId.Gunbreaker);
 
     public static NamedCommandResult MitSelfHeartOfCorundum(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, HeartOfStone);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, HeartOfStone, JobId.Gunbreaker);
 
     public static NamedCommandResult MitSelfAurora(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Aurora);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Aurora, JobId.Gunbreaker);
 
     public static NamedCommandResult MitSelfSuperbolide(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Superbolide);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Superbolide, JobId.Gunbreaker);
 
     public static NamedCommandResult MitAllyHeartOfCorundum(ICombatFrame frame, INamedCommandContext context) =>
-        AllyOgcd(frame, HeartOfStone, HeartOfStoneLevel);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, HeartOfStone, FriendlyRange, JobId.Gunbreaker, actionMinLevel: HeartOfStoneLevel);
 
     public static NamedCommandResult MitAllyAurora(ICombatFrame frame, INamedCommandContext context) =>
-        AllyOgcd(frame, Aurora, AuroraLevel);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, Aurora, FriendlyRange, JobId.Gunbreaker, actionMinLevel: AuroraLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, ArmsLength, JobId.Gunbreaker);
 
     public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
-        GunbreakerPolicy.TryLevel(frame, out _)
-        && InterruptQuery.TryInterrupt(frame, Interject, MeleeRange) is { Outcome: ResolverOutcome.Execute } interrupt
-            ? NamedCommandResult.Execute(interrupt.Intent)
-            : NamedCommandResult.Rejected;
-
-    private static NamedCommandResult AllyOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte minLevel)
-    {
-        if (!GunbreakerPolicy.TryLevel(frame, out var level)
-            || level < minLevel
-            || !FrameQuery.ActionReadyForExplicitTarget(frame, action.Key))
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        if (frame.CurrentTarget.ObjectId is { } explicitTarget && explicitTarget != frame.Player.ObjectId)
-        {
-            foreach (ref readonly var member in frame.Party.Span)
-            {
-                if (member.ObjectId == explicitTarget && PartyQuery.IsAllyReachable(frame, member, FriendlyRange))
-                {
-                    return NamedCommandResult.Execute(
-                        IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(member.ObjectId)).Intent);
-                }
-            }
-        }
-
-        PartyMemberSnapshot? bestAlly = null;
-        var lowestHp = int.MaxValue;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.ObjectId == frame.Player.ObjectId
-                || member.CurrentHp is not > 0
-                || FrameQuery.HpPercent(member) is not { } hp
-                || !PartyQuery.IsAllyReachable(frame, member, FriendlyRange))
-            {
-                continue;
-            }
-
-            if (bestAlly is null || hp < lowestHp || (hp == lowestHp && member.Slot < bestAlly.Value.Slot))
-            {
-                bestAlly = member;
-                lowestHp = hp;
-            }
-        }
-
-        return bestAlly is { } chosen
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(chosen.ObjectId)).Intent)
-            : NamedCommandResult.Rejected;
-    }
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!GunbreakerPolicy.TryLevel(frame, out _) || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
+        AcrCommonCommands.ExecuteInterrupt(frame, Interject, MeleeRange, JobId.Gunbreaker);
 }

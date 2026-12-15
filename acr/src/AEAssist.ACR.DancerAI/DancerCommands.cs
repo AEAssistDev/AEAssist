@@ -8,33 +8,23 @@ namespace AEAssist.ACR.DancerAI;
 /// <summary>舞者统一控制面减伤与防击退命名命令。</summary>
 internal static class DancerCommands
 {
-    public static readonly CommandSpec SpecShieldSamba = new(
-        "Trigger Shield Samba party mitigation (15% damage reduction for 15s).",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.shield_samba\");");
+    public static readonly CommandSpec SpecShieldSamba = AcrCommonCommands.MitigationSpec(
+        "Trigger Shield Samba party mitigation (15% damage reduction for 15s).", "mit.party.shield_samba");
 
-    public static readonly CommandSpec SpecImprovisation = new(
-        "Trigger Improvisation HoT channel, or Improvised Finish party barrier when already channeling.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.improvisation\");");
+    public static readonly CommandSpec SpecImprovisation = AcrCommonCommands.MitigationSpec(
+        "Trigger Improvisation HoT channel, or Improvised Finish party barrier when already channeling.", "mit.party.improvisation");
 
-    public static readonly CommandSpec SpecCuringWaltz = new(
-        "Trigger Curing Waltz AoE heal around self and Dance Partner.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.curing_waltz\");");
+    public static readonly CommandSpec SpecCuringWaltz = AcrCommonCommands.MitigationSpec(
+        "Trigger Curing Waltz AoE heal around self and Dance Partner.", "mit.party.curing_waltz");
 
-    public static readonly CommandSpec SpecArmsLength = new(
-        "Request Arm's Length knockback immunity.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+    public static readonly CommandSpec SpecArmsLength = AcrCommonCommands.UtilitySpec(
+        "Request Arm's Length knockback immunity.", "util.anti_kb");
 
-    public static readonly CommandSpec SpecInterrupt = new(
-        "Interrupt the current or nearest interruptible hostile cast with Head Graze within 25 yalms.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
+    public static readonly CommandSpec SpecInterrupt = AcrCommonCommands.UtilitySpec(
+        "Interrupt the current or nearest interruptible hostile cast with Head Graze within 25 yalms.", "util.interrupt");
 
     public static NamedCommandResult MitPartyShieldSamba(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ShieldSamba);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, ShieldSamba, JobId.Dancer, MinLevel, MaxLevel);
 
     public static NamedCommandResult MitPartyImprovisation(ICombatFrame frame, INamedCommandContext context)
     {
@@ -58,24 +48,11 @@ internal static class DancerCommands
     }
 
     public static NamedCommandResult MitPartyCuringWaltz(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, CuringWaltz);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, CuringWaltz, JobId.Dancer, MinLevel, MaxLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, ArmsLength, JobId.Dancer, MinLevel, MaxLevel);
 
     public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
-        DancerPolicy.TryState(frame, out var level, out _)
-        && level >= HeadGrazeLevel
-        && InterruptQuery.TryInterrupt(frame, HeadGraze, AttackRange) is { Outcome: ResolverOutcome.Execute } interrupt
-            ? NamedCommandResult.Execute(interrupt.Intent)
-            : NamedCommandResult.Rejected;
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!DancerPolicy.TryState(frame, out _, out _)
-            || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
+        AcrCommonCommands.ExecuteInterrupt(frame, HeadGraze, AttackRange, JobId.Dancer, HeadGrazeLevel, MaxLevel);
 }

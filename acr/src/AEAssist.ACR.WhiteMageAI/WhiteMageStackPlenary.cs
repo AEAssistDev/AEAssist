@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist.ACR.WhiteMageAI.WhiteMagePolicy;
 using static AEAssist4.Jobs.WhiteMage.WhiteMageActions;
@@ -75,14 +76,19 @@ internal sealed class WhiteMageStackPlenary
     private void SampleParty(ICombatFrame frame)
     {
         _injured = 0;
-        if (WhiteMageParty.ReadSelf(frame) is { } self)
-            Sample(frame, self);
+        if (HealerPartySnapshot.ReadSelf(frame) is { } self)
+            Sample(frame, in self);
         foreach (ref readonly var member in frame.Party.Span)
-            if (member.ObjectId != frame.Player.ObjectId && WhiteMageParty.TryRead(frame, member, out var ally))
-                Sample(frame, ally);
+        {
+            if (member.ObjectId != frame.Player.ObjectId
+                && HealerPartySnapshot.TryRead(frame, member, out var ally, HealRange))
+            {
+                Sample(frame, in ally);
+            }
+        }
     }
 
-    private void Sample(ICombatFrame frame, WhiteMageParty.Ally ally)
+    private void Sample(ICombatFrame frame, in HealerAlly ally)
     {
         for (var i = 0; i < _count; i++)
         {
@@ -90,7 +96,7 @@ internal sealed class WhiteMageStackPlenary
             if (peak.Id != ally.Id)
                 continue;
             peak.Hp = Math.Max(peak.Hp, ally.Hp);
-            if (ally.Hp < peak.Hp && WhiteMageParty.Covered(ally, frame.Player.PositionYalms,
+            if (ally.Hp < peak.Hp && HealerPartySnapshot.Covered(in ally, frame.Player.PositionYalms,
                     frame.Player.ObjectId, GroupHealRadius, 99))
                 _injured++;
             return;
@@ -99,7 +105,7 @@ internal sealed class WhiteMageStackPlenary
             _peaks[_count++] = (ally.Id, ally.Hp);
     }
 
-    public ResolverResult? GroupHeal(ICombatFrame frame, WhiteMageParty party)
+    public ResolverResult? GroupHeal(ICombatFrame frame, HealerPartySnapshot party)
     {
         if (!Active || _injured < WhiteMageHealing.GroupSize)
             return null;

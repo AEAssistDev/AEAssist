@@ -8,20 +8,14 @@ namespace AEAssist.ACR.SummonerAI;
 /// <summary>召唤师统一控制面与时间轴命名命令（附带 <see cref="CommandSpec"/> 声明）。</summary>
 internal static class SummonerCommands
 {
-    public static readonly CommandSpec SpecAddle = new(
-        "Apply Addle to the current hostile target within 25 yalms to reduce physical damage by 5% and magic damage by 10%.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.addle\");");
+    public static readonly CommandSpec SpecAddle = AcrCommonCommands.MitigationSpec(
+        "Apply Addle to the current hostile target within 25 yalms to reduce physical damage by 5% and magic damage by 10%.", "mit.party.addle");
 
-    public static readonly CommandSpec SpecRadiantAegis = new(
-        "Order Carbuncle to cast Radiant Aegis, granting a self barrier equal to 20% of maximum HP.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.radiant_aegis\");");
+    public static readonly CommandSpec SpecRadiantAegis = AcrCommonCommands.MitigationSpec(
+        "Order Carbuncle to cast Radiant Aegis, granting a self barrier equal to 20% of maximum HP.", "mit.self.radiant_aegis");
 
-    public static readonly CommandSpec SpecSurecast = new(
-        "Activate Surecast for knockback immunity and uninterruptible spellcasting.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+    public static readonly CommandSpec SpecSurecast = AcrCommonCommands.UtilitySpec(
+        "Activate Surecast for knockback immunity and uninterruptible spellcasting.", "util.anti_kb");
 
     public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
         RoutineGuard.TryActiveLevel(frame, JobId.Summoner, MinLevel, MaxLevel, out _)
@@ -29,13 +23,8 @@ internal static class SummonerCommands
             : NamedCommandResult.Rejected;
 
     public static NamedCommandResult MitSelfRadiantAegis(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, RadiantAegis);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, RadiantAegis, JobId.Summoner, MinLevel, MaxLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Surecast);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
-        RoutineGuard.TryActiveLevel(frame, JobId.Summoner, MinLevel, MaxLevel, out _)
-            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
-            : NamedCommandResult.Rejected;
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.Summoner, MinLevel, MaxLevel);
 }

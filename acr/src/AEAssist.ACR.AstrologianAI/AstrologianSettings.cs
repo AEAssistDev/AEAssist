@@ -36,8 +36,7 @@ internal static class AstrologianSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.ast.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.ast.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.ast", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 Heal,
                 "ai.ast.heal", // 自动治疗
@@ -70,34 +69,26 @@ internal static class AstrologianSettings
                 sectionKey: "ai.ast.section.combat", // 战斗控制
                 descriptionKey: "ai.ast.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyCollectiveUnconscious,
                 "ai.ast.hotkey.collective_unconscious", // 命运之轮
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyCollectiveUnconscious),
-                iconActionId: AstrologianActions.CollectiveUnconscious.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                AstrologianActions.CollectiveUnconscious.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyNeutralSect,
                 "ai.ast.hotkey.neutral_sect", // 中间学派
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyNeutralSect),
-                iconActionId: AstrologianActions.NeutralSect.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                AstrologianActions.NeutralSect.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyExaltation,
                 "ai.ast.hotkey.exaltation", // 擢升
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyExaltation),
-                iconActionId: AstrologianActions.Exaltation.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                AstrologianActions.Exaltation.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySurecast,
                 "ai.ast.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: AstrologianActions.Surecast.CanonicalId,
-                includeInOverlay: true)
+                AstrologianActions.Surecast.CanonicalId)
             .AddHotkey(
                 HotkeyDetonateStar,
                 "ai.ast.hotkey.detonate_star", // 引爆地星
@@ -108,10 +99,18 @@ internal static class AstrologianSettings
                 includeInOverlay: true)
             .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic healing")
             .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna")
-            .AddMutation(MutDivinationStarOn, DivinationStar, SettingValue.FromBool(true), "Align Earthly Star with Divination")
-            .AddMutation(MutDivinationStarOff, DivinationStar, SettingValue.FromBool(false), "Use Earthly Star flexibly for damage and healing")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDivinationStarOn,
+                MutDivinationStarOff,
+                DivinationStar,
+                "Align Earthly Star with Divination",
+                "Use Earthly Star flexibly for damage and healing")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutHealOn,

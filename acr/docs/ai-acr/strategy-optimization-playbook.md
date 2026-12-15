@@ -1,12 +1,12 @@
 # AEAssist4 ACR 纯优先级策略优化方法论与工程手册
 
-本手册沉淀自 `AEAssist.ACR.BardAI` 从基线版本迭代至接近 FFLogs Top-20 水准的全流程实战经验，用于指导全仓及外部纯优先级 ACR（`MachinistAI`、`PictomancerAI`、`WarriorAI`、`WhiteMageAI` 等）的策略升级、A/B 消融实验与自动化防退化验证。
+本手册沉淀自 `AEAssist.ACR.BardAI` 从基线版本迭代至接近 FFLogs Top-20 水准的全流程实战经验，用于指导全仓 23 个生产纯优先级 ACR（统一遵循 `Context + GcdRules + OgcdRules + PriorityChain` 范式，其中 `BardAI` 兼容保留 `Core/`、`Rules/` 目录命名）及外部 ACR（`templates/ExternalAcr/StarterAcr/`）的策略升级、A/B 消融实验与自动化防退化验证。
 
 ---
 
 ## 一、纯优先级架构铁律（不可妥协约束）
 
-1. **零堆分配热路径**：使用静态规则链（`PriorityRule<TContext>[]` / `PriorityChain`）与栈上 `readonly ref struct`（或只读局部投影）求值，`Benchmarks` 门禁下决策路径须稳定为 **`0.00 B/frame`**（≤ 64 B/frame 上限）。
+1. **统一四文件范式与零堆分配热路径**：各包按 `<Job>Context.cs`（`readonly ref struct` 单帧只读上下文）、`<Job>GcdRules.cs` / `<Job>OgcdRules.cs`（`static` 无捕获 `PriorityRule<TContext>[]` + `PriorityChain.Evaluate`）、`<Job>Policy.cs`（建帧与单帧缓存）与 `<Job>PackageEntry.cs` 拆分职责；规则统一使用 `"<job>.<lane>.<rule>"` 标识流入 `AcrDebugMonitor<TMetrics>` / `DecisionTraceRing`，高频切片查询走 `FrameSliceMemo`，`Benchmarks` 门禁下决策路径须稳定为 **`0.00 B/frame`**（≤ 64 B/frame 上限）。
 2. **严禁引入离线的重型搜参 / 状态树规划内核**：参见 [negative-results.md](negative-results.md)，7KB 帧投影或 CMA-ES 搜参收益远不如明确的高优先级机制护栏。
 3. **单一线程与时间隔离**：受 `AEAS0010`/`AEAS0011` 约束，禁止文件/系统时钟读取，一切时间、冷却、位置、目标、团辅与时间轴均从宿主帧快照 / `ICombatTimeline` / 虚拟单调时间读出。
 4. **保底安全与设置尊严优于输出贪婪**：
@@ -27,7 +27,10 @@
 | `AcrTimelineView` | `AEAssist4.ACR.Common` | 按 `ReferenceEquals` 零分配投影 `ICombatTimeline`：`FightRemainingMs`、`NextDowntimeInMs`、`IsBurstAllowed`、`NextAllowedBurstStartMs`、`CurrentAllowedBurstEndMs`、`IsDotBlacklisted`。让规则具备「终战前倾泻」「停手前止损/读画/转资源」「副本爆发窗服从」前瞻能力。 |
 | `TargetQuery` | `AEAssist4.ACR.Common` | 统一目标准入、射程判定、圆/扇形/直线敌人数统计；注意 **2 目标顺劈**与 **3+ 目标群攻**阈值需结合实际威力点（如绘灵白神圣/狂想、战士变身群攻、黑魔/机工双目标溅射）分别判定。 |
 | `ActionReadyQuery` / `PartyQuery` | `AEAssist4.ACR.Common` | 统一 `AoeDisabled`、升级替换 ID 解析、队员可到达/黑名单隔离。 |
-| `DecisionTraceRing` | `AEAssist4.ACR.Common` | 零分配记录最近命中的 `RuleId`，配合单测断言精确核对「高优先级规则为何压过低优先级规则」。 |
+| `DecisionTraceRing` / `AcrDebugMonitor<TMetrics>` | `AEAssist4.ACR.Common` | 按帧头去重采样指标并以 `"<job>.<lane>.<rule>"` 零分配写入最近命中的 `RuleId`，配合单测与调试面板核对规则压制关系。 |
+| `PartyBurstWindow` / `FrameSliceMemo` | `AEAssist4.ACR.Common` | 零分配统一团辅剩余与开窗推算（`PartyBurstWindow.Read`）及单帧切片缓存槽（`FrameSliceMemo<TSlice, TValue>` / `FrameMemo`）。 |
+| `TankDungeonEnmity` / `HealerPartySnapshot` / `AoeTargetingHelper` | `AEAssist4.ACR.Common` | 迷宫拉怪与一仇补仇恨、13 字段帧身份缓存小队治疗快照、AoE 几何命中计数与威力评分。 |
+| `AcrCommonCommands` / `AcrStandardUiBuilder` | `AEAssist4.ACR.Common` | 标准化 `mit.*` / `util.*` 命令规格与执行原语、流式 `RotationUi` 控件/热键/浮层窗格构建器。 |
 
 ---
 

@@ -12,7 +12,7 @@
 ## 直属子目录
 
 - `Identity/` — `PackageIdentity`、`CombatRoutineContractVersion`、`CombatRoutinePackageAttribute`（含 `ContractVersion`）、`JobId`、`JobRole`。
-- `Callback/` — 回调上下文 `ICallbackContext` / `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext` / `IAcrPanelContext`、`ICustomUiTab`、`IAcrStandalonePanel`、`INamedValueSink`、`ResolverCallback`。
+- `Callback/` — 回调上下文 `ICallbackContext`（`TrySetFact` / `SetFact`）/ `IResolverContext` / `INamedCommandContext` / `ICustomUiTabContext` / `IAcrPanelContext`、`ICustomUiTab`、`IAcrStandalonePanel`、`INamedValueSink`、`ResolverCallback`。
 - `CombatFrame/` — 帧纯值：`CombatFrame`、`ICombatFrame`（含 `HoldCasts` 禁读条防抖/机制锁与 `HasAnyDispellableStatus` 驱散预聚合提示）、`FrameQuery`（含 `CannotHardcast` 综合禁硬读条判定）、`FrameIndex`、`Availability`、`ActionState`、`BlockedTargets`、`EnemyList`、`ExecutionHistory`、`PriorityRequest`、`Events`、`Encounter`、`HeaderAndSnapshots`（`EntitySnapshot.IsOmnidirectional` 标识全向无身位目标）、`TargetMemory`、`TargetSelection`。
 - `CombatFrame/JobGauge/` — `JobGaugeKind`（23 个战斗职业，含青魔与驯兽师）、`JobGaugePayload`、22 个非托管 `XxxGauge` 结构。
 - `Rotation/` — `Rotation` builder、`RotationFacts`、`RotationMetadata`、`RotationValues`（含 `ActionCatalog.TryGetEntry` 按键 O(1) 查表）、`RotationPlanValues`、`IntentBuild`、`CommandSpec` / `CommandParameterSpec`、`AcrCapabilityManifest`、`AcrTimelineApiDocument`、`MitigationRequest` / `DamageMarkerKind` / `MitigationAction` / `MitigationCallback`、`AoeTargeting`（AoE 候选、上下文、威力模型与决策）。
@@ -32,6 +32,7 @@
 - 包内嵌 `loc/en.json` 与 `loc/zh-CN.json` 两张文案表（`LogicalName = <程序集>.loc.<lang>.json`）：宿主按界面语言选表，显式设置（`Configuration.UiLanguage`）优先、空串跟随游戏客户端，设置里切换时 `Reload()` 当场重扫全部外部源，作者不需要监听语言变化，也不要跨帧缓存 `Resolve` 结果。只有 `en.json` 的包在任何语言下都回退英文；单条 key 缺失时原样显示 key（宿主打 `Missing ACR localization key` 告警）。
 - 强类型设置读取（`ReadBool`/`ReadInt`/`ReadFloat`/`ReadString`/`ReadOption`/`ReadStringList`/`ReadSteps`）严格校验声明与类型，缺失或类型不匹配直接抛 `SettingAccessException`，无静默回退；列表类型（`OrderedUniqueList`/`CustomOpenerSteps`）整表原子替换。
 - 单调时间均用带 `Ms` 的 `long`；未知事实用 nullable 与 `Availability`；`CanonicalId == 0` 仅用于由宿主解析的药水。
+- `ICallbackContext.TrySetFact` / `CallbackContext.TrySetFact` 在已挂载 `INamedValueSink` 时写入命名事实并返回 `true`，未挂载时静默返回 `false`；`SetFact` 在未挂载时仍抛 `InvalidOperationException`。
 - `CombatFrame`、借用集合与 callback context 仅在当次回调内有效，严禁跨帧缓存；宿主服务仅在 `Start(host)` 获取并在 `Stop()` 退订，禁止 `static` 持有。
 
 ## 量谱载荷（`CombatFrame/JobGauge/`）

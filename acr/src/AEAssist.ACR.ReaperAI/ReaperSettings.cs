@@ -35,8 +35,7 @@ internal static class ReaperSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.rpr.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.rpr.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.rpr")
             .AddToggle(
                 CountdownPull,
                 "ai.rpr.countdown_pull", // 倒计时勾刃开怪
@@ -69,40 +68,40 @@ internal static class ReaperSettings
                 sectionKey: "ai.rpr.section.dungeon", // 副本与日随
                 descriptionKey: "ai.rpr.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyFeint,
                 "ai.rpr.hotkey.feint", // 牵制
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyFeint),
-                iconActionId: Feint.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                Feint.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArcaneCrest,
                 "ai.rpr.hotkey.arcane_crest", // 神秘纹
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyArcaneCrest),
-                iconActionId: ArcaneCrest.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ArcaneCrest.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTrueNorth,
                 "ai.rpr.hotkey.true_north", // 真北
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyTrueNorth),
-                iconActionId: TrueNorth.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                TrueNorth.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArmsLength,
                 "ai.rpr.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyArmsLength),
-                iconActionId: ArmsLength.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutCountdownPullOn, CountdownPull, SettingValue.FromBool(true), "Enable countdown Harpe pull on boss targets")
-            .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable countdown Harpe pull")
+                ArmsLength.CanonicalId)
+            .AddBoolMutations(
+                MutCountdownPullOn,
+                MutCountdownPullOff,
+                CountdownPull,
+                "Enable countdown Harpe pull on boss targets",
+                "Disable countdown Harpe pull")
             .AddMutation(MutAutoSoulsowOn, AutoSoulsow, SettingValue.FromBool(true), "Enable out-of-combat Soulsow preparation")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutCountdownPullOn,

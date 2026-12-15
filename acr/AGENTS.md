@@ -18,7 +18,7 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 | `src/AEAssist.ACR.DancerAI` / `BlackMageAI` / `SummonerAI` / `RedMageAI` | 1–100 级 PvE 舞者/黑魔法师/召唤师/赤魔法师包 |
 | `src/AEAssist.ACR.MonkAI` / `DragoonAI` / `NinjaAI` / `SamuraiAI` / `ReaperAI` / `ViperAI` | 1–100 级 PvE 武僧/龙骑士/忍者/武士/钐镰客/蝰蛇剑士近战包 |
 | `src/AEAssist.ACR.BlueMageAI` / `BeastmasterAI` | 限定职业策略包：青魔法师（1–80 级）与驯兽师（1–50 级） |
-| `src/AEAssist4.ACR.Common` | 生产包共享的纯值查询（`AcrTimelineView` / `RaidBuffQuery` / `TargetQuery` / `ActionReadyQuery` / `PartyQuery` / `InterruptQuery` / `HealerStatusQuery` / `ChannelGuard` / `TankMitigationPlanner` / `MeleeMitigationQuery` / `CasterMitigationQuery` / `PartyBuffOverlapQuery` / `HealerCleanseQuery`）、状态追踪（`MotionStateTracker`）、通用守卫、`Priority/`（`PriorityRule` / `PriorityChain` / `DecisionTraceRing`）与 `Ui/`（`AcrStandardUiBuilder` / `PriorityDebugPanelBase` / `PriorityDebugSnapshot`），随包发布 |
+| `src/AEAssist4.ACR.Common` | 生产包共享原语：纯值查询（`AcrTimelineView` / `RaidBuffQuery` / `TargetQuery` / `ActionReadyQuery` / `PartyQuery` / `InterruptQuery` / `HealerStatusQuery` / `ChannelGuard` / `TankMitigationPlanner` / `MeleeMitigationQuery` / `CasterMitigationQuery` / `PartyBuffOverlapQuery` / `HealerCleanseQuery`）、单帧缓存与公共调度（`FrameSliceMemo` / `FrameMemo` / `PartyBurstWindow` / `PartyBurstOptions` / `TankDungeonEnmity` / `TankEnmitySpec` / `HealerPartySnapshot` / `HealerAlly` / `AoeTargetingHelper` / `AcrCommonCommands`）、状态追踪（`MotionStateTracker`）、通用守卫、`Priority/`（`PriorityRule` / `PriorityChain` / `DecisionTraceRing`）与 `Ui/`（`AcrStandardUiBuilder` / `PriorityDebugPanelBase` / `PriorityDebugSnapshot` / `AcrDebugMonitor`），随包发布 |
 | `test/AEAssist4.CombatRoutine.AcrTests` | 职业端到端场景、纯优先级规则、时间轴联动、生命周期与 UI 接线测试 |
 | `test/AEAssist4.CombatRoutine.Benchmarks` | 每帧分配基准（40 档，覆盖全部 23 个职业决策热路径与 17 档公共调度/高密度场景） |
 | `tools/AEAssist4.Timeline.Validator` | 时间轴 JSON 生成、五级离线校验（L1–L5）、Studio 编辑器、`export-api`、`verify-acr`、`eval-bard` 与 `eval-acr` |
@@ -26,10 +26,14 @@ ACR 包半边仓库根，包含独立解决方案 `AEAssist.ACR.sln`、`Director
 | `config/` | 职业能力档案（`job-profiles/*.json`），见 `config/README.md` |
 | `openspec/` | ACR 能力规格 |
 
+## 统一代码范式
+
+全仓 23 个生产 ACR 包（以及外部模板 `templates/ExternalAcr/StarterAcr/`）统一采用 `Context + GcdRules + OgcdRules + PriorityChain` 范式（`<Job>Context.cs` / `<Job>GcdRules.cs` / `<Job>OgcdRules.cs` / `<Job>Policy.cs` + `<Job>PackageEntry.cs`，`BardAI` 兼容保留 `Core/`、`Rules/` 子目录命名）：帧上下文使用 `readonly ref struct`，规则表使用 `static` 无捕获 `PriorityRule<TContext>[]` 并以 `"<job>.<lane>.<rule>"` 命名写入 `AcrDebugMonitor<TMetrics>`（内置 `DecisionTraceRing`），高频单帧查询复用 `FrameSliceMemo`，公共逻辑优先组合 `AEAssist4.ACR.Common` 原语（`PartyBurstWindow`、`TankDungeonEnmity`、`HealerPartySnapshot`、`AoeTargetingHelper`、`AcrCommonCommands`、`AcrStandardUiBuilder`）。
+
 ## 引用与输出约定
 
 - 23 个入口包（含四大旧包、坦克/治疗/远敏/法系/近战全职业及青魔/驯兽师）对宿主 DLL 一律 `Private=false`；共享库 `AEAssist4.ACR.Common` 随入口包发布。
-- 职业事实（动作表、量谱模型与钳位上界、`IJobWorld` / `IJobClient`、`WORLD` 探针）不在本半边：它们是与 ACR 无关的静态客观事实，位于宿主 `src/AEAssist4.Jobs/<Job>/`，入口包只 `Private=false` 引用 `AEAssist4.Jobs` 并直接取用 `JobCatalog`。
+- 职业事实（动作表、公共动作目录如 `MachinistActions`、量谱模型与钳位上界、`IJobWorld` / `IJobClient`、`WORLD` 探针）不在本半边：它们是与 ACR 无关的静态客观事实，位于宿主 `src/AEAssist4.Jobs/<Job>/`（其中 `MachinistActions` 已迁入 `AEAssist4.Jobs.Machinist`），入口包只 `Private=false` 引用 `AEAssist4.Jobs` 并直接取用 `JobCatalog` 与对应动作目录。
 - 可执行工程（`Benchmarks`、`AcrTests`、`Timeline.Validator`）复制宿主运行时 DLL 至输出目录（`Private=true`）。
 - 生产包输出落点：`Output/<配置>/ACR/<文件夹名>/<文件夹名>.dll`；工具输出在 `Output/Tools/`。
 

@@ -10,7 +10,6 @@ namespace AEAssist.ACR.SamuraiAI;
 public sealed class SamuraiPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.sam");
-    private readonly AcrTimelineView _timeline = new();
     private ICombatRoutineHostAbilities? _host;
     private ICombatTimeline? _timelineSource;
 
@@ -23,14 +22,12 @@ public sealed class SamuraiPackageEntry : IRoutinePackage, ICombatRoutinePackage
     {
         _host = host;
         _timelineSource = host.Services.Get<ICombatTimeline>();
-        _timeline.Refresh(_timelineSource);
     }
 
     public void Stop()
     {
         _host = null;
         _timelineSource = null;
-        _timeline.Reset();
     }
 
     public Rotation CreateRotation(RotationId rotationId)
@@ -39,10 +36,9 @@ public sealed class SamuraiPackageEntry : IRoutinePackage, ICombatRoutinePackage
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
-        _timeline.Refresh(_timelineSource);
-        var debugState = new SamuraiDebugState();
-        var debugPanel = new SamuraiDebugPanel(debugState);
-        var frameCache = new SamuraiPolicy.FrameCache();
+        var debugMonitor = new AcrDebugMonitor<SamuraiDebugMetrics>();
+        var debugPanel = new SamuraiDebugPanel(debugMonitor);
+        var policy = new SamuraiPolicy(_timelineSource);
 
         return Rotation.Create()
             .ActionCatalog(SamuraiActions.Catalog)
@@ -56,35 +52,27 @@ public sealed class SamuraiPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Mitigation(SamuraiMitigation.Select)
             .OnEnter(_ =>
             {
-                _timeline.Refresh(_timelineSource);
-                debugState.Reset();
-                frameCache.Reset();
+                debugMonitor.Reset();
+                policy.Reset();
             })
             .OnUpdate((frame, context) =>
             {
-                _timeline.Refresh(_timelineSource);
-                debugState.Observe(frame);
-                try
-                {
-                    context.SetFact(
-                        "melee.desired_positional",
-                        SettingValue.FromInt64(SamuraiPolicy.EvaluateDesiredPositional(frame, context, _timeline, frameCache)));
-                }
-                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
-                {
-                    // 最小测试上下文未挂载命名值面时静默跳过。
-                }
+                policy.Observe(frame);
+                debugMonitor.Observe(frame, SamuraiDebugPanel.Sample);
+                context.TrySetFact(
+                    "melee.desired_positional",
+                    SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
             })
             .Resolver(ResolverLane.Gcd, "samurai-gcd", (frame, context) =>
             {
-                var result = SamuraiPolicy.Gcd(frame, context, _timeline, frameCache);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "sam-gcd", in result);
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "sam-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "samurai-ogcd", (frame, context) =>
             {
-                var result = SamuraiPolicy.Ogcd(frame, context, _timeline, frameCache);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sam-ogcd", in result);
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "sam-ogcd", in result);
                 return result;
             });
     }

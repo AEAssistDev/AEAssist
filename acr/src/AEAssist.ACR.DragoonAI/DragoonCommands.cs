@@ -12,20 +12,17 @@ internal static class DragoonCommands
     public const string CommandUtilTrueNorth = "util.true_north";
     public const string CommandUtilAntiKb = "util.anti_kb";
 
-    public static readonly CommandSpec SpecFeint = new(
+    public static readonly CommandSpec SpecFeint = AcrCommonCommands.MitigationSpec(
         "Cast Feint on the current hostile target to reduce physical damage by 10% and magic damage by 5%.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.feint\");");
+        CommandMitPartyFeint);
 
-    public static readonly CommandSpec SpecTrueNorth = new(
+    public static readonly CommandSpec SpecTrueNorth = AcrCommonCommands.UtilitySpec(
         "Cast True North to nullify directional positional requirements for 10s.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.true_north\");");
+        CommandUtilTrueNorth);
 
-    public static readonly CommandSpec SpecArmsLength = new(
+    public static readonly CommandSpec SpecArmsLength = AcrCommonCommands.UtilitySpec(
         "Cast Arm's Length to gain knockback immunity for 6s.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        CommandUtilAntiKb);
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
@@ -43,11 +40,6 @@ internal static class DragoonCommands
         return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
     }
 
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (!DragoonPolicy.TryState(frame, out var level, out _) || level < ArmsLengthLevel)
-            return NamedCommandResult.Rejected;
-
-        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in ArmsLength);
-    }
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, JobId.Dragoon, ArmsLengthLevel, MaxLevel);
 }

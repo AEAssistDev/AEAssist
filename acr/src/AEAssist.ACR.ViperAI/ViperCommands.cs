@@ -14,22 +14,19 @@ internal static class ViperCommands
     public const string CommandUtilAntiKb = "util.anti_kb";
 
     /// <summary>命令规格：<c>mit.party.feint</c>。</summary>
-    public static readonly CommandSpec SpecMitPartyFeint = new(
+    public static readonly CommandSpec SpecMitPartyFeint = AcrCommonCommands.MitigationSpec(
         "Apply Feint to the current hostile target within 10 yalms in the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.feint\");");
+        CommandMitPartyFeint);
 
     /// <summary>命令规格：<c>util.true_north</c>。</summary>
-    public static readonly CommandSpec SpecUtilTrueNorth = new(
+    public static readonly CommandSpec SpecUtilTrueNorth = AcrCommonCommands.UtilitySpec(
         "Trigger True North to ignore positional requirements for 10s in the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.true_north\");");
+        CommandUtilTrueNorth);
 
     /// <summary>命令规格：<c>util.anti_kb</c>。</summary>
-    public static readonly CommandSpec SpecUtilAntiKb = new(
+    public static readonly CommandSpec SpecUtilAntiKb = AcrCommonCommands.UtilitySpec(
         "Trigger Arm's Length knockback immunity in the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        CommandUtilAntiKb);
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
@@ -47,11 +44,6 @@ internal static class ViperCommands
         return MeleeMitigationQuery.TryExecuteTrueNorth(frame, in TrueNorth, TrueNorthStatus);
     }
 
-    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (!ViperPolicy.TryLevel(frame, out var level) || level < ArmsLengthLevel)
-            return NamedCommandResult.Rejected;
-
-        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in ArmsLength);
-    }
+    public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, JobId.Viper, ArmsLengthLevel, MaxLevel);
 }

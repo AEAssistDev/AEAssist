@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.BlueMage;
 
@@ -26,7 +27,8 @@ public sealed class BlueMagePackageEntry : IRoutinePackage, ICombatRoutinePackag
 
         var policy = new BlueMagePolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new BlueMageTargeting(policy);
-        var debugPanel = new BlueMageDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<BlueMageDebugMetrics>();
+        var debugPanel = new BlueMageDebugPanel(debugMonitor);
         return Rotation.Create()
             .ActionCatalog(BlueMageActions.Catalog)
             .Ui(BlueMageSettings.Ui)
@@ -38,14 +40,42 @@ public sealed class BlueMagePackageEntry : IRoutinePackage, ICombatRoutinePackag
             .Command(BlueMageCommands.CommandSurecast, BlueMageCommands.UtilAntiKb, BlueMageCommands.SpecSurecast)
             .AoeTargeting(targeting.Select)
             .Mitigation(policy.Mitigation.Select)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
-            .Resolver(ResolverLane.Pull, "blue-mage-pull", policy.Pull)
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                policy.Observe(frame);
+                debugMonitor.Observe(frame, BlueMageDebugPanel.SampleMetrics);
+            })
+            .Resolver(ResolverLane.Pull, "blue-mage-pull", (frame, context) =>
+            {
+                var result = policy.Pull(frame, context);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "blu-pull", in result);
+                return result;
+            })
             .Resolver(ResolverLane.Always, "blue-mage-idle-ogcd", (frame, context) =>
-                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Gcd, "blue-mage-gcd", policy.Gcd)
-            .Resolver(ResolverLane.Ogcd, "blue-mage-ogcd", policy.Ogcd);
+            {
+                if (frame.ExecutionWindow is not { CanSubmitOgcd: false, CanSubmitIdleOgcd: true })
+                    return ResolverResult.NoDecision;
+                var result = policy.IdleOgcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, ruleId ?? "blu-idle-ogcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "blue-mage-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "blu-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "blue-mage-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "blu-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

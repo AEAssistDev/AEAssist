@@ -60,6 +60,63 @@ public abstract class PriorityDebugPanelBase : IAcrStandalonePanel
     /// <summary>可选扩展绘制区域；在标准调试区之后调用。</summary>
     protected virtual void DrawExtra(IAcrPanelContext context) { }
 
+    /// <summary>向调试快照添加标准决策轨迹采集开关，并采集当前轨迹条目。</summary>
+    protected static void AddTraceSwitch<TMetrics>(
+        IAcrPanelContext context,
+        PriorityDebugSnapshot snapshot,
+        AcrDebugMonitor<TMetrics> monitor,
+        string switchKey,
+        string labelKey)
+        where TMetrics : struct
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(monitor);
+
+        snapshot.Switches.Add(new DebugSwitchEntry(
+            switchKey,
+            context.Resolve(labelKey),
+            !monitor.TraceCapturePaused,
+            enabled => monitor.TraceCapturePaused = !enabled));
+        snapshot.CaptureTrace(monitor.Trace);
+    }
+
+    /// <summary>向调试快照添加「生效中 / 就绪 / 冷却中」三态状态指标行。</summary>
+    protected static void AddActiveOrCooldownMetric(
+        IAcrPanelContext context,
+        PriorityDebugSnapshot snapshot,
+        string labelKey,
+        long activeRemainingMs,
+        long cooldownRemainingMs,
+        string activeFmtKey,
+        string readyKey,
+        string cooldownFmtKey,
+        bool highlightWhenActive = true)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        string text;
+        bool highlight;
+        if (activeRemainingMs > 0)
+        {
+            text = context.Resolve(activeFmtKey, activeRemainingMs / 1000.0);
+            highlight = highlightWhenActive;
+        }
+        else if (cooldownRemainingMs <= 0)
+        {
+            text = context.Resolve(readyKey);
+            highlight = false;
+        }
+        else
+        {
+            text = context.Resolve(cooldownFmtKey, cooldownRemainingMs / 1000.0);
+            highlight = false;
+        }
+
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve(labelKey), text, highlight));
+    }
+
     /// <summary>将采样毫秒格式化为相对于起点的 <c>mm:ss.f</c> 时间文本。</summary>
     public static string FormatTraceTimestamp(long sampledAtMs, long originMs)
     {

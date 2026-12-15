@@ -41,8 +41,8 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
         var policy = new NinjaPolicy();
-        var debugState = new NinjaDebugState();
-        var debugPanel = new NinjaDebugPanel(debugState);
+        var debugMonitor = new AcrDebugMonitor<NinjaDebugMetrics>();
+        var debugPanel = new NinjaDebugPanel(debugMonitor);
         var motion = new MotionStateTracker();
         var motionObserved = false;
 
@@ -60,7 +60,7 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
             {
                 _timeline.Refresh(_timelineSource);
                 policy.Reset();
-                debugState.Reset();
+                debugMonitor.Reset();
                 motion.Reset();
                 motionObserved = false;
             })
@@ -68,36 +68,29 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
             {
                 _timeline.Refresh(_timelineSource);
                 policy.Observe(frame);
-                debugState.Observe(frame);
+                debugMonitor.Observe(frame, NinjaDebugPanel.Sample);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
-                try
-                {
-                    context.SetFact(
-                        "melee.desired_positional",
-                        SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context, _timeline, motion)));
-                }
-                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
-                {
-                    // 最小测试上下文未挂载命名值面时静默跳过。
-                }
+                context.TrySetFact(
+                    "melee.desired_positional",
+                    SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context, _timeline, motion)));
             })
             .Resolver(ResolverLane.Pull, "ninja-pull", (frame, context) =>
             {
                 var result = policy.Pull(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "nin-pull", in result);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "nin-pull", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "ninja-gcd", (frame, context) =>
             {
-                var result = policy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "nin-gcd", in result);
+                var result = policy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "nin-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "ninja-ogcd", (frame, context) =>
             {
-                var result = policy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "nin-ogcd", in result);
+                var result = policy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "nin-ogcd", in result);
                 return result;
             });
     }

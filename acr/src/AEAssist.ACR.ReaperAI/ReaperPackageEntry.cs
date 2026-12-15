@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Reaper;
 
@@ -26,7 +27,8 @@ public sealed class ReaperPackageEntry : IRoutinePackage, ICombatRoutinePackageH
 
         var policy = new ReaperPolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new ReaperTargeting(policy);
-        var debugPanel = new ReaperDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<ReaperDebugMetrics>();
+        var debugPanel = new ReaperDebugPanel(debugMonitor);
 
         return Rotation.Create()
             .ActionCatalog(ReaperActions.Catalog)
@@ -39,22 +41,35 @@ public sealed class ReaperPackageEntry : IRoutinePackage, ICombatRoutinePackageH
             .Command(ReaperCommands.CommandUtilAntiKb, ReaperCommands.UtilAntiKb, ReaperCommands.SpecUtilAntiKb)
             .AoeTargeting(targeting.Select)
             .Mitigation(ReaperMitigation.Select)
-            .OnEnter(_ => policy.Reset())
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
             .OnUpdate((frame, context) =>
             {
                 policy.Observe(frame);
-                try
-                {
-                    context.SetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
-                }
-                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
-                {
-                    // 最小测试上下文未挂载命名值面时静默跳过。
-                }
+                debugMonitor.Observe(frame, ReaperDebugPanel.Sample);
+                context.TrySetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
             })
-            .Resolver(ResolverLane.Pull, "reaper-pull", (frame, context) => policy.Pull(frame, context))
-            .Resolver(ResolverLane.Gcd, "reaper-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "reaper-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            .Resolver(ResolverLane.Pull, "reaper-pull", (frame, context) =>
+            {
+                var result = policy.Pull(frame, context);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "rpr-pull", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "reaper-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "rpr-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "reaper-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "rpr-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

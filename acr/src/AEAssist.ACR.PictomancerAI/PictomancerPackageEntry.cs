@@ -26,7 +26,8 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
 
         var policy = new PictomancerPolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new PictomancerTargeting(policy);
-        var debugPanel = new PictomancerDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<PictomancerDebugMetrics>();
+        var debugPanel = new PictomancerDebugPanel(debugMonitor);
         var motion = new MotionStateTracker();
         var motionObserved = false;
         return Rotation.Create()
@@ -43,29 +44,46 @@ public sealed class PictomancerPackageEntry : IRoutinePackage, ICombatRoutinePac
             .OnEnter(_ =>
             {
                 policy.Reset();
+                debugMonitor.Reset();
                 motion.Reset();
                 motionObserved = false;
             })
             .OnUpdate((frame, _) =>
             {
                 policy.Observe(frame);
+                debugMonitor.Observe(frame, PictomancerDebugPanel.SampleMetrics);
                 motion.Observe(frame, PictomancerPolicy.HasAttackTarget(frame));
                 motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "pictomancer-pull", (frame, context) =>
             {
-                var result = policy.PickGcd(frame, context: context);
+                var result = policy.PickGcd(frame, out var ruleId, context: context);
                 // Pull 只负责自身准备，攻击由常规 GCD 规则按当前量谱选择。
                 if (result.Outcome == ResolverOutcome.Execute && result.Intent.Target.Kind != ActionTargetKind.Self)
                     return ResolverResult.NoDecision;
-                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "pct-pull", in result);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, ruleId ?? "pct-pull", in result);
                 return result;
             })
             .Resolver(ResolverLane.Always, "pictomancer-idle-ogcd", (frame, context) =>
-                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame, context, motionObserved ? motion : null) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, context) => policy.Ogcd(frame, context, motionObserved ? motion : null));
+            {
+                if (frame.ExecutionWindow is not { CanSubmitOgcd: false, CanSubmitIdleOgcd: true })
+                    return ResolverResult.NoDecision;
+                var result = policy.IdleOgcd(frame, context, motionObserved ? motion : null, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, ruleId ?? "pct-idle-ogcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "pictomancer-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "pct-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "pictomancer-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, motionObserved ? motion : null, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "pct-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.Jobs.Machinist;
 using AEAssist4.CombatRoutine.Contracts;
 
@@ -26,7 +27,8 @@ public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePacka
         var policy = new MachinistPolicy(_host?.Services.Get<ICombatTimeline>());
         var opener = new MachinistOpener(policy);
         var targeting = new MachinistTargeting(policy);
-        var debugPanel = new MachinistDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<MachinistDebugMetrics>();
+        var debugPanel = new MachinistDebugPanel(debugMonitor);
         return Rotation.Create()
             .ActionCatalog(MachinistActions.Catalog)
             .Ui(MachinistSettings.Ui)
@@ -38,13 +40,26 @@ public sealed class MachinistPackageEntry : IRoutinePackage, ICombatRoutinePacka
             .AoeTargeting(targeting.Select)
             .Mitigation(MachinistMitigation.Select)
             .Plans([opener.Build()])
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, context) => policy.Observe(frame, context.ExecutionEpoch))
-            .Resolver(ResolverLane.Gcd, "machinist-gcd", (frame, context) => policy.Gcd(frame, context))
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
+            .OnUpdate((frame, context) =>
+            {
+                policy.Observe(frame, context.ExecutionEpoch);
+                debugMonitor.Observe(frame, MachinistDebugPanel.SampleMetrics);
+            })
+            .Resolver(ResolverLane.Gcd, "machinist-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "mch-gcd", in result);
+                return result;
+            })
             .Resolver(ResolverLane.Ogcd, "machinist-ogcd", (frame, context) =>
             {
-                var result = policy.Ogcd(frame, context);
-                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, "mch-ogcd", in result);
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "mch-ogcd", in result);
                 return result;
             });
     }

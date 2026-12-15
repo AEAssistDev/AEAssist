@@ -39,7 +39,7 @@ internal static class RedMageSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.rdm.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.rdm", controlsPerRow: 4)
             .AddToggle(
                 AutoPull,
                 "ai.rdm.countdown_pull", // 倒计时预读赤暴风/赤疾风
@@ -81,14 +81,30 @@ internal static class RedMageSettings
             .AddSliderSetting(HealThreshold, "ai.rdm.heal_threshold", DefaultHealThreshold,
                 minimum: 1, maximum: 100, step: 1,
                 sectionKey: "ai.rdm.section.healing", descriptionKey: "ai.rdm.heal_threshold_hint")
-            .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown pull opener")
-            .AddMutation(MutAutoPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown pull opener")
-            .AddMutation(MutCustomOpenerOn, CustomOpener, SettingValue.FromBool(true), "Use custom Lv100 Acceleration precast opener")
-            .AddMutation(MutCustomOpenerOff, CustomOpener, SettingValue.FromBool(false), "Use standard Veraero III countdown precast")
-            .AddMutation(MutHoldDisplacementMovingOn, HoldDisplacementWhileMoving, SettingValue.FromBool(true), "Hold Corps-a-corps and Displacement while moving")
-            .AddMutation(MutHoldDisplacementMovingOff, HoldDisplacementWhileMoving, SettingValue.FromBool(false), "Allow Corps-a-corps and Displacement while moving")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and procs on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutAutoPullOn,
+                MutAutoPullOff,
+                AutoPull,
+                "Enable countdown pull opener",
+                "Disable countdown pull opener")
+            .AddBoolMutations(
+                MutCustomOpenerOn,
+                MutCustomOpenerOff,
+                CustomOpener,
+                "Use custom Lv100 Acceleration precast opener",
+                "Use standard Veraero III countdown precast")
+            .AddBoolMutations(
+                MutHoldDisplacementMovingOn,
+                MutHoldDisplacementMovingOff,
+                HoldDisplacementWhileMoving,
+                "Hold Corps-a-corps and Displacement while moving",
+                "Allow Corps-a-corps and Displacement while moving")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst and procs on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Keep Auto Vercure disabled by default")
             .AddPreset(
                 PresetHighEnd,

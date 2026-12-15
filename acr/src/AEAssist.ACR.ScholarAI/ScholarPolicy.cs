@@ -12,21 +12,10 @@ internal sealed class ScholarPolicy
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
-    private readonly ScholarParty _party = new();
+    private readonly HealerPartySnapshot _party = new(HealRange);
     private long _lastObservedSampledAtMs = NeverMs;
     private long _combatStartSampledAtMs = NeverMs;
-
-    public DecisionTraceRing Trace { get; } = new(24);
-    public bool TraceCapturePaused { get; set; }
-    public byte Aetherflow { get; private set; }
-    public byte FairyGauge { get; private set; }
-    public long SeraphRemainingMs { get; private set; }
-    public uint PlayerMp { get; private set; }
-    public long AetherflowCooldownMs { get; private set; }
-    public long ChainCooldownMs { get; private set; }
-    public long ChainRemainingMs { get; private set; }
-    public bool ImpactImminent { get; private set; }
-    public bool SeraphismActive { get; private set; }
+    private string? _lastSubRuleId;
 
     public ScholarPolicy(ICombatTimeline? timelineSource = null)
     {
@@ -41,17 +30,10 @@ internal sealed class ScholarPolicy
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
         _combatStartSampledAtMs = NeverMs;
-        Aetherflow = 0;
-        FairyGauge = 0;
-        SeraphRemainingMs = 0;
-        PlayerMp = 0;
-        AetherflowCooldownMs = 0;
-        ChainCooldownMs = 0;
-        ChainRemainingMs = 0;
-        ImpactImminent = false;
-        SeraphismActive = false;
-        Trace.Clear();
+        _lastSubRuleId = null;
     }
+
+    internal void SetSubRuleId(string? ruleId) => _lastSubRuleId = ruleId;
 
     public void ObserveFrame(ICombatFrame frame)
     {
@@ -70,43 +52,18 @@ internal sealed class ScholarPolicy
         {
             _combatStartSampledAtMs = NeverMs;
         }
-
-        var gauge = frame.JobGauge?.Scholar;
-        Aetherflow = gauge?.Aetherflow ?? 0;
-        FairyGauge = gauge?.FairyGauge ?? 0;
-        SeraphRemainingMs = Math.Max(0, gauge?.SeraphRemainingMs ?? 0);
-        PlayerMp = frame.Player.CurrentMp ?? 0;
-        AetherflowCooldownMs = Math.Max(0, FrameQuery.Action(frame, ScholarActions.Aetherflow.Key)?.CooldownRemainingMs ?? 0);
-        ChainCooldownMs = Math.Max(0, FrameQuery.Action(frame, ChainStratagem.Key)?.CooldownRemainingMs ?? 0);
-
-        var chainOnTarget = frame.CurrentTarget.ObjectId is { } tid
-            ? FrameQuery.OwnedStatusRemaining(frame, tid, ChainStratagemStatus)
-            : null;
-        ChainRemainingMs = Math.Max(0,
-            chainOnTarget
-            ?? FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, ChainStratagemAuraStatus)
-            ?? 0);
-
-        ImpactImminent = HasStatus(frame, frame.Player.ObjectId, ImpactImminentStatus);
-        SeraphismActive = HasStatus(frame, frame.Player.ObjectId, SeraphismStatus);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion = null)
-    {
-        var result = ResolveGcdCore(frame, context, motion);
-        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
-            Trace.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "sch-gcd", result.Intent.ActionKey);
-        return result;
-    }
-
-    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion, out string? ruleId)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
+        {
+            ruleId = null;
             return ResolverResult.NoDecision;
+        }
 
         _party.Refresh(frame);
-        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
         var esuna = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Esuna, true);
         var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
@@ -114,54 +71,60 @@ internal sealed class ScholarPolicy
         var gauge = frame.JobGauge?.Scholar;
         var timelineNowMs = GetTimelineNowMs(frame);
 
-        if (frame.ExecutionWindow.CanSubmitOgcd && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is not null)
-            return ResolverResult.NoDecision;
-        if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
-            && heal
-            && (allies.LowestWithoutLivingDead is { Hp: <= 35 } || allies.WalkingDead is not null)
-            && ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is { Outcome: ResolverOutcome.Execute } urgentIdleHeal)
-            return ResolverResult.Execute(urgentIdleHeal.Intent with { AllowIdleOgcd = true });
-        if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
-            return emergency;
-        if (esuna && ScholarCleanse.Select(frame, allies) is { } cleanse)
-            return cleanse;
-        if (autoFairy && IsFairyMissing(frame, level, gauge) && CanCast(frame, SummonEos))
-            return IntentBuild.Gcd(SummonEos.Key, ActionTarget.Self);
-        if (heal && ScholarHealing.Gcd(frame, allies, gauge, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
-            return healing;
+        var ctx = new ScholarContext(
+            this,
+            frame,
+            level,
+            _party,
+            gauge,
+            _timeline,
+            timelineNowMs,
+            motion,
+            heal,
+            esuna,
+            autoFairy,
+            dungeonSaveBurst);
 
-        if (ScholarDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
-            return damageGcd;
-
-        if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
-        {
-            if (ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion) is { Outcome: ResolverOutcome.Execute } idleHeal)
-                return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
-
-            if (ScholarDamage.Ogcd(frame, level, gauge, allies, heal, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleDamage)
-                return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
-        }
-
-        return ResolverResult.NoDecision;
+        _lastSubRuleId = null;
+        var result = ScholarGcdRules.Evaluate(in ctx, out var matchedRuleId);
+        ruleId = _lastSubRuleId ?? matchedRuleId;
+        _lastSubRuleId = null;
+        return result;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, MotionStateTracker? motion = null)
+    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, MotionStateTracker? motion, out string? ruleId)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
+        {
+            ruleId = null;
             return ResolverResult.NoDecision;
+        }
 
         _party.Refresh(frame);
-        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Scholar;
         var timelineNowMs = GetTimelineNowMs(frame);
 
-        var result = ScholarHealing.Ogcd(frame, allies, gauge, heal, _timeline, timelineNowMs, motion)
-            ?? ScholarDamage.Ogcd(frame, level, gauge, allies, heal, _timeline, timelineNowMs, dungeonSaveBurst);
-        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
-            Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sch-ogcd", result.Intent.ActionKey);
+        var ctx = new ScholarContext(
+            this,
+            frame,
+            level,
+            _party,
+            gauge,
+            _timeline,
+            timelineNowMs,
+            motion,
+            heal,
+            esuna: false,
+            autoFairy: false,
+            dungeonSaveBurst);
+
+        _lastSubRuleId = null;
+        var result = ScholarOgcdRules.Evaluate(in ctx, out var matchedRuleId);
+        ruleId = _lastSubRuleId ?? matchedRuleId;
+        _lastSubRuleId = null;
         return result;
     }
 
@@ -178,7 +141,7 @@ internal sealed class ScholarPolicy
             : Math.Max(0, frame.Header.SampledAtMs - _combatStartSampledAtMs);
     }
 
-    private static bool IsFairyMissing(ICombatFrame frame, byte level, ScholarGauge? gauge)
+    internal static bool IsFairyMissing(ICombatFrame frame, byte level, ScholarGauge? gauge)
     {
         if (level < SummonEosLevel || FrameQuery.RecentlyUsedAction(frame, SummonEos.Key, 2000))
             return false;

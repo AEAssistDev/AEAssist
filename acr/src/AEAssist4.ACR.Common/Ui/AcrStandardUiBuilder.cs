@@ -286,12 +286,37 @@ public sealed class AcrStandardUiBuilder
         return this;
     }
 
+    /// <summary>添加一个热键声明并默认加入浮层窗格，命令名省略时与热键键保持一致。</summary>
+    public AcrStandardUiBuilder AddOverlayHotkey(
+        string key,
+        string labelKey,
+        HotkeyChord chord,
+        uint iconActionId,
+        string? commandName = null) =>
+        AddHotkey(
+            key,
+            labelKey,
+            chord,
+            new Binding(BindingKind.Command, commandName ?? key),
+            iconActionId: iconActionId,
+            includeInOverlay: true);
+
     /// <summary>添加一条命名设置变更。</summary>
     public AcrStandardUiBuilder AddMutation(string key, string settingKey, SettingValue value, string? summary = null)
     {
         _mutations.Add(new NamedSettingMutation(key, settingKey, value) { Summary = summary });
         return this;
     }
+
+    /// <summary>成对添加布尔设置的开启/关闭两条命名设置变更。</summary>
+    public AcrStandardUiBuilder AddBoolMutations(
+        string onKey,
+        string offKey,
+        string targetKey,
+        string onSummary,
+        string offSummary) =>
+        AddMutation(onKey, targetKey, SettingValue.FromBool(true), onSummary)
+            .AddMutation(offKey, targetKey, SettingValue.FromBool(false), offSummary);
 
     /// <summary>添加一条具名预设。</summary>
     public AcrStandardUiBuilder AddPreset(string key, params string[] mutationKeys)
@@ -340,6 +365,14 @@ public sealed class AcrStandardUiBuilder
         _hotkeysPaneTitleKey = titleKey;
         _hotkeysPanePerRow = defaultPerRow;
         return this;
+    }
+
+    /// <summary>按统一本地化前缀配置默认的 <c>controls</c> 与 <c>hotkeys</c> 浮层窗格标题及每行数量。</summary>
+    public AcrStandardUiBuilder ConfigureStandardOverlayPanes(string locPrefix, int controlsPerRow = 4, int hotkeysPerRow = 4)
+    {
+        var prefix = locPrefix.TrimEnd('.');
+        return ConfigureControlsPane("controls", $"{prefix}.overlay.controls_title", controlsPerRow)
+            .ConfigureHotkeysPane("hotkeys", $"{prefix}.overlay.hotkeys_title", hotkeysPerRow);
     }
 
     /// <summary>构建不可变的 <see cref="RotationUi"/> 声明。</summary>

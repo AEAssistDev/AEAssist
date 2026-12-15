@@ -4,19 +4,30 @@ using AEAssist4.Jobs.Warrior;
 
 namespace AEAssist.ACR.WarriorAI;
 
+/// <summary>战士轻量调试遥测快照：记录兽魂、战场风暴、原初解放、战嚎与守护姿态状态。</summary>
+internal readonly record struct WarriorDebugMetrics(
+    byte Beast,
+    long TempestRemainingMs,
+    byte ReleaseStacks,
+    long InnerReleaseCooldownMs,
+    uint InfuriateCharges,
+    bool HasDefiance);
+
 /// <summary>
 /// 战士独立调试面板：继承 <see cref="PriorityDebugPanelBase"/>，展示兽魂进度条、战场风暴、
 /// 原初解放/战嚎/守护姿态及近期决策轨迹。
 /// </summary>
 internal sealed class WarriorDebugPanel : PriorityDebugPanelBase
 {
-    private readonly WarriorDebugState _state;
+    internal static readonly Func<ICombatFrame, WarriorDebugMetrics> Sampler = Sample;
+
+    private readonly AcrDebugMonitor<WarriorDebugMetrics> _monitor;
 
     /// <summary>创建战士调试面板实例。</summary>
-    public WarriorDebugPanel(WarriorDebugState state)
+    public WarriorDebugPanel(AcrDebugMonitor<WarriorDebugMetrics> monitor)
         : base(traceCapacity: 24)
     {
-        _state = state;
+        _monitor = monitor;
     }
 
     /// <inheritdoc />
@@ -34,40 +45,49 @@ internal sealed class WarriorDebugPanel : PriorityDebugPanelBase
     /// <inheritdoc />
     protected override string SwitchesHeaderKey => "ai.war.debug.switches";
 
+    /// <summary>从当前战斗帧采样战士调试指标（零堆分配静态采样）。</summary>
+    internal static WarriorDebugMetrics Sample(ICombatFrame frame)
+    {
+        var release = FrameQuery.Status(frame, frame.Player.ObjectId, WarriorJobFacts.ReleaseStatus);
+        return new(
+            Beast: frame.JobGauge?.Warrior?.Beast ?? 0,
+            TempestRemainingMs: Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, WarriorJobFacts.TempestStatus) ?? 0),
+            ReleaseStacks: release is { RemainingMs: null or > 0 } ? release.Value.Stacks ?? 1 : (byte)0,
+            InnerReleaseCooldownMs: Math.Max(0, FrameQuery.Action(frame, WarriorActions.Burst.Key)?.CooldownRemainingMs ?? 0),
+            InfuriateCharges: FrameQuery.Action(frame, WarriorActions.Infuriate.Key)?.CurrentCharges ?? 0,
+            HasDefiance: FrameQuery.Status(frame, frame.Player.ObjectId, WarriorJobFacts.DefianceStatus) is not null);
+    }
+
     /// <inheritdoc />
     protected override void PopulateSnapshot(IAcrPanelContext context, PriorityDebugSnapshot snapshot)
     {
+        var m = _monitor.Metrics;
+
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.war.debug.bar_beast"),
-            Math.Clamp(_state.Beast / (float)WarriorJobFacts.BeastCap, 0f, 1f),
-            $"{_state.Beast}/{WarriorJobFacts.BeastCap}"));
+            Math.Clamp(m.Beast / (float)WarriorJobFacts.BeastCap, 0f, 1f),
+            $"{m.Beast}/{WarriorJobFacts.BeastCap}"));
 
-        var tempestText = _state.TempestRemainingMs > 0
-            ? context.Resolve("ai.war.debug.sec", _state.TempestRemainingMs / 1000.0)
+        var tempestText = m.TempestRemainingMs > 0
+            ? context.Resolve("ai.war.debug.sec", m.TempestRemainingMs / 1000.0)
             : context.Resolve("ai.war.debug.inactive");
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.war.debug.tempest"), tempestText, _state.TempestRemainingMs > 0));
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.war.debug.tempest"), tempestText, m.TempestRemainingMs > 0));
 
-        var releaseText = _state.ReleaseStacks > 0
-            ? context.Resolve("ai.war.debug.stacks", _state.ReleaseStacks)
-            : _state.InnerReleaseCooldownMs <= 0
+        var releaseText = m.ReleaseStacks > 0
+            ? context.Resolve("ai.war.debug.stacks", m.ReleaseStacks)
+            : m.InnerReleaseCooldownMs <= 0
                 ? context.Resolve("ai.war.debug.ready")
-                : context.Resolve("ai.war.debug.cd_sec", _state.InnerReleaseCooldownMs / 1000.0);
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.war.debug.release"), releaseText, _state.ReleaseStacks > 0));
+                : context.Resolve("ai.war.debug.cd_sec", m.InnerReleaseCooldownMs / 1000.0);
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.war.debug.release"), releaseText, m.ReleaseStacks > 0));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.war.debug.infuriate"),
-            context.Resolve("ai.war.debug.charges_fmt", _state.InfuriateCharges)));
+            context.Resolve("ai.war.debug.charges_fmt", m.InfuriateCharges)));
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.war.debug.defiance"),
-            context.Resolve(_state.HasDefiance ? "ai.war.debug.state_on" : "ai.war.debug.state_off"),
-            _state.HasDefiance));
+            context.Resolve(m.HasDefiance ? "ai.war.debug.state_on" : "ai.war.debug.state_off"),
+            m.HasDefiance));
 
-        snapshot.Switches.Add(new DebugSwitchEntry(
-            "war-trace-capture",
-            context.Resolve("ai.war.debug.switch_trace"),
-            !_state.TraceCapturePaused,
-            enabled => _state.TraceCapturePaused = !enabled));
-
-        snapshot.CaptureTrace(_state.Trace);
+        AddTraceSwitch(context, snapshot, _monitor, "war-trace-capture", "ai.war.debug.switch_trace");
     }
 }

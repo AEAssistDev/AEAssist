@@ -28,33 +28,33 @@ internal static class WhiteMageDamage
 
     private static readonly PriorityRule<DamageContext>[] GcdRules =
     [
-        new("glare4-rescue", static (in ctx) =>
+        new("whm.gcd.glare4-rescue", static (in ctx) =>
             ctx.GlareExpiring ? IntentBuild.Gcd(GlareIV.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
-        new("misery", static (in ctx) =>
+        new("whm.gcd.misery", static (in ctx) =>
             ctx.MiseryValue >= Math.Max(ctx.GlareValue, ctx.HolyPotency) && ctx.MiseryValue > 0 && !ctx.HoldMisery
                 ? IntentBuild.Gcd(Misery.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("dot-primary", static (in ctx) =>
+        new("whm.gcd.dot-primary", static (in ctx) =>
             ctx.ShouldRefreshPrimaryDot
                 ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("glare4", static (in ctx) =>
+        new("whm.gcd.glare4", static (in ctx) =>
             ctx.GlareValue >= ctx.HolyPotency && ctx.GlareValue > 0
                 ? IntentBuild.Gcd(GlareIV.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("dot-secondary", static (in ctx) =>
+        new("whm.gcd.dot-secondary", static (in ctx) =>
             ctx.HasSecondaryDotTarget
                 ? IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(ctx.SecondaryDotTargetId))
                 : ResolverResult.NoDecision),
-        new("lily-blood-feed", static (in ctx) =>
+        new("whm.gcd.lily-blood-feed", static (in ctx) =>
             ctx.ShouldSpendLilyForBlood
                 ? ctx.SelectLilySpell()
                 : ResolverResult.NoDecision),
-        new("holy", static (in ctx) =>
+        new("whm.gcd.holy", static (in ctx) =>
             ctx.CanHoly ? IntentBuild.Gcd(Holy.Key, ActionTarget.Self) : ResolverResult.NoDecision),
-        new("filler", static (in ctx) =>
+        new("whm.gcd.filler", static (in ctx) =>
             ctx.CanCastFiller ? IntentBuild.Gcd(Filler.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
-        new("dot-movement", static (in ctx) =>
+        new("whm.gcd.dot-movement", static (in ctx) =>
             ctx.ShouldRefreshMovementDot
                 ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
@@ -67,7 +67,8 @@ internal static class WhiteMageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool allowLilyForDamage,
-        bool dungeonSaveBurst = true)
+        bool dungeonSaveBurst,
+        out string? ruleId)
     {
         var self = frame.Player.ObjectId;
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
@@ -80,7 +81,10 @@ internal static class WhiteMageDamage
         if (!hasTarget)
         {
             if (canHoly)
+            {
+                ruleId = "whm.gcd.holy";
                 return IntentBuild.Gcd(Holy.Key, ActionTarget.Self);
+            }
 
             // 不可选中停手期（仅限战斗中）：提前消耗百合攒血百合，零损失进入下一波爆发。
             if (allowLilyForDamage && frame.Encounter.InCombat == true
@@ -89,11 +93,18 @@ internal static class WhiteMageDamage
                 && gauge is { Lily: > 0, BloodLily: < LilyCap })
             {
                 if (CanCast(frame, Rapture))
+                {
+                    ruleId = "whm.gcd.lily-blood-feed";
                     return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
+                }
                 if (CanCast(frame, Solace))
+                {
+                    ruleId = "whm.gcd.lily-blood-feed";
                     return IntentBuild.Gcd(Solace.Key, ActionTarget.Self);
+                }
             }
 
+            ruleId = null;
             return ResolverResult.NoDecision;
         }
 
@@ -185,7 +196,7 @@ internal static class WhiteMageDamage
             canCastFiller,
             shouldRefreshMovementDot);
 
-        return PriorityChain.Evaluate(GcdRules, in ctx, out _);
+        return PriorityChain.Evaluate(GcdRules, in ctx, out ruleId);
     }
 
     public static ResolverResult Ogcd(
@@ -193,7 +204,8 @@ internal static class WhiteMageDamage
         byte level,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool dungeonSaveBurst = true)
+        bool dungeonSaveBurst,
+        out string? ruleId)
     {
         var hasTarget = AttackTarget(frame, out var target, out _);
         var saveBurstOnDyingTrash = false;
@@ -212,10 +224,18 @@ internal static class WhiteMageDamage
             && timeline.NextDowntimeInMs(timelineNowMs) > 2500
             && (level < SacredSightLevel || target is not ({ IsBoss: true } or { IsDummy: true })
                 || frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerPresenceMs)))
+        {
+            ruleId = "whm.ogcd.presence";
             return IntentBuild.Ogcd(Presence.Key, target: ActionTarget.Self);
+        }
 
         if (!saveBurstOnDyingTrash && Ready(frame, Assize) && CountHits(frame, frame.Player.PositionYalms, AssizeRadius) > 0)
+        {
+            ruleId = "whm.ogcd.assize";
             return IntentBuild.Ogcd(Assize.Key, target: ActionTarget.Self);
+        }
+
+        ruleId = null;
         return ResolverResult.NoDecision;
     }
 

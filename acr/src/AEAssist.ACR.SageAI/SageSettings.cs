@@ -35,8 +35,7 @@ internal static class SageSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.sge.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.sge.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.sge", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 Heal,
                 "ai.sge.heal", // 自动治疗
@@ -69,40 +68,40 @@ internal static class SageSettings
                 sectionKey: "ai.sge.section.combat", // 战斗控制
                 descriptionKey: "ai.sge.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyKerachole,
                 "ai.sge.hotkey.kerachole", // 坚角清汁
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyKerachole),
-                iconActionId: SageActions.Kerachole.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                SageActions.Kerachole.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyHolos,
                 "ai.sge.hotkey.holos", // 整体论
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyHolos),
-                iconActionId: SageActions.Holos.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                SageActions.Holos.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyPanhaima,
                 "ai.sge.hotkey.panhaima", // 泛输血
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyPanhaima),
-                iconActionId: SageActions.Panhaima.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                SageActions.Panhaima.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySurecast,
                 "ai.sge.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: SageActions.Surecast.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic healing")
-            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Silence automatic healing while keeping Kardia, damage, and Esuna")
+                SageActions.Surecast.CanonicalId)
+            .AddBoolMutations(
+                MutHealOn,
+                MutHealOff,
+                Heal,
+                "Enable automatic healing",
+                "Silence automatic healing while keeping Kardia, damage, and Esuna")
             .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna")
             .AddMutation(MutAutoKardiaOn, AutoKardia, SettingValue.FromBool(true), "Enable automatic Kardia assignment")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and DoTs on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst and DoTs on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutHealOff,

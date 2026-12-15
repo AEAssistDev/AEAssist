@@ -40,8 +40,8 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
-        var debugState = new WarriorDebugState();
-        var debugPanel = new WarriorDebugPanel(debugState);
+        var monitor = new AcrDebugMonitor<WarriorDebugMetrics>();
+        var debugPanel = new WarriorDebugPanel(monitor);
         var policy = new WarriorPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
@@ -66,7 +66,7 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
-                debugState.Reset();
+                monitor.Reset();
                 policy.Reset();
                 motion.Reset();
                 motionObserved = false;
@@ -75,38 +75,38 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             {
                 _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
-                debugState.Observe(frame);
+                monitor.Observe(frame, WarriorDebugPanel.Sampler);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "warrior-pull", (frame, context) =>
             {
-                var result = WarriorEnmity.Pull(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "war-pull", in result);
+                var result = TankDungeonEnmity.Pull(frame, context, in WarriorPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "war-pull", in result);
                 return result;
             })
             .Resolver(ResolverLane.Always, "warrior-idle-enmity-ogcd", (frame, context) =>
             {
-                var result = WarriorEnmity.IdleOgcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "war-idle-enmity", in result);
+                var result = TankDungeonEnmity.IdleOgcd(frame, context, in WarriorPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, "war-idle-enmity", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "warrior-enmity-gcd", (frame, context) =>
             {
-                var result = WarriorEnmity.Gcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "war-enmity-gcd", in result);
+                var result = TankDungeonEnmity.Gcd(frame, context, in WarriorPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "war-enmity-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "warrior-gcd", (frame, context) =>
             {
-                var result = policy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "war-gcd", in result);
+                var result = policy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "war-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "warrior-ogcd", (frame, context) =>
             {
-                var result = policy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "war-ogcd", in result);
+                var result = policy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "war-ogcd", in result);
                 return result;
             });
     }

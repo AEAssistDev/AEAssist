@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Dancer;
 
@@ -26,7 +27,8 @@ public sealed class DancerPackageEntry : IRoutinePackage, ICombatRoutinePackageH
 
         var policy = new DancerPolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new DancerTargeting(policy);
-        var debugPanel = new DancerDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<DancerDebugMetrics>();
+        var debugPanel = new DancerDebugPanel(debugMonitor);
         return Rotation.Create()
             .ActionCatalog(DancerActions.Catalog)
             .Ui(DancerSettings.Ui)
@@ -39,14 +41,42 @@ public sealed class DancerPackageEntry : IRoutinePackage, ICombatRoutinePackageH
             .Plans([DancerOpener.Build()])
             .AoeTargeting(targeting.Select)
             .Mitigation(DancerMitigation.Select)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
-            .Resolver(ResolverLane.Pull, "dancer-pull", (frame, context) => policy.Pull(frame, context))
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                policy.Observe(frame);
+                debugMonitor.Observe(frame, DancerDebugPanel.SampleMetrics);
+            })
+            .Resolver(ResolverLane.Pull, "dancer-pull", (frame, context) =>
+            {
+                var result = policy.Pull(frame, context);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "dnc-pull", in result);
+                return result;
+            })
             .Resolver(ResolverLane.Always, "dancer-idle-ogcd", (frame, context) =>
-                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Gcd, "dancer-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "dancer-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            {
+                if (frame.ExecutionWindow is not { CanSubmitOgcd: false, CanSubmitIdleOgcd: true })
+                    return ResolverResult.NoDecision;
+                var result = policy.IdleOgcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, ruleId ?? "dnc-idle-ogcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "dancer-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "dnc-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "dancer-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "dnc-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

@@ -27,7 +27,8 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
 
         var policy = new RedMagePolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new RedMageTargeting(policy);
-        var debugPanel = new RedMageDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<RedMageDebugMetrics>();
+        var debugPanel = new RedMageDebugPanel(debugMonitor);
         return Rotation.Create()
             .ActionCatalog(RedMageActions.Catalog)
             .Ui(RedMageSettings.Ui)
@@ -38,7 +39,11 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Plans([RedMageOpener.Build()])
             .AoeTargeting(targeting.Select)
             .Mitigation(RedMageMitigation.Select)
-            .OnEnter(_ => policy.Reset())
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
             .OnUpdate((frame, context) =>
             {
                 policy.CustomOpener = RedMagePolicy.ReadBoolSetting(context, RedMageSettings.AutoPull)
@@ -54,12 +59,28 @@ public sealed class RedMagePackageEntry : IRoutinePackage, ICombatRoutinePackage
                     RedMagePolicy.ReadBoolSetting(context, RedMageSettings.Heal, false),
                     RedMagePolicy.ReadFloatSetting(context, RedMageSettings.HealThreshold, RedMageSettings.DefaultHealThreshold));
                 policy.Observe(frame);
+                debugMonitor.Observe(frame, RedMageDebugPanel.SampleMetrics);
             })
             .Resolver(ResolverLane.Always, "redmage-idle-ogcd", (frame, context) =>
-                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Gcd, "redmage-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "redmage-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            {
+                if (frame.ExecutionWindow is not { CanSubmitOgcd: false, CanSubmitIdleOgcd: true })
+                    return ResolverResult.NoDecision;
+                var result = policy.IdleOgcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, ruleId ?? "rdm-idle-ogcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "redmage-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "rdm-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "redmage-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "rdm-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

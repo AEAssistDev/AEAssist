@@ -36,8 +36,7 @@ internal static class SamuraiSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.sam.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.sam.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.sam")
             .AddToggle(
                 AutoTrueNorth,
                 "ai.sam.auto_true_north", // 自动真北覆盖月光/花车身位
@@ -76,39 +75,35 @@ internal static class SamuraiSettings
                 defaultValue: true,
                 sectionKey: "ai.sam.section.combat", // 战斗控制
                 descriptionKey: "ai.sam.hold_gyoten_moving_hint")
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyFeint,
                 "ai.sam.hotkey.feint", // 牵制
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, SamuraiCommands.CommandFeint),
-                iconActionId: Feint.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                Feint.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTengentsu,
                 "ai.sam.hotkey.tengentsu", // 心眼 / 天眼通
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, SamuraiCommands.CommandTengentsu),
-                iconActionId: ThirdEye.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ThirdEye.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTrueNorth,
                 "ai.sam.hotkey.true_north", // 真北
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, SamuraiCommands.CommandTrueNorth),
-                iconActionId: TrueNorth.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                TrueNorth.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArmsLength,
                 "ai.sam.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, SamuraiCommands.CommandAntiKb),
-                iconActionId: ArmsLength.CanonicalId,
-                includeInOverlay: true)
+                ArmsLength.CanonicalId)
             .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable automatic True North for Gekko and Kasha positionals")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable automatic countdown Enpi pull")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and Higanbana on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst and Higanbana on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutHoldGyotenMovingOn, HoldGyotenWhileMoving, SettingValue.FromBool(true), "Hold Gyoten while moving")
             .AddPreset(
                 PresetHighEnd,

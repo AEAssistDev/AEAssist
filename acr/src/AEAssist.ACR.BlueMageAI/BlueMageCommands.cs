@@ -14,30 +14,20 @@ internal static class BlueMageCommands
     public const string CommandExuviation = "util.cleanse.exuviation";
     public const string CommandSurecast = "util.anti_kb";
 
-    public static readonly CommandSpec SpecAddle = new(
-        "Apply Addle on the current hostile target within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.addle\");");
+    public static readonly CommandSpec SpecAddle = AcrCommonCommands.MitigationSpec(
+        "Apply Addle on the current hostile target within the next oGCD weave window.", CommandAddle);
 
-    public static readonly CommandSpec SpecGobskin = new(
-        "Cast Gobskin to apply a party-wide barrier around the player.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.gobskin\");");
+    public static readonly CommandSpec SpecGobskin = AcrCommonCommands.MitigationSpec(
+        "Cast Gobskin to apply a party-wide barrier around the player.", CommandGobskin);
 
-    public static readonly CommandSpec SpecDiamondback = new(
-        "Cast Diamondback for 90% self damage reduction and knockback immunity.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.diamondback\");");
+    public static readonly CommandSpec SpecDiamondback = AcrCommonCommands.MitigationSpec(
+        "Cast Diamondback for 90% self damage reduction and knockback immunity.", CommandDiamondback);
 
-    public static readonly CommandSpec SpecExuviation = new(
-        "Cast Exuviation to heal and cleanse one dispellable debuff from nearby allies.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.cleanse.exuviation\");");
+    public static readonly CommandSpec SpecExuviation = AcrCommonCommands.UtilitySpec(
+        "Cast Exuviation to heal and cleanse one dispellable debuff from nearby allies.", CommandExuviation);
 
-    public static readonly CommandSpec SpecSurecast = new(
-        "Activate Surecast for knockback immunity and uninterrupted spellcasting.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+    public static readonly CommandSpec SpecSurecast = AcrCommonCommands.UtilitySpec(
+        "Activate Surecast for knockback immunity and uninterrupted spellcasting.", CommandSurecast);
 
     public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
         BlueMagePolicy.TryLevel(frame, out _)
@@ -54,12 +44,7 @@ internal static class BlueMageCommands
         SelfGcd(frame, Exuviation);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Surecast);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
-        BlueMagePolicy.TryLevel(frame, out _)
-            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
-            : NamedCommandResult.Rejected;
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.BlueMage, MinLevel, MaxLevel);
 
     private static NamedCommandResult SelfGcd(ICombatFrame frame, in ActionCatalogEntry action)
     {

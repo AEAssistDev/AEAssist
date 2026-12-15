@@ -14,25 +14,21 @@ internal static class ReaperCommands
     public const string CommandUtilTrueNorth = "util.true_north";
     public const string CommandUtilAntiKb = "util.anti_kb";
 
-    public static readonly CommandSpec SpecMitPartyFeint = new(
+    public static readonly CommandSpec SpecMitPartyFeint = AcrCommonCommands.MitigationSpec(
         "Cast Feint on the current attack target to reduce physical and magical damage dealt.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.feint\");");
+        CommandMitPartyFeint);
 
-    public static readonly CommandSpec SpecMitSelfArcaneCrest = new(
+    public static readonly CommandSpec SpecMitSelfArcaneCrest = AcrCommonCommands.MitigationSpec(
         "Cast Arcane Crest for a 10% max-HP barrier (evolves to Crest of Time Returned at Lv84+).",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.arcane_crest\");");
+        CommandMitSelfArcaneCrest);
 
-    public static readonly CommandSpec SpecUtilTrueNorth = new(
+    public static readonly CommandSpec SpecUtilTrueNorth = AcrCommonCommands.UtilitySpec(
         "Cast True North to ignore positional requirements for 10s.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.true_north\");");
+        CommandUtilTrueNorth);
 
-    public static readonly CommandSpec SpecUtilAntiKb = new(
+    public static readonly CommandSpec SpecUtilAntiKb = AcrCommonCommands.UtilitySpec(
         "Cast Arm's Length to gain knockback immunity.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        CommandUtilAntiKb);
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
@@ -46,7 +42,7 @@ internal static class ReaperCommands
     }
 
     public static NamedCommandResult MitSelfArcaneCrest(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArcaneCrest, ArcaneCrestLevel);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArcaneCrest, JobId.Reaper, ArcaneCrestLevel, MaxLevel);
 
     public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
     {
@@ -60,16 +56,5 @@ internal static class ReaperCommands
     }
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength, ArmsLengthLevel);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel)
-    {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, MinLevel, MaxLevel, out var level)
-            || level < requiredLevel)
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in action);
-    }
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, JobId.Reaper, ArmsLengthLevel, MaxLevel);
 }

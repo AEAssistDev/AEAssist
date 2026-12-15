@@ -22,12 +22,12 @@ internal static class AstrologianHealing
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
-        AstrologianParty party,
+        HealerPartySnapshot party,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
-        var lowestHeal = party.LowestHeal;
+        var lowestHeal = party.LowestWithoutLivingDead;
         if (party.WalkingDead is { } walkingDead)
             return Single(frame, walkingDead);
         if (lowestHeal is { Hp: <= EmergencyGcdHp } emergency)
@@ -90,7 +90,7 @@ internal static class AstrologianHealing
 
     public static ResolverResult? Ogcd(
         ICombatFrame frame,
-        AstrologianParty party,
+        HealerPartySnapshot party,
         bool heal,
         AstrologianStar star,
         AcrTimelineView? timeline = null,
@@ -102,7 +102,7 @@ internal static class AstrologianHealing
             return null;
 
         var self = frame.Player.ObjectId;
-        var lowestHeal = party.LowestHeal;
+        var lowestHeal = party.LowestWithoutLivingDead;
         var incomingParty = HealerThreatQuery.HasIncomingPartyDamage(frame, timeline, timelineNowMs, 12_000, out var partyImpactMs, out var partyKind, out var partySeverity);
         var imminentParty = incomingParty && partyImpactMs <= 4_500;
         var hurt = party.HurtNearPlayer(GroupHealRadius, GroupAbilityHp);
@@ -311,7 +311,52 @@ internal static class AstrologianHealing
         return resolvedId != LordOfCrownsId && frame.JobGauge?.Astrologian?.CrownCard == AstrologianCard.Lady;
     }
 
-    private static ResolverResult? TryPlaySupportCard(ICombatFrame frame, in AstrologianParty.Ally ally)
+    /// <summary>
+    /// 按 7.5x 规则选择太阳神之衡（近战/坦克优先）或战争神之枪（远程/法系优先）的目标；无符合队友时回退自身。
+    /// </summary>
+    public static ActionTarget SelectOffensiveCardTarget(ICombatFrame frame, bool preferRanged, uint buffStatusId)
+    {
+        ulong bestId = 0;
+        var bestScore = -1;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (!HealerPartySnapshot.InReach(frame, member, HealRange))
+                continue;
+
+            var roleScore = preferRanged
+                ? member.Role switch
+                {
+                    JobRole.MagicDps => 50,
+                    JobRole.RangedDps => 45,
+                    JobRole.MeleeDps => 25,
+                    JobRole.Tank => 20,
+                    JobRole.Healer => 15,
+                    _ => 10
+                }
+                : member.Role switch
+                {
+                    JobRole.MeleeDps => 50,
+                    JobRole.Tank => 45,
+                    JobRole.MagicDps => 25,
+                    JobRole.RangedDps => 20,
+                    JobRole.Healer => 15,
+                    _ => 10
+                };
+
+            var alreadyBuffed = HasStatus(frame, member.ObjectId, buffStatusId);
+            var score = roleScore + (alreadyBuffed ? 0 : 100);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                bestId = member.ObjectId;
+            }
+        }
+
+        return bestId != 0 ? ActionTarget.ForObjectId(bestId) : ActionTarget.Self;
+    }
+
+    private static ResolverResult? TryPlaySupportCard(ICombatFrame frame, in HealerAlly ally)
     {
         if (Ready(frame, PlayII))
         {
@@ -330,7 +375,7 @@ internal static class AstrologianHealing
         return null;
     }
 
-    private static ResolverResult? Single(ICombatFrame frame, AstrologianParty.Ally ally)
+    private static ResolverResult? Single(ICombatFrame frame, in HealerAlly ally)
     {
         var target = ally.Target(frame);
         if (FrameQuery.CannotHardcast(frame)

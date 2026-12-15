@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Monk;
 
@@ -29,7 +30,8 @@ public sealed class MonkPackageEntry : IRoutinePackage, ICombatRoutinePackageHos
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         var policy = new MonkPolicy(_host?.Services.Get<ICombatTimeline>());
-        var debugPanel = new MonkDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<MonkDebugMetrics>();
+        var debugPanel = new MonkDebugPanel(debugMonitor);
 
         return Rotation.Create()
             .ActionCatalog(MonkActions.Catalog)
@@ -42,21 +44,29 @@ public sealed class MonkPackageEntry : IRoutinePackage, ICombatRoutinePackageHos
             .Command("util.true_north", MonkCommands.UtilTrueNorth, MonkCommands.SpecTrueNorth)
             .Command("util.anti_kb", MonkCommands.UtilAntiKb, MonkCommands.SpecArmsLength)
             .Mitigation(MonkMitigation.Select)
-            .OnEnter(_ => policy.Reset())
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
             .OnUpdate((frame, context) =>
             {
                 policy.Observe(frame);
-                try
-                {
-                    context.SetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
-                }
-                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
-                {
-                    // 最小测试上下文未挂载命名值面时静默跳过。
-                }
+                debugMonitor.Observe(frame, MonkDebugPanel.Sample);
+                context.TrySetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
             })
             .Resolver(ResolverLane.Pull, "monk-pull", (frame, context) => policy.Pull(frame, context))
-            .Resolver(ResolverLane.Gcd, "monk-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "monk-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            .Resolver(ResolverLane.Gcd, "monk-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "mnk-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "monk-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "mnk-ogcd", in result);
+                return result;
+            });
     }
 }

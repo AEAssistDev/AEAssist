@@ -8,20 +8,14 @@ namespace AEAssist.ACR.RedMageAI;
 /// <summary>赤魔法师统一控制面减伤与防击退命名命令。</summary>
 internal static class RedMageCommands
 {
-    public static readonly CommandSpec SpecAddle = new(
-        "Cast Addle on the current hostile target for 10% magic and 5% physical damage reduction.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.addle\");");
+    public static readonly CommandSpec SpecAddle = AcrCommonCommands.MitigationSpec(
+        "Cast Addle on the current hostile target for 10% magic and 5% physical damage reduction.", "mit.party.addle");
 
-    public static readonly CommandSpec SpecMagickBarrier = new(
-        "Cast Magick Barrier to reduce party magic damage taken by 10% and boost healing received by 5%.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.magick_barrier\");");
+    public static readonly CommandSpec SpecMagickBarrier = AcrCommonCommands.MitigationSpec(
+        "Cast Magick Barrier to reduce party magic damage taken by 10% and boost healing received by 5%.", "mit.party.magick_barrier");
 
-    public static readonly CommandSpec SpecAntiKb = new(
-        "Cast Surecast for knockback and draw-in immunity.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+    public static readonly CommandSpec SpecAntiKb = AcrCommonCommands.UtilitySpec(
+        "Cast Surecast for knockback and draw-in immunity.", "util.anti_kb");
 
     public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
         RedMagePolicy.TryState(frame, out _, out _)
@@ -29,13 +23,8 @@ internal static class RedMageCommands
             : NamedCommandResult.Rejected;
 
     public static NamedCommandResult MitPartyMagickBarrier(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, MagickBarrier);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, MagickBarrier, JobId.RedMage, MinLevel, MaxLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Surecast);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
-        RedMagePolicy.TryState(frame, out _, out _)
-            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
-            : NamedCommandResult.Rejected;
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.RedMage, MinLevel, MaxLevel);
 }

@@ -4,19 +4,34 @@ using AEAssist4.Jobs.DarkKnight;
 
 namespace AEAssist.ACR.DarkKnightAI;
 
+/// <summary>暗黑骑士轻量调试遥测快照：记录暗血、暗技、暗黑、掠影、血乱、暗影使者与深恶痛绝。</summary>
+internal readonly record struct DarkKnightDebugMetrics(
+    byte Blood,
+    bool HasDarkArts,
+    long DarksideRemainingMs,
+    long ShadowRemainingMs,
+    DarkKnightDeliriumStep DeliriumStep,
+    byte DeliriumStacks,
+    long DeliriumCooldownMs,
+    long LivingShadowCooldownMs,
+    uint ShadowbringerCharges,
+    bool HasGrit);
+
 /// <summary>
 /// 暗黑骑士独立调试面板：继承 <see cref="PriorityDebugPanelBase"/>，展示暗血进度条、暗黑与掠影时长、
 /// 血乱/暗技/暗影使者/深恶痛绝及近期决策轨迹。
 /// </summary>
 internal sealed class DarkKnightDebugPanel : PriorityDebugPanelBase
 {
-    private readonly DarkKnightDebugState _state;
+    internal static readonly Func<ICombatFrame, DarkKnightDebugMetrics> Sampler = Sample;
+
+    private readonly AcrDebugMonitor<DarkKnightDebugMetrics> _monitor;
 
     /// <summary>创建暗黑骑士调试面板实例。</summary>
-    public DarkKnightDebugPanel(DarkKnightDebugState state)
+    public DarkKnightDebugPanel(AcrDebugMonitor<DarkKnightDebugMetrics> monitor)
         : base(traceCapacity: 24)
     {
-        _state = state;
+        _monitor = monitor;
     }
 
     /// <inheritdoc />
@@ -34,53 +49,72 @@ internal sealed class DarkKnightDebugPanel : PriorityDebugPanelBase
     /// <inheritdoc />
     protected override string SwitchesHeaderKey => "ai.drk.debug.switches";
 
+    /// <summary>从当前战斗帧采样暗黑骑士调试指标（零堆分配静态采样）。</summary>
+    internal static DarkKnightDebugMetrics Sample(ICombatFrame frame)
+    {
+        var gauge = frame.JobGauge?.DarkKnight;
+        var delirium = FrameQuery.Status(frame, frame.Player.ObjectId, DarkKnightJobFacts.Delirium3836Status)
+            ?? FrameQuery.Status(frame, frame.Player.ObjectId, DarkKnightJobFacts.Delirium1972Status);
+
+        return new(
+            Blood: gauge?.Blood ?? 0,
+            HasDarkArts: gauge?.HasDarkArts ?? false,
+            DarksideRemainingMs: Math.Max(0L, gauge?.DarksideRemainingMs ?? 0L),
+            ShadowRemainingMs: Math.Max(0L, gauge?.ShadowRemainingMs ?? 0L),
+            DeliriumStep: gauge?.DeliriumStep ?? DarkKnightDeliriumStep.ScarletDelirium,
+            DeliriumStacks: delirium is { RemainingMs: null or > 0 } ? delirium.Value.Stacks ?? 1 : (byte)0,
+            DeliriumCooldownMs: Math.Max(0L, FrameQuery.Action(frame, DarkKnightActions.BloodWeapon.Key)?.CooldownRemainingMs ?? 0L),
+            LivingShadowCooldownMs: Math.Max(0L, FrameQuery.Action(frame, DarkKnightActions.LivingShadow.Key)?.CooldownRemainingMs ?? 0L),
+            ShadowbringerCharges: FrameQuery.Action(frame, DarkKnightActions.Shadowbringer.Key)?.CurrentCharges ?? 0u,
+            HasGrit: FrameQuery.Status(frame, frame.Player.ObjectId, DarkKnightJobFacts.GritStatus) is not null);
+    }
+
     /// <inheritdoc />
     protected override void PopulateSnapshot(IAcrPanelContext context, PriorityDebugSnapshot snapshot)
     {
+        var m = _monitor.Metrics;
+
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.drk.debug.bar_blood"),
-            Math.Clamp(_state.Blood / (float)DarkKnightJobFacts.BloodCap, 0f, 1f),
-            $"{_state.Blood}/{DarkKnightJobFacts.BloodCap}"));
+            Math.Clamp(m.Blood / (float)DarkKnightJobFacts.BloodCap, 0f, 1f),
+            $"{m.Blood}/{DarkKnightJobFacts.BloodCap}"));
 
-        var darksideText = _state.DarksideRemainingMs > 0
-            ? context.Resolve("ai.drk.debug.sec", _state.DarksideRemainingMs / 1000.0)
+        var darksideText = m.DarksideRemainingMs > 0
+            ? context.Resolve("ai.drk.debug.sec", m.DarksideRemainingMs / 1000.0)
             : context.Resolve("ai.drk.debug.inactive");
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.drk.debug.darkside"), darksideText, _state.DarksideRemainingMs > 0));
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.drk.debug.darkside"), darksideText, m.DarksideRemainingMs > 0));
 
-        var shadowText = _state.ShadowRemainingMs > 0
-            ? context.Resolve("ai.drk.debug.sec", _state.ShadowRemainingMs / 1000.0)
-            : _state.LivingShadowCooldownMs <= 0
-                ? context.Resolve("ai.drk.debug.ready")
-                : context.Resolve("ai.drk.debug.cd_sec", _state.LivingShadowCooldownMs / 1000.0);
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.drk.debug.living_shadow"), shadowText, _state.ShadowRemainingMs > 0));
+        AddActiveOrCooldownMetric(
+            context,
+            snapshot,
+            "ai.drk.debug.living_shadow",
+            m.ShadowRemainingMs,
+            m.LivingShadowCooldownMs,
+            "ai.drk.debug.sec",
+            "ai.drk.debug.ready",
+            "ai.drk.debug.cd_sec");
 
-        var deliriumText = _state.DeliriumStacks > 0
-            ? context.Resolve("ai.drk.debug.stacks_step", _state.DeliriumStacks, (byte)_state.DeliriumStep)
-            : _state.DeliriumCooldownMs <= 0
+        var deliriumText = m.DeliriumStacks > 0
+            ? context.Resolve("ai.drk.debug.stacks_step", m.DeliriumStacks, (byte)m.DeliriumStep)
+            : m.DeliriumCooldownMs <= 0
                 ? context.Resolve("ai.drk.debug.ready")
-                : context.Resolve("ai.drk.debug.cd_sec", _state.DeliriumCooldownMs / 1000.0);
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.drk.debug.delirium"), deliriumText, _state.DeliriumStacks > 0));
+                : context.Resolve("ai.drk.debug.cd_sec", m.DeliriumCooldownMs / 1000.0);
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.drk.debug.delirium"), deliriumText, m.DeliriumStacks > 0));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.drk.debug.dark_arts"),
-            context.Resolve(_state.HasDarkArts ? "ai.drk.debug.state_on" : "ai.drk.debug.state_off"),
-            _state.HasDarkArts));
+            context.Resolve(m.HasDarkArts ? "ai.drk.debug.state_on" : "ai.drk.debug.state_off"),
+            m.HasDarkArts));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.drk.debug.shadowbringer"),
-            context.Resolve("ai.drk.debug.charges_fmt", _state.ShadowbringerCharges)));
+            context.Resolve("ai.drk.debug.charges_fmt", m.ShadowbringerCharges)));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.drk.debug.grit"),
-            context.Resolve(_state.HasGrit ? "ai.drk.debug.state_on" : "ai.drk.debug.state_off"),
-            _state.HasGrit));
+            context.Resolve(m.HasGrit ? "ai.drk.debug.state_on" : "ai.drk.debug.state_off"),
+            m.HasGrit));
 
-        snapshot.Switches.Add(new DebugSwitchEntry(
-            "drk-trace-capture",
-            context.Resolve("ai.drk.debug.switch_trace"),
-            !_state.TraceCapturePaused,
-            enabled => _state.TraceCapturePaused = !enabled));
-
-        snapshot.CaptureTrace(_state.Trace);
+        AddTraceSwitch(context, snapshot, _monitor, "drk-trace-capture", "ai.drk.debug.switch_trace");
     }
 }

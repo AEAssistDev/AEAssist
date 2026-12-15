@@ -13,20 +13,14 @@ internal static class BlackMageCommands
     public const string CommandMitSelfManaward = "mit.self.manaward";
     public const string CommandUtilAntiKb = "util.anti_kb";
 
-    public static readonly CommandSpec SpecMitPartyAddle = new(
-        "Cast Addle on the current attack target to mitigate magic and physical damage.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.addle\");");
+    public static readonly CommandSpec SpecMitPartyAddle = AcrCommonCommands.MitigationSpec(
+        "Cast Addle on the current attack target to mitigate magic and physical damage.", CommandMitPartyAddle);
 
-    public static readonly CommandSpec SpecMitSelfManaward = new(
-        "Cast Manaward on self for a 30% max-HP damage barrier.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.manaward\");");
+    public static readonly CommandSpec SpecMitSelfManaward = AcrCommonCommands.MitigationSpec(
+        "Cast Manaward on self for a 30% max-HP damage barrier.", CommandMitSelfManaward);
 
-    public static readonly CommandSpec SpecUtilAntiKb = new(
-        "Cast Surecast to gain knockback immunity and uninterruptible casting.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+    public static readonly CommandSpec SpecUtilAntiKb = AcrCommonCommands.UtilitySpec(
+        "Cast Surecast to gain knockback immunity and uninterruptible casting.", CommandUtilAntiKb);
 
     public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
         RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
@@ -34,13 +28,8 @@ internal static class BlackMageCommands
             : NamedCommandResult.Rejected;
 
     public static NamedCommandResult MitSelfManaward(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Manaward);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Manaward, JobId.BlackMage, MinLevel, MaxLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Surecast);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
-        RoutineGuard.TryActiveLevel(frame, JobId.BlackMage, MinLevel, MaxLevel, out _)
-            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
-            : NamedCommandResult.Rejected;
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.BlackMage, MinLevel, MaxLevel);
 }

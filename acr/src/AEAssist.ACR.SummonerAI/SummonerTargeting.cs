@@ -1,4 +1,3 @@
-using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
@@ -15,8 +14,7 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
 
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
-        if (frame.AoeDisabled || frame.Encounter.InCombat != true || targets.Enemies.Length < 2
-            || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+        if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
             || !SummonerPolicy.TryState(frame, out var level, out _))
             return default;
 
@@ -50,32 +48,21 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
             if (candidate.Entity.PositionYalms is not { } position)
                 continue;
 
-            var hits5 = 0;
-            var hits8 = 0;
-            var circle5 = new AoeCircle(position, SplashRadius);
-            var circle8 = new AoeCircle(position, UmbralFlareRadius);
-            foreach (ref readonly var enemy in targets.Enemies.Span)
-            {
-                if (circle5.Contains(enemy))
-                    hits5++;
-                if (circle8.Contains(enemy))
-                    hits8++;
-            }
-
+            var hits5 = AoeTargetingHelper.CountCircleHits(position, SplashRadius, targets.Enemies.Span);
+            var hits8 = AoeTargetingHelper.CountCircleHits(position, UmbralFlareRadius, targets.Enemies.Span);
             if (hits5 < 2 && hits8 < 2)
                 continue;
 
             var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity, hits5, hits8)
-                : policy.PickGcd(frame, candidate.Entity, hits5, hits8, forecast: true);
+                ? policy.PickOgcd(frame, out _, candidate.Entity, hits5, hits8)
+                : policy.PickGcd(frame, out _, candidate.Entity, hits5, hits8, forecast: true);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
-                || !TryFindAreaAction(actions, id, out var action))
+                || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action))
                 continue;
 
-            var damage = new AoeTargetDamage(action.Potency, action.Potency * action.AoeSecondaryPotencyMultiplier);
-            var decision = AoeTargetingQuery.Score(frame, targets, candidate, intent.Intent.ActionKey,
-                new AoeCircle(position, action.AoeRadiusYalms), damage);
+            var decision = AoeTargetingHelper.ScoreCircleSpec(
+                frame, targets, candidate, position, intent.Intent.ActionKey, action);
             if (!AoeTargetingQuery.IsBetter(decision, candidate, best, priority, targets.CurrentTargetObjectId)
                 || !CanAim(frame, candidate.Entity, intent.Intent.ActionKey, action.RangeYalms))
                 continue;
@@ -86,23 +73,6 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
         return best;
     }
 
-    private static bool TryFindAreaAction(IReadOnlyList<SimulatedActionSpec> actions, uint id, out SimulatedActionSpec match)
-    {
-        for (var index = 0; index < actions.Count; index++)
-        {
-            var action = actions[index];
-            if (action.ActionId == id && action.Potency > 0 && action.AoeRadiusYalms > 0)
-            {
-                match = action;
-                return true;
-            }
-        }
-
-        match = default;
-        return false;
-    }
-
     internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key, float maxRange = AttackRange) =>
-        TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && TargetQuery.CanReach(frame, key, candidate, maxRange);
+        AoeTargetingHelper.CanAim(frame, in candidate, key, maxRange);
 }

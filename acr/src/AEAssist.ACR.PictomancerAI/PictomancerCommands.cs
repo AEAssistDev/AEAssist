@@ -13,25 +13,17 @@ internal static class PictomancerCommands
     public const string CommandMitSelfTemperaCoat = "mit.self.tempera_coat";
     public const string CommandUtilAntiKb = "util.anti_kb";
 
-    public static readonly CommandSpec SpecAddle = new(
-        "Cast Addle on the current hostile target for 10% magic and 5% physical damage reduction.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.addle\");");
+    public static readonly CommandSpec SpecAddle = AcrCommonCommands.MitigationSpec(
+        "Cast Addle on the current hostile target for 10% magic and 5% physical damage reduction.", CommandMitPartyAddle);
 
-    public static readonly CommandSpec SpecTemperaGrassa = new(
-        "Break Tempera Coat into Tempera Grassa party barrier, or cast Tempera Coat first when inactive.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.tempera_grassa\");");
+    public static readonly CommandSpec SpecTemperaGrassa = AcrCommonCommands.MitigationSpec(
+        "Break Tempera Coat into Tempera Grassa party barrier, or cast Tempera Coat first when inactive.", CommandMitPartyTemperaGrassa);
 
-    public static readonly CommandSpec SpecTemperaCoat = new(
-        "Cast Tempera Coat on self for a personal damage barrier.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.tempera_coat\");");
+    public static readonly CommandSpec SpecTemperaCoat = AcrCommonCommands.MitigationSpec(
+        "Cast Tempera Coat on self for a personal damage barrier.", CommandMitSelfTemperaCoat);
 
-    public static readonly CommandSpec SpecAntiKb = new(
-        "Cast Surecast for knockback immunity and uninterruptible casting.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+    public static readonly CommandSpec SpecAntiKb = AcrCommonCommands.UtilitySpec(
+        "Cast Surecast for knockback immunity and uninterruptible casting.", CommandUtilAntiKb);
 
     public static NamedCommandResult MitPartyAddle(ICombatFrame frame, INamedCommandContext context) =>
         RoutineGuard.TryActiveLevel(frame, JobId.Pictomancer, MinLevel, MaxLevel, out _)
@@ -63,13 +55,8 @@ internal static class PictomancerCommands
     }
 
     public static NamedCommandResult MitSelfTemperaCoat(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, TemperaCoat);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, TemperaCoat, JobId.Pictomancer, MinLevel, MaxLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Surecast);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
-        RoutineGuard.TryActiveLevel(frame, JobId.Pictomancer, MinLevel, MaxLevel, out _)
-            ? CasterMitigationQuery.TryExecuteSelfDefense(frame, in action)
-            : NamedCommandResult.Rejected;
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.Pictomancer, MinLevel, MaxLevel);
 }

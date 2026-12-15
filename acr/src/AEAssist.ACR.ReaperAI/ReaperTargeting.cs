@@ -17,8 +17,7 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
 
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
-        if (frame.AoeDisabled || frame.Encounter.InCombat != true || targets.Enemies.Length < 2
-            || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+        if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
             || !ReaperPolicy.TryState(frame, out var level, out _))
         {
             return default;
@@ -62,14 +61,14 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
                 : policy.PickGcd(frame, candidate.Entity, forecast: true);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
-                || !TryFindHostileAreaAction(actions, id, out var action))
+                || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action, requireHostileOrigin: true))
             {
                 continue;
             }
 
-            var decision = Score(frame, targets, candidate, position, intent.Intent.ActionKey, action);
+            var decision = AoeTargetingHelper.ScoreAreaSpec(frame, in targets, in candidate, position, intent.Intent.ActionKey, in action);
             if (!AoeTargetingQuery.IsBetter(decision, candidate, best, priority, targets.CurrentTargetObjectId)
-                || !CanAim(frame, candidate.Entity, intent.Intent.ActionKey, action.RangeYalms))
+                || !AoeTargetingHelper.CanAim(frame, candidate.Entity, intent.Intent.ActionKey, action.RangeYalms))
             {
                 continue;
             }
@@ -92,14 +91,9 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
         var circleHits = 0;
         var hasOrigin = origin.HasValue;
         var orig = origin.GetValueOrDefault();
-        var facing = 0f;
-        if (hasOrigin)
-        {
-            var direction = position - orig;
-            facing = direction.X != 0 || direction.Z != 0
-                ? MathF.Atan2(direction.X, direction.Z)
-                : fallbackFacing ?? float.NaN;
-        }
+        var facing = hasOrigin
+            ? AoeTargetingHelper.FacingTowards(orig, position, fallbackFacing)
+            : float.NaN;
 
         var hasDirectional = hasOrigin && !float.IsNaN(facing);
         var cone = hasDirectional ? new AoeCone(orig, facing, ConeRange, ConeHalfAngleRadians) : default;
@@ -128,47 +122,6 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
         return Math.Max(circleHits, Math.Max(coneHits, lineHits));
     }
 
-    private static AoeTargetingDecision Score(ICombatFrame frame, in AoeTargetingContext targets,
-        in AoeTargetCandidate candidate, Vector3 position, ActionCatalogKey key, in SimulatedActionSpec action)
-    {
-        var damage = new AoeTargetDamage(action.Potency, action.Potency * action.AoeSecondaryPotencyMultiplier);
-        if (action.AoeLineHalfWidthYalms <= 0 && action.AoeConeHalfAngleRadians <= 0)
-            return AoeTargetingQuery.Score(frame, targets, candidate, key, new AoeCircle(position, action.AoeRadiusYalms), damage);
-
-        if (frame.Player.PositionYalms is not { } origin)
-            return default;
-
-        var direction = position - origin;
-        var facing = direction.X != 0 || direction.Z != 0
-            ? MathF.Atan2(direction.X, direction.Z)
-            : frame.Player.FacingRadians ?? float.NaN;
-
-        if (action.AoeConeHalfAngleRadians > 0)
-        {
-            var cone = new AoeCone(origin, facing, action.AoeRadiusYalms, action.AoeConeHalfAngleRadians);
-            return AoeTargetingQuery.Score(frame, targets, candidate, key, cone, damage);
-        }
-
-        var line = new AoeRect(origin, facing, action.AoeRadiusYalms, action.AoeLineHalfWidthYalms);
-        return AoeTargetingQuery.Score(frame, targets, candidate, key, line, damage);
-    }
-
-    private static bool TryFindHostileAreaAction(IReadOnlyList<SimulatedActionSpec> actions, uint id, out SimulatedActionSpec match)
-    {
-        for (var index = 0; index < actions.Count; index++)
-        {
-            var action = actions[index];
-            if (action.ActionId == id && action.Potency > 0 && action.AoeRadiusYalms > 0 && !action.AoeFromSelf)
-            {
-                match = action;
-                return true;
-            }
-        }
-
-        match = default;
-        return false;
-    }
-
     internal static float MaxRangeFor(byte level, uint actionId)
     {
         var actions = ReaperActionTable.ForLevel(level);
@@ -180,8 +133,4 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
 
         return RangedRange;
     }
-
-    internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key, float maxRange = RangedRange) =>
-        TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && TargetQuery.CanReach(frame, key, candidate, maxRange);
 }

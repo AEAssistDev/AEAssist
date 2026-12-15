@@ -28,6 +28,12 @@ public interface ICallbackContext
     /// 写入一条在 <c>Rotation.Facts</c> 声明过的命名事实（未声明或类型不符时抛异常）；写入值在下一帧对时间轴可见。
     /// </summary>
     void SetFact(string name, SettingValue value) { }
+    /// <summary>若当前上下文已挂载命名值面则写入命名事实并返回 <c>true</c>；未挂载（如最小单测上下文）时静默返回 <c>false</c>。</summary>
+    bool TrySetFact(string name, SettingValue value)
+    {
+        SetFact(name, value);
+        return true;
+    }
     /// <summary>读当前的命名值：本 rotation 声明的事实，或时间轴变量。没有时返回 false。</summary>
     bool TryGetValue(string name, out SettingValue value) { value = default; return false; }
 }
@@ -232,6 +238,14 @@ public abstract class CallbackContext : ICallbackContext
         if (_named is null)
             throw new InvalidOperationException("This callback context has no named-value sink.");
         _named.SetFact(name, value);
+    }
+    /// <summary>若当前上下文已挂载命名值面则写入命名事实并返回 <c>true</c>；未挂载时静默返回 <c>false</c>。</summary>
+    public bool TrySetFact(string name, SettingValue value)
+    {
+        if (_named is null)
+            return false;
+        _named.SetFact(name, value);
+        return true;
     }
     public bool TryGetValue(string name, out SettingValue value)
     {

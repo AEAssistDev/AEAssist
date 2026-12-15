@@ -1,5 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Machinist;
 
 namespace AEAssist.ACR.MachinistAI;
 
@@ -45,8 +46,7 @@ internal static class MachinistSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.mch.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.mch.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.mch", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddSelectSetting(
                 RobotBattery,
                 "ai.mch.robot_battery", // 召唤电能
@@ -77,32 +77,34 @@ internal static class MachinistSettings
                 sectionKey: "ai.mch.section.combat", // 战斗控制
                 descriptionKey: "ai.mch.auto_interrupt_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyTactician,
                 "ai.mch.hotkey.tactician", // 策动
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyTactician),
-                iconActionId: MachinistActions.Tactician.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                MachinistActions.Tactician.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyDismantle,
                 "ai.mch.hotkey.dismantle", // 武装解除
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyDismantle),
-                iconActionId: MachinistActions.Dismantle.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                MachinistActions.Dismantle.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArmsLength,
                 "ai.mch.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyArmsLength),
-                iconActionId: MachinistActions.ArmsLength.CanonicalId,
-                includeInOverlay: true)
+                MachinistActions.ArmsLength.CanonicalId)
             .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Head Graze on interruptible casts")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs and reserve 1 Drill/Reassemble charge for bosses")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
-            .AddMutation(MutWildfireBossOnlyOn, WildfireBossOnly, SettingValue.FromBool(true), "Restrict automatic Wildfire to bosses and striking dummies")
-            .AddMutation(MutWildfireBossOnlyOff, WildfireBossOnly, SettingValue.FromBool(false), "Allow automatic Wildfire on any valid target")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs and reserve 1 Drill/Reassemble charge for bosses",
+                "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutWildfireBossOnlyOn,
+                MutWildfireBossOnlyOff,
+                WildfireBossOnly,
+                "Restrict automatic Wildfire to bosses and striking dummies",
+                "Allow automatic Wildfire on any valid target")
             .AddMutation(MutRobotBatteryAuto, RobotBattery, SettingValue.FromOptionKey(AutomaticRobotBattery), "Automatically summon Automaton Queen on burst or overcap")
             .AddPreset(
                 PresetHighEnd,

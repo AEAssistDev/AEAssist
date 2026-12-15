@@ -38,8 +38,7 @@ internal static class WhiteMageSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.whm.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.whm.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.whm", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 Heal,
                 "ai.whm.heal", // 自动治疗
@@ -80,42 +79,46 @@ internal static class WhiteMageSettings
                 sectionKey: "ai.whm.section.combat", // 战斗与道中控制
                 descriptionKey: "ai.whm.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyTemperance,
                 "ai.whm.hotkey.temperance", // 节制
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyTemperance),
-                iconActionId: WhiteMageActions.Temperance.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                WhiteMageActions.Temperance.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyLiturgy,
                 "ai.whm.hotkey.liturgy", // 礼仪之铃
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyLiturgy),
-                iconActionId: WhiteMageActions.Bell.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                WhiteMageActions.Bell.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyBenison,
                 "ai.whm.hotkey.benison", // 神祝祷
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyBenison),
-                iconActionId: WhiteMageActions.Benison.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                WhiteMageActions.Benison.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySurecast,
                 "ai.whm.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: WhiteMageActions.Surecast.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic single-target and AoE healing")
-            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Silence automatic healing for timeline-driven high-end duties")
+                WhiteMageActions.Surecast.CanonicalId)
+            .AddBoolMutations(
+                MutHealOn,
+                MutHealOff,
+                Heal,
+                "Enable automatic single-target and AoE healing",
+                "Silence automatic healing for timeline-driven high-end duties")
             .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna cleansing")
-            .AddMutation(MutMovingLilyOn, MovingLily, SettingValue.FromBool(true), "Spend lilies while moving")
-            .AddMutation(MutMovingLilyOff, MovingLily, SettingValue.FromBool(false), "Hold non-capped lilies while moving")
+            .AddBoolMutations(
+                MutMovingLilyOn,
+                MutMovingLilyOff,
+                MovingLily,
+                "Spend lilies while moving",
+                "Hold non-capped lilies while moving")
             .AddMutation(MutDelayCaressOff, DelayCaress, SettingValue.FromBool(false), "Cast Divine Caress immediately after Temperance")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and DoTs on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst and DoTs on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutHealOff,

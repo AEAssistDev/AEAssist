@@ -40,8 +40,8 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
-        var debugState = new DarkKnightDebugState();
-        var debugPanel = new DarkKnightDebugPanel(debugState);
+        var monitor = new AcrDebugMonitor<DarkKnightDebugMetrics>();
+        var debugPanel = new DarkKnightDebugPanel(monitor);
         var policy = new DarkKnightPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
@@ -68,7 +68,7 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
-                debugState.Reset();
+                monitor.Reset();
                 policy.Reset();
                 motion.Reset();
                 motionObserved = false;
@@ -77,38 +77,38 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
             {
                 _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
-                debugState.Observe(frame);
+                monitor.Observe(frame, DarkKnightDebugPanel.Sampler);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "darkknight-pull", (frame, context) =>
             {
-                var result = DarkKnightEnmity.Pull(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "drk-pull", in result);
+                var result = TankDungeonEnmity.Pull(frame, context, in DarkKnightPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "drk-pull", in result);
                 return result;
             })
             .Resolver(ResolverLane.Always, "darkknight-idle-enmity-ogcd", (frame, context) =>
             {
-                var result = DarkKnightEnmity.IdleOgcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "drk-idle-enmity", in result);
+                var result = TankDungeonEnmity.IdleOgcd(frame, context, in DarkKnightPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, "drk-idle-enmity", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "darkknight-enmity-gcd", (frame, context) =>
             {
-                var result = DarkKnightEnmity.Gcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "drk-enmity-gcd", in result);
+                var result = TankDungeonEnmity.Gcd(frame, context, in DarkKnightPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "drk-enmity-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "darkknight-gcd", (frame, context) =>
             {
-                var result = policy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "drk-gcd", in result);
+                var result = policy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "drk-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "darkknight-ogcd", (frame, context) =>
             {
-                var result = policy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "drk-ogcd", in result);
+                var result = policy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "drk-ogcd", in result);
                 return result;
             });
     }

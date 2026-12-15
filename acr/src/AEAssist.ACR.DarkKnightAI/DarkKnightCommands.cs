@@ -13,187 +13,90 @@ internal static class DarkKnightCommands
         Category: "enmity",
         UsageExample: "context.InvokeCommand(\"ShirkOtherTank\");");
 
-    public static readonly CommandSpec SpecMitPartyReprisal = new(
+    public static readonly CommandSpec SpecMitPartyReprisal = AcrCommonCommands.MitigationSpec(
         "Use Reprisal to reduce nearby enemies' damage dealt.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.reprisal\");");
+        "mit.party.reprisal");
 
-    public static readonly CommandSpec SpecMitPartyDarkMissionary = new(
+    public static readonly CommandSpec SpecMitPartyDarkMissionary = AcrCommonCommands.MitigationSpec(
         "Use Dark Missionary to mitigate party-wide physical and magic damage.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.dark_missionary\");");
+        "mit.party.dark_missionary");
 
-    public static readonly CommandSpec SpecMitSelfRampart = new(
+    public static readonly CommandSpec SpecMitSelfRampart = AcrCommonCommands.MitigationSpec(
         "Use Rampart to reduce personal damage taken.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.rampart\");");
+        "mit.self.rampart");
 
-    public static readonly CommandSpec SpecMitSelfShadowWall = new(
+    public static readonly CommandSpec SpecMitSelfShadowWall = AcrCommonCommands.MitigationSpec(
         "Use Shadow Wall (or Shadowed Vigil) to reduce personal damage taken.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.shadow_wall\");");
+        "mit.self.shadow_wall");
 
-    public static readonly CommandSpec SpecMitSelfDarkMind = new(
+    public static readonly CommandSpec SpecMitSelfDarkMind = AcrCommonCommands.MitigationSpec(
         "Use Dark Mind to reduce personal physical and magic damage taken.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.dark_mind\");");
+        "mit.self.dark_mind");
 
-    public static readonly CommandSpec SpecMitSelfOblation = new(
+    public static readonly CommandSpec SpecMitSelfOblation = AcrCommonCommands.MitigationSpec(
         "Use Oblation on self to reduce damage taken by 10%.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.oblation\");");
+        "mit.self.oblation");
 
-    public static readonly CommandSpec SpecMitSelfBlackestNight = new(
+    public static readonly CommandSpec SpecMitSelfBlackestNight = AcrCommonCommands.MitigationSpec(
         "Use The Blackest Night on self to grant a 25% max HP barrier.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.blackest_night\");");
+        "mit.self.blackest_night");
 
-    public static readonly CommandSpec SpecMitSelfLivingDead = new(
+    public static readonly CommandSpec SpecMitSelfLivingDead = AcrCommonCommands.MitigationSpec(
         "Use Living Dead to survive fatal damage.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.living_dead\");");
+        "mit.self.living_dead");
 
-    public static readonly CommandSpec SpecMitAllyBlackestNight = new(
+    public static readonly CommandSpec SpecMitAllyBlackestNight = AcrCommonCommands.MitigationSpec(
         "Use The Blackest Night on the current friendly target or lowest-HP reachable ally.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.blackest_night\");");
+        "mit.ally.blackest_night");
 
-    public static readonly CommandSpec SpecMitAllyOblation = new(
+    public static readonly CommandSpec SpecMitAllyOblation = AcrCommonCommands.MitigationSpec(
         "Use Oblation on the current friendly target or lowest-HP reachable ally.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.oblation\");");
+        "mit.ally.oblation");
 
-    public static readonly CommandSpec SpecUtilAntiKb = new(
+    public static readonly CommandSpec SpecUtilAntiKb = AcrCommonCommands.UtilitySpec(
         "Use Arm's Length to prevent most knockback and draw-in effects.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        "util.anti_kb");
 
-    public static readonly CommandSpec SpecUtilInterrupt = new(
+    public static readonly CommandSpec SpecUtilInterrupt = AcrCommonCommands.UtilitySpec(
         "Interrupt the current or nearest interruptible hostile cast with Interject within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
+        "util.interrupt");
 
-    public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (frame.Encounter.InCombat != true || !DarkKnightPolicy.TryLevel(frame, out _)
-            || FrameQuery.Action(frame, Shirk.Key) is not
-                { Availability: Availability.Available, IsUnlocked: true, IsOffCooldown: true })
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        PartyMemberSnapshot? target = null;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.Role != JobRole.Tank
-                || !PartyQuery.IsAllyReachable(frame, member, ShirkRange)
-                || (target is { } best && member.Slot >= best.Slot))
-                continue;
-
-            target = member;
-        }
-
-        return target is { } tank
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(Shirk.Key, target: ActionTarget.ForObjectId(tank.ObjectId)).Intent)
-            : NamedCommandResult.Rejected;
-    }
+    public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteShirkCoTank(frame, Shirk, ShirkRange, JobId.DarkKnight);
 
     public static NamedCommandResult MitPartyReprisal(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Reprisal);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Reprisal, JobId.DarkKnight);
 
     public static NamedCommandResult MitPartyDarkMissionary(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, DarkMissionary);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, DarkMissionary, JobId.DarkKnight);
 
     public static NamedCommandResult MitSelfRampart(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Rampart);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Rampart, JobId.DarkKnight);
 
     public static NamedCommandResult MitSelfShadowWall(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ShadowWall);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, ShadowWall, JobId.DarkKnight);
 
     public static NamedCommandResult MitSelfDarkMind(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, DarkMind);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, DarkMind, JobId.DarkKnight);
 
     public static NamedCommandResult MitSelfOblation(ICombatFrame frame, INamedCommandContext context) =>
-        SelfTargetedFriendlyOgcd(frame, Oblation);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Oblation, JobId.DarkKnight, targetPlayerObjectId: true);
 
     public static NamedCommandResult MitSelfBlackestNight(ICombatFrame frame, INamedCommandContext context) =>
-        SelfTargetedFriendlyOgcd(frame, TheBlackestNight);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, TheBlackestNight, JobId.DarkKnight, targetPlayerObjectId: true);
 
     public static NamedCommandResult MitSelfLivingDead(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, LivingDead);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, LivingDead, JobId.DarkKnight);
 
     public static NamedCommandResult MitAllyBlackestNight(ICombatFrame frame, INamedCommandContext context) =>
-        AllyTargetedOgcd(frame, TheBlackestNight, TheBlackestNightLevel);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, TheBlackestNight, SupportRange, JobId.DarkKnight, actionMinLevel: TheBlackestNightLevel);
 
     public static NamedCommandResult MitAllyOblation(ICombatFrame frame, INamedCommandContext context) =>
-        AllyTargetedOgcd(frame, Oblation, OblationLevel);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, Oblation, SupportRange, JobId.DarkKnight, actionMinLevel: OblationLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, ArmsLength, JobId.DarkKnight);
 
     public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
-        DarkKnightPolicy.TryLevel(frame, out _)
-        && InterruptQuery.TryInterrupt(frame, Interject, MeleeRange) is { Outcome: ResolverOutcome.Execute } interrupt
-            ? NamedCommandResult.Execute(interrupt.Intent)
-            : NamedCommandResult.Rejected;
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!DarkKnightPolicy.TryLevel(frame, out _) || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
-
-    private static NamedCommandResult SelfTargetedFriendlyOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!DarkKnightPolicy.TryLevel(frame, out _) || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(frame.Player.ObjectId)).Intent);
-    }
-
-    private static NamedCommandResult AllyTargetedOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte unlockLevel)
-    {
-        if (!DarkKnightPolicy.TryLevel(frame, out var level)
-            || level < unlockLevel
-            || !FrameQuery.ActionReadyForExplicitTarget(frame, action.Key))
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        if (frame.CurrentTarget.ObjectId is { } explicitTarget && explicitTarget != frame.Player.ObjectId)
-        {
-            foreach (ref readonly var member in frame.Party.Span)
-            {
-                if (member.ObjectId == explicitTarget && PartyQuery.IsAllyReachable(frame, member, SupportRange))
-                {
-                    return NamedCommandResult.Execute(
-                        IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(member.ObjectId)).Intent);
-                }
-            }
-        }
-
-        PartyMemberSnapshot? bestAlly = null;
-        var lowestHp = int.MaxValue;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.CurrentHp is not > 0
-                || FrameQuery.HpPercent(member) is not { } hp
-                || !PartyQuery.IsAllyReachable(frame, member, SupportRange))
-            {
-                continue;
-            }
-
-            if (bestAlly is null || hp < lowestHp || (hp == lowestHp && member.Slot < bestAlly.Value.Slot))
-            {
-                bestAlly = member;
-                lowestHp = hp;
-            }
-        }
-
-        return bestAlly is { } chosen
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(chosen.ObjectId)).Intent)
-            : NamedCommandResult.Rejected;
-    }
+        AcrCommonCommands.ExecuteInterrupt(frame, Interject, MeleeRange, JobId.DarkKnight);
 }

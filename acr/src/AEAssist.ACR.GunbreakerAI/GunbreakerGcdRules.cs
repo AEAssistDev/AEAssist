@@ -1,0 +1,164 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist.ACR.GunbreakerAI.GunbreakerPolicy;
+using static AEAssist4.Jobs.Gunbreaker.GunbreakerActions;
+using static AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts;
+
+namespace AEAssist.ACR.GunbreakerAI;
+
+/// <summary>绝枪战士 GCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class GunbreakerGcdRules
+{
+    private const long LightningShotLeadMs = 500;
+
+    private static readonly PriorityRule<GunbreakerGcdContext>[] Rules =
+    [
+        new("gnb.gcd.countdown-pull", GcdCountdownPull),
+        new("gnb.gcd.ammo-combo-continue", GcdAmmoComboContinue),
+        new("gnb.gcd.expiring-procs", GcdExpiringProcs),
+        new("gnb.gcd.dump-window", GcdDumpWindow),
+        new("gnb.gcd.no-mercy-window", GcdNoMercyWindow),
+        new("gnb.gcd.gnashing-cap-prevent", GcdGnashingCapPrevent),
+        new("gnb.gcd.reign-filler", GcdReignFiller),
+        new("gnb.gcd.sonic-break-filler", GcdSonicBreakFiller),
+        new("gnb.gcd.cartridge-spender", GcdCartridgeSpender),
+        new("gnb.gcd.combo", GcdCombo),
+        new("gnb.gcd.ranged-fallback", GcdRangedFallback),
+    ];
+
+    /// <summary>按优先级链评估绝枪战士 GCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in GunbreakerGcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+
+    private static ResolverResult GcdCountdownPull(in GunbreakerGcdContext ctx)
+    {
+        if (ctx.Frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown))
+            return ResolverResult.NoDecision;
+
+        return countdown <= LightningShotLeadMs
+            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, GunbreakerSettings.CountdownPull, false)
+            && ReadyOnTarget(ctx.Frame, LightningShot, ctx.Target, ctx.WithinRangedReach)
+            ? IntentBuild.Gcd(LightningShot.Key, ctx.Hostile, prePull: true)
+            : ResolverResult.StopLane;
+    }
+
+    // 1. 优先接续已进入的烈牙连击与狮心三连，避免被其他战技打断。
+    private static ResolverResult GcdAmmoComboContinue(in GunbreakerGcdContext ctx)
+    {
+        if (ctx.AmmoStep == 2 && ReadyOnTarget(ctx.Frame, WickedTalon, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(WickedTalon.Key, ctx.Hostile);
+        if (ctx.AmmoStep == 1 && ReadyOnTarget(ctx.Frame, SavageClaw, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(SavageClaw.Key, ctx.Hostile);
+        if (ctx.AmmoStep == 4 && ReadyOnTarget(ctx.Frame, LionHeart, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(LionHeart.Key, ctx.Hostile);
+        if (ctx.AmmoStep == 3 && ReadyOnTarget(ctx.Frame, NobleBlood, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(NobleBlood.Key, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 2. 抢救临期预备状态（音速破预备 / 心有灵狮），避免过期浪费。
+    private static ResolverResult GcdExpiringProcs(in GunbreakerGcdContext ctx)
+    {
+        if (ctx.SonicBreakReady && ctx.ReadyToBreakMs <= ctx.GcdMs + ProcMarginMs)
+            return IntentBuild.Gcd(SonicBreak.Key, ctx.Hostile);
+
+        if (ctx.ReadyToReignMs is > 0 && ctx.ReadyToReignMs <= 4 * ctx.GcdMs + ProcMarginMs
+            && ctx.AmmoStep == 0
+            && ReadyOnTarget(ctx.Frame, ReignOfBeasts, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Gcd(ReignOfBeasts.Key, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 4. 终战或停手前倾泻全部高威资源。
+    private static ResolverResult GcdDumpWindow(in GunbreakerGcdContext ctx)
+    {
+        if (!ctx.DumpBeforeFightEnd && !ctx.DowntimeSoon)
+            return ResolverResult.NoDecision;
+
+        if (ctx.DoubleDownReady)
+            return IntentBuild.Gcd(DoubleDown.Key, ActionTarget.Self);
+        if (ctx.GnashingReady)
+            return IntentBuild.Gcd(GnashingFang.Key, ctx.Hostile);
+        if (ctx.ReignReady)
+            return IntentBuild.Gcd(ReignOfBeasts.Key, ctx.Hostile);
+        if (ctx.SonicBreakReady)
+            return IntentBuild.Gcd(SonicBreak.Key, ctx.Hostile);
+        if (ctx.Ammo >= 1 && ctx.Spender is { } dumpSpender)
+            return WeaponSkill(dumpSpender, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 5. 无情爆发窗口内优先级（按单 GCD 期望威力降序）：倍攻(1000) -> 音速破(940) -> 狮心三连(900/GCD) -> 烈牙连击(760/GCD) -> 爆发击/命运之环。
+    private static ResolverResult GcdNoMercyWindow(in GunbreakerGcdContext ctx)
+    {
+        if (!ctx.InNoMercy)
+            return ResolverResult.NoDecision;
+
+        if (ctx.DoubleDownReady)
+            return IntentBuild.Gcd(DoubleDown.Key, ActionTarget.Self);
+        if (ctx.SonicBreakReady)
+            return IntentBuild.Gcd(SonicBreak.Key, ctx.Hostile);
+        if (ctx.ReignReady)
+            return IntentBuild.Gcd(ReignOfBeasts.Key, ctx.Hostile);
+        if (ctx.GnashingReady)
+            return IntentBuild.Gcd(GnashingFang.Key, ctx.Hostile);
+
+        // 血壤会临时翻倍晶壤上限，剩余晶壤可以全部打进无情。
+        if (ctx.Ammo >= 1 && ctx.Spender is { } burstSpender)
+            return WeaponSkill(burstSpender, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 6. 无情外：防止烈牙 2 层充能溢出（非即将进无情或即将满层时打出一轮烈牙）。
+    private static ResolverResult GcdGnashingCapPrevent(in GunbreakerGcdContext ctx) =>
+        ctx.GnashingReady && !ctx.NoMercySoon && !ctx.ExpectedSoon
+        && NearChargeCap(FrameQuery.Action(ctx.Frame, GnashingFang.Key), 2 * ctx.GcdMs)
+            ? IntentBuild.Gcd(GnashingFang.Key, ctx.Hostile)
+            : ResolverResult.NoDecision;
+
+    // 无情外且距离下一轮无情过远时，若心有灵狮无法活到下次无情则提前兑现。
+    private static ResolverResult GcdReignFiller(in GunbreakerGcdContext ctx) =>
+        ctx.ReignReady && ctx.ReadyToReignMs <= ctx.NoMercyCdMs + 4 * ctx.GcdMs
+            ? IntentBuild.Gcd(ReignOfBeasts.Key, ctx.Hostile)
+            : ResolverResult.NoDecision;
+
+    // 无情外若音速破预备将在无情前结束且没在等马上到来的团辅，直接兑现。
+    private static ResolverResult GcdSonicBreakFiller(in GunbreakerGcdContext ctx) =>
+        ctx.SonicBreakReady && !ctx.NoMercySoon && !ctx.ExpectedSoon && ctx.ReadyToBreakMs <= 12_000
+            ? IntentBuild.Gcd(SonicBreak.Key, ctx.Hostile)
+            : ResolverResult.NoDecision;
+
+    // 7. 晶壤防溢出：连击产弹或血壤到期前留出足够的消耗时间。
+    private static ResolverResult GcdCartridgeSpender(in GunbreakerGcdContext ctx)
+    {
+        if (ctx.Ammo < 1 || ctx.Spender is not { } spender)
+            return ResolverResult.NoDecision;
+
+        var holdForDoubleDown = ctx.Level >= DoubleDownLevel && !ctx.Frame.AoeDisabled
+            && !ctx.Frame.BurstDisabled && ctx.NoMercyCdMs <= 3 * ctx.GcdMs && ctx.Ammo <= 2;
+        var expiringAmmo = ctx.Ammo > ctx.BaseCap && ctx.BloodfestLeftMs <= (ctx.Ammo - ctx.BaseCap) * ctx.GcdMs + ProcMarginMs;
+        var inExternalBuff = ctx.Raid.RemainingMs > ProcMarginMs && !ctx.NoMercySoon;
+
+        if (ctx.ComboWouldOvercap
+            || expiringAmmo
+            || (inExternalBuff && !holdForDoubleDown))
+            return WeaponSkill(spender, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 8. 基础连击（1-2-3 / AoE 1-2）。
+    private static ResolverResult GcdCombo(in GunbreakerGcdContext ctx) =>
+        ctx.Combo is { } comboAction ? WeaponSkill(comboAction, ctx.Hostile) : ResolverResult.NoDecision;
+
+    // 超出近战范围则使用闪雷弹。
+    private static ResolverResult GcdRangedFallback(in GunbreakerGcdContext ctx) =>
+        ReadyOnTarget(ctx.Frame, LightningShot, ctx.Target, ctx.WithinRangedReach)
+            ? IntentBuild.Gcd(LightningShot.Key, ctx.Hostile)
+            : ResolverResult.NoDecision;
+}

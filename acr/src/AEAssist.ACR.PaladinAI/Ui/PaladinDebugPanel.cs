@@ -4,19 +4,32 @@ using AEAssist4.Jobs.Paladin;
 
 namespace AEAssist.ACR.PaladinAI;
 
+/// <summary>骑士轻量调试遥测快照：记录忠义、战逃反应、安魂祈祷、神圣魔法效果提高、赎罪剑段数与钢铁信念。</summary>
+internal readonly record struct PaladinDebugMetrics(
+    byte Oath,
+    long FightOrFlightRemainingMs,
+    long FightOrFlightCooldownMs,
+    byte RequiescatStacks,
+    long RequiescatCooldownMs,
+    long DivineMightRemainingMs,
+    byte AtonementStep,
+    bool HasIronWill);
+
 /// <summary>
 /// 骑士独立调试面板：继承 <see cref="PriorityDebugPanelBase"/>，展示忠义进度条、战逃反应、
 /// 安魂祈祷/绝对统治、神圣魔法效果提高/赎罪剑段数/钢铁信念及近期决策轨迹。
 /// </summary>
 internal sealed class PaladinDebugPanel : PriorityDebugPanelBase
 {
-    private readonly PaladinDebugState _state;
+    internal static readonly Func<ICombatFrame, PaladinDebugMetrics> Sampler = Sample;
+
+    private readonly AcrDebugMonitor<PaladinDebugMetrics> _monitor;
 
     /// <summary>创建骑士调试面板实例。</summary>
-    public PaladinDebugPanel(PaladinDebugState state)
+    public PaladinDebugPanel(AcrDebugMonitor<PaladinDebugMetrics> monitor)
         : base(traceCapacity: 24)
     {
-        _state = state;
+        _monitor = monitor;
     }
 
     /// <inheritdoc />
@@ -34,53 +47,75 @@ internal sealed class PaladinDebugPanel : PriorityDebugPanelBase
     /// <inheritdoc />
     protected override string SwitchesHeaderKey => "ai.pld.debug.switches";
 
+    /// <summary>从当前战斗帧采样骑士调试指标（零堆分配静态采样）。</summary>
+    internal static PaladinDebugMetrics Sample(ICombatFrame frame)
+    {
+        var req = FrameQuery.Status(frame, frame.Player.ObjectId, PaladinJobFacts.RequiescatStatus);
+        var atonementStep = FrameQuery.Status(frame, frame.Player.ObjectId, PaladinJobFacts.SepulchreReadyStatus) is { RemainingMs: null or > 0 }
+            ? (byte)3
+            : FrameQuery.Status(frame, frame.Player.ObjectId, PaladinJobFacts.SupplicationReadyStatus) is { RemainingMs: null or > 0 }
+                ? (byte)2
+                : FrameQuery.Status(frame, frame.Player.ObjectId, PaladinJobFacts.AtonementReadyStatus) is { RemainingMs: null or > 0 }
+                    ? (byte)1
+                    : (byte)0;
+
+        return new(
+            Oath: frame.JobGauge?.Paladin?.Oath ?? 0,
+            FightOrFlightRemainingMs: Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, PaladinJobFacts.FightOrFlightStatus) ?? 0),
+            FightOrFlightCooldownMs: Math.Max(0, FrameQuery.Action(frame, PaladinActions.FightOrFlight.Key)?.CooldownRemainingMs ?? 0),
+            RequiescatStacks: req is { RemainingMs: null or > 0 } ? req.Value.Stacks ?? 1 : (byte)0,
+            RequiescatCooldownMs: Math.Max(0, FrameQuery.Action(frame, PaladinActions.Requiescat.Key)?.CooldownRemainingMs ?? 0),
+            DivineMightRemainingMs: Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, PaladinJobFacts.DivineMightStatus) ?? 0),
+            AtonementStep: atonementStep,
+            HasIronWill: FrameQuery.Status(frame, frame.Player.ObjectId, PaladinJobFacts.IronWillStatus) is not null);
+    }
+
     /// <inheritdoc />
     protected override void PopulateSnapshot(IAcrPanelContext context, PriorityDebugSnapshot snapshot)
     {
+        var m = _monitor.Metrics;
+
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.pld.debug.bar_oath"),
-            Math.Clamp(_state.Oath / (float)PaladinJobFacts.OathCap, 0f, 1f),
-            $"{_state.Oath}/{PaladinJobFacts.OathCap}"));
+            Math.Clamp(m.Oath / (float)PaladinJobFacts.OathCap, 0f, 1f),
+            $"{m.Oath}/{PaladinJobFacts.OathCap}"));
 
-        var fofText = _state.FightOrFlightRemainingMs > 0
-            ? context.Resolve("ai.pld.debug.sec", _state.FightOrFlightRemainingMs / 1000.0)
-            : _state.FightOrFlightCooldownMs <= 0
+        AddActiveOrCooldownMetric(
+            context,
+            snapshot,
+            "ai.pld.debug.fof",
+            m.FightOrFlightRemainingMs,
+            m.FightOrFlightCooldownMs,
+            "ai.pld.debug.sec",
+            "ai.pld.debug.ready",
+            "ai.pld.debug.cd_sec");
+
+        var reqText = m.RequiescatStacks > 0
+            ? context.Resolve("ai.pld.debug.stacks", m.RequiescatStacks)
+            : m.RequiescatCooldownMs <= 0
                 ? context.Resolve("ai.pld.debug.ready")
-                : context.Resolve("ai.pld.debug.cd_sec", _state.FightOrFlightCooldownMs / 1000.0);
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pld.debug.fof"), fofText, _state.FightOrFlightRemainingMs > 0));
+                : context.Resolve("ai.pld.debug.cd_sec", m.RequiescatCooldownMs / 1000.0);
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pld.debug.requiescat"), reqText, m.RequiescatStacks > 0));
 
-        var reqText = _state.RequiescatStacks > 0
-            ? context.Resolve("ai.pld.debug.stacks", _state.RequiescatStacks)
-            : _state.RequiescatCooldownMs <= 0
-                ? context.Resolve("ai.pld.debug.ready")
-                : context.Resolve("ai.pld.debug.cd_sec", _state.RequiescatCooldownMs / 1000.0);
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pld.debug.requiescat"), reqText, _state.RequiescatStacks > 0));
-
-        var dmText = _state.DivineMightRemainingMs > 0
-            ? context.Resolve("ai.pld.debug.sec", _state.DivineMightRemainingMs / 1000.0)
+        var dmText = m.DivineMightRemainingMs > 0
+            ? context.Resolve("ai.pld.debug.sec", m.DivineMightRemainingMs / 1000.0)
             : context.Resolve("ai.pld.debug.inactive");
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pld.debug.divine_might"), dmText, _state.DivineMightRemainingMs > 0));
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pld.debug.divine_might"), dmText, m.DivineMightRemainingMs > 0));
 
-        var atonementText = _state.AtonementStep switch
+        var atonementText = m.AtonementStep switch
         {
             3 => context.Resolve("ai.pld.debug.atonement_sepulchre"),
             2 => context.Resolve("ai.pld.debug.atonement_supplication"),
             1 => context.Resolve("ai.pld.debug.atonement_atonement"),
             _ => context.Resolve("ai.pld.debug.inactive")
         };
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pld.debug.atonement"), atonementText, _state.AtonementStep > 0));
+        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.pld.debug.atonement"), atonementText, m.AtonementStep > 0));
 
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.pld.debug.iron_will"),
-            context.Resolve(_state.HasIronWill ? "ai.pld.debug.state_on" : "ai.pld.debug.state_off"),
-            _state.HasIronWill));
+            context.Resolve(m.HasIronWill ? "ai.pld.debug.state_on" : "ai.pld.debug.state_off"),
+            m.HasIronWill));
 
-        snapshot.Switches.Add(new DebugSwitchEntry(
-            "pld-trace-capture",
-            context.Resolve("ai.pld.debug.switch_trace"),
-            !_state.TraceCapturePaused,
-            enabled => _state.TraceCapturePaused = !enabled));
-
-        snapshot.CaptureTrace(_state.Trace);
+        AddTraceSwitch(context, snapshot, _monitor, "pld-trace-capture", "ai.pld.debug.switch_trace");
     }
 }

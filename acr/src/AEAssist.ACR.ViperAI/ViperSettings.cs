@@ -30,8 +30,7 @@ internal static class ViperSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.vpr.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.vpr.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.vpr")
             .AddToggle(
                 CountdownPull,
                 "ai.vpr.countdown_pull", // 倒计时飞蛇之牙开怪
@@ -56,29 +55,27 @@ internal static class ViperSettings
                 sectionKey: "ai.vpr.section.dungeon", // 副本与日随
                 descriptionKey: "ai.vpr.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyFeint,
                 "ai.vpr.hotkey.feint", // 牵制
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, ViperCommands.CommandMitPartyFeint),
-                iconActionId: ViperActions.Feint.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ViperActions.Feint.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTrueNorth,
                 "ai.vpr.hotkey.true_north", // 手动真北
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, ViperCommands.CommandUtilTrueNorth),
-                iconActionId: ViperActions.TrueNorth.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ViperActions.TrueNorth.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArmsLength,
                 "ai.vpr.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, ViperCommands.CommandUtilAntiKb),
-                iconActionId: ViperActions.ArmsLength.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save Reawaken, Serpent's Ire, and Uncoiled Fury on dying dungeon trash")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+                ViperActions.ArmsLength.CanonicalId)
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save Reawaken, Serpent's Ire, and Uncoiled Fury on dying dungeon trash",
+                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst dexterity potion")
             .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable countdown Writhing Snap pull")
             .AddPreset(

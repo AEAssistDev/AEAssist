@@ -1,0 +1,370 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Summoner;
+using static AEAssist.ACR.SummonerAI.SummonerPolicy;
+using static AEAssist4.Jobs.Summoner.SummonerActions;
+using static AEAssist4.Jobs.Summoner.SummonerJobFacts;
+
+namespace AEAssist.ACR.SummonerAI;
+
+/// <summary>召唤师 GCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class SummonerGcdRules
+{
+    /// <summary>战前与拉怪阶段 GCD 优先级规则表。</summary>
+    public static readonly PriorityRule<SummonerContext>[] PrecombatRules =
+    [
+        new("smn.gcd.precombat-carbuncle", PrecombatCarbuncle),
+        new("smn.gcd.precombat-opening-attack", PrecombatOpeningAttack),
+    ];
+
+    /// <summary>战斗阶段 GCD 优先级规则表。</summary>
+    public static readonly PriorityRule<SummonerContext>[] Rules =
+    [
+        new("smn.gcd.carbuncle", Carbuncle),
+        new("smn.gcd.demi-gcd", DemiGcd),
+        new("smn.gcd.urgent-ruin4", UrgentRuinIV),
+        new("smn.gcd.demi-summon", DemiSummon),
+        new("smn.gcd.urgent-attunement", UrgentAttunement),
+        new("smn.gcd.crimson-strike", CrimsonStrikeRule),
+        new("smn.gcd.crimson-cyclone", CrimsonCycloneRule),
+        new("smn.gcd.slipstream", SlipstreamRule),
+        new("smn.gcd.attuned-gem", AttunedGem),
+        new("smn.gcd.primal-summon", PrimalSummon),
+        new("smn.gcd.ruin4", RuinIVRule),
+        new("smn.gcd.aoe-filler", AoeFiller),
+        new("smn.gcd.ruin-filler", RuinFiller),
+    ];
+
+    /// <summary>在给定单帧上下文中评估 GCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in SummonerContext ctx, out string? matchedRuleId)
+    {
+        if ((!ctx.Forecast && !ctx.Frame.ExecutionWindow.CanSubmitGcd) || !ctx.HasState)
+        {
+            matchedRuleId = null;
+            return ResolverResult.NoDecision;
+        }
+
+        if (ctx.IsPrecombat)
+        {
+            if (ctx.IsCountdown)
+            {
+                matchedRuleId = null;
+                return ResolverResult.NoDecision;
+            }
+
+            return PriorityChain.Evaluate<SummonerContext>(PrecombatRules, in ctx, out matchedRuleId);
+        }
+
+        return PriorityChain.Evaluate<SummonerContext>(
+            ctx.HasTarget ? Rules : Rules.AsSpan(0, 1),
+            in ctx,
+            out matchedRuleId);
+    }
+
+    private static ResolverResult PrecombatCarbuncle(in SummonerContext ctx) =>
+        !ctx.Gauge.HasCarbuncle && ctx.Gauge.SummonRemainingMs <= 0
+        && ctx.Frame.Encounter.DutyState != DutyState.Complete
+        && ctx.Frame.Encounter.IsBetweenAreas != true
+        && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.AutoCarbuncle, true)
+        && !ctx.CannotHardcast && Ready(ctx.Frame, SummonCarbuncle)
+            ? SelfGcd(SummonCarbuncle)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult PrecombatOpeningAttack(in SummonerContext ctx)
+    {
+        if (!TryAttackTarget(ctx.Frame, null, out var target, out var native))
+            return ResolverResult.NoDecision;
+
+        var hits5 = CircleHits(ctx.Frame, target, SplashRadius, null);
+        var aoeFiller = hits5 >= (ctx.Level is >= RuinIIILevel and < TriDisasterLevel or >= EnhancedPotencyLevel ? 4 : 3);
+
+        if (ctx.CanCast)
+        {
+            if (aoeFiller && TryReadyResolvedAny(ctx.Frame, Outburst, native, forecast: false, out _))
+                return Hit(Outburst);
+            if (TryReadyResolvedAny(ctx.Frame, Ruin, native, forecast: false, out _))
+                return Hit(Ruin);
+        }
+
+        if (ctx.Gauge.Attunement > 0
+            && PickAttunedGemGcd(ctx.Frame, ctx.Level, ctx.Gauge.AttunementType, hits5, ctx.CannotHardcast, ctx.Swift, native, forecast: false) is { Outcome: ResolverOutcome.Execute } gem)
+            return gem;
+
+        if (ctx.Gauge.Attunement == 0 && ctx.Gauge.SummonRemainingMs <= 0)
+        {
+            if (TryReadyResolvedAny(ctx.Frame, SummonTopaz, native, forecast: false, out _))
+                return Hit(SummonTopaz);
+            if (TryReadyResolvedAny(ctx.Frame, SummonEmerald, native, forecast: false, out _))
+                return Hit(SummonEmerald);
+            if (TryReadyResolvedAny(ctx.Frame, SummonRuby, native, forecast: false, out _))
+                return Hit(SummonRuby);
+        }
+
+        if (Ready(ctx.Frame, RuinIV, native))
+            return Hit(RuinIV);
+
+        if (target.InCombat == true && ctx.Level >= SummonBahamutLevel)
+        {
+            if (PickDemiSummon(ctx.Frame, ctx.Level, native, forecast: false) is { Outcome: ResolverOutcome.Execute } demi)
+                return demi;
+        }
+
+        if (FrameQuery.Action(ctx.Frame, Ruin.Key)?.CastTimeMs is 0
+            && TryReadyResolvedAny(ctx.Frame, Ruin, native, forecast: false, out _))
+            return Hit(Ruin);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 宝石兽未同行时优先补召。
+    private static ResolverResult Carbuncle(in SummonerContext ctx) =>
+        !ctx.Gauge.HasCarbuncle && ctx.Gauge.SummonRemainingMs <= 0 && ctx.Gauge.Attunement == 0
+        && ctx.CanCast
+        && Ready(ctx.Frame, SummonCarbuncle, forecast: ctx.Forecast)
+            ? SelfGcd(SummonCarbuncle)
+            : ResolverResult.NoDecision;
+
+    // 1. 亚灵神显现期间：优先打出全部亚灵神脉冲/核爆。
+    private static ResolverResult DemiGcd(in SummonerContext ctx) =>
+        ctx.Gauge.SummonRemainingMs > 0 && ctx.Level >= DreadwyrmTranceLevel
+        && PickDemiGcd(ctx.Frame, ctx.Hits5, ctx.Hits8, ctx.NativeTarget, ctx.Forecast) is { Outcome: ResolverOutcome.Execute } demiGcd
+            ? demiGcd
+            : ResolverResult.NoDecision;
+
+    // 2. 临期毁绝（含即将在停机期间过期），避免超时浪费。
+    private static ResolverResult UrgentRuinIV(in SummonerContext ctx)
+    {
+        var furtherRuinLeft = Remaining(ctx.Frame, FurtherRuinStatus);
+        var procUrgentBeforeDowntime = ctx.NextDowntimeInMs is > 0 and <= DowntimeDumpMs && furtherRuinLeft is > 0 and <= 18_000;
+        return (furtherRuinLeft is > 0 and <= UrgentProcMs || procUrgentBeforeDowntime)
+            && Ready(ctx.Frame, RuinIV, ctx.NativeTarget, ctx.Forecast)
+            ? Hit(RuinIV)
+            : ResolverResult.NoDecision;
+    }
+
+    // 3. 60 秒亚灵神就绪：不因未打完的三神奥义或属性以太延后，仅在停手/时间轴爆发窗/副本残血时让位。
+    private static ResolverResult DemiSummon(in SummonerContext ctx)
+    {
+        var holdDemiForDowntime = ctx.NextDowntimeInMs is > 0 and <= DemiDowntimeHoldMs;
+        var timelineHold = ctx.TimelineBurstHold
+            && !ctx.Frame.BurstDisabled
+            && ctx.NextAllowedBurstInMs <= 6_000;
+        if (!ctx.Frame.IsProactiveAttack
+            && ctx.Gauge.SummonRemainingMs <= 0
+            && !holdDemiForDowntime
+            && !timelineHold
+            && !ctx.HoldLongBurst
+            && ctx.FightRemainingMs > 3_000
+            && PickDemiSummon(ctx.Frame, ctx.Level, ctx.NativeTarget, ctx.Forecast) is { Outcome: ResolverOutcome.Execute } summonDemi)
+        {
+            return summonDemi;
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 3b. 亚灵神未就绪时抢救临期属性以太，避免超时浪费。
+    private static ResolverResult UrgentAttunement(in SummonerContext ctx) =>
+        ctx.Gauge.Attunement > 0 && ctx.Gauge.AttunementRemainingMs is > 0 and <= UrgentAttunementMs
+        && PickAttunedGemGcd(ctx.Frame, ctx.Level, ctx.Gauge.AttunementType, ctx.Hits5, ctx.CannotHardcast, ctx.Swift, ctx.NativeTarget, ctx.Forecast) is { Outcome: ResolverOutcome.Execute } urgentGem
+            ? urgentGem
+            : ResolverResult.NoDecision;
+
+    // 4a. 蛮神奥义：深红强袭（近战追击二段）。
+    private static ResolverResult CrimsonStrikeRule(in SummonerContext ctx) =>
+        ctx.CanSpendCrimsonStrikeNow ? Hit(CrimsonStrike) : ResolverResult.NoDecision;
+
+    // 4b. 蛮神奥义：深红旋风。
+    private static ResolverResult CrimsonCycloneRule(in SummonerContext ctx) =>
+        CanUseCrimsonCyclone(ctx.Frame, ctx.Target, ctx.Gauge, ctx.NativeTarget, ctx.Forecast, ctx.Moving, ctx.CallbackContext)
+            ? Hit(CrimsonCyclone)
+            : ResolverResult.NoDecision;
+
+    // 4c. 蛮神奥义：螺旋气流。
+    private static ResolverResult SlipstreamRule(in SummonerContext ctx) =>
+        ctx.SlipstreamSafe && Ready(ctx.Frame, Slipstream, ctx.NativeTarget, ctx.Forecast)
+            ? Hit(Slipstream)
+            : ResolverResult.NoDecision;
+
+    // 4d. 属性以太消耗（在召唤下一位蛮神前兑现，避免覆写）。
+    private static ResolverResult AttunedGem(in SummonerContext ctx) =>
+        ctx.Gauge.Attunement > 0
+        && PickAttunedGemGcd(ctx.Frame, ctx.Level, ctx.Gauge.AttunementType, ctx.Hits5, ctx.CannotHardcast, ctx.Swift, ctx.NativeTarget, ctx.Forecast) is { Outcome: ResolverOutcome.Execute } gemGcd
+            ? gemGcd
+            : ResolverResult.NoDecision;
+
+    // 5. 召唤下一位蛮神（常规顺序：泰坦 -> 迦楼罗 -> 伊弗利特；仍持有未消费螺旋气流或深红强袭预备时暂缓召唤）。
+    private static ResolverResult PrimalSummon(in SummonerContext ctx) =>
+        ctx.Gauge.Attunement == 0 && ctx.Gauge.SummonRemainingMs <= 0
+        && !ctx.HoldForSlipstream && !ctx.HoldForCrimsonStrike
+        && PickPrimalSummon(ctx.Frame, ctx.NativeTarget, ctx.Forecast) is { Outcome: ResolverOutcome.Execute } primalSummon
+            ? primalSummon
+            : ResolverResult.NoDecision;
+
+    // 6. 毁绝（移动垫步、团辅期、终战/停手倾泻，或在下次能量吸收前防溢出）。
+    private static ResolverResult RuinIVRule(in SummonerContext ctx)
+    {
+        if (!Ready(ctx.Frame, RuinIV, ctx.NativeTarget, ctx.Forecast))
+            return ResolverResult.NoDecision;
+
+        var searingLeft = Remaining(ctx.Frame, SearingLightStatus);
+        var raidBuffLeft = ctx.Policy.GetRaidBuffRemainingMs(ctx.Frame, ctx.Target.ObjectId);
+        var inBuff = searingLeft > 0 || raidBuffLeft > 0;
+        var edCooldown = FrameQuery.Action(ctx.Frame, EnergyDrain.Key)?.CooldownRemainingMs ?? 0;
+        var demiCd = DemiCooldown(ctx.Frame);
+        return ctx.CannotHardcast || inBuff || ctx.FightEnding || ctx.DowntimeImminent
+            || demiCd <= 3_000 || edCooldown <= 6_000
+            || ctx.Gauge is { IsTitanReady: false, IsGarudaReady: false, IsIfritReady: false, Attunement: 0 }
+            ? Hit(RuinIV)
+            : ResolverResult.NoDecision;
+    }
+
+    // 7/8a. 基础填充（群体）：74–93 级三重灾祸三目标合计 360，超过毁荡的 300/310；94 级毁荡升至 400。
+    private static ResolverResult AoeFiller(in SummonerContext ctx)
+    {
+        if (!ctx.CanCast)
+            return ResolverResult.NoDecision;
+
+        var aoeFiller = ctx.Hits5 >= (ctx.Level is >= RuinIIILevel and < TriDisasterLevel or >= EnhancedPotencyLevel ? 4 : 3);
+        return aoeFiller && TryReadyResolvedAny(ctx.Frame, Outburst, ctx.NativeTarget, ctx.Forecast, out _)
+            ? Hit(Outburst)
+            : ResolverResult.NoDecision;
+    }
+
+    // 7/8b. 基础填充（单体）：毁灭系。
+    private static ResolverResult RuinFiller(in SummonerContext ctx) =>
+        ctx.CanCast && TryReadyResolvedAny(ctx.Frame, Ruin, ctx.NativeTarget, ctx.Forecast, out _)
+            ? Hit(Ruin)
+            : ResolverResult.NoDecision;
+
+    internal static ResolverResult? PickDemiGcd(ICombatFrame frame, int hits5, int hits8, ulong? native, bool forecast)
+    {
+        if (hits8 >= 3 && Ready(frame, UmbralFlare, native, forecast))
+            return Hit(UmbralFlare);
+        if (Ready(frame, UmbralImpulse, native, forecast))
+            return Hit(UmbralImpulse);
+
+        if (hits8 >= 3 && Ready(frame, BrandOfPurgatory, native, forecast))
+            return Hit(BrandOfPurgatory);
+        if (Ready(frame, FountainOfFire, native, forecast))
+            return Hit(FountainOfFire);
+
+        if (hits5 >= 3 && Ready(frame, AstralFlare, native, forecast))
+            return Hit(AstralFlare);
+        if (Ready(frame, AstralImpulse, native, forecast))
+            return Hit(AstralImpulse);
+
+        return null;
+    }
+
+    internal static ResolverResult? PickDemiSummon(ICombatFrame frame, byte level, ulong? native, bool forecast)
+    {
+        if (level >= SolarBahamutLevel && Ready(frame, SummonSolarBahamut, native, forecast))
+            return Hit(SummonSolarBahamut);
+        if (level >= SummonPhoenixLevel && Ready(frame, SummonPhoenix, native, forecast))
+            return Hit(SummonPhoenix);
+        if (level >= SummonBahamutLevel && Ready(frame, SummonBahamut, native, forecast))
+            return Hit(SummonBahamut);
+        if (level >= DreadwyrmTranceLevel && Ready(frame, DreadwyrmTrance, forecast: forecast))
+            return SelfGcd(DreadwyrmTrance);
+        if (level >= AetherchargeLevel && Ready(frame, Aethercharge, forecast: forecast))
+            return SelfGcd(Aethercharge);
+        return null;
+    }
+
+    internal static ResolverResult? PickPrimalSummon(ICombatFrame frame, ulong? native, bool forecast)
+    {
+        // 泰坦全瞬发且自带山崩；常规顺序泰坦 -> 迦楼罗 -> 伊弗利特。
+        if (TryReadyResolvedAny(frame, SummonTopaz, native, forecast, out _))
+            return Hit(SummonTopaz);
+        if (TryReadyResolvedAny(frame, SummonEmerald, native, forecast, out _))
+            return Hit(SummonEmerald);
+        if (TryReadyResolvedAny(frame, SummonRuby, native, forecast, out _))
+            return Hit(SummonRuby);
+        return null;
+    }
+
+    internal static ResolverResult? PickAttunedGemGcd(ICombatFrame frame, byte level, SummonerAttunement type,
+        int hits5, bool cannotHardcast, bool swift, ulong? native, bool forecast)
+    {
+        // 两目标迸裂弱于对应单体。72–73 级绿宝石仪式 220 仍高于三目标迸裂 210。
+        var emeraldRiteOnly = type == SummonerAttunement.Garuda && level is >= RiteLevel and < TriDisasterLevel;
+        var aoe = hits5 >= (emeraldRiteOnly ? 4 : 3);
+        switch (type)
+        {
+            case SummonerAttunement.Titan:
+                if (aoe)
+                {
+                    if (Ready(frame, TopazCatastrophe, native, forecast)) return Hit(TopazCatastrophe);
+                    if (Ready(frame, TopazDisaster, native, forecast)) return Hit(TopazDisaster);
+                    if (Ready(frame, TopazOutburst, native, forecast)) return Hit(TopazOutburst);
+                }
+                if (Ready(frame, TopazRite, native, forecast)) return Hit(TopazRite);
+                if (Ready(frame, TopazRuinIII, native, forecast)) return Hit(TopazRuinIII);
+                if (Ready(frame, TopazRuinII, native, forecast)) return Hit(TopazRuinII);
+                if (Ready(frame, TopazRuin, native, forecast)) return Hit(TopazRuin);
+                return null;
+
+            case SummonerAttunement.Garuda:
+                if (aoe)
+                {
+                    if (Ready(frame, EmeraldCatastrophe, native, forecast)) return Hit(EmeraldCatastrophe);
+                    if (Ready(frame, EmeraldDisaster, native, forecast)) return Hit(EmeraldDisaster);
+                    if (Ready(frame, EmeraldOutburst, native, forecast)) return Hit(EmeraldOutburst);
+                }
+                if (Ready(frame, EmeraldRite, native, forecast)) return Hit(EmeraldRite);
+                if (Ready(frame, EmeraldRuinIII, native, forecast)) return Hit(EmeraldRuinIII);
+                if (Ready(frame, EmeraldRuinII, native, forecast)) return Hit(EmeraldRuinII);
+                if (Ready(frame, EmeraldRuin, native, forecast)) return Hit(EmeraldRuin);
+                return null;
+
+            case SummonerAttunement.Ifrit:
+                if (cannotHardcast && !swift)
+                {
+                    if (Ready(frame, RuinIV, native, forecast))
+                        return Hit(RuinIV);
+                    return null;
+                }
+                if (aoe)
+                {
+                    if (Ready(frame, RubyCatastrophe, native, forecast)) return Hit(RubyCatastrophe);
+                    if (Ready(frame, RubyDisaster, native, forecast)) return Hit(RubyDisaster);
+                    if (Ready(frame, RubyOutburst, native, forecast)) return Hit(RubyOutburst);
+                }
+                if (Ready(frame, RubyRite, native, forecast)) return Hit(RubyRite);
+                if (Ready(frame, RubyRuinIII, native, forecast)) return Hit(RubyRuinIII);
+                if (Ready(frame, RubyRuinII, native, forecast)) return Hit(RubyRuinII);
+                if (Ready(frame, RubyRuin, native, forecast)) return Hit(RubyRuin);
+                return null;
+
+            default:
+                return null;
+        }
+    }
+
+    internal static bool CanUseCrimsonCyclone(ICombatFrame frame, EntitySnapshot target, SummonerGauge gauge,
+        ulong? native, bool forecast, bool moving, ICallbackContext? context)
+    {
+        if (frame.IsProactiveAttack
+            || !SettingQuery.ReadBoolOrDefault(context, SummonerSettings.AutoCrimsonCyclone, true))
+            return false;
+
+        if (moving && SettingQuery.ReadBoolOrDefault(context, SummonerSettings.HoldCrimsonCycloneWhileMoving, true))
+        {
+            var ifritFavorLeft = Remaining(frame, IfritsFavorStatus);
+            var urgent = (ifritFavorLeft is > 0 and <= UrgentProcMs)
+                || (gauge.Attunement > 0 && gauge.AttunementType == SummonerAttunement.Ifrit
+                    && gauge.AttunementRemainingMs is > 0 and <= UrgentAttunementMs);
+            if (!urgent)
+                return false;
+        }
+
+        if (SettingQuery.ReadBoolOrDefault(context, SummonerSettings.CrimsonCycloneMeleeOnly, false)
+            && !CanReachMelee(frame, target))
+            return false;
+
+        return TargetQuery.CanReach(frame, CrimsonCyclone.Key, target.ObjectId,
+                FrameQuery.HitboxDistanceYalms(frame.Player, target) is not > AttackRange)
+            && Ready(frame, CrimsonCyclone, native, forecast);
+    }
+}

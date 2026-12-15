@@ -13,20 +13,14 @@ internal sealed class BeastmasterDefense
     private long? _impactAtMs;
     private long _impactRecordedAtSampleMs = long.MinValue;
     private long _lastBeastTechAtMs = long.MinValue;
-    private long _packMetricsSampledAtMs = long.MinValue;
-    private ulong _packMetricsTargetId;
-    private int _packMetricsEntityCount = -1;
-    private DungeonPackMetrics _packMetrics;
+    private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
 
     public void Reset()
     {
         _impactAtMs = null;
         _impactRecordedAtSampleMs = long.MinValue;
         _lastBeastTechAtMs = long.MinValue;
-        _packMetricsSampledAtMs = long.MinValue;
-        _packMetricsTargetId = 0;
-        _packMetricsEntityCount = -1;
-        _packMetrics = default;
+        _packMemo.Reset();
     }
 
     internal DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
@@ -34,18 +28,7 @@ internal sealed class BeastmasterDefense
         if (!DungeonTrashQuery.IsDungeonTrash(frame, in target))
             return new(false, 0, 100f, 100f);
 
-        var sampledAtMs = frame.Header.SampledAtMs;
-        var entityCount = frame.Entities.Length;
-        if (sampledAtMs == _packMetricsSampledAtMs
-            && target.ObjectId == _packMetricsTargetId
-            && entityCount == _packMetricsEntityCount)
-            return _packMetrics;
-
-        _packMetrics = DungeonTrashQuery.Measure(frame, in target);
-        _packMetricsSampledAtMs = sampledAtMs;
-        _packMetricsTargetId = target.ObjectId;
-        _packMetricsEntityCount = entityCount;
-        return _packMetrics;
+        return FrameMemo.GetDungeonPack(ref _packMemo, frame, in target);
     }
 
     public void Observe(ICombatFrame frame)

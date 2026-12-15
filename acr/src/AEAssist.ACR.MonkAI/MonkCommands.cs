@@ -8,30 +8,25 @@ namespace AEAssist.ACR.MonkAI;
 /// <summary>武僧统一控制面减伤与职能命名命令。</summary>
 internal static class MonkCommands
 {
-    public static readonly CommandSpec SpecFeint = new(
+    public static readonly CommandSpec SpecFeint = AcrCommonCommands.MitigationSpec(
         "Trigger Feint on the current hostile target (10% physical / 5% magic damage down).",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.feint\");");
+        "mit.party.feint");
 
-    public static readonly CommandSpec SpecMantra = new(
+    public static readonly CommandSpec SpecMantra = AcrCommonCommands.MitigationSpec(
         "Trigger Mantra party healing-received boost (+10% for 15s).",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.mantra\");");
+        "mit.party.mantra");
 
-    public static readonly CommandSpec SpecRiddleOfEarth = new(
+    public static readonly CommandSpec SpecRiddleOfEarth = AcrCommonCommands.MitigationSpec(
         "Trigger Riddle of Earth personal mitigation (20% for 10s), or Earth's Reply AoE heal if ready.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.riddle_of_earth\");");
+        "mit.self.riddle_of_earth");
 
-    public static readonly CommandSpec SpecTrueNorth = new(
+    public static readonly CommandSpec SpecTrueNorth = AcrCommonCommands.UtilitySpec(
         "Trigger True North to ignore directional positional requirements for 10s.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.true_north\");");
+        "util.true_north");
 
-    public static readonly CommandSpec SpecArmsLength = new(
+    public static readonly CommandSpec SpecArmsLength = AcrCommonCommands.UtilitySpec(
         "Request Arm's Length knockback immunity.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        "util.anti_kb");
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
@@ -45,21 +40,18 @@ internal static class MonkCommands
     }
 
     public static NamedCommandResult MitPartyMantra(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Mantra, MantraLevel);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in Mantra, JobId.Monk, MantraLevel, MaxLevel);
 
     public static NamedCommandResult MitSelfRiddleOfEarth(ICombatFrame frame, INamedCommandContext context)
     {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
-            || level < RiddleOfEarthLevel)
-            return NamedCommandResult.Rejected;
-
         if (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, EarthsRuminationStatus) > 0
-            && MeleeMitigationQuery.TryExecuteSelfDefense(frame, in EarthsReply) is { Outcome: NamedCommandOutcome.Execute } reply)
+            && AcrCommonCommands.ExecuteSelfOgcd(frame, in EarthsReply, JobId.Monk, RiddleOfEarthLevel, MaxLevel) is
+                { Outcome: NamedCommandOutcome.Execute } reply)
         {
             return reply;
         }
 
-        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in RiddleOfEarth);
+        return AcrCommonCommands.ExecuteSelfOgcd(frame, in RiddleOfEarth, JobId.Monk, RiddleOfEarthLevel, MaxLevel);
     }
 
     public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
@@ -74,14 +66,5 @@ internal static class MonkCommands
     }
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength, ArmsLengthLevel);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel)
-    {
-        if (!RoutineGuard.TryActiveLevel(frame, JobId.Monk, MinLevel, MaxLevel, out var level)
-            || level < requiredLevel)
-            return NamedCommandResult.Rejected;
-
-        return MeleeMitigationQuery.TryExecuteSelfDefense(frame, in action);
-    }
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, JobId.Monk, ArmsLengthLevel, MaxLevel);
 }

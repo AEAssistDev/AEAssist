@@ -1,0 +1,52 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.WhiteMage;
+
+namespace AEAssist.ACR.WhiteMageAI;
+
+/// <summary>白魔法师单帧栈上求值上下文（<c>readonly ref struct</c>）：聚合帧快照、小队快照、时间轴视图与开关，供 GCD/oGCD 优先级链零分配读取。</summary>
+internal readonly ref struct WhiteMageContext
+{
+    public WhiteMageContext(
+        WhiteMagePolicy policy,
+        ICombatFrame frame,
+        byte level,
+        HealerPartySnapshot allies,
+        WhiteMageGauge? lilies,
+        AcrTimelineView timeline,
+        long timelineNowMs,
+        bool heal,
+        bool delayCaress,
+        bool esuna,
+        bool allowLilyForDamage,
+        bool dungeonSaveBurst)
+    {
+        Policy = policy;
+        Frame = frame;
+        Level = level;
+        Allies = allies;
+        Lilies = lilies;
+        Timeline = timeline;
+        TimelineNowMs = timelineNowMs;
+        Heal = heal;
+        DelayCaress = delayCaress;
+        Esuna = esuna;
+        AllowLilyForDamage = allowLilyForDamage;
+        DungeonSaveBurst = dungeonSaveBurst;
+    }
+
+    public WhiteMagePolicy Policy { get; }
+    public ICombatFrame Frame { get; }
+    public byte Level { get; }
+    public HealerPartySnapshot Allies { get; }
+    public WhiteMageGauge? Lilies { get; }
+    public AcrTimelineView Timeline { get; }
+    public long TimelineNowMs { get; }
+    public bool Heal { get; }
+    public bool DelayCaress { get; }
+    public bool Esuna { get; }
+    public bool AllowLilyForDamage { get; }
+    public bool DungeonSaveBurst { get; }
+
+    public void SetSubRuleId(string? ruleId) => Policy.SetSubRuleId(ruleId);
+}

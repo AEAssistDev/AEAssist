@@ -1,8 +1,20 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.WhiteMage;
+using static AEAssist4.Jobs.WhiteMage.WhiteMageActions;
+using static AEAssist4.Jobs.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
+
+/// <summary>白魔法师调试面板的每帧只读指标快照。</summary>
+internal readonly record struct WhiteMageDebugMetrics(
+    byte Lily,
+    byte BloodLily,
+    long LilyTimerMs,
+    uint PlayerMp,
+    byte SacredSightStacks,
+    long PresenceRemainingMs,
+    long PresenceCooldownMs);
 
 /// <summary>
 /// 白魔法师独立调试面板：继承 <see cref="PriorityDebugPanelBase"/>，展示百合进度条、红花与神速咏唱/MP 状态、
@@ -10,13 +22,29 @@ namespace AEAssist.ACR.WhiteMageAI;
 /// </summary>
 internal sealed class WhiteMageDebugPanel : PriorityDebugPanelBase
 {
-    private readonly WhiteMagePolicy _policy;
+    private readonly AcrDebugMonitor<WhiteMageDebugMetrics> _monitor;
 
     /// <summary>创建白魔法师调试面板实例。</summary>
-    public WhiteMageDebugPanel(WhiteMagePolicy policy)
+    public WhiteMageDebugPanel(AcrDebugMonitor<WhiteMageDebugMetrics> monitor)
         : base(traceCapacity: 24)
     {
-        _policy = policy;
+        _monitor = monitor;
+    }
+
+    /// <summary>无状态采样当前帧的白魔法师调试指标。</summary>
+    public static WhiteMageDebugMetrics Sample(ICombatFrame frame)
+    {
+        var gauge = frame.JobGauge?.WhiteMage;
+        var self = frame.Player.ObjectId;
+        var sight = FrameQuery.Status(frame, self, SacredSightStatus);
+        return new WhiteMageDebugMetrics(
+            Lily: gauge?.Lily ?? 0,
+            BloodLily: gauge?.BloodLily ?? 0,
+            LilyTimerMs: Math.Max(0, gauge?.LilyRemainingMs ?? 0),
+            PlayerMp: frame.Player.CurrentMp ?? 0,
+            SacredSightStacks: sight is { RemainingMs: null or > 0 } ? sight.Value.Stacks ?? 1 : (byte)0,
+            PresenceRemainingMs: Math.Max(0, FrameQuery.OwnedStatusRemaining(frame, self, PresenceStatus) ?? 0),
+            PresenceCooldownMs: Math.Max(0, FrameQuery.Action(frame, Presence.Key)?.CooldownRemainingMs ?? 0));
     }
 
     /// <inheritdoc />
@@ -37,49 +65,36 @@ internal sealed class WhiteMageDebugPanel : PriorityDebugPanelBase
     /// <inheritdoc />
     protected override void PopulateSnapshot(IAcrPanelContext context, PriorityDebugSnapshot snapshot)
     {
-        var lilyFraction = Math.Clamp(_policy.Lily / (float)WhiteMageJobFacts.LilyCap, 0f, 1f);
+        var metrics = _monitor.Metrics;
+
+        var lilyFraction = Math.Clamp(metrics.Lily / (float)LilyCap, 0f, 1f);
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.whm.debug.bar_lily"),
             lilyFraction,
-            $"{_policy.Lily}/{WhiteMageJobFacts.LilyCap} ({_policy.LilyTimerMs / 1000.0:F1}s)"));
+            $"{metrics.Lily}/{LilyCap} ({metrics.LilyTimerMs / 1000.0:F1}s)"));
 
-        var bloodFraction = Math.Clamp(_policy.BloodLily / (float)WhiteMageJobFacts.LilyCap, 0f, 1f);
+        var bloodFraction = Math.Clamp(metrics.BloodLily / (float)LilyCap, 0f, 1f);
         snapshot.Bars.Add(new ProgressEntry(
             context.Resolve("ai.whm.debug.bar_blood_lily"),
             bloodFraction,
-            $"{_policy.BloodLily}/{WhiteMageJobFacts.LilyCap}"));
+            $"{metrics.BloodLily}/{LilyCap}"));
 
-        string presenceText;
-        bool presenceHighlight;
-        if (_policy.PresenceRemainingMs > 0)
-        {
-            presenceText = context.Resolve("ai.whm.debug.active_sec", _policy.PresenceRemainingMs / 1000.0);
-            presenceHighlight = true;
-        }
-        else if (_policy.PresenceCooldownMs <= 0)
-        {
-            presenceText = context.Resolve("ai.whm.debug.ready");
-            presenceHighlight = false;
-        }
-        else
-        {
-            presenceText = context.Resolve("ai.whm.debug.cd_sec", _policy.PresenceCooldownMs / 1000.0);
-            presenceHighlight = false;
-        }
-        snapshot.Metrics.Add(new MetricEntry(context.Resolve("ai.whm.debug.presence"), presenceText, presenceHighlight));
+        AddActiveOrCooldownMetric(
+            context,
+            snapshot,
+            "ai.whm.debug.presence",
+            metrics.PresenceRemainingMs,
+            metrics.PresenceCooldownMs,
+            "ai.whm.debug.active_sec",
+            "ai.whm.debug.ready",
+            "ai.whm.debug.cd_sec");
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.whm.debug.sacred_sight"),
-            context.Resolve("ai.whm.debug.stacks_fmt", _policy.SacredSightStacks)));
+            context.Resolve("ai.whm.debug.stacks_fmt", metrics.SacredSightStacks)));
         snapshot.Metrics.Add(new MetricEntry(
             context.Resolve("ai.whm.debug.mp"),
-            $"{_policy.PlayerMp}/10000"));
+            $"{metrics.PlayerMp}/10000"));
 
-        snapshot.Switches.Add(new DebugSwitchEntry(
-            "whm-trace-capture",
-            context.Resolve("ai.whm.debug.switch_trace"),
-            !_policy.TraceCapturePaused,
-            enabled => _policy.TraceCapturePaused = !enabled));
-
-        snapshot.CaptureTrace(_policy.Trace);
+        AddTraceSwitch(context, snapshot, _monitor, "whm-trace-capture", "ai.whm.debug.switch_trace");
     }
 }

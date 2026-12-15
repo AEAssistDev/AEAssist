@@ -30,19 +30,19 @@ internal static class AstrologianDamage
 
     private static readonly PriorityRule<GcdContext>[] GcdRules =
     [
-        new("dot-primary", static (in ctx) =>
+        new("ast.gcd.dot-primary", static (in ctx) =>
             ctx.ShouldRefreshPrimaryDot
                 ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("dot-secondary", static (in ctx) =>
+        new("ast.gcd.dot-secondary", static (in ctx) =>
             ctx.SecondaryDotTargetId != 0
                 ? IntentBuild.Gcd(Dot.Key, ActionTarget.ForObjectId(ctx.SecondaryDotTargetId))
                 : ResolverResult.NoDecision),
-        new("gravity", static (in ctx) =>
+        new("ast.gcd.gravity", static (in ctx) =>
             ctx.CanGravity ? IntentBuild.Gcd(Gravity.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
-        new("filler", static (in ctx) =>
+        new("ast.gcd.filler", static (in ctx) =>
             ctx.CanCastFiller ? IntentBuild.Gcd(Filler.Key, ctx.PrimaryTarget) : ResolverResult.NoDecision),
-        new("dot-movement", static (in ctx) =>
+        new("ast.gcd.dot-movement", static (in ctx) =>
             ctx.ShouldRefreshMovementDot
                 ? IntentBuild.Gcd(Dot.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
@@ -50,35 +50,35 @@ internal static class AstrologianDamage
 
     private static readonly PriorityRule<OgcdContext>[] OgcdRules =
     [
-        new("divination", static (in ctx) =>
+        new("ast.ogcd.divination", static (in ctx) =>
             ctx.ShouldDivination
                 ? IntentBuild.Ogcd(Divination.Key, target: ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("lightspeed", static (in ctx) =>
+        new("ast.ogcd.lightspeed", static (in ctx) =>
             ctx.ShouldLightspeed
                 ? IntentBuild.Ogcd(Lightspeed.Key, target: ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("oracle", static (in ctx) =>
+        new("ast.ogcd.oracle", static (in ctx) =>
             ctx.ShouldOracle
                 ? IntentBuild.Ogcd(Oracle.Key, target: ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("play-offensive-card", static (in ctx) =>
+        new("ast.ogcd.play-offensive-card", static (in ctx) =>
             ctx.ShouldPlayOffensiveCard
                 ? IntentBuild.Ogcd(PlayI.Key, target: ctx.OffensiveCardTarget)
                 : ResolverResult.NoDecision),
-        new("lord-of-crowns", static (in ctx) =>
+        new("ast.ogcd.lord-of-crowns", static (in ctx) =>
             ctx.ShouldLordOfCrowns
                 ? IntentBuild.Ogcd(MinorArcana.Key, target: ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("stellar-detonation", static (in ctx) =>
+        new("ast.ogcd.stellar-detonation", static (in ctx) =>
             ctx.DetonateStarResult is { } detonate
                 ? detonate
                 : ResolverResult.NoDecision),
-        new("draw", static (in ctx) =>
+        new("ast.ogcd.draw", static (in ctx) =>
             ctx.ShouldDraw
                 ? IntentBuild.Ogcd(AstralDraw.Key, target: ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("earthly-star", static (in ctx) =>
+        new("ast.ogcd.earthly-star", static (in ctx) =>
             ctx.StarLocation is { } starPos
                 ? IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(starPos))
                 : ResolverResult.NoDecision),
@@ -89,10 +89,14 @@ internal static class AstrologianDamage
         byte level,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool saveDungeonBurst = true)
+        bool saveDungeonBurst,
+        out string? ruleId)
     {
         if (!AttackTarget(frame, out var target, out var nativeTarget))
+        {
+            ruleId = null;
             return ResolverResult.NoDecision;
+        }
 
         var pack = DungeonTrashQuery.Measure(frame, in target);
         var saveDungeonTrash = saveDungeonBurst && pack.IsDungeonTrash;
@@ -141,7 +145,7 @@ internal static class AstrologianDamage
             canCastFiller,
             shouldRefreshMovementDot);
 
-        return PriorityChain.Evaluate(GcdRules, in ctx, out _);
+        return PriorityChain.Evaluate(GcdRules, in ctx, out ruleId);
     }
 
     public static ResolverResult Ogcd(
@@ -150,7 +154,8 @@ internal static class AstrologianDamage
         byte level,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool saveDungeonBurst = true)
+        bool saveDungeonBurst,
+        out string? ruleId)
     {
         var gauge = frame.JobGauge?.Astrologian;
         var drawState = FrameQuery.Action(frame, AstralDraw.Key);
@@ -164,9 +169,14 @@ internal static class AstrologianDamage
 
         if (!AttackTarget(frame, out var target, out var nativeTarget))
         {
-            return shouldDraw
-                ? IntentBuild.Ogcd(AstralDraw.Key, target: ActionTarget.Self)
-                : ResolverResult.NoDecision;
+            if (shouldDraw)
+            {
+                ruleId = "ast.ogcd.draw";
+                return IntentBuild.Ogcd(AstralDraw.Key, target: ActionTarget.Self);
+            }
+
+            ruleId = null;
+            return ResolverResult.NoDecision;
         }
 
         var pack = DungeonTrashQuery.Measure(frame, in target);
@@ -189,7 +199,10 @@ internal static class AstrologianDamage
         {
             var openerDelay = openerReady ? 0 : OpenerDivinationMs - (frame.Encounter.CombatElapsedMs ?? 0);
             if (AstrologianStar.Preplace(frame, timeline, timelineNowMs, Math.Max(divinationCd, openerDelay)) is { } placement)
+            {
+                ruleId = "ast.ogcd.earthly-star-preplace";
                 return placement;
+            }
         }
 
         var shouldDivination = !frame.BurstDisabled
@@ -278,7 +291,7 @@ internal static class AstrologianDamage
             detonateResult,
             starLocation);
 
-        return PriorityChain.Evaluate(OgcdRules, in ctx, out _);
+        return PriorityChain.Evaluate(OgcdRules, in ctx, out ruleId);
     }
 
     private static bool ShouldHoldBurstCard(
@@ -320,7 +333,7 @@ internal static class AstrologianDamage
         var resolvedId = FrameQuery.Action(frame, PlayI.Key)?.ResolvedId ?? 0u;
         var isSpear = resolvedId == TheSpearId
             || (resolvedId != TheBalanceId && gauge?.Card1 == AstrologianCard.Spear);
-        return AstrologianParty.SelectOffensiveCardTarget(frame, isSpear, isSpear ? SpearStatus : BalanceStatus);
+        return AstrologianHealing.SelectOffensiveCardTarget(frame, isSpear, isSpear ? SpearStatus : BalanceStatus);
     }
 
     private static bool IsLordOfCrownsReady(ICombatFrame frame, AstrologianGauge? gauge)

@@ -1,0 +1,134 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist.ACR.GunbreakerAI.GunbreakerPolicy;
+using static AEAssist4.Jobs.Gunbreaker.GunbreakerActions;
+using static AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts;
+
+namespace AEAssist.ACR.GunbreakerAI;
+
+/// <summary>绝枪战士 oGCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class GunbreakerOgcdRules
+{
+    private const long NoMercyHoldWindowMs = 5_000;
+
+    private static readonly PriorityRule<GunbreakerOgcdContext>[] Rules =
+    [
+        new("gnb.ogcd.emergency-invuln", OgcdEmergencyInvuln),
+        new("gnb.ogcd.continuation-urgent", OgcdContinuationUrgent),
+        new("gnb.ogcd.defense-personal", OgcdDefensePersonal),
+        new("gnb.ogcd.defense-ally", OgcdDefenseAlly),
+        new("gnb.ogcd.trash-mitigation", OgcdTrashMitigation),
+        new("gnb.ogcd.interrupt", OgcdInterrupt),
+        new("gnb.ogcd.enmity", OgcdEnmity),
+        new("gnb.ogcd.continuation", OgcdContinuation),
+        new("gnb.ogcd.no-mercy", OgcdNoMercy),
+        new("gnb.ogcd.potion", OgcdPotion),
+        new("gnb.ogcd.bloodfest", OgcdBloodfest),
+        new("gnb.ogcd.bow-shock", OgcdBowShock),
+        new("gnb.ogcd.danger-zone", OgcdDangerZone),
+    ];
+
+    /// <summary>按优先级链评估绝枪战士 oGCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in GunbreakerOgcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+
+    private static ResolverResult OgcdEmergencyInvuln(in GunbreakerOgcdContext ctx) =>
+        GunbreakerDefense.EmergencyInvuln(ctx.Frame) ?? ResolverResult.NoDecision;
+
+    // 单插窗口内续剑优先于非无敌自保，避免自保占满双插导致下一发战技顶掉续剑预备。
+    private static ResolverResult OgcdContinuationUrgent(in GunbreakerOgcdContext ctx) =>
+        ctx.Frame.ExecutionWindow.RemainingWeaveCapacity <= 1 && ctx.Continuation is { } urgentContinuation
+            ? urgentContinuation
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdDefensePersonal(in GunbreakerOgcdContext ctx) =>
+        GunbreakerDefense.Personal(ctx.Frame) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdDefenseAlly(in GunbreakerOgcdContext ctx) =>
+        GunbreakerDefense.AllyEmergency(ctx.Frame, ctx.Level) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdTrashMitigation(in GunbreakerOgcdContext ctx) =>
+        GunbreakerDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdInterrupt(in GunbreakerOgcdContext ctx) =>
+        SettingQuery.ReadBoolOrDefault(ctx.Context, GunbreakerSettings.AutoInterrupt, true)
+        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
+            ? interrupt
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdEnmity(in GunbreakerOgcdContext ctx) =>
+        TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity
+            ? enmity
+            : ResolverResult.NoDecision;
+
+    // 1. 续剑 oGCD 永远处于最高攻击优先级，确保绝不丢失或被下一发战技顶掉。
+    private static ResolverResult OgcdContinuation(in GunbreakerOgcdContext ctx) =>
+        ctx.Continuation ?? ResolverResult.NoDecision;
+
+    // 2. 60 秒核心爆发：无情（默认在 GCD 后半插以覆盖最多高威 GCD）。
+    private static ResolverResult OgcdNoMercy(in GunbreakerOgcdContext ctx)
+    {
+        if (ctx.Frame.BurstDisabled || ctx.HoldBurstForDyingTrash || !ctx.HasUptime || ctx.InNoMercy
+            || ctx.OpenerWaitingForRaidBuff || ctx.WaitingForImminentRaidBuff
+            || ctx.TimelineBurstHold || ctx.DowntimeBurstHold || ctx.FightRemainingMs <= 8_000
+            || !Ready(ctx.Frame, NoMercy))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var weave = ctx.Frame.ExecutionWindow.CanSubmitIdleOgcd ? WeaveTiming.Asap : WeaveTiming.SecondHalf;
+        return ResolverResult.Execute(new(NoMercy.Key, ActionKind.Ogcd, ActionLane.Ogcd, ActionTarget.Self, Weave: weave)
+        {
+            AllowIdleOgcd = true
+        });
+    }
+
+    // 3. 爆发药（开启开关、偶数分钟无情窗口、Boss/训练假人目标）。
+    private static ResolverResult OgcdPotion(in GunbreakerOgcdContext ctx)
+    {
+        if (!ctx.Frame.BurstDisabled && ctx.Melee && ctx.InNoMercy && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+            && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, GunbreakerSettings.Potion, false)
+            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+        {
+            return IntentBuild.Potion(Potion.Key);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 4. 血壤：临时增加 2/3 档容量并补充相同数量，无需提前清空。
+    private static ResolverResult OgcdBloodfest(in GunbreakerOgcdContext ctx)
+    {
+        if (!ctx.Frame.BurstDisabled && !ctx.HoldBurstForDyingTrash && !ctx.ReadyToReign && !ctx.TimelineBurstHold
+            && ReadyOnTarget(ctx.Frame, Bloodfest, ctx.Target, ctx.WithinBloodfestRange)
+            && (ctx.InNoMercy || ctx.DumpBeforeFightEnd || (ctx.NoMercyCdMs <= ctx.GcdMs && !ctx.OpenerWaitingForRaidBuff)))
+        {
+            return IntentBuild.Ogcd(Bloodfest.Key, target: ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 5. 弓形冲波（60s CD）：尽量吃无情 +20%，同时避免为等待无情而长时间空转。
+    private static ResolverResult OgcdBowShock(in GunbreakerOgcdContext ctx)
+    {
+        if (ctx.Hits > 0 && !HoldForNoMercy(in ctx) && Ready(ctx.Frame, BowShock)
+            && (ctx.InNoMercy || ctx.DumpBeforeFightEnd || ctx.DowntimeSoon || ctx.NoMercyCdMs > 15_000 || ctx.Frame.BurstDisabled))
+        {
+            return SelfOgcd(BowShock);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 5. 危险领域/爆破领域（30s CD）：尽量吃无情 +20%。
+    private static ResolverResult OgcdDangerZone(in GunbreakerOgcdContext ctx) =>
+        ctx.Melee && !HoldForNoMercy(in ctx) && ReadyOnTarget(ctx.Frame, DangerZone, ctx.Target, ctx.WithinMeleeRange)
+            ? IntentBuild.Ogcd(DangerZone.Key, target: ctx.Hostile)
+            : ResolverResult.NoDecision;
+
+    private static bool HoldForNoMercy(in GunbreakerOgcdContext ctx) =>
+        !ctx.Frame.BurstDisabled && !ctx.DumpBeforeFightEnd && !ctx.InNoMercy
+        && ctx.NoMercyCdMs <= NoMercyHoldWindowMs && !ctx.OpenerWaitingForRaidBuff;
+}

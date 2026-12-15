@@ -16,8 +16,7 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
 
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
-        if (frame.AoeDisabled || frame.Encounter.InCombat != true || targets.Enemies.Length < 2
-            || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+        if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
             || !DragoonPolicy.TryState(frame, out var level, out _))
             return default;
 
@@ -55,26 +54,27 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
             if (candidate.Entity.PositionYalms is not { } position)
                 continue;
 
-            var lineHits = CountLineHits(origin, position, frame.Player.FacingRadians, enemies, DoomSpikeLineLength);
+            var facing = AoeTargetingHelper.FacingTowards(origin, position, frame.Player.FacingRadians);
+            var lineHits = AoeTargetingHelper.CountRectHits(origin, facing, DoomSpikeLineLength, LineHalfWidth, enemies, requireCanBeHitByAoe: true);
             if (lineHits < 2
-                && (!weave || (CountLineHits(origin, position, frame.Player.FacingRadians, enemies, DragonLineLength) < 2
-                    && CountCircleHits(position, enemies, DiveAoeRadius) < 2)))
+                && (!weave || (AoeTargetingHelper.CountRectHits(origin, facing, DragonLineLength, LineHalfWidth, enemies, requireCanBeHitByAoe: true) < 2
+                    && AoeTargetingHelper.CountCircleHits(position, DiveAoeRadius, enemies, requireCanBeHitByAoe: true) < 2)))
             {
                 continue;
             }
 
             var intent = weave
-                ? policy.PickOgcd(frame, context: null, aimedAt: candidate.Entity, lineHits: lineHits)
-                : policy.PickGcd(frame, context: null, aimedAt: candidate.Entity, lineHits: lineHits, forecast: true);
+                ? policy.PickOgcd(frame, context: null, out _, aimedAt: candidate.Entity, lineHits: lineHits)
+                : policy.PickGcd(frame, context: null, out _, aimedAt: candidate.Entity, lineHits: lineHits, forecast: true);
 
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
-                || !TryFindAreaAction(actions, id, out var action))
+                || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action))
                 continue;
 
-            var decision = Score(frame, targets, candidate, origin, position, intent.Intent.ActionKey, action);
+            var decision = AoeTargetingHelper.ScoreAreaSpec(frame, in targets, in candidate, position, intent.Intent.ActionKey, in action);
             if (!AoeTargetingQuery.IsBetter(decision, candidate, best, priority, targets.CurrentTargetObjectId)
-                || !CanAim(frame, candidate.Entity, intent.Intent.ActionKey, action.RangeYalms))
+                || !AoeTargetingHelper.CanAim(frame, candidate.Entity, intent.Intent.ActionKey, action.RangeYalms))
                 continue;
 
             best = decision;
@@ -85,74 +85,12 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
     }
 
     internal static int CountLineHits(Vector3 origin, Vector3 targetPosition, float? playerFacing,
-        ReadOnlySpan<EntitySnapshot> enemies, float length)
-    {
-        var facing = FacingTowards(origin, targetPosition, playerFacing);
-        if (float.IsNaN(facing))
-            return 0;
-
-        var line = new AoeRect(origin, facing, length, LineHalfWidth);
-        var hits = 0;
-        foreach (ref readonly var enemy in enemies)
-        {
-            if (TargetQuery.CanBeHitByAoe(enemy) && line.Contains(enemy))
-                hits++;
-        }
-
-        return hits;
-    }
-
-    private static int CountCircleHits(Vector3 center, ReadOnlySpan<EntitySnapshot> enemies, float radius)
-    {
-        var circle = new AoeCircle(center, radius);
-        var hits = 0;
-        foreach (ref readonly var enemy in enemies)
-        {
-            if (TargetQuery.CanBeHitByAoe(enemy) && circle.Contains(enemy))
-                hits++;
-        }
-
-        return hits;
-    }
-
-    private static AoeTargetingDecision Score(ICombatFrame frame, in AoeTargetingContext targets,
-        in AoeTargetCandidate candidate, Vector3 origin, Vector3 position,
-        ActionCatalogKey key, in SimulatedActionSpec action)
-    {
-        var damage = new AoeTargetDamage(action.Potency, action.Potency * action.AoeSecondaryPotencyMultiplier);
-        if (action.AoeLineHalfWidthYalms <= 0)
-            return AoeTargetingQuery.Score(frame, targets, candidate, key, new AoeCircle(position, action.AoeRadiusYalms), damage);
-
-        var facing = FacingTowards(origin, position, frame.Player.FacingRadians);
-        var line = new AoeRect(origin, facing, action.AoeRadiusYalms, action.AoeLineHalfWidthYalms);
-        return AoeTargetingQuery.Score(frame, targets, candidate, key, line, damage);
-    }
-
-    private static float FacingTowards(Vector3 origin, Vector3 targetPosition, float? fallbackFacing)
-    {
-        var direction = targetPosition - origin;
-        return direction.X != 0 || direction.Z != 0
-            ? MathF.Atan2(direction.X, direction.Z)
-            : fallbackFacing ?? float.NaN;
-    }
-
-    private static bool TryFindAreaAction(IReadOnlyList<SimulatedActionSpec> actions, uint id, out SimulatedActionSpec match)
-    {
-        for (var index = 0; index < actions.Count; index++)
-        {
-            var action = actions[index];
-            if (action.ActionId == id && action.Potency > 0 && action.AoeRadiusYalms > 0)
-            {
-                match = action;
-                return true;
-            }
-        }
-
-        match = default;
-        return false;
-    }
-
-    internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key, float maxRange) =>
-        TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && TargetQuery.CanReach(frame, key, candidate, maxRange);
+        ReadOnlySpan<EntitySnapshot> enemies, float length) =>
+        AoeTargetingHelper.CountRectHits(
+            origin,
+            AoeTargetingHelper.FacingTowards(origin, targetPosition, playerFacing),
+            length,
+            LineHalfWidth,
+            enemies,
+            requireCanBeHitByAoe: true);
 }

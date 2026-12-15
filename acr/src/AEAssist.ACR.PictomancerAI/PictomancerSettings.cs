@@ -33,8 +33,7 @@ internal static class PictomancerSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.pct.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.pct.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.pct", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 AutoPull,
                 "ai.pct.countdown_pull", // 倒计时预读彩虹点滴
@@ -59,39 +58,39 @@ internal static class PictomancerSettings
                 sectionKey: "ai.pct.section.dungeon", // 副本与日随
                 descriptionKey: "ai.pct.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyAddle,
                 "ai.pct.hotkey.addle", // 昏乱
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyAddle),
-                iconActionId: PictomancerActions.Addle.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                PictomancerActions.Addle.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTemperaGrassa,
                 "ai.pct.hotkey.tempera_grassa", // 油性坦培拉涂层
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyTemperaGrassa),
-                iconActionId: PictomancerActions.TemperaGrassa.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                PictomancerActions.TemperaGrassa.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTemperaCoat,
                 "ai.pct.hotkey.tempera_coat", // 坦培拉涂层
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyTemperaCoat),
-                iconActionId: PictomancerActions.TemperaCoat.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                PictomancerActions.TemperaCoat.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySurecast,
                 "ai.pct.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: PictomancerActions.Surecast.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown Rainbow Drip precast")
-            .AddMutation(MutAutoPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown Rainbow Drip precast")
+                PictomancerActions.Surecast.CanonicalId)
+            .AddBoolMutations(
+                MutAutoPullOn,
+                MutAutoPullOff,
+                AutoPull,
+                "Enable countdown Rainbow Drip precast",
+                "Disable countdown Rainbow Drip precast")
             .AddMutation(MutAutoPaintOn, AutoPaint, SettingValue.FromBool(true), "Enable out-of-combat automatic motif painting")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst, muses, and motifs on dying dungeon trash")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst, muses, and motifs on dying dungeon trash",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutAutoPullOn,

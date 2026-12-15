@@ -10,6 +10,7 @@ namespace AEAssist.ACR.ScholarAI;
 public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.sch");
+    private static readonly Func<ICombatFrame, ScholarDebugMetrics> SampleMetrics = ScholarDebugPanel.Sample;
     private ICombatRoutineHostAbilities? _host;
 
     public PackageId PackageId => new("AEAssist.ACR.ScholarAI");
@@ -23,7 +24,8 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         var policy = new ScholarPolicy(_host?.Services.Get<ICombatTimeline>());
-        var debugPanel = new ScholarDebugPanel(policy);
+        var monitor = new AcrDebugMonitor<ScholarDebugMetrics>(traceCapacity: 24);
+        var debugPanel = new ScholarDebugPanel(monitor);
         var motion = new MotionStateTracker();
         var motionObserved = false;
         return Rotation.Create()
@@ -42,6 +44,7 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .OnEnter(_ =>
             {
                 policy.Reset();
+                monitor.Reset();
                 motion.Reset();
                 motionObserved = false;
             })
@@ -49,11 +52,22 @@ public sealed class ScholarPackageEntry : IRoutinePackage, ICombatRoutinePackage
             {
                 _ = lifecycle;
                 policy.ObserveFrame(frame);
+                monitor.Observe(frame, SampleMetrics);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
             })
-            .Resolver(ResolverLane.Gcd, "scholar-gcd", (frame, context) => policy.Gcd(frame, context, motionObserved ? motion : null))
-            .Resolver(ResolverLane.Ogcd, "scholar-ogcd", (frame, context) => policy.Ogcd(frame, context, motionObserved ? motion : null));
+            .Resolver(ResolverLane.Gcd, "scholar-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, motionObserved ? motion : null, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "sch-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "scholar-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, motionObserved ? motion : null, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "sch-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

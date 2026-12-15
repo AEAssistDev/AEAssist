@@ -48,9 +48,9 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
-        var debugState = new BeastmasterDebugState();
+        var debugMonitor = new AcrDebugMonitor<BeastmasterDebugMetrics>();
         var defense = new BeastmasterDefense();
-        var debugPanel = new BeastmasterDebugPanel(debugState);
+        var debugPanel = new BeastmasterDebugPanel(debugMonitor);
 
         return Rotation.Create()
             .ActionCatalog(BeastmasterActions.Catalog)
@@ -64,31 +64,31 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
-                debugState.Reset();
+                debugMonitor.Reset();
                 defense.Reset();
             })
             .OnUpdate((frame, _) =>
             {
                 _timeline.Refresh(_timelineSource);
-                debugState.Observe(frame);
+                debugMonitor.Observe(frame, BeastmasterDebugPanel.SampleMetrics);
                 defense.Observe(frame);
             })
             .Resolver(ResolverLane.Always, "beastmaster-always", (frame, context) =>
             {
                 var result = BeastmasterPolicy.Always(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "bst-always", in result);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, "bst-always", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "beastmaster-gcd", (frame, context) =>
             {
-                var result = BeastmasterPolicy.Gcd(frame, context, defense, _timeline, _timelineSource?.Current);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "bst-gcd", in result);
+                var result = BeastmasterPolicy.Gcd(frame, context, defense, _timeline, _timelineSource?.Current, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "bst-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "beastmaster-ogcd", (frame, context) =>
             {
-                var result = BeastmasterPolicy.Ogcd(frame, context, _timeline, _timelineSource?.Current, defense);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "bst-ogcd", in result);
+                var result = BeastmasterPolicy.Ogcd(frame, context, _timeline, _timelineSource?.Current, defense, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "bst-ogcd", in result);
                 return result;
             });
     }

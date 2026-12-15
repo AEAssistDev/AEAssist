@@ -34,8 +34,7 @@ internal static class DarkKnightSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.drk.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.drk.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.drk")
             .AddToggle(
                 AutoPull,
                 "ai.drk.auto_pull", // 自动拉怪并维持一仇（迷宫）
@@ -82,18 +81,25 @@ internal static class DarkKnightSettings
                 defaultValue: false,
                 sectionKey: "ai.drk.section.combat", // 战斗控制
                 descriptionKey: "ai.drk.emergency_ally_tbn_hint")
-            .AddHotkey(
+            .AddOverlayHotkey(
                 ShirkOtherTank,
                 "ai.drk.hotkey.shirk_other_tank", // 退避给另一名坦克
                 new HotkeyChord(VirtualKeys.VK_T, Control: true, Alt: true),
-                new Binding(BindingKind.Command, nameof(DarkKnightCommands.ShirkOtherTank)),
-                iconActionId: DarkKnightActions.Shirk.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable dungeon trash auto-pull")
-            .AddMutation(MutAutoPullOff, AutoPull, SettingValue.FromBool(false), "Disable dungeon trash auto-pull")
+                DarkKnightActions.Shirk.CanonicalId,
+                nameof(DarkKnightCommands.ShirkOtherTank))
+            .AddBoolMutations(
+                MutAutoPullOn,
+                MutAutoPullOff,
+                AutoPull,
+                "Enable dungeon trash auto-pull",
+                "Disable dungeon trash auto-pull")
             .AddMutation(MutEmergencyAllyTbnOff, EmergencyAllyTbn, SettingValue.FromBool(false), "Disable emergency ally The Blackest Night MP-reserve override")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Interject on interruptible casts")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(

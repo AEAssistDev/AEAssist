@@ -1,0 +1,440 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist.ACR.ViperAI.ViperPolicy;
+using static AEAssist4.Jobs.Viper.ViperActions;
+using static AEAssist4.Jobs.Viper.ViperJobFacts;
+
+namespace AEAssist.ACR.ViperAI;
+
+/// <summary>蝰蛇剑士 GCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class ViperGcdRules
+{
+    private const long ProcMarginMs = 250;
+    private const long BuffRefreshHorizonMs = 15_000;
+    private const long ReawakenBuffMinMs = 12_000;
+    private const long ReawakenBurstBuffMinMs = 9_500;
+
+    internal static readonly PriorityRule<ViperGcdContext>[] Rules =
+    [
+        new("vpr.gcd.reawakened", Reawakened),
+        new("vpr.gcd.dread-combo", DreadCombo),
+        new("vpr.gcd.ranged-fallback", RangedFallback),
+        new("vpr.gcd.reawaken", ReawakenWindow),
+        new("vpr.gcd.uncoiled-fury", UncoiledFuryPriority),
+        new("vpr.gcd.vice-combo", ViceCombo),
+        new("vpr.gcd.uncoiled-fury-dump", UncoiledFuryDump),
+        new("vpr.gcd.base-combo", BaseCombo),
+        new("vpr.gcd.writhing-snap", WrithingSnapFallback),
+    ];
+
+    /// <summary>按声明顺序求值蝰蛇剑士 GCD 优先级链。</summary>
+    public static ResolverResult Evaluate(in ViperGcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+
+    // 1. 祖灵降临期间：只推进灵牙一式~四式与祖灵大蛇牙，并让每发传承能力技先落地；
+    //    不可达时只在分支内降级远程技能或等待，严禁穿透到强碎灵蝰/蛇灵咬破坏祖灵连段。
+    private static ResolverResult Reawakened(in ViperGcdContext ctx)
+    {
+        if (!ctx.InReawakenWindow)
+            return ResolverResult.NoDecision;
+
+        if (ctx.CanWeaveFollowup
+            && ctx.ReawakenedMs > ctx.GcdMs + ProcMarginMs
+            && HasPendingLegacyReady(ctx.Frame, ctx.Level, in ctx.Gauge, in ctx.Target, ctx.WithinFollowup, ctx.Native))
+            return ResolverResult.NoDecision;
+
+        var reawakenGcd = PickReawakenedGcd(ctx.Frame, ctx.Level, in ctx.Gauge, in ctx.Target, ctx.WithinMelee, ctx.Native, ctx.Forecast);
+        if (reawakenGcd is { } gen)
+            return WeaponSkill(gen, ctx.Hostile);
+
+        return ctx.HasTarget
+            ? PickRangedFallback(ctx.Frame, ctx.Level, in ctx.Target, ctx.WithinRanged, in ctx.Gauge, ctx.Native,
+                allowUncoiled: !ctx.PackDying, ctx.Forecast)
+            : ResolverResult.NoDecision;
+    }
+
+    // 2. 双刃盘蛇/盘蝰连段中途：必须先打完剩余盘蛇/盘蝰，避免被普通连击或飞蛇打断逻辑。
+    private static ResolverResult DreadCombo(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowStandardGcd || ctx.Gauge.DreadCombo == ViperDreadCombo.None)
+            return ResolverResult.NoDecision;
+
+        var followCoil = PickDreadFollowup(ctx.Frame, in ctx.Gauge, ctx.HuntersInstinctMs, ctx.SwiftscaledMs,
+            in ctx.Target, ctx.WithinMelee, ctx.AoeHits, ctx.Native, ctx.Forecast);
+        return followCoil is { } coil
+            ? WeaponSkill(coil, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    // 3. 脱离近战或原生不可达时（非群体站桩且未处群体盘蝰中）降级为保留连段的远程战技。
+    private static ResolverResult RangedFallback(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowStandardGcd || ctx.AllowMeleeOrAoe)
+            return ResolverResult.NoDecision;
+
+        return ctx.HasTarget
+            ? PickRangedFallback(ctx.Frame, ctx.Level, in ctx.Target, ctx.WithinRanged, in ctx.Gauge, ctx.Native,
+                allowUncoiled: !ctx.PackDying, ctx.Forecast)
+            : ResolverResult.NoDecision;
+    }
+
+    // 4. 祖灵降临入窗：确保猛袭与疾速均已覆盖祖灵窗口，在预备临期、灵力将溢、团辅窗或奇数分钟稳态打出。
+    private static ResolverResult ReawakenWindow(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowMeleeOrAoe
+            || ctx.Frame.BurstDisabled
+            || ctx.PackDying
+            || !ctx.MeleeReach
+            || ctx.Level < ReawakenLevel
+            || ctx.DowntimeSoon
+            || !Ready(ctx.Frame, Reawaken, forecast: ctx.Forecast))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var minReawakenBuffMs = ctx.Raid.RemainingMs > 0 ? ReawakenBurstBuffMinMs : ReawakenBuffMinMs;
+        var buffsReadyForReawaken = (!ctx.NeedHuntersInstinct && ctx.HuntersInstinctMs >= minReawakenBuffMs || ctx.Level < HuntersStingLevel)
+            && (!ctx.NeedSwiftscaled && ctx.SwiftscaledMs >= minReawakenBuffMs || ctx.Level < SwiftskinsStingLevel);
+        var readyToReawakenExpiring = ctx.ReadyToReawakenMs is > 0 and <= 2 * NormalRecastMs
+            && !ctx.NeedHuntersInstinct && !ctx.NeedSwiftscaled;
+        var ireCd = FrameQuery.Action(ctx.Frame, SerpentsIre.Key)?.CooldownRemainingMs ?? long.MaxValue;
+        var reawakenUrgent = ctx.ReadyToReawakenMs is > 0 and <= 10_000
+            || ctx.Gauge.SerpentOffering >= SerpentOfferingCap - 10;
+        var reawakenBurstWindow = ctx.Raid.RemainingMs > 0;
+        var reawakenFiller = !ctx.TimelineBurstHold
+            && ctx.Raid.ExpectedInMs is null
+            && (!ctx.HasPartyOrTimelineBurst
+                || (ireCd > 50_000 && ctx.Gauge.SerpentOffering >= 70));
+
+        if (ctx.DumpBeforeFightEnd
+            || readyToReawakenExpiring
+            || (buffsReadyForReawaken && (reawakenUrgent || reawakenBurstWindow || reawakenFiller)))
+        {
+            return IntentBuild.Gcd(Reawaken.Key, ActionTarget.Self);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 5. 飞蛇之魂满层或团辅/无团辅高威倾泻飞蛇之尾（4 人本残血小怪及已持有飞蛇续剑预备时保留以防覆写）。
+    private static ResolverResult UncoiledFuryPriority(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowMeleeOrAoe
+            || !ctx.HasTarget
+            || ctx.PackDying
+            || ctx.Gauge.RattlingCoilStacks == 0
+            || HasPendingPoised(ctx.Frame, ctx.Level)
+            || !ReadyOnTarget(ctx.Frame, UncoiledFury, in ctx.Target, ctx.WithinRanged, ctx.Native, ctx.Forecast))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var coilAtCap = ctx.Gauge.RattlingCoilStacks >= ctx.CoilCap;
+        var viceAvailable = (ctx.Aoe && ctx.Level >= VicepitLevel && Ready(ctx.Frame, Vicepit, forecast: ctx.Forecast))
+            || (!ctx.Aoe && ctx.Level >= VicewinderLevel && ReadyOnTarget(ctx.Frame, Vicewinder, in ctx.Target, ctx.WithinMelee, ctx.Native, ctx.Forecast));
+        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
+            || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
+        var buffsHealthyForCoil = (!ctx.NeedHuntersInstinct && ctx.HuntersInstinctMs >= 10_000 || ctx.Level < HuntersStingLevel)
+            && (!ctx.NeedSwiftscaled && ctx.SwiftscaledMs >= 10_000 || ctx.Level < SwiftskinsStingLevel);
+        var ireReadyWithoutOvercap = ctx.Level >= SerpentsIreLevel
+            && Ready(ctx.Frame, SerpentsIre)
+            && !HasStatus(ctx.Frame, ReadyToReawakenStatus)
+            && !coilAtCap;
+
+        if ((coilAtCap && (viceAvailable || FrameQuery.ActionReadySoon(ctx.Frame, SerpentsIre.Key, 4 * ctx.GcdMs)))
+            || ctx.DumpBeforeFightEnd
+            || ctx.DowntimeSoon
+            || (!ctx.NeedHuntersInstinct && !ctx.NeedSwiftscaled && ctx.Raid.RemainingMs > ctx.GcdMs)
+            || (!ctx.HasPartyOrTimelineBurst && buffsHealthyForCoil && !comboNearFinish && !ireReadyWithoutOvercap))
+        {
+            return IntentBuild.Gcd(UncoiledFury.Key, ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 6. 强碎灵蛇 / 强碎灵蝰：建立双 buff、防充能溢出或在团辅/终战倾泻（禁用群攻时允许满资源继续单体双刃连段）。
+    private static ResolverResult ViceCombo(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowMeleeOrAoe)
+            return ResolverResult.NoDecision;
+
+        var viceState = FrameQuery.Action(ctx.Frame, ctx.Aoe ? Vicepit.Key : Vicewinder.Key);
+        var viceNearCap = NearChargeCap(viceState, 3 * ctx.GcdMs);
+        var coilAtCap = ctx.Gauge.RattlingCoilStacks >= ctx.CoilCap;
+        var viceAvailable = (ctx.Aoe && ctx.Level >= VicepitLevel && Ready(ctx.Frame, Vicepit, forecast: ctx.Forecast))
+            || (!ctx.Aoe && ctx.Level >= VicewinderLevel && ReadyOnTarget(ctx.Frame, Vicewinder, in ctx.Target, ctx.WithinMelee, ctx.Native, ctx.Forecast));
+        var viceAllowedOnTrash = !ctx.SaveTrashBurst || viceState is not { MaximumCharges: > 1 } || viceNearCap;
+        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboNearFinish = comboLast == HuntersSting.CanonicalId || comboLast == SwiftskinsSting.CanonicalId
+            || comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId;
+        var offeringRoom = ctx.Frame.AoeDisabled || ctx.Gauge.SerpentOffering <= SerpentOfferingCap - 10;
+
+        if (viceAvailable
+            && viceAllowedOnTrash
+            && (!coilAtCap || ctx.Frame.AoeDisabled)
+            && offeringRoom
+            && (!comboNearFinish || ctx.NeedHuntersInstinct || ctx.NeedSwiftscaled)
+            && (ctx.NeedHuntersInstinct || ctx.NeedSwiftscaled
+                || viceNearCap
+                || ctx.DumpBeforeFightEnd
+                || !ctx.HasPartyOrTimelineBurst
+                || ctx.Raid.RemainingMs > 2 * ctx.GcdMs))
+        {
+            return WeaponSkill(ctx.Aoe ? Vicepit : Vicewinder, ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 7. 终战/停手前兜底清理剩余飞蛇之尾层数。
+    private static ResolverResult UncoiledFuryDump(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowMeleeOrAoe
+            || !ctx.HasTarget
+            || ctx.PackDying
+            || ctx.Gauge.RattlingCoilStacks == 0
+            || !(ctx.DumpBeforeFightEnd || ctx.DowntimeSoon)
+            || HasPendingPoised(ctx.Frame, ctx.Level)
+            || !ReadyOnTarget(ctx.Frame, UncoiledFury, in ctx.Target, ctx.WithinRanged, ctx.Native, ctx.Forecast))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return IntentBuild.Gcd(UncoiledFury.Key, ctx.Hostile);
+    }
+
+    // 8. 基础 1-2-3 动态连击（自动按锐牙与双 buff 剩余时长选择最优分支）。
+    private static ResolverResult BaseCombo(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowMeleeOrAoe)
+            return ResolverResult.NoDecision;
+
+        var comboLast = ctx.Frame.Player.Combo is { RemainingMs: > 0 } c ? c.LastActionId : 0u;
+        var comboAction = PickBaseCombo(ctx.Frame, ctx.Level, ctx.Aoe, in ctx.Target, ctx.WithinMelee,
+            comboLast, ctx.HuntersInstinctMs, ctx.SwiftscaledMs, ctx.Native, ctx.Forecast);
+        return comboAction is { } nextCombo
+            ? WeaponSkill(nextCombo, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    // 9. 远程飞蛇之牙兜底。
+    private static ResolverResult WrithingSnapFallback(in ViperGcdContext ctx)
+    {
+        if (!ctx.AllowMeleeOrAoe || !ctx.HasTarget)
+            return ResolverResult.NoDecision;
+
+        return ReadyOnTarget(ctx.Frame, WrithingSnap, in ctx.Target, ctx.WithinRanged, ctx.Native, ctx.Forecast)
+            ? IntentBuild.Gcd(WrithingSnap.Key, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    private static ActionCatalogEntry? PickReawakenedGcd(
+        ICombatFrame frame,
+        byte level,
+        in ViperGauge gauge,
+        in EntitySnapshot target,
+        bool withinMelee,
+        ulong? native,
+        bool forecast)
+    {
+        if (level >= OuroborosLevel && gauge.AnguineTribute == 1 && ReadyOnTarget(frame, Ouroboros, in target, withinMelee, native, forecast))
+            return Ouroboros;
+
+        var maxTribute = level >= OuroborosLevel ? AnguineTributeCap : BaseAnguineTributeCap;
+        if (gauge.AnguineTribute == maxTribute && ReadyOnTarget(frame, FirstGeneration, in target, withinMelee, native, forecast))
+            return FirstGeneration;
+        if (gauge.AnguineTribute == maxTribute - 1 && ReadyOnTarget(frame, SecondGeneration, in target, withinMelee, native, forecast))
+            return SecondGeneration;
+        if (gauge.AnguineTribute == maxTribute - 2 && ReadyOnTarget(frame, ThirdGeneration, in target, withinMelee, native, forecast))
+            return ThirdGeneration;
+        if (gauge.AnguineTribute == maxTribute - 3 && ReadyOnTarget(frame, FourthGeneration, in target, withinMelee, native, forecast))
+            return FourthGeneration;
+
+        return null;
+    }
+
+    private static ActionCatalogEntry? PickDreadFollowup(
+        ICombatFrame frame,
+        in ViperGauge gauge,
+        long huntersInstinctMs,
+        long swiftscaledMs,
+        in EntitySnapshot target,
+        bool withinMelee,
+        int aoeHits,
+        ulong? native,
+        bool forecast)
+    {
+        switch (gauge.DreadCombo)
+        {
+            case ViperDreadCombo.Dreadwinder:
+                if (swiftscaledMs <= huntersInstinctMs && ReadyOnTarget(frame, SwiftskinsCoil, in target, withinMelee, native, forecast))
+                    return SwiftskinsCoil;
+                return ReadyOnTarget(frame, HuntersCoil, in target, withinMelee, native, forecast) ? HuntersCoil
+                    : ReadyOnTarget(frame, SwiftskinsCoil, in target, withinMelee, native, forecast) ? SwiftskinsCoil : null;
+
+            case ViperDreadCombo.HuntersCoil:
+                return ReadyOnTarget(frame, SwiftskinsCoil, in target, withinMelee, native, forecast) ? SwiftskinsCoil : null;
+
+            case ViperDreadCombo.SwiftskinsCoil:
+                return ReadyOnTarget(frame, HuntersCoil, in target, withinMelee, native, forecast) ? HuntersCoil : null;
+
+            case ViperDreadCombo.PitOfDread:
+                if (aoeHits <= 0)
+                    return null;
+                if (swiftscaledMs <= huntersInstinctMs && Ready(frame, SwiftskinsDen, forecast: forecast))
+                    return SwiftskinsDen;
+                return Ready(frame, HuntersDen, forecast: forecast) ? HuntersDen
+                    : Ready(frame, SwiftskinsDen, forecast: forecast) ? SwiftskinsDen : null;
+
+            case ViperDreadCombo.HuntersDen:
+                return aoeHits > 0 && Ready(frame, SwiftskinsDen, forecast: forecast) ? SwiftskinsDen : null;
+
+            case ViperDreadCombo.SwiftskinsDen:
+                return aoeHits > 0 && Ready(frame, HuntersDen, forecast: forecast) ? HuntersDen : null;
+
+            default:
+                return null;
+        }
+    }
+
+    private static ActionCatalogEntry? PickBaseCombo(
+        ICombatFrame frame,
+        byte level,
+        bool aoe,
+        in EntitySnapshot target,
+        bool withinMelee,
+        uint comboLast,
+        long huntersInstinctMs,
+        long swiftscaledMs,
+        ulong? native,
+        bool forecast)
+    {
+        if (aoe && level >= SteelMawLevel)
+        {
+            if (comboLast == HuntersBite.CanonicalId || comboLast == SwiftskinsBite.CanonicalId)
+            {
+                if (level >= AoeFinisherLevel)
+                {
+                    if (HasStatus(frame, GrimskinsVenomStatus) && Ready(frame, BloodiedMaw, forecast: forecast))
+                        return BloodiedMaw;
+                    if (Ready(frame, JaggedMaw, forecast: forecast))
+                        return JaggedMaw;
+                    if (Ready(frame, BloodiedMaw, forecast: forecast))
+                        return BloodiedMaw;
+                }
+            }
+
+            if (comboLast == SteelMaw.CanonicalId || comboLast == ReavingMaw.CanonicalId)
+            {
+                if (level >= SwiftskinsBiteLevel
+                    && (swiftscaledMs == 0
+                        || (huntersInstinctMs > BuffRefreshHorizonMs && swiftscaledMs < BuffRefreshHorizonMs)
+                        || (swiftscaledMs <= huntersInstinctMs && huntersInstinctMs >= BuffRefreshHorizonMs))
+                    && Ready(frame, SwiftskinsBite, forecast: forecast))
+                    return SwiftskinsBite;
+                if (Ready(frame, HuntersBite, forecast: forecast))
+                    return HuntersBite;
+                if (Ready(frame, SwiftskinsBite, forecast: forecast))
+                    return SwiftskinsBite;
+            }
+
+            if (level >= ReavingMawLevel && HasStatus(frame, HonedReaversStatus) && Ready(frame, ReavingMaw, forecast: forecast))
+                return ReavingMaw;
+            if (Ready(frame, SteelMaw, forecast: forecast))
+                return SteelMaw;
+        }
+
+        if (comboLast == HuntersSting.CanonicalId)
+        {
+            if (level >= FinisherLevel)
+            {
+                if (HasStatus(frame, FlanksbaneVenomStatus) && ReadyOnTarget(frame, FlanksbaneFang, in target, withinMelee, native, forecast))
+                    return FlanksbaneFang;
+                if (ReadyOnTarget(frame, FlankstingStrike, in target, withinMelee, native, forecast))
+                    return FlankstingStrike;
+                if (ReadyOnTarget(frame, FlanksbaneFang, in target, withinMelee, native, forecast))
+                    return FlanksbaneFang;
+            }
+        }
+        else if (comboLast == SwiftskinsSting.CanonicalId)
+        {
+            if (level >= FinisherLevel)
+            {
+                if (HasStatus(frame, HindsbaneVenomStatus) && ReadyOnTarget(frame, HindsbaneFang, in target, withinMelee, native, forecast))
+                    return HindsbaneFang;
+                if (ReadyOnTarget(frame, HindstingStrike, in target, withinMelee, native, forecast))
+                    return HindstingStrike;
+                if (ReadyOnTarget(frame, HindsbaneFang, in target, withinMelee, native, forecast))
+                    return HindsbaneFang;
+            }
+        }
+        else if (comboLast == SteelFangs.CanonicalId || comboLast == ReavingFangs.CanonicalId)
+        {
+            var preferSwiftskin = level >= SwiftskinsStingLevel
+                && (swiftscaledMs == 0
+                    || (huntersInstinctMs > BuffRefreshHorizonMs && swiftscaledMs < BuffRefreshHorizonMs)
+                    || (huntersInstinctMs > BuffRefreshHorizonMs
+                        && swiftscaledMs > BuffRefreshHorizonMs
+                        && (HasStatus(frame, HindstungVenomStatus) || HasStatus(frame, HindsbaneVenomStatus)))
+                    || (swiftscaledMs < huntersInstinctMs && !HasStatus(frame, FlankstungVenomStatus) && !HasStatus(frame, FlanksbaneVenomStatus)));
+
+            if (preferSwiftskin && ReadyOnTarget(frame, SwiftskinsSting, in target, withinMelee, native, forecast))
+                return SwiftskinsSting;
+            if (ReadyOnTarget(frame, HuntersSting, in target, withinMelee, native, forecast))
+                return HuntersSting;
+            if (ReadyOnTarget(frame, SwiftskinsSting, in target, withinMelee, native, forecast))
+                return SwiftskinsSting;
+        }
+
+        if (level >= ReavingFangsLevel && HasStatus(frame, HonedReaversStatus) && ReadyOnTarget(frame, ReavingFangs, in target, withinMelee, native, forecast))
+            return ReavingFangs;
+        return ReadyOnTarget(frame, SteelFangs, in target, withinMelee, native, forecast) ? SteelFangs : null;
+    }
+
+    private static bool HasPendingLegacyReady(
+        ICombatFrame frame,
+        byte level,
+        in ViperGauge gauge,
+        in EntitySnapshot target,
+        bool withinFollowup,
+        ulong? native)
+    {
+        if (level < LegacyLevel)
+            return false;
+
+        return gauge.SerpentCombo switch
+        {
+            ViperSerpentCombo.FirstLegacy => ReadyOnTarget(frame, FirstLegacy, in target, withinFollowup, native),
+            ViperSerpentCombo.SecondLegacy => ReadyOnTarget(frame, SecondLegacy, in target, withinFollowup, native),
+            ViperSerpentCombo.ThirdLegacy => ReadyOnTarget(frame, ThirdLegacy, in target, withinFollowup, native),
+            ViperSerpentCombo.FourthLegacy => ReadyOnTarget(frame, FourthLegacy, in target, withinFollowup, native),
+            _ => false
+        };
+    }
+
+    private static ResolverResult PickRangedFallback(
+        ICombatFrame frame,
+        byte level,
+        in EntitySnapshot target,
+        bool withinRanged,
+        in ViperGauge gauge,
+        ulong? native,
+        bool allowUncoiled,
+        bool forecast = false)
+    {
+        var hostile = ActionTarget.ForObjectId(target.ObjectId);
+        if (allowUncoiled
+            && !HasPendingPoised(frame, level)
+            && gauge.RattlingCoilStacks > 0
+            && ReadyOnTarget(frame, UncoiledFury, in target, withinRanged, native, forecast))
+        {
+            return IntentBuild.Gcd(UncoiledFury.Key, hostile);
+        }
+
+        return ReadyOnTarget(frame, WrithingSnap, in target, withinRanged, native, forecast)
+            ? IntentBuild.Gcd(WrithingSnap.Key, hostile)
+            : ResolverResult.NoDecision;
+    }
+}

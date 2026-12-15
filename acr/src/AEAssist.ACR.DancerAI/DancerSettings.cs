@@ -40,8 +40,7 @@ internal static class DancerSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.dnc.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.dnc.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.dnc", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 AutoPull,
                 "ai.dnc.countdown_pull", // 倒计时结束双色标准舞步开怪
@@ -90,42 +89,42 @@ internal static class DancerSettings
                 sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
                 descriptionKey: "ai.dnc.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyShieldSamba,
                 "ai.dnc.hotkey.shield_samba", // 防守之桑巴
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyShieldSamba),
-                iconActionId: ShieldSamba.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ShieldSamba.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyImprovisation,
                 "ai.dnc.hotkey.improvisation", // 即兴表演
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyImprovisation),
-                iconActionId: Improvisation.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                Improvisation.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyCuringWaltz,
                 "ai.dnc.hotkey.curing_waltz", // 治疗之华尔兹
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyCuringWaltz),
-                iconActionId: CuringWaltz.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                CuringWaltz.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArmsLength,
                 "ai.dnc.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyArmsLength),
-                iconActionId: ArmsLength.CanonicalId,
-                includeInOverlay: true)
+                ArmsLength.CanonicalId)
             .AddMutation(MutAutoPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown Double Standard Finish pull")
-            .AddMutation(MutAutoPreDanceOn, AutoPreDance, SettingValue.FromBool(true), "Enable out-of-combat Standard Step prep")
-            .AddMutation(MutAutoPreDanceOff, AutoPreDance, SettingValue.FromBool(false), "Disable out-of-combat Standard Step prep")
+            .AddBoolMutations(
+                MutAutoPreDanceOn,
+                MutAutoPreDanceOff,
+                AutoPreDance,
+                "Enable out-of-combat Standard Step prep",
+                "Disable out-of-combat Standard Step prep")
             .AddMutation(MutAutoPartnerOn, AutoPartner, SettingValue.FromBool(true), "Enable automatic Closed Position partner selection")
             .AddMutation(MutAutoImprovisationOn, AutoImprovisation, SettingValue.FromBool(true), "Enable automatic Improvisation weave and finish")
             .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Head Graze on interruptible casts")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst dances and cooldowns on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst dances and cooldowns on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutAutoPullOn,

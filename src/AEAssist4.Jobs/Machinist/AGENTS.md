@@ -9,6 +9,7 @@
 | `MachinistJobDefinition.cs` | `MachinistJobDefinition` | `IJobDefinition` 入口：`Id`、`Job`、`GaugeKind`、`FactsHash`（转 `MachinistJobFacts.FactsHash`）、`World`、`Client` |
 | `MachinistJobWorld.cs` | `MachinistJobWorld` | `IJobWorld`：动作表、药水、时间口径、量谱规则与缩放 |
 | `MachinistJobClient.cs` | `MachinistJobClient` | `IJobClient`：读取真机量谱为 `JobGaugePayload`（`SchemaVersion = 1`）；`GaugeBounds`、`StatsDebugFields` 为空，`TryReadTimelineField` 恒返回 `false` |
+| `MachinistActions.cs` | `MachinistActions` | 机工士 PvE `ActionCatalog`（23 条目）与升级替换判定 `Accepts` |
 | `MachinistActionTable.cs` | `MachinistActionTable` | 机工动作表与等级过滤 |
 | `MachinistActionSpecs.cs` | `MachinistActionSpecs` | 各动作的 `SimulatedActionSpec` 声明（复唱组、动画锁、充能） |
 | `MachinistGaugeModel.cs` | `MachinistGaugeModel` | `JobGaugeModel` 实现：热量、电池与过热状态 |

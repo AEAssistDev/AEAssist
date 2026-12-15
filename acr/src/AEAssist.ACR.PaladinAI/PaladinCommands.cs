@@ -13,177 +13,90 @@ internal static class PaladinCommands
         Category: "enmity",
         UsageExample: "context.InvokeCommand(\"ShirkOtherTank\");");
 
-    public static readonly CommandSpec SpecMitPartyReprisal = new(
+    public static readonly CommandSpec SpecMitPartyReprisal = AcrCommonCommands.MitigationSpec(
         "Request Reprisal party mitigation within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.reprisal\");");
+        "mit.party.reprisal");
 
-    public static readonly CommandSpec SpecMitPartyDivineVeil = new(
+    public static readonly CommandSpec SpecMitPartyDivineVeil = AcrCommonCommands.MitigationSpec(
         "Request Divine Veil party barrier within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.divine_veil\");");
+        "mit.party.divine_veil");
 
-    public static readonly CommandSpec SpecMitPartyPassageOfArms = new(
+    public static readonly CommandSpec SpecMitPartyPassageOfArms = AcrCommonCommands.MitigationSpec(
         "Request Passage of Arms party mitigation cone within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.passage_of_arms\");");
+        "mit.party.passage_of_arms");
 
-    public static readonly CommandSpec SpecMitSelfRampart = new(
+    public static readonly CommandSpec SpecMitSelfRampart = AcrCommonCommands.MitigationSpec(
         "Request Rampart self mitigation within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.rampart\");");
+        "mit.self.rampart");
 
-    public static readonly CommandSpec SpecMitSelfSentinel = new(
+    public static readonly CommandSpec SpecMitSelfSentinel = AcrCommonCommands.MitigationSpec(
         "Request Sentinel or Guardian self mitigation within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.sentinel\");");
+        "mit.self.sentinel");
 
-    public static readonly CommandSpec SpecMitSelfSheltron = new(
+    public static readonly CommandSpec SpecMitSelfSheltron = AcrCommonCommands.MitigationSpec(
         "Request Sheltron or Holy Sheltron self mitigation within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.sheltron\");");
+        "mit.self.sheltron");
 
-    public static readonly CommandSpec SpecMitSelfBulwark = new(
+    public static readonly CommandSpec SpecMitSelfBulwark = AcrCommonCommands.MitigationSpec(
         "Request Bulwark guaranteed block self mitigation within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.bulwark\");");
+        "mit.self.bulwark");
 
-    public static readonly CommandSpec SpecMitSelfHallowedGround = new(
+    public static readonly CommandSpec SpecMitSelfHallowedGround = AcrCommonCommands.MitigationSpec(
         "Request Hallowed Ground invulnerability within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.hallowed_ground\");");
+        "mit.self.hallowed_ground");
 
-    public static readonly CommandSpec SpecMitAllyIntervention = new(
+    public static readonly CommandSpec SpecMitAllyIntervention = AcrCommonCommands.MitigationSpec(
         "Request Intervention on the current friendly target or lowest-HP reachable ally.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.intervention\");");
+        "mit.ally.intervention");
 
-    public static readonly CommandSpec SpecMitAllyCover = new(
+    public static readonly CommandSpec SpecMitAllyCover = AcrCommonCommands.MitigationSpec(
         "Request Cover on the current friendly target or lowest-HP reachable ally.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.cover\");");
+        "mit.ally.cover");
 
-    public static readonly CommandSpec SpecUtilAntiKb = new(
+    public static readonly CommandSpec SpecUtilAntiKb = AcrCommonCommands.UtilitySpec(
         "Request Arm's Length knockback immunity within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        "util.anti_kb");
 
-    public static readonly CommandSpec SpecUtilInterrupt = new(
+    public static readonly CommandSpec SpecUtilInterrupt = AcrCommonCommands.UtilitySpec(
         "Interrupt the current or nearest interruptible hostile cast with Interject within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.interrupt\");");
+        "util.interrupt");
 
-    public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context)
-    {
-        if (frame.Encounter.InCombat != true || !PaladinPolicy.TryLevel(frame, out _)
-            || FrameQuery.Action(frame, Shirk.Key) is not
-                { Availability: Availability.Available, IsUnlocked: true, IsOffCooldown: true })
-            return NamedCommandResult.Rejected;
-
-        PartyMemberSnapshot? target = null;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.Role != JobRole.Tank
-                || !PartyQuery.IsAllyReachable(frame, member, ShirkRange)
-                || (target is { } best && member.Slot >= best.Slot))
-                continue;
-
-            target = member;
-        }
-
-        return target is { } tank
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(Shirk.Key, target: ActionTarget.ForObjectId(tank.ObjectId)).Intent)
-            : NamedCommandResult.Rejected;
-    }
+    public static NamedCommandResult ShirkOtherTank(ICombatFrame frame, INamedCommandContext context) =>
+        AcrCommonCommands.ExecuteShirkCoTank(frame, Shirk, ShirkRange, JobId.Paladin);
 
     public static NamedCommandResult MitPartyReprisal(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Reprisal);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Reprisal, JobId.Paladin);
 
     public static NamedCommandResult MitPartyDivineVeil(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, DivineVeil);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, DivineVeil, JobId.Paladin);
 
     public static NamedCommandResult MitPartyPassageOfArms(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, PassageOfArms);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, PassageOfArms, JobId.Paladin);
 
     public static NamedCommandResult MitSelfRampart(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Rampart);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Rampart, JobId.Paladin);
 
     public static NamedCommandResult MitSelfSentinel(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Sentinel);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Sentinel, JobId.Paladin);
 
     public static NamedCommandResult MitSelfSheltron(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Sheltron);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Sheltron, JobId.Paladin);
 
     public static NamedCommandResult MitSelfBulwark(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Bulwark);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Bulwark, JobId.Paladin);
 
     public static NamedCommandResult MitSelfHallowedGround(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, HallowedGround);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, HallowedGround, JobId.Paladin);
 
     public static NamedCommandResult MitAllyIntervention(ICombatFrame frame, INamedCommandContext context) =>
-        AllyOgcd(frame, Intervention, InterventionLevel, InterventionRange);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, Intervention, InterventionRange, JobId.Paladin, actionMinLevel: InterventionLevel);
 
     public static NamedCommandResult MitAllyCover(ICombatFrame frame, INamedCommandContext context) =>
-        AllyOgcd(frame, Cover, CoverLevel, CoverRange);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, Cover, CoverRange, JobId.Paladin, actionMinLevel: CoverLevel);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, ArmsLength, JobId.Paladin);
 
     public static NamedCommandResult UtilInterrupt(ICombatFrame frame, INamedCommandContext context) =>
-        PaladinPolicy.TryLevel(frame, out _)
-        && InterruptQuery.TryInterrupt(frame, Interject, MeleeRange) is { Outcome: ResolverOutcome.Execute } interrupt
-            ? NamedCommandResult.Execute(interrupt.Intent)
-            : NamedCommandResult.Rejected;
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action)
-    {
-        if (!PaladinPolicy.TryLevel(frame, out _) || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
-
-    private static NamedCommandResult AllyOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte minLevel, float maxRange)
-    {
-        if (!PaladinPolicy.TryLevel(frame, out var level)
-            || level < minLevel
-            || !FrameQuery.ActionReadyForExplicitTarget(frame, action.Key))
-        {
-            return NamedCommandResult.Rejected;
-        }
-
-        if (frame.CurrentTarget.ObjectId is { } explicitTarget && explicitTarget != frame.Player.ObjectId)
-        {
-            foreach (ref readonly var member in frame.Party.Span)
-            {
-                if (member.ObjectId == explicitTarget && PartyQuery.IsAllyReachable(frame, member, maxRange))
-                {
-                    return NamedCommandResult.Execute(
-                        IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(member.ObjectId)).Intent);
-                }
-            }
-        }
-
-        PartyMemberSnapshot? bestAlly = null;
-        var lowestHp = int.MaxValue;
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.CurrentHp is not > 0
-                || FrameQuery.HpPercent(member) is not { } hp
-                || !PartyQuery.IsAllyReachable(frame, member, maxRange))
-            {
-                continue;
-            }
-
-            if (bestAlly is null || hp < lowestHp || (hp == lowestHp && member.Slot < bestAlly.Value.Slot))
-            {
-                bestAlly = member;
-                lowestHp = hp;
-            }
-        }
-
-        return bestAlly is { } chosen
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(chosen.ObjectId)).Intent)
-            : NamedCommandResult.Rejected;
-    }
+        AcrCommonCommands.ExecuteInterrupt(frame, Interject, MeleeRange, JobId.Paladin);
 }

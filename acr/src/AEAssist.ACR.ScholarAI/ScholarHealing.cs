@@ -21,7 +21,7 @@ internal static class ScholarHealing
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
-        ScholarParty party,
+        HealerPartySnapshot party,
         ScholarGauge? gauge,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
@@ -67,7 +67,7 @@ internal static class ScholarHealing
 
     public static ResolverResult? Ogcd(
         ICombatFrame frame,
-        ScholarParty party,
+        HealerPartySnapshot party,
         ScholarGauge? gauge,
         bool heal,
         AcrTimelineView? timeline = null,
@@ -269,7 +269,7 @@ internal static class ScholarHealing
     {
         foreach (ref readonly var member in frame.Party.Span)
         {
-            if (member.ObjectId == markedTarget && ScholarParty.InReach(frame, member)
+            if (member.ObjectId == markedTarget && HealerPartySnapshot.InReach(frame, member, HealRange)
                 && member.PositionYalms is { } markedPosition && Geometry.IsFinite(markedPosition))
             {
                 return markedPosition;
@@ -279,7 +279,7 @@ internal static class ScholarHealing
         return frame.Player.PositionYalms is { } self && Geometry.IsFinite(self) ? self : null;
     }
 
-    private static ResolverResult? Single(ICombatFrame frame, ScholarParty.Ally ally)
+    private static ResolverResult? Single(ICombatFrame frame, in HealerAlly ally)
     {
         var self = frame.Player.ObjectId;
         var target = ally.Target(frame);

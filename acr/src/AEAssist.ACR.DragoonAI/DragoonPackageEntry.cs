@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Dragoon;
 
@@ -26,7 +27,8 @@ public sealed class DragoonPackageEntry : IRoutinePackage, ICombatRoutinePackage
 
         var policy = new DragoonPolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new DragoonTargeting(policy);
-        var debugPanel = new DragoonDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<DragoonDebugMetrics>();
+        var debugPanel = new DragoonDebugPanel(debugMonitor);
         return Rotation.Create()
             .ActionCatalog(DragoonActions.Catalog)
             .Ui(DragoonSettings.Ui)
@@ -37,21 +39,29 @@ public sealed class DragoonPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command(DragoonCommands.CommandUtilAntiKb, DragoonCommands.UtilAntiKb, DragoonCommands.SpecArmsLength)
             .AoeTargeting(targeting.Select)
             .Mitigation(DragoonMitigation.Select)
-            .OnEnter(_ => policy.Reset())
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
             .OnUpdate((frame, context) =>
             {
                 policy.Observe(frame);
-                try
-                {
-                    context.SetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
-                }
-                catch (InvalidOperationException ex) when (ex.Message.Contains("named-value sink", StringComparison.Ordinal))
-                {
-                    // 最小测试上下文未挂载命名值面时静默跳过。
-                }
+                debugMonitor.Observe(frame, DragoonDebugPanel.Sample);
+                context.TrySetFact("melee.desired_positional", SettingValue.FromInt64(policy.EvaluateDesiredPositional(frame, context)));
             })
-            .Resolver(ResolverLane.Gcd, "dragoon-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "dragoon-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            .Resolver(ResolverLane.Gcd, "dragoon-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "drg-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "dragoon-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "drg-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

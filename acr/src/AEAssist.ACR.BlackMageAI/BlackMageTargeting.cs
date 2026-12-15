@@ -1,4 +1,3 @@
-using System.Numerics;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
@@ -10,12 +9,9 @@ namespace AEAssist.ACR.BlackMageAI;
 /// <summary>为即将提交的范围魔法挑选期望总威力最高的主目标。</summary>
 internal sealed class BlackMageTargeting(BlackMagePolicy policy)
 {
-    private const int PreferGcdWithinMs = 700;
-
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
-        if (frame.AoeDisabled || frame.Encounter.InCombat != true || targets.Enemies.Length < 2
-            || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
+        if (!AoeTargetingHelper.CanEvaluateAoe(frame, in targets)
             || !BlackMagePolicy.TryState(frame, out var level, out _))
             return default;
 
@@ -33,24 +29,18 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
             if (candidate.Entity.PositionYalms is not { } position)
                 continue;
 
-            var circle = new AoeCircle(position, SplashRadius);
-            var hits = 0;
-            foreach (ref readonly var enemy in targets.Enemies.Span)
-                if (circle.Contains(enemy))
-                    hits++;
-
+            var hits = AoeTargetingHelper.CountCircleHits(position, SplashRadius, targets.Enemies.Span);
             if (hits < 2)
                 continue;
 
             var intent = policy.PickGcd(frame, candidate.Entity, hits, forecast: true);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
-                || !TryFindAreaAction(actions, id, out var action))
+                || !AoeTargetingHelper.TryFindAreaAction(actions, id, out var action))
                 continue;
 
-            var damage = new AoeTargetDamage(action.Potency, action.Potency * action.AoeSecondaryPotencyMultiplier);
-            var decision = AoeTargetingQuery.Score(frame, targets, candidate, intent.Intent.ActionKey,
-                new AoeCircle(position, action.AoeRadiusYalms), damage);
+            var decision = AoeTargetingHelper.ScoreCircleSpec(
+                frame, targets, candidate, position, intent.Intent.ActionKey, action);
             if (!AoeTargetingQuery.IsBetter(decision, candidate, best, priority, targets.CurrentTargetObjectId)
                 || !CanAim(frame, candidate.Entity, intent.Intent.ActionKey))
                 continue;
@@ -60,22 +50,6 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
         return best;
     }
 
-    private static bool TryFindAreaAction(IReadOnlyList<SimulatedActionSpec> actions, uint id, out SimulatedActionSpec match)
-    {
-        for (var index = 0; index < actions.Count; index++)
-        {
-            var action = actions[index];
-            if (action.ActionId == id && action.Potency > 0 && action.AoeRadiusYalms > 0)
-            {
-                match = action;
-                return true;
-            }
-        }
-        match = default;
-        return false;
-    }
-
     internal static bool CanAim(ICombatFrame frame, in EntitySnapshot candidate, ActionCatalogKey key) =>
-        TargetSelection.Admit(frame, candidate.ObjectId) == TargetAdmission.Admitted
-        && TargetQuery.CanReach(frame, key, candidate, AttackRange);
+        AoeTargetingHelper.CanAim(frame, in candidate, key, AttackRange);
 }

@@ -39,8 +39,7 @@ internal static class ScholarSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.sch.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.sch.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.sch", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 Heal,
                 "ai.sch.heal", // 自动治疗
@@ -73,47 +72,45 @@ internal static class ScholarSettings
                 sectionKey: "ai.sch.section.dungeon", // 副本与日随
                 descriptionKey: "ai.sch.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeySacredSoil,
                 "ai.sch.hotkey.sacred_soil", // 野战治疗阵
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySacredSoil),
-                iconActionId: ScholarActions.SacredSoil.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ScholarActions.SacredSoil.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyExpedient,
                 "ai.sch.hotkey.expedient", // 疾风怒涛之计
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyExpedient),
-                iconActionId: ScholarActions.Expedient.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ScholarActions.Expedient.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySeraph,
                 "ai.sch.hotkey.seraph", // 炽天召唤
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySeraph),
-                iconActionId: ScholarActions.SummonSeraph.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ScholarActions.SummonSeraph.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyExcogitation,
                 "ai.sch.hotkey.excogitation", // 深谋远虑之策
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyExcogitation),
-                iconActionId: ScholarActions.Excogitation.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                ScholarActions.Excogitation.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySurecast,
                 "ai.sch.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_5, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: ScholarActions.Surecast.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic healing")
-            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Silence automatic healing for high-end timeline play")
+                ScholarActions.Surecast.CanonicalId)
+            .AddBoolMutations(
+                MutHealOn,
+                MutHealOff,
+                Heal,
+                "Enable automatic healing",
+                "Silence automatic healing for high-end timeline play")
             .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna cleanse")
             .AddMutation(MutAutoFairyOn, AutoFairy, SettingValue.FromBool(true), "Enable automatic Summon Eos")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and DoT on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst and DoT on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutHealOff,

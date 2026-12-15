@@ -158,6 +158,37 @@ return rotation
     .Events(state.OnExecutionEvent);
 ```
 
+## 标准 ACR 代码结构范式（`Context + GcdRules + OgcdRules + PriorityChain`）
+
+全仓 23 个生产 ACR 包与外部模板 `templates/ExternalAcr/StarterAcr/` 统一采用「单帧上下文 + 静态规则表 + 优先级链」职责拆分（`BardAI` 同时保留 `Core/`、`Rules/` 子目录命名兼容）：
+
+### 四文件职责拆分与入口装配
+
+| 文件 | 职责 |
+|---|---|
+| `<Job>Context.cs` | 定义 `internal readonly ref struct` 单帧只读上下文（可按 lane 拆为 `<Job>GcdContext` / `<Job>OgcdContext`），承接本帧已采样标量、动作就绪结果、团辅窗与目标快照。 |
+| `<Job>GcdRules.cs` | 声明 `private static readonly PriorityRule<TContext>[] Rules`，只放 `static` 无捕获求值方法，通过 `PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId)` 自顶向下顺序裁决 GCD 动作。 |
+| `<Job>OgcdRules.cs` | 与 GCD 规则表对称，声明 oGCD 静态 `PriorityRule<TContext>[]` 与 `Evaluate(in ctx, out matchedRuleId)`。 |
+| `<Job>Policy.cs` | 读取帧快照、构建单帧上下文并持有跨帧标量或单帧缓存槽；最小外部包也可将其逻辑直接内联于 `<Job>Package.cs`。 |
+| `<Job>PackageEntry.cs` | 唯一 `IRoutinePackage`（及可选 `ICombatRoutinePackageHost`）入口，装配 `ActionCatalog`、`RotationUi`、`StandalonePanels`、命名命令、`OnUpdate` 与各 `ResolverLane`。 |
+
+### 零堆分配热路径与规则命名约定
+
+- **栈上上下文与无捕获委托**：上下文类型必须为 `readonly ref struct`（借助 `allows ref struct` 约束传入 `PriorityRule<TContext>`）；规则数组中的求值委托必须绑定 `static` 方法，禁止闭包捕获、LINQ 与每帧堆分配。
+- **单帧缓存与调试监控**：同一帧内重复查询敌人、小队或团辅状态时，使用 `FrameSliceMemo<TSlice, TValue>`（或 `FrameMemo`）按帧头身份与切片复用结果；调试面板遥测统一使用 `AcrDebugMonitor<TMetrics>` 按帧头去重采样，并在各 `Resolver` 回调中调用 `monitor.Record(frame.Header.SampledAtMs, lane, ruleId, in result)`。
+- **规则 ID 规范**：每条 `PriorityRule<TContext>` 使用稳定的小写点分标识 `"<job>.<lane>.<rule>"`（例如 `"war.gcd.combo"`、`"starter.gcd.burst-shot"`），命中后由 `AcrDebugMonitor<TMetrics>` 自动写入定容零分配 `DecisionTraceRing`，供调试面板展示与单测断言。
+
+### `AEAssist4.ACR.Common` 组合工具箱
+
+新包或策略重构应直接组合公共原语，避免重复实现：
+
+- `PartyBurstWindow`（配 `PartyBurstOptions`）：统一读取团辅状态表、时间轴爆发窗与 120 秒相位，输出 `RemainingMs` / `ExpectedInMs` 及 `ExpectedSoon` / `CanCarry` 判定。
+- `TankDungeonEnmity`（配 `TankEnmitySpec`）：迷宫道中全坦克共用的开怪、拉怪与一仇补仇恨查询（覆盖 `Pull`、`Always` 空闲挑衅、`Gcd` 与 `Ogcd`）。
+- `HealerPartySnapshot`（含 `HealerAlly`）：治疗职业共用的 13 字段帧身份缓存小队快照，零分配统计存活可达队友、最低血量与范围伤员数。
+- `AoeTargetingHelper`：统一 AoE 选敌准入校验、几何命中计数（圆/矩形/扇形）与基于 `SimulatedActionSpec` 的威力评分。
+- `AcrCommonCommands`：提供标准化 `MitigationSpec` / `UtilitySpec` 与 `ExecuteSelfOgcd` / `ExecuteInterrupt` / `ExecuteShirkCoTank` / `ExecuteAllyMitigation`。
+- `AcrStandardUiBuilder`：流式声明 `UiControl`、私有设置、热键、`Mutation`、`Preset`、`Changelog` 与默认 `controls` / `hotkeys` 浮层窗格。
+
 ## 验证
 
 ```powershell

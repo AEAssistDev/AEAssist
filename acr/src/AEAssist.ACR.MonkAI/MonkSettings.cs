@@ -39,8 +39,7 @@ internal static class MonkSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.mnk.overlay.controls_title", defaultPerRow: 5)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.mnk.overlay.hotkeys_title", defaultPerRow: 5)
+            .ConfigureStandardOverlayPanes("ai.mnk", controlsPerRow: 5, hotkeysPerRow: 5)
             .AddToggle(
                 AutoMeditation,
                 "ai.mnk.auto_meditation", // 战前与停手自动积蓄斗气
@@ -95,45 +94,39 @@ internal static class MonkSettings
                 defaultValue: true,
                 sectionKey: "ai.mnk.section.combat", // 战斗控制
                 descriptionKey: "ai.mnk.hold_thunderclap_moving_hint")
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyFeint,
                 "ai.mnk.hotkey.feint", // 牵制（目标减伤）
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyFeint),
-                iconActionId: Feint.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                Feint.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyMantra,
                 "ai.mnk.hotkey.mantra", // 真言（团队受疗提高）
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyMantra),
-                iconActionId: Mantra.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                Mantra.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyRiddleOfEarth,
                 "ai.mnk.hotkey.riddle_of_earth", // 金刚极意 / 金刚周天
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyRiddleOfEarth),
-                iconActionId: RiddleOfEarth.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                RiddleOfEarth.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTrueNorth,
                 "ai.mnk.hotkey.true_north", // 真北（无视身位）
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyTrueNorth),
-                iconActionId: TrueNorth.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                TrueNorth.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArmsLength,
                 "ai.mnk.hotkey.arms_length", // 亲疏自行（防击退）
                 new HotkeyChord(VirtualKeys.VK_5, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyArmsLength),
-                iconActionId: ArmsLength.CanonicalId,
-                includeInOverlay: true)
+                ArmsLength.CanonicalId)
             .AddMutation(MutAutoMeditationOn, AutoMeditation, SettingValue.FromBool(true), "Enable out-of-combat and downtime Meditation")
             .AddMutation(MutAutoFormShiftOn, AutoFormShift, SettingValue.FromBool(true), "Enable pre-pull and downtime Form Shift")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutHoldThunderclapMovingOn, HoldThunderclapWhileMoving, SettingValue.FromBool(true), "Hold Thunderclap gap-closer while moving")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(

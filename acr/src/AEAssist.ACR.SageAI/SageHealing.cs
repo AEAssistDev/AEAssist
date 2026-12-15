@@ -27,13 +27,13 @@ internal static class SageHealing
     public static ResolverResult? Gcd(
         ICombatFrame frame,
         byte level,
-        SageParty party,
+        HealerPartySnapshot party,
         SageGauge? gauge,
         bool emergencyOnly,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
-        var lowest = party.Lowest;
+        var lowest = party.LowestExcludingOnlyLivingDead;
         var eukrasia = IsEukrasiaActive(frame, gauge);
 
         if (eukrasia)
@@ -44,7 +44,7 @@ internal static class SageHealing
             {
                 return eProg;
             }
-            if (party.WalkingDeadTarget is { } eukrasiaWalkingDead
+            if (party.WalkingDead is { } eukrasiaWalkingDead
                 && !HealerStatusQuery.HasShieldBarrier(frame, eukrasiaWalkingDead.Id, ShieldBarrierGuardMs)
                 && CastEukrasianDiagnosis(frame, eukrasiaWalkingDead.Target(frame)) is { } eWdDiag)
             {
@@ -58,7 +58,7 @@ internal static class SageHealing
             }
         }
 
-        if (party.WalkingDeadTarget is { } walkingDead)
+        if (party.WalkingDead is { } walkingDead)
             return SingleGcd(frame, level, walkingDead, eukrasia);
         if (lowest is { Hp: <= EmergencyGcdHp } emergency)
             return SingleGcd(frame, level, emergency, eukrasia);
@@ -118,7 +118,7 @@ internal static class SageHealing
     public static ResolverResult? Ogcd(
         ICombatFrame frame,
         byte level,
-        SageParty party,
+        HealerPartySnapshot party,
         SageGauge? gauge,
         bool heal,
         bool autoKardia,
@@ -137,7 +137,7 @@ internal static class SageHealing
 
         if (heal)
         {
-            if (party.WalkingDeadTarget is { } walkingDead)
+            if (party.WalkingDead is { } walkingDead)
             {
                 if (hasGall && Ready(frame, Taurochole))
                     return IntentBuild.Ogcd(Taurochole.Key, target: walkingDead.Target(frame));
@@ -151,7 +151,7 @@ internal static class SageHealing
                     return IntentBuild.Ogcd(Rhizomata.Key, target: ActionTarget.Self);
             }
 
-            if (party.Lowest is { Hp: <= CriticalHp } critical)
+            if (party.LowestExcludingOnlyLivingDead is { Hp: <= CriticalHp } critical)
             {
                 if (hasGall && Ready(frame, Taurochole))
                     return IntentBuild.Ogcd(Taurochole.Key, target: critical.Target(frame));
@@ -217,7 +217,7 @@ internal static class SageHealing
                 }
             }
 
-            if (party.Lowest is { Hp: <= SingleGcdHp } injured)
+            if (party.LowestExcludingOnlyLivingDead is { Hp: <= SingleGcdHp } injured)
             {
                 if (hasGall && Ready(frame, Taurochole) && !HasStatus(frame, self, KeracholeStatus))
                     return IntentBuild.Ogcd(Taurochole.Key, target: injured.Target(frame));
@@ -270,7 +270,7 @@ internal static class SageHealing
             return null;
 
         // 非紧急织入窗：自动心关（避免起手抢先 GCD 造成 600ms 卡轴）。
-        if (autoKardia && inWeaveWindow && party.KardiaTarget is { } kardiaAlly && Ready(frame, Kardia))
+        if (autoKardia && inWeaveWindow && Ready(frame, Kardia) && SelectKardiaTarget(frame, party) is { } kardiaAlly)
             return IntentBuild.Ogcd(Kardia.Key, target: kardiaAlly.Target(frame));
 
         if (heal && inWeaveWindow && party.LowestTank is { Hp: <= SoteriaHp } soteriaTank
@@ -294,9 +294,9 @@ internal static class SageHealing
 
             if (hasGall && !holdForStopping && (atCap || (nearCap && inWeaveWindow && lowMpNeed) || lowMpRescue))
             {
-                var dumpTarget = party.Lowest is { Hp: < 100 } injuredAlly
+                var dumpTarget = party.LowestExcludingOnlyLivingDead is { Hp: < 100 } injuredAlly
                     ? injuredAlly
-                    : (party.LowestTank ?? party.Lowest);
+                    : (party.LowestTank ?? party.LowestExcludingOnlyLivingDead);
                 var target = dumpTarget is { } targetAlly ? targetAlly.Target(frame) : ActionTarget.Self;
 
                 if (Ready(frame, Druochole))
@@ -383,7 +383,50 @@ internal static class SageHealing
         return null;
     }
 
-    private static ResolverResult? SingleGcd(ICombatFrame frame, byte level, in SageParty.Ally ally, bool eukrasia)
+    internal static HealerAlly? SelectKardiaTarget(ICombatFrame frame, HealerPartySnapshot party)
+    {
+        var self = party.Self;
+        var hasKardia = HasOwnedStatus(frame, frame.Player.ObjectId, KardiaStatus)
+            || HasStatus(frame, frame.Player.ObjectId, KardiaStatus);
+        var hasOwnedKardionOnTank = false;
+        var hasOwnedKardionOnLiving = self is { } s && HasOwnedStatus(frame, s.Id, KardionStatus);
+        var hasOtherPartyMember = false;
+        HealerAlly? kardiaTarget = null;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId != 0 && member.ObjectId != frame.Player.ObjectId)
+            {
+                hasOtherPartyMember = true;
+                if (member.IsDead == false && HasOwnedStatus(frame, member.ObjectId, KardionStatus))
+                    hasOwnedKardionOnLiving = true;
+            }
+
+            if (!HealerPartySnapshot.TryRead(frame, member, out var ally, HealRange))
+                continue;
+
+            if (ally.Role == JobRole.Tank)
+            {
+                if (HasOwnedStatus(frame, ally.Id, KardionStatus))
+                    hasOwnedKardionOnTank = true;
+                else if (kardiaTarget is null)
+                    kardiaTarget = ally;
+            }
+        }
+
+        if (!hasOtherPartyMember && hasKardia)
+            hasOwnedKardionOnLiving = true;
+
+        // 存活可达坦克已带自身关心时不重复补心关；无存活坦克且场上无存活目标持有自身关心时改挂最低血量可达目标或自身。
+        if (hasOwnedKardionOnTank)
+            return null;
+
+        return kardiaTarget is not null || hasOwnedKardionOnLiving
+            ? kardiaTarget
+            : party.LowestExcludingOnlyLivingDead ?? self;
+    }
+
+    private static ResolverResult? SingleGcd(ICombatFrame frame, byte level, in HealerAlly ally, bool eukrasia)
     {
         if (HealerStatusQuery.HasLivingDead(frame, ally.Id) && !HealerStatusQuery.HasWalkingDead(frame, ally.Id, out _))
             return null;

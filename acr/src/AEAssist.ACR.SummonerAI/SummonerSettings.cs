@@ -38,8 +38,7 @@ internal static class SummonerSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.smn.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.smn.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.smn", controlsPerRow: 4, hotkeysPerRow: 4)
             .AddToggle(
                 AutoPull,
                 "ai.smn.countdown_pull", // 倒计时预读毁荡
@@ -86,36 +85,42 @@ internal static class SummonerSettings
                 defaultValue: true,
                 sectionKey: "ai.smn.section.combat", // 战斗与蛮神
                 descriptionKey: "ai.smn.hold_crimson_cyclone_moving_hint")
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyAddle,
                 "ai.smn.hotkey.addle", // 昏乱
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyAddle),
-                iconActionId: SummonerActions.Addle.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                SummonerActions.Addle.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyRadiantAegis,
                 "ai.smn.hotkey.radiant_aegis", // 守护之光
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyRadiantAegis),
-                iconActionId: SummonerActions.RadiantAegis.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                SummonerActions.RadiantAegis.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeySurecast,
                 "ai.smn.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeySurecast),
-                iconActionId: SummonerActions.Surecast.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutCountdownPullOn, AutoPull, SettingValue.FromBool(true), "Enable countdown precast Ruin opener")
-            .AddMutation(MutCountdownPullOff, AutoPull, SettingValue.FromBool(false), "Disable countdown precast Ruin opener")
+                SummonerActions.Surecast.CanonicalId)
+            .AddBoolMutations(
+                MutCountdownPullOn,
+                MutCountdownPullOff,
+                AutoPull,
+                "Enable countdown precast Ruin opener",
+                "Disable countdown precast Ruin opener")
             .AddMutation(MutAutoCarbuncleOn, AutoCarbuncle, SettingValue.FromBool(true), "Enable out-of-combat auto Carbuncle summon")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon trash and dying dungeon bosses")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon trash and dying dungeon bosses",
+                "Spend burst normally without dungeon hold")
             .AddMutation(MutAutoCrimsonCycloneOn, AutoCrimsonCyclone, SettingValue.FromBool(true), "Enable automatic Crimson Cyclone gap-closer")
             .AddMutation(MutCrimsonCycloneMeleeOnlyOff, CrimsonCycloneMeleeOnly, SettingValue.FromBool(false), "Allow Crimson Cyclone from caster range when safe")
-            .AddMutation(MutHoldCrimsonCycloneMovingOn, HoldCrimsonCycloneWhileMoving, SettingValue.FromBool(true), "Hold Crimson Cyclone while moving when Ifrit favor is not urgent")
-            .AddMutation(MutHoldCrimsonCycloneMovingOff, HoldCrimsonCycloneWhileMoving, SettingValue.FromBool(false), "Allow Crimson Cyclone while moving")
+            .AddBoolMutations(
+                MutHoldCrimsonCycloneMovingOn,
+                MutHoldCrimsonCycloneMovingOff,
+                HoldCrimsonCycloneWhileMoving,
+                "Hold Crimson Cyclone while moving when Ifrit favor is not urgent",
+                "Allow Crimson Cyclone while moving")
             .AddPreset(
                 PresetHighEnd,
                 MutCountdownPullOn,

@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Sage;
 
@@ -9,6 +10,7 @@ namespace AEAssist.ACR.SageAI;
 public sealed class SagePackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.sge");
+    private static readonly Func<ICombatFrame, SageDebugMetrics> SampleMetrics = SageDebugPanel.Sample;
     private ICombatRoutineHostAbilities? _host;
 
     public PackageId PackageId => new("AEAssist.ACR.SageAI");
@@ -22,7 +24,8 @@ public sealed class SagePackageEntry : IRoutinePackage, ICombatRoutinePackageHos
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         var policy = new SagePolicy(_host?.Services.Get<ICombatTimeline>());
-        var debugPanel = new SageDebugPanel(policy);
+        var monitor = new AcrDebugMonitor<SageDebugMetrics>(traceCapacity: 24);
+        var debugPanel = new SageDebugPanel(monitor);
         return Rotation.Create()
             .ActionCatalog(SageActions.Catalog)
             .Ui(SageSettings.Ui)
@@ -36,10 +39,28 @@ public sealed class SagePackageEntry : IRoutinePackage, ICombatRoutinePackageHos
             .Command("mit.ally.krasis", SageCommands.MitAllyKrasis, SageCommands.SpecKrasis)
             .Command("util.anti_kb", SageCommands.UtilAntiKb, SageCommands.SpecAntiKb)
             .Mitigation(SageHealing.Mitigation)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.ObserveFrame(frame))
-            .Resolver(ResolverLane.Gcd, "sage-gcd", policy.Gcd)
-            .Resolver(ResolverLane.Ogcd, "sage-ogcd", policy.Ogcd);
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                monitor.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                policy.ObserveFrame(frame);
+                monitor.Observe(frame, SampleMetrics);
+            })
+            .Resolver(ResolverLane.Gcd, "sage-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "sge-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "sage-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "sge-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

@@ -1,0 +1,242 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.DarkKnight;
+using static AEAssist.ACR.DarkKnightAI.DarkKnightPolicy;
+using static AEAssist4.Jobs.DarkKnight.DarkKnightActions;
+using static AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts;
+
+namespace AEAssist.ACR.DarkKnightAI;
+
+/// <summary>暗黑骑士 oGCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class DarkKnightOgcdRules
+{
+    private const uint MpPoolReserve = 3_000;
+
+    private static readonly PriorityRule<DarkKnightOgcdContext>[] Rules =
+    [
+        new("drk.ogcd.defense-personal", OgcdDefensePersonal),
+        new("drk.ogcd.defense-ally", OgcdDefenseAlly),
+        new("drk.ogcd.trash-mitigation", OgcdTrashMitigation),
+        new("drk.ogcd.interrupt", OgcdInterrupt),
+        new("drk.ogcd.enmity", OgcdEnmity),
+        new("drk.ogcd.darkside-urgent", OgcdDarksideUrgent),
+        new("drk.ogcd.living-shadow", OgcdLivingShadow),
+        new("drk.ogcd.potion", OgcdPotion),
+        new("drk.ogcd.blood-weapon", OgcdBloodWeapon),
+        new("drk.ogcd.darkside-mp-cap", OgcdDarksideMpCap),
+        new("drk.ogcd.shadowbringer", OgcdShadowbringer),
+        new("drk.ogcd.salt-and-darkness", OgcdSaltAndDarkness),
+        new("drk.ogcd.salted-earth", OgcdSaltedEarth),
+        new("drk.ogcd.carve-abyssal", OgcdCarveAbyssal),
+        new("drk.ogcd.darkside-burst", OgcdDarksideBurst),
+    ];
+
+    /// <summary>按优先级链评估暗黑骑士 oGCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in DarkKnightOgcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+
+    private static ResolverResult OgcdDefensePersonal(in DarkKnightOgcdContext ctx) =>
+        DarkKnightDefense.Personal(ctx.Frame) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdDefenseAlly(in DarkKnightOgcdContext ctx) =>
+        DarkKnightDefense.AllyEmergency(ctx.Frame, ctx.Level, ctx.Context) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdTrashMitigation(in DarkKnightOgcdContext ctx) =>
+        DarkKnightDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdInterrupt(in DarkKnightOgcdContext ctx) =>
+        SettingQuery.ReadBoolOrDefault(ctx.Context, DarkKnightSettings.AutoInterrupt, true)
+        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
+            ? interrupt
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdEnmity(in DarkKnightOgcdContext ctx) =>
+        TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity
+            ? enmity
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdDarksideUrgent(in DarkKnightOgcdContext ctx) =>
+        ctx.UrgentDarkside && ctx.DarksideAction is { } dsAction
+            ? DarksideIntent(dsAction, ctx.Hostile)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdLivingShadow(in DarkKnightOgcdContext ctx)
+    {
+        if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
+            && !ctx.HoldBurstForDyingTrash && Ready(ctx.Frame, LivingShadow)
+            && (!ctx.ExpectedSoon || ctx.Raid.RemainingMs > 0 || ctx.DumpBeforeFightEnd))
+        {
+            return SelfOgcd(LivingShadow);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdPotion(in DarkKnightOgcdContext ctx)
+    {
+        if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
+            && ctx.Melee && (ctx.InOwnBurst || ctx.Raid.RemainingMs > 0)
+            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+            && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, DarkKnightSettings.Potion, false)
+            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+        {
+            return IntentBuild.Potion(Potion.Key);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdBloodWeapon(in DarkKnightOgcdContext ctx)
+    {
+        if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
+            && !ctx.HoldBurstForDyingTrash && Ready(ctx.Frame, BloodWeapon)
+            && !NeedsBloodRoomBeforeDelirium(ctx.Frame, ctx.Level, ctx.Blood, ctx.GcdMs)
+            && (ctx.DumpBeforeFightEnd || ctx.Raid.RemainingMs > 0 || !ctx.ExpectedSoon))
+        {
+            return SelfOgcd(BloodWeapon);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdDarksideMpCap(in DarkKnightOgcdContext ctx) =>
+        ctx.DarksideAction is { } dsAction && (ctx.HasDarkArts || ctx.NearMpCap)
+            ? DarksideIntent(dsAction, ctx.Hostile)
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdShadowbringer(in DarkKnightOgcdContext ctx)
+    {
+        if (ctx.Frame.BurstDisabled || !ctx.HasUptime || ctx.NeedInitialDarkside
+            || ctx.DarksideMs <= 0 || !ReadyOnTarget(ctx.Frame, Shadowbringer, ctx.Target, ctx.WithinLineLength))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var shadowbringer = FrameQuery.Action(ctx.Frame, Shadowbringer.Key);
+        if (ctx.HoldBurstForDyingTrash
+            ? NearChargeCap(shadowbringer, 2 * ctx.GcdMs)
+            : (ctx.Raid.RemainingMs > ProcMarginMs || ctx.DumpBeforeFightEnd
+                || ctx.DowntimeSoon && NearChargeCap(shadowbringer, 15_000)
+                || !ctx.ExpectedSoon && NearChargeCap(shadowbringer, 2 * ctx.GcdMs)))
+        {
+            return IntentBuild.Ogcd(Shadowbringer.Key, target: ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdSaltAndDarkness(in DarkKnightOgcdContext ctx)
+    {
+        if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
+            && HasStatus(ctx.Frame, SaltedEarthStatus) && Ready(ctx.Frame, SaltAndDarkness)
+            && (ctx.Raid.RemainingMs > ProcMarginMs || ctx.DumpBeforeFightEnd
+                || Remaining(ctx.Frame, SaltedEarthStatus) <= 4_000 || !ctx.ExpectedSoon))
+        {
+            return SelfOgcd(SaltAndDarkness);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdSaltedEarth(in DarkKnightOgcdContext ctx)
+    {
+        if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
+            && !ctx.HoldBurstForDyingTrash
+            && (!ctx.IsDungeonTrash || ctx.IsSettled)
+            && Ready(ctx.Frame, SaltedEarth) && (ctx.Hits > 0 || ctx.Melee)
+            && (ctx.DumpBeforeFightEnd || ctx.Raid.RemainingMs > 0 || !ctx.ExpectedSoon))
+        {
+            return SelfOgcd(SaltedEarth);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdCarveAbyssal(in DarkKnightOgcdContext ctx)
+    {
+        if (!ctx.HasUptime || ctx.NeedInitialDarkside || ctx.HoldBurstForDyingTrash
+            || (!ctx.DumpBeforeFightEnd && ctx.Raid.RemainingMs <= 0 && ctx.ExpectedSoon))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if ((ctx.Level < CarveAndSpitLevel || ctx.Hits * DarkKnightActionTable.AbyssalDrainPotency > DarkKnightActionTable.CarvePotency)
+            && ReadyOnTarget(ctx.Frame, AbyssalDrain, ctx.Target, ctx.WithinRangedReach))
+            return IntentBuild.Ogcd(AbyssalDrain.Key, target: ctx.Hostile);
+
+        if (ReadyOnTarget(ctx.Frame, CarveAndSpit, ctx.Target, ctx.WithinMeleeRange))
+            return IntentBuild.Ogcd(CarveAndSpit.Key, target: ctx.Hostile);
+
+        if (!ctx.Melee && ctx.Hits > 0 && ReadyOnTarget(ctx.Frame, AbyssalDrain, ctx.Target, ctx.WithinRangedReach))
+            return IntentBuild.Ogcd(AbyssalDrain.Key, target: ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdDarksideBurst(in DarkKnightOgcdContext ctx)
+    {
+        if (ctx.DarksideAction is not { } burstDsAction
+            || ctx.HoldBurstForDyingTrash
+            || (ctx.Raid.RemainingMs <= ProcMarginMs && !ctx.DumpBeforeFightEnd))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var burstMpFloor = ShouldReserveMpForBlackestNight(ctx.Frame, ctx.Level, ctx.Timeline, ctx.TimelineNowMs, ctx.DumpBeforeFightEnd)
+            ? DarkArtsMpCost + MpPoolReserve
+            : DarkArtsMpCost;
+        return ctx.HasDarkArts || ctx.Mp >= burstMpFloor
+            ? DarksideIntent(burstDsAction, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    private static bool ShouldReserveMpForBlackestNight(
+        ICombatFrame frame,
+        byte level,
+        AcrTimelineView? timeline,
+        long timelineNowMs,
+        bool dumpBeforeFightEnd)
+    {
+        if (!frame.AutoMitigationEnabled
+            || level < TheBlackestNightLevel
+            || dumpBeforeFightEnd
+            || HasStatus(frame, TheBlackestNightStatus)
+            || FrameQuery.RecentlyUsedAction(frame, TheBlackestNight.Key, 1_500))
+        {
+            return false;
+        }
+
+        var impactInMs = long.MaxValue;
+        if (TankMitigationQuery.TryFindIncomingBossTankBuster(frame, TankMitigationQuery.DefaultBossBusterLeadMs, out var boss, out var selfBusterMs)
+            && (timeline is null
+                || !timeline.TryMatchCastEvent(boss.CastActionId ?? 0, out var matched)
+                || matched?.Kind == TimelineEncounterEventKind.TankBuster))
+        {
+            impactInMs = selfBusterMs;
+        }
+
+        if (HealerThreatQuery.TryFindIncomingTankBuster(
+                frame,
+                timeline,
+                timelineNowMs,
+                TankMitigationQuery.DefaultBossBusterLeadMs,
+                SupportRange,
+                out _,
+                out var partyOrTimelineBusterMs,
+                out _)
+            && partyOrTimelineBusterMs < impactInMs)
+        {
+            impactInMs = partyOrTimelineBusterMs;
+        }
+
+        if (impactInMs == long.MaxValue)
+            return false;
+
+        return FrameQuery.ActionReadyForExplicitTarget(frame, TheBlackestNight.Key)
+            || FrameQuery.ActionReadySoon(frame, TheBlackestNight.Key, Math.Max(0L, impactInMs - 650));
+    }
+
+    private static ResolverResult DarksideIntent(in ActionCatalogEntry action, ActionTarget hostile) =>
+        IntentBuild.Ogcd(action.Key, target: hostile);
+}

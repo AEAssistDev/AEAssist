@@ -13,28 +13,20 @@ internal static class BeastmasterCommands
     public const string CommandMitSelfBorrow = "mit.self.borrow";
 
     /// <summary>命令规格：<c>util.battlehorn_1</c>。</summary>
-    public static readonly CommandSpec SpecBattlehorn1 = new(
-        "Summon the familiar assigned to Battlehorn I.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.battlehorn_1\");");
+    public static readonly CommandSpec SpecBattlehorn1 = AcrCommonCommands.UtilitySpec(
+        "Summon the familiar assigned to Battlehorn I.", CommandBattlehorn1);
 
     /// <summary>命令规格：<c>util.battlehorn_2</c>。</summary>
-    public static readonly CommandSpec SpecBattlehorn2 = new(
-        "Summon the familiar assigned to Battlehorn II.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.battlehorn_2\");");
+    public static readonly CommandSpec SpecBattlehorn2 = AcrCommonCommands.UtilitySpec(
+        "Summon the familiar assigned to Battlehorn II.", CommandBattlehorn2);
 
     /// <summary>命令规格：<c>util.battlehorn_3</c>。</summary>
-    public static readonly CommandSpec SpecBattlehorn3 = new(
-        "Summon the familiar assigned to Battlehorn III.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.battlehorn_3\");");
+    public static readonly CommandSpec SpecBattlehorn3 = AcrCommonCommands.UtilitySpec(
+        "Summon the familiar assigned to Battlehorn III.", CommandBattlehorn3);
 
     /// <summary>命令规格：<c>mit.self.borrow</c>。</summary>
-    public static readonly CommandSpec SpecMitSelfBorrow = new(
-        "Borrow the active familiar's instinct while under Kinship.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.borrow\");");
+    public static readonly CommandSpec SpecMitSelfBorrow = AcrCommonCommands.MitigationSpec(
+        "Borrow the active familiar's instinct while under Kinship.", CommandMitSelfBorrow);
 
     public static NamedCommandResult Battlehorn1(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, BeastmasterActions.Battlehorn1, allowIdleOgcd: true);
@@ -46,7 +38,8 @@ internal static class BeastmasterCommands
         SelfOgcd(frame, BeastmasterActions.Battlehorn3, allowIdleOgcd: true);
 
     public static NamedCommandResult MitSelfBorrow(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, BeastmasterActions.Borrow, allowIdleOgcd: false);
+        AcrCommonCommands.ExecuteSelfOgcd(
+            frame, BeastmasterActions.Borrow, JobId.Beastmaster, BeastmasterJobFacts.MinLevel, BeastmasterJobFacts.MaxLevel);
 
     private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, bool allowIdleOgcd)
     {

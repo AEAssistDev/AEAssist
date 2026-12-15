@@ -40,8 +40,8 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
 
         _timelineSource ??= _host?.Services.Get<ICombatTimeline>();
         _timeline.Refresh(_timelineSource);
-        var debugState = new GunbreakerDebugState();
-        var debugPanel = new GunbreakerDebugPanel(debugState);
+        var monitor = new AcrDebugMonitor<GunbreakerDebugMetrics>();
+        var debugPanel = new GunbreakerDebugPanel(monitor);
         var policy = new GunbreakerPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
@@ -68,7 +68,7 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);
-                debugState.Reset();
+                monitor.Reset();
                 policy.Reset();
                 motion.Reset();
                 motionObserved = false;
@@ -77,38 +77,38 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             {
                 _ = lifecycle;
                 _timeline.Refresh(_timelineSource);
-                debugState.Observe(frame);
+                monitor.Observe(frame, GunbreakerDebugPanel.Sampler);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
             })
             .Resolver(ResolverLane.Pull, "gunbreaker-pull", (frame, context) =>
             {
-                var result = GunbreakerEnmity.Pull(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "gnb-pull", in result);
+                var result = TankDungeonEnmity.Pull(frame, context, in GunbreakerPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, "gnb-pull", in result);
                 return result;
             })
             .Resolver(ResolverLane.Always, "gunbreaker-idle-enmity-ogcd", (frame, context) =>
             {
-                var result = GunbreakerEnmity.IdleOgcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Always, "gnb-idle-enmity", in result);
+                var result = TankDungeonEnmity.IdleOgcd(frame, context, in GunbreakerPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, "gnb-idle-enmity", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "gunbreaker-enmity-gcd", (frame, context) =>
             {
-                var result = GunbreakerEnmity.Gcd(frame, context);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "gnb-enmity-gcd", in result);
+                var result = TankDungeonEnmity.Gcd(frame, context, in GunbreakerPolicy.EnmitySpec);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "gnb-enmity-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Gcd, "gunbreaker-gcd", (frame, context) =>
             {
-                var result = policy.Gcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "gnb-gcd", in result);
+                var result = policy.Gcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "gnb-gcd", in result);
                 return result;
             })
             .Resolver(ResolverLane.Ogcd, "gunbreaker-ogcd", (frame, context) =>
             {
-                var result = policy.Ogcd(frame, context, _timeline, motionObserved ? motion : null);
-                debugState.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "gnb-ogcd", in result);
+                var result = policy.Ogcd(frame, context, _timeline, out var ruleId, motionObserved ? motion : null);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "gnb-ogcd", in result);
                 return result;
             });
     }

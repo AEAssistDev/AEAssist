@@ -1,0 +1,328 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist.ACR.SamuraiAI.SamuraiPolicy;
+using static AEAssist4.Jobs.Samurai.SamuraiActions;
+using static AEAssist4.Jobs.Samurai.SamuraiJobFacts;
+
+namespace AEAssist.ACR.SamuraiAI;
+
+/// <summary>武士 GCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class SamuraiGcdRules
+{
+    private const long ProcMarginMs = 250;
+
+    internal static readonly PriorityRule<SamuraiGcdContext>[] Rules =
+    [
+        new("sam.gcd.kaeshi", Kaeshi),
+        new("sam.gcd.ogi-namikiri", OgiNamikiriBurst),
+        new("sam.gcd.midare-setsugekka", MidareSetsugekkaFinisher),
+        new("sam.gcd.tenka-goken", TenkaGokenFinisher),
+        new("sam.gcd.higanbana", HiganbanaDot),
+        new("sam.gcd.meikyo", MeikyoCombo),
+        new("sam.gcd.combo", NormalCombo),
+        new("sam.gcd.enpi", EnpiFallback),
+    ];
+
+    /// <summary>按声明顺序求值武士 GCD 优先级链。</summary>
+    public static ResolverResult Evaluate(in SamuraiGcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+
+    // 1. 立即兑现已触发的燕回返（含回返斩浪、天道回返与常规回返）。
+    private static ResolverResult Kaeshi(in SamuraiGcdContext ctx)
+    {
+        var kaeshiNamikiriReady = ctx.Kaeshi == SamuraiKaeshi.Namikiri;
+        var kaeshiSetsugekkaReady = ctx.Kaeshi == SamuraiKaeshi.Setsugekka
+            || HasStatus(ctx.Frame, TsubameGaeshiReadyStatus)
+            || HasStatus(ctx.Frame, TendoKaeshiSetsugekkaReadyStatus);
+        var kaeshiGokenReady = ctx.Kaeshi == SamuraiKaeshi.Goken
+            || HasStatus(ctx.Frame, TsubameGaeshiReadyStatus)
+            || HasStatus(ctx.Frame, TendoKaeshiGokenReadyStatus);
+
+        if (kaeshiNamikiriReady && ReadyOnTarget(ctx.Frame, KaeshiNamikiri, ctx.Target, ctx.Distance is <= ConeRadius, ctx.Forecast))
+            return IntentBuild.Gcd(KaeshiNamikiri.Key, ctx.Hostile);
+
+        if (kaeshiGokenReady && !ctx.Frame.AoeDisabled && ctx.GokenHits >= 3)
+        {
+            if (Ready(ctx.Frame, TendoKaeshiGoken, ctx.Forecast))
+                return SelfGcd(TendoKaeshiGoken);
+            if (Ready(ctx.Frame, KaeshiGoken, ctx.Forecast))
+                return SelfGcd(KaeshiGoken);
+        }
+
+        if (kaeshiSetsugekkaReady && ReadyOnTarget(ctx.Frame, TendoKaeshiSetsugekka, ctx.Target, ctx.Distance is <= IaijutsuRange, ctx.Forecast))
+            return IntentBuild.Gcd(TendoKaeshiSetsugekka.Key, ctx.Hostile);
+        if (kaeshiSetsugekkaReady && ReadyOnTarget(ctx.Frame, KaeshiSetsugekka, ctx.Target, ctx.Distance is <= IaijutsuRange, ctx.Forecast))
+            return IntentBuild.Gcd(KaeshiSetsugekka.Key, ctx.Hostile);
+
+        if (kaeshiGokenReady && !ctx.Frame.AoeDisabled && ctx.GokenHits > 0)
+        {
+            if (Ready(ctx.Frame, TendoKaeshiGoken, ctx.Forecast))
+                return SelfGcd(TendoKaeshiGoken);
+            if (Ready(ctx.Frame, KaeshiGoken, ctx.Forecast))
+                return SelfGcd(KaeshiGoken);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 2. 奥义斩浪：优先落在风月+风花与团辅窗内，临期/停手/终战前抢救（移动中暂缓读条）。
+    private static ResolverResult OgiNamikiriBurst(in SamuraiGcdContext ctx)
+    {
+        if (ctx.Moving)
+            return ResolverResult.NoDecision;
+
+        var ogiRemaining = Remaining(ctx.Frame, OgiNamikiriReadyStatus);
+        var ogiReady = ogiRemaining > 0
+            && ReadyOnTarget(ctx.Frame, OgiNamikiri, ctx.Target, ctx.Distance is <= ConeRadius, ctx.Forecast);
+        if (ogiReady && (ogiRemaining <= ctx.GcdMs + 1_500 || ctx.DumpBeforeFightEnd || ctx.DowntimeSoon
+            || (ctx.HasFugetsu && ctx.HasFuka && (ctx.Raid.RemainingMs > ProcMarginMs || ctx.InOwnBurst || !ctx.ExpectedSoon || ogiRemaining <= 10_000))))
+        {
+            return IntentBuild.Gcd(OgiNamikiri.Key, ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 3. 3 闪雪月花（优先天道雪月花，移动中暂缓读条）。
+    private static ResolverResult MidareSetsugekkaFinisher(in SamuraiGcdContext ctx)
+    {
+        if (ctx.Moving || ctx.SenCount != 3)
+            return ResolverResult.NoDecision;
+
+        if (ctx.HasTendo && ReadyOnTarget(ctx.Frame, TendoSetsugekka, ctx.Target, ctx.Distance is <= IaijutsuRange, ctx.Forecast))
+            return IntentBuild.Gcd(TendoSetsugekka.Key, ctx.Hostile);
+        if (ReadyOnTarget(ctx.Frame, MidareSetsugekka, ctx.Target, ctx.Distance is <= IaijutsuRange, ctx.Forecast))
+            return IntentBuild.Gcd(MidareSetsugekka.Key, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 4. 2 闪天下五剑（3+ 目标或 40-49 级无雪风两闪上限，移动中暂缓读条）。
+    private static ResolverResult TenkaGokenFinisher(in SamuraiGcdContext ctx)
+    {
+        if (ctx.Moving || ctx.SenCount != 2 || !ctx.UseAoeIaijutsu)
+            return ResolverResult.NoDecision;
+
+        if (ctx.HasTendo && Ready(ctx.Frame, TendoGoken, ctx.Forecast))
+            return SelfGcd(TendoGoken);
+        if (Ready(ctx.Frame, TenkaGoken, ctx.Forecast))
+            return SelfGcd(TenkaGoken);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 5. 1 闪彼岸花 DoT：确保风月快照、尊重时间轴黑名单/离场/停手且避免打断明镜三闪，4 人本残血小怪跳过。
+    private static ResolverResult HiganbanaDot(in SamuraiGcdContext ctx)
+    {
+        if (!ctx.Moving
+            && ctx.SenCount == 1
+            && !ctx.HasMeikyo
+            && ctx.HasFugetsu
+            && ctx.NeedsHiganbana
+            && ReadyOnTarget(ctx.Frame, Higanbana, ctx.Target, ctx.Distance is <= IaijutsuRange, ctx.Forecast))
+        {
+            return IntentBuild.Gcd(Higanbana.Key, ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 6. 明镜止水期间直接按缺闪优先级打出高威结尾战技，同时补齐风月/风花；近战不可达时降级 2+ 目标群体收尾。
+    private static ResolverResult MeikyoCombo(in SamuraiGcdContext ctx)
+    {
+        if (!ctx.HasMeikyo)
+            return ResolverResult.NoDecision;
+
+        var meikyoSkill = PickMeikyoWeaponskill(ctx.Frame, ctx.Level, ctx.Target, ctx.WithinMelee,
+            ctx.Sen, ctx.UseAoeRotation, ctx.CircleHits, ctx.Forecast);
+        return meikyoSkill is { } selectedMeikyo
+            ? WeaponSkill(selectedMeikyo, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    // 7. 常规连击：维持风月/风花与三闪循环。
+    private static ResolverResult NormalCombo(in SamuraiGcdContext ctx)
+    {
+        var comboSkill = PickNormalCombo(ctx.Frame, ctx.Target, ctx.Level, ctx.Distance, ctx.WithinMelee,
+            ctx.Sen, ctx.SenCount, ctx.NeedsHiganbana, ctx.UseAoeRotation, ctx.CircleHits, ctx.Forecast);
+        return comboSkill is { } selectedCombo
+            ? WeaponSkill(selectedCombo, ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    // 8. 离开近战范围或原生不可达时使用燕飞过渡。
+    private static ResolverResult EnpiFallback(in SamuraiGcdContext ctx)
+    {
+        if (!ctx.MeleeReach && ReadyOnTarget(ctx.Frame, Enpi, ctx.Target, ctx.Distance is <= EnpiRange, ctx.Forecast))
+            return IntentBuild.Gcd(Enpi.Key, ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ActionCatalogEntry? PickMeikyoWeaponskill(
+        ICombatFrame frame,
+        byte level,
+        EntitySnapshot? target,
+        bool withinMelee,
+        SamuraiSen sen,
+        bool useAoe,
+        int circleHits,
+        bool forecast)
+    {
+        if (useAoe && level >= MangetsuLevel)
+            return PickAoeFinisher(frame, level, sen, forecast);
+
+        var fugetsuLeft = Remaining(frame, FugetsuStatus);
+        var fukaLeft = Remaining(frame, FukaStatus);
+
+        if (level >= GekkoLevel && (sen & SamuraiSen.Getsu) == 0
+            && (!HasStatus(frame, FugetsuStatus) || fugetsuLeft <= fukaLeft || level < KashaLevel)
+            && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
+        {
+            return Gekko;
+        }
+
+        if (level >= KashaLevel && (sen & SamuraiSen.Ka) == 0
+            && ReadyOnTarget(frame, Kasha, target, withinMelee, forecast))
+        {
+            return Kasha;
+        }
+
+        if (level >= GekkoLevel && (sen & SamuraiSen.Getsu) == 0
+            && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
+        {
+            return Gekko;
+        }
+
+        if (level >= YukikazeLevel && (sen & SamuraiSen.Setsu) == 0
+            && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
+        {
+            return Yukikaze;
+        }
+
+        if (level >= GekkoLevel && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
+            return Gekko;
+        if (level >= KashaLevel && ReadyOnTarget(frame, Kasha, target, withinMelee, forecast))
+            return Kasha;
+        if (level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
+            return Yukikaze;
+
+        if (!frame.AoeDisabled && circleHits >= 2 && level >= MangetsuLevel)
+            return PickAoeFinisher(frame, level, sen, forecast);
+
+        return null;
+    }
+
+    private static ActionCatalogEntry? PickAoeFinisher(ICombatFrame frame, byte level, SamuraiSen sen, bool forecast)
+    {
+        if (level < MangetsuLevel)
+            return null;
+
+        var fugetsuMs = Remaining(frame, FugetsuStatus);
+        var fukaMs = Remaining(frame, FukaStatus);
+        if ((!HasStatus(frame, FugetsuStatus)
+                || fugetsuMs <= 10_000 && fugetsuMs <= fukaMs
+                || (sen & SamuraiSen.Getsu) == 0 && (fugetsuMs <= fukaMs || level < OkaLevel))
+            && Ready(frame, Mangetsu, forecast))
+        {
+            return Mangetsu;
+        }
+
+        if (level >= OkaLevel
+            && (!HasStatus(frame, FukaStatus) || (sen & SamuraiSen.Ka) == 0 || fukaMs < fugetsuMs)
+            && Ready(frame, Oka, forecast))
+        {
+            return Oka;
+        }
+
+        return Ready(frame, Mangetsu, forecast) ? Mangetsu : null;
+    }
+
+    private static ActionCatalogEntry? PickNormalCombo(
+        ICombatFrame frame,
+        EntitySnapshot? target,
+        byte level,
+        float? distance,
+        bool withinMelee,
+        SamuraiSen sen,
+        int senCount,
+        bool needsHiganbana,
+        bool useAoe,
+        int circleHits,
+        bool forecast)
+    {
+        var lastCombo = frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;
+
+        // AoE 续段（风雅 / 风光 -> 满月 / 樱花）
+        if ((lastCombo == Fuga.CanonicalId || lastCombo == Fuko.CanonicalId)
+            && !frame.AoeDisabled
+            && circleHits > 0
+            && PickAoeFinisher(frame, level, sen, forecast) is { } aoeFinisher)
+        {
+            return aoeFinisher;
+        }
+
+        // 单体 3 段收尾（阵风 -> 月光，士风 -> 花车）
+        if (lastCombo == Jinpu.CanonicalId && level >= GekkoLevel && ReadyOnTarget(frame, Gekko, target, withinMelee, forecast))
+            return Gekko;
+        if (lastCombo == Shifu.CanonicalId && level >= KashaLevel && ReadyOnTarget(frame, Kasha, target, withinMelee, forecast))
+            return Kasha;
+
+        // 单体 2 段分歧（刃风/晓风 -> 阵风 / 士风 / 雪风）
+        if (lastCombo == Hakaze.CanonicalId || lastCombo == GyofuId)
+        {
+            var fugetsuMs = Remaining(frame, FugetsuStatus);
+            var fukaMs = Remaining(frame, FukaStatus);
+
+            if (level >= JinpuLevel && !HasStatus(frame, FugetsuStatus) && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
+                return Jinpu;
+            if (level >= ShifuLevel && !HasStatus(frame, FukaStatus) && ReadyOnTarget(frame, Shifu, target, withinMelee, forecast))
+                return Shifu;
+
+            // 双 buff 充足且需快速打 1 闪彼岸花时优先雪风（仅需 2 GCD）。
+            if (senCount == 0 && needsHiganbana && fugetsuMs > 12_000 && fukaMs > 12_000
+                && level >= YukikazeLevel && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
+            {
+                return Yukikaze;
+            }
+
+            if (level >= JinpuLevel && (sen & SamuraiSen.Getsu) == 0
+                && (fugetsuMs <= fukaMs + 4_000 || (sen & SamuraiSen.Ka) != 0 || level < ShifuLevel)
+                && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
+            {
+                return Jinpu;
+            }
+
+            if (level >= ShifuLevel && (sen & SamuraiSen.Ka) == 0 && ReadyOnTarget(frame, Shifu, target, withinMelee, forecast))
+                return Shifu;
+
+            if (level >= JinpuLevel && (sen & SamuraiSen.Getsu) == 0 && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
+                return Jinpu;
+
+            if (level >= YukikazeLevel && (sen & SamuraiSen.Setsu) == 0 && ReadyOnTarget(frame, Yukikaze, target, withinMelee, forecast))
+                return Yukikaze;
+
+            if (level >= ShifuLevel && fukaMs < fugetsuMs && ReadyOnTarget(frame, Shifu, target, withinMelee, forecast))
+                return Shifu;
+
+            if (level >= JinpuLevel && ReadyOnTarget(frame, Jinpu, target, withinMelee, forecast))
+                return Jinpu;
+        }
+
+        // 起手（3+ 目标用风光/风雅，否则刃风/晓风）
+        if (useAoe && level >= FugaLevel)
+        {
+            if (level >= FukoLevel && Ready(frame, Fuko, forecast))
+                return Fuko;
+            if (level < FukoLevel && ReadyOnTarget(frame, Fuga, target, distance is <= ConeRadius, forecast))
+                return Fuga;
+        }
+
+        if (ReadyOnTarget(frame, Hakaze, target, withinMelee, forecast))
+            return Hakaze;
+
+        return !frame.AoeDisabled && circleHits >= 2 && level >= FukoLevel && Ready(frame, Fuko, forecast)
+            ? Fuko
+            : null;
+    }
+}

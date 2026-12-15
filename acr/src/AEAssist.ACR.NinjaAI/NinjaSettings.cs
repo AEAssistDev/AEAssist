@@ -36,8 +36,7 @@ internal static class NinjaSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.nin.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.nin.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.nin")
             .AddToggle(
                 CountdownPull,
                 "ai.nin.countdown_pull", // 倒计时预备水遁开怪
@@ -76,39 +75,35 @@ internal static class NinjaSettings
                 sectionKey: "ai.nin.section.dungeon", // 副本与日随
                 descriptionKey: "ai.nin.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 HotkeyFeint,
                 "ai.nin.hotkey.feint", // 牵制
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyFeint),
-                iconActionId: NinjaActions.Feint.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                NinjaActions.Feint.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyShadeShift,
                 "ai.nin.hotkey.shade_shift", // 残影
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyShadeShift),
-                iconActionId: NinjaActions.ShadeShift.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                NinjaActions.ShadeShift.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyTrueNorth,
                 "ai.nin.hotkey.true_north", // 真北
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyTrueNorth),
-                iconActionId: NinjaActions.TrueNorth.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                NinjaActions.TrueNorth.CanonicalId)
+            .AddOverlayHotkey(
                 HotkeyArmsLength,
                 "ai.nin.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, HotkeyArmsLength),
-                iconActionId: NinjaActions.ArmsLength.CanonicalId,
-                includeInOverlay: true)
+                NinjaActions.ArmsLength.CanonicalId)
             .AddMutation(MutCountdownPullOn, CountdownPull, SettingValue.FromBool(true), "Enable pre-pull Suiton countdown opener")
             .AddMutation(MutAutoHideOn, AutoHide, SettingValue.FromBool(true), "Enable out-of-combat Hide mudra refresh")
             .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable automatic True North positional guard")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst dexterity potion")
             .AddPreset(
                 PresetHighEnd,

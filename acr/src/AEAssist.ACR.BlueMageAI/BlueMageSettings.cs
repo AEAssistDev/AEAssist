@@ -35,8 +35,7 @@ internal static class BlueMageSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.blu.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.blu.overlay.hotkeys_title", defaultPerRow: 5)
+            .ConfigureStandardOverlayPanes("ai.blu", controlsPerRow: 4, hotkeysPerRow: 5)
             .AddToggle(
                 Heal,
                 "ai.blu.heal", // 自动治疗
@@ -77,51 +76,61 @@ internal static class BlueMageSettings
                 sectionKey: "ai.blu.section.dungeon", // 副本与日随
                 descriptionKey: "ai.blu.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddHotkey(
+            .AddOverlayHotkey(
                 BlueMageCommands.CommandAddle,
                 "ai.blu.hotkey.addle", // 昏乱
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BlueMageCommands.CommandAddle),
-                iconActionId: BlueMageActions.Addle.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BlueMageActions.Addle.CanonicalId)
+            .AddOverlayHotkey(
                 BlueMageCommands.CommandGobskin,
                 "ai.blu.hotkey.gobskin", // 哥布防御
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BlueMageCommands.CommandGobskin),
-                iconActionId: BlueMageActions.Gobskin.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BlueMageActions.Gobskin.CanonicalId)
+            .AddOverlayHotkey(
                 BlueMageCommands.CommandDiamondback,
                 "ai.blu.hotkey.diamondback", // 超硬化
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BlueMageCommands.CommandDiamondback),
-                iconActionId: BlueMageActions.Diamondback.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BlueMageActions.Diamondback.CanonicalId)
+            .AddOverlayHotkey(
                 BlueMageCommands.CommandExuviation,
                 "ai.blu.hotkey.exuviation", // 蜕皮
                 new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BlueMageCommands.CommandExuviation),
-                iconActionId: BlueMageActions.Exuviation.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                BlueMageActions.Exuviation.CanonicalId)
+            .AddOverlayHotkey(
                 BlueMageCommands.CommandSurecast,
                 "ai.blu.hotkey.surecast", // 沉稳咏唱
                 new HotkeyChord(VirtualKeys.VK_5, Control: true, Alt: true),
-                new Binding(BindingKind.Command, BlueMageCommands.CommandSurecast),
-                iconActionId: BlueMageActions.Surecast.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic healing and raise")
-            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Disable automatic healing and raise")
-            .AddMutation(MutCleanseOn, Cleanse, SettingValue.FromBool(true), "Enable automatic Exuviation cleanse")
-            .AddMutation(MutCleanseOff, Cleanse, SettingValue.FromBool(false), "Disable automatic Exuviation cleanse")
-            .AddMutation(MutMoonFluteOn, MoonFlute, SettingValue.FromBool(true), "Enable automatic Moon Flute burst windows")
-            .AddMutation(MutMoonFluteOff, MoonFlute, SettingValue.FromBool(false), "Disable automatic Moon Flute burst windows")
-            .AddMutation(MutFinalStingOn, FinalSting, SettingValue.FromBool(true), "Enable Final Sting end-of-fight finisher")
-            .AddMutation(MutFinalStingOff, FinalSting, SettingValue.FromBool(false), "Disable Final Sting end-of-fight finisher")
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst and DoTs on dying dungeon trash packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+                BlueMageActions.Surecast.CanonicalId)
+            .AddBoolMutations(
+                MutHealOn,
+                MutHealOff,
+                Heal,
+                "Enable automatic healing and raise",
+                "Disable automatic healing and raise")
+            .AddBoolMutations(
+                MutCleanseOn,
+                MutCleanseOff,
+                Cleanse,
+                "Enable automatic Exuviation cleanse",
+                "Disable automatic Exuviation cleanse")
+            .AddBoolMutations(
+                MutMoonFluteOn,
+                MutMoonFluteOff,
+                MoonFlute,
+                "Enable automatic Moon Flute burst windows",
+                "Disable automatic Moon Flute burst windows")
+            .AddBoolMutations(
+                MutFinalStingOn,
+                MutFinalStingOff,
+                FinalSting,
+                "Enable Final Sting end-of-fight finisher",
+                "Disable Final Sting end-of-fight finisher")
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst and DoTs on dying dungeon trash packs",
+                "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
                 MutHealOn,

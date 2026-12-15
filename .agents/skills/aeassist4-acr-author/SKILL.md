@@ -34,32 +34,44 @@ Copy `templates/ExternalAcr/StarterAcr/` into your own ACR repository and point 
 
 ## 2. Designing Actions, Resolvers, Plans, UI & Commands
 
+### Standard Code Paradigm (`Context + GcdRules + OgcdRules + PriorityChain`)
+Structure every new or refactored ACR following `templates/ExternalAcr/StarterAcr/` (and all 23 production ACRs):
+- **4-file split + PackageEntry**:
+  - `<Job>Context.cs` (or `StarterContext.cs`): `internal readonly ref struct` holding the current frame, `IResolverContext`, resolved targets, settings, and pre-read gauge/buff scalars.
+  - `<Job>GcdRules.cs` / `<Job>OgcdRules.cs`: `private static readonly PriorityRule<TContext>[] Rules` with **non-capturing `static` evaluators** evaluated top-to-bottom via `PriorityChain.Evaluate(Rules, in ctx, out var matchedRuleId)`.
+  - `<Job>Policy.cs` (inlineable in minimal packages like `StarterPackage.cs`): builds the stack context, hosts `FrameSliceMemo<TSlice, TValue>` / `FrameMemo` single-frame caches, and coordinates lane evaluation.
+  - `<Job>PackageEntry.cs` (or `StarterPackage.cs`): registers `ActionCatalog`, `RotationUi`, `StandalonePanels`, commands, `OnEnter` / `OnUpdate`, and lane resolvers (`Pull` / `Gcd` / `Ogcd`) wired to `AcrDebugMonitor<TMetrics>` (`Observe` + `Record`).
+- **Zero-allocation & rule ID discipline**:
+  - Keep hot-path contexts as `readonly ref struct` (`allows ref struct`), avoid closures/LINQ/per-frame allocations, and name every rule `"<job>.<lane>.<rule>"` (e.g. `"starter.gcd.burst-shot"`, `"starter.ogcd.second-wind"`) so `AcrDebugMonitor<TMetrics>.Record(...)` populates `DecisionTraceRing` for debug panels and unit assertions.
+- **Compose `AEAssist4.ACR.Common` helpers** instead of re-implementing shared logic:
+  - `PartyBurstWindow` (+ `PartyBurstOptions`), `TankDungeonEnmity` (+ `TankEnmitySpec`), `HealerPartySnapshot`, `AoeTargetingHelper`, `FrameSliceMemo` / `FrameMemo`, `AcrCommonCommands`, `AcrStandardUiBuilder`, and `AcrDebugMonitor<TMetrics>`.
+
 ### ActionCatalog (`ActionCatalogKey` vs raw `uint`)
 - Declare every skill/item/potion in `ActionCatalog` using a stable `ActionCatalogKey` (e.g. `"burst-shot"`).
 - Set `RequiresReplacementResolution: true` when an action upgrades by level/trait (e.g. Heavy Shot `97` -> Burst Shot `16495`) or morphs (e.g. Gauss Round -> Double Check), and set `StartsBurst`, `IsOffensiveAoe`, `AoeReplacementId` accurately so host Burst/AoE toggles work automatically.
 - Use `ActionKind.Potion` with `CanonicalId: 0` when letting the host resolve the player's configured potion item.
 
 ### Resolvers & Plans
-- Register lanes in order via `.Resolver(ResolverLane.Gcd, "name", handler)` / `.Resolver(ResolverLane.Ogcd, "name", handler)`.
+- Register lanes in order via `.Resolver(ResolverLane.Pull, ...)` / `.Resolver(ResolverLane.Gcd, ...)` / `.Resolver(ResolverLane.Ogcd, ...)`, routing `Gcd` and `Ogcd` through `<Job>GcdRules.Evaluate(in ctx, out var ruleId)` and `<Job>OgcdRules.Evaluate(in ctx, out var ruleId)` and recording matched rule IDs into `AcrDebugMonitor<TMetrics>`.
 - Return `IntentBuild.Gcd(...)`, `IntentBuild.Ogcd(...)`, `IntentBuild.Potion(...)`, `ResolverResult.NoDecision`, or `ResolverResult.RequestPlan(...)`.
-- Read actions via `ActionReadyQuery.IsReady(frame, entry)` / `FrameQuery.Action(frame, key)` and targets via `TargetQuery.TryAttackTarget(frame, out var target, out _, maxRange)`.
+- Read actions via `ActionReadyQuery.TryReadyResolved(...)` / `FrameQuery.Action(frame, key)` and targets via `TargetQuery.TryAttackTarget(frame, out var target, out _, maxRange)`.
 - Declare multi-step sequences (e.g. countdown openers) with `.Plans([...])`; plans are triggered internally by `ResolverResult.RequestPlan` or `NamedCommandResult.Request(PlanRequest)`—never bound directly by external name.
 
 ### Standard Author UI (3 Binding Tiers)
-Declare `RotationUi` with `Controls` (public panel), `Settings` (private), `Hotkeys`, `Mutations`, `PriorityRequests`, `Panes`, and `Presets`:
+Use `AcrStandardUiBuilder` (from `AEAssist4.ACR.Common`) to build `RotationUi` with `Controls` (public panel), `Settings` (private), `Hotkeys`, `Mutations`, `PriorityRequests`, `Panes` (`controls` / `hotkeys`), `Presets`, and `Changelog`:
 - **`PriorityRequest`**: declarative action template with fixed target policy.
 - **`Mutation`**: declarative setting write (`NamedSettingMutation`), applied for the next frame snapshot.
 - **`Command`**: imperative callback (`NamedCommandCallback`) reading `frame` and returning `NamedCommandResult.Execute(intent)`, `Completed`, `Rejected`, `Request(PlanRequest)`, or `SuppressBurstFor(long durationMs)`. Attach `CommandSpec` (`CommandParameterSpec` list, category, summary, usage example) via `Rotation.Command(name, handler, spec)` so timeline scripts can invoke parameterized commands (`context.InvokeCommand(name, arg, val)`) with runtime validation and compile-time documentation.
 - **`RotationFactDeclaration` / `NamedSettingMutation`**: optionally attach `Summary` (`init`) for compile-time timeline API docs.
-- **`UiControl.ShortLabelKey` / `RotationUi.Changelog` / `Rotation.StandalonePanels`**: declare compact overlay short labels (`ShortLabelKey`), version changelog entries (`RotationChangelogEntry`), and pop-out tool panels (`IAcrStandalonePanel`).
-- Read settings inside callbacks with typed readers (`context.ReadBool`, `ReadInt`, `ReadFloat`, `ReadString`, `ReadOption`, `ReadStringList`, `ReadSteps`), and read parameterized timeline arguments via `context.TryGetArgument(name, out var value)`. Reading an undeclared key or mismatched kind throws `SettingAccessException`, causing `SettingFault` and disabling the rotation until reload.
+- **`UiControl.ShortLabelKey` / `RotationUi.Changelog` / `Rotation.StandalonePanels`**: declare compact overlay short labels (`ShortLabelKey`), version changelog entries (`RotationChangelogEntry`), and pop-out tool panels (`PriorityDebugPanelBase` / `IAcrStandalonePanel`).
+- Read settings inside callbacks with `SettingQuery.ReadBoolOrDefault(...)` or typed readers (`context.ReadBool`, `ReadInt`, `ReadFloat`, `ReadString`, `ReadOption`, `ReadStringList`, `ReadSteps`), and read parameterized timeline arguments via `context.TryGetArgument(name, out var value)`. Reading an undeclared key or mismatched kind with strict readers throws `SettingAccessException`, causing `SettingFault` and disabling the rotation until reload.
 
 ### Standardized `mit.*` / `util.*` Commands
-Register standardized named commands so `export-capabilities` and `aeassist4-job-timeline` can drive mitigation and utility actions automatically:
+Register standardized named commands using `AcrCommonCommands` (`MitigationSpec`, `UtilitySpec`, `ExecuteSelfOgcd`, `ExecuteInterrupt`, `ExecuteShirkCoTank`, `ExecuteAllyMitigation`) so `export-capabilities` and `aeassist4-job-timeline` can drive mitigation and utility actions automatically:
 - Party mitigation: `mit.party` or `mit.party.<skill>` (e.g. `mit.party.troubadour`, `mit.party.tactician`, `mit.party.reprisal`, `mit.party.temperance`)
 - Self/ally mitigation: `mit.self.<skill>`, `mit.ally.<skill>`
-- Utility: `util.anti_kb` (Arm's Length / Surecast), `util.sprint`, `util.cleanse.<skill>`
-- Use `ActionReadyQuery.IsOffCooldownForCommand(frame, entry)` inside command handlers so commands can queue within the host priority window during animation lock.
+- Utility: `util.anti_kb` (Arm's Length / Surecast), `util.sprint`, `util.interrupt`, `util.cleanse.<skill>`
+- `AcrCommonCommands.ExecuteSelfOgcd` internally calls `ActionReadyQuery.IsOffCooldownForCommand(frame, entry)` so commands can queue within the host priority window during animation lock.
 
 ## 3. Build, Verify & Publish Loop
 

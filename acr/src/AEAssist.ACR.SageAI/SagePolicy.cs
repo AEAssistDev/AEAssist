@@ -12,21 +12,10 @@ internal sealed class SagePolicy
     private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
-    private readonly SageParty _party = new();
+    private readonly HealerPartySnapshot _party = new(HealRange);
     private long _lastObservedSampledAtMs = NeverMs;
     private long _combatStartSampledAtMs = NeverMs;
-
-    public DecisionTraceRing Trace { get; } = new(24);
-    public bool TraceCapturePaused { get; set; }
-    public byte Addersgall { get; private set; }
-    public byte Addersting { get; private set; }
-    public bool EukrasiaActive { get; private set; }
-    public long AddersgallTimerMs { get; private set; }
-    public uint PlayerMp { get; private set; }
-    public bool HasKardia { get; private set; }
-    public byte PhlegmaCharges { get; private set; }
-    public long PhlegmaNextChargeMs { get; private set; }
-    public long PsycheCooldownMs { get; private set; }
+    private string? _lastSubRuleId;
 
     public SagePolicy(ICombatTimeline? timelineSource = null)
     {
@@ -41,17 +30,10 @@ internal sealed class SagePolicy
         _timeline.Refresh(_timelineSource);
         _lastObservedSampledAtMs = NeverMs;
         _combatStartSampledAtMs = NeverMs;
-        Addersgall = 0;
-        Addersting = 0;
-        EukrasiaActive = false;
-        AddersgallTimerMs = 0;
-        PlayerMp = 0;
-        HasKardia = false;
-        PhlegmaCharges = 0;
-        PhlegmaNextChargeMs = 0;
-        PsycheCooldownMs = 0;
-        Trace.Clear();
+        _lastSubRuleId = null;
     }
+
+    internal void SetSubRuleId(string? ruleId) => _lastSubRuleId = ruleId;
 
     public void ObserveFrame(ICombatFrame frame)
     {
@@ -70,37 +52,18 @@ internal sealed class SagePolicy
         {
             _combatStartSampledAtMs = NeverMs;
         }
-
-        var gauge = frame.JobGauge?.Sage;
-        Addersgall = gauge?.Addersgall ?? 0;
-        Addersting = gauge?.Addersting ?? 0;
-        EukrasiaActive = IsEukrasiaActive(frame, gauge);
-        AddersgallTimerMs = Math.Max(0, gauge?.AddersgallRemainingMs ?? 0);
-        PlayerMp = frame.Player.CurrentMp ?? 0;
-        HasKardia = HasStatus(frame, frame.Player.ObjectId, KardiaStatus);
-
-        var phlegma = FrameQuery.Action(frame, Phlegma.Key);
-        PhlegmaCharges = phlegma?.CurrentCharges ?? 0;
-        PhlegmaNextChargeMs = Math.Max(0, phlegma?.NextChargeRemainingMs ?? 0);
-        PsycheCooldownMs = Math.Max(0, FrameQuery.Action(frame, Psyche.Key)?.CooldownRemainingMs ?? 0);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context)
-    {
-        var result = ResolveGcdCore(frame, context);
-        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
-            Trace.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, "sge-gcd", result.Intent.ActionKey);
-        return result;
-    }
-
-    private ResolverResult ResolveGcdCore(ICombatFrame frame, ICallbackContext context)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, out string? ruleId)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
+        {
+            ruleId = null;
             return ResolverResult.NoDecision;
+        }
 
         _party.Refresh(frame);
-        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var esuna = SettingQuery.ReadBoolOrDefault(context, SageSettings.Esuna, true);
@@ -108,52 +71,59 @@ internal sealed class SagePolicy
         var gauge = frame.JobGauge?.Sage;
         var timelineNowMs = GetTimelineNowMs(frame);
 
-        if (frame.ExecutionWindow.CanSubmitOgcd
-            && SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: true, _timeline, timelineNowMs, dungeonSaveBurst) is not null)
-        {
-            return ResolverResult.NoDecision;
-        }
+        var ctx = new SageContext(
+            this,
+            frame,
+            level,
+            _party,
+            gauge,
+            _timeline,
+            timelineNowMs,
+            heal,
+            autoKardia,
+            esuna,
+            dungeonSaveBurst);
 
-        if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: true, _timeline, timelineNowMs) is { } emergency)
-            return emergency;
-        if (esuna && SageCleanse.Select(frame, allies) is { } cleanse)
-            return cleanse;
-        if (heal && SageHealing.Gcd(frame, level, allies, gauge, emergencyOnly: false, _timeline, timelineNowMs) is { } healing)
-            return healing;
-
-        if (SageDamage.Gcd(frame, level, gauge, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: not ResolverOutcome.NoDecision } damageGcd)
-            return damageGcd;
-
-        if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
-        {
-            if (SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleHeal)
-                return ResolverResult.Execute(idleHeal.Intent with { AllowIdleOgcd = true });
-
-            if (SageDamage.Ogcd(frame, level, _timeline, timelineNowMs, dungeonSaveBurst) is { Outcome: ResolverOutcome.Execute } idleDamage)
-                return ResolverResult.Execute(idleDamage.Intent with { AllowIdleOgcd = true });
-        }
-
-        return ResolverResult.NoDecision;
+        _lastSubRuleId = null;
+        var result = SageGcdRules.Evaluate(in ctx, out var matchedRuleId);
+        ruleId = _lastSubRuleId ?? matchedRuleId;
+        _lastSubRuleId = null;
+        return result;
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context)
+    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, out string? ruleId)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
+        {
+            ruleId = null;
             return ResolverResult.NoDecision;
+        }
 
         _party.Refresh(frame);
-        var allies = _party;
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Sage;
         var timelineNowMs = GetTimelineNowMs(frame);
-        var result = SageHealing.Ogcd(frame, level, allies, gauge, heal, autoKardia, urgentOnly: false, _timeline, timelineNowMs, dungeonSaveBurst)
-            ?? SageDamage.Ogcd(frame, level, _timeline, timelineNowMs, dungeonSaveBurst);
 
-        if (!TraceCapturePaused && result.Outcome == ResolverOutcome.Execute)
-            Trace.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, "sge-ogcd", result.Intent.ActionKey);
+        var ctx = new SageContext(
+            this,
+            frame,
+            level,
+            _party,
+            gauge,
+            _timeline,
+            timelineNowMs,
+            heal,
+            autoKardia,
+            esuna: false,
+            dungeonSaveBurst);
+
+        _lastSubRuleId = null;
+        var result = SageOgcdRules.Evaluate(in ctx, out var matchedRuleId);
+        ruleId = _lastSubRuleId ?? matchedRuleId;
+        _lastSubRuleId = null;
         return result;
     }
 

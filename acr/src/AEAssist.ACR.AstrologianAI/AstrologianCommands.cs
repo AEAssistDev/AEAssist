@@ -8,51 +8,43 @@ namespace AEAssist.ACR.AstrologianAI;
 /// <summary>占星术士统一控制面减伤与防击退命名命令。</summary>
 internal static class AstrologianCommands
 {
-    public static readonly CommandSpec SpecCollectiveUnconscious = new(
+    public static readonly CommandSpec SpecCollectiveUnconscious = AcrCommonCommands.MitigationSpec(
         "Trigger Collective Unconscious party mitigation and HoT.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.collective_unconscious\");");
+        "mit.party.collective_unconscious");
 
-    public static readonly CommandSpec SpecNeutralSect = new(
+    public static readonly CommandSpec SpecNeutralSect = AcrCommonCommands.MitigationSpec(
         "Trigger Neutral Sect healing boost and barrier mode.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.neutral_sect\");");
+        "mit.party.neutral_sect");
 
-    public static readonly CommandSpec SpecMacrocosmos = new(
+    public static readonly CommandSpec SpecMacrocosmos = AcrCommonCommands.MitigationSpec(
         "Trigger Macrocosmos AoE damage and party damage-accumulation heal.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.macrocosmos\");");
+        "mit.party.macrocosmos");
 
-    public static readonly CommandSpec SpecEarthlyStar = new(
+    public static readonly CommandSpec SpecEarthlyStar = AcrCommonCommands.MitigationSpec(
         "Place Earthly Star at the current enemy or trigger a mature star outside Divination-linked mode.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.earthly_star\");");
+        "mit.party.earthly_star");
 
-    public static readonly CommandSpec SpecDetonateStar = new(
+    public static readonly CommandSpec SpecDetonateStar = AcrCommonCommands.UtilitySpec(
         "Detonate an existing Earthly Star in either phase. Never places a new star.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"ast.detonate_star\");");
+        "ast.detonate_star");
 
-    public static readonly CommandSpec SpecExaltation = new(
+    public static readonly CommandSpec SpecExaltation = AcrCommonCommands.MitigationSpec(
         "Apply Exaltation single-target mitigation and delayed heal to the current ally or lowest tank.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.exaltation\");");
+        "mit.ally.exaltation");
 
-    public static readonly CommandSpec SpecCelestialIntersection = new(
+    public static readonly CommandSpec SpecCelestialIntersection = AcrCommonCommands.MitigationSpec(
         "Apply Celestial Intersection heal and barrier to the current ally or lowest tank.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.ally.celestial_intersection\");");
+        "mit.ally.celestial_intersection");
 
-    public static readonly CommandSpec SpecSurecast = new(
+    public static readonly CommandSpec SpecSurecast = AcrCommonCommands.UtilitySpec(
         "Request Surecast knockback immunity.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        "util.anti_kb");
 
     public static NamedCommandResult MitPartyCollectiveUnconscious(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, CollectiveUnconscious);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, CollectiveUnconscious, JobId.Astrologian);
 
     public static NamedCommandResult MitPartyNeutralSect(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, NeutralSect);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, NeutralSect, JobId.Astrologian);
 
     public static NamedCommandResult MitPartyMacrocosmos(ICombatFrame frame, INamedCommandContext context)
     {
@@ -99,71 +91,11 @@ internal static class AstrologianCommands
     }
 
     public static NamedCommandResult MitAllyExaltation(ICombatFrame frame, INamedCommandContext context) =>
-        AllyOgcd(frame, Exaltation);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, Exaltation, HealRange, JobId.Astrologian, preferTankAndSelfFallback: true);
 
     public static NamedCommandResult MitAllyCelestialIntersection(ICombatFrame frame, INamedCommandContext context) =>
-        AllyOgcd(frame, CelestialIntersection);
+        AcrCommonCommands.ExecuteAllyMitigation(frame, CelestialIntersection, HealRange, JobId.Astrologian, preferTankAndSelfFallback: true);
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, Surecast);
-
-    private static NamedCommandResult SelfOgcd(ICombatFrame frame, ActionCatalogEntry action)
-    {
-        if (!AstrologianPolicy.TryLevel(frame, out _) || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
-
-    private static NamedCommandResult AllyOgcd(ICombatFrame frame, ActionCatalogEntry action)
-    {
-        if (!AstrologianPolicy.TryLevel(frame, out _) || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
-            return NamedCommandResult.Rejected;
-
-        if (frame.CurrentTarget.ObjectId is { } explicitTarget)
-        {
-            if (explicitTarget == frame.Player.ObjectId)
-                return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-
-            foreach (ref readonly var member in frame.Party.Span)
-            {
-                if (member.ObjectId == explicitTarget && AstrologianParty.InReach(frame, member))
-                {
-                    return NamedCommandResult.Execute(
-                        IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(member.ObjectId)).Intent);
-                }
-            }
-        }
-
-        PartyMemberSnapshot? chosenTank = null;
-        var lowestTankHp = int.MaxValue;
-        PartyMemberSnapshot? chosenAny = null;
-        var lowestAnyHp = int.MaxValue;
-
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.CurrentHp is not > 0 || !AstrologianParty.InReach(frame, member))
-                continue;
-            var hp = FrameQuery.HpPercent(member) ?? 100;
-            if (member.Role == JobRole.Tank && (chosenTank is null || hp < lowestTankHp || (hp == lowestTankHp && member.Slot < chosenTank.Value.Slot)))
-            {
-                chosenTank = member;
-                lowestTankHp = hp;
-            }
-            if (chosenAny is null || hp < lowestAnyHp || (hp == lowestAnyHp && member.Slot < chosenAny.Value.Slot))
-            {
-                chosenAny = member;
-                lowestAnyHp = hp;
-            }
-        }
-
-        var selected = chosenTank ?? chosenAny;
-        if (selected is { } ally)
-        {
-            var target = ally.ObjectId == frame.Player.ObjectId ? ActionTarget.Self : ActionTarget.ForObjectId(ally.ObjectId);
-            return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: target).Intent);
-        }
-
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
-    }
+        AcrCommonCommands.ExecuteSelfOgcd(frame, Surecast, JobId.Astrologian);
 }

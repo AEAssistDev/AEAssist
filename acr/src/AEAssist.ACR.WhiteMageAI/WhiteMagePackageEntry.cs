@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.WhiteMage;
 
@@ -9,6 +10,7 @@ namespace AEAssist.ACR.WhiteMageAI;
 public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.whm");
+    private static readonly Func<ICombatFrame, WhiteMageDebugMetrics> SampleMetrics = WhiteMageDebugPanel.Sample;
     private ICombatRoutineHostAbilities? _host;
 
     public PackageId PackageId => new("AEAssist.ACR.WhiteMageAI");
@@ -22,7 +24,8 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         var policy = new WhiteMagePolicy(_host?.Services.Get<ICombatTimeline>());
-        var debugPanel = new WhiteMageDebugPanel(policy);
+        var monitor = new AcrDebugMonitor<WhiteMageDebugMetrics>(traceCapacity: 24);
+        var debugPanel = new WhiteMageDebugPanel(monitor);
         return Rotation.Create()
             .ActionCatalog(WhiteMageActions.Catalog)
             .Ui(WhiteMageSettings.Ui)
@@ -34,10 +37,28 @@ public sealed class WhiteMagePackageEntry : IRoutinePackage, ICombatRoutinePacka
             .Command("mit.ally.aquaveil", WhiteMageCommands.MitAllyAquaveil, WhiteMageCommands.SpecAquaveil)
             .Command("util.anti_kb", WhiteMageCommands.UtilAntiKb, WhiteMageCommands.SpecAntiKb)
             .Mitigation(policy.Healing.Mitigation)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.ObserveFrame(frame))
-            .Resolver(ResolverLane.Gcd, "white-mage-gcd", policy.Gcd)
-            .Resolver(ResolverLane.Ogcd, "white-mage-ogcd", policy.Ogcd);
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                monitor.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                policy.ObserveFrame(frame);
+                monitor.Observe(frame, SampleMetrics);
+            })
+            .Resolver(ResolverLane.Gcd, "white-mage-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "whm-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "white-mage-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "whm-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

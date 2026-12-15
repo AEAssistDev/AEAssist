@@ -1,0 +1,164 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist.ACR.PaladinAI.PaladinPolicy;
+using static AEAssist4.Jobs.Paladin.PaladinActions;
+using static AEAssist4.Jobs.Paladin.PaladinJobFacts;
+
+namespace AEAssist.ACR.PaladinAI;
+
+/// <summary>骑士 oGCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class PaladinOgcdRules
+{
+    private const long FightOrFlightHoldWindowMs = 2_000;
+
+    private static readonly PriorityRule<PaladinOgcdContext>[] Rules =
+    [
+        new("pld.ogcd.defense-personal", OgcdDefensePersonal),
+        new("pld.ogcd.defense-ally", OgcdDefenseAlly),
+        new("pld.ogcd.trash-mitigation", OgcdTrashMitigation),
+        new("pld.ogcd.interrupt", OgcdInterrupt),
+        new("pld.ogcd.enmity", OgcdEnmity),
+        new("pld.ogcd.blade-of-honor", OgcdBladeOfHonor),
+        new("pld.ogcd.fight-or-flight", OgcdFightOrFlight),
+        new("pld.ogcd.imperator", OgcdImperator),
+        new("pld.ogcd.potion", OgcdPotion),
+        new("pld.ogcd.expiacion", OgcdExpiacion),
+        new("pld.ogcd.circle-of-scorn", OgcdCircleOfScorn),
+        new("pld.ogcd.intervene", OgcdIntervene),
+    ];
+
+    /// <summary>按优先级链评估骑士 oGCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in PaladinOgcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+
+    private static ResolverResult OgcdDefensePersonal(in PaladinOgcdContext ctx) =>
+        PaladinDefense.Personal(ctx.Frame) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdDefenseAlly(in PaladinOgcdContext ctx) =>
+        PaladinDefense.AllyEmergency(ctx.Frame, ctx.Level) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdTrashMitigation(in PaladinOgcdContext ctx) =>
+        PaladinDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdInterrupt(in PaladinOgcdContext ctx) =>
+        SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.AutoInterrupt, true)
+        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
+            ? interrupt
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdEnmity(in PaladinOgcdContext ctx) =>
+        TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity
+            ? enmity
+            : ResolverResult.NoDecision;
+
+    private static ResolverResult OgcdBladeOfHonor(in PaladinOgcdContext ctx)
+    {
+        if (!HasStatus(ctx.Frame, BladeOfHonorReadyStatus))
+            return ResolverResult.NoDecision;
+
+        return ReadyOnTarget(ctx.Frame, BladeOfHonor, ctx.Target, ctx.Distance is <= SpellRange)
+            ? IntentBuild.Ogcd(BladeOfHonor.Key, target: ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdFightOrFlight(in PaladinOgcdContext ctx)
+    {
+        if (ctx.Frame.BurstDisabled || !ctx.HasUptime || ctx.DowntimeSoon || ctx.HoldBurstForDyingTrash || !Ready(ctx.Frame, FightOrFlight))
+            return ResolverResult.NoDecision;
+
+        // 起手放到第二拍暴乱剑后，使战逃反应完整覆盖悔罪四连、荣耀之剑与团辅窗口。
+        var combo = ActiveCombo(ctx.Frame);
+        var elapsed = ctx.Frame.Encounter.CombatElapsedMs;
+        var openerSettled = combo == RiotBlade.CanonicalId
+            || elapsed is null or >= FightOrFlightHoldWindowMs
+            || ctx.Level < RiotBladeLevel
+            || ctx.Hits >= 3
+            || ctx.Raid.RemainingMs > 0
+            || ctx.Raid.ExpectedInMs <= ctx.GcdMs;
+
+        return openerSettled ? SelfOgcd(FightOrFlight) : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdImperator(in PaladinOgcdContext ctx)
+    {
+        if (ctx.Frame.BurstDisabled || ctx.DowntimeSoon || ctx.HoldBurstForDyingTrash)
+            return ResolverResult.NoDecision;
+
+        var fofSoon = FrameQuery.ActionReadySoon(ctx.Frame, FightOrFlight.Key, 10_000);
+        if (ctx.FightOrFlightRemainingMs <= 0 && (fofSoon || Ready(ctx.Frame, FightOrFlight)))
+            return ResolverResult.NoDecision;
+
+        return ReadyOnTarget(ctx.Frame, Requiescat, ctx.Target, ctx.Level >= ImperatorLevel ? ctx.Distance is <= SpellRange : ctx.WithinMeleeRange)
+            ? IntentBuild.Ogcd(Requiescat.Key, target: ctx.Hostile)
+            : ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdPotion(in PaladinOgcdContext ctx)
+    {
+        if (ctx.Frame.BurstDisabled || !ctx.Melee || ctx.FightOrFlightRemainingMs <= 0
+            || ctx.Target is not ({ IsBoss: true } or { IsDummy: true })
+            || PartyBurstWindow.Phase(ctx.Frame) is not <= 22_000
+            || !SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.Potion, false)
+            || !FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            return ResolverResult.NoDecision;
+
+        return IntentBuild.Potion(Potion.Key);
+    }
+
+    private static ResolverResult OgcdExpiacion(in PaladinOgcdContext ctx)
+    {
+        if (!ctx.HasUptime || !ReadyOnTarget(ctx.Frame, SpiritsWithin, ctx.Target, ctx.WithinMeleeRange))
+            return ResolverResult.NoDecision;
+
+        if (!ShouldHoldForFightOrFlight(in ctx))
+            return IntentBuild.Ogcd(SpiritsWithin.Key, target: ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdCircleOfScorn(in PaladinOgcdContext ctx)
+    {
+        if ((!ctx.Melee && ctx.Hits == 0) || !Ready(ctx.Frame, CircleOfScorn))
+            return ResolverResult.NoDecision;
+
+        if (!ShouldHoldForFightOrFlight(in ctx))
+            return SelfOgcd(CircleOfScorn);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static ResolverResult OgcdIntervene(in PaladinOgcdContext ctx)
+    {
+        if (!ctx.Melee || !ReadyOnTarget(ctx.Frame, Intervene, ctx.Target, ctx.WithinMeleeRange))
+            return ResolverResult.NoDecision;
+
+        if (ctx.Frame.Player.IsMoving == true
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.HoldInterveneWhileMoving, true))
+            return ResolverResult.NoDecision;
+
+        var intervene = FrameQuery.Action(ctx.Frame, Intervene.Key);
+        if (ctx.HoldBurstForDyingTrash)
+        {
+            return NearChargeCap(intervene, 2 * ctx.GcdMs)
+                ? IntentBuild.Ogcd(Intervene.Key, target: ctx.Hostile)
+                : ResolverResult.NoDecision;
+        }
+
+        var expectedSoon = !ctx.DumpBeforeFightEnd && (ctx.Raid.ExpectedSoon(ctx.GcdMs) || ShouldHoldForFightOrFlight(in ctx));
+        if (ctx.FightOrFlightRemainingMs > 0
+            || ctx.Raid.RemainingMs > ProcMarginMs
+            || ctx.DumpBeforeFightEnd
+            || (ctx.DowntimeSoon && NearChargeCap(intervene, 15_000))
+            || (!expectedSoon && NearChargeCap(intervene, 2 * ctx.GcdMs)))
+            return IntentBuild.Ogcd(Intervene.Key, target: ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static bool ShouldHoldForFightOrFlight(in PaladinOgcdContext ctx) =>
+        !ctx.DumpBeforeFightEnd
+        && !ctx.Frame.BurstDisabled
+        && !ctx.DowntimeSoon
+        && ctx.FightOrFlightRemainingMs <= 0
+        && FrameQuery.ActionReadySoon(ctx.Frame, FightOrFlight.Key, ctx.GcdMs);
+}

@@ -14,25 +14,21 @@ internal static class NinjaCommands
     public const string CommandTrueNorth = "util.true_north";
     public const string CommandAntiKb = "util.anti_kb";
 
-    public static readonly CommandSpec SpecFeint = new(
+    public static readonly CommandSpec SpecFeint = AcrCommonCommands.MitigationSpec(
         "Request Feint on the current attackable target within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.party.feint\");");
+        CommandFeint);
 
-    public static readonly CommandSpec SpecShadeShift = new(
+    public static readonly CommandSpec SpecShadeShift = AcrCommonCommands.MitigationSpec(
         "Request Shade Shift personal shield within the next oGCD weave window.",
-        Category: "mitigation",
-        UsageExample: "context.InvokeCommand(\"mit.self.shade_shift\");");
+        CommandShadeShift);
 
-    public static readonly CommandSpec SpecTrueNorth = new(
+    public static readonly CommandSpec SpecTrueNorth = AcrCommonCommands.UtilitySpec(
         "Request True North positional immunity within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.true_north\");");
+        CommandTrueNorth);
 
-    public static readonly CommandSpec SpecAntiKb = new(
+    public static readonly CommandSpec SpecAntiKb = AcrCommonCommands.UtilitySpec(
         "Request Arm's Length knockback immunity within the next oGCD weave window.",
-        Category: "utility",
-        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+        CommandAntiKb);
 
     public static NamedCommandResult MitPartyFeint(ICombatFrame frame, INamedCommandContext context)
     {
@@ -43,7 +39,7 @@ internal static class NinjaCommands
     }
 
     public static NamedCommandResult MitSelfShadeShift(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ShadeShift, ShadeShiftLevel);
+        SelfOgcd(frame, in ShadeShift, ShadeShiftLevel);
 
     public static NamedCommandResult UtilTrueNorth(ICombatFrame frame, INamedCommandContext context)
     {
@@ -54,16 +50,19 @@ internal static class NinjaCommands
     }
 
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
-        SelfOgcd(frame, ArmsLength, ArmsLengthLevel);
+        SelfOgcd(frame, in ArmsLength, ArmsLengthLevel);
 
     private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel) =>
-        CanExecuteCommand(frame, requiredLevel)
-            ? MeleeMitigationQuery.TryExecuteSelfDefense(frame, in action)
+        CanExecuteMudraFree(frame)
+            ? AcrCommonCommands.ExecuteSelfOgcd(frame, in action, JobId.Ninja, requiredLevel, MaxLevel)
             : NamedCommandResult.Rejected;
+
+    private static bool CanExecuteMudraFree(ICombatFrame frame) =>
+        !NinjaPolicy.HasStatus(frame, MudraStatus)
+        && !NinjaPolicy.HasStatus(frame, TenChiJinStatus);
 
     private static bool CanExecuteCommand(ICombatFrame frame, byte requiredLevel) =>
         NinjaPolicy.TryLevel(frame, out var level)
         && level >= requiredLevel
-        && !NinjaPolicy.HasStatus(frame, MudraStatus)
-        && !NinjaPolicy.HasStatus(frame, TenChiJinStatus);
+        && CanExecuteMudraFree(frame);
 }

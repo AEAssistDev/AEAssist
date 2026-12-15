@@ -1,0 +1,279 @@
+using AEAssist4.ACR.Common;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
+using static AEAssist4.Jobs.Ninja.NinjaActions;
+using static AEAssist4.Jobs.Ninja.NinjaJobFacts;
+
+namespace AEAssist.ACR.NinjaAI;
+
+/// <summary>忍者 oGCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+internal static class NinjaOgcdRules
+{
+    /// <summary>自顶向下求值的静态 oGCD 优先级规则表。</summary>
+    public static readonly PriorityRule<NinjaOgcdContext>[] Rules =
+    [
+        new("nin.ogcd.personal-mitigation", OgcdPersonalMitigation),
+        new("nin.ogcd.true-north", OgcdTrueNorth),
+        new("nin.ogcd.pre-dokumori-ninki", OgcdPreDokumoriNinki),
+        new("nin.ogcd.tenri-jindo", OgcdTenriJindo),
+        new("nin.ogcd.mug", OgcdMug),
+        new("nin.ogcd.trick-attack", OgcdTrickAttack),
+        new("nin.ogcd.potion", OgcdPotion),
+        new("nin.ogcd.kassatsu", OgcdKassatsu),
+        new("nin.ogcd.ten-chi-jin", OgcdTenChiJin),
+        new("nin.ogcd.bunshin", OgcdBunshin),
+        new("nin.ogcd.assassinate", OgcdAssassinate),
+        new("nin.ogcd.meisui", OgcdMeisui),
+        new("nin.ogcd.ninki-spender", OgcdNinkiSpender),
+    ];
+
+    /// <summary>按优先级链求值忍者 oGCD 动作并输出命中规则标识。</summary>
+    public static ResolverResult Evaluate(in NinjaOgcdContext ctx, out string? matchedRuleId) =>
+        PriorityChain.Evaluate<NinjaOgcdContext>(Rules, in ctx, out matchedRuleId);
+
+    // 个人应急自保（残影 / 浴血）
+    private static ResolverResult OgcdPersonalMitigation(in NinjaOgcdContext ctx) =>
+        NinjaMitigation.Personal(ctx.Frame, ctx.MeleeReachable) ?? ResolverResult.NoDecision;
+
+    // 0. 身位真北补偿：目标非全向且下一发真实 GCD 需要背/侧身位（旋风刃/强甲破点突，排除 AoE/雷兽/忍术）时自动开启。
+    private static ResolverResult OgcdTrueNorth(in NinjaOgcdContext ctx)
+    {
+        if (ctx.Level >= TrueNorthLevel
+            && ctx.Target is not { IsOmnidirectional: true }
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.AutoTrueNorth, true)
+            && !NinjaPolicy.HasStatus(ctx.Frame, TrueNorthStatus)
+            && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId }
+            && comboId == GustSlash.CanonicalId
+            && NinjaPolicy.Ready(ctx.Frame, TrueNorth)
+            && NinjaPolicy.NearChargeCap(FrameQuery.Action(ctx.Frame, TrueNorth.Key), 3 * ctx.GcdMs)
+            && ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context, ctx.Timeline, ctx.Motion) is JobActionPositional.Rear or JobActionPositional.Flank)
+        {
+            return NinjaPolicy.SelfOgcd(TrueNorth);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 1. 预防夺取/介毒之术 +40 忍气溢出：若忍气 > 60 且即将施放夺取/介毒之术，先泄一次忍气。
+    private static ResolverResult OgcdPreDokumoriNinki(in NinjaOgcdContext ctx)
+    {
+        if (ctx.Ninki > NinkiCap - 40
+            && ctx.Level >= NinkiMasteryLevel
+            && ctx.DokumoriCd <= ctx.GcdMs
+            && ctx.BurstAllowed
+            && !ctx.HoldBurstForRaid
+            && !ctx.HoldLongTrashBurst
+            && TryPickNinkiSpender(in ctx, out var preDokumoriSpend))
+        {
+            return preDokumoriSpend;
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 2. 天理人道（天地人后续 1100 威力高优先范围能力技）。
+    private static ResolverResult OgcdTenriJindo(in NinjaOgcdContext ctx)
+    {
+        if (ctx.HasTenriReady && NinjaPolicy.ReadyOnTarget(ctx.Frame, TenriJindo, ctx.Target, ctx.Distance is <= RangedReach))
+            return IntentBuild.Ogcd(TenriJindo.Key, target: ctx.Hostile);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 3. 介毒之术 / 夺取（120s 团辅 5% 易伤 + 40 忍气 + 秘技预备）。
+    private static ResolverResult OgcdMug(in NinjaOgcdContext ctx)
+    {
+        if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldLongTrashBurst)
+        {
+            var mugReach = ctx.Level >= DokumoriLevel ? DokumoriRange : MeleeRange;
+            if (NinjaPolicy.ReadyOnTarget(ctx.Frame, Mug, ctx.Target, ctx.Distance <= mugReach))
+                return IntentBuild.Ogcd(Mug.Key, target: ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 4. 百雷铳 / 攻其不备（60s 核心个人 +10% 增伤，需忍隐或隐遁）。
+    private static ResolverResult OgcdTrickAttack(in NinjaOgcdContext ctx)
+    {
+        if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldShortTrashBurst
+            && (ctx.ShadowWalker > 0 || NinjaPolicy.HasStatus(ctx.Frame, HideStatus))
+            && NinjaPolicy.ReadyOnTarget(ctx.Frame, TrickAttack, ctx.Target, ctx.WithinMeleeRange))
+        {
+            return IntentBuild.Ogcd(TrickAttack.Key, target: ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 5. 双数分钟爆发药（可选开关）。
+    private static ResolverResult OgcdPotion(in NinjaOgcdContext ctx)
+    {
+        if (ctx.BurstAllowed && !ctx.HoldLongTrashBurst && ctx.MeleeReachable && ctx.InBurst
+            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+            && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.Potion, false)
+            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+        {
+            return IntentBuild.Potion(Potion.Key);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 6. 生杀予夺（60s 冷却）：与百雷铳对齐或在百雷铳窗口中开启。
+    private static ResolverResult OgcdKassatsu(in NinjaOgcdContext ctx)
+    {
+        var kassatsuGoal = NinjaPolicy.ChooseKassatsuGoal(ctx.Frame, ctx.Level, ctx.TargetAoeHits);
+        var kassatsuRange = kassatsuGoal is NinjaPolicy.MudraGoal.Hyosho or NinjaPolicy.MudraGoal.Fuma ? NinjutsuLongReach : RangedReach;
+        if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldShortTrashBurst
+            && ctx.Level >= KassatsuLevel
+            && ctx.Target is { } kassatsuTarget
+            && TargetQuery.CanReach(ctx.Frame, Ninjutsu.Key, kassatsuTarget.ObjectId, ctx.Distance <= kassatsuRange)
+            && TargetQuery.IsReachableOrUnknown(ctx.Frame, kassatsuRange > RangedReach ? HellfrogMedium.Key : ThrowingDagger.Key, kassatsuTarget.ObjectId)
+            && (ctx.InBurst || ctx.KunaiCd > 15_000 || ctx.DumpBeforeFightEnd)
+            && NinjaPolicy.Ready(ctx.Frame, Kassatsu))
+        {
+            return NinjaPolicy.SelfOgcd(Kassatsu);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 7. 天地人（120s 冷却）：在生杀予夺未激活时对齐爆发窗释放三连忍术；必须静止（四人本小怪需站定 >=1.5s）。
+    private static ResolverResult OgcdTenChiJin(in NinjaOgcdContext ctx)
+    {
+        if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldLongTrashBurst
+            && ctx.Level >= TenChiJinLevel
+            && ctx.Frame.Player.IsMoving != true
+            && (!ctx.Pack.IsDungeonTrash || NinjaPolicy.IsSettledForDoton(ctx.Frame, ctx.Motion))
+            && !NinjaPolicy.HasStatus(ctx.Frame, KassatsuStatus)
+            && (ctx.InBurst || ctx.KunaiCd > 15_000 || ctx.DumpBeforeFightEnd)
+            && ctx.Target is { } tcjTarget
+            && TargetQuery.CanReach(ctx.Frame, ThrowingDagger.Key, tcjTarget.ObjectId, ctx.Distance is <= RangedReach)
+            && NinjaPolicy.Ready(ctx.Frame, TenChiJin))
+        {
+            return NinjaPolicy.SelfOgcd(TenChiJin);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 8. 分身之术（90s 冷却，消耗 50 忍气）。
+    private static ResolverResult OgcdBunshin(in NinjaOgcdContext ctx)
+    {
+        if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldLongTrashBurst
+            && ctx.Level >= BunshinLevel
+            && ctx.Ninki >= NinkiCost
+            && (ctx.MeleeReachable || ctx.SelfHits > 0)
+            && (ctx.InBurst || ctx.KunaiCd > 15_000 || ctx.Ninki >= 80 || ctx.DumpBeforeFightEnd)
+            && NinjaPolicy.Ready(ctx.Frame, Bunshin))
+        {
+            return NinjaPolicy.SelfOgcd(Bunshin);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 9. 梦幻三段 / 断绝（60s 冷却）：优先落进百雷铳或团辅窗口。
+    private static ResolverResult OgcdAssassinate(in NinjaOgcdContext ctx)
+    {
+        if (ctx.Level >= AssassinateLevel
+            && !ctx.HoldShortTrashBurst
+            && (ctx.InBurst || ctx.KunaiCd > 15_000 || ctx.DumpBeforeFightEnd || ctx.DowntimeSoon)
+            && NinjaPolicy.ReadyOnTarget(ctx.Frame, Assassinate, ctx.Target, ctx.WithinMeleeRange))
+        {
+            return IntentBuild.Ogcd(Assassinate.Key, target: ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 10. 命水（120s 冷却）：将富余忍隐转化为 +50 忍气与命水增益（不抢百雷铳所需的忍隐，且防忍气溢出）。
+    private static ResolverResult OgcdMeisui(in NinjaOgcdContext ctx)
+    {
+        if (ctx.Level >= MeisuiLevel
+            && !ctx.HoldLongTrashBurst
+            && ctx.ShadowWalker > 0
+            && ctx.Ninki <= NinkiCap - 50
+            && (ctx.KunaiCd > 14_000 || ctx.DumpBeforeFightEnd)
+            && NinjaPolicy.Ready(ctx.Frame, Meisui))
+        {
+            return NinjaPolicy.SelfOgcd(Meisui);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 11. 忍气消费（是生灭法 / 通灵之术·虾蟆仙 / 六道轮回 / 通灵之术·大虾蟆）。
+    private static ResolverResult OgcdNinkiSpender(in NinjaOgcdContext ctx)
+    {
+        if (ctx.Ninki < NinkiCost)
+            return ResolverResult.NoDecision;
+
+        var spendNow = ctx.InBurst
+            || ctx.HasMeisui
+            || ctx.HasHigi
+            || ctx.Ninki >= 85
+            || ctx.DumpBeforeFightEnd
+            || ctx.DowntimeSoon
+            || (!ctx.ExpectedSoon && ctx.Level >= MeisuiLevel && !ctx.HoldLongTrashBurst && ctx.ShadowWalker > 0 && ctx.KunaiCd > 14_000 && NinjaPolicy.Ready(ctx.Frame, Meisui))
+            || (!ctx.ExpectedSoon && (ctx.Level < BunshinLevel || ctx.BunshinCd > 6_000) && ctx.KunaiCd > 10_000);
+        if (spendNow && TryPickNinkiSpender(in ctx, out var spender))
+            return spender;
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static bool TryPickNinkiSpender(in NinjaOgcdContext ctx, out ResolverResult result)
+    {
+        if (ctx.HasHigi && ctx.Level >= HigiLevel)
+        {
+            var areaThreshold = ctx.HasMeisui ? 3 : 2;
+            if (!ctx.Frame.AoeDisabled && ctx.FrogHits >= areaThreshold
+                && NinjaPolicy.ReadyOnTarget(ctx.Frame, DeathfrogMedium, ctx.Target, ctx.Distance is <= NinjutsuLongReach))
+            {
+                result = IntentBuild.Ogcd(DeathfrogMedium.Key, target: ctx.Hostile);
+                return true;
+            }
+
+            if (NinjaPolicy.ReadyOnTarget(ctx.Frame, ZeshoMeppo, ctx.Target, ctx.WithinMeleeRange))
+            {
+                result = IntentBuild.Ogcd(ZeshoMeppo.Key, target: ctx.Hostile);
+                return true;
+            }
+
+            if (!ctx.Frame.AoeDisabled && ctx.FrogHits > 0
+                && NinjaPolicy.ReadyOnTarget(ctx.Frame, DeathfrogMedium, ctx.Target, ctx.Distance is <= NinjutsuLongReach))
+            {
+                result = IntentBuild.Ogcd(DeathfrogMedium.Key, target: ctx.Hostile);
+                return true;
+            }
+        }
+
+        var bhavaThreshold = ctx.HasMeisui ? 3 : 2;
+        if (!ctx.Frame.AoeDisabled && (ctx.FrogHits >= bhavaThreshold || ctx.Level < BhavacakraLevel)
+            && ctx.FrogHits > 0
+            && NinjaPolicy.ReadyOnTarget(ctx.Frame, HellfrogMedium, ctx.Target, ctx.Distance is <= NinjutsuLongReach))
+        {
+            result = IntentBuild.Ogcd(HellfrogMedium.Key, target: ctx.Hostile);
+            return true;
+        }
+
+        if (NinjaPolicy.ReadyOnTarget(ctx.Frame, Bhavacakra, ctx.Target, ctx.WithinMeleeRange))
+        {
+            result = IntentBuild.Ogcd(Bhavacakra.Key, target: ctx.Hostile);
+            return true;
+        }
+
+        if (!ctx.Frame.AoeDisabled && ctx.FrogHits > 0
+            && NinjaPolicy.ReadyOnTarget(ctx.Frame, HellfrogMedium, ctx.Target, ctx.Distance is <= NinjutsuLongReach))
+        {
+            result = IntentBuild.Ogcd(HellfrogMedium.Key, target: ctx.Hostile);
+            return true;
+        }
+
+        result = ResolverResult.NoDecision;
+        return false;
+    }
+}

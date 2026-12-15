@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Summoner;
 
@@ -26,7 +27,8 @@ public sealed class SummonerPackageEntry : IRoutinePackage, ICombatRoutinePackag
 
         var policy = new SummonerPolicy(_host?.Services.Get<ICombatTimeline>());
         var targeting = new SummonerTargeting(policy);
-        var debugPanel = new SummonerDebugPanel(policy);
+        var debugMonitor = new AcrDebugMonitor<SummonerDebugMetrics>();
+        var debugPanel = new SummonerDebugPanel(debugMonitor);
         return Rotation.Create()
             .ActionCatalog(SummonerActions.Catalog)
             .Ui(SummonerSettings.Ui)
@@ -37,22 +39,45 @@ public sealed class SummonerPackageEntry : IRoutinePackage, ICombatRoutinePackag
             .Plans([SummonerOpener.Build()])
             .AoeTargeting(targeting.Select)
             .Mitigation(SummonerMitigation.Select)
-            .OnEnter(_ => policy.Reset())
-            .OnUpdate((frame, _) => policy.Observe(frame))
+            .OnEnter(_ =>
+            {
+                policy.Reset();
+                debugMonitor.Reset();
+            })
+            .OnUpdate((frame, _) =>
+            {
+                policy.Observe(frame);
+                debugMonitor.Observe(frame, SummonerDebugPanel.SampleMetrics);
+            })
             .Resolver(ResolverLane.Pull, "summoner-pull", (frame, context) =>
             {
-                var result = policy.PickGcd(frame, context: context);
+                var result = policy.PickGcd(frame, out var ruleId, context: context);
                 // Pull 只负责自身准备，攻击由常规 GCD 规则按当前量谱选择。
                 if (result.Outcome == ResolverOutcome.Execute && result.Intent.Target.Kind != ActionTargetKind.Self)
                     return ResolverResult.NoDecision;
-                policy.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Pull, "smn-pull", in result);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, ruleId ?? "smn-pull", in result);
                 return result;
             })
             .Resolver(ResolverLane.Always, "summoner-idle-ogcd", (frame, context) =>
-                frame.ExecutionWindow is { CanSubmitOgcd: false, CanSubmitIdleOgcd: true }
-                    ? policy.IdleOgcd(frame, context) : ResolverResult.NoDecision)
-            .Resolver(ResolverLane.Gcd, "summoner-gcd", (frame, context) => policy.Gcd(frame, context))
-            .Resolver(ResolverLane.Ogcd, "summoner-ogcd", (frame, context) => policy.Ogcd(frame, context));
+            {
+                if (frame.ExecutionWindow is not { CanSubmitOgcd: false, CanSubmitIdleOgcd: true })
+                    return ResolverResult.NoDecision;
+                var result = policy.IdleOgcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Always, ruleId ?? "smn-idle-ogcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Gcd, "summoner-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "smn-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "summoner-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, out var ruleId);
+                debugMonitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "smn-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

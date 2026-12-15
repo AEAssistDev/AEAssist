@@ -6,73 +6,68 @@ using static AEAssist4.Jobs.DarkKnight.DarkKnightJobFacts;
 
 namespace AEAssist.ACR.DarkKnightAI;
 
-/// <summary>按游戏连击、实际范围命中数、暗血、魔力与暗黑时长选择暗黑骑士动作（单帧缓存怪群与近战目标统计）。</summary>
+/// <summary>按游戏连击、实际范围命中数、暗血、魔力与暗黑时长构建暗黑骑士帧上下文并调度优先级链（单帧缓存怪群与近战目标统计）。</summary>
 internal sealed class DarkKnightPolicy
 {
-    private const long NeverMs = long.MinValue;
-    private const long ProcMarginMs = 250;
-    private const long UnmendLeadMs = 500;
+    internal const long ProcMarginMs = 250;
     private const long DarksideRefreshThresholdMs = 5_000;
     private const uint MpCapReserveThreshold = 8_800;
-    private const uint MpPoolReserve = 3_000;
 
-    private long _nearbySampledAtMs = NeverMs;
-    private ulong _nearbyRuntimeSessionId;
-    private long _nearbySamplerGeneration;
-    private bool _nearbyAoeDisabled;
-    private System.Numerics.Vector3? _nearbyPlayerPosition;
-    private bool? _nearbyInCombat;
-    private bool? _nearbyInBossBattle;
-    private DutyState? _nearbyDutyState;
-    private ReadOnlyMemory<EntitySnapshot> _nearbyEntities;
-    private (int Hits, bool PreferAreaSpenders) _nearbyResult;
+    private static readonly PartyBurstOptions BurstOptions = new(
+        ExpectedBuffStartMs: 5_000,
+        CarryHorizonMs: 15_000);
 
-    private long _packSampledAtMs = NeverMs;
-    private ulong _packRuntimeSessionId;
-    private long _packSamplerGeneration;
-    private ulong _packTargetObjectId;
-    private uint? _packTargetCurrentHp;
-    private uint? _packTargetMaxHp;
-    private bool? _packTargetIsBoss;
-    private bool? _packTargetIsDummy;
-    private bool? _packIsDungeon;
-    private bool? _packInBossBattle;
-    private ReadOnlyMemory<EntitySnapshot> _packEntities;
-    private DungeonPackMetrics _packMetrics;
+    internal static readonly TankEnmitySpec EnmitySpec = new(
+        JobId.DarkKnight,
+        MinLevel,
+        MaxLevel,
+        DarkKnightSettings.AutoPull,
+        HardSlash,
+        Unmend,
+        UnmendLevel,
+        Unleash,
+        StalwartSoul,
+        Provoke,
+        MeleeRange,
+        RangedReach,
+        ProvokeRange,
+        CircleRadius,
+        static (entry, id) => Accepts(in entry, id));
+
+    private FrameSliceMemo<EntitySnapshot, (int Hits, bool PreferAreaSpenders)> _nearbyMemo;
+    private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
 
     public void Reset()
     {
-        _nearbySampledAtMs = NeverMs;
-        _nearbyEntities = default;
-        _nearbyResult = default;
-        _packSampledAtMs = NeverMs;
-        _packTargetObjectId = 0;
-        _packEntities = default;
-        _packMetrics = default;
+        _nearbyMemo.Reset();
+        _packMemo.Reset();
     }
 
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null) =>
+        Gcd(frame, context, timeline, out _, motion);
+
+    public ResolverResult Gcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
         MotionStateTracker? motion = null)
     {
         _ = motion;
         if (!TryLevel(frame, out var level))
+        {
+            matchedRuleId = null;
             return ResolverResult.NoDecision;
+        }
 
-        var target = AttackTarget(frame) ?? DarkKnightEnmity.OwnedTarget(frame, context);
+        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var hostile = target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
-        if (frame.ExecutionWindow.PrePullOpenMs is > 0 and { } countdown)
-        {
-            return countdown <= UnmendLeadMs && target is ({ IsBoss: true } or { IsDummy: true })
-                && SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.CountdownPull, false)
-                && ReadyOnTarget(frame, Unmend, target, distance is <= RangedReach)
-                ? IntentBuild.Gcd(Unmend.Key, hostile, prePull: true)
-                : ResolverResult.NoDecision;
-        }
 
         var (hits, preferAreaSpenders) = GetNearbyTargets(frame);
         var gcdMs = GcdDuration(frame);
@@ -97,7 +92,7 @@ internal sealed class DarkKnightPolicy
             || shadowRemaining > 0
             || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 22_000)
             || FrameQuery.RecentlyUsedAction(frame, BloodWeapon.Key, 16_000);
-        var raid = DarkKnightPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var raid = PartyBurstWindow.Read(frame, target, timeline, timelineNowMs, inOwnBurst, in BurstOptions);
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
 
         var combo = PickCombo(frame, level, target, withinMeleeRange, hits);
@@ -111,88 +106,68 @@ internal sealed class DarkKnightPolicy
         var disesteemReady = HasStatus(frame, ScornStatus)
             && ReadyOnTarget(frame, Disesteem, target, distance is <= LineLength);
         var scornRemaining = Remaining(frame, ScornStatus);
-
-        if (disesteemReady && scornRemaining <= gcdMs + ProcMarginMs)
-            return IntentBuild.Gcd(Disesteem.Key, hostile);
-
-        if (deliriumNewStacks > 0
-            && PickDelirium3Step(frame, gauge?.DeliriumStep ?? DarkKnightDeliriumStep.ScarletDelirium,
-                target, withinMeleeRange, hits, preferAreaSpenders) is { } deliriumGcd
-            && deliriumNew?.RemainingMs <= deliriumNewStacks * gcdMs + ProcMarginMs)
-        {
-            return WeaponSkill(deliriumGcd, hostile);
-        }
-
-        if (disesteemReady && (dumpBeforeFightEnd
-            || downtimeSoon && scornRemaining <= 18_000
-            || raid.RemainingMs > ProcMarginMs && raid.RemainingMs <= 2 * gcdMs + ProcMarginMs))
-        {
-            return IntentBuild.Gcd(Disesteem.Key, hostile);
-        }
-
-        if (deliriumNewStacks > 0
-            && PickDelirium3Step(frame, gauge?.DeliriumStep ?? DarkKnightDeliriumStep.ScarletDelirium,
-                target, withinMeleeRange, hits, preferAreaSpenders) is { } activeDeliriumGcd)
-        {
-            return WeaponSkill(activeDeliriumGcd, hostile);
-        }
-
-        if (disesteemReady && (raid.RemainingMs > ProcMarginMs
-            || raid.ExpectedInMs is null
-            || !raid.CanCarry(scornRemaining, gcdMs + ProcMarginMs)))
-        {
-            return IntentBuild.Gcd(Disesteem.Key, hostile);
-        }
-
-        if (deliriumOldStacks > 0
-            && PickBloodSpender(frame, level, target, withinMeleeRange, hits, preferAreaSpenders) is { } oldDeliriumSpend)
-        {
-            return WeaponSkill(oldDeliriumSpend, hostile);
-        }
-
+        var delirium3Step = deliriumNewStacks > 0
+            ? PickDelirium3Step(frame, gauge?.DeliriumStep ?? DarkKnightDeliriumStep.ScarletDelirium,
+                target, withinMeleeRange, hits, preferAreaSpenders)
+            : null;
+        var bloodSpender = deliriumOldStacks > 0 || (blood >= BloodCost && deliriumNewStacks == 0)
+            ? PickBloodSpender(frame, level, target, withinMeleeRange, hits, preferAreaSpenders)
+            : null;
         var pack = GetPackMetrics(frame, target);
         var holdBurstForDyingTrash = SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.DungeonSaveBurst, true)
             && pack.IsDyingPack();
         var roomBeforeBurst = !holdBurstForDyingTrash && NeedsBloodRoomBeforeDelirium(frame, level, blood, gcdMs);
-        if (blood >= BloodCost && deliriumNewStacks == 0
-            && PickBloodSpender(frame, level, target, withinMeleeRange, hits, preferAreaSpenders) is { } spender
-            && (comboBloodOverflow || bloodWeaponOverflow || roomBeforeBurst || dumpBeforeFightEnd
-                || (!holdBurstForDyingTrash && raid.RemainingMs > ProcMarginMs && (!expectedSoon || raid.RemainingMs > 0))))
-        {
-            return WeaponSkill(spender, hostile);
-        }
 
-        if (combo is { } comboAction)
-            return WeaponSkill(comboAction, hostile);
+        var ctx = new DarkKnightGcdContext(
+            frame,
+            context,
+            target,
+            hostile,
+            distance is <= RangedReach,
+            gcdMs,
+            dumpBeforeFightEnd,
+            downtimeSoon,
+            blood,
+            deliriumNew?.RemainingMs,
+            deliriumNewStacks,
+            deliriumOldStacks,
+            raid,
+            expectedSoon,
+            combo,
+            comboBloodOverflow,
+            bloodWeaponOverflow,
+            disesteemReady,
+            scornRemaining,
+            delirium3Step,
+            bloodSpender,
+            holdBurstForDyingTrash,
+            roomBeforeBurst);
 
-        return ReadyOnTarget(frame, Unmend, target, distance is <= RangedReach)
-            ? IntentBuild.Gcd(Unmend.Key, hostile)
-            : ResolverResult.NoDecision;
+        return DarkKnightGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
     public ResolverResult Ogcd(
         ICombatFrame frame,
         IResolverContext context,
         AcrTimelineView? timeline = null,
+        MotionStateTracker? motion = null) =>
+        Ogcd(frame, context, timeline, out _, motion);
+
+    public ResolverResult Ogcd(
+        ICombatFrame frame,
+        IResolverContext context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
         MotionStateTracker? motion = null)
     {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
+        {
+            matchedRuleId = null;
             return ResolverResult.NoDecision;
+        }
 
-        if (DarkKnightDefense.Personal(frame) is { } defense)
-            return defense;
-        if (DarkKnightDefense.AllyEmergency(frame, level, context) is { } allyDefense)
-            return allyDefense;
         var isSettled = motion?.IsSettled(frame, 1_000) ?? (frame.Player.IsMoving != true);
-        if (DarkKnightDefense.TrashMitigation(frame, isSettled) is { } trash)
-            return trash;
-        if (SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.AutoInterrupt, true)
-            && InterruptQuery.TryInterrupt(frame, Interject, MeleeRange) is { } interrupt)
-            return interrupt;
-        if (DarkKnightEnmity.Ogcd(frame, context) is { Outcome: ResolverOutcome.Execute } enmity)
-            return enmity;
-
-        var target = AttackTarget(frame) ?? DarkKnightEnmity.OwnedTarget(frame, context);
+        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var distance = target is { } enemy ? FrameQuery.HitboxDistanceYalms(frame.Player, enemy) : null;
         var withinMeleeRange = distance is <= MeleeRange;
         var melee = CanReach(frame, HardSlash, target, withinMeleeRange);
@@ -223,131 +198,49 @@ internal sealed class DarkKnightPolicy
             || shadowRemaining > 0
             || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 22_000)
             || FrameQuery.RecentlyUsedAction(frame, BloodWeapon.Key, 16_000);
-        var raid = DarkKnightPartyBurst.Read(frame, target, timeline, timelineNowMs, inOwnBurst);
+        var raid = PartyBurstWindow.Read(frame, target, timeline, timelineNowMs, inOwnBurst, in BurstOptions);
         var expectedSoon = !dumpBeforeFightEnd && raid.ExpectedSoon(gcdMs);
 
         var darksideAction = PickDarksideSpender(frame, level, target, withinMeleeRange, distance, hits, preferArea);
         var needInitialDarkside = darksideMs == 0 && darksideAction is not null;
         var urgentDarkside = (darksideMs <= DarksideRefreshThresholdMs || downtimeSoon && darksideMs <= 35_000)
             && darksideAction is not null;
-        if (urgentDarkside)
-            return DarksideIntent(darksideAction!.Value, hostile);
+        var nearMpCap = mp >= MpCapReserveThreshold
+            || (mp >= 7_800 && (HasStatus(frame, BloodWeaponStatus) || HasStatus(frame, Delirium3836Status)));
 
-        if (!frame.BurstDisabled && hasUptime && !needInitialDarkside)
-        {
-            if (!holdBurstForDyingTrash && Ready(frame, LivingShadow) && (!expectedSoon || raid.RemainingMs > 0 || dumpBeforeFightEnd))
-                return SelfOgcd(LivingShadow);
+        var ctx = new DarkKnightOgcdContext(
+            frame,
+            context,
+            timeline,
+            timelineNowMs,
+            level,
+            target,
+            hostile,
+            withinMeleeRange,
+            distance is <= RangedReach,
+            distance is <= LineLength,
+            melee,
+            hasUptime,
+            hits,
+            gcdMs,
+            dumpBeforeFightEnd,
+            downtimeSoon,
+            pack.IsDungeonTrash,
+            holdBurstForDyingTrash,
+            darksideMs,
+            hasDarkArts,
+            blood,
+            mp,
+            inOwnBurst,
+            raid,
+            expectedSoon,
+            darksideAction,
+            needInitialDarkside,
+            urgentDarkside,
+            nearMpCap,
+            isSettled);
 
-            if (melee && (inOwnBurst || raid.RemainingMs > 0) && target is ({ IsBoss: true } or { IsDummy: true })
-                && DarkKnightPartyBurst.Phase(frame) is <= 22_000
-                && SettingQuery.ReadBoolOrDefault(context, DarkKnightSettings.Potion, false)
-                && FrameQuery.ActionReady(frame, Potion.Key))
-                return IntentBuild.Potion(Potion.Key);
-
-            if (!holdBurstForDyingTrash && Ready(frame, BloodWeapon) && !NeedsBloodRoomBeforeDelirium(frame, level, blood, gcdMs)
-                && (dumpBeforeFightEnd || raid.RemainingMs > 0 || !expectedSoon))
-                return SelfOgcd(BloodWeapon);
-        }
-
-        if (darksideAction is { } dsAction)
-        {
-            var nearMpCap = mp >= MpCapReserveThreshold
-                || (mp >= 7_800 && (HasStatus(frame, BloodWeaponStatus) || HasStatus(frame, Delirium3836Status)));
-            if (hasDarkArts || nearMpCap)
-                return DarksideIntent(dsAction, hostile);
-        }
-
-        if (!frame.BurstDisabled && hasUptime && !needInitialDarkside)
-        {
-            if (darksideMs > 0 && ReadyOnTarget(frame, Shadowbringer, target, distance is <= LineLength))
-            {
-                var shadowbringer = FrameQuery.Action(frame, Shadowbringer.Key);
-                if (holdBurstForDyingTrash
-                    ? NearChargeCap(shadowbringer, 2 * gcdMs)
-                    : (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd
-                        || downtimeSoon && NearChargeCap(shadowbringer, 15_000)
-                        || !expectedSoon && NearChargeCap(shadowbringer, 2 * gcdMs)))
-                    return IntentBuild.Ogcd(Shadowbringer.Key, target: hostile);
-            }
-
-            if (HasStatus(frame, SaltedEarthStatus) && Ready(frame, SaltAndDarkness)
-                && (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd
-                    || Remaining(frame, SaltedEarthStatus) <= 4_000 || !expectedSoon))
-                return SelfOgcd(SaltAndDarkness);
-
-            if (!holdBurstForDyingTrash
-                && (!pack.IsDungeonTrash || isSettled)
-                && Ready(frame, SaltedEarth) && (hits > 0 || melee)
-                && (dumpBeforeFightEnd || raid.RemainingMs > 0 || !expectedSoon))
-                return SelfOgcd(SaltedEarth);
-        }
-
-        if (hasUptime && !needInitialDarkside && !holdBurstForDyingTrash
-            && (dumpBeforeFightEnd || raid.RemainingMs > 0 || !expectedSoon))
-        {
-            if ((level < CarveAndSpitLevel || hits * DarkKnightActionTable.AbyssalDrainPotency > DarkKnightActionTable.CarvePotency)
-                && ReadyOnTarget(frame, AbyssalDrain, target, distance is <= RangedReach))
-                return IntentBuild.Ogcd(AbyssalDrain.Key, target: hostile);
-            if (ReadyOnTarget(frame, CarveAndSpit, target, withinMeleeRange))
-                return IntentBuild.Ogcd(CarveAndSpit.Key, target: hostile);
-            if (!melee && hits > 0 && ReadyOnTarget(frame, AbyssalDrain, target, distance is <= RangedReach))
-                return IntentBuild.Ogcd(AbyssalDrain.Key, target: hostile);
-        }
-
-        var burstMpFloor = ShouldReserveMpForBlackestNight(frame, level, timeline, timelineNowMs, dumpBeforeFightEnd)
-            ? DarkArtsMpCost + MpPoolReserve
-            : DarkArtsMpCost;
-        if (darksideAction is { } burstDsAction && !holdBurstForDyingTrash && (raid.RemainingMs > ProcMarginMs || dumpBeforeFightEnd)
-            && (hasDarkArts || mp >= burstMpFloor))
-            return DarksideIntent(burstDsAction, hostile);
-
-        return ResolverResult.NoDecision;
-    }
-
-    private static bool ShouldReserveMpForBlackestNight(
-        ICombatFrame frame,
-        byte level,
-        AcrTimelineView? timeline,
-        long timelineNowMs,
-        bool dumpBeforeFightEnd)
-    {
-        if (!frame.AutoMitigationEnabled
-            || level < TheBlackestNightLevel
-            || dumpBeforeFightEnd
-            || HasStatus(frame, TheBlackestNightStatus)
-            || FrameQuery.RecentlyUsedAction(frame, TheBlackestNight.Key, 1_500))
-        {
-            return false;
-        }
-
-        var impactInMs = long.MaxValue;
-        if (TankMitigationQuery.TryFindIncomingBossTankBuster(frame, TankMitigationQuery.DefaultBossBusterLeadMs, out var boss, out var selfBusterMs)
-            && (timeline is null
-                || !timeline.TryMatchCastEvent(boss.CastActionId ?? 0, out var matched)
-                || matched?.Kind == TimelineEncounterEventKind.TankBuster))
-        {
-            impactInMs = selfBusterMs;
-        }
-
-        if (HealerThreatQuery.TryFindIncomingTankBuster(
-                frame,
-                timeline,
-                timelineNowMs,
-                TankMitigationQuery.DefaultBossBusterLeadMs,
-                SupportRange,
-                out _,
-                out var partyOrTimelineBusterMs,
-                out _)
-            && partyOrTimelineBusterMs < impactInMs)
-        {
-            impactInMs = partyOrTimelineBusterMs;
-        }
-
-        if (impactInMs == long.MaxValue)
-            return false;
-
-        return FrameQuery.ActionReadyForExplicitTarget(frame, TheBlackestNight.Key)
-            || FrameQuery.ActionReadySoon(frame, TheBlackestNight.Key, Math.Max(0L, impactInMs - 650));
+        return DarkKnightOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
     private static long TimelineNowMs(ICombatFrame frame) =>
@@ -424,10 +317,7 @@ internal sealed class DarkKnightPolicy
         return edgeReady ? EdgeOfDarkness : null;
     }
 
-    private static ResolverResult DarksideIntent(in ActionCatalogEntry action, ActionTarget hostile) =>
-        IntentBuild.Ogcd(action.Key, target: hostile);
-
-    private static bool NeedsBloodRoomBeforeDelirium(ICombatFrame frame, byte level, byte blood, long gcdMs) =>
+    internal static bool NeedsBloodRoomBeforeDelirium(ICombatFrame frame, byte level, byte blood, long gcdMs) =>
         !frame.BurstDisabled
         && level >= BloodspillerLevel
         && blood > BloodCap - 3 * BloodWeaponBloodGain
@@ -436,14 +326,14 @@ internal sealed class DarkKnightPolicy
         && !HasStatus(frame, BloodWeaponStatus)
         && FrameQuery.ActionReadySoon(frame, BloodWeapon.Key, gcdMs);
 
-    private static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
+    internal static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
         action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
         && (charges >= max || charges == max - 1 && action.Value.NextChargeRemainingMs is > 0 and { } next && next <= horizon);
 
     private static long GcdDuration(ICombatFrame frame) =>
         frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2500;
 
-    private static ResolverResult WeaponSkill(in ActionCatalogEntry action, ActionTarget hostile) =>
+    internal static ResolverResult WeaponSkill(in ActionCatalogEntry action, ActionTarget hostile) =>
         IntentBuild.Gcd(action.Key, action.TargetCompatibility == ActionTargetCompatibility.Self ? ActionTarget.Self : hostile);
 
     internal static bool TryLevel(ICombatFrame frame, out byte level) =>
@@ -453,7 +343,7 @@ internal sealed class DarkKnightPolicy
         ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, action.Key), action, frame.AoeDisabled, out var id)
         && Accepts(action, id);
 
-    private static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
+    internal static bool ReadyOnTarget(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
         Ready(frame, action) && CanReach(frame, action, target, withinRange);
 
     private static bool CanReach(ICombatFrame frame, in ActionCatalogEntry action, EntitySnapshot? target, bool withinRange) =>
@@ -467,7 +357,7 @@ internal sealed class DarkKnightPolicy
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0 };
 
-    private static long Remaining(ICombatFrame frame, uint statusId) =>
+    internal static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
@@ -475,66 +365,33 @@ internal sealed class DarkKnightPolicy
 
     private (int Hits, bool PreferAreaSpenders) GetNearbyTargets(ICombatFrame frame)
     {
-        if (_nearbySampledAtMs == frame.Header.SampledAtMs
-            && _nearbyRuntimeSessionId == frame.Header.RuntimeSessionId
-            && _nearbySamplerGeneration == frame.Header.SamplerGeneration
-            && _nearbyAoeDisabled == frame.AoeDisabled
-            && _nearbyPlayerPosition == frame.Player.PositionYalms
-            && _nearbyInCombat == frame.Encounter.InCombat
-            && _nearbyInBossBattle == frame.Encounter.InBossBattle
-            && _nearbyDutyState == frame.Encounter.DutyState
-            && _nearbyEntities.Equals(frame.Entities))
-        {
-            return _nearbyResult;
-        }
+        var pos = frame.Player.PositionYalms;
+        var key1 = pos is { } p
+            ? (ulong)BitConverter.SingleToUInt32Bits(p.X) | ((ulong)BitConverter.SingleToUInt32Bits(p.Z) << 32)
+            : 0UL;
+        var key2 = (pos is { } py ? (ulong)BitConverter.SingleToUInt32Bits(py.Y) : 0UL)
+            | (pos.HasValue ? 1UL << 32 : 0UL)
+            | (frame.AoeDisabled ? 1UL << 33 : 0UL)
+            | (TriState(frame.Encounter.InCombat) << 34)
+            | (TriState(frame.Encounter.InBossBattle) << 36)
+            | (frame.Encounter.DutyState is { } duty ? (1UL << 38) | ((ulong)(byte)duty << 39) : 0UL);
+        if (_nearbyMemo.TryGet(frame.Header, frame.Entities, key1, key2, out var cached))
+            return cached;
 
-        _nearbyResult = NearbyTargets(frame);
-        _nearbySampledAtMs = frame.Header.SampledAtMs;
-        _nearbyRuntimeSessionId = frame.Header.RuntimeSessionId;
-        _nearbySamplerGeneration = frame.Header.SamplerGeneration;
-        _nearbyAoeDisabled = frame.AoeDisabled;
-        _nearbyPlayerPosition = frame.Player.PositionYalms;
-        _nearbyInCombat = frame.Encounter.InCombat;
-        _nearbyInBossBattle = frame.Encounter.InBossBattle;
-        _nearbyDutyState = frame.Encounter.DutyState;
-        _nearbyEntities = frame.Entities;
-        return _nearbyResult;
+        return _nearbyMemo.Store(frame.Header, frame.Entities, NearbyTargets(frame), key1, key2);
     }
 
-    private DungeonPackMetrics GetPackMetrics(ICombatFrame frame, EntitySnapshot? target)
+    private DungeonPackMetrics GetPackMetrics(ICombatFrame frame, EntitySnapshot? target) =>
+        target is { } targetEntity
+            ? FrameMemo.GetDungeonPack(ref _packMemo, frame, in targetEntity)
+            : default;
+
+    private static ulong TriState(bool? value) => value switch
     {
-        if (target is not { } targetEntity)
-            return default;
-
-        if (_packSampledAtMs == frame.Header.SampledAtMs
-            && _packRuntimeSessionId == frame.Header.RuntimeSessionId
-            && _packSamplerGeneration == frame.Header.SamplerGeneration
-            && _packTargetObjectId == targetEntity.ObjectId
-            && _packTargetCurrentHp == targetEntity.CurrentHp
-            && _packTargetMaxHp == targetEntity.MaxHp
-            && _packTargetIsBoss == targetEntity.IsBoss
-            && _packTargetIsDummy == targetEntity.IsDummy
-            && _packIsDungeon == frame.Encounter.IsDungeon
-            && _packInBossBattle == frame.Encounter.InBossBattle
-            && _packEntities.Equals(frame.Entities))
-        {
-            return _packMetrics;
-        }
-
-        _packMetrics = DungeonTrashQuery.Measure(frame, in targetEntity);
-        _packSampledAtMs = frame.Header.SampledAtMs;
-        _packRuntimeSessionId = frame.Header.RuntimeSessionId;
-        _packSamplerGeneration = frame.Header.SamplerGeneration;
-        _packTargetObjectId = targetEntity.ObjectId;
-        _packTargetCurrentHp = targetEntity.CurrentHp;
-        _packTargetMaxHp = targetEntity.MaxHp;
-        _packTargetIsBoss = targetEntity.IsBoss;
-        _packTargetIsDummy = targetEntity.IsDummy;
-        _packIsDungeon = frame.Encounter.IsDungeon;
-        _packInBossBattle = frame.Encounter.InBossBattle;
-        _packEntities = frame.Entities;
-        return _packMetrics;
-    }
+        false => 1UL,
+        true => 2UL,
+        _ => 0UL,
+    };
 
     private static (int Hits, bool PreferAreaSpenders) NearbyTargets(ICombatFrame frame)
     {

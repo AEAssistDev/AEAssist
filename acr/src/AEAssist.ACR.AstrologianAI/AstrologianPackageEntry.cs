@@ -10,6 +10,7 @@ namespace AEAssist.ACR.AstrologianAI;
 public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePackageHost
 {
     private static readonly RotationId RotationId = new("ai.ast");
+    private static readonly Func<ICombatFrame, AstrologianDebugMetrics> SampleMetrics = AstrologianDebugPanel.Sample;
     private ICombatRoutineHostAbilities? _host;
 
     public PackageId PackageId => new("AEAssist.ACR.AstrologianAI");
@@ -23,7 +24,8 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
             throw new ArgumentOutOfRangeException(nameof(rotationId));
 
         var policy = new AstrologianPolicy(_host?.Services.Get<ICombatTimeline>());
-        var debugPanel = new AstrologianDebugPanel(policy);
+        var monitor = new AcrDebugMonitor<AstrologianDebugMetrics>(traceCapacity: 24);
+        var debugPanel = new AstrologianDebugPanel(monitor);
         var motion = new MotionStateTracker();
         var motionObserved = false;
         return Rotation.Create()
@@ -42,6 +44,7 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
             .OnEnter(_ =>
             {
                 policy.Reset();
+                monitor.Reset();
                 motion.Reset();
                 motionObserved = false;
             })
@@ -49,12 +52,23 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
             {
                 _ = lifecycle;
                 policy.ObserveFrame(frame);
+                monitor.Observe(frame, SampleMetrics);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
             })
             .Resolver(ResolverLane.Always, "astrologian-countdown", policy.Countdown)
-            .Resolver(ResolverLane.Gcd, "astrologian-gcd", (frame, context) => policy.Gcd(frame, context, motionObserved ? motion : null))
-            .Resolver(ResolverLane.Ogcd, "astrologian-ogcd", (frame, context) => policy.Ogcd(frame, context, motionObserved ? motion : null));
+            .Resolver(ResolverLane.Gcd, "astrologian-gcd", (frame, context) =>
+            {
+                var result = policy.Gcd(frame, context, motionObserved ? motion : null, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId ?? "ast-gcd", in result);
+                return result;
+            })
+            .Resolver(ResolverLane.Ogcd, "astrologian-ogcd", (frame, context) =>
+            {
+                var result = policy.Ogcd(frame, context, motionObserved ? motion : null, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId ?? "ast-ogcd", in result);
+                return result;
+            });
     }
 
     public void Start(ICombatRoutineHostAbilities host) => _host = host;

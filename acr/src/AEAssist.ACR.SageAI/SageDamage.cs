@@ -27,59 +27,59 @@ internal static class SageDamage
 
     private static readonly PriorityRule<DamageContext>[] GcdRules =
     [
-        new("eukrasian-dyskrasia-finish", static (in ctx) =>
+        new("sge.gcd.eukrasian-dyskrasia-finish", static (in ctx) =>
             ctx.FinishWithEukrasianDyskrasia
                 ? ctx.TryEukrasianDyskrasia()
                 : ResolverResult.NoDecision),
-        new("eukrasian-dosis-finish", static (in ctx) =>
+        new("sge.gcd.eukrasian-dosis-finish", static (in ctx) =>
             ctx.FinishWithEukrasianDosis
                 ? ctx.TryEukrasianDosis()
                 : ResolverResult.NoDecision),
-        new("phlegma-burst-or-cap", static (in ctx) =>
+        new("sge.gcd.phlegma-burst-or-cap", static (in ctx) =>
             ctx.ShouldCastPhlegma
                 ? IntentBuild.Gcd(Phlegma.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("pneuma-burst", static (in ctx) =>
+        new("sge.gcd.pneuma-burst", static (in ctx) =>
             ctx.ShouldCastPneumaBurst
                 ? IntentBuild.Gcd(Pneuma.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("eukrasia-aoe-dot", static (in ctx) =>
+        new("sge.gcd.eukrasia-aoe-dot", static (in ctx) =>
             ctx.ShouldStartEukrasianDyskrasia
                 ? IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("eukrasia-dot-primary", static (in ctx) =>
+        new("sge.gcd.eukrasia-dot-primary", static (in ctx) =>
             ctx.ShouldStartPrimaryDot
                 ? IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("eukrasia-dot-secondary", static (in ctx) =>
+        new("sge.gcd.eukrasia-dot-secondary", static (in ctx) =>
             ctx.ShouldStartSecondaryDot
                 ? IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("toxikon-aoe-or-dump", static (in ctx) =>
+        new("sge.gcd.toxikon-aoe-or-dump", static (in ctx) =>
             ctx.ShouldCastToxikonValue
                 ? IntentBuild.Gcd(Toxikon.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("dyskrasia-aoe", static (in ctx) =>
+        new("sge.gcd.dyskrasia-aoe", static (in ctx) =>
             ctx.ShouldCastDyskrasiaAoe
                 ? IntentBuild.Gcd(Dyskrasia.Key, ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("pneuma-filler", static (in ctx) =>
+        new("sge.gcd.pneuma-filler", static (in ctx) =>
             ctx.ShouldCastPneumaAny
                 ? IntentBuild.Gcd(Pneuma.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("dosis-filler", static (in ctx) =>
+        new("sge.gcd.dosis-filler", static (in ctx) =>
             ctx.CanCastDosis
                 ? IntentBuild.Gcd(Dosis.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("toxikon-movement", static (in ctx) =>
+        new("sge.gcd.toxikon-movement", static (in ctx) =>
             ctx.CanCastToxikon
                 ? IntentBuild.Gcd(Toxikon.Key, ctx.PrimaryTarget)
                 : ResolverResult.NoDecision),
-        new("eukrasia-movement-dot", static (in ctx) =>
+        new("sge.gcd.eukrasia-movement-dot", static (in ctx) =>
             ctx.ShouldStartMovementDot
                 ? IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self)
                 : ResolverResult.NoDecision),
-        new("dyskrasia-movement", static (in ctx) =>
+        new("sge.gcd.dyskrasia-movement", static (in ctx) =>
             ctx.CanCastDyskrasiaMovement
                 ? IntentBuild.Gcd(Dyskrasia.Key, ActionTarget.Self)
                 : ResolverResult.NoDecision),
@@ -91,7 +91,8 @@ internal static class SageDamage
         SageGauge? gauge,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool dungeonSaveBurst = true)
+        bool dungeonSaveBurst,
+        out string? ruleId)
     {
         var self = frame.Player.ObjectId;
         var hasTarget = TargetQuery.TryAttackTarget(frame, out var target, out var nativeTarget, AttackRange);
@@ -126,11 +127,16 @@ internal static class SageDamage
                 && CountHits(frame, frame.Player.PositionYalms, DyskrasiaRadius) >= 1
                 && CastEukrasianDyskrasia(frame) is { } eDyskNoTarget)
             {
+                ruleId = "sge.gcd.eukrasian-dyskrasia-finish";
                 return eDyskNoTarget;
             }
 
             if (!eukrasia && dyskrasiaHits >= 2 && dyskrasiaValue >= dosisPotency && CanCastBase(frame, Dyskrasia, eukrasia))
+            {
+                ruleId = "sge.gcd.dyskrasia-aoe";
                 return IntentBuild.Gcd(Dyskrasia.Key, ActionTarget.Self);
+            }
+            ruleId = null;
             return ResolverResult.NoDecision;
         }
 
@@ -249,7 +255,7 @@ internal static class SageDamage
             shouldStartMovementDot,
             canCastDyskrasiaMovement);
 
-        return PriorityChain.Evaluate(GcdRules, in ctx, out _);
+        return PriorityChain.Evaluate(GcdRules, in ctx, out ruleId);
     }
 
     public static ResolverResult Ogcd(
@@ -257,8 +263,10 @@ internal static class SageDamage
         byte level,
         AcrTimelineView timeline,
         long timelineNowMs,
-        bool dungeonSaveBurst = true)
+        bool dungeonSaveBurst,
+        out string? ruleId)
     {
+        ruleId = null;
         if (level < PsycheLevel || frame.BurstDisabled || !Ready(frame, Psyche))
             return ResolverResult.NoDecision;
 
@@ -293,6 +301,7 @@ internal static class SageDamage
                 return ResolverResult.NoDecision;
         }
 
+        ruleId = "sge.ogcd.psyche";
         return IntentBuild.Ogcd(Psyche.Key, target: ActionTarget.ForObjectId(target.ObjectId));
     }
 

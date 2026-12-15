@@ -28,8 +28,7 @@ internal static class DragoonSettings
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
-            .ConfigureControlsPane(OverlayPaneControls, "ai.drg.overlay.controls_title", defaultPerRow: 4)
-            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.drg.overlay.hotkeys_title", defaultPerRow: 4)
+            .ConfigureStandardOverlayPanes("ai.drg")
             .AddToggle(
                 CountdownPull,
                 "ai.drg.countdown_pull", // 倒计时末段开怪
@@ -60,29 +59,27 @@ internal static class DragoonSettings
                 defaultValue: true,
                 sectionKey: "ai.drg.section.combat", // 战斗与爆发
                 descriptionKey: "ai.drg.hold_jump_moving_hint")
-            .AddHotkey(
+            .AddOverlayHotkey(
                 DragoonCommands.CommandMitPartyFeint,
                 "ai.drg.hotkey.feint", // 牵制
                 new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
-                new Binding(BindingKind.Command, DragoonCommands.CommandMitPartyFeint),
-                iconActionId: Feint.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                Feint.CanonicalId)
+            .AddOverlayHotkey(
                 DragoonCommands.CommandUtilTrueNorth,
                 "ai.drg.hotkey.true_north", // 真北
                 new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
-                new Binding(BindingKind.Command, DragoonCommands.CommandUtilTrueNorth),
-                iconActionId: TrueNorth.CanonicalId,
-                includeInOverlay: true)
-            .AddHotkey(
+                TrueNorth.CanonicalId)
+            .AddOverlayHotkey(
                 DragoonCommands.CommandUtilAntiKb,
                 "ai.drg.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
-                new Binding(BindingKind.Command, DragoonCommands.CommandUtilAntiKb),
-                iconActionId: ArmsLength.CanonicalId,
-                includeInOverlay: true)
-            .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
-            .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
+                ArmsLength.CanonicalId)
+            .AddBoolMutations(
+                MutDungeonSaveBurstOn,
+                MutDungeonSaveBurstOff,
+                DungeonSaveBurst,
+                "Save burst on dying dungeon packs",
+                "Spend burst normally without dungeon trash hold")
             .AddMutation(MutHoldJumpMovingOn, HoldJumpWhileMoving, SettingValue.FromBool(true), "Hold gap-closing and high-lock jumps while moving")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(
