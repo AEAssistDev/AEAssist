@@ -8,6 +8,7 @@ using AEAssist4.Framework;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using AEAssist4.Timeline.Scripting;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AEAssist4.Timeline.Validator.Validation;
@@ -15,7 +16,8 @@ namespace AEAssist4.Timeline.Validator.Validation;
 /// <summary>
 /// L5 校验器（多路径离线仿真）：
 /// 使用 <see cref="SimulatedCombatWorld"/> + <see cref="EncounterPhaseTracker"/> +
-/// <see cref="TimelineInterpreter"/> + 真实 ACR 包，自动生成并执行快杀、慢杀、
+/// <see cref="TimelineInterpreter"/> + <see cref="TimelineScriptHost"/> + 真实 ACR 包，
+/// 从 <see cref="TimelineCompiledJobPlan"/> 派生爆发窗与减伤预期，自动生成并执行快杀、慢杀、
 /// 随机分支/乱序池排列及 ±300ms 时序扰动轨迹，并与无时间轴基线对照 DPS 回归。
 /// </summary>
 public static class TimelineL5Simulator
@@ -98,129 +100,149 @@ public static class TimelineL5Simulator
             return (findings, metrics);
         }
 
-        if (publication is null)
+        CompiledTimelineScript? standaloneCompiled = null;
+        string? standaloneCacheDir = null;
+        var effectiveContext = context;
+        try
         {
-            try
+            if (publication?.JobPlan is null && !context.ScriptCompileAttempted && context.ResolvedScriptSources.Count > 0)
             {
-                publication = TimelineJobLowering.Lower(context.JobRoot.Value, schedule, PackageSessionKey.Create(acrId), origin);
+                standaloneCacheDir = Path.Combine(Path.GetTempPath(), "ae-l5-cache-" + Guid.NewGuid().ToString("N"));
+                effectiveContext = TimelineValidatorRunner.CompileAndExtractContext(context, standaloneCacheDir, compiledOverride: null);
+                standaloneCompiled = effectiveContext.CompiledScript;
             }
-            catch (FormatException ex)
-            {
-                findings.Add(new ValidationFinding(ValidationLevel.L5, ValidationSeverity.Error, "L5-LOWERING-FAILED", ex.Message, origin));
-                return (findings, metrics);
-            }
-        }
 
-        var expectedBurstWindows = ParseExpectedBurstWindows(context.JobRoot.Value);
-        var eventLookup = BuildEncounterEventLookup(schedule);
-        var expectedMitigations = ParseExpectedMitigations(context.JobRoot.Value, eventLookup);
-        var sequenceWaitWatches = BuildSequenceWaitWatches(publication.Root);
-        // 职业策略的期望动作来自 scope 内 command/confirmed 路径，而不是只看 mitigationPlan：
-        // 新式策略常把响应写在 root 的机制窗 + 作用域里，旧口径会把整份策略当作"没有期望动作"而漏报。
-        var strategyWatches = BuildStrategyCommandWatches(publication.Root, eventLookup, sequenceWaitWatches.Count, origin);
-        expectedMitigations.AddRange(strategyWatches.ExpectedMitigations);
-        sequenceWaitWatches.AddRange(strategyWatches.Watches);
-        findings.AddRange(strategyWatches.Diagnostics);
-        metrics["strategyWatches"] = strategyWatches.ExpectedMitigations.Count;
-        metrics["strategyCommandGaps"] = strategyWatches.Diagnostics.Count;
-        var trajectories = GenerateTrajectories(schedule);
-        if (fastMode && trajectories.Count > 1)
-        {
-            trajectories = [trajectories[0]];
-            metrics["fastMode"] = 1;
-        }
-
-        // 先跑无时间轴基线，获取正常轨迹总威力。
-        var normalTrajectory = trajectories[0];
-        var baselineResult = ExecuteTrajectory(
-            normalTrajectory,
-            schedule,
-            pkg,
-            resolvedAcrDir,
-            encounterJson: null,
-            jobJson: null,
-            context.EncounterId,
-            sequenceWaitWatches: [],
-            jobOrigin: jobOrigin,
-            captureTimeline: false);
-
-        metrics["baselinePotency"] = baselineResult.TotalPotency;
-        metrics["trajectoryCount"] = trajectories.Count;
-
-        for (var i = 0; i < trajectories.Count; i++)
-        {
-            var traj = trajectories[i];
-            var result = ExecuteTrajectory(
-                traj,
-                schedule,
-                pkg,
-                resolvedAcrDir,
-                encounterJson,
-                jobJson,
-                context.EncounterId,
-                sequenceWaitWatches,
-                jobOrigin: jobOrigin,
-                captureTimeline: true);
-
-            if (!result.TimelineActivated)
+            var jobPlan = publication?.JobPlan ?? effectiveContext.JobPlan;
+            if (jobPlan is null)
             {
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L5,
                     ValidationSeverity.Error,
-                    "L5-INTERPRETER-REJECTED",
-                    $"Trajectory '{traj.Name}': timeline was not activated or was rejected by TimelineInterpreter ({result.ErrorDetail ?? "unknown reason"}).",
+                    "L5-PLAN-EXTRACTION-FAILED",
+                    "Cannot run L5 simulation because no compiled job plan was extracted from scripts.",
                     origin));
-                continue;
+                return (findings, metrics);
             }
 
-            // 1. 断言减伤命令按时触发且未被 ACR 拒绝。
-            VerifyScheduledMitigations(traj, result, expectedMitigations, result.WaitConditionSatisfied, origin, findings);
-            metrics[$"{traj.Name}.confirmations"] = result.Confirmations;
-            metrics[$"{traj.Name}.unconfirmedCommands"] = result.UnconfirmedCommands;
-            metrics[$"{traj.Name}.undecidableConfirmations"] = result.UndecidableConfirmations;
-            metrics[$"{traj.Name}.phaseBoundScopeExits"] = result.PhaseBoundScopeExits;
-            metrics[$"{traj.Name}.acceptedScopeCommands"] = result.AcceptedScopeCommands;
-            if (result.ScopeCommandFailure is { } failure)
-                findings.Add(new ValidationFinding(ValidationLevel.L5, ValidationSeverity.Error, "L5-SCOPE-COMMAND",
-                    $"Trajectory '{traj.Name}': {failure}", origin));
-            metrics[$"{traj.Name}.scopeTimeouts"] = result.ScopeTimeouts;
-            metrics[$"{traj.Name}.scopeHoldFrames"] = result.ScopeHoldFrames;
-            if (result.UnconfirmedCommands > 0)
-                findings.Add(new ValidationFinding(ValidationLevel.L5, ValidationSeverity.Error, "L5-UNCONFIRMED-COMMAND",
-                    $"Trajectory '{traj.Name}': {result.UnconfirmedCommands} command confirmations expired.", origin));
-            // 历史截断导致"查不到"时保留未知，不把无法判定当成失败，也不把它算作漏确认。
-            if (result.UndecidableConfirmations > 0)
-                findings.Add(new ValidationFinding(ValidationLevel.L5, ValidationSeverity.Warning, "L5-CONFIRMATION-UNDECIDABLE",
-                    $"Trajectory '{traj.Name}': {result.UndecidableConfirmations} confirmation windows were evicted from execution history; outcome stays unknown (not counted as failure).", origin));
+            var expectedBurstWindows = BuildExpectedBurstWindows(jobPlan);
+            var expectedMitigations = BuildExpectedMitigations(jobPlan);
+            metrics["expectedMitigations"] = expectedMitigations.Count;
+            metrics["expectedBurstWindows"] = expectedBurstWindows.Count;
 
-            // 2. 断言 traversed paths 上的序列 wait 节点没有卡死。
-            VerifyNoStuckSequenceWaits(traj, result, sequenceWaitWatches, origin, findings);
-
-            // 3. 断言 burst.off / burst.on 爆发控制窗口被遵守。
-            VerifyBurstControl(traj, result, expectedBurstWindows, origin, findings);
-
-            // 4. 记录主轨迹与基线 DPS 对照。
-            if (i == 0)
+            var trajectories = GenerateTrajectories(schedule);
+            if (fastMode && trajectories.Count > 1)
             {
-                metrics["timelinePotency"] = result.TotalPotency;
-                if (baselineResult.TotalPotency > 0)
+                trajectories = [trajectories[0]];
+                metrics["fastMode"] = 1;
+            }
+
+            // 先跑无时间轴基线，获取正常轨迹总威力。
+            var normalTrajectory = trajectories[0];
+            var baselineResult = ExecuteTrajectory(
+                normalTrajectory,
+                schedule,
+                pkg,
+                resolvedAcrDir,
+                encounterJson: null,
+                jobJson: null,
+                effectiveContext.EncounterId,
+                effectiveContext.ResolvedScriptSources,
+                jobOrigin: jobOrigin,
+                captureTimeline: false);
+
+            metrics["baselinePotency"] = baselineResult.TotalPotency;
+            metrics["trajectoryCount"] = trajectories.Count;
+
+            for (var i = 0; i < trajectories.Count; i++)
+            {
+                var traj = trajectories[i];
+                var result = ExecuteTrajectory(
+                    traj,
+                    schedule,
+                    pkg,
+                    resolvedAcrDir,
+                    encounterJson,
+                    jobJson,
+                    effectiveContext.EncounterId,
+                    effectiveContext.ResolvedScriptSources,
+                    jobOrigin: jobOrigin,
+                    captureTimeline: true);
+
+                if (!result.TimelineActivated)
                 {
-                    var ratio = result.TotalPotency / baselineResult.TotalPotency;
-                    metrics["potencyRatio"] = ratio;
-                    if (ratio < 0.50)
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-INTERPRETER-REJECTED",
+                        $"Trajectory '{traj.Name}': timeline was not activated or was rejected by TimelineInterpreter ({result.ErrorDetail ?? "unknown reason"}).",
+                        origin));
+                    continue;
+                }
+
+                // 1. 断言无条件命令监听按时触发且未被 ACR 拒绝。
+                VerifyScheduledMitigations(traj, result, expectedMitigations, origin, findings);
+                metrics[$"{traj.Name}.confirmations"] = result.Confirmations;
+                metrics[$"{traj.Name}.unconfirmedCommands"] = result.UnconfirmedCommands;
+                metrics[$"{traj.Name}.undecidableConfirmations"] = result.UndecidableConfirmations;
+                metrics[$"{traj.Name}.phaseBoundScopeExits"] = result.PhaseBoundScopeExits;
+                metrics[$"{traj.Name}.scopeTimeouts"] = result.ScopeTimeouts;
+                metrics[$"{traj.Name}.scopeHoldFrames"] = result.ScopeHoldFrames;
+
+                if (result.UnconfirmedCommands > 0)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-UNCONFIRMED-COMMAND",
+                        $"Trajectory '{traj.Name}': {result.UnconfirmedCommands} command confirmations expired.",
+                        origin));
+                }
+
+                if (result.UndecidableConfirmations > 0)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Warning,
+                        "L5-CONFIRMATION-UNDECIDABLE",
+                        $"Trajectory '{traj.Name}': {result.UndecidableConfirmations} confirmation windows were evicted from execution history; outcome stays unknown (not counted as failure).",
+                        origin));
+                }
+
+                // 2. 断言 AllowBurstWindow / HoldBurstWindow 爆发控制窗口被遵守。
+                VerifyBurstControl(traj, result, expectedBurstWindows, origin, findings);
+
+                // 3. 记录主轨迹与基线 DPS 对照。
+                if (i == 0)
+                {
+                    metrics["timelinePotency"] = result.TotalPotency;
+                    if (baselineResult.TotalPotency > 0)
                     {
-                        findings.Add(new ValidationFinding(
-                            ValidationLevel.L5,
-                            ValidationSeverity.Error,
-                            "L5-DPS-REGRESSION",
-                            $"Severe simulated DPS drop on trajectory '{traj.Name}': timeline potency {result.TotalPotency:F0} vs baseline {baselineResult.TotalPotency:F0} ({ratio:P1}).",
-                            origin));
+                        var ratio = result.TotalPotency / baselineResult.TotalPotency;
+                        metrics["potencyRatio"] = ratio;
+                        if (ratio < 0.50)
+                        {
+                            findings.Add(new ValidationFinding(
+                                ValidationLevel.L5,
+                                ValidationSeverity.Error,
+                                "L5-DPS-REGRESSION",
+                                $"Severe simulated DPS drop on trajectory '{traj.Name}': timeline potency {result.TotalPotency:F0} vs baseline {baselineResult.TotalPotency:F0} ({ratio:P1}).",
+                                origin));
+                        }
                     }
                 }
             }
-        }
 
-        return (findings, metrics);
+            return (findings, metrics);
+        }
+        finally
+        {
+            standaloneCompiled?.Dispose();
+            if (standaloneCacheDir is not null && Directory.Exists(standaloneCacheDir))
+            {
+                try { Directory.Delete(standaloneCacheDir, recursive: true); }
+                catch { }
+            }
+        }
     }
 
     private static void RunEncounterOnlyTrajectories(
@@ -238,6 +260,7 @@ public static class TimelineL5Simulator
 
             var driver = new PhaseTrajectoryDriver(schedule, traj);
             var visited = new HashSet<string>(StringComparer.Ordinal);
+            ulong seq = 0;
 
             for (long elapsed = 0; elapsed <= traj.SimDurationMs; elapsed += StepMs)
             {
@@ -269,11 +292,18 @@ public static class TimelineL5Simulator
                 };
 
                 var entities = driver.BuildEntities(elapsed, bossEntity, tracker.CurrentState.PhaseId, tracker.CurrentState.PhaseElapsedMs);
+                var synthEvents = driver.BuildFrameEvents(
+                    elapsed, tracker.CurrentState.PhaseId, tracker.CurrentState.PhaseElapsedMs, BossObjectId, ref seq, out var synthStatuses, out var voiceText);
+                if (!string.IsNullOrEmpty(voiceText))
+                    tracker.NotifyVoiceLine(voiceText);
+
                 var frame = default(CombatFrame) with
                 {
                     Header = new CombatFrameHeader(1000 + elapsed, 1, 1),
                     Encounter = new EncounterSnapshot(true, elapsed, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
                     Entities = entities,
+                    Statuses = synthStatuses,
+                    Events = new CombatEventBatch(1000 + elapsed, 1000 + elapsed, new EventLoss(EventLossKind.Complete, null), synthEvents),
                 };
 
                 var state = tracker.Tick(in frame);
@@ -283,9 +313,8 @@ public static class TimelineL5Simulator
 
             if (schedule.PhaseGraph is not { } graph)
                 continue;
+
             var last = graph.Phases.FirstOrDefault(p => p.Id == tracker.CurrentState.PhaseId);
-            // 缩短击杀与慢血量扰动可能在合法的中间阶段结束，不能据此宣称全程可达。
-            // 基准轨迹及显式分支必须实际抵达终点；不能把初始节点本身当成成功。
             var complete = traj.Name == "normal" || traj.BranchChoiceByPhase.Count != 0;
             if (last is null || (complete && (last.Transitions.Count != 0 || traj.BranchChoiceByPhase.Keys.Any(id => !visited.Contains(id)))))
             {
@@ -306,7 +335,7 @@ public static class TimelineL5Simulator
         string? encounterJson,
         string? jobJson,
         string? encounterId,
-        IReadOnlyList<SequenceWaitWatch> sequenceWaitWatches,
+        IReadOnlyList<TimelineScriptSource> resolvedScriptSources,
         string? jobOrigin,
         bool captureTimeline)
     {
@@ -316,7 +345,7 @@ public static class TimelineL5Simulator
         try
         {
             if (captureTimeline && jobJson is not null)
-                StageTimelineFiles(tempConfigDir, pkg.Info.RotationId.Value, encounterJson, jobJson, encounterId, jobOrigin);
+                StageTimelineFiles(tempConfigDir, pkg.Info.RotationId.Value, encounterJson, jobJson, encounterId, resolvedScriptSources, jobOrigin);
 
             var world = new SimulatedCombatWorld();
             var role = InferJobRole(pkg.PrimaryJob);
@@ -375,8 +404,7 @@ public static class TimelineL5Simulator
                     0,
                     [],
                     [],
-                    [],
-                    new Dictionary<int, bool>());
+                    []);
             }
 
             var combat = App.Resolve<ICombatRoutineService>();
@@ -387,13 +415,11 @@ public static class TimelineL5Simulator
 
             var phaseVisits = new List<PhaseVisitRecord>();
             var burstSamples = new List<(long ElapsedMs, bool BurstDisabled)>();
-            var waitTriggeredEver = new Dictionary<int, bool>();
             var scopeHoldFrames = 0;
-            var acceptedScopeCommands = 0;
-            string? scopeCommandFailure = null;
             string? lastPhaseId = null;
             long lastPhaseTransitionCount = -1;
             PhaseVisitRecord? currentVisit = null;
+            ulong simSeq = 0;
 
             for (long elapsed = 0; elapsed <= traj.SimDurationMs; elapsed += StepMs)
             {
@@ -404,7 +430,32 @@ public static class TimelineL5Simulator
                 world.SetEntities(BuildWorldEntities(world.Player, bossEntity, initialParty, driver, elapsed, currentPhaseId, currentPhaseElapsed));
                 world.SetCurrentTarget(BossObjectId);
 
-                var dispatchStart = dispatches.Count;
+                // 为非读条类阶段转移边（ActionEffect/StatusChanged/CastFinished/VoiceLine 等）注入脉冲事件。
+                var synthEvents = driver.BuildFrameEvents(
+                    elapsed, currentPhaseId, currentPhaseElapsed, BossObjectId, ref simSeq, out _, out var voiceText);
+                for (var e = 0; e < synthEvents.Length; e++)
+                {
+                    ref readonly var ev = ref synthEvents[e];
+                    switch (ev.Kind)
+                    {
+                        case CombatEventKind.ActionEffect:
+                            world.EmitNpcActionEffect(BossObjectId, ev.ActionId, ev.TargetObjectId, ev.AuxiliaryValue);
+                            break;
+                        case CombatEventKind.CastFinished:
+                            world.StartNpcCast(BossObjectId, ev.ActionId, 0, PlayerObjectId, emitActionEffect: false);
+                            break;
+                        case CombatEventKind.StatusApplied:
+                            world.ApplyNpcStatus(ev.TargetObjectId ?? BossObjectId, ev.ActionId, ev.ActorObjectId, 5_000, (byte)Math.Clamp(ev.AuxiliaryValue, 1u, 255u));
+                            break;
+                        case CombatEventKind.StatusRemoved:
+                            world.RemoveNpcStatus(ev.TargetObjectId ?? BossObjectId, ev.ActionId);
+                            break;
+                    }
+                }
+
+                if (!string.IsNullOrEmpty(voiceText))
+                    interpreter.NotifyVoiceLine(voiceText);
+
                 world.Advance(StepMs);
                 host.MockFramework.TriggerFrame();
 
@@ -428,33 +479,6 @@ public static class TimelineL5Simulator
                 if (interpreter.ScopeHoldsBurst)
                     scopeHoldFrames++;
                 burstSamples.Add((elapsed, lastFrame.BurstDisabled));
-
-                if (captureTimeline && sequenceWaitWatches.Count > 0)
-                {
-                    var nextDispatch = dispatchStart;
-                    foreach (var watch in sequenceWaitWatches)
-                    {
-                        if (!waitTriggeredEver.GetValueOrDefault(watch.Id)
-                            && TimelineConditionEvaluator.Evaluate(watch.Condition, in lastFrame, interpreter.Variables, null, state) == TimelineTruth.True)
-                        {
-                            waitTriggeredEver[watch.Id] = true;
-                            // 独立分支的首个等待首次满足时，紧邻作用域的首条命令必须在同帧被接受。
-                            // 按树的派发顺序消费，不能用前一帧或另一条同名命令重复抵账。
-                            if (watch.ImmediateScope)
-                            {
-                                while (nextDispatch < dispatches.Count && (dispatches[nextDispatch].Kind != BindingKind.Command
-                                    || dispatches[nextDispatch].Name != watch.DownstreamCommand))
-                                    nextDispatch++;
-                                if (nextDispatch == dispatches.Count)
-                                    scopeCommandFailure ??= $"Missing scope command '{watch.DownstreamCommand}' at {elapsed}ms.";
-                                else if (dispatches[nextDispatch++].Outcome != BindingDispatchOutcome.Accepted)
-                                    scopeCommandFailure ??= $"Scope command '{watch.DownstreamCommand}' not accepted at {elapsed}ms.";
-                                else
-                                    acceptedScopeCommands++;
-                            }
-                        }
-                    }
-                }
             }
 
             if (captureTimeline && combat.ActiveTimelineName is null)
@@ -465,8 +489,7 @@ public static class TimelineL5Simulator
                     world.TotalPotency,
                     phaseVisits,
                     dispatches,
-                    burstSamples,
-                    waitTriggeredEver);
+                    burstSamples);
             }
 
             return new TrajectoryRunResult(
@@ -476,9 +499,12 @@ public static class TimelineL5Simulator
                 phaseVisits,
                 dispatches,
                 burstSamples,
-                waitTriggeredEver,
-                interpreter.Confirmations, interpreter.ScopeTimeouts, scopeHoldFrames, interpreter.UnconfirmedCommands,
-                acceptedScopeCommands, scopeCommandFailure, interpreter.UndecidableConfirmations, interpreter.PhaseBoundScopeExits);
+                interpreter.Confirmations,
+                interpreter.ScopeTimeouts,
+                scopeHoldFrames,
+                interpreter.UnconfirmedCommands,
+                interpreter.UndecidableConfirmations,
+                interpreter.PhaseBoundScopeExits);
         }
         finally
         {
@@ -490,21 +516,69 @@ public static class TimelineL5Simulator
         }
     }
 
+    private static List<ExpectedBurstWindow> BuildExpectedBurstWindows(TimelineCompiledJobPlan jobPlan)
+    {
+        var result = new List<ExpectedBurstWindow>(jobPlan.ProjectedBurstWindows.Count);
+        foreach (var bw in jobPlan.ProjectedBurstWindows)
+            result.Add(new ExpectedBurstWindow(bw.StartMs, bw.EndMs, bw.Mode == TimelineBurstMode.Allowed));
+        return result;
+    }
+
+    private static List<ExpectedMitigation> BuildExpectedMitigations(TimelineCompiledJobPlan jobPlan)
+    {
+        var result = new List<ExpectedMitigation>();
+        foreach (var watch in jobPlan.Watches)
+        {
+            if (watch.ActionKind != TimelineWatchActionKind.Command || string.IsNullOrWhiteSpace(watch.CommandName))
+                continue;
+
+            var phaseId = watch.ResolvedPhaseId ?? watch.PhaseId;
+            if (string.IsNullOrWhiteSpace(phaseId) || phaseId == "*")
+                phaseId = null;
+
+            switch (watch.Kind)
+            {
+                case TimelineWatchKind.Mechanic when watch.TriggerOffsetMs is { } trig:
+                    result.Add(new ExpectedMitigation(
+                        watch.ResolvedEventId ?? $"mech#{watch.Index}",
+                        phaseId,
+                        trig,
+                        Math.Max(trig, watch.EventImpactMs ?? (trig + watch.WindowMs)),
+                        watch.CommandName!));
+                    break;
+
+                case TimelineWatchKind.PhaseTime:
+                    result.Add(new ExpectedMitigation(
+                        $"phaseTime@{watch.OffsetMs}ms",
+                        phaseId,
+                        watch.OffsetMs,
+                        watch.OffsetMs + watch.WindowMs,
+                        watch.CommandName!));
+                    break;
+
+                case TimelineWatchKind.PhaseEnter:
+                    result.Add(new ExpectedMitigation(
+                        $"phaseEnter@{watch.PhaseId}",
+                        phaseId,
+                        0L,
+                        2_000L,
+                        watch.CommandName!));
+                    break;
+            }
+        }
+
+        return result;
+    }
+
     private static void VerifyScheduledMitigations(
         SimulationTrajectory traj,
         TrajectoryRunResult result,
         IReadOnlyList<ExpectedMitigation> expected,
-        IReadOnlyDictionary<int, bool> satisfiedConditions,
         string origin,
         List<ValidationFinding> findings)
     {
         foreach (var item in expected)
         {
-            // scope 派生的 watch 只在它的机制窗/守卫条件真正成立的那条轨迹上验证；
-            // 条件没成立说明该策略分支本来就不适用于这条轨迹，不能当成漏派发。
-            if (item.WatchId is { } watchId && !satisfiedConditions.GetValueOrDefault(watchId))
-                continue;
-
             var matchingVisits = item.PhaseId is null
                 ? [new PhaseVisitRecord("global", 0, traj.SimDurationMs)]
                 : result.PhaseVisits.Where(v => string.Equals(v.PhaseId, item.PhaseId, StringComparison.Ordinal)).ToList();
@@ -539,37 +613,6 @@ public static class TimelineL5Simulator
                         $"Trajectory '{traj.Name}': scheduled mitigation '{item.Command}' for event '{item.EventId}' was rejected at {dispatched.WorldMs}ms (likely on cooldown or unavailable).",
                         origin));
                 }
-            }
-        }
-    }
-
-    private static void VerifyNoStuckSequenceWaits(
-        SimulationTrajectory traj,
-        TrajectoryRunResult result,
-        IReadOnlyList<SequenceWaitWatch> watches,
-        string origin,
-        List<ValidationFinding> findings)
-    {
-        foreach (var watch in watches)
-        {
-            if (watch.ImmediateScope || watch.DownstreamCommand is null)
-                continue;
-
-            if (!result.WaitConditionSatisfied.GetValueOrDefault(watch.Id))
-                continue;
-
-            var fired = result.Dispatches.Any(d =>
-                d.Kind == BindingKind.Command
-                && string.Equals(d.Name, watch.DownstreamCommand, StringComparison.Ordinal));
-
-            if (!fired)
-            {
-                findings.Add(new ValidationFinding(
-                    ValidationLevel.L5,
-                    ValidationSeverity.Error,
-                    "L5-STUCK-WAIT",
-                    $"Trajectory '{traj.Name}': wait node condition became True on traversed path, but downstream action '{watch.DownstreamCommand}' never fired (blocked by an earlier wait in sequence).",
-                    origin));
             }
         }
     }
@@ -632,7 +675,6 @@ public static class TimelineL5Simulator
                 if (phase.Transitions.Count < 2)
                     continue;
 
-                // 非 Time 分支选项逐一覆盖，避免遗漏随机分支与乱序池顺序。
                 for (var t = 0; t < phase.Transitions.Count && list.Count < 12; t++)
                 {
                     if (t == 0 && !phase.Reentrant)
@@ -653,6 +695,7 @@ public static class TimelineL5Simulator
         string? encounterJson,
         string jobJson,
         string? encounterId,
+        IReadOnlyList<TimelineScriptSource> resolvedScriptSources,
         string? jobOrigin)
     {
         var timelinesRoot = Path.Combine(tempConfigDir, EncounterTimelineLoader.TimelinesFolderName);
@@ -675,7 +718,28 @@ public static class TimelineL5Simulator
             File.WriteAllText(Path.Combine(targetJobDir, "timeline.json"), jobJson);
         }
 
-        CopyReferencedScripts(jobJson, jobOrigin, targetJobDir);
+        if (resolvedScriptSources.Count > 0)
+        {
+            var targetDirWithSep = targetJobDir.EndsWith(Path.DirectorySeparatorChar) ? targetJobDir : targetJobDir + Path.DirectorySeparatorChar;
+            foreach (var source in resolvedScriptSources)
+            {
+                if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(source.RelativePath, out var normalized, out _))
+                    continue;
+
+                var dstPath = Path.GetFullPath(Path.Combine(targetJobDir, normalized));
+                if (!dstPath.StartsWith(targetDirWithSep, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                var dstDir = Path.GetDirectoryName(dstPath);
+                if (!string.IsNullOrEmpty(dstDir))
+                    Directory.CreateDirectory(dstDir);
+                File.WriteAllText(dstPath, source.SourceText);
+            }
+        }
+        else
+        {
+            CopyReferencedScripts(jobJson, jobOrigin, targetJobDir);
+        }
     }
 
     private static void CopyReferencedScripts(string jobJson, string? jobOrigin, string targetJobDir)
@@ -720,367 +784,7 @@ public static class TimelineL5Simulator
         }
         catch (JsonException)
         {
-            // 忽略 JSON 解析异常，交由 L1/L5 报告。
         }
-    }
-
-    private static List<ExpectedBurstWindow> ParseExpectedBurstWindows(JsonElement jobRoot)
-    {
-        var result = new List<ExpectedBurstWindow>();
-        if (!jobRoot.TryGetProperty("burstPlan", out var bp))
-            return result;
-
-        var windowsEl = bp.ValueKind == JsonValueKind.Object && bp.TryGetProperty("windows", out var w) ? w : bp;
-        if (windowsEl.ValueKind != JsonValueKind.Array)
-            return result;
-
-        foreach (var entry in windowsEl.EnumerateArray())
-        {
-            var startMs = entry.GetProperty("startMs").GetInt64();
-            var endMs = entry.GetProperty("endMs").GetInt64();
-            var mode = entry.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.String ? m.GetString() : "allowed";
-            var allowed = !string.Equals(mode, "forbidden", StringComparison.OrdinalIgnoreCase);
-            result.Add(new ExpectedBurstWindow(startMs, endMs, allowed));
-        }
-        return result;
-    }
-
-    private static List<ExpectedMitigation> ParseExpectedMitigations(
-        JsonElement jobRoot,
-        IReadOnlyDictionary<string, (TimelineEncounterEvent Ev, string? PhaseId)> lookup)
-    {
-        var result = new List<ExpectedMitigation>();
-        if (!jobRoot.TryGetProperty("mitigationPlan", out var mitEl) || mitEl.ValueKind != JsonValueKind.Array)
-            return result;
-
-        foreach (var entry in mitEl.EnumerateArray())
-        {
-            if (!entry.TryGetProperty("command", out var cmdEl) || cmdEl.ValueKind != JsonValueKind.String)
-                continue;
-            var eventId = entry.GetProperty("eventId").GetString()!;
-            if (!lookup.TryGetValue(eventId, out var resolved))
-                continue;
-
-            var leadMs = entry.TryGetProperty("leadMs", out var leadEl) && leadEl.ValueKind != JsonValueKind.Null ? leadEl.GetInt64() : 0L;
-            var offsetMs = entry.TryGetProperty("offsetMs", out var offEl) && offEl.ValueKind != JsonValueKind.Null ? offEl.GetInt64() : resolved.Ev.OffsetMs;
-            var phaseId = entry.TryGetProperty("phaseId", out var phaseEl) && phaseEl.ValueKind != JsonValueKind.Null ? phaseEl.GetString() : resolved.PhaseId;
-            var due = Math.Max(0L, offsetMs - leadMs);
-            result.Add(new ExpectedMitigation(eventId, phaseId, due, Math.Max(due, resolved.Ev.ImpactAtMs), cmdEl.GetString()!));
-        }
-
-        return result;
-    }
-
-    private static Dictionary<string, (TimelineEncounterEvent Ev, string? PhaseId)> BuildEncounterEventLookup(TimelineSchedule schedule)
-    {
-        var lookup = new Dictionary<string, (TimelineEncounterEvent Ev, string? PhaseId)>(StringComparer.Ordinal);
-        foreach (var ev in schedule.Events)
-            lookup[ev.Id] = (ev, ev.PhaseId);
-        if (schedule.PhaseGraph is { } graph)
-        {
-            foreach (var p in graph.Phases)
-                foreach (var ev in p.Events)
-                    lookup[ev.Id] = (ev, ev.PhaseId ?? p.Id);
-        }
-        return lookup;
-    }
-
-    // 从 scope 的 command/confirmed 路径和它所属的机制窗派生 L5 期望动作；不能派生的策略命令
-    // 单独诊断，避免"策略存在但没有被任何断言覆盖"的情况静默通过。
-    private static StrategyWatchPlan BuildStrategyCommandWatches(
-        TimelineNode root,
-        IReadOnlyDictionary<string, (TimelineEncounterEvent Ev, string? PhaseId)> lookup,
-        int firstWatchId,
-        string origin)
-    {
-        var watches = new List<SequenceWaitWatch>();
-        var expected = new List<ExpectedMitigation>();
-        var diagnostics = new List<ValidationFinding>();
-        var nextWatchId = firstWatchId;
-
-        void VisitScope(TimelineScopeNode scope, MechanicWindow? enclosingWindow)
-        {
-            var path = FindScopeCommandPath(scope);
-            NamedCommandInvocationAction? watchedCommand = null;
-            // 离命令最近的机制窗优先：scope 自己先等窗，再看外层 sequence 的窗。
-            var window = path.WindowBeforeCommand ?? enclosingWindow;
-            if (path.Command is { } command && path.HasConfirmation && window is { } candidate
-                && TryResolveMechanicEvent(lookup, candidate, out var encounterEvent))
-            {
-                var watchId = nextWatchId++;
-                watches.Add(new SequenceWaitWatch(watchId, candidate.Condition, command.Name));
-                expected.Add(new ExpectedMitigation(
-                    encounterEvent.Id,
-                    candidate.PhaseId,
-                    candidate.StartMs,
-                    Math.Max(candidate.StartMs, encounterEvent.ImpactAtMs),
-                    command.Name,
-                    watchId));
-                watchedCommand = command;
-            }
-
-            var commands = new List<NamedCommandInvocationAction>();
-            CollectScopeCommands(scope.Children, commands);
-            foreach (var scopedCommand in commands)
-            {
-                if (ReferenceEquals(scopedCommand, watchedCommand))
-                    continue;
-                var reason = path.Command is null
-                    ? "the scope has no command/confirmed path"
-                    : !path.HasConfirmation
-                        ? "no confirmed node follows the scoped command"
-                        : window is null
-                            ? "no mechanic window is bound to the enclosing branch"
-                            : "the mechanic window does not resolve to an encounter event";
-                diagnostics.Add(new ValidationFinding(
-                    ValidationLevel.L5,
-                    ValidationSeverity.Warning,
-                    "L5-STRATEGY-COMMAND-UNWATCHED",
-                    $"Strategy scope command '{scopedCommand.Name}' is not covered by an L5 watch: {reason}.",
-                    origin));
-            }
-
-            foreach (var child in scope.Children)
-                Visit(child, null);
-        }
-
-        void VisitOrdered(IReadOnlyList<TimelineNode> children, MechanicWindow? enclosingWindow)
-        {
-            MechanicWindow? pendingWindow = null;
-            foreach (var child in children)
-            {
-                switch (child)
-                {
-                    case TimelineWaitNode wait:
-                        pendingWindow = TryParseMechanicWindow(wait.Condition, out var parsed) ? parsed : null;
-                        break;
-                    case TimelineScopeNode scope:
-                        VisitScope(scope, pendingWindow ?? enclosingWindow);
-                        pendingWindow = null;
-                        break;
-                    default:
-                        Visit(child, null);
-                        pendingWindow = null;
-                        break;
-                }
-            }
-        }
-
-        void Visit(TimelineNode node, MechanicWindow? enclosingWindow)
-        {
-            switch (node)
-            {
-                case TimelineSequenceNode sequence:
-                    VisitOrdered(sequence.Children, enclosingWindow);
-                    break;
-                case TimelineScopeNode scope:
-                    VisitScope(scope, enclosingWindow);
-                    break;
-                case TimelineParallelNode parallel:
-                    foreach (var child in parallel.Children)
-                        Visit(child, null);
-                    break;
-                case TimelineLoopNode loop:
-                    VisitOrdered(loop.Children, enclosingWindow);
-                    break;
-            }
-        }
-
-        Visit(root, null);
-        return new StrategyWatchPlan(watches, expected, diagnostics);
-    }
-
-    private static ScopeCommandPath FindScopeCommandPath(TimelineScopeNode scope)
-    {
-        NamedCommandInvocationAction? command = null;
-        MechanicWindow? currentWindow = null;
-        MechanicWindow? windowBeforeCommand = null;
-        var confirmedAfterCommand = false;
-
-        void Walk(TimelineNode node)
-        {
-            switch (node)
-            {
-                case TimelineScopeNode:
-                    // 嵌套 scope 由它自己的 watch 负责，不能把子作用域的命令算到父作用域上。
-                    break;
-                case TimelineSequenceNode sequence:
-                    foreach (var child in sequence.Children)
-                        Walk(child);
-                    break;
-                case TimelineParallelNode parallel:
-                    foreach (var child in parallel.Children)
-                        Walk(child);
-                    break;
-                case TimelineLoopNode loop:
-                    foreach (var child in loop.Children)
-                        Walk(child);
-                    break;
-                case TimelineWaitNode wait:
-                    if (TryParseMechanicWindow(wait.Condition, out var parsed))
-                        currentWindow = parsed;
-                    break;
-                case TimelineActionNode action:
-                    foreach (var trigger in action.Actions)
-                    {
-                        if (command is null && trigger is NamedCommandInvocationAction staged)
-                        {
-                            command = staged;
-                            windowBeforeCommand = currentWindow;
-                        }
-                    }
-                    break;
-                case TimelineConfirmedNode:
-                    if (command is not null)
-                        confirmedAfterCommand = true;
-                    break;
-            }
-        }
-
-        foreach (var child in scope.Children)
-            Walk(child);
-        return new ScopeCommandPath(command, confirmedAfterCommand, windowBeforeCommand);
-    }
-
-    private static void CollectScopeCommands(IEnumerable<TimelineNode> nodes, List<NamedCommandInvocationAction> commands)
-    {
-        foreach (var node in nodes)
-        {
-            switch (node)
-            {
-                case TimelineScopeNode:
-                    break;
-                case TimelineSequenceNode sequence:
-                    CollectScopeCommands(sequence.Children, commands);
-                    break;
-                case TimelineParallelNode parallel:
-                    CollectScopeCommands(parallel.Children, commands);
-                    break;
-                case TimelineLoopNode loop:
-                    CollectScopeCommands(loop.Children, commands);
-                    break;
-                case TimelineActionNode action:
-                    foreach (var trigger in action.Actions)
-                    {
-                        if (trigger is NamedCommandInvocationAction command)
-                            commands.Add(command);
-                    }
-                    break;
-            }
-        }
-    }
-
-    private static bool TryParseMechanicWindow(TimelineCondition condition, out MechanicWindow window)
-    {
-        window = default;
-        if (condition is not TimelineAllCondition all)
-            return false;
-
-        string? phaseId = null;
-        long? start = null;
-        long? end = null;
-        foreach (var operand in all.Operands)
-        {
-            if (operand is not TimelinePhaseCondition phase)
-                continue;
-            switch (phase.Fact)
-            {
-                case TimelinePhaseFact.PhaseId when phase.Operator == TimelineCompareOperator.Equal
-                    && phase.PhaseId is { Length: > 0 } id:
-                    if (phaseId is not null && !string.Equals(phaseId, id, StringComparison.Ordinal))
-                        return false;
-                    phaseId = id;
-                    break;
-                case TimelinePhaseFact.PhaseElapsedMs when phase.Operator == TimelineCompareOperator.GreaterOrEqual:
-                    start = start is null ? phase.Value : Math.Max(start.Value, phase.Value);
-                    break;
-                case TimelinePhaseFact.PhaseElapsedMs when phase.Operator == TimelineCompareOperator.Less:
-                    end = end is null ? phase.Value : Math.Min(end.Value, phase.Value);
-                    break;
-            }
-        }
-
-        if (phaseId is null || start is null || end is null || end <= start)
-            return false;
-        window = new MechanicWindow(phaseId, start.Value, end.Value, condition);
-        return true;
-    }
-
-    private static bool TryResolveMechanicEvent(
-        IReadOnlyDictionary<string, (TimelineEncounterEvent Ev, string? PhaseId)> lookup,
-        MechanicWindow window,
-        out TimelineEncounterEvent encounterEvent)
-    {
-        foreach (var entry in lookup.Values)
-        {
-            if (string.Equals(entry.PhaseId, window.PhaseId, StringComparison.Ordinal)
-                && entry.Ev.OffsetMs >= window.StartMs
-                && entry.Ev.OffsetMs < window.EndMs)
-            {
-                encounterEvent = entry.Ev;
-                return true;
-            }
-        }
-
-        encounterEvent = null!;
-        return false;
-    }
-
-    private static List<SequenceWaitWatch> BuildSequenceWaitWatches(TimelineNode root)
-    {
-        var watches = new List<SequenceWaitWatch>();
-        var nextId = 0;
-
-        void Visit(TimelineNode node, bool inFirstWins, bool startsImmediately)
-        {
-            switch (node)
-            {
-                case TimelineScopeNode scope:
-                    Visit(new TimelineSequenceNode(scope.Children), inFirstWins, false);
-                    break;
-
-                case TimelineSequenceNode seq when !inFirstWins:
-                    for (var i = 0; i < seq.Children.Length; i++)
-                    {
-                        if (seq.Children[i] is TimelineWaitNode wait)
-                        {
-                            // 只重算纯阶段窗；变量、实体和脚本在派发后的快照中不一定等于解释器读到的值。
-                            if (startsImmediately && i == 0 && seq.Children.Length > 1
-                                && wait.Condition is TimelineAllCondition { Operands: [TimelinePhaseCondition,
-                                    TimelinePhaseCondition, TimelinePhaseCondition] }
-                                && seq.Children[1] is TimelineScopeNode { Children: [TimelineActionNode
-                                    { Actions: [NamedCommandInvocationAction command] }, TimelineConfirmedNode, ..] })
-                                watches.Add(new SequenceWaitWatch(nextId++, wait.Condition, command.Name, ImmediateScope: true));
-                            string? downstreamCmd = null;
-                            for (var j = i + 1; j < seq.Children.Length; j++)
-                            {
-                                if (seq.Children[j] is TimelineActionNode act)
-                                {
-                                    downstreamCmd = act.Actions.OfType<NamedCommandInvocationAction>().FirstOrDefault()?.Name;
-                                    if (downstreamCmd is not null)
-                                        break;
-                                }
-                            }
-                            if (downstreamCmd is not null)
-                                watches.Add(new SequenceWaitWatch(nextId++, wait.Condition, downstreamCmd));
-                        }
-                        else
-                        {
-                            Visit(seq.Children[i], inFirstWins, startsImmediately && i == 0);
-                        }
-                    }
-                    break;
-
-                case TimelineParallelNode par:
-                    var fw = inFirstWins || par.Mode == TimelineParallelMode.FirstWins;
-                    foreach (var c in par.Children)
-                        Visit(c, fw, startsImmediately);
-                    break;
-            }
-        }
-
-        Visit(root, inFirstWins: false, startsImmediately: true);
-        return watches;
     }
 
     private static SimEntity CreateBossSimEntity(
@@ -1233,21 +937,7 @@ public static class TimelineL5Simulator
 
     private sealed record ExpectedBurstWindow(long StartMs, long EndMs, bool Allowed);
 
-    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command, int? WatchId = null);
-
-    private sealed record SequenceWaitWatch(int Id, TimelineCondition Condition, string? DownstreamCommand, bool ImmediateScope = false);
-
-    private sealed record StrategyWatchPlan(
-        List<SequenceWaitWatch> Watches,
-        List<ExpectedMitigation> ExpectedMitigations,
-        List<ValidationFinding> Diagnostics);
-
-    private readonly record struct MechanicWindow(string PhaseId, long StartMs, long EndMs, TimelineCondition Condition);
-
-    private readonly record struct ScopeCommandPath(
-        NamedCommandInvocationAction? Command,
-        bool HasConfirmation,
-        MechanicWindow? WindowBeforeCommand);
+    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command);
 
     private sealed class PhaseVisitRecord(string phaseId, long enterWorldMs, long maxElapsedMs, long entryOffsetMs = 0)
     {
@@ -1266,9 +956,11 @@ public static class TimelineL5Simulator
         List<PhaseVisitRecord> PhaseVisits,
         List<RecordedDispatch> Dispatches,
         List<(long ElapsedMs, bool BurstDisabled)> BurstSamples,
-        Dictionary<int, bool> WaitConditionSatisfied,
-        int Confirmations = 0, int ScopeTimeouts = 0, int ScopeHoldFrames = 0, int UnconfirmedCommands = 0,
-        int AcceptedScopeCommands = 0, string? ScopeCommandFailure = null, int UndecidableConfirmations = 0,
+        int Confirmations = 0,
+        int ScopeTimeouts = 0,
+        int ScopeHoldFrames = 0,
+        int UnconfirmedCommands = 0,
+        int UndecidableConfirmations = 0,
         int PhaseBoundScopeExits = 0);
 
     private sealed class PhaseTrajectoryDriver
@@ -1277,6 +969,7 @@ public static class TimelineL5Simulator
         private readonly SimulationTrajectory _traj;
         private readonly Dictionary<string, TimelinePhase> _phasesById = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _visitCounts = new(StringComparer.Ordinal);
+        private readonly HashSet<(string PhaseId, int Visit, int Slot)> _emittedEventSlots = [];
         private string? _lastSeenPhaseId;
 
         public uint PrimaryBossDataId { get; }
@@ -1291,6 +984,16 @@ public static class TimelineL5Simulator
                 foreach (var p in graph.Phases)
                     _phasesById[p.Id] = p;
             }
+        }
+
+        private int EnsureVisitTracked(string phaseId)
+        {
+            if (!string.Equals(phaseId, _lastSeenPhaseId, StringComparison.Ordinal))
+            {
+                _lastSeenPhaseId = phaseId;
+                _visitCounts[phaseId] = _visitCounts.GetValueOrDefault(phaseId) + 1;
+            }
+            return _visitCounts.GetValueOrDefault(phaseId, 1);
         }
 
         public uint ComputeBossHp(long elapsed)
@@ -1346,27 +1049,116 @@ public static class TimelineL5Simulator
             if (phaseId is null || !_phasesById.TryGetValue(phaseId, out var phase) || phase.Transitions.Count == 0)
                 return 0;
 
-            if (!string.Equals(phaseId, _lastSeenPhaseId, StringComparison.Ordinal))
-            {
-                _lastSeenPhaseId = phaseId;
-                _visitCounts[phaseId] = _visitCounts.GetValueOrDefault(phaseId) + 1;
-            }
+            _ = EnsureVisitTracked(phaseId);
 
             var chosenIdx = ResolveChosenTransitionIndex(phase);
             if (chosenIdx < 0 || chosenIdx >= phase.Transitions.Count)
                 return 0;
 
             var tr = phase.Transitions[chosenIdx];
-            if (tr.Trigger.Kind == TimelinePhaseTriggerKind.AbilityCast)
+            var trigger = UnwrapSynthesizableTrigger(tr.Trigger);
+            if (trigger.Kind == TimelinePhaseTriggerKind.AbilityCast && trigger.CastStage == TimelineCastStage.Start)
             {
                 var triggerAt = EstimateTriggerOffset(phase) + _traj.PerturbMs + tr.EntryOffsetMs;
                 triggerAt = Math.Max(500L, triggerAt);
                 var since = phaseElapsed - triggerAt;
-                if (since >= 0 && since / 1000 < tr.Trigger.Occurrence && since % 1000 < 400)
-                    return tr.Trigger.ActionId;
+                if (since >= 0 && since / 1000 < trigger.Occurrence && since % 1000 < 400)
+                    return trigger.ActionId;
             }
 
             return 0;
+        }
+
+        public CombatEvent[] BuildFrameEvents(
+            long elapsed,
+            string? phaseId,
+            long phaseElapsed,
+            ulong bossObjectId,
+            ref ulong seq,
+            out StatusSnapshot[] statuses,
+            out string? voiceLineText)
+        {
+            statuses = [];
+            voiceLineText = null;
+            if (phaseId is null || !_phasesById.TryGetValue(phaseId, out var phase) || phase.Transitions.Count == 0)
+                return [];
+
+            var visit = EnsureVisitTracked(phaseId);
+
+            var chosenIdx = ResolveChosenTransitionIndex(phase);
+            if (chosenIdx < 0 || chosenIdx >= phase.Transitions.Count)
+                return [];
+
+            var tr = phase.Transitions[chosenIdx];
+            var trigger = UnwrapSynthesizableTrigger(tr.Trigger);
+            var triggerAt = Math.Max(500L, EstimateTriggerOffset(phase) + _traj.PerturbMs + tr.EntryOffsetMs);
+            var since = phaseElapsed - triggerAt;
+            if (since < 0)
+                return [];
+
+            var occCount = Math.Max(1, trigger.Occurrence);
+            var slot = (int)(since / 1000L);
+            if (slot >= occCount || !_emittedEventSlots.Add((phaseId, visit, slot)))
+                return [];
+
+            var now = 1000 + elapsed;
+            switch (trigger.Kind)
+            {
+                case TimelinePhaseTriggerKind.AbilityCast when trigger.CastStage == TimelineCastStage.Finish:
+                    return [new CombatEvent(CombatEventKind.CastFinished, bossObjectId, trigger.ActionId, now, 0, ++seq)];
+                case TimelinePhaseTriggerKind.ActionEffect:
+                    return [new CombatEvent(CombatEventKind.ActionEffect, bossObjectId, trigger.ActionId, now, 0, ++seq)];
+                case TimelinePhaseTriggerKind.VoiceLine when trigger.YellId is { } yellId:
+                    voiceLineText = trigger.Text;
+                    return [new CombatEvent(CombatEventKind.NpcYell, bossObjectId, yellId, now, 0, ++seq)];
+                case TimelinePhaseTriggerKind.VoiceLine when !string.IsNullOrWhiteSpace(trigger.Text):
+                    voiceLineText = trigger.Text;
+                    return [];
+                case TimelinePhaseTriggerKind.StatusChanged:
+                    if (trigger.StatusGained)
+                    {
+                        var stacks = (byte)Math.Clamp(trigger.MinStacks ?? 1u, 1u, 255u);
+                        statuses = [new StatusSnapshot(bossObjectId, trigger.StatusId, bossObjectId, null, stacks)];
+                        return [new CombatEvent(CombatEventKind.StatusApplied, bossObjectId, trigger.StatusId, now, 0, ++seq, bossObjectId, AuxiliaryValue: stacks)];
+                    }
+                    return [new CombatEvent(CombatEventKind.StatusRemoved, bossObjectId, trigger.StatusId, now, 0, ++seq, bossObjectId)];
+                case TimelinePhaseTriggerKind.Headmarker:
+                    return [new CombatEvent(CombatEventKind.Headmarker, bossObjectId, trigger.IconId, now, 0, ++seq, bossObjectId)];
+                case TimelinePhaseTriggerKind.Tether:
+                    return [new CombatEvent(trigger.Active ? CombatEventKind.Tether : CombatEventKind.TetherBroken, bossObjectId, trigger.TetherId, now, 0, ++seq, bossObjectId)];
+                case TimelinePhaseTriggerKind.MapEffect:
+                    return [new CombatEvent(CombatEventKind.MapEffect, bossObjectId, trigger.MapState, now, 0, ++seq, AuxiliaryValue: trigger.MapIndex)];
+                case TimelinePhaseTriggerKind.DirectorUpdate:
+                    return [new CombatEvent(CombatEventKind.DirectorUpdate, bossObjectId, trigger.DirectorUpdateId, now, 0, ++seq, AuxiliaryValue: trigger.DirectorParam1 ?? 0)];
+                case TimelinePhaseTriggerKind.ActionTimeline:
+                    return [new CombatEvent(CombatEventKind.PlayActionTimeline, bossObjectId, trigger.ActionTimelineId, now, 0, ++seq)];
+                default:
+                    return [];
+            }
+        }
+
+        private static TimelinePhaseTrigger UnwrapSynthesizableTrigger(TimelinePhaseTrigger trigger)
+        {
+            if (trigger.Kind == TimelinePhaseTriggerKind.Any && trigger.Children.Count > 0)
+            {
+                foreach (var child in trigger.Children)
+                {
+                    if (child.Kind is TimelinePhaseTriggerKind.AbilityCast or TimelinePhaseTriggerKind.ActionEffect)
+                        return child;
+                }
+                return UnwrapSynthesizableTrigger(trigger.Children[0]);
+            }
+
+            if (trigger.Kind == TimelinePhaseTriggerKind.All && trigger.Children.Count > 0)
+            {
+                foreach (var child in trigger.Children)
+                {
+                    if (child.Kind is TimelinePhaseTriggerKind.AbilityCast or TimelinePhaseTriggerKind.ActionEffect)
+                        return child;
+                }
+            }
+
+            return trigger;
         }
 
         public EntitySnapshot[] BuildEntities(long elapsed, EntitySnapshot boss, string? phaseId, long phaseElapsed)
@@ -1388,10 +1180,8 @@ public static class TimelineL5Simulator
                 return [];
 
             var tr = phase.Transitions[chosenIdx];
-            // 只给合成轨迹提供生命周期边沿；真实身份与时序必须另经 replay-encounter 校验。
             var retirement = tr.Trigger;
             long earliest = 0;
-            // 暂离后会复活的首领：外层 time 只限制最早退场，内层仍为同实例的 HP + 可选中边沿。
             if (retirement.Kind == TimelinePhaseTriggerKind.All && retirement.Children.Count == 2
                 && retirement.Children.FirstOrDefault(c => c.Kind == TimelinePhaseTriggerKind.Time) is { } guard
                 && retirement.Children.FirstOrDefault(c => c.Kind == TimelinePhaseTriggerKind.All) is { } inner)
@@ -1410,6 +1200,39 @@ public static class TimelineL5Simulator
                     Category = CombatEntityCategory.Hostile, IsBoss = true, IsHostile = true, InCombat = true,
                     IsTargetable = !retired, CurrentHp = retired ? 1u : BossMaxHp, MaxHp = BossMaxHp,
                 }];
+            }
+            if (tr.Trigger.Kind == TimelinePhaseTriggerKind.ActorDespawn)
+            {
+                var triggerAt = Math.Max(500L, EstimateTriggerOffset(phase) + _traj.PerturbMs);
+                if (phaseElapsed < triggerAt)
+                {
+                    return
+                    [
+                        new EntitySnapshot(
+                            0x5000_0001UL,
+                            tr.Trigger.EntityDataId ?? 99999u,
+                            CombatEntityCategory.Hostile,
+                            new Vector3(0, 0, 5f),
+                            1f,
+                            0f,
+                            false,
+                            false,
+                            null,
+                            null,
+                            true,
+                            true,
+                            false,
+                            true,
+                            100_000,
+                            100_000,
+                            null,
+                            null,
+                            null)
+                        {
+                            BattleNpcNameId = tr.Trigger.NameId,
+                        }
+                    ];
+                }
             }
             if (tr.Trigger.Kind == TimelinePhaseTriggerKind.ActorSpawn)
             {
@@ -1458,7 +1281,6 @@ public static class TimelineL5Simulator
                 var visit = _visitCounts.GetValueOrDefault(phase.Id, 1);
                 if (phase.Reentrant && phase.Transitions.Count >= 2)
                 {
-                    // 乱序池重入：按访问次数轮流选择分支，使全部池分支都得以执行，随后由 Variable 转移收敛。
                     var nonVarCount = phase.Transitions.Count(static t => t.Trigger.Kind != TimelinePhaseTriggerKind.Variable);
                     if (nonVarCount > 0)
                         return (explicitIdx + visit - 1) % nonVarCount;
@@ -1471,6 +1293,8 @@ public static class TimelineL5Simulator
 
         private static long EstimateTriggerOffset(TimelinePhase phase)
         {
+            if (phase.ExpectedDurationMs is { } expectedMs)
+                return Math.Max(1_000L, expectedMs);
             var maxEv = phase.Events.Count > 0 ? phase.Events.Max(static e => e.OffsetMs + 2_000L) : 5_000L;
             return Math.Max(5_000L, maxEv);
         }

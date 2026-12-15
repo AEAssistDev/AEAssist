@@ -19,6 +19,7 @@ using AEAssist4.Jobs.Pictomancer;
 using AEAssist4.Jobs.Warrior;
 using AEAssist4.Jobs.WhiteMage;
 using Core = AEAssist4.CombatRoutine;
+using AEAssist4.Timeline.Scripting;
 
 // 职业数据由包提供：基准夹具里的世界与动作表都读注册表。
 
@@ -584,20 +585,65 @@ sealed class PublisherScenario : IFrameScenario
     }
 }
 
-// 时间轴解释器：装载真实形状的树（并行两轴、无限循环里的"等条件 → 派发"），逐帧推进。
+// 时间轴解释器：装载已编译脚本计划（OnPhaseFrame 条件回调 + 阶段时间命令监听），逐帧推进。
 // 稳态应当是 0 B/frame——这条正是 docs/combat-routine-performance.md 的口径。
 sealed class TimelineScenario : IFrameScenario
 {
+    private const string BenchScriptSource = """
+        using AEAssist4.CombatRoutine.Contracts;
+
+        namespace TimelineScripts.Bench;
+
+        public sealed class BenchTimelineScript : ITimelineJobScript
+        {
+            public void Configure(ITimelineJobPlan plan)
+            {
+                plan.Phases("global");
+                plan.AtPhaseTime("global", 10_000_000, windowMs: 1_000)
+                    .UseCommand("tick");
+                plan.OnPhaseFrame("global")
+                    .Run(CheckHpAndDispatch);
+            }
+
+            private static void CheckHpAndDispatch(in CombatFrame frame, ITimelineJobContext ctx)
+            {
+                if (frame.Player.CurrentHp is > 0 && ctx.CombatElapsedMs == long.MaxValue)
+                    ctx.InvokeCommand("hotkey.bench");
+            }
+        }
+        """;
+
     private readonly TimelineInterpreter _interpreter = new();
+    private readonly CompiledTimelineScript _compiled;
+    private readonly TimelineScriptHost _scriptHost;
     private readonly TimelinePublication _publication;
     private readonly PublisherScenario.PublisherSource _source = new();
     private readonly CombatFramePublisher _publisher;
+    private readonly string _cacheDir;
     private bool _loaded;
 
     public TimelineScenario()
     {
         var owner = AEAssist4.CombatRoutine.PackageSessionKey.Create("timeline-bench");
-        _publication = new(owner, Root(), []);
+        _cacheDir = Path.Combine(Path.GetTempPath(), "ae-bench-tl-" + Guid.NewGuid().ToString("N"));
+        var source = new TimelineScriptSource("BenchTimelineScript.cs", "BenchTimelineScript.cs", BenchScriptSource);
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache([source], _cacheDir);
+        if (!compile.Success || compile.Compiled is null)
+            throw new InvalidOperationException($"Benchmark timeline script failed to compile: {string.Join("; ", compile.Diagnostics)}");
+
+        _compiled = compile.Compiled;
+        var extraction = TimelineScriptPlanExtractor.Extract(_compiled, encounterSchedule: null);
+        if (!extraction.Success || extraction.Plan is null)
+            throw new InvalidOperationException($"Benchmark timeline plan extraction failed: {string.Join("; ", extraction.Diagnostics)}");
+
+        _scriptHost = new TimelineScriptHost(
+            _compiled,
+            extraction.Plan,
+            schedule: null,
+            mutationKeys: new HashSet<string>(StringComparer.Ordinal),
+            commandNames: new HashSet<string>(["tick", "hotkey.bench"], StringComparer.Ordinal),
+            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal));
+        _publication = new(owner, Schedule: null, ScriptPaths: ["BenchTimelineScript.cs"], JobPlan: extraction.Plan, CompiledScript: _compiled);
         _publisher = new CombatFramePublisher(_source, new TargetMemory(), 8, 8, 8, 8, [], 8);
     }
 
@@ -609,7 +655,9 @@ sealed class TimelineScenario : IFrameScenario
         if (!_loaded)
         {
             GC.Collect();
-            _interpreter.Publish(_publication, _publication.OwnerSessionKey);
+            var reason = _interpreter.Publish(_publication, _publication.OwnerSessionKey);
+            if (reason != TimelineRejectionReason.None)
+                throw new InvalidOperationException($"Benchmark timeline publish rejected: {reason}");
             _loaded = true;
         }
         _pass ??= Pass;
@@ -618,25 +666,23 @@ sealed class TimelineScenario : IFrameScenario
 
     private void Pass(CombatFrame frame)
     {
-        _interpreter.Tick(frame);
+        var combatFrame = frame with { Encounter = new EncounterSnapshot { InCombat = true } };
+        _interpreter.Tick(in combatFrame, null, _scriptHost);
         _ = _interpreter.DrainDispatched().Length;
+        _scriptHost.ClearBufferedOutputs();
     }
 
-    public void Dispose() { }
-
-    private static TimelineNode Root() => new TimelineParallelNode(TimelineParallelMode.WaitAll,
-    [
-        new TimelineLoopNode(0,
-        [
-            new TimelineWaitNode(new TimelineConstantCondition(TimelineTruth.True)),
-            new TimelineActionNode([new NamedCommandInvocationAction("tick")])
-        ]),
-        new TimelineLoopNode(0,
-        [
-            new TimelineWaitNode(new TimelineCompareCondition(TimelineFactKind.PlayerCurrentHp, TimelineCompareOperator.Greater, 0)),
-            new TimelineActionNode([new HotkeyInvocationAction("hotkey.bench")])
-        ])
-    ]);
+    public void Dispose()
+    {
+        _interpreter.Clear();
+        _scriptHost.Dispose();
+        _compiled.Dispose();
+        if (Directory.Exists(_cacheDir))
+        {
+            try { Directory.Delete(_cacheDir, recursive: true); }
+            catch { }
+        }
+    }
 }
 
 // 逐实体几何判定：32 个实体对同一个 AoE 锥逐帧数包含。

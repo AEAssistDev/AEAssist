@@ -8,9 +8,11 @@ namespace AEAssist4.CombatRoutine;
 
 /// <summary>
 /// 宿主侧受控 C# 时间轴脚本运行时宿：
-/// 负责驱动 <see cref="ITimelineScript"/> 生命周期与脚本条件/动作回调、
+/// 负责托管 <see cref="CompiledTimelineScript"/>（<see cref="ITimelineJobScript"/>）与
+/// <see cref="TimelineCompiledJobPlan"/> 中的 <c>Run</c>/<c>Poll</c> 回调、
+/// 以预分配槽位管理单次 run 归属的 Flags/Ints 状态、
 /// 以零堆分配方式缓冲与按白名单校验脚本输出、并实现异常（连续 3 次或初始化 1 次）与耗时（连续 5 帧 &gt; 1.0ms）熔断器。
-/// 熔断后仅停用脚本扩展，声明式时间轴与 ACR 照常运行。
+/// 熔断后仅停用脚本回调执行，声明式时间轴与 ACR 照常运行。
 /// </summary>
 [SuppressMessage("AEAssist4", "AEAS0008", Justification = "Measure script callback execution duration via Stopwatch.GetTimestamp for circuit breaker threshold (>1.0ms), not frame clock.")]
 public sealed class TimelineScriptHost : IDisposable
@@ -28,10 +30,10 @@ public sealed class TimelineScriptHost : IDisposable
     private const double LogRefillPerMs = 1.0 / 1000.0;
 
     private CompiledTimelineScript? _compiled;
-    private ITimelineScript[] _directScripts;
-    private readonly ScriptContext _context;
+    private ITimelineJobScript[] _directScripts;
+    private readonly TimelineCompiledJobPlan? _jobPlan;
+    private readonly JobContext _context;
     private readonly TimelineSchedule? _schedule;
-    private readonly IReadOnlySet<string> _declaredVariables;
     private readonly IReadOnlySet<string> _mutationKeys;
     private readonly IReadOnlySet<string> _commandNames;
     private readonly IReadOnlyDictionary<string, CommandSpec>? _commandSpecs;
@@ -39,7 +41,18 @@ public sealed class TimelineScriptHost : IDisposable
     private readonly Action<string> _logInfo;
     private readonly Action<string> _logWarning;
 
-    private readonly List<(string Name, TimelineValue Value)> _pendingVariables = [];
+    private readonly Dictionary<string, int> _flagIndexByName;
+    private readonly string[] _flagNames;
+    private readonly bool[] _flagDefaults;
+    private readonly bool[] _flagValues;
+
+    private readonly Dictionary<string, int> _intIndexByName;
+    private readonly string[] _intNames;
+    private readonly long[] _intDefaults;
+    private readonly long[] _intValues;
+
+    private readonly Dictionary<string, TimelineValue> _variablesMirror;
+
     private readonly List<string> _pendingMutations = [];
     private readonly List<string> _pendingCommands = [];
     private readonly List<TimelineScriptCommandCall> _pendingCommandCalls = [];
@@ -47,10 +60,12 @@ public sealed class TimelineScriptHost : IDisposable
     private int _commandArgPoolUsed;
     private readonly List<string> _pendingHotkeys = [];
     private bool? _pendingBurstHold;
+    private long _pendingBurstMaxDurationMs;
+    private bool _pendingBurstPhaseBound;
 
     private TimelinePhaseState _currentPhaseState;
-    private IReadOnlyDictionary<string, TimelineValue>? _currentVariables;
     private ITimelineFactSource? _currentFacts;
+    private Dictionary<string, TimelineValue>? _externalVariablesMirror;
     private long _currentSampledAtMs;
     private long _currentCombatElapsedMs;
 
@@ -59,11 +74,11 @@ public sealed class TimelineScriptHost : IDisposable
     private double _warnLogTokens = LogMaxTokens;
     private long _lastWarnLogRefillMs = long.MinValue;
 
+    private long _syncedRunGeneration = -1;
     private int _consecutiveExceptions;
     private int _consecutiveSlowFrames;
     private long _currentFrameTicks;
     private bool _inFrame;
-    private bool _inFight;
     private bool _tripped;
     private string? _tripReason;
     private bool _disposed;
@@ -71,8 +86,8 @@ public sealed class TimelineScriptHost : IDisposable
     /// <summary>使用已编译且加载进可回收 ALC 的脚本集合构造宿主。</summary>
     public TimelineScriptHost(
         CompiledTimelineScript compiled,
+        TimelineCompiledJobPlan? jobPlan,
         TimelineSchedule? schedule,
-        IReadOnlySet<string> declaredVariables,
         IReadOnlySet<string> mutationKeys,
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
@@ -82,8 +97,8 @@ public sealed class TimelineScriptHost : IDisposable
         : this(
             compiled ?? throw new ArgumentNullException(nameof(compiled)),
             [],
+            jobPlan,
             schedule,
-            declaredVariables,
             mutationKeys,
             commandNames,
             hotkeyKeys,
@@ -93,11 +108,10 @@ public sealed class TimelineScriptHost : IDisposable
     {
     }
 
-    /// <summary>使用显式脚本实例或工厂（供隔离单元测试与初始化异常测试）构造宿主。</summary>
+    /// <summary>使用显式提取的职业计划构造宿主（供无需 Roslyn 编译的单元测试使用）。</summary>
     public TimelineScriptHost(
-        IReadOnlyList<ITimelineScript> scripts,
+        TimelineCompiledJobPlan jobPlan,
         TimelineSchedule? schedule,
-        IReadOnlySet<string> declaredVariables,
         IReadOnlySet<string> mutationKeys,
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
@@ -106,9 +120,9 @@ public sealed class TimelineScriptHost : IDisposable
         IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
         : this(
             null,
-            scripts is null ? throw new ArgumentNullException(nameof(scripts)) : scripts.ToArray(),
+            [],
+            jobPlan ?? throw new ArgumentNullException(nameof(jobPlan)),
             schedule,
-            declaredVariables,
             mutationKeys,
             commandNames,
             hotkeyKeys,
@@ -120,9 +134,9 @@ public sealed class TimelineScriptHost : IDisposable
 
     private TimelineScriptHost(
         CompiledTimelineScript? compiled,
-        ITimelineScript[] directScripts,
+        ITimelineJobScript[] directScripts,
+        TimelineCompiledJobPlan? jobPlan,
         TimelineSchedule? schedule,
-        IReadOnlySet<string> declaredVariables,
         IReadOnlySet<string> mutationKeys,
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
@@ -132,22 +146,58 @@ public sealed class TimelineScriptHost : IDisposable
     {
         _compiled = compiled;
         _directScripts = directScripts;
+        _jobPlan = jobPlan;
         _schedule = schedule;
-        _declaredVariables = declaredVariables ?? throw new ArgumentNullException(nameof(declaredVariables));
         _mutationKeys = mutationKeys ?? throw new ArgumentNullException(nameof(mutationKeys));
         _commandNames = commandNames ?? throw new ArgumentNullException(nameof(commandNames));
         _commandSpecs = commandSpecs;
         _hotkeyKeys = hotkeyKeys ?? throw new ArgumentNullException(nameof(hotkeyKeys));
         _logInfo = logInfo ?? CoreLogger.Info;
         _logWarning = logWarning ?? CoreLogger.Warning;
-        _context = new ScriptContext(this);
+        _context = new JobContext(this);
+
+        var flagCount = jobPlan?.Flags.Count ?? 0;
+        _flagIndexByName = new Dictionary<string, int>(flagCount, StringComparer.Ordinal);
+        _flagNames = flagCount > 0 ? new string[flagCount] : [];
+        _flagDefaults = flagCount > 0 ? new bool[flagCount] : [];
+        _flagValues = flagCount > 0 ? new bool[flagCount] : [];
+
+        var intCount = jobPlan?.Ints.Count ?? 0;
+        _intIndexByName = new Dictionary<string, int>(intCount, StringComparer.Ordinal);
+        _intNames = intCount > 0 ? new string[intCount] : [];
+        _intDefaults = intCount > 0 ? new long[intCount] : [];
+        _intValues = intCount > 0 ? new long[intCount] : [];
+
+        _variablesMirror = new Dictionary<string, TimelineValue>(flagCount + intCount, StringComparer.Ordinal);
+
+        if (jobPlan is not null)
+        {
+            for (var i = 0; i < flagCount; i++)
+            {
+                var flag = jobPlan.Flags[i];
+                _flagIndexByName[flag.Name] = i;
+                _flagNames[i] = flag.Name;
+                _flagDefaults[i] = flag.DefaultValue;
+                _flagValues[i] = flag.DefaultValue;
+                _variablesMirror[flag.Name] = TimelineValue.FromBool(flag.DefaultValue);
+            }
+
+            for (var i = 0; i < intCount; i++)
+            {
+                var intState = jobPlan.Ints[i];
+                _intIndexByName[intState.Name] = i;
+                _intNames[i] = intState.Name;
+                _intDefaults[i] = intState.DefaultValue;
+                _intValues[i] = intState.DefaultValue;
+                _variablesMirror[intState.Name] = TimelineValue.FromInt64(intState.DefaultValue);
+            }
+        }
     }
 
     /// <summary>使用工厂创建脚本实例；若构造阶段抛异常则立即触发熔断（1 次初始化异常即停用脚本）。</summary>
     public static TimelineScriptHost CreateWithInitializer(
-        Func<ITimelineScript> factory,
+        Func<ITimelineJobScript> factory,
         TimelineSchedule? schedule,
-        IReadOnlySet<string> declaredVariables,
         IReadOnlySet<string> mutationKeys,
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
@@ -160,11 +210,11 @@ public sealed class TimelineScriptHost : IDisposable
         try
         {
             var script = factory();
-            return new TimelineScriptHost([script], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
+            return new TimelineScriptHost(null, [script], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
         }
         catch (Exception ex)
         {
-            var host = new TimelineScriptHost([], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
+            var host = new TimelineScriptHost(null, [], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, warn, commandSpecs);
             host.Trip($"initialization exception ({ex.GetType().Name}: {ex.Message})");
             return host;
         }
@@ -174,7 +224,6 @@ public sealed class TimelineScriptHost : IDisposable
     public static TimelineScriptHost CreateTripped(
         string reason,
         TimelineSchedule? schedule,
-        IReadOnlySet<string> declaredVariables,
         IReadOnlySet<string> mutationKeys,
         IReadOnlySet<string> commandNames,
         IReadOnlySet<string> hotkeyKeys,
@@ -182,7 +231,7 @@ public sealed class TimelineScriptHost : IDisposable
         Action<string>? logWarning = null,
         IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
     {
-        var host = new TimelineScriptHost([], schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, logInfo, logWarning, commandSpecs);
+        var host = new TimelineScriptHost(null, [], null, schedule, mutationKeys, commandNames, hotkeyKeys, logInfo, logWarning, commandSpecs);
         host.Trip(reason);
         return host;
     }
@@ -194,10 +243,10 @@ public sealed class TimelineScriptHost : IDisposable
     public string? TripReason => _tripReason;
 
     /// <summary>脚本扩展当前是否仍处于可用状态。</summary>
-    public bool IsActive => !_tripped && !_disposed && ScriptCount > 0;
+    public bool IsActive => !_tripped && !_disposed && HasActiveBacking;
 
-    /// <summary>当前缓冲待写入的变量变更数。</summary>
-    public IReadOnlyList<(string Name, TimelineValue Value)> PendingVariables => _pendingVariables;
+    /// <summary>当前 run 标志与整数状态的只读镜像（供诊断与测试读取）。</summary>
+    public IReadOnlyDictionary<string, TimelineValue> Variables => _variablesMirror;
 
     /// <summary>当前缓冲待执行的设置变更列表。</summary>
     public IReadOnlyList<string> PendingMutations => _pendingMutations;
@@ -211,24 +260,62 @@ public sealed class TimelineScriptHost : IDisposable
     /// <summary>当前缓冲待触发的热键列表。</summary>
     public IReadOnlyList<string> PendingHotkeys => _pendingHotkeys;
 
-    /// <summary>当前缓冲待更新的爆发暂缓标志（null 表示本帧未修改）。</summary>
+    /// <summary>当前缓冲待更新的爆发暂缓标志（null 表示本帧未请求更改）。</summary>
     public bool? PendingBurstHold => _pendingBurstHold;
 
-    private int ScriptCount => _compiled is not null ? _compiled.Scripts.Count : _directScripts.Length;
+    /// <summary>当前缓冲爆发暂缓的最大持续毫秒数。</summary>
+    public long PendingBurstMaxDurationMs => _pendingBurstMaxDurationMs;
 
-    private ITimelineScript GetScript(int index) =>
-        _compiled is not null ? _compiled.Scripts[index] : _directScripts[index];
+    /// <summary>当前缓冲爆发暂缓是否绑定阶段边界。</summary>
+    public bool PendingBurstPhaseBound => _pendingBurstPhaseBound;
+
+    /// <summary>当前帧上下文实例（仅供受控回调与单元测试只读/写入）。</summary>
+    internal ITimelineJobContext Context => _context;
+
+    private bool HasActiveBacking =>
+        (_compiled is not null && _compiled.Scripts.Count > 0)
+        || _directScripts.Length > 0
+        || _jobPlan is not null;
+
+    /// <summary>与解释器 <see cref="TimelineInterpreter.RunGeneration"/> 对齐：代次变化时将全部 Flag/Int 复位回声明默认值。</summary>
+    internal void SyncRun(long runGeneration)
+    {
+        if (_syncedRunGeneration == runGeneration)
+            return;
+        _syncedRunGeneration = runGeneration;
+        ResetRun();
+    }
+
+    /// <summary>将全部声明的标志/整数复位回默认值并清空未消费的输出缓冲（不重置熔断器状态）。</summary>
+    public void ResetRun()
+    {
+        for (var i = 0; i < _flagValues.Length; i++)
+        {
+            var value = _flagDefaults[i];
+            _flagValues[i] = value;
+            _variablesMirror[_flagNames[i]] = TimelineValue.FromBool(value);
+        }
+
+        for (var i = 0; i < _intValues.Length; i++)
+        {
+            var value = _intDefaults[i];
+            _intValues[i] = value;
+            _variablesMirror[_intNames[i]] = TimelineValue.FromInt64(value);
+        }
+
+        ClearBufferedOutputs();
+    }
 
     /// <summary>开始一帧的脚本上下文与耗时计数。</summary>
     public void BeginFrame(
         in CombatFrame frame,
         TimelinePhaseState phaseState,
-        IReadOnlyDictionary<string, TimelineValue>? variables = null,
-        ITimelineFactSource? facts = null)
+        ITimelineFactSource? facts = null,
+        Dictionary<string, TimelineValue>? variableMirror = null)
     {
         _currentPhaseState = phaseState;
-        _currentVariables = variables;
         _currentFacts = facts;
+        _externalVariablesMirror = variableMirror;
         _currentSampledAtMs = frame.Header.SampledAtMs;
         _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
         _currentFrameTicks = 0;
@@ -241,72 +328,14 @@ public sealed class TimelineScriptHost : IDisposable
         if (!_inFrame)
             return;
         _inFrame = false;
+        _externalVariablesMirror = null;
         EvaluateFrameDuration(_currentFrameTicks);
     }
 
-    /// <summary>触发 <see cref="ITimelineScript.OnFightStart"/>。</summary>
-    public void OnFightStart()
+    /// <summary>以零分配与异常/耗时熔断守卫调用 <c>Run</c> 一次性回调。</summary>
+    public void InvokeActionCallback(TimelineActionCallback callback, in CombatFrame frame)
     {
-        if (!IsActive)
-            return;
-
-        _inFight = true;
-        var count = ScriptCount;
-        for (var i = 0; i < count; i++)
-        {
-            if (!IsActive)
-                return;
-            var script = GetScript(i);
-            var start = Stopwatch.GetTimestamp();
-            try
-            {
-                script.OnFightStart(_context);
-                _consecutiveExceptions = 0;
-            }
-            catch (Exception ex)
-            {
-                HandleCallbackException(script, "OnFightStart", ex);
-            }
-            finally
-            {
-                _currentFrameTicks += Stopwatch.GetTimestamp() - start;
-            }
-        }
-    }
-
-    /// <summary>触发 <see cref="ITimelineScript.OnPhaseEnter"/>。</summary>
-    public void OnPhaseEnter(string phaseId)
-    {
-        if (!IsActive || string.IsNullOrEmpty(phaseId))
-            return;
-
-        var count = ScriptCount;
-        for (var i = 0; i < count; i++)
-        {
-            if (!IsActive)
-                return;
-            var script = GetScript(i);
-            var start = Stopwatch.GetTimestamp();
-            try
-            {
-                script.OnPhaseEnter(phaseId, _context);
-                _consecutiveExceptions = 0;
-            }
-            catch (Exception ex)
-            {
-                HandleCallbackException(script, "OnPhaseEnter", ex);
-            }
-            finally
-            {
-                _currentFrameTicks += Stopwatch.GetTimestamp() - start;
-            }
-        }
-    }
-
-    /// <summary>触发 <see cref="ITimelineScript.OnFrame"/>。</summary>
-    public void OnFrame(in CombatFrame frame)
-    {
-        if (!IsActive)
+        if (!IsActive || callback is null)
             return;
 
         var standaloneFrame = !_inFrame;
@@ -317,134 +346,81 @@ public sealed class TimelineScriptHost : IDisposable
             _currentFrameTicks = 0;
         }
 
-        var count = ScriptCount;
-        for (var i = 0; i < count; i++)
+        var start = Stopwatch.GetTimestamp();
+        try
         {
-            if (!IsActive)
-                break;
-            var script = GetScript(i);
-            var start = Stopwatch.GetTimestamp();
-            try
-            {
-                script.OnFrame(in frame, _context);
-                _consecutiveExceptions = 0;
-            }
-            catch (Exception ex)
-            {
-                HandleCallbackException(script, "OnFrame", ex);
-            }
-            finally
-            {
-                _currentFrameTicks += Stopwatch.GetTimestamp() - start;
-            }
+            callback(in frame, _context);
+            _consecutiveExceptions = 0;
         }
-
-        if (standaloneFrame && IsActive)
-            EvaluateFrameDuration(_currentFrameTicks);
-    }
-
-    /// <summary>触发 <see cref="ITimelineScript.OnFightEnd"/>（仅在曾进入战斗时调用）。</summary>
-    public void OnFightEnd()
-    {
-        if (!_inFight)
-            return;
-        _inFight = false;
-
-        if (!IsActive)
-            return;
-
-        var count = ScriptCount;
-        for (var i = 0; i < count; i++)
+        catch (Exception ex)
         {
-            if (!IsActive)
-                return;
-            var script = GetScript(i);
-            var start = Stopwatch.GetTimestamp();
-            try
-            {
-                script.OnFightEnd(_context);
-                _consecutiveExceptions = 0;
-            }
-            catch (Exception ex)
-            {
-                HandleCallbackException(script, "OnFightEnd", ex);
-            }
-            finally
-            {
-                _currentFrameTicks += Stopwatch.GetTimestamp() - start;
-            }
+            HandleCallbackException(callback.Method.DeclaringType?.Name ?? "<script>", callback.Method.Name, ex);
+        }
+        finally
+        {
+            _currentFrameTicks += Stopwatch.GetTimestamp() - start;
+            if (standaloneFrame && IsActive)
+                EvaluateFrameDuration(_currentFrameTicks);
         }
     }
 
-    /// <summary>求值声明式时间轴中的脚本条件节点；未加载或已熔断时返回 <see cref="TimelineTruth.Unknown"/>。</summary>
-    public TimelineTruth EvaluateCondition(string name, in CombatFrame frame)
+    /// <summary>以零分配与异常/耗时熔断守卫调用 <c>Poll</c> 轮询回调；返回是否已满足完成条件。</summary>
+    public bool InvokePollingCallback(TimelinePollingCallback callback, in CombatFrame frame)
     {
-        if (!IsActive || string.IsNullOrWhiteSpace(name))
-            return TimelineTruth.Unknown;
+        if (!IsActive || callback is null)
+            return false;
 
-        var count = ScriptCount;
-        var anyEvaluated = false;
-        for (var i = 0; i < count; i++)
+        var standaloneFrame = !_inFrame;
+        if (standaloneFrame)
         {
-            if (!IsActive)
-                return TimelineTruth.Unknown;
-            var script = GetScript(i);
-            var start = Stopwatch.GetTimestamp();
-            try
-            {
-                var result = script.EvaluateCondition(name, in frame, _context);
-                _consecutiveExceptions = 0;
-                anyEvaluated = true;
-                if (result)
-                    return TimelineTruth.True;
-            }
-            catch (Exception ex)
-            {
-                HandleCallbackException(script, "EvaluateCondition", ex);
-                return TimelineTruth.Unknown;
-            }
-            finally
-            {
-                _currentFrameTicks += Stopwatch.GetTimestamp() - start;
-            }
+            _currentSampledAtMs = frame.Header.SampledAtMs;
+            _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+            _currentFrameTicks = 0;
         }
 
-        return anyEvaluated ? TimelineTruth.False : TimelineTruth.Unknown;
+        var start = Stopwatch.GetTimestamp();
+        try
+        {
+            var done = callback(in frame, _context);
+            _consecutiveExceptions = 0;
+            return done;
+        }
+        catch (Exception ex)
+        {
+            HandleCallbackException(callback.Method.DeclaringType?.Name ?? "<script>", callback.Method.Name, ex);
+            return false;
+        }
+        finally
+        {
+            _currentFrameTicks += Stopwatch.GetTimestamp() - start;
+            if (standaloneFrame && IsActive)
+                EvaluateFrameDuration(_currentFrameTicks);
+        }
     }
 
-    /// <summary>执行声明式时间轴中的脚本动作节点。</summary>
-    public void ExecuteAction(string name, in CombatFrame frame)
+    /// <summary>消费本帧缓冲的爆发控制请求（供解释器接管有限租约与阶段边界）。</summary>
+    internal bool TryConsumePendingBurstHold(out bool hold, out long maxDurationMs, out bool phaseBound)
     {
-        if (!IsActive || string.IsNullOrWhiteSpace(name))
-            return;
-
-        var count = ScriptCount;
-        for (var i = 0; i < count; i++)
+        if (_pendingBurstHold is not { } pending)
         {
-            if (!IsActive)
-                return;
-            var script = GetScript(i);
-            var start = Stopwatch.GetTimestamp();
-            try
-            {
-                script.ExecuteAction(name, in frame, _context);
-                _consecutiveExceptions = 0;
-            }
-            catch (Exception ex)
-            {
-                HandleCallbackException(script, "ExecuteAction", ex);
-            }
-            finally
-            {
-                _currentFrameTicks += Stopwatch.GetTimestamp() - start;
-            }
+            hold = false;
+            maxDurationMs = 0;
+            phaseBound = false;
+            return false;
         }
+
+        hold = pending;
+        maxDurationMs = _pendingBurstMaxDurationMs;
+        phaseBound = _pendingBurstPhaseBound;
+        _pendingBurstHold = null;
+        _pendingBurstMaxDurationMs = 0;
+        _pendingBurstPhaseBound = false;
+        return true;
     }
 
     /// <summary>清空本帧已消费的缓冲输出（不释放集合容量以保持零分配）。</summary>
     public void ClearBufferedOutputs()
     {
-        _pendingVariables.Clear();
         _pendingMutations.Clear();
         _pendingCommands.Clear();
         _pendingCommandCalls.Clear();
@@ -453,6 +429,8 @@ public sealed class TimelineScriptHost : IDisposable
         _commandArgPoolUsed = 0;
         _pendingHotkeys.Clear();
         _pendingBurstHold = null;
+        _pendingBurstMaxDurationMs = 0;
+        _pendingBurstPhaseBound = false;
     }
 
     /// <inheritdoc />
@@ -461,11 +439,10 @@ public sealed class TimelineScriptHost : IDisposable
         if (_disposed)
             return;
 
-        OnFightEnd();
         _disposed = true;
         ClearBufferedOutputs();
-        _currentVariables = null;
         _currentFacts = null;
+        _externalVariablesMirror = null;
 
         Array.Clear(_directScripts);
         _directScripts = [];
@@ -475,10 +452,9 @@ public sealed class TimelineScriptHost : IDisposable
         compiled?.Dispose();
     }
 
-    private void HandleCallbackException(ITimelineScript script, string methodName, Exception ex)
+    private void HandleCallbackException(string scriptName, string methodName, Exception ex)
     {
         _consecutiveExceptions++;
-        var scriptName = script.GetType().Name;
         _logWarning($"Timeline script '{scriptName}.{methodName}' threw {ex.GetType().Name}: {ex.Message}");
         if (_consecutiveExceptions >= MaxConsecutiveExceptions)
             Trip($"consecutive exceptions ({_consecutiveExceptions}) in '{scriptName}.{methodName}'");
@@ -552,18 +528,28 @@ public sealed class TimelineScriptHost : IDisposable
         return true;
     }
 
-    private sealed class ScriptContext(TimelineScriptHost host) : ITimelineScriptContext
+    private sealed class JobContext(TimelineScriptHost host) : ITimelineJobContext
     {
         public TimelinePhaseState PhaseState => host._currentPhaseState;
         public TimelineSchedule? Schedule => host._schedule;
         public long CombatElapsedMs => host._currentCombatElapsedMs;
 
-        public bool TryGetVariable(string name, out TimelineValue value)
+        public bool GetFlag(string name)
         {
-            if (host._currentVariables is not null && !string.IsNullOrEmpty(name))
-                return host._currentVariables.TryGetValue(name, out value);
-            value = default;
+            if (!string.IsNullOrEmpty(name) && host._flagIndexByName.TryGetValue(name, out var idx))
+                return host._flagValues[idx];
+
+            host.LogRateLimited(warning: true, $"Dropped undeclared flag read '{name}'.");
             return false;
+        }
+
+        public long GetInt(string name)
+        {
+            if (!string.IsNullOrEmpty(name) && host._intIndexByName.TryGetValue(name, out var idx))
+                return host._intValues[idx];
+
+            host.LogRateLimited(warning: true, $"Dropped undeclared int read '{name}'.");
+            return 0L;
         }
 
         public bool TryGetFact(string name, out TimelineValue value)
@@ -574,24 +560,34 @@ public sealed class TimelineScriptHost : IDisposable
             return false;
         }
 
-        public void SetVariable(string name, TimelineValue value)
+        public void SetFlag(string name, bool value)
         {
-            if (string.IsNullOrWhiteSpace(name) || !host._declaredVariables.Contains(name))
+            if (string.IsNullOrEmpty(name) || !host._flagIndexByName.TryGetValue(name, out var idx))
             {
-                host.LogRateLimited(warning: true, $"Dropped undeclared variable write '{name}'.");
+                host.LogRateLimited(warning: true, $"Dropped undeclared flag write '{name}'.");
                 return;
             }
-            host._pendingVariables.Add((name, value));
+
+            host._flagValues[idx] = value;
+            var tv = TimelineValue.FromBool(value);
+            host._variablesMirror[name] = tv;
+            if (host._externalVariablesMirror is not null)
+                host._externalVariablesMirror[name] = tv;
         }
 
-        public void ApplyMutation(string mutationKey)
+        public void SetInt(string name, long value)
         {
-            if (string.IsNullOrWhiteSpace(mutationKey) || !host._mutationKeys.Contains(mutationKey))
+            if (string.IsNullOrEmpty(name) || !host._intIndexByName.TryGetValue(name, out var idx))
             {
-                host.LogRateLimited(warning: true, $"Dropped undeclared mutation '{mutationKey}'.");
+                host.LogRateLimited(warning: true, $"Dropped undeclared int write '{name}'.");
                 return;
             }
-            host._pendingMutations.Add(mutationKey);
+
+            host._intValues[idx] = value;
+            var tv = TimelineValue.FromInt64(value);
+            host._variablesMirror[name] = tv;
+            if (host._externalVariablesMirror is not null)
+                host._externalVariablesMirror[name] = tv;
         }
 
         public void InvokeCommand(string commandName)
@@ -689,6 +685,49 @@ public sealed class TimelineScriptHost : IDisposable
             host._pendingCommands.Add(commandName);
             host._pendingCommandCalls.Add(new TimelineScriptCommandCall(commandName, argMap));
         }
+
+        public void ApplyMutation(string mutationKey)
+        {
+            if (string.IsNullOrWhiteSpace(mutationKey) || !host._mutationKeys.Contains(mutationKey))
+            {
+                host.LogRateLimited(warning: true, $"Dropped undeclared mutation '{mutationKey}'.");
+                return;
+            }
+            host._pendingMutations.Add(mutationKey);
+        }
+
+        public void InvokeHotkey(string hotkeyKey)
+        {
+            if (string.IsNullOrWhiteSpace(hotkeyKey) || !host._hotkeyKeys.Contains(hotkeyKey))
+            {
+                host.LogRateLimited(warning: true, $"Dropped undeclared hotkey '{hotkeyKey}'.");
+                return;
+            }
+            host._pendingHotkeys.Add(hotkeyKey);
+        }
+
+        public void HoldBurst(long maxDurationMs = 60_000, bool phaseBound = false)
+        {
+            if (maxDurationMs <= 0)
+            {
+                host.LogRateLimited(warning: true, $"Dropped HoldBurst with non-positive duration {maxDurationMs}ms.");
+                return;
+            }
+            host._pendingBurstHold = true;
+            host._pendingBurstMaxDurationMs = maxDurationMs;
+            host._pendingBurstPhaseBound = phaseBound;
+        }
+
+        public void ReleaseBurst()
+        {
+            host._pendingBurstHold = false;
+            host._pendingBurstMaxDurationMs = 0;
+            host._pendingBurstPhaseBound = false;
+        }
+
+        public void LogInfo(string message) => host.LogRateLimited(warning: false, message);
+
+        public void LogWarning(string message) => host.LogRateLimited(warning: true, message);
 
         private Dictionary<string, TimelineValue> RentCommandArgMap(int minCapacity)
         {
@@ -823,21 +862,5 @@ public sealed class TimelineScriptHost : IDisposable
             }
             return null;
         }
-
-        public void InvokeHotkey(string hotkeyKey)
-        {
-            if (string.IsNullOrWhiteSpace(hotkeyKey) || !host._hotkeyKeys.Contains(hotkeyKey))
-            {
-                host.LogRateLimited(warning: true, $"Dropped undeclared hotkey '{hotkeyKey}'.");
-                return;
-            }
-            host._pendingHotkeys.Add(hotkeyKey);
-        }
-
-        public void SetBurstHold(bool hold) => host._pendingBurstHold = hold;
-
-        public void LogInfo(string message) => host.LogRateLimited(warning: false, message);
-
-        public void LogWarning(string message) => host.LogRateLimited(warning: true, message);
     }
 }

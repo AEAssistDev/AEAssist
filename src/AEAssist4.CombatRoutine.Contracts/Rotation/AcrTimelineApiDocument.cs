@@ -232,15 +232,22 @@ public sealed record AcrTimelineApiDocument(
 
     private void AppendScriptTemplate(StringBuilder sb)
     {
-        sb.Append("## Minimal `ITimelineScript` Template\n\n");
+        sb.Append("## Minimal `ITimelineJobScript` Template\n\n");
         sb.Append("```csharp\n");
         sb.Append("using AEAssist4.CombatRoutine.Contracts;\n\n");
         sb.Append("namespace TimelineScripts;\n\n");
-        sb.Append("public sealed class EncounterScript : ITimelineScript\n");
+        sb.Append("public sealed class EncounterScript : ITimelineJobScript\n");
         sb.Append("{\n");
-        sb.Append("    public void OnFightStart(ITimelineScriptContext context) { }\n\n");
-        sb.Append("    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }\n\n");
-        sb.Append("    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)\n");
+        sb.Append("    public void Configure(ITimelineJobPlan plan)\n");
+        sb.Append("    {\n");
+        sb.Append("        plan.Phases(\"p1\");\n");
+        sb.Append("        plan.OnMechanic(\"p1\", 10001).Run(OnCustomCheck);\n");
+        if (Commands.Count > 0)
+        {
+            sb.Append("        // plan.OnMechanic(\"p1\", 10001, leadMs: 2000).").Append(BuildUseCommandSnippet(Commands[0])).Append(";\n");
+        }
+        sb.Append("    }\n\n");
+        sb.Append("    private static void OnCustomCheck(in CombatFrame frame, ITimelineJobContext context)\n");
         sb.Append("    {\n");
         if (Facts.Count > 0)
         {
@@ -253,11 +260,7 @@ public sealed record AcrTimelineApiDocument(
         {
             sb.Append("        // ").Append(BuildInvokeSnippet(Commands[0])).Append('\n');
         }
-        sb.Append("    }\n\n");
-        sb.Append("    public void OnFightEnd(ITimelineScriptContext context) { }\n\n");
-        sb.Append("    public bool EvaluateCondition(string name, in CombatFrame frame, ITimelineScriptContext context)\n");
-        sb.Append("        => false;\n\n");
-        sb.Append("    public void ExecuteAction(string name, in CombatFrame frame, ITimelineScriptContext context) { }\n");
+        sb.Append("    }\n");
         sb.Append("}\n");
         sb.Append("```\n\n");
     }
@@ -442,6 +445,23 @@ public sealed record AcrTimelineApiDocument(
                 : p with { AllowedValues = Array.AsReadOnly(p.AllowedValues.OrderBy(static v => v, StringComparer.Ordinal).ToArray()) })
             .ToArray();
         return spec with { Parameters = Array.AsReadOnly(normalizedParams) };
+    }
+
+    private static string BuildUseCommandSnippet(AcrTimelineApiCommand cmd)
+    {
+        var escapedName = EscapeCSharpString(cmd.Name);
+        var parameters = cmd.Spec?.Parameters;
+        if (parameters is null || parameters.Count == 0)
+            return $"UseCommand(\"{escapedName}\")";
+
+        if (parameters.Count == 1)
+        {
+            var p = parameters[0];
+            return $"UseCommand(\"{escapedName}\", \"{EscapeCSharpString(p.Name)}\", {FormatTimelineValueCSharp(p)})";
+        }
+
+        var args = string.Join(", ", parameters.Select(static p => $"(\"{EscapeCSharpString(p.Name)}\", {FormatTimelineValueCSharp(p)})"));
+        return $"UseCommand(\"{escapedName}\", {args})";
     }
 
     private static string BuildInvokeSnippet(AcrTimelineApiCommand cmd)

@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.bard",
+  "id": "uwu-bard",
+  "title": "绝神兵 · 诗人 (ai.bard)",
+  "territoryId": 777,
+  "encounterId": "uwu",
+  "encounterHash": "f1b00b5d159c3f2b",
+  "scripts": [
+    "scripts/P1_Garuda.cs",
+    "scripts/P2_Ifrit.cs",
+    "scripts/P3_Titan.cs",
+    "scripts/P4_P6_UltimaEarly.cs",
+    "scripts/P7_P9_UltimaFinale.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-pilot",
+      "claim": "UWU Bard multi-script pilot covering P1-P9 with 90s Troubadour / 120s Nature's Minne / 120s Arm's Length cooldown reachability, conditional P3 injured Tumult mitigation, and P8 unordered primal roulette flag guard.",
+      "sources": [
+        "acr/config/timelines/_baseline/guides/ai.bard.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json"
+      ]
+    }
+  ]
+}

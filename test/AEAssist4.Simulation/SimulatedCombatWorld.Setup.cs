@@ -163,6 +163,9 @@ public sealed partial class SimulatedCombatWorld
         _comboActionId = 0;
         _comboExpiresAtMs = 0;
         _pendingAction = null;
+        _pendingFrameEventCount = 0;
+        _npcCastCount = 0;
+        _npcCastGeneration = 0;
         ClearQueue();
         ClearEvents();
         // `_actionSequence` 保持单调递增（帧侧事件分区依赖相对增量判断）。
@@ -318,8 +321,70 @@ public sealed partial class SimulatedCombatWorld
         _hasObservation = true;
     }
 
-    public void SetEntities(ReadOnlySpan<SimEntity> entities) =>
+    public void SetEntities(ReadOnlySpan<SimEntity> entities)
+    {
+        EmitNpcEntityCastDiffs(entities);
         _entityCount = CopyInto(entities, _entities, nameof(entities), "实体表");
+    }
+
+    private void EmitNpcEntityCastDiffs(ReadOnlySpan<SimEntity> nextEntities)
+    {
+        for (var index = 0; index < nextEntities.Length; index++)
+        {
+            var next = nextEntities[index].Snapshot;
+            if (next.ObjectId == _player.ObjectId)
+                continue;
+
+            var prevIndex = IndexOfEntity(next.ObjectId);
+            if (prevIndex >= 0)
+            {
+                var prev = _entities[prevIndex].Snapshot;
+                if (prev is { IsCasting: true, CastActionId: > 0 and var prevAction }
+                    && (next.IsCasting != true || next.CastActionId != prevAction))
+                {
+                    CancelNpcCastInternal(next.ObjectId, emitEvent: false);
+                    EmitFrameEvent(
+                        next.IsDead == true ? CombatEventKind.CastCancelled : CombatEventKind.CastFinished,
+                        next.ObjectId,
+                        prevAction,
+                        prev.CastTargetObjectId);
+                }
+
+                if (next is { IsCasting: true, CastActionId: > 0 and var nextAction }
+                    && (prev.IsCasting != true || prev.CastActionId != nextAction))
+                {
+                    EmitFrameEvent(CombatEventKind.CastStarted, next.ObjectId, nextAction, next.CastTargetObjectId);
+                }
+            }
+            else if (next is { IsCasting: true, CastActionId: > 0 and var newAction })
+            {
+                EmitFrameEvent(CombatEventKind.CastStarted, next.ObjectId, newAction, next.CastTargetObjectId);
+            }
+        }
+
+        for (var prevIndex = 0; prevIndex < _entityCount; prevIndex++)
+        {
+            var prev = _entities[prevIndex].Snapshot;
+            if (prev.ObjectId == _player.ObjectId || prev.IsCasting != true || prev.CastActionId is not (> 0 and var prevAction))
+                continue;
+
+            var stillPresent = false;
+            for (var index = 0; index < nextEntities.Length; index++)
+            {
+                if (nextEntities[index].Snapshot.ObjectId == prev.ObjectId)
+                {
+                    stillPresent = true;
+                    break;
+                }
+            }
+
+            if (!stillPresent)
+            {
+                CancelNpcCastInternal(prev.ObjectId, emitEvent: false);
+                EmitFrameEvent(CombatEventKind.CastCancelled, prev.ObjectId, prevAction, prev.CastTargetObjectId);
+            }
+        }
+    }
 
     public void SetParty(ReadOnlySpan<PartyMemberSnapshot> party)
     {
@@ -329,6 +394,7 @@ public sealed partial class SimulatedCombatWorld
 
     public void SetStatuses(ReadOnlySpan<StatusSnapshot> statuses)
     {
+        EmitStatusSnapshotDiffs(statuses);
         _statusCount = CopyInto(statuses, _statuses, nameof(statuses), "状态表");
         // 铺进来的状态同样要进事件账：给它一个实例号与绝对到期时刻，并排到期边。
         // 剩余时长读不到（null）表示"不知道什么时候到期"，不排到期。
@@ -343,6 +409,51 @@ public sealed partial class SimulatedCombatWorld
                 InstanceId = ++_nextStatusInstance
             };
             ScheduleStatusEvents(index);
+        }
+    }
+
+    private void EmitStatusSnapshotDiffs(ReadOnlySpan<StatusSnapshot> nextStatuses)
+    {
+        for (var prevIndex = 0; prevIndex < _statusCount; prevIndex++)
+        {
+            var prev = _statuses[prevIndex];
+            var found = false;
+            for (var index = 0; index < nextStatuses.Length; index++)
+            {
+                if (nextStatuses[index].TargetObjectId == prev.TargetObjectId
+                    && nextStatuses[index].StatusId == prev.StatusId)
+                {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found)
+            {
+                EmitFrameEvent(
+                    CombatEventKind.StatusRemoved,
+                    prev.SourceObjectId ?? 0UL,
+                    prev.StatusId,
+                    prev.TargetObjectId,
+                    prev.Stacks is > 0 ? prev.Stacks.Value : 1u);
+            }
+        }
+
+        for (var index = 0; index < nextStatuses.Length; index++)
+        {
+            var next = nextStatuses[index];
+            var prevIndex = IndexOfStatus(_statuses, _statusCount, next.TargetObjectId, next.StatusId);
+            uint nextStacks = next.Stacks is > 0 ? next.Stacks.Value : 1u;
+            uint prevStacks = prevIndex >= 0 ? (_statuses[prevIndex].Stacks is > 0 ? _statuses[prevIndex].Stacks!.Value : 1u) : 0u;
+            if (prevIndex < 0 || nextStacks != prevStacks)
+            {
+                EmitFrameEvent(
+                    CombatEventKind.StatusApplied,
+                    next.SourceObjectId ?? 0UL,
+                    next.StatusId,
+                    next.TargetObjectId,
+                    nextStacks);
+            }
         }
     }
 
@@ -633,7 +744,10 @@ public sealed partial class SimulatedCombatWorld
             if (hp == 0)
             {
                 if (objectId != _player.ObjectId)
+                {
+                    CancelNpcCastInternal(objectId, emitEvent: true);
                     RemoveStatusesForTarget(objectId);
+                }
                 MarkTimelineTargetDead(objectId);
             }
             applied = true;

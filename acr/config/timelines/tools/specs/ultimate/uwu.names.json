@@ -1,6 +1,8 @@
 {
-  "_source": "家长会三段（风/火/土）在游戏 Action 表里没有条目，FFLogs 只能落成 unknown_2cd3/2cd4/2cd5；名字按人工白轴『三运 / 家长会』分支补全（见 specs/ultimate/uwu.phases.json 的 p7 rationale）。461 在游戏表里也没有中文名，日志里是日文台词『イフリート：炎獄の楔召喚』，人工白轴把同一句当作『炎狱之楔召唤』检查点。",
+  "_source": "家长会三段（风/火/土）在游戏 Action 表里没有条目，FFLogs 只能落成 unknown_2cd3/2cd4/2cd5；名字按人工白轴『三运 / 家长会』分支补全（见 specs/ultimate/uwu.phases.json）。461 在游戏表里没有中文名，日志里是日文台词『イフリート：炎獄の楔召喚』，人工白轴当作『炎狱之楔召唤』。11148（unknown_2b8c）与 11154（unknown_2b92）为 P9 狂暴序列起始与狂暴点名（EnrageSequenceStart / EnrageSelectVictim），由 40 场 resampled 日志中 8734 停战后动作与 2000398 逐人点名致死实证确认。",
   "461": "炎狱之楔召唤",
+  "11148": "狂暴开始",
+  "11154": "狂暴点名",
   "11475": "家长会·风",
   "11476": "家长会·火",
   "11477": "家长会·土"

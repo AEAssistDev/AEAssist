@@ -51,16 +51,24 @@ Allowed properties per phase:
 | `transitions` | `Transition[]` | `{ targetPhaseId, trigger, priority?, entryOffsetMs? }`. Highest priority first, declaration order for ties. Keep recovery/checkpoint edges below the typical path used by job planning. `entryOffsetMs` (0..2147483647, default 0) sets elapsed time **on arrival**, not a delay. Nonzero offsets change the schedule fingerprint and require an updated host. |
 | `syncPoints` | `SyncPoint[]` | `{ expectedOffsetMs, windowBeforeMs?, windowAfterMs?, trigger }` |
 | `reentrant` | `bool` | `true` allows re-entering the phase (e.g., unordered phase pools) |
+| `expectedDurationMs` | `long?` | Optional expected/median phase duration in milliseconds (must be `> 0`), used by `PhaseGraphNavigator`, `JobTimelineGenerator`, `L3`, and `L5` |
 
 ## Trigger Kinds (`trigger.kind`, max nesting depth `16`)
 
 - `time`: `{ "kind": "time", "atMs": <long>=0 }`
 - `hp-below`: `{ "kind": "hp-below", "hpPercent": <0..100], "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
-- `ability-cast`: `{ "kind": "ability-cast", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }`
+- `ability-cast`: `{ "kind": "ability-cast", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64>, "stage"?: "start"|"finish" }`
 - `action-effect`: `{ "kind": "action-effect", "actionId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }` (`occurrence` counts that action's casts/effects since entering the current phase; default `1`)
 - `actor-spawn`: `{ "kind": "actor-spawn", "nameId"?: <uint>, "entityDataId"?: <uint> }` (at least one of `nameId > 0` or `entityDataId > 0` is required)
+- `actor-despawn`: `{ "kind": "actor-despawn", "nameId"?: <uint>, "entityDataId"?: <uint>, "allCleared"?: <bool> }`
 - `targetable-changed`: `{ "kind": "targetable-changed", "targetable": <bool>, "entityDataId"?: <uint>, "bnpcNameId"?: <uint> }`
-- `voice-line`: `{ "kind": "voice-line", "text": "<string>" }`
+- `voice-line`: `{ "kind": "voice-line", "text"?: "<string>", "yellId"?: <uint> }` (at least one of `text` or `yellId > 0` is required)
+- `status-changed`: `{ "kind": "status-changed", "statusId": <uint>0, "gained"?: <bool>, "minStacks"?: <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }`
+- `headmarker`: `{ "kind": "headmarker", "iconId": <uint>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }`
+- `tether`: `{ "kind": "tether", "tetherId": <uint>0, "active"?: <bool>, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }`
+- `map-effect`: `{ "kind": "map-effect", "index": <byte>, "state": <uint>, "occurrence"?: <1..64> }`
+- `director-update`: `{ "kind": "director-update", "updateId": <uint>0, "param1"?: <uint>, "occurrence"?: <1..64> }`
+- `action-timeline`: `{ "kind": "action-timeline", "timelineId": <ushort>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }`
 - `variable`: `{ "kind": "variable", "variableName": "<string>", "variableValue"?: <scalar|null> }`
 - `any` / `all`: `{ "kind": "any"|"all", "children"|"triggers": [ <Trigger>, ... ] }` (non-empty array)
 

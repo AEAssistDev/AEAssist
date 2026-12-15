@@ -1,14 +1,14 @@
 using System.Numerics;
-using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
+using AEAssist4.Timeline.Scripting;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 宿主运行时回归测试：覆盖 <see cref="EncounterPhaseTracker"/>（转移、边沿、SyncPoints 校准、复位与零分配）、
-/// 条件求值、<see cref="TimelineJobLowering"/> 确定性下沉与 <see cref="AcrCapabilityExporter"/>。
+/// 宿主运行时回归测试：覆盖 <see cref="EncounterPhaseTracker"/>（转移、边沿、SyncPoints 校准、自动 <c>done_&lt;phaseId&gt;</c> 已访问追踪、复位与零分配）、
+/// 阶段恢复跳过过期机制、容量上限及 <see cref="AcrCapabilityExporter"/>。
 /// </summary>
 public sealed class EncounterPhaseTrackerAndConditionsTests
 {
@@ -248,7 +248,59 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
     }
 
     [Fact]
-    public void PhaseTrackerAndConditionEvaluatorAllocateZeroBytesInSteadyState()
+    public void PhaseTrackerAutoTracksVisitedPhasesForUnorderedPoolAndHonorsExplicitOverride()
+    {
+        var graph = new TimelinePhaseGraph("hub",
+        [
+            new("hub", "Hub", null, [], [],
+            [
+                new("end", TimelinePhaseTrigger.All([
+                    TimelinePhaseTrigger.Variable("done_garuda", "true"),
+                    TimelinePhaseTrigger.Variable("done_ifrit", "true"),
+                ]), Priority: 20),
+                new("garuda", TimelinePhaseTrigger.AbilityCast(1001), Priority: 10),
+                new("ifrit", TimelinePhaseTrigger.AbilityCast(1002), Priority: 10),
+            ], [], reentrant: true),
+            new("garuda", "Garuda", null, [], [], [new("hub", TimelinePhaseTrigger.Time(100))], []),
+            new("ifrit", "Ifrit", null, [], [], [new("hub", TimelinePhaseTrigger.Time(100))], []),
+            new("end", "End", null, [], [], [], []),
+        ]);
+
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(graph);
+
+        var harness = new HeadlessCombatHarness { NowMs = 1_000 };
+        harness.Entities.Clear();
+        harness.Entities.Add(Entity(10, 100, 1000, 1000, isBoss: true));
+
+        harness.Events.Add(new CombatEvent(CombatEventKind.CastStarted, 10, 1002, 1_000, 1, 1));
+        Assert.Equal("ifrit", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        harness.Events.Clear();
+        harness.NowMs += 150;
+        Assert.Equal("hub", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        var explicitVars = new Dictionary<string, TimelineValue>(StringComparer.Ordinal)
+        {
+            ["done_garuda"] = TimelineValue.FromBool(false),
+        };
+        harness.NowMs += 50;
+        harness.Events.Add(new CombatEvent(CombatEventKind.CastStarted, 10, 1001, harness.NowMs, 1, 2));
+        Assert.Equal("garuda", TickTracker(tracker, harness, inCombat: true, explicitVars).PhaseId);
+
+        harness.Events.Clear();
+        harness.NowMs += 150;
+        Assert.Equal("hub", TickTracker(tracker, harness, inCombat: true, explicitVars).PhaseId);
+        harness.NowMs += 50;
+        Assert.Equal("end", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        Assert.Equal("hub", TickTracker(tracker, harness, inCombat: false).PhaseId);
+        harness.NowMs += 100;
+        Assert.Equal("hub", TickTracker(tracker, harness, inCombat: true).PhaseId);
+    }
+
+    [Fact]
+    public void PhaseTrackerAllocatesZeroBytesInSteadyState()
     {
         var graph = new TimelinePhaseGraph("p1",
         [
@@ -260,6 +312,7 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
                 [],
                 [
                     new TimelinePhaseTransition("p2", TimelinePhaseTrigger.HpBelow(10f, entityDataId: 100), Priority: 1),
+                    new TimelinePhaseTransition("p2", TimelinePhaseTrigger.Variable("done_p2", "true"), Priority: 0),
                 ],
                 []),
             new TimelinePhase("p2", "End", null, [], [], [], []),
@@ -276,23 +329,10 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
         harness.Statuses.Clear();
         harness.Statuses.Add(new StatusSnapshot(10, 555, 1, 5000, 1));
 
-        var phaseCond = new TimelinePhaseCondition(TimelinePhaseFact.PhaseId, TimelineCompareOperator.Equal, PhaseId: "p1");
-        var entityCond = new TimelineEntityCondition(TimelineEntityFact.HpPercent, TimelineCompareOperator.Greater, 50, DataId: 100);
-        var statusCond = new TimelineSourceStatusCondition(555, 0, TargetScope: TimelineStatusTargetScope.Boss);
-        var eventCond = new TimelineEventCondition((byte)CombatEventKind.ActionEffect, ActorDataId: 100);
-
-        // 预热 JIT
         for (var i = 0; i < 64; i++)
         {
             harness.NowMs += 16;
-            Assert.True(harness.Publish(frame =>
-            {
-                var ps = tracker.Tick(in frame);
-                _ = TimelineConditionEvaluator.Evaluate(phaseCond, in frame, phaseState: ps);
-                _ = TimelineConditionEvaluator.Evaluate(entityCond, in frame, phaseState: ps);
-                _ = TimelineConditionEvaluator.Evaluate(statusCond, in frame, phaseState: ps);
-                _ = TimelineConditionEvaluator.Evaluate(eventCond, in frame, phaseState: ps);
-            }));
+            Assert.True(harness.Publish(frame => _ = tracker.Tick(in frame)));
         }
 
         var minAllocated = long.MaxValue;
@@ -303,76 +343,13 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
             {
                 var before = GC.GetAllocatedBytesForCurrentThread();
                 for (var i = 0; i < 100; i++)
-                {
-                    var ps = tracker.Tick(in frame);
-                    _ = TimelineConditionEvaluator.Evaluate(phaseCond, in frame, phaseState: ps);
-                    _ = TimelineConditionEvaluator.Evaluate(entityCond, in frame, phaseState: ps);
-                    _ = TimelineConditionEvaluator.Evaluate(statusCond, in frame, phaseState: ps);
-                    _ = TimelineConditionEvaluator.Evaluate(eventCond, in frame, phaseState: ps);
-                }
+                    _ = tracker.Tick(in frame);
                 allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             }));
             minAllocated = Math.Min(minAllocated, allocated);
         }
 
         Assert.Equal(0, minAllocated);
-    }
-
-    [Fact]
-    public void NewConditionsEvaluateWithUnknownOnMissingData()
-    {
-        var harness = new HeadlessCombatHarness { NowMs = 1_000 };
-        harness.Entities.Clear();
-        harness.Statuses.Clear();
-        harness.Events.Clear();
-        harness.CurrentTarget = new CurrentTargetSnapshot(null);
-
-        // 缺失阶段 / 缺失实体 / 缺失目标 / 缺失 Boss 时统一返回 Unknown，不是 False。
-        var phaseCond = new TimelinePhaseCondition(TimelinePhaseFact.PhaseId, TimelineCompareOperator.Equal, PhaseId: "p1");
-        var entityHpCond = new TimelineEntityCondition(TimelineEntityFact.HpPercent, TimelineCompareOperator.Less, 50, BossOnly: true);
-        var statusCurrentTarget = new TimelineSourceStatusCondition(999, 0, TargetScope: TimelineStatusTargetScope.CurrentTarget);
-        var statusBoss = new TimelineSourceStatusCondition(999, 0, TargetScope: TimelineStatusTargetScope.Boss);
-
-        Assert.True(harness.Publish(frame =>
-        {
-            Assert.Equal(TimelineTruth.Unknown, TimelineConditionEvaluator.Evaluate(phaseCond, in frame));
-            Assert.Equal(TimelineTruth.Unknown, TimelineConditionEvaluator.Evaluate(entityHpCond, in frame));
-            Assert.Equal(TimelineTruth.Unknown, TimelineConditionEvaluator.Evaluate(statusCurrentTarget, in frame));
-            Assert.Equal(TimelineTruth.Unknown, TimelineConditionEvaluator.Evaluate(statusBoss, in frame));
-        }));
-
-        // 铺入实体、状态与事件后全部正确求值。
-        harness.Entities.Add(Entity(10, 19287, hp: 400, maxHp: 1000, isBoss: true, isTargetable: true, isCasting: true, castActionId: 3333, castRemainingMs: 1200));
-        harness.CurrentTarget = new CurrentTargetSnapshot(10);
-        harness.Statuses.Add(new StatusSnapshot(10, 999, 1, 5000, 1));
-        harness.Statuses.Add(new StatusSnapshot(harness.Player!.Value.ObjectId, 888, 1, 3000, 1));
-        harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 10, 4444, 1000, 1, 1));
-
-        var phaseState = new TimelinePhaseState("p1", 1500, 0);
-        Assert.True(harness.Publish(frame =>
-        {
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(phaseCond, in frame, phaseState: phaseState));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(
-                new TimelinePhaseCondition(TimelinePhaseFact.PhaseElapsedMs, TimelineCompareOperator.GreaterOrEqual, 1500),
-                in frame, phaseState: phaseState));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(entityHpCond, in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(
-                new TimelineEntityCondition(TimelineEntityFact.HpPermille, TimelineCompareOperator.Equal, 400, DataId: 19287), in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(
-                new TimelineEntityCondition(TimelineEntityFact.CastActionId, TimelineCompareOperator.Equal, 3333, DataId: 19287), in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(statusCurrentTarget, in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(statusBoss, in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(
-                new TimelineSourceStatusCondition(888, 0, TargetScope: TimelineStatusTargetScope.Player), in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(
-                new TimelineSourceStatusCondition(888, 0, TargetScope: TimelineStatusTargetScope.AnyParty), in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(
-                new TimelineSourceStatusCondition(999, 0, TargetDataId: 19287), in frame));
-            Assert.Equal(TimelineTruth.True, TimelineConditionEvaluator.Evaluate(
-                new TimelineEventCondition((byte)CombatEventKind.ActionEffect, ActorDataId: 19287), in frame));
-            Assert.Equal(TimelineTruth.False, TimelineConditionEvaluator.Evaluate(
-                new TimelineEventCondition((byte)CombatEventKind.ActionEffect, ActorDataId: 99999), in frame));
-        }));
     }
 
     [Fact]
@@ -427,20 +404,49 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
             new("a", null, null, [], [], [new("b", TimelinePhaseTrigger.Time(1000)) { EntryOffsetMs = 7282 }], []),
             new("b", null, null, [], [
                 new("expired", 2000, 10, null, 2000, 2000, TimelineEncounterEventKind.Raidwide,
-                    TimelineDamageType.Magical, TimelineEventSeverity.High),
+                    TimelineDamageType.Magical, TimelineEventSeverity.High, "b"),
                 new("pending", 6000, 11, null, 3000, 3000, TimelineEncounterEventKind.Raidwide,
-                    TimelineDamageType.Magical, TimelineEventSeverity.High),
+                    TimelineDamageType.Magical, TimelineEventSeverity.High, "b"),
             ], [], []),
         ]));
-        using var doc = JsonDocument.Parse("""
-            {"schemaVersion":4,"acrId":"ai.bard","mitigationPlan":[
-                {"eventId":"expired","command":"old"},{"eventId":"pending","command":"current"}]}
-            """);
+
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace RecoveryScripts;
+
+            public sealed class RecoveryScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("a", "b");
+                    plan.OnMechanic("expired", windowMs: 2000).UseCommand("old");
+                    plan.OnMechanic("pending", windowMs: 2000).UseCommand("current");
+                }
+            }
+            """;
+
+        using var temp = new TemporaryDirectory();
+        var scriptPath = Path.Combine(temp.Path, "Recovery.cs");
+        File.WriteAllText(scriptPath, source);
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("Recovery.cs", scriptPath, source)],
+            Path.Combine(temp.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
+        using var compiled = compile.Compiled!;
+        var extraction = TimelineScriptPlanExtractor.Extract(compiled, schedule);
+        Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
+
         var owner = PackageSessionKey.Create("ai.bard");
         var interpreter = new TimelineInterpreter();
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(TimelineJobLowering.Lower(doc.RootElement, schedule, owner), owner));
-        var harness = new HeadlessCombatHarness { NowMs = 1000,
-            Encounter = new EncounterSnapshot(true, 0, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100) };
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, schedule, ["Recovery.cs"], extraction.Plan, compiled), owner));
+
+        var harness = new HeadlessCombatHarness
+        {
+            NowMs = 1000,
+            Encounter = new EncounterSnapshot(true, 0, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100)
+        };
         Assert.True(harness.Publish(frame => interpreter.Tick(in frame)));
         harness.NowMs += 1000;
         Assert.True(harness.Publish(frame => interpreter.Tick(in frame)));
@@ -449,100 +455,12 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
     }
 
     [Fact]
-    public void JobLoweringDeterministicallyLowersBurstMitigationAndRules()
+    public void CapacityLimitsMatchRuntimeProfile()
     {
-        var encounterSchedule = new TimelineSchedule(
-            120_000,
-            [],
-            [],
-            [],
-            [],
-            [],
-            new TimelinePhaseGraph("p1",
-            [
-                new TimelinePhase(
-                    "p1",
-                    "Opening",
-                    null,
-                    [],
-                    [
-                        new TimelineEncounterEvent("rw-1", 18_000, 10001, "Raidwide", 4000, 4000,
-                            TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
-                    ],
-                    [],
-                    []),
-            ]));
-
-        const string jobJson = """
-            {
-              "schemaVersion": 4,
-              "kind": "job",
-              "acrId": "ai.bard",
-              "encounterId": "test-fight",
-              "burstPlan": [
-                { "startMs": 2000, "endMs": 22000, "mode": "allowed" },
-                { "startMs": 45000, "endMs": 55000, "mode": "forbidden" }
-              ],
-              "mitigationPlan": [
-                { "eventId": "rw-1", "leadMs": 3000, "command": "mit.party.troubadour" }
-              ],
-              "jobResponse": {
-                "songAxis": []
-              },
-              "rules": [
-                {
-                  "when": { "kind": "entity", "bossOnly": true, "fact": "IsCasting", "op": "Equal", "value": 1 },
-                  "then": [ { "kind": "command", "name": "util.anti_kb" } ]
-                }
-              ]
-            }
-            """;
-
-        using var doc = JsonDocument.Parse(jobJson);
-        var owner = PackageSessionKey.Create("ai.bard");
-        var pub1 = TimelineJobLowering.Lower(doc.RootElement, encounterSchedule, owner, "job.json");
-        var pub2 = TimelineJobLowering.Lower(doc.RootElement, encounterSchedule, owner, "job.json");
-
-        Assert.NotNull(pub1.Schedule);
-        Assert.Equal(2, pub1.Schedule!.BurstWindows.Count);
-        Assert.Equal(TimelineBurstMode.Allowed, pub1.Schedule.BurstWindows[0].Mode);
-        Assert.Equal(TimelineBurstMode.Forbidden, pub1.Schedule.BurstWindows[1].Mode);
-        Assert.NotNull(pub1.Schedule.ResponsePayload);
-        Assert.Equal(TimelineScheduleHash.Of(encounterSchedule), pub1.Schedule.ResponsePayload!.ScheduleHash);
-
-        // 确定性验证：同样输入两次下沉产物在结构上一致。
-        var parallel1 = Assert.IsType<TimelineParallelNode>(pub1.Root);
-        var parallel2 = Assert.IsType<TimelineParallelNode>(pub2.Root);
-        Assert.Equal(parallel1.Children.Length, parallel2.Children.Length);
-
-        // 验证 mitigationPlan 确实把 rw-1 (offsetMs=18000, leadMs=3000) 下沉成了 phase=p1 && phaseElapsedMs>=15000。
-        var interpreter = new TimelineInterpreter();
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(pub1, owner));
-
-        var harness = new HeadlessCombatHarness { NowMs = 1_000 };
-        harness.Encounter = new EncounterSnapshot(true, 0, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
-        harness.Entities.Clear();
-        harness.Entities.Add(Entity(10, 100, hp: 1000, maxHp: 1000, isBoss: true));
-
-        // 15_000ms 前不派发 mit.party.troubadour。
-        Assert.True(harness.Publish(frame => interpreter.Tick(in frame)));
-        Assert.DoesNotContain(interpreter.DrainDispatched().ToArray(),
-            a => a is NamedCommandInvocationAction { Name: "mit.party.troubadour" });
-
-        // 16_000ms（阶段流逝 15_000ms）精确派发 mit.party.troubadour。
-        harness.NowMs = 16_000;
-        Assert.True(harness.Publish(frame => interpreter.Tick(in frame)));
-        Assert.Contains(interpreter.DrainDispatched().ToArray(),
-            a => a is NamedCommandInvocationAction { Name: "mit.party.troubadour" });
-    }
-
-    [Fact]
-    public void CapacityLimitsMatchPhase1Profile()
-    {
-        Assert.Equal(1024, TimelineLimits.NodeCapacity);
+        Assert.Equal(1024, TimelineLimits.WatchCapacity);
         Assert.Equal(1024, TimelineLimits.ActionCapacity);
-        Assert.Equal(64, TimelineLimits.VariableCapacity);
-        Assert.Equal(1024, TimelineLimits.MaxStepsPerFrame);
+        Assert.Equal(256, TimelineLimits.StateCapacity);
+        Assert.Equal(64, TimelineLimits.PendingConfirmCapacity);
     }
 
     [Fact]
@@ -575,6 +493,242 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
         Assert.Equal(["hotkey.kb"], manifest.HotkeyKeys);
         Assert.Equal(["burst.ready"], manifest.FactNames);
         Assert.Equal(["ActiveSong", "CodaCount", "Repertoire", "SongRemainingMs", "SoulVoice"], manifest.JobGaugeFields);
+    }
+
+    [Fact]
+    public void TrackerHandlesMoreThan256ActorsWithoutTruncation()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("p1",
+        [
+            new("p1", null, null, [], [], [new("p2", TimelinePhaseTrigger.TargetableChanged(false, entityDataId: 999))], []),
+            new("p2", null, null, [], [], [], []),
+        ]));
+
+        var entities = new EntitySnapshot[301];
+        for (var i = 0; i < 300; i++)
+            entities[i] = Entity((ulong)(i + 1), 101, 100, 100);
+        entities[300] = Entity(301, 999, 100, 100, isTargetable: true);
+
+        var encounter = new EncounterSnapshot(true, 1_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+        var frame1 = new CombatFrame(
+            new CombatFrameHeader(1_000, 1, 1),
+            new PlayerSnapshot(1, JobId.Bard, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000),
+            new CurrentTargetSnapshot(null),
+            ReadOnlyMemory<PartyMemberSnapshot>.Empty,
+            entities,
+            ReadOnlyMemory<StatusSnapshot>.Empty,
+            null,
+            ReadOnlyMemory<ActionStateSnapshot>.Empty,
+            encounter,
+            default,
+            new CombatEventBatch(0, 1_000, new(EventLossKind.Complete, null), ReadOnlyMemory<CombatEvent>.Empty),
+            default,
+            default,
+            default);
+        Assert.Equal("p1", tracker.Tick(in frame1).PhaseId);
+
+        entities[300] = entities[300] with { IsTargetable = false };
+        var frame2 = frame1 with
+        {
+            Header = new CombatFrameHeader(1_100, 1, 1),
+            Entities = entities,
+            Events = new CombatEventBatch(1_000, 1_100, new(EventLossKind.Complete, null), ReadOnlyMemory<CombatEvent>.Empty),
+        };
+        Assert.Equal("p2", tracker.Tick(in frame2).PhaseId);
+    }
+
+    [Fact]
+    public void AbilityCastFinishStageAndOccurrenceCountOnlyCastFinished()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("p1",
+        [
+            new("p1", null, null, [], [],
+                [new("p2", TimelinePhaseTrigger.AbilityCast(4200, entityDataId: 100, occurrence: 2, stage: TimelineCastStage.Finish))],
+                []),
+            new("p2", null, null, [], [], [], []),
+        ]));
+
+        var harness = new HeadlessCombatHarness { NowMs = 1_000 };
+        harness.Entities.Clear();
+        harness.Entities.Add(Entity(10, 100, 1000, 1000, isCasting: true, castActionId: 4200));
+        harness.Events.Add(new CombatEvent(CombatEventKind.CastStarted, 10, 4200, 1_000, 1, 1));
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        harness.NowMs = 2_000;
+        harness.Entities[0] = Entity(10, 100, 1000, 1000);
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.CastFinished, 10, 4200, 2_000, 1, 2));
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        harness.NowMs = 3_000;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.CastFinished, 10, 4200, 3_000, 1, 3));
+        Assert.Equal("p2", TickTracker(tracker, harness, inCombat: true).PhaseId);
+    }
+
+    [Fact]
+    public void StatusChangedMatchesEventsAndDiffFallbackWithoutDoubleCounting()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("p1",
+        [
+            new("p1", null, null, [], [],
+                [new("p2", TimelinePhaseTrigger.StatusChanged(777, gained: true, minStacks: 2, entityDataId: 100, occurrence: 2))],
+                []),
+            new("p2", null, null, [], [],
+                [new("p3", TimelinePhaseTrigger.StatusChanged(777, gained: false, entityDataId: 100))],
+                []),
+            new("p3", null, null, [], [], [], []),
+        ]));
+
+        var harness = new HeadlessCombatHarness { NowMs = 1_000 };
+        harness.Entities.Clear();
+        harness.Entities.Add(Entity(10, 100, 1000, 1000));
+        harness.Statuses.Clear();
+        // Frame 1: both StatusApplied event AND StatusSnapshot present -> must deduplicate to count = 1.
+        harness.Statuses.Add(new StatusSnapshot(10, 777, 10, 5_000, Stacks: 2));
+        harness.Events.Add(new CombatEvent(CombatEventKind.StatusApplied, 10, 777, 1_000, 1, 1, TargetObjectId: 10, AuxiliaryValue: 2));
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Frame 2: status drops, no event -> cleared via diff.
+        harness.NowMs = 2_000;
+        harness.Events.Clear();
+        harness.Statuses.Clear();
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Frame 3: status returns at 1 stack (below minStacks=2).
+        harness.NowMs = 3_000;
+        harness.Statuses.Add(new StatusSnapshot(10, 777, 10, 5_000, Stacks: 1));
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Frame 4: stack increases to 2 via diff fallback without event -> occurrence 2 reached -> p2!
+        harness.NowMs = 4_000;
+        harness.Statuses[0] = new StatusSnapshot(10, 777, 10, 5_000, Stacks: 2);
+        Assert.Equal("p2", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Frame 5: status removed via diff fallback -> transitions to p3!
+        harness.NowMs = 5_000;
+        harness.Statuses.Clear();
+        Assert.Equal("p3", TickTracker(tracker, harness, inCombat: true).PhaseId);
+    }
+
+    [Fact]
+    public void ActorDespawnSupportsSingleAndAllClearedModes()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("p1",
+        [
+            new("p1", null, null, [], [],
+                [new("p2", TimelinePhaseTrigger.ActorDespawn(entityDataId: 200, allCleared: false))],
+                []),
+            new("p2", null, null, [], [],
+                [new("p3", TimelinePhaseTrigger.ActorDespawn(nameId: 888, allCleared: true))],
+                []),
+            new("p3", null, null, [], [], [], []),
+        ]));
+
+        var harness = new HeadlessCombatHarness { NowMs = 1_000 };
+        harness.Entities.Clear();
+        harness.Entities.Add(Entity(10, 100, 1000, 1000, isBoss: true));
+        harness.Entities.Add(Entity(21, 200, 500, 500, bnpcNameId: 888));
+        harness.Entities.Add(Entity(22, 200, 500, 500, bnpcNameId: 888));
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Kill first add -> allCleared=false transitions p1 -> p2; second add remains alive in p2.
+        harness.NowMs = 2_000;
+        harness.Entities[1] = harness.Entities[1] with { IsDead = true, CurrentHp = 0 };
+        Assert.Equal("p2", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Still one alive add in p2 -> allCleared=true stays in p2.
+        harness.NowMs = 3_000;
+        Assert.Equal("p2", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Remove remaining add -> allCleared=true transitions p2 -> p3.
+        harness.NowMs = 4_000;
+        harness.Entities.RemoveAt(2);
+        Assert.Equal("p3", TickTracker(tracker, harness, inCombat: true).PhaseId);
+    }
+
+    [Fact]
+    public void MonitoringEventTriggersMatchWithOccurrenceAndEntityFilters()
+    {
+        var tracker = new EncounterPhaseTracker();
+        tracker.SetGraph(new TimelinePhaseGraph("p1",
+        [
+            new("p1", null, null, [], [], [new("p2", TimelinePhaseTrigger.Headmarker(139, bnpcNameId: 9001, occurrence: 2))], []),
+            new("p2", null, null, [], [], [new("p3", TimelinePhaseTrigger.Tether(84, active: false, entityDataId: 100, occurrence: 2))], []),
+            new("p3", null, null, [], [], [new("p4", TimelinePhaseTrigger.MapEffect(12, 0x00020001u, occurrence: 2))], []),
+            new("p4", null, null, [], [], [new("p5", TimelinePhaseTrigger.DirectorUpdate(0x40000001u, param1: 7, occurrence: 2))], []),
+            new("p5", null, null, [], [], [new("p6", TimelinePhaseTrigger.ActionTimeline(456, entityDataId: 100, occurrence: 2))], []),
+            new("p6", null, null, [], [], [new("p7", TimelinePhaseTrigger.VoiceLine(yellId: 12346))], []),
+            new("p7", null, null, [], [], [new("p8", TimelinePhaseTrigger.VoiceLine(text: "Witness"))], []),
+            new("p8", null, null, [], [], [], []),
+        ]));
+
+        var harness = new HeadlessCombatHarness { NowMs = 1_000 };
+        harness.Entities.Clear();
+        harness.Entities.Add(Entity(10, 100, 1000, 1000, isBoss: true, bnpcNameId: 9001));
+
+        // Headmarker x2
+        harness.Events.Add(new CombatEvent(CombatEventKind.Headmarker, 0, 139, 1_000, 1, 1, TargetObjectId: 10));
+        Assert.Equal("p1", TickTracker(tracker, harness, inCombat: true).PhaseId);
+        harness.NowMs += 100;
+        harness.Events[0] = new CombatEvent(CombatEventKind.Headmarker, 0, 139, harness.NowMs, 1, 2, TargetObjectId: 10);
+        Assert.Equal("p2", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // Tether broken x2 (ignores active=true Tether event)
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.Tether, 10, 84, harness.NowMs, 1, 3, TargetObjectId: 1));
+        harness.Events.Add(new CombatEvent(CombatEventKind.TetherBroken, 10, 84, harness.NowMs, 1, 4, TargetObjectId: 1));
+        Assert.Equal("p2", TickTracker(tracker, harness, inCombat: true).PhaseId);
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.TetherBroken, 10, 84, harness.NowMs, 1, 5, TargetObjectId: 1));
+        Assert.Equal("p3", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // MapEffect x2
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.MapEffect, 0, 0x00020001u, harness.NowMs, 1, 6, AuxiliaryValue: 12));
+        Assert.Equal("p3", TickTracker(tracker, harness, inCombat: true).PhaseId);
+        harness.NowMs += 100;
+        harness.Events[0] = new CombatEvent(CombatEventKind.MapEffect, 0, 0x00020001u, harness.NowMs, 1, 7, AuxiliaryValue: 12);
+        Assert.Equal("p4", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // DirectorUpdate x2 (mismatched param1 ignored)
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.DirectorUpdate, 0, 0x40000001u, harness.NowMs, 1, 8, AuxiliaryValue: 9));
+        harness.Events.Add(new CombatEvent(CombatEventKind.DirectorUpdate, 0, 0x40000001u, harness.NowMs, 1, 9, AuxiliaryValue: 7));
+        Assert.Equal("p4", TickTracker(tracker, harness, inCombat: true).PhaseId);
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.DirectorUpdate, 0, 0x40000001u, harness.NowMs, 1, 10, AuxiliaryValue: 7));
+        Assert.Equal("p5", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // ActionTimeline x2
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.PlayActionTimeline, 10, 456, harness.NowMs, 1, 11));
+        Assert.Equal("p5", TickTracker(tracker, harness, inCombat: true).PhaseId);
+        harness.NowMs += 100;
+        harness.Events[0] = new CombatEvent(CombatEventKind.PlayActionTimeline, 10, 456, harness.NowMs, 1, 12);
+        Assert.Equal("p6", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // VoiceLine via YellId
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        harness.Events.Add(new CombatEvent(CombatEventKind.NpcYell, 10, 12346, harness.NowMs, 1, 13));
+        Assert.Equal("p7", TickTracker(tracker, harness, inCombat: true).PhaseId);
+
+        // VoiceLine via NotifyVoiceLine text
+        harness.NowMs += 100;
+        harness.Events.Clear();
+        tracker.NotifyVoiceLine("Witness my power!");
+        Assert.Equal("p8", TickTracker(tracker, harness, inCombat: true).PhaseId);
     }
 
     private static TimelinePhaseState TickTracker(

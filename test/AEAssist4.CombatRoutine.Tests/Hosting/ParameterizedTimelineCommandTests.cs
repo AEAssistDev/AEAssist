@@ -6,7 +6,7 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 参数化时间轴命令执行与校验回归测试：覆盖受控 <see cref="ITimelineScript"/> 多参调用、
+/// 参数化时间轴命令执行与校验回归测试：覆盖受控 <see cref="ITimelineJobScript"/> 无参/单参/多参调用、
 /// <see cref="TimelineScriptHost"/> 参数校验与限流、以及命名参数经调度链传递至回调。
 /// </summary>
 public sealed class ParameterizedTimelineCommandTests
@@ -16,19 +16,22 @@ public sealed class ParameterizedTimelineCommandTests
 
         namespace TestParamScripts;
 
-        public sealed class ParameterizedCommandScript : ITimelineScript
+        public sealed class ParameterizedCommandScript : ITimelineJobScript
         {
-            public void OnFightStart(ITimelineScriptContext context)
+            public void Configure(ITimelineJobPlan plan)
             {
-                context.InvokeCommand("plain");
+                plan.Phases("p1");
+                plan.OnPhaseEnter("p1").Run(OnEnter);
+                plan.OnPhaseFrame("p1").Run(OnFrame);
             }
 
-            public void OnPhaseEnter(string phaseId, ITimelineScriptContext context)
+            private static void OnEnter(in CombatFrame frame, ITimelineJobContext context)
             {
+                context.InvokeCommand("plain");
                 context.InvokeCommand("single", "scope", TimelineValue.FromUtf8String("party"));
             }
 
-            public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+            private static void OnFrame(in CombatFrame frame, ITimelineJobContext context)
             {
                 if (frame.Encounter.CombatElapsedMs == 100)
                 {
@@ -38,8 +41,6 @@ public sealed class ParameterizedTimelineCommandTests
                         ("force", TimelineValue.FromBool(true)));
                 }
             }
-
-            public void OnFightEnd(ITimelineScriptContext context) { }
         }
         """;
 
@@ -57,6 +58,13 @@ public sealed class ParameterizedTimelineCommandTests
         Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
         Assert.NotNull(compile.Compiled);
 
+        var schedule = new TimelineSchedule(
+            60_000, [], [], [], [], [],
+            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "Phase 1", null, [], [], [], [])]));
+        var extraction = TimelineScriptPlanExtractor.Extract(compile.Compiled!, schedule);
+        Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
+        var plan = extraction.Plan!;
+
         var specs = new Dictionary<string, CommandSpec>(StringComparer.Ordinal)
         {
             ["plain"] = new CommandSpec("Plain command"),
@@ -73,19 +81,19 @@ public sealed class ParameterizedTimelineCommandTests
 
         using var host = new TimelineScriptHost(
             compile.Compiled!,
-            schedule: null,
-            declaredVariables: new HashSet<string>(StringComparer.Ordinal),
+            plan,
+            schedule,
             mutationKeys: new HashSet<string>(StringComparer.Ordinal),
             commandNames: new HashSet<string>(["plain", "single", "multi"], StringComparer.Ordinal),
             hotkeyKeys: new HashSet<string>(StringComparer.Ordinal),
             commandSpecs: specs);
 
+        var interpreter = new TimelineInterpreter();
+        var owner = PackageSessionKey.Create("param");
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, schedule, ["ParamScript.cs"], plan, compile.Compiled), owner));
+
         var frame = MakeFrame(1000, 100);
-        host.BeginFrame(in frame, new TimelinePhaseState("p1", 100, 0));
-        host.OnFightStart();
-        host.OnPhaseEnter("p1");
-        host.OnFrame(in frame);
-        host.EndFrame();
+        interpreter.Tick(in frame, null, host);
 
         Assert.False(host.IsTripped);
         Assert.Equal(["plain", "single", "multi"], host.PendingCommands);
@@ -118,12 +126,52 @@ public sealed class ParameterizedTimelineCommandTests
             ]),
         };
 
+        const string invalidScriptSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace TestParamScripts;
+
+            public sealed class InvalidCallsScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("*");
+                    plan.OnPhaseFrame("*").Run(OnFrame);
+                }
+
+                private static void OnFrame(in CombatFrame frame, ITimelineJobContext context)
+                {
+                    context.InvokeCommand("strict");
+                    context.InvokeCommand("strict", "unknown", TimelineValue.FromBool(true));
+                    context.InvokeCommand("strict", "mode", TimelineValue.FromInt64(1));
+                    context.InvokeCommand("strict", "mode", TimelineValue.FromUtf8String("greedy"));
+                    context.InvokeCommand("strict", ("count", TimelineValue.FromInt64(2)));
+                    context.InvokeCommand("strict", ("mode", TimelineValue.FromUtf8String("fast")), ("mode", TimelineValue.FromUtf8String("safe")));
+                    context.InvokeCommand("strict", ("mode", TimelineValue.FromUtf8String("safe")), ("count", TimelineValue.FromInt64(3)));
+                }
+            }
+            """;
+
+        using var temp = new TemporaryDirectory();
+        var scriptPath = Path.Combine(temp.Path, "InvalidCalls.cs");
+        File.WriteAllText(scriptPath, invalidScriptSource);
+
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("InvalidCalls.cs", scriptPath, invalidScriptSource)],
+            Path.Combine(temp.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
+        using var compiled = compile.Compiled!;
+
+        var extraction = TimelineScriptPlanExtractor.Extract(compiled);
+        Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
+        var plan = extraction.Plan!;
+
         var warnings = new List<string>();
-        var script = new InvalidCallsScript();
         using var host = new TimelineScriptHost(
-            [script],
+            compiled,
+            plan,
             schedule: null,
-            declaredVariables: new HashSet<string>(StringComparer.Ordinal),
             mutationKeys: new HashSet<string>(StringComparer.Ordinal),
             commandNames: new HashSet<string>(["strict"], StringComparer.Ordinal),
             hotkeyKeys: new HashSet<string>(StringComparer.Ordinal),
@@ -132,7 +180,7 @@ public sealed class ParameterizedTimelineCommandTests
 
         var frame = MakeFrame(1000, 100);
         host.BeginFrame(in frame, new TimelinePhaseState("p1", 100, 0));
-        host.OnFrame(in frame);
+        host.InvokeActionCallback(plan.Watches[0].ActionCallback!, in frame);
         host.EndFrame();
 
         Assert.False(host.IsTripped);
@@ -199,7 +247,6 @@ public sealed class ParameterizedTimelineCommandTests
         Assert.Equal(7500L, capturedDuration);
         Assert.False(hasMissing);
 
-        // 无参数调用应得到共享只读空字典。
         var plainResult = scheduler.InvokeNamedCommand("suppress", frame, proxy);
         Assert.Equal(NamedCommandOutcome.Completed, plainResult.Outcome);
         Assert.NotNull(capturedArgs);
@@ -215,28 +262,4 @@ public sealed class ParameterizedTimelineCommandTests
             Encounter = new EncounterSnapshot(true, elapsedMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
             Player = new PlayerSnapshot(1, JobId.Bard, 100, System.Numerics.Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000),
         };
-
-    private sealed class InvalidCallsScript : ITimelineScript
-    {
-        public void OnFightStart(ITimelineScriptContext context) { }
-        public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-        public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
-        {
-            // 1. 缺失必填参数 mode（0 参）。
-            context.InvokeCommand("strict");
-            // 2. 未知参数名。
-            context.InvokeCommand("strict", "unknown", TimelineValue.FromBool(true));
-            // 3. 类型不匹配（mode 需要 Utf8String，传 Int64）。
-            context.InvokeCommand("strict", "mode", TimelineValue.FromInt64(1));
-            // 4. AllowedValues 不包含的值。
-            context.InvokeCommand("strict", "mode", TimelineValue.FromUtf8String("greedy"));
-            // 5. 多参时缺失必填 mode（只传可选 count）。
-            context.InvokeCommand("strict", ("count", TimelineValue.FromInt64(2)));
-            // 6. 重复参数名。
-            context.InvokeCommand("strict", ("mode", TimelineValue.FromUtf8String("fast")), ("mode", TimelineValue.FromUtf8String("safe")));
-            // 7. 合法调用（应入队）。
-            context.InvokeCommand("strict", ("mode", TimelineValue.FromUtf8String("safe")), ("count", TimelineValue.FromInt64(3)));
-        }
-        public void OnFightEnd(ITimelineScriptContext context) { }
-    }
 }

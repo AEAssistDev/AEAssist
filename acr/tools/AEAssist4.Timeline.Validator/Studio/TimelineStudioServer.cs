@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Timeline.Scripting;
+using AEAssist4.Timeline.Validator.Generation.Job;
 using AEAssist4.Timeline.Validator.Validation;
 
 namespace AEAssist4.Timeline.Validator.Studio;
@@ -299,6 +300,12 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
             return;
         }
 
+        if (method == "POST" && path == "/api/parse-job")
+        {
+            await HandleParseJobAsync(ctx.Request, ctx.Response).ConfigureAwait(false);
+            return;
+        }
+
         if (method == "POST" && path == "/api/save")
         {
             await HandleSaveAsync(ctx.Request, ctx.Response).ConfigureAwait(false);
@@ -508,54 +515,183 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
             return;
         }
 
-        var tempDir = StudioPathGuard.CreateIsolatedTempDir();
+        string? currentEnc;
+        string? currentJob;
+        lock (_stateLock)
+        {
+            currentEnc = _currentEncounterPath;
+            currentJob = _currentJobPath;
+        }
+
+        var scriptOverrides = body.Scripts is not null
+            ? normalizedScripts.Select(static s => (s.RelativePath, s.Content)).ToArray()
+            : null;
+
+        var matchedProfile = _discovery.TryMatchProfilePathForJobJson(body.JobJson);
+        var fastSimulation = body.Fast ?? false;
+        ValidationReport report;
+        await _validatorGate.WaitAsync(_cts.Token).ConfigureAwait(false);
         try
         {
-            string? encTempPath = null;
-            if (body.EncounterJson is not null)
+            report = await Task.Run(() => TimelineValidatorRunner.Run(new ValidationRequest
             {
-                encTempPath = Path.Combine(tempDir, "draft.encounter.json");
-                await File.WriteAllTextAsync(encTempPath, body.EncounterJson, Encoding.UTF8).ConfigureAwait(false);
-            }
-
-            string? jobTempPath = null;
-            if (body.JobJson is not null)
-            {
-                jobTempPath = Path.Combine(tempDir, "draft.job.json");
-                await File.WriteAllTextAsync(jobTempPath, body.JobJson, Encoding.UTF8).ConfigureAwait(false);
-            }
-
-            await StudioPathGuard.WriteScriptsToDirectoryAsync(tempDir, normalizedScripts).ConfigureAwait(false);
-
-            var matchedProfile = _discovery.TryMatchProfilePathForJobJson(body.JobJson);
-            var fastSimulation = body.Fast ?? false;
-            ValidationReport report;
-            await _validatorGate.WaitAsync(_cts.Token).ConfigureAwait(false);
-            try
-            {
-                report = await Task.Run(() => TimelineValidatorRunner.Run(new ValidationRequest
-                {
-                    EncounterPath = encTempPath,
-                    JobPath = jobTempPath,
-                    Level = level,
-                    CapabilitiesPath = _discovery.CapabilitiesDir,
-                    AcrDirectory = _discovery.AcrDir,
-                    ProfileNameOrPath = matchedProfile,
-                    FastSimulation = fastSimulation,
-                }), _cts.Token).ConfigureAwait(false);
-            }
-            finally
-            {
-                _validatorGate.Release();
-            }
-
-            var json = JsonSerializer.Serialize(report, ReportJsonOptions);
-            await WriteRawJsonAsync(response, HttpStatusCode.OK, json).ConfigureAwait(false);
+                EncounterPath = body.EncounterJson is not null ? currentEnc : null,
+                JobPath = body.JobJson is not null ? currentJob : null,
+                EncounterJson = body.EncounterJson,
+                JobJson = body.JobJson,
+                ScriptOverrides = scriptOverrides,
+                Level = level,
+                CapabilitiesPath = _discovery.CapabilitiesDir,
+                AcrDirectory = _discovery.AcrDir,
+                ProfileNameOrPath = matchedProfile,
+                FastSimulation = fastSimulation,
+            }), _cts.Token).ConfigureAwait(false);
         }
         finally
         {
-            StudioPathGuard.DeleteDirectoryQuietly(tempDir);
+            _validatorGate.Release();
         }
+
+        var json = JsonSerializer.Serialize(report, ReportJsonOptions);
+        await WriteRawJsonAsync(response, HttpStatusCode.OK, json).ConfigureAwait(false);
+    }
+
+    private async Task HandleParseJobAsync(HttpListenerRequest request, HttpListenerResponse response)
+    {
+        var (body, bodyStatus, bodyError) = await ReadJsonBodyAsync<ParseJobRequest>(request, _cts.Token).ConfigureAwait(false);
+        if (body is null)
+        {
+            await WriteJsonAsync(response, bodyStatus, new ApiErrorResponse(false, bodyError ?? "Invalid JSON request body."))
+                .ConfigureAwait(false);
+            return;
+        }
+
+        string? currentEnc;
+        string? currentJob;
+        lock (_stateLock)
+        {
+            currentEnc = _currentEncounterPath;
+            currentJob = _currentJobPath;
+        }
+
+        var effectiveEncJson = body.EncounterJson;
+        if (effectiveEncJson is null && currentEnc is not null && File.Exists(currentEnc))
+            effectiveEncJson = await File.ReadAllTextAsync(currentEnc, _cts.Token).ConfigureAwait(false);
+
+        string? effectiveJobPath = null;
+        string? effectiveJobJson = body.JobJson;
+        IReadOnlyList<LoadedScriptState>? refreshedScripts = null;
+        IReadOnlyList<(string RelativePath, string Content)>? scriptOverrides = null;
+
+        if (body.ReloadFromDisk == true)
+        {
+            var rawJob = !string.IsNullOrWhiteSpace(body.JobPath) ? body.JobPath : currentJob;
+            if (!_pathGuard.TryResolveSafePath(rawJob, StudioPathGuard.AllowedJobExtensions, requireInAllowedRoots: true, null, out var safeJobPath, out var jobErr))
+            {
+                await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, jobErr))
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (!File.Exists(safeJobPath))
+            {
+                await WriteJsonAsync(response, HttpStatusCode.NotFound, new ApiErrorResponse(false, $"Job file not found: {safeJobPath}"))
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            effectiveJobPath = safeJobPath;
+            effectiveJobJson = await File.ReadAllTextAsync(safeJobPath, _cts.Token).ConfigureAwait(false);
+
+            var (_, _, diskScriptPaths) = StudioWorkspaceDiscovery.TryInspectJob(effectiveJobJson);
+            var jobDir = Path.GetDirectoryName(safeJobPath)!;
+            var loadedList = new List<LoadedScriptState>();
+            var overrideList = new List<(string RelativePath, string Content)>();
+
+            foreach (var rawScript in diskScriptPaths)
+            {
+                if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(rawScript, out var cleanRel, out var scReason))
+                {
+                    await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, $"Invalid script path '{rawScript}': {scReason}."))
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                if (!_pathGuard.TryResolveSafePath(cleanRel, StudioPathGuard.AllowedScriptExtensions, requireInAllowedRoots: true, jobDir, out var safeScriptPath, out var scErr))
+                {
+                    await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, scErr))
+                        .ConfigureAwait(false);
+                    return;
+                }
+
+                var content = File.Exists(safeScriptPath)
+                    ? await File.ReadAllTextAsync(safeScriptPath, _cts.Token).ConfigureAwait(false)
+                    : string.Empty;
+                loadedList.Add(new LoadedScriptState(safeScriptPath, cleanRel, content));
+                overrideList.Add((cleanRel, content));
+            }
+
+            refreshedScripts = loadedList;
+            scriptOverrides = overrideList;
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(effectiveJobJson))
+            {
+                await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, "Provide jobJson (or reloadFromDisk with a loaded jobPath)."))
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(body.JobPath))
+            {
+                if (!_pathGuard.TryResolveSafePath(body.JobPath, StudioPathGuard.AllowedJobExtensions, requireInAllowedRoots: true, null, out var safeJobPath, out var jobErr))
+                {
+                    await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, jobErr))
+                        .ConfigureAwait(false);
+                    return;
+                }
+                effectiveJobPath = safeJobPath;
+            }
+            else
+            {
+                effectiveJobPath = currentJob;
+            }
+
+            if (body.Scripts is not null)
+            {
+                if (!StudioPathGuard.TryValidateDraftScripts(body.Scripts, out var normalizedScripts, out var scriptErr))
+                {
+                    await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, scriptErr))
+                        .ConfigureAwait(false);
+                    return;
+                }
+                scriptOverrides = normalizedScripts.Select(static s => (s.RelativePath, s.Content)).ToArray();
+            }
+        }
+
+        (bool ok, JobPlanProjection? projection, IReadOnlyList<ParseJobDiagnosticProjection> diagnostics) parseResult;
+        await _validatorGate.WaitAsync(_cts.Token).ConfigureAwait(false);
+        try
+        {
+            parseResult = await Task.Run(
+                () => _discovery.ParseJobDraft(effectiveEncJson, currentEnc, effectiveJobJson, effectiveJobPath, scriptOverrides),
+                _cts.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            _validatorGate.Release();
+        }
+
+        var payload = new ParseJobResponse
+        {
+            Ok = parseResult.ok,
+            Projection = parseResult.projection,
+            Scripts = refreshedScripts,
+            Diagnostics = parseResult.diagnostics,
+            JobJson = body.ReloadFromDisk == true ? effectiveJobJson : null,
+        };
+        await WriteJsonAsync(response, HttpStatusCode.OK, payload).ConfigureAwait(false);
     }
 
     private async Task HandleSaveAsync(HttpListenerRequest request, HttpListenerResponse response)
@@ -576,13 +712,6 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
             return;
         }
 
-        if (body.EncounterJson is null && body.JobJson is null)
-        {
-            await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, "Provide encounterJson and/or jobJson to save."))
-                .ConfigureAwait(false);
-            return;
-        }
-
         if (!StudioPathGuard.TryValidateDraftScripts(body.Scripts, out var normalizedScripts, out var scriptErr))
         {
             await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, scriptErr))
@@ -596,6 +725,21 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
         {
             currentEnc = _currentEncounterPath;
             currentJob = _currentJobPath;
+        }
+
+        var effectiveJobJson = body.JobJson;
+        if (effectiveJobJson is null && body.EncounterJson is null)
+        {
+            if (normalizedScripts.Count > 0 && currentJob is not null && File.Exists(currentJob))
+            {
+                effectiveJobJson = await File.ReadAllTextAsync(currentJob, _cts.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                await WriteJsonAsync(response, HttpStatusCode.BadRequest, new ApiErrorResponse(false, "Provide encounterJson and/or jobJson to save."))
+                    .ConfigureAwait(false);
+                return;
+            }
         }
 
         string? targetEncPath = null;
@@ -692,46 +836,34 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
             }
         }
 
-        var tempDir = StudioPathGuard.CreateIsolatedTempDir();
+        var scriptOverrides = body.Scripts is not null
+            ? normalizedScripts.Select(static s => (s.RelativePath, s.Content)).ToArray()
+            : null;
+        var hasReferencedScripts = normalizedScripts.Count > 0 || JobJsonDeclaresScripts(effectiveJobJson);
+        var saveValidationLevels = hasReferencedScripts ? "L1,L2,L4" : "L1,L2";
+
+        ValidationReport l1Report;
+        var savedPaths = new List<string>();
+        var backupPaths = new List<string>();
+        var doBackup = body.Backup ?? true;
+        string? deployTempDir = null;
+
         try
         {
-            string? encTempPath = null;
-            if (body.EncounterJson is not null)
-            {
-                encTempPath = Path.Combine(tempDir, "draft.encounter.json");
-                await File.WriteAllTextAsync(encTempPath, body.EncounterJson, Encoding.UTF8).ConfigureAwait(false);
-            }
-
-            string? jobTempPath = null;
-            if (body.JobJson is not null)
-            {
-                jobTempPath = Path.Combine(tempDir, "draft.job.json");
-                await File.WriteAllTextAsync(jobTempPath, body.JobJson, Encoding.UTF8).ConfigureAwait(false);
-            }
-
-            await StudioPathGuard.WriteScriptsToDirectoryAsync(tempDir, normalizedScripts).ConfigureAwait(false);
-            if (normalizedScripts.Count == 0 && body.JobJson is not null)
-                StageExistingReferencedScripts(body.JobJson, targetJobPath ?? currentJob, tempDir);
-
-            var hasReferencedScripts = normalizedScripts.Count > 0 || JobJsonDeclaresScripts(body.JobJson);
-            var saveValidationLevels = hasReferencedScripts ? "L1,L2,L4" : "L1,L2";
-
-            ValidationReport l1Report;
-            var savedPaths = new List<string>();
-            var backupPaths = new List<string>();
-            var doBackup = body.Backup ?? true;
-
             await _validatorGate.WaitAsync(_cts.Token).ConfigureAwait(false);
             try
             {
                 l1Report = await Task.Run(() => TimelineValidatorRunner.Run(new ValidationRequest
                 {
-                    EncounterPath = encTempPath,
-                    JobPath = jobTempPath,
+                    EncounterPath = body.EncounterJson is not null ? (targetEncPath ?? currentEnc) : null,
+                    JobPath = effectiveJobJson is not null ? (targetJobPath ?? currentJob) : null,
+                    EncounterJson = body.EncounterJson,
+                    JobJson = effectiveJobJson,
+                    ScriptOverrides = scriptOverrides,
                     Level = saveValidationLevels,
                     CapabilitiesPath = _discovery.CapabilitiesDir,
                     AcrDirectory = _discovery.AcrDir,
-                    ProfileNameOrPath = _discovery.TryMatchProfilePathForJobJson(body.JobJson),
+                    ProfileNameOrPath = _discovery.TryMatchProfilePathForJobJson(effectiveJobJson),
                 }), _cts.Token).ConfigureAwait(false);
 
                 if (!l1Report.Passed)
@@ -788,12 +920,31 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
                 }
                 else
                 {
+                    deployTempDir = StudioPathGuard.CreateIsolatedTempDir();
+                    string? encTempPath = null;
+                    if (body.EncounterJson is not null)
+                    {
+                        encTempPath = Path.Combine(deployTempDir, "draft.encounter.json");
+                        await File.WriteAllTextAsync(encTempPath, body.EncounterJson, Encoding.UTF8).ConfigureAwait(false);
+                    }
+
+                    string? jobTempPath = null;
+                    if (effectiveJobJson is not null)
+                    {
+                        jobTempPath = Path.Combine(deployTempDir, "draft.job.json");
+                        await File.WriteAllTextAsync(jobTempPath, effectiveJobJson, Encoding.UTF8).ConfigureAwait(false);
+                    }
+
+                    await StudioPathGuard.WriteScriptsToDirectoryAsync(deployTempDir, normalizedScripts).ConfigureAwait(false);
+                    if (normalizedScripts.Count == 0 && effectiveJobJson is not null)
+                        StageExistingReferencedScripts(effectiveJobJson, targetJobPath ?? currentJob, deployTempDir);
+
                     var deployResult = TimelineDeployer.Deploy(new TimelineDeployOptions
                     {
                         EncounterPath = encTempPath,
                         JobPath = jobTempPath,
                         TimelinesDir = _discovery.TimelinesDir,
-                        ScriptsBaseDir = tempDir,
+                        ScriptsBaseDir = deployTempDir,
                         Backup = doBackup,
                         CliConfigPath = _options.CliConfigPath,
                         Repository = body.Repository,
@@ -820,7 +971,8 @@ public sealed class TimelineStudioServer : IAsyncDisposable, IDisposable
         }
         finally
         {
-            StudioPathGuard.DeleteDirectoryQuietly(tempDir);
+            if (deployTempDir is not null)
+                StudioPathGuard.DeleteDirectoryQuietly(deployTempDir);
         }
     }
 

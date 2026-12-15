@@ -73,6 +73,35 @@ internal sealed record SaveSuccessResponse(
     [property: JsonPropertyName("backupPaths")] IReadOnlyList<string> BackupPaths,
     [property: JsonPropertyName("validation")] ValidationReport Validation);
 
+/// <summary>Studio 重新解析职业脚本并构建只读计划投影的请求载荷。</summary>
+internal sealed record ParseJobRequest
+{
+    public string? EncounterJson { get; init; }
+    public string? JobJson { get; init; }
+    public string? JobPath { get; init; }
+    public IReadOnlyList<ScriptDraftItem>? Scripts { get; init; }
+    public bool? ReloadFromDisk { get; init; }
+}
+
+/// <summary>Studio 重新解析职业脚本响应载荷。</summary>
+internal sealed record ParseJobResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; init; }
+
+    [JsonPropertyName("projection")]
+    public JobPlanProjection? Projection { get; init; }
+
+    [JsonPropertyName("scripts")]
+    public IReadOnlyList<LoadedScriptState>? Scripts { get; init; }
+
+    [JsonPropertyName("diagnostics")]
+    public IReadOnlyList<ParseJobDiagnosticProjection> Diagnostics { get; init; } = [];
+
+    [JsonPropertyName("jobJson")]
+    public string? JobJson { get; init; }
+}
+
 /// <summary>Studio 工作区完整状态快照（用于 <c>/api/state</c> 与 <c>/api/load</c>）。</summary>
 internal sealed record StudioStateResponse
 {
@@ -83,6 +112,8 @@ internal sealed record StudioStateResponse
     public LoadedEncounterState? Encounter { get; init; }
     public LoadedJobState? Job { get; init; }
     public IReadOnlyList<LoadedScriptState> Scripts { get; init; } = [];
+    public JobPlanProjection? Projection { get; init; }
+    public IReadOnlyList<ParseJobDiagnosticProjection>? ParseDiagnostics { get; init; }
     public IReadOnlyList<DiscoveredJobProfileInfo> JobProfiles { get; init; } = [];
     public IReadOnlyList<AcrCapabilityManifest> Capabilities { get; init; } = [];
 }

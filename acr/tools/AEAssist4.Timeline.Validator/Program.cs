@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using AEAssist4.Timeline.Validator.Studio;
@@ -21,6 +24,7 @@ internal static class Program
     private static readonly HashSet<string> DeployBooleanFlags = new(StringComparer.Ordinal) { "no-backup", "allow-baseline" };
     private static readonly HashSet<string> StudioBooleanFlags = new(StringComparer.Ordinal) { "no-open" };
     private static readonly HashSet<string> EvalBardBooleanFlags = new(StringComparer.Ordinal) { "fail-below-baseline" };
+    private static readonly HashSet<string> EncounterSampleBooleanFlags = new(StringComparer.Ordinal) { "resample" };
 
     private const string Usage = """
         usage:
@@ -35,13 +39,13 @@ internal static class Program
           AEAssist4.Timeline.Validator eval-acr --job <mch|pct|war|whm|bard> [--acr-dir <dir>] [--schedules-dir <dir>] [--seeds 1,2,3] [--scenarios <csv>] [--tag <label>] [--json <out.json>] [--markdown <out.md>] [--compare <baseline.json>] [--fail-below-baseline]
           AEAssist4.Timeline.Validator validate [--level=L1|L2|L3|L4|L5|all] [--encounter <path>] [--job <path>] [--file <path>] [--capabilities <path>] [--acr-dir <dir>] [--profile <name|path>] [--json <report.json>]
           AEAssist4.Timeline.Validator replay-encounter --encounter <path> --oracle <path> --cache-dir <dir> [--set training|holdout|confirmation] [--json <report.json>] [--drop-first-cast <actionId>]
-          AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
-          AEAssist4.Timeline.Validator analyze-encounter [--encounter <id>] [--reports <url|code:fight,...>] --cache-dir <dir> --out <out.analysis.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
+          AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] [--resample] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
+          AEAssist4.Timeline.Validator analyze-encounter [--encounter <id>] [--reports <url|code:fight,...>] --cache-dir <dir> [--resample] --out <out.analysis.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator compose-encounter --analysis <in.analysis.json> --phase-spec <phases.json> --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--patch <p>]
-          AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--existing <old.job.json>] [--job-casts <casts.json>]
+          AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--job-casts <casts.json>]
+          AEAssist4.Timeline.Validator parse-job --encounter <enc.json> --job <job.json> [--profile <name|path>] [--acr-dir <dir>] [--capabilities <dir>] [--out <plan.json>]
           AEAssist4.Timeline.Validator audit-mechanics --encounter-file <in.encounter.json> --out <report.json>
-          AEAssist4.Timeline.Validator compose-job --encounter-file <in.encounter.json> --strategy <strategy.json> --out <out.job.json>
-          AEAssist4.Timeline.Validator inspect --encounter-file <in.encounter.json> [--job-file <in.job.json>] [--profile <name|path>] [--out <report.md>]
+          AEAssist4.Timeline.Validator inspect --encounter-file <in.encounter.json> [--job-file <in.job.json>] [--profile <name|path>] [--acr-dir <dir>] [--capabilities <dir>] [--out <report.md>]
         """;
 
     private static async Task<int> Main(string[] args)
@@ -64,7 +68,8 @@ internal static class Program
                 "analyze-encounter" => await RunAnalyzeEncounterAsync(args[1..]),
                 "compose-encounter" => RunComposeEncounter(args[1..]),
                 "generate-job" => RunGenerateJob(args[1..]),
-                "audit-mechanics" or "compose-job" => RunStrategy(args[1..], args[0] == "compose-job"),
+                "parse-job" => RunParseJob(args[1..]),
+                "audit-mechanics" => RunAuditMechanics(args[1..]),
                 "inspect" => RunInspect(args[1..]),
                 _ => InvalidSubcommand(args[0]),
             };
@@ -119,7 +124,7 @@ internal static class Program
 
     private static async Task<int> RunGenerateEncounterAsync(string[] args)
     {
-        if (!TryParseOptions(args, out var opts, out var err))
+        if (!TryParseOptions(args, out var opts, out var err, EncounterSampleBooleanFlags))
         {
             Console.Error.WriteLine(err);
             return 2;
@@ -179,6 +184,9 @@ internal static class Program
             else if (opts.TryGetValue("lumina-dir", out var lumDir) && !string.IsNullOrWhiteSpace(lumDir))
                 lumina = LuminaLookupAdapter.LoadFromDirectory(lumDir);
 
+            var forceResample = opts.TryGetValue("resample", out var resampleVal)
+                && !string.Equals(resampleVal, "false", StringComparison.OrdinalIgnoreCase);
+
             var sampler = new FflogsEncounterSampler();
             var fights = await sampler.SampleAsync(new FflogsEncounterSampleRequest
             {
@@ -189,6 +197,7 @@ internal static class Program
                 Realm = realm,
                 CredentialsPath = credPath,
                 CliConfigPath = configPath,
+                ForceResample = forceResample,
             });
 
             var id = opts.TryGetValue("id", out var explicitId) && !string.IsNullOrWhiteSpace(explicitId)
@@ -228,7 +237,7 @@ internal static class Program
 
     private static async Task<int> RunAnalyzeEncounterAsync(string[] args)
     {
-        if (!TryParseOptions(args, out var opts, out var err))
+        if (!TryParseOptions(args, out var opts, out var err, EncounterSampleBooleanFlags))
         {
             Console.Error.WriteLine(err);
             return 2;
@@ -289,6 +298,9 @@ internal static class Program
             else if (opts.TryGetValue("lumina-dir", out var lumDir) && !string.IsNullOrWhiteSpace(lumDir))
                 lumina = LuminaLookupAdapter.LoadFromDirectory(lumDir);
 
+            var forceResample = opts.TryGetValue("resample", out var resampleVal)
+                && !string.Equals(resampleVal, "false", StringComparison.OrdinalIgnoreCase);
+
             var sampler = new FflogsEncounterSampler();
             var fights = await sampler.SampleAsync(new FflogsEncounterSampleRequest
             {
@@ -299,6 +311,7 @@ internal static class Program
                 Realm = realm,
                 CredentialsPath = credPath,
                 CliConfigPath = configPath,
+                ForceResample = forceResample,
             });
 
             var id = opts.TryGetValue("id", out var explicitId) && !string.IsNullOrWhiteSpace(explicitId)
@@ -437,21 +450,25 @@ internal static class Program
         }
     }
 
-    private static int RunStrategy(string[] args, bool compose)
+    private static readonly JsonSerializerOptions AuditJsonOptions = new()
+    {
+        WriteIndented = true,
+        Converters = { new JsonStringEnumConverter() },
+    };
+
+    private static int RunAuditMechanics(string[] args)
     {
         if (!TryParseOptions(args, out var opts, out var err)
             || !opts.TryGetValue("encounter-file", out var encounter) || string.IsNullOrWhiteSpace(encounter)
-            || !opts.TryGetValue("out", out var output) || string.IsNullOrWhiteSpace(output)
-            || (compose && string.IsNullOrWhiteSpace(opts.GetValueOrDefault("strategy"))))
+            || !opts.TryGetValue("out", out var output) || string.IsNullOrWhiteSpace(output))
         {
-            Console.Error.WriteLine(err ?? "Expected --encounter-file and --out; compose-job also requires --strategy.");
+            Console.Error.WriteLine(err.Length > 0 ? err : "Expected --encounter-file and --out.");
             return 2;
         }
         try
         {
             var path = Path.GetFullPath(output);
-            if (new[] { encounter, opts.GetValueOrDefault("strategy") }.Any(p => p is not null
-                && string.Equals(Path.GetFullPath(p), path, StringComparison.OrdinalIgnoreCase)))
+            if (string.Equals(Path.GetFullPath(encounter), path, StringComparison.OrdinalIgnoreCase))
                 throw new FormatException("Output must not overwrite an input.");
             using var doc = JsonDocument.Parse(File.ReadAllText(encounter));
             var root = doc.RootElement;
@@ -460,9 +477,7 @@ internal static class Program
                 || !root.TryGetProperty("schedule", out var scheduleElement))
                 throw new FormatException("Expected an encounter with id and schedule.");
             var schedule = TimelineScheduleReader.Read(scheduleElement, encounter);
-            var json = compose
-                ? StrategyComposer.Compose(id.GetString()!, schedule, File.ReadAllText(opts["strategy"]))
-                : StrategyComposer.Audit(schedule);
+            var json = JsonSerializer.Serialize(MechanicBinding.Audit(schedule), AuditJsonOptions);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, json);
             Console.WriteLine($"OK   {output}");
@@ -483,7 +498,11 @@ internal static class Program
             return 2;
         }
 
-        if (!opts.TryGetValue("encounter-file", out var encFile) || string.IsNullOrWhiteSpace(encFile)
+        opts.TryGetValue("encounter-file", out var encFile);
+        if (string.IsNullOrWhiteSpace(encFile))
+            opts.TryGetValue("encounter", out encFile);
+
+        if (string.IsNullOrWhiteSpace(encFile)
             || !opts.TryGetValue("profile", out var profileName) || string.IsNullOrWhiteSpace(profileName)
             || !opts.TryGetValue("out", out var outPath) || string.IsNullOrWhiteSpace(outPath))
         {
@@ -504,40 +523,159 @@ internal static class Program
                     observedBursts = castsDoc.RootElement.EnumerateArray().Select(static e => e.GetInt64()).ToArray();
             }
 
-            var generated = JobTimelineGenerator.GenerateFromEncounterJson(
+            var (finalDoc, writtenFiles) = JobTimelineGenerator.GenerateFiles(
                 encounterJson,
                 profile,
+                outPath,
                 new JobGenerationOptions { ObservedBurstCastMs = observedBursts },
                 encFile);
 
-            JobTimelineDocument finalDoc = generated;
-            if (opts.TryGetValue("existing", out var existingPath) && !string.IsNullOrWhiteSpace(existingPath))
-            {
-                using var encDoc = JsonDocument.Parse(encounterJson);
-                var encSchedule = TimelineScheduleReader.Read(encDoc.RootElement.GetProperty("schedule"), encFile);
-                var existingJson = File.ReadAllText(existingPath);
-                var mergeResult = TimelinePatchMerger.Merge(existingJson, generated, encSchedule);
-                finalDoc = mergeResult.MergedDocument;
-
-                foreach (var w in mergeResult.Warnings)
-                    Console.Error.WriteLine($"WARN {w}");
-            }
-
-            var json = JobTimelineSerializer.Serialize(finalDoc);
-            TimelineDocumentValidator.Validate(json, outPath, requireAcrId: true);
-
-            var outDir = Path.GetDirectoryName(Path.GetFullPath(outPath));
-            if (!string.IsNullOrEmpty(outDir))
-                Directory.CreateDirectory(outDir);
-            File.WriteAllText(outPath, json);
-
-            Console.WriteLine($"OK   generated {outPath} (acrId={finalDoc.AcrId}, bursts={finalDoc.BurstPlan.Windows.Count}, mitigations={finalDoc.MitigationPlan.Count})");
+            Console.WriteLine($"OK   generated {outPath} (acrId={finalDoc.AcrId}, scripts={finalDoc.Scripts.Count}, files={writtenFiles.Count})");
             return 0;
         }
         catch (Exception ex) when (ex is FormatException or FileNotFoundException or IOException or JsonException)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;
+        }
+    }
+
+    private static int RunParseJob(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        opts.TryGetValue("encounter", out var encPath);
+        if (string.IsNullOrWhiteSpace(encPath))
+            opts.TryGetValue("encounter-file", out encPath);
+
+        opts.TryGetValue("job", out var jobPath);
+        if (string.IsNullOrWhiteSpace(jobPath))
+            opts.TryGetValue("job-file", out jobPath);
+
+        if (string.IsNullOrWhiteSpace(encPath) || string.IsNullOrWhiteSpace(jobPath))
+        {
+            Console.Error.WriteLine("error: parse-job requires --encounter <enc.json> and --job <job.json>.");
+            return 2;
+        }
+
+        if (!File.Exists(encPath))
+        {
+            Console.Error.WriteLine($"error: encounter file not found: {encPath}");
+            return 2;
+        }
+
+        if (!File.Exists(jobPath))
+        {
+            Console.Error.WriteLine($"error: job file not found: {jobPath}");
+            return 2;
+        }
+
+        opts.TryGetValue("profile", out var profileName);
+        opts.TryGetValue("acr-dir", out var acrDir);
+        opts.TryGetValue("capabilities", out var capDir);
+        opts.TryGetValue("out", out var outPath);
+
+        string? cacheDir = null;
+        CompiledTimelineScript? compiled = null;
+        try
+        {
+            var encounterJson = File.ReadAllText(encPath);
+            var jobJson = File.ReadAllText(jobPath);
+            JobProfileDocument? profile = !string.IsNullOrWhiteSpace(profileName)
+                ? JobProfileLoader.Load(profileName)
+                : null;
+
+            var findings = new List<ValidationFinding>();
+            var (l1Findings, context) = TimelineL1Validator.Validate(encounterJson, encPath, jobJson, jobPath);
+            findings.AddRange(l1Findings);
+
+            if (context.JobRoot is not null && context.ResolvedScriptSources.Count > 0)
+            {
+                cacheDir = Path.Combine(Path.GetTempPath(), "ae-parse-job-" + Guid.NewGuid().ToString("N"));
+                context = TimelineValidatorRunner.CompileAndExtractContext(context, cacheDir, compiledOverride: null);
+                compiled = context.CompiledScript;
+            }
+
+            TimelinePublication? publication = null;
+            if (context.Schedule is not null || context.JobRoot is not null)
+            {
+                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, jobPath);
+                publication = lowered;
+                findings.AddRange(l2Findings);
+            }
+
+            AcrCapabilityManifest? manifest = null;
+            IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null;
+            if (!string.IsNullOrWhiteSpace(context.AcrId))
+            {
+                (manifest, commandSpecs) = TimelineValidatorRunner.ResolveCapabilitiesAndSpecs(context.AcrId!, capDir, acrDir);
+                var explicitCapRequested = !string.IsNullOrWhiteSpace(capDir) || !string.IsNullOrWhiteSpace(acrDir);
+                if (manifest is not null || explicitCapRequested)
+                {
+                    var l3Findings = TimelineL3Validator.Validate(context, publication, manifest, profile, jobPath, commandSpecs);
+                    findings.AddRange(l3Findings);
+                }
+            }
+
+            var diagnostics = findings
+                .Select(static f => new ParseJobDiagnosticProjection(
+                    f.Level.ToString(),
+                    f.Severity.ToString().ToLowerInvariant(),
+                    f.Code,
+                    f.Message,
+                    f.Location))
+                .ToArray();
+
+            var hasErrors = findings.Any(static f => f.Severity == ValidationSeverity.Error);
+            JobPlanProjection? projection = null;
+            if (context.JobPlan is { } jobPlan)
+            {
+                var declaredHash = context.JobRoot is { } jr && jr.TryGetProperty("encounterHash", out var hEl) && hEl.ValueKind == JsonValueKind.String
+                    ? hEl.GetString()
+                    : null;
+                projection = JobPlanProjector.Project(
+                    context.Schedule,
+                    jobPlan,
+                    manifest,
+                    profile,
+                    compiled,
+                    context.EncounterId,
+                    context.Schedule is not null ? TimelineScheduleHash.Of(context.Schedule) : declaredHash,
+                    context.AcrId);
+            }
+
+            var ok = !hasErrors && projection is not null;
+            var payload = new ParseJobOutputDocument(ok, projection, diagnostics);
+            var json = JobPlanProjectionSerializer.SerializeOutput(payload);
+
+            if (!string.IsNullOrWhiteSpace(outPath))
+            {
+                var outDir = Path.GetDirectoryName(Path.GetFullPath(outPath));
+                if (!string.IsNullOrEmpty(outDir))
+                    Directory.CreateDirectory(outDir);
+                File.WriteAllText(outPath, json);
+            }
+
+            Console.WriteLine(json);
+            return ok ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is FormatException or FileNotFoundException or DirectoryNotFoundException or IOException or JsonException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return ex is FileNotFoundException or DirectoryNotFoundException ? 2 : 1;
+        }
+        finally
+        {
+            compiled?.Dispose();
+            if (cacheDir is not null && Directory.Exists(cacheDir))
+            {
+                try { Directory.Delete(cacheDir, recursive: true); }
+                catch { }
+            }
         }
     }
 
@@ -549,7 +687,11 @@ internal static class Program
             return 2;
         }
 
-        if (!opts.TryGetValue("encounter-file", out var encFile) || string.IsNullOrWhiteSpace(encFile))
+        opts.TryGetValue("encounter-file", out var encFile);
+        if (string.IsNullOrWhiteSpace(encFile))
+            opts.TryGetValue("encounter", out encFile);
+
+        if (string.IsNullOrWhiteSpace(encFile))
         {
             Console.Error.WriteLine("error: inspect requires --encounter-file.");
             return 2;
@@ -565,8 +707,12 @@ internal static class Program
                 ? idEl.GetString()
                 : Path.GetFileNameWithoutExtension(encFile);
 
+            opts.TryGetValue("job-file", out var jobFile);
+            if (string.IsNullOrWhiteSpace(jobFile))
+                opts.TryGetValue("job", out jobFile);
+
             JobTimelineDocument? job = null;
-            if (opts.TryGetValue("job-file", out var jobFile) && !string.IsNullOrWhiteSpace(jobFile))
+            if (!string.IsNullOrWhiteSpace(jobFile))
             {
                 var jobJson = File.ReadAllText(jobFile);
                 TimelineDocumentValidator.Validate(
@@ -581,7 +727,20 @@ internal static class Program
             if (opts.TryGetValue("profile", out var profileName) && !string.IsNullOrWhiteSpace(profileName))
                 profile = JobProfileLoader.Load(profileName);
 
-            var markdown = TimelineInspector.Inspect(schedule, job, profile, encId);
+            opts.TryGetValue("acr-dir", out var acrDir);
+            opts.TryGetValue("capabilities", out var capDir);
+            AcrCapabilityManifest? manifest = job is not null && !string.IsNullOrWhiteSpace(job.AcrId)
+                ? TimelineValidatorRunner.ResolveCapabilitiesAndSpecs(job.AcrId, capDir, acrDir).Manifest
+                : null;
+
+            var markdown = TimelineInspector.Inspect(
+                schedule,
+                job,
+                profile,
+                encId,
+                jobFilePath: jobFile,
+                compiledPlan: null,
+                manifest: manifest);
             if (opts.TryGetValue("out", out var outPath) && !string.IsNullOrWhiteSpace(outPath))
             {
                 var outDir = Path.GetDirectoryName(Path.GetFullPath(outPath));

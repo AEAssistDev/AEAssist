@@ -8,10 +8,23 @@
   S.getSchedule = () => (S.state.encounterDoc && S.state.encounterDoc.schedule) || (S.state.jobDoc && S.state.jobDoc.schedule) || null;
   S.getPhases = () => { const sc = S.getSchedule(); return (sc && sc.phaseGraph && Array.isArray(sc.phaseGraph.phases)) ? sc.phaseGraph.phases : []; };
   S.getPhaseById = phaseId => S.getPhases().find(p => p && p.id === phaseId) || null;
-  S.getBurstArray = () => {
-    if (!S.state.jobDoc || !S.state.jobDoc.burstPlan) return null;
-    if (Array.isArray(S.state.jobDoc.burstPlan)) return S.state.jobDoc.burstPlan;
-    if (Array.isArray(S.state.jobDoc.burstPlan.windows)) return S.state.jobDoc.burstPlan.windows;
+  S.getProjection = () => (S.state.editMode === 'combined' && S.state.jobDoc && S.state.projection) ? S.state.projection : null;
+  S.formatSourceSpanShort = span => {
+    if (!span || !span.filePath) return '';
+    const base = String(span.filePath).split(/[\\/]/).pop() || span.filePath;
+    return `${base}:L${span.startLine || 1}`;
+  };
+  S.formatSourceSpanFull = span => {
+    if (!span || !span.filePath) return '';
+    const s = Number(span.startLine || 1), e = Number(span.endLine || s);
+    return e > s ? `${span.filePath}:L${s}-L${e}` : `${span.filePath}:L${s}`;
+  };
+  S.getProjectionItem = sel => {
+    const proj = S.getProjection();
+    if (!proj || !sel) return null;
+    if (sel.lane === 'burst') return (proj.burstWindows || [])[sel.index] || null;
+    if (sel.lane === 'mechanic') return (proj.mechanicWatches || []).find(w => w.index === sel.index) || (proj.mechanicWatches || [])[sel.index] || null;
+    if (sel.lane === 'reactive') return (proj.reactiveWatches || []).find(w => w.index === sel.index) || (proj.reactiveWatches || [])[sel.index] || null;
     return null;
   };
 
@@ -133,103 +146,12 @@
     return trig.kind || 'trigger';
   };
 
-  S.getRulePhaseAndLocalMs = function (rule) {
-    const when = rule && (rule.when || rule.condition);
-    if (!when) return { phaseId: 'global', localMs: 0, globalMs: 0, usesCombatElapsed: false };
-    let phaseId = 'global', localMs = 0, globalMs = 0, usesCombatElapsed = false;
-    const scan = n => {
-      if (!n || typeof n !== 'object') return;
-      if (n.kind === 'phase' && n.fact === 'PhaseId' && typeof n.value === 'string') phaseId = n.value;
-      else if (n.kind === 'phase' && n.fact === 'PhaseElapsedMs') localMs = Number(n.value || 0);
-      else if (n.kind === 'encounter' && n.fact === 'CombatElapsedMs') { globalMs = Number(n.value || 0); usesCombatElapsed = true; }
-      if (Array.isArray(n.operands)) n.operands.forEach(scan);
-      if (n.operand) scan(n.operand);
-    };
-    scan(when);
-    return { phaseId, localMs, globalMs, usesCombatElapsed };
-  };
-
-  S.setRuleLocalMs = function (rule, newLocalMs, newAbsMs) {
-    const when = rule && (rule.when || rule.condition);
-    if (!when) return;
-    const patch = n => {
-      if (!n || typeof n !== 'object') return;
-      if (n.kind === 'phase' && n.fact === 'PhaseElapsedMs') n.value = Math.max(0, Math.round(newLocalMs));
-      else if (n.kind === 'encounter' && n.fact === 'CombatElapsedMs') n.value = Math.max(0, Math.round(newAbsMs));
-      if (Array.isArray(n.operands)) n.operands.forEach(patch);
-      if (n.operand) patch(n.operand);
-    };
-    patch(when);
-  };
-
-  S.getMitigationSpec = function (m, eventMap, viewLayout) {
-    const evInfo = m.eventId && eventMap[m.eventId];
-    const phaseId = m.phaseId || (evInfo ? evInfo.phaseId : 'global');
-    const baseOffset = m.offsetMs !== undefined && m.offsetMs !== null ? Number(m.offsetMs) : (evInfo ? Number(evInfo.offsetMs || 0) : 0);
-    const leadMs = Number(m.leadMs || 0);
-    const localTriggerMs = Math.max(0, baseOffset - leadMs);
-    const phaseStartInView = viewLayout ? (viewLayout.phaseStartById[phaseId] ?? 0) : (S.state.nominalStarts[phaseId] ?? 0);
-    const plotMs = phaseStartInView + localTriggerMs;
-
-    let actionKind = 'command', target = m.command || '';
-    if (m.setting) { actionKind = 'mutation'; target = m.setting; }
-    else if (m.hotkey) { actionKind = 'hotkey'; target = m.hotkey; }
-    else if (m.action && typeof m.action === 'object') {
-      if (m.action.kind === 'setting') { actionKind = 'mutation'; target = m.action.mutationKey || ''; }
-      else if (m.action.kind === 'hotkey') { actionKind = 'hotkey'; target = m.action.hotkeyKey || ''; }
-      else if (m.action.kind === 'script') { actionKind = 'script'; target = m.action.entry || ''; }
-      else if (m.action.kind === 'command') { actionKind = 'command'; target = m.action.name || ''; }
-    }
-    return { phaseId, baseOffset, leadMs, localTriggerMs, phaseStartInView, plotMs, actionKind, target };
-  };
-
-  S.applyActionToMitigation = function (m, actionKind, target) {
-    delete m.command; delete m.setting; delete m.hotkey; delete m.action; delete m.actions;
-    if (actionKind === 'command') m.command = target;
-    else if (actionKind === 'mutation') m.setting = target;
-    else if (actionKind === 'hotkey') m.hotkey = target;
-    else if (actionKind === 'script') m.action = { kind: 'script', entry: target };
-  };
-
-  S.getRuleActionSpec = function (rule) {
-    const arr = rule.then || rule.actions || [];
-    const first = Array.isArray(arr) && arr.length > 0 ? arr[0] : null;
-    if (!first) return { actionKind: 'command', target: '' };
-    if (first.kind === 'setting') return { actionKind: 'mutation', target: first.mutationKey || '' };
-    if (first.kind === 'hotkey') return { actionKind: 'hotkey', target: first.hotkeyKey || '' };
-    if (first.kind === 'script') return { actionKind: 'script', target: first.entry || '' };
-    return { actionKind: 'command', target: first.name || '' };
-  };
-
-  S.applyActionToRule = function (rule, actionKind, target) {
-    let act;
-    if (actionKind === 'mutation') act = { kind: 'setting', mutationKey: target };
-    else if (actionKind === 'hotkey') act = { kind: 'hotkey', hotkeyKey: target };
-    else if (actionKind === 'script') act = { kind: 'script', entry: target };
-    else act = { kind: 'command', name: target };
-    if (rule.then) rule.then = [act]; else rule.actions = [act];
-  };
-
-  S.getBurstLocalRange = function (b) {
-    const pid = b.phaseId || 'global', nomStart = S.state.nominalStarts[pid] ?? 0;
-    const dur = Math.max(500, Number(b.endMs) - Number(b.startMs));
-    const localStart = (b.offsetMs !== undefined && b.offsetMs !== null) ? Number(b.offsetMs) : Math.max(0, Number(b.startMs || 0) - nomStart);
-    return { phaseId: pid, localStart, dur };
-  };
-
-  S.sortPhaseEventsAndSyncMitigations = function (phase, evObj, oldOffsetMs) {
+  S.sortPhaseEventsAndSyncMitigations = function (phase) {
     if (!phase || !Array.isArray(phase.events)) return;
     phase.events.sort((a, b) => Number(a.offsetMs || 0) - Number(b.offsetMs || 0));
-    if (evObj && S.state.jobDoc && Array.isArray(S.state.jobDoc.mitigationPlan) && oldOffsetMs !== undefined) {
-      const newOffset = Number(evObj.offsetMs || 0);
-      for (const m of S.state.jobDoc.mitigationPlan) {
-        if (m.eventId === evObj.id && Number(m.offsetMs) === oldOffsetMs) { m.offsetMs = newOffset; S.markJobDirty(); }
-      }
-    }
   };
 
   S.sortPhaseWindows = phase => { if (phase && Array.isArray(phase.windows)) phase.windows.sort((a, b) => Number(a.offsetMs || 0) - Number(b.offsetMs || 0)); };
-  S.sortBurstWindows = () => { const arr = S.getBurstArray(); if (arr) arr.sort((a, b) => Number(a.startMs || 0) - Number(b.startMs || 0)); };
 
   function packRows(items, gapPx = 8) {
     const sorted = items.slice().sort((a, b) => a.xStart - b.xStart || a.visualWidth - b.visualWidth);
@@ -461,7 +383,7 @@
     };
     gantt.onmouseleave = () => { hoverGuide.style.display = 'none'; hoverTimeTag.style.display = 'none'; };
 
-    const sched = S.getSchedule() || {}, eventMap = S.buildEventLookup(), profile = S.getActiveProfile();
+    const sched = S.getSchedule() || {}, profile = S.getActiveProfile();
 
     // Downtime Lane
     const windowItems = [];
@@ -567,91 +489,101 @@
 
     if (S.state.editMode !== 'combined' || !S.state.jobDoc) return;
 
-    // Burst Lane
-    const burstArr = S.getBurstArray() || [], burstItems = [];
+    const proj = S.getProjection() || {};
+
+    // Read-only Burst Lane (from JobPlanProjection.burstWindows)
+    const burstArr = proj.burstWindows || [], burstItems = [];
     burstArr.forEach((b, idx) => {
-      const info = S.getBurstLocalRange(b);
-      if (allowedPhaseSet && b.phaseId && !allowedPhaseSet.has(info.phaseId)) return;
-      if (allowedPhaseSet && !b.phaseId && phasesToRender.length > 0) {
-        const matched = phasesToRender.some(seg => Number(b.startMs || 0) >= (S.state.nominalStarts[seg.id] ?? 0) && Number(b.startMs || 0) < (S.state.nominalStarts[seg.id] ?? 0) + seg.durationMs);
-        if (!matched) return;
-      }
-      const phaseStartInView = phaseStartById[info.phaseId] ?? 0, plotMs = phaseStartInView + info.localStart;
-      const xStart = xOf(plotMs), exactW = Math.max(24, xOf(plotMs + info.dur) - xStart), isHold = String(b.mode || 'allowed').toLowerCase() === 'forbidden';
-      const labelText = `${b.locked ? '🔒 ' : ''}${isHold ? t('burst.hold') : t('burst.allow')} ${fmtMs(plotMs)}`;
-      burstItems.push({ b, idx, phaseId: info.phaseId, phaseStartInView, plotMs, dur: info.dur, isHold, xStart, exactW, visualWidth: Math.max(exactW, Math.min(185, labelText.length * 7 + 20)), labelText });
+      const pid = b.phaseId || 'global';
+      if (allowedPhaseSet && pid !== '*' && pid !== 'global' && !allowedPhaseSet.has(pid)) return;
+      const phaseStartInView = phaseStartById[pid] ?? 0;
+      const plotMs = phaseStartInView + Number(b.startMs || 0);
+      const dur = Math.max(500, Number(b.endMs || 0) - Number(b.startMs || 0));
+      const xStart = xOf(plotMs), exactW = Math.max(24, xOf(plotMs + dur) - xStart), isHold = String(b.mode || 'allowed').toLowerCase() === 'forbidden';
+      const labelText = `${isHold ? t('burst.hold') : t('burst.allow')} ${fmtMs(plotMs)}`;
+      burstItems.push({ b, idx, plotMs, dur, isHold, xStart, exactW, visualWidth: Math.max(exactW, Math.min(185, labelText.length * 7 + 20)), labelText });
     });
-    const laneBurst = createLane(t('track.burstTitle'), t('track.burstSub'), 'trackBurst', 'burst');
+    const laneBurst = createLane(t('track.burstTitle'), t('track.burstSub'), 'trackBurst', null);
     const packedBurst = packRows(burstItems, 8);
     laneBurst.style.height = `${packedBurst.rowCount * 28 + 8}px`;
     for (const item of packedBurst.items) {
       const key = `burst:${item.idx}`, bar = document.createElement('div');
-      bar.className = `bar draggable ${item.isHold ? 'bar-burst-forbidden' : 'bar-burst-allowed'}${S.state.selected && S.state.selected.key === key ? ' selected' : ''}`;
+      bar.className = `bar bar-readonly ${item.isHold ? 'bar-burst-forbidden' : 'bar-burst-allowed'}${S.state.selected && S.state.selected.key === key ? ' selected' : ''}`;
       bar.style.top = `${4 + item.row * 28}px`; bar.style.left = `${item.xStart}px`; bar.style.width = `${item.visualWidth}px`;
-      bar.innerHTML = `<span class="bar-lbl">${escapeHtml(item.labelText)}</span>${item.b.origin === 'manual' ? '<span class="badge-m">M</span>' : ''}`;
-      attachDragAndSelect(bar, () => ({ lane: 'burst', index: burstArr.indexOf(item.b), key: `burst:${burstArr.indexOf(item.b)}` }), () => item.plotMs, newPlotMs => {
-        const newLocal = Math.max(0, newPlotMs - item.phaseStartInView), pid = item.b.phaseId || (S.getPhases().length > 0 ? item.phaseId : null);
-        item.b.offsetMs = newLocal; item.b.startMs = (pid ? (S.state.nominalStarts[pid] ?? 0) : 0) + newLocal; item.b.endMs = item.b.startMs + item.dur;
-        item.b.origin = 'manual'; S.sortBurstWindows(); S.markJobDirty();
-      });
+      bar.title = `${item.labelText}${item.b.sourceSpan ? ` (${S.formatSourceSpanFull(item.b.sourceSpan)})` : ''}`;
+      bar.innerHTML = `<span class="bar-lbl">${escapeHtml(item.labelText)}</span>`;
+      bar.onclick = ev => { ev.stopPropagation(); S.selectItem({ lane: 'burst', index: item.idx, key }); };
       laneBurst.appendChild(bar);
     }
 
-    // Mitigation Lane (localized skill display name)
-    const mits = S.state.jobDoc.mitigationPlan || [], mitItems = [];
-    mits.forEach((m, idx) => {
-      const spec = S.getMitigationSpec(m, eventMap, viewLayout);
-      if (allowedPhaseSet && !allowedPhaseSet.has(spec.phaseId)) return;
-      const dispName = S.getSkillDisplayName(spec.target, spec.actionKind, profile) || m.id || 'mit';
-      const labelText = `${m.locked ? '🔒 ' : ''}${dispName}`;
-      mitItems.push({ m, idx, spec, dispName, labelText, xStart: xOf(spec.plotMs), visualWidth: Math.min(185, Math.max(84, labelText.length * 8.5 + (m.origin === 'manual' ? 24 : 18))), cdMs: S.lookupCooldownMs(spec.target) });
+    // Read-only Mechanic Watches Lane (from JobPlanProjection.mechanicWatches)
+    const mechWatches = proj.mechanicWatches || [], mechItems = [];
+    mechWatches.forEach(w => {
+      const pid = w.phaseId || 'global';
+      if (allowedPhaseSet && pid !== '*' && pid !== 'global' && !allowedPhaseSet.has(pid)) return;
+      const phaseStartInView = phaseStartById[pid] ?? 0;
+      let plotMs;
+      if (w.triggerOffsetMs !== null && w.triggerOffsetMs !== undefined) plotMs = phaseStartInView + Number(w.triggerOffsetMs);
+      else if (isPathPreview && w.nominalPlotMs !== null && w.nominalPlotMs !== undefined) plotMs = Number(w.nominalPlotMs);
+      else plotMs = phaseStartInView + Number(w.eventOffsetMs || 0);
+      plotMs = Math.max(0, plotMs);
+      const rawName = w.displayName || w.directCommand || w.mutationKey || w.hotkeyKey || w.handlerMethodName || w.actionKind || 'watch';
+      const dispName = w.directCommand ? (S.getSkillDisplayName(w.directCommand, 'command', profile) || rawName) : rawName;
+      const condBadge = w.isConditional ? `⚡ ${w.handlerMethodName || 'C#'}` : '';
+      const cdMs = Number(w.cooldownMs || S.lookupCooldownMs(w.directCommand || '') || 0);
+      const textWidth = dispName.length * 8.5 + (condBadge ? (condBadge.length * 7 + 16) : 0) + 18;
+      mechItems.push({ w, plotMs, dispName, condBadge, cdMs, xStart: xOf(plotMs), visualWidth: Math.min(240, Math.max(84, textWidth)) });
     });
-    const laneMit = createLane(t('track.mitTitle'), t('track.mitSub'), 'trackMit', 'mitigation');
-    const packedMit = packRows(mitItems, 8), mitPitch = 34;
-    laneMit.style.height = `${packedMit.rowCount * mitPitch + 8}px`;
-    for (const item of packedMit.items) {
-      const { m, idx, spec } = item, key = `mitigation:${idx}`, top = 4 + item.row * mitPitch;
+    const laneMech = createLane(t('track.mitTitle'), t('track.mitSub'), 'trackMit', null);
+    const packedMech = packRows(mechItems, 8), mechPitch = 34;
+    laneMech.style.height = `${packedMech.rowCount * mechPitch + 8}px`;
+    for (const item of packedMech.items) {
+      const w = item.w, key = `mechanic:${w.index}`, top = 4 + item.row * mechPitch;
       if (item.cdMs > 0) {
         const cdDiv = document.createElement('div'); cdDiv.className = 'cd-span'; cdDiv.style.top = `${top + 24}px`; cdDiv.style.left = `${item.xStart}px`;
-        const maxW = Math.max(12, laneWidth - item.xStart - 6), cdW = Math.max(12, xOf(spec.plotMs + item.cdMs) - item.xStart);
-        cdDiv.style.width = `${Math.min(cdW, maxW)}px`; cdDiv.title = `${item.dispName} CD: ${fmtSec(item.cdMs)}`; laneMit.appendChild(cdDiv);
+        const maxW = Math.max(12, laneWidth - item.xStart - 6), cdW = Math.max(12, xOf(item.plotMs + item.cdMs) - item.xStart);
+        cdDiv.style.width = `${Math.min(cdW, maxW)}px`; cdDiv.title = `${item.dispName} CD: ${fmtSec(item.cdMs)}`; laneMech.appendChild(cdDiv);
       }
       const bar = document.createElement('div');
-      bar.className = `bar draggable bar-mit${S.state.selected && S.state.selected.key === key ? ' selected' : ''}`;
+      bar.className = `bar bar-readonly bar-mit${w.isConditional ? ' bar-conditional' : ''}${S.state.selected && S.state.selected.key === key ? ' selected' : ''}`;
       bar.style.top = `${top}px`; bar.style.left = `${item.xStart}px`; bar.style.width = `${item.visualWidth}px`;
-      bar.title = `${item.dispName} [${spec.target}] @ ${fmtMs(spec.plotMs)}`;
-      bar.innerHTML = `<span class="bar-lbl">${escapeHtml(item.labelText)}</span>${m.origin === 'manual' ? '<span class="badge-m">M</span>' : ''}`;
-      attachDragAndSelect(bar, () => ({ lane: 'mitigation', index: idx, key }), () => spec.plotMs, newPlotMs => {
-        m.offsetMs = Math.max(0, newPlotMs - spec.phaseStartInView) + spec.leadMs; m.origin = 'manual'; S.markJobDirty();
-      });
-      laneMit.appendChild(bar);
+      bar.title = `${item.dispName}${w.eventName ? ` → ${w.eventName}` : ''} @ ${fmtMs(item.plotMs)}${w.sourceSpan ? ` (${S.formatSourceSpanFull(w.sourceSpan)})` : ''}`;
+      bar.innerHTML = `<span class="bar-lbl">${escapeHtml(item.dispName)}</span>${item.condBadge ? `<span class="badge-cond">${escapeHtml(item.condBadge)}</span>` : ''}`;
+      bar.onclick = ev => { ev.stopPropagation(); S.selectItem({ lane: 'mechanic', index: w.index, key }); };
+      laneMech.appendChild(bar);
     }
 
-    // Reactive Rules Lane
-    const rules = S.state.jobDoc.rules || [], ruleItems = [];
-    rules.forEach((rule, idx) => {
-      const rInfo = S.getRulePhaseAndLocalMs(rule);
-      if (allowedPhaseSet && rInfo.phaseId !== 'global' && !allowedPhaseSet.has(rInfo.phaseId)) return;
-      const phaseStartInView = rInfo.phaseId === 'global' ? 0 : (phaseStartById[rInfo.phaseId] ?? 0);
-      const plotMs = rInfo.usesCombatElapsed ? rInfo.globalMs : (phaseStartInView + rInfo.localMs), act = S.getRuleActionSpec(rule);
-      const actDisp = S.getSkillDisplayName(act.target, act.actionKind, profile);
-      const label = `${rule.locked ? '🔒 ' : ''}${rule.id || actDisp || `rule[${idx}]`}`;
-      ruleItems.push({ rule, idx, rInfo, phaseStartInView, plotMs, act, actDisp, label, xStart: xOf(plotMs), visualWidth: Math.min(200, Math.max(94, label.length * 8 + 20)) });
+    // Read-only Reactive Watches Lane (from JobPlanProjection.reactiveWatches)
+    const reactWatches = proj.reactiveWatches || [], reactItems = [];
+    reactWatches.forEach(w => {
+      const pid = w.phaseId || 'global';
+      if (allowedPhaseSet && pid !== '*' && pid !== 'global' && !allowedPhaseSet.has(pid)) return;
+      const phaseStartInView = phaseStartById[pid] ?? 0;
+      const plotMs = Math.max(0, phaseStartInView + Number(w.offsetMs || 0));
+      const targetName = w.directCommand ? (S.getSkillDisplayName(w.directCommand, 'command', profile) || w.directCommand) : (w.triggerSummary || w.actionKind || 'watch');
+      const label = `${w.kind}: ${targetName}`;
+      const condBadge = w.isConditional ? `⚡ ${w.handlerMethodName || 'C#'}` : '';
+      const cdMs = Number(w.cooldownMs || S.lookupCooldownMs(w.directCommand || '') || 0);
+      const textWidth = label.length * 8 + (condBadge ? (condBadge.length * 7 + 16) : 0) + 18;
+      reactItems.push({ w, plotMs, label, condBadge, cdMs, xStart: xOf(plotMs), visualWidth: Math.min(250, Math.max(94, textWidth)) });
     });
-    const laneRule = createLane(t('track.ruleTitle'), t('track.ruleSub'), 'trackRule', 'rule');
-    const packedRule = packRows(ruleItems, 8);
-    laneRule.style.height = `${packedRule.rowCount * 28 + 8}px`;
-    for (const item of packedRule.items) {
-      const key = `rule:${item.idx}`, bar = document.createElement('div');
-      bar.className = `bar draggable bar-rule${S.state.selected && S.state.selected.key === key ? ' selected' : ''}`;
-      bar.style.top = `${4 + item.row * 28}px`; bar.style.left = `${item.xStart}px`; bar.style.width = `${item.visualWidth}px`;
-      bar.title = `${item.actDisp} [${item.act.target}] @ ${fmtMs(item.plotMs)}`;
-      bar.innerHTML = `<span class="bar-lbl">${escapeHtml(item.label)}</span>${item.rule.origin === 'manual' ? '<span class="badge-m">M</span>' : ''}`;
-      attachDragAndSelect(bar, () => ({ lane: 'rule', index: item.idx, key }), () => item.plotMs, newPlotMs => {
-        const localMs = Math.max(0, newPlotMs - item.phaseStartInView);
-        S.setRuleLocalMs(item.rule, localMs, (S.state.nominalStarts[item.rInfo.phaseId] ?? 0) + localMs); item.rule.origin = 'manual'; S.markJobDirty();
-      });
-      laneRule.appendChild(bar);
+    const laneReact = createLane(t('track.ruleTitle'), t('track.ruleSub'), 'trackRule', null);
+    const packedReact = packRows(reactItems, 8), reactPitch = reactItems.some(x => x.cdMs > 0) ? 34 : 28;
+    laneReact.style.height = `${packedReact.rowCount * reactPitch + 8}px`;
+    for (const item of packedReact.items) {
+      const w = item.w, key = `reactive:${w.index}`, top = 4 + item.row * reactPitch;
+      if (item.cdMs > 0) {
+        const cdDiv = document.createElement('div'); cdDiv.className = 'cd-span'; cdDiv.style.top = `${top + 24}px`; cdDiv.style.left = `${item.xStart}px`;
+        const maxW = Math.max(12, laneWidth - item.xStart - 6), cdW = Math.max(12, xOf(item.plotMs + item.cdMs) - item.xStart);
+        cdDiv.style.width = `${Math.min(cdW, maxW)}px`; cdDiv.title = `${item.label} CD: ${fmtSec(item.cdMs)}`; laneReact.appendChild(cdDiv);
+      }
+      const bar = document.createElement('div');
+      bar.className = `bar bar-readonly bar-reactive${w.isConditional ? ' bar-conditional' : ''}${S.state.selected && S.state.selected.key === key ? ' selected' : ''}`;
+      bar.style.top = `${top}px`; bar.style.left = `${item.xStart}px`; bar.style.width = `${item.visualWidth}px`;
+      bar.title = `${w.kind} (${w.triggerSummary || ''}) @ ${fmtMs(item.plotMs)}${w.sourceSpan ? ` (${S.formatSourceSpanFull(w.sourceSpan)})` : ''}`;
+      bar.innerHTML = `<span class="bar-lbl">${escapeHtml(item.label)}</span>${item.condBadge ? `<span class="badge-cond">${escapeHtml(item.condBadge)}</span>` : ''}`;
+      bar.onclick = ev => { ev.stopPropagation(); S.selectItem({ lane: 'reactive', index: w.index, key }); };
+      laneReact.appendChild(bar);
     }
 
     if (S.state.scripts.length > 0) {
@@ -702,7 +634,7 @@
     });
   }
 
-  S.selectItem = function (sel, scrollGantt = false) {
+  S.selectItem = function (sel, scrollGantt = false, skipCodeJump = false) {
     S.state.selected = sel;
     S.renderPhaseBar();
     S.renderGantt();
@@ -711,6 +643,12 @@
     if (scrollGantt && sel) {
       const ms = S.getPlotMsForSelection(sel);
       if (ms !== null) S.scrollGanttToMs(ms);
+    }
+    if (!skipCodeJump && sel && ['burst', 'mechanic', 'reactive'].includes(sel.lane)) {
+      const item = S.getProjectionItem(sel);
+      if (item && item.sourceSpan && S.highlightScriptSpan) {
+        S.highlightScriptSpan(item.sourceSpan, false);
+      }
     }
   };
 
@@ -725,21 +663,19 @@
       const w = ph ? (ph.windows || [])[sel.index] : ((sched.segments || [])[sel.index]);
       return w ? (ph ? (viewLayout.phaseStartById[ph.id] ?? 0) + Number(w.offsetMs || 0) : Number(w.startMs || 0)) : null;
     }
-    if (sel.lane === 'burst') {
-      const b = (S.getBurstArray() || [])[sel.index];
-      if (!b) return null;
-      const info = S.getBurstLocalRange(b);
-      return (viewLayout.phaseStartById[info.phaseId] ?? 0) + info.localStart;
-    }
-    if (sel.lane === 'mitigation' && S.state.jobDoc) {
-      const m = (S.state.jobDoc.mitigationPlan || [])[sel.index];
-      return m ? S.getMitigationSpec(m, S.buildEventLookup(), viewLayout).plotMs : null;
-    }
-    if (sel.lane === 'rule' && S.state.jobDoc) {
-      const r = (S.state.jobDoc.rules || [])[sel.index];
-      if (!r) return null;
-      const rInfo = S.getRulePhaseAndLocalMs(r);
-      return rInfo.usesCombatElapsed ? rInfo.globalMs : ((viewLayout.phaseStartById[rInfo.phaseId] ?? 0) + rInfo.localMs);
+    if (sel.lane === 'burst' || sel.lane === 'mechanic' || sel.lane === 'reactive') {
+      const item = S.getProjectionItem(sel);
+      if (!item) return null;
+      const pid = item.phaseId || 'global';
+      const base = viewLayout.phaseStartById[pid] ?? 0;
+      if (sel.lane === 'burst') return base + Number(item.startMs || 0);
+      if (sel.lane === 'mechanic') {
+        if (item.triggerOffsetMs !== null && item.triggerOffsetMs !== undefined) return base + Number(item.triggerOffsetMs);
+        return viewLayout.isPathPreview && item.nominalPlotMs !== null && item.nominalPlotMs !== undefined
+          ? Number(item.nominalPlotMs)
+          : base + Number(item.eventOffsetMs || 0);
+      }
+      return base + Number(item.offsetMs || 0);
     }
     return null;
   };
@@ -749,32 +685,11 @@
     S.$('ganttWrap').scrollTo({ left: Math.max(0, Math.round((ms / 1000) * pxPerSec) - 180), behavior: 'smooth' });
   };
 
-  S.bindMitigationToBossEvent = function (evInfo) {
-    if (!S.state.jobDoc || !evInfo) return;
-    S.pushUndo();
-    if (!Array.isArray(S.state.jobDoc.mitigationPlan)) S.state.jobDoc.mitigationPlan = [];
-    const rec = S.pickRecommendedMitigation(evInfo.ev.kind || 'Mechanic', S.getActiveProfile(), S.getActiveCapabilityManifest());
-    const newIdx = S.state.jobDoc.mitigationPlan.length;
-    S.state.jobDoc.mitigationPlan.push({
-      id: `manual-mit-${newIdx + 1}`,
-      eventId: evInfo.ev.id,
-      phaseId: evInfo.phaseId === 'global' ? undefined : evInfo.phaseId,
-      offsetMs: evInfo.offsetMs,
-      leadMs: rec.leadMs,
-      command: rec.command,
-      origin: 'manual',
-      locked: false
-    });
-    S.markJobDirty();
-    S.selectItem({ lane: 'mitigation', index: newIdx, key: `mitigation:${newIdx}` }, true);
-    S.showToast(S.t('toast.added'), 'ok');
-  };
-
   S.renderTimelineTable = function () {
     const { $, t, enumLabel, escapeHtml, fmtMs, fmtSec } = S;
     const viewLayout = S.computeActiveViewLayout();
-    const { phasesToRender, phaseStartById, allowedPhaseSet } = viewLayout;
-    const sched = S.getSchedule() || {}, eventMap = S.buildEventLookup(), profile = S.getActiveProfile();
+    const { isPathPreview, phasesToRender, phaseStartById, allowedPhaseSet } = viewLayout;
+    const sched = S.getSchedule() || {}, profile = S.getActiveProfile();
     const rows = [];
 
     for (const segPhase of phasesToRender) {
@@ -785,7 +700,7 @@
           plotMs: segPhase.startMs + Number(ev.offsetMs || 0), phaseId: segPhase.id,
           name: ev.name || ev.id, titleAttr: ev.id, searchExtra: ev.id,
           params: `${enumLabel('eventKind', ev.kind || 'Mechanic')} · ${enumLabel('severity', ev.severity || 'Medium')} · ${fmtSec(ev.castMs || 0)}`,
-          locked: false, origin: null, evRef: { ev, phaseId: segPhase.id, offsetMs: Number(ev.offsetMs || 0) }
+          evRef: { ev, phaseId: segPhase.id, offsetMs: Number(ev.offsetMs || 0) }
         });
       }
     }
@@ -796,8 +711,7 @@
           cat: 'window', key: `window:global:${idx}`, sel: { lane: 'window', phaseId: 'global', index: idx, key: `window:global:${idx}` },
           plotMs: Number(seg.startMs || 0), phaseId: 'global',
           name: enumLabel('windowKind', seg.window || 'untargetable'), titleAttr: '', searchExtra: '',
-          params: fmtSec(Number(seg.endMs || 0) - Number(seg.startMs || 0)),
-          locked: false, origin: null
+          params: fmtSec(Number(seg.endMs || 0) - Number(seg.startMs || 0))
         });
       });
     } else {
@@ -808,58 +722,66 @@
             cat: 'window', key: `window:${ph.id}:${idx}`, sel: { lane: 'window', phaseId: ph.id, index: idx, key: `window:${ph.id}:${idx}` },
             plotMs: segPhase.startMs + Number(w.offsetMs || 0), phaseId: ph.id,
             name: enumLabel('windowKind', w.window || 'untargetable'), titleAttr: '', searchExtra: w.targetId || '',
-            params: `${fmtSec(w.durationMs || 0)}${w.targetId ? ` (${w.targetId})` : ''}`,
-            locked: false, origin: null
+            params: `${fmtSec(w.durationMs || 0)}${w.targetId ? ` (${w.targetId})` : ''}`
           });
         });
       }
     }
 
-    if (S.state.editMode === 'combined' && S.state.jobDoc) {
-      (S.getBurstArray() || []).forEach((b, idx) => {
-        const info = S.getBurstLocalRange(b);
-        if (allowedPhaseSet && b.phaseId && !allowedPhaseSet.has(info.phaseId)) return;
-        if (allowedPhaseSet && !b.phaseId && phasesToRender.length > 0) {
-          const matched = phasesToRender.some(seg => Number(b.startMs || 0) >= (S.state.nominalStarts[seg.id] ?? 0) && Number(b.startMs || 0) < (S.state.nominalStarts[seg.id] ?? 0) + seg.durationMs);
-          if (!matched) return;
-        }
-        const plotMs = (phaseStartById[info.phaseId] ?? 0) + info.localStart;
+    const proj = S.getProjection();
+    if (proj) {
+      (proj.burstWindows || []).forEach((b, idx) => {
+        const pid = b.phaseId || 'global';
+        if (allowedPhaseSet && pid !== '*' && pid !== 'global' && !allowedPhaseSet.has(pid)) return;
+        const plotMs = (phaseStartById[pid] ?? 0) + Number(b.startMs || 0);
+        const dur = Math.max(0, Number(b.endMs || 0) - Number(b.startMs || 0));
         const isHold = String(b.mode || 'allowed').toLowerCase() === 'forbidden';
         rows.push({
           cat: 'burst', key: `burst:${idx}`, sel: { lane: 'burst', index: idx, key: `burst:${idx}` },
-          plotMs, phaseId: info.phaseId,
-          name: isHold ? t('burst.hold') : t('burst.allow'), titleAttr: b.mode || '', searchExtra: '',
-          params: fmtSec(info.dur),
-          locked: !!b.locked, origin: b.origin || 'auto', lockObj: b
+          plotMs, phaseId: pid,
+          name: isHold ? t('burst.hold') : t('burst.allow'), titleAttr: S.formatSourceSpanFull(b.sourceSpan),
+          searchExtra: `${b.mode || ''} ${(b.sourceSpan && b.sourceSpan.filePath) || ''}`,
+          params: fmtSec(dur),
+          sourceSpan: b.sourceSpan
         });
       });
 
-      (S.state.jobDoc.mitigationPlan || []).forEach((m, idx) => {
-        const spec = S.getMitigationSpec(m, eventMap, viewLayout);
-        if (allowedPhaseSet && !allowedPhaseSet.has(spec.phaseId)) return;
-        const cdMs = S.lookupCooldownMs(spec.target);
-        const disp = S.getSkillDisplayName(spec.target, spec.actionKind, profile) || m.id || 'mit';
+      (proj.mechanicWatches || []).forEach(w => {
+        const pid = w.phaseId || 'global';
+        if (allowedPhaseSet && pid !== '*' && pid !== 'global' && !allowedPhaseSet.has(pid)) return;
+        const base = phaseStartById[pid] ?? 0;
+        const plotMs = (w.triggerOffsetMs !== null && w.triggerOffsetMs !== undefined)
+          ? base + Number(w.triggerOffsetMs)
+          : (isPathPreview && w.nominalPlotMs !== null && w.nominalPlotMs !== undefined)
+            ? Number(w.nominalPlotMs)
+            : base + Number(w.eventOffsetMs || 0);
+        const cdMs = Number(w.cooldownMs || S.lookupCooldownMs(w.directCommand || '') || 0);
+        const rawName = w.displayName || w.directCommand || w.handlerMethodName || w.actionKind || 'watch';
+        const disp = w.directCommand ? (S.getSkillDisplayName(w.directCommand, 'command', profile) || rawName) : rawName;
+        const badge = w.isConditional ? ` ⚡ ${w.handlerMethodName || 'C#'}` : '';
         rows.push({
-          cat: 'mitigation', key: `mitigation:${idx}`, sel: { lane: 'mitigation', index: idx, key: `mitigation:${idx}` },
-          plotMs: spec.plotMs, phaseId: spec.phaseId,
-          name: disp, titleAttr: spec.target, searchExtra: spec.target,
-          params: `→ ${m.eventId || '-'} · ${t('table.lead')} ${fmtSec(spec.leadMs)}${cdMs > 0 ? ` · CD ${fmtSec(cdMs)}` : ''}`,
-          locked: !!m.locked, origin: m.origin || 'auto', lockObj: m
+          cat: 'mechanic', key: `mechanic:${w.index}`, sel: { lane: 'mechanic', index: w.index, key: `mechanic:${w.index}` },
+          plotMs, phaseId: pid,
+          name: `${disp}${badge}`, titleAttr: `${w.directCommand || w.handlerMethodName || ''} ${S.formatSourceSpanFull(w.sourceSpan)}`.trim(),
+          searchExtra: `${w.directCommand || ''} ${w.handlerMethodName || ''} ${w.eventId || ''} ${w.eventName || ''} ${(w.sourceSpan && w.sourceSpan.filePath) || ''}`,
+          params: `→ ${w.eventName || w.eventId || `#${w.actionId}`} · ${w.anchor} -${fmtSec(w.leadMs || 0)}${cdMs > 0 ? ` · CD ${fmtSec(cdMs)}` : ''}`,
+          sourceSpan: w.sourceSpan
         });
       });
 
-      (S.state.jobDoc.rules || []).forEach((rule, idx) => {
-        const rInfo = S.getRulePhaseAndLocalMs(rule);
-        if (allowedPhaseSet && rInfo.phaseId !== 'global' && !allowedPhaseSet.has(rInfo.phaseId)) return;
-        const plotMs = rInfo.usesCombatElapsed ? rInfo.globalMs : ((phaseStartById[rInfo.phaseId] ?? 0) + rInfo.localMs);
-        const act = S.getRuleActionSpec(rule);
-        const actDisp = S.getSkillDisplayName(act.target, act.actionKind, profile);
+      (proj.reactiveWatches || []).forEach(w => {
+        const pid = w.phaseId || 'global';
+        if (allowedPhaseSet && pid !== '*' && pid !== 'global' && !allowedPhaseSet.has(pid)) return;
+        const plotMs = (phaseStartById[pid] ?? 0) + Number(w.offsetMs || 0);
+        const disp = w.directCommand ? (S.getSkillDisplayName(w.directCommand, 'command', profile) || w.directCommand) : (w.handlerMethodName || w.actionKind || 'watch');
+        const badge = w.isConditional ? ` ⚡ ${w.handlerMethodName || 'C#'}` : '';
         rows.push({
-          cat: 'rule', key: `rule:${idx}`, sel: { lane: 'rule', index: idx, key: `rule:${idx}` },
-          plotMs, phaseId: rInfo.phaseId,
-          name: `${rule.id || 'rule'} → ${actDisp}`, titleAttr: act.target, searchExtra: act.target,
-          params: `${enumLabel('actionKind', act.actionKind)} · ${rule.repeat || 'once'}`,
-          locked: !!rule.locked, origin: rule.origin || 'auto', lockObj: rule
+          cat: 'reactive', key: `reactive:${w.index}`, sel: { lane: 'reactive', index: w.index, key: `reactive:${w.index}` },
+          plotMs, phaseId: pid,
+          name: `${w.kind} → ${disp}${badge}`, titleAttr: S.formatSourceSpanFull(w.sourceSpan),
+          searchExtra: `${w.kind} ${w.triggerSummary || ''} ${w.directCommand || ''} ${w.handlerMethodName || ''} ${(w.sourceSpan && w.sourceSpan.filePath) || ''}`,
+          params: `${w.triggerSummary || ''}${w.cooldownMs ? ` · CD ${fmtSec(w.cooldownMs)}` : ''}`,
+          sourceSpan: w.sourceSpan
         });
       });
     }
@@ -871,7 +793,7 @@
     pillsWrap.innerHTML = '';
     const cats = [['all', t('table.all')], ['event', t('table.catEvent')], ['window', t('table.catWindow')]];
     if (S.state.editMode === 'combined' && S.state.jobDoc) {
-      cats.push(['burst', t('table.catBurst')], ['mitigation', t('table.catMit')], ['rule', t('table.catRule')]);
+      cats.push(['burst', t('table.catBurst')], ['mechanic', t('table.catMit')], ['reactive', t('table.catRule')]);
     } else if (!['all', 'event', 'window'].includes(S.state.tableCategory)) {
       S.state.tableCategory = 'all';
     }
@@ -900,14 +822,14 @@
       return;
     }
 
-    const catMap = { event: ['cat-event', t('table.catEvent')], window: ['cat-window', t('table.catWindow')], burst: ['cat-burst', t('table.catBurst')], mitigation: ['cat-mitigation', t('table.catMit')], rule: ['cat-rule', t('table.catRule')] };
+    const catMap = { event: ['cat-event', t('table.catEvent')], window: ['cat-window', t('table.catWindow')], burst: ['cat-burst', t('table.catBurst')], mechanic: ['cat-mechanic', t('table.catMit')], reactive: ['cat-reactive', t('table.catRule')] };
     for (const r of filtered) {
       const tr = document.createElement('tr');
       const isSel = S.state.selected && S.state.selected.key === r.key;
       tr.className = 'tbl-row' + (isSel ? ' selected' : '');
       const [cls, catText] = catMap[r.cat] || ['cat-event', r.cat];
-      const stateBadge = r.lockObj
-        ? `${r.locked ? '🔒 ' : ''}${r.origin === 'manual' ? 'M' : 'auto'}`
+      const stateText = r.sourceSpan
+        ? S.formatSourceSpanShort(r.sourceSpan)
         : (viewLayout.isPathPreview ? r.phaseId : '-');
 
       tr.innerHTML = `
@@ -915,22 +837,20 @@
         <td><span class="cat-badge ${cls}">${escapeHtml(catText)}</span></td>
         <td class="wrap-cell" title="${escapeHtml(r.titleAttr || '')}">${escapeHtml(r.name)}</td>
         <td class="wrap-cell" style="color:var(--muted);">${escapeHtml(r.params)}</td>
-        <td>${escapeHtml(stateBadge)}</td>
+        <td title="${escapeHtml(S.formatSourceSpanFull(r.sourceSpan) || '')}"><code>${escapeHtml(stateText)}</code></td>
         <td></td>`;
 
       const actCell = tr.lastElementChild;
-      if (r.cat === 'event' && S.state.editMode === 'combined' && S.state.jobDoc) {
-        const addMitBtn = document.createElement('button');
-        addMitBtn.type = 'button'; addMitBtn.className = 'xs'; addMitBtn.textContent = t('table.addMit');
-        addMitBtn.onclick = ev => { ev.stopPropagation(); S.bindMitigationToBossEvent(r.evRef); };
-        actCell.appendChild(addMitBtn);
-      } else if (r.lockObj) {
-        const lockBtn = document.createElement('button');
-        lockBtn.type = 'button'; lockBtn.className = 'xs ghost'; lockBtn.textContent = r.locked ? '🔒' : '🔓';
-        lockBtn.onclick = ev => {
-          ev.stopPropagation(); S.pushUndo(); r.lockObj.locked = !r.lockObj.locked; r.lockObj.origin = 'manual'; S.markJobDirty(); S.renderWorkspace();
-        };
-        actCell.appendChild(lockBtn);
+      if (r.cat === 'event' && S.state.editMode === 'combined' && S.state.jobDoc && S.copyMechanicSnippet) {
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button'; copyBtn.className = 'xs'; copyBtn.textContent = t('table.addMit');
+        copyBtn.onclick = ev => { ev.stopPropagation(); S.copyMechanicSnippet(r.evRef); };
+        actCell.appendChild(copyBtn);
+      } else if (r.sourceSpan) {
+        const jumpBtn = document.createElement('button');
+        jumpBtn.type = 'button'; jumpBtn.className = 'xs ghost'; jumpBtn.textContent = t('table.jumpCode');
+        jumpBtn.onclick = ev => { ev.stopPropagation(); S.selectItem(r.sel, true); };
+        actCell.appendChild(jumpBtn);
       }
 
       tr.onclick = () => S.selectItem(r.sel, true);

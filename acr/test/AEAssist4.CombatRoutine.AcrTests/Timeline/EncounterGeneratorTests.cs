@@ -303,9 +303,9 @@ public sealed class EncounterGeneratorTests
         Directory.CreateDirectory(cacheDir);
         try
         {
-            var f1 = BuildTimedFight("R1", 1, 180_000, 0);
-            var f2 = BuildTimedFight("R2", 2, 200_000, 100);
-            var f3 = BuildTimedFight("R3", 3, 220_000, 200);
+            var f1 = BuildTimedFight("R1", 1, 180_000, 0) with { CacheSchemaVersion = FflogsCachedFightBundle.CurrentCacheSchemaVersion };
+            var f2 = BuildTimedFight("R2", 2, 200_000, 100) with { CacheSchemaVersion = FflogsCachedFightBundle.CurrentCacheSchemaVersion };
+            var f3 = BuildTimedFight("R3", 3, 220_000, 200) with { CacheSchemaVersion = FflogsCachedFightBundle.CurrentCacheSchemaVersion };
             File.WriteAllText(Path.Combine(cacheDir, "R1_1.json"), JsonSerializer.Serialize(f1));
             File.WriteAllText(Path.Combine(cacheDir, "R2_2.json"), JsonSerializer.Serialize(f2));
             File.WriteAllText(Path.Combine(cacheDir, "R3_3.json"), JsonSerializer.Serialize(f3));

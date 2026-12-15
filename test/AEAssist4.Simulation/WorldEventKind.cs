@@ -64,4 +64,7 @@ public enum WorldEventKind : byte
 
     // 按预定时刻主动取消自身状态，SourceOrdinal 为状态 ID。
     RemoveOwnedStatus = 18,
+
+    // NPC 读条结束，SourceOrdinal 为 NPC 读条代次。
+    NpcCastComplete = 19,
 }

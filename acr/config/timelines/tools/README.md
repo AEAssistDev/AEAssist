@@ -93,9 +93,9 @@ foreach ($set in 'training','holdout','confirmation') {
 - `trigger.occurrence` 是当前阶段内第 N 次读条/判定（默认 1），与用于离线定位的 `start.occurrence` 区分；两者都只是阶段内位置，不是机制身份。没有隐式定时兜底；`priority` 高者优先，同优先级按声明顺序。只在已确认的固定转场使用显式 `time`。备用边的 `entryOffsetMs` 是命中时目标阶段已流逝的时间，不是延迟执行；使用新字段需同步升级宿主和校验器。
 - 阶段数、`initialPhaseId` 由数组顺序推断（`phases[0]` 为初始阶段）。
 
-## 双轴试点：把职业决策绑定到副本机制
+## 双轴试点：阶段化 C# 脚本绑定副本机制
 
-副本轴描述发生的事；职业策略只描述本职业何时等待、何时放弃、如何响应。`generate-job` 仍然生成通用草案；`compose-job` 从人工审过的策略合成，**不会自动移植旧脚本**。下面命令只写工作区，不发布。新节点要求同步升级宿主和校验器。
+副本轴描述发生的事；职业策略只描述本职业何时爆发、何时停手、如何响应，全部写在 `scripts/*.cs`（实现 `ITimelineJobScript`）中，`.job.json` 仅保留清单字段（`acrId`、`encounterId`、`encounterHash`、`scripts[]`）。
 
 ```powershell
 $tools = 'acr/config/timelines/tools'
@@ -109,19 +109,21 @@ python -B "$tools/test_audit_legacy.py"
 python -B "$tools/reconcile-legacy-gaps.py"
 dotnet $cli audit-mechanics --encounter-file $enc --out "$out/audits/m10s.json"
 foreach ($job in 'mch','bard') {
-    dotnet $cli compose-job --encounter-file $enc --strategy "$tools/specs/savage/m10s.$job.strategy.json" --out "$out/m10s.$job.job.json"
-    if ($LASTEXITCODE) { throw 'compose-job failed' }
+    dotnet $cli generate-job --encounter-file $enc --profile $job --out "$out/m10s.$job.job.json"
+    if ($LASTEXITCODE) { throw 'generate-job failed' }
+    dotnet $cli parse-job --encounter $enc --job "$out/m10s.$job.job.json" --acr-dir Output/Debug/ACR --out "$out/$job.plan.json"
+    if ($LASTEXITCODE) { throw 'parse-job failed' }
     dotnet $cli validate --level=all --encounter $enc --job "$out/m10s.$job.job.json" --acr-dir Output/Debug/ACR --json "$out/$job.validation.json"
     if ($LASTEXITCODE) { throw 'validation failed' }
 }
 ```
 
-`audit-mechanics` 逐条输出 `references`（`eventId`、`offsetMs`、`isResolvable`、失败分类 `failure`）与 `gaps`；`compose-job` 把每个 `mechanicWindow` 解析成 `evidence.bindings`（`reference`、`eventId`、`skippable`、`fromMs`、`untilMs`）并写入 `encounterHash`。这两条命令只证明“按当前副本轴内容解析到这条事件”，不证明跨版本语义稳定。
+`audit-mechanics` 逐条输出 `references`（`eventId`、`offsetMs`、`isResolvable`、失败分类 `failure`）与 `gaps`；`generate-job` 生成精简 `.job.json` 与 `scripts/P*.cs`（`AllowBurstWindow` / `HoldBurstWindow` / `OnMechanic(..., TimelineAnchor.Impact)`）；`parse-job` 编译脚本并投影为 `JobPlanProjection`（供 Studio 只读甘特、HTML 甘特与 `inspect` 审阅）。
 
 1. **旧需求与新机制分开盘点。** 把旧轴当玩家意图线索：先写清目标与成功标准，再找当前机制、动作与可观测事实的映射。`audit-legacy.py` 只解析数据，不执行脚本、旧正则或自定义类型；按场地比较读条 ID 或名称，重复候选、无候选、复合表达式分别复核；仅名缺口用摘要定位，类型统计保留类型标识；死亡重置、死亡停用和显式团灭分开统计。证据如何定级、未观测信号如何处理见下节「证据等级与报告口径」。`audit-mechanics` 只审查现有副本轴内可引用的事件；它没有缺口不等于覆盖了所有旧需求。
-2. **先绑定再展开。** 在 v4 职业树中用 `mechanicWindow` 引用 `phaseId + actionId`，重复出现时必须加从 1 起的 `occurrence`（按阶段内起点、结算排序，同时同结算拒绝）。`anchor` 为 `start` 或 `impact`；`offsetMs` 可负，`widthMs` 必须正，最终窗口不能跨入上一阶段。`occurrence` 是阶段内按时间排序的第 N 个候选位置，不是机制身份：插入、删除或改 ID 都可能让它改指另一事件。无序号且候选多、序号越界、同刻不可区分或归属矛盾时 `compose-job` 失败，诊断给出候选与范围；更新后若无法证明语义连续，标“无法证明”，不按时间或次序猜替代。每次副本轴更新都重编译并复核 `evidence.bindings` 的序号、事件、窗口、`skippable` 和 `encounterHash`。
-3. **按动态阶段时钟判断。** 展开为 `PhaseId`、阶段内 `[fromMs, untilMs)` 与可选 `when` 同帧满足。窗口失效不补发，也不会让后继动作自动跳过等待；独立机制用并行分支，不串在可跳过的尾段后。`scope` 按进入帧起算 `timeoutMs`，到期或 `phaseBound` 换段时丢弃剩余子树，继续外层；成功后才应执行的动作必须放在作用域**内部**。`holdBurst` 仅在等待期间叠加禁用，不写玩家开关，不撤销已经发出的请求。显式跨段时省略 `phaseBound`，必须保留超时。
-4. **确认发生，不推断因果。** `confirmed` 必须位于作用域内，并紧跟在派发该命令的 `action` 节点之后；并行分支里或隔了其他节点的确认无法归属到具体尝试，校验直接拒绝。运行时等待进入后本人同一个 attempt 的 `Submitted → Confirmed` 与指定 `actionKey`，不认旧提交的迟到确认；历史被挤出容量（`CutoffMs` 覆盖等待段）时报“无法判定”，不算成功也不算普通未确认。调度结算晚于时间轴，通常下一帧才可见。它证明动作发生，不证明是哪条命令导致的。没有确认不能重发或当作成功。L5 区分独立纯阶段窗后首条作用域命令的派发接受、确认次数、未确认超时和抑制帧数。复杂树与复合守卫仍须专门的分支测试。
+2. **先绑定再编码。** 在 `ITimelineJobScript.Configure(ITimelineJobPlan plan)` 中用 `OnMechanic(phaseId, actionId, occurrence, TimelineAnchor.Impact|Start, leadMs, windowMs)` 绑定机制，重复出现时必须加从 1 起的 `occurrence`。`anchor` 为 `Start` 或 `Impact`；每次副本轴更新都运行 `parse-job` / `inspect` / `validate --level=all` 复核绑定序号、事件、`skippable` 和 `encounterHash`。
+3. **按动态阶段时钟与无闭包回调判断。** 阶段爆发窗与监听只在对应 `phaseId` 活跃期间评估，切段时自动失效。条件判断与轮询使用命名 `private static` 方法组传入 `.Run(...)` / `.Poll(...)`（禁止 lambda/闭包），状态使用 `plan.DeclareFlag` / `plan.DeclareInt` 声明并在 `RunGeneration` 切换时自动复位；暂缓爆发使用 `HoldBurst(maxDurationMs, phaseBound)`，不写玩家开关。
+4. **确认发生，不推断因果。** `.UseCommand(...).Confirm(actionKey, timeoutMs, phaseBound)` 等待进入后本人同一个 attempt 的 `Submitted → Confirmed` 与指定 `actionKey`，不认旧提交的迟到确认；调度结算晚于时间轴，通常下一帧才可见。没有确认不能重发或当作成功。L5 校验覆盖脚本计划派发的 `ExpectedBurstWindow` 与 `ExpectedMitigation`。
 
 ### 证据等级与报告口径
 
@@ -182,7 +184,7 @@ bash acr/config/timelines/tools/regenerate.sh
 | — | `merge-encounter-parts.py --part a.encounter.json --part b.encounter.json --link-action 46376 --restart-action 46376 --recovery-action 46296 --recovery-offset-ms 14569 --out m12s.encounter.json` | 合并 104/105。重编号阶段与事件，只有 `schedule.segments` 平移，阶段内偏移不变。连续、检查点重开均以 46376 起算；漏读时由 46296 恢复到后半 14.569 秒。合并后跑 `validate --level=all` 和两段回放。 |
 | — | `merge-m12s.py` | 合并旧流程产出的扁平草稿 `m12s.encounter.json` 与 `m12s-p2.encounter.json`（仅用于单阶段扁平稿；多阶段副本用上方 `merge-encounter-parts.py`）。 |
 | 3 | `stage.py` | 校验通过的副本轴归档到 `encounters/<分类>/` |
-| 4 | `genjobs.py <enc...>` | 按 `job-profiles/*.json` 排职业轴，L3 回修后归档到 `jobs/<分类>/<acrId>/` |
+| 4 | `genjobs.py <enc...>` | 按 `job-profiles/*.json` 调用 `generate-job` 生成精简 `.job.json` + `scripts/P*.cs` 并校验归档 |
 | 5 | `apply_guides.py` | 把 `guides/*.md` 的来源 URL 回填到各 `.job.json` 的 `evidence` |
 | 6 | `render_jobs.py` | 渲染每个副本的 `reports/<slug>.md` 可读报告 |
 | 7 | `verify_archive.py` | 全量复检（副本 L1/L2、职业轴 L1–L3） |

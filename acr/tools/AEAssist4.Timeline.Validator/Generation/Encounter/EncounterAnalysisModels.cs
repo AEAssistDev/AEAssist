@@ -6,6 +6,14 @@ using AEAssist4.CombatRoutine.Contracts;
 
 namespace AEAssist4.Timeline.Validator.Generation.Encounter;
 
+/// <summary>单场战斗中的敌方状态变化观测记录（供 <c>eventKind: "status"</c> 锚点解析）。</summary>
+public sealed record EncounterStatusObservation(
+    uint StatusId,
+    long OffsetMs,
+    long GameId = 0,
+    uint? EntityDataId = null,
+    bool Gained = true);
+
 /// <summary>
 /// 单场战斗的分析元数据（对齐后的绝对时间）。
 /// </summary>
@@ -15,7 +23,8 @@ public sealed record EncounterAnalysisFight(
     long DurationMs,
     string? Bucket,
     IReadOnlyList<TimelineInterval> DowntimeWindows,
-    IReadOnlyList<EncounterTargetability>? Targetability = null);
+    IReadOnlyList<EncounterTargetability>? Targetability = null,
+    IReadOnlyList<EncounterStatusObservation>? Statuses = null);
 
 /// <summary>角色可选中边沿与同一实例最近的血量证据；GameId 仅用来查询报告。</summary>
 public sealed record EncounterTargetability(long GameId, long ActorId, long Instance, long OffsetMs,
@@ -59,7 +68,47 @@ public sealed record EncounterAnalysisEvent(
     long ImpactOffsetMs,
     double? HpBeforePercent,
     IReadOnlyList<long?> OffsetsMs,
-    IReadOnlyList<bool>? CastStarts = null);
+    IReadOnlyList<bool>? CastStarts = null)
+{
+    /// <summary>观测到该事件的场次中，至少命中 1 名玩家的比率（0..1）。</summary>
+    public double PlayerHitPresenceRate { get; init; }
+
+    /// <summary>观测到该事件的场次中，有团队减伤覆盖的比率（0..1）。</summary>
+    public double PartyMitigationRate { get; init; }
+
+    /// <summary>观测到该事件的场次中，有坦克单保/单减覆盖的比率（0..1）。</summary>
+    public double TankMitigationRate { get; init; }
+
+    /// <summary>观测到该事件的场次中，有 7548/7559 防击退响应的比率（0..1）。</summary>
+    public double AntiKnockbackRate { get; init; }
+
+    /// <summary>观测到该事件的场次中，有换坦（挑衅/退避主信号 + 开场 5s 后盾姿次级佐证）的比率（0..1）。</summary>
+    public double TankSwapRate { get; init; }
+
+    /// <summary>跨场次玩家受击去重目标数的中位数。</summary>
+    public double MedianPlayerHitCount { get; init; }
+
+    /// <summary>跨场次最高未减伤单次伤害占目标最大生命值之比（0..N）。</summary>
+    public double MaxUnmitigatedRatio { get; init; }
+
+    /// <summary>跨场次观测到有效防击退响应的场次数。</summary>
+    public int AntiKnockbackFightCount { get; init; }
+
+    /// <summary>是否观测到坦克受击或被施加坦克 debuff。</summary>
+    public bool HasTankDebuffOrHit { get; init; }
+
+    /// <summary>观测到该事件的场次中，命中坦克或施加坦克 debuff 的比率（0..1）。</summary>
+    public double TankHitOrDebuffRate { get; init; }
+
+    /// <summary>元数据或跳伤是否指示流血机制。</summary>
+    public bool IsBleedMetadata { get; init; }
+
+    /// <summary>聚合后的伤害波次数。</summary>
+    public int WaveCount { get; init; } = 1;
+
+    /// <summary>单场归一化附带的标签（如 <c>hits:8</c>）。</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+}
 
 /// <summary>
 /// 供作者（人或 AI）选用阶段切点的候选锚点，只描述可观测事实，不携带任何阶段猜测。
@@ -98,19 +147,26 @@ public sealed record EncounterAnalysisDocument(
 {
     /// <summary>分析包 schema 标识。</summary>
     public const string SchemaId = "aeassist4-encounter-analysis-v1";
+
+    /// <summary>是否基于含玩家防御施法的 v2 日志生成了 4 信号玩家响应遥测。</summary>
+    public bool HasPlayerResponseTelemetry { get; init; }
 }
 
 /// <summary>
-/// 阶段规格中的阶段起点：按技能首次出现（<c>actionId</c> + <c>occurrence</c>），或按绝对时间吸附到最近的
-/// 一条已观测事件（<c>atMs</c> + <c>toleranceMs</c>）。阶段锚点必须与进入该阶段的转移触发时刻重合，
-/// 因为运行时会重置阶段时钟。
+/// 阶段规格中的阶段起点：按技能首次出现（<c>actionId</c> + <c>occurrence</c>），按效果/状态锚定（<c>eventKind</c>），
+/// 或按绝对时间吸附到最近的一条已观测事件（<c>atMs</c> + <c>toleranceMs</c>）。
+/// 阶段锚点必须与进入该阶段的转移触发时刻重合，因为运行时会重置阶段时钟。
 /// </summary>
 public sealed record EncounterPhaseAnchor(
     uint? ActionId = null,
     int? Occurrence = null,
     long? AtMs = null,
     long? ToleranceMs = null,
-    long? RetirementGameId = null);
+    long? RetirementGameId = null,
+    string? EventKind = null,
+    uint? StatusId = null,
+    uint? EntityDataId = null,
+    bool Optional = false);
 
 /// <summary>阶段规格中的一条转移边（<c>kind</c> 决定使用哪些字段）。</summary>
 public sealed record EncounterTriggerSpec(
@@ -124,7 +180,25 @@ public sealed record EncounterTriggerSpec(
     uint? BnpcNameId = null,
     IReadOnlyList<EncounterTriggerSpec>? Children = null,
     int? Occurrence = null,
-    uint? EntityDataId = null);
+    uint? EntityDataId = null)
+{
+    public string? Stage { get; init; }
+    public uint? NameId { get; init; }
+    public bool? AllCleared { get; init; }
+    public string? Text { get; init; }
+    public uint? YellId { get; init; }
+    public uint? StatusId { get; init; }
+    public bool? Gained { get; init; }
+    public uint? MinStacks { get; init; }
+    public uint? IconId { get; init; }
+    public uint? TetherId { get; init; }
+    public bool? Active { get; init; }
+    public byte? Index { get; init; }
+    public uint? State { get; init; }
+    public uint? UpdateId { get; init; }
+    public uint? Param1 { get; init; }
+    public ushort? TimelineId { get; init; }
+}
 
 /// <summary>
 /// 阶段规格中的一条转移边。备用锚点迟到时，EntryOffsetMs 表示目标阶段已经过去的时间。
@@ -135,7 +209,7 @@ public sealed record EncounterPhaseTransitionSpec(
     int Priority = 0,
     long EntryOffsetMs = 0);
 
-/// <summary>阶段规格中的单个阶段：ID、显示名、起点、作者理由与转移边。</summary>
+/// <summary>阶段规格中的单个阶段：ID、显示名、起点、作者理由、乱序池分组、显式保留技能与转移边。</summary>
 public sealed record EncounterPhaseSpecPhase(
     string Id,
     string? Name = null,
@@ -144,7 +218,10 @@ public sealed record EncounterPhaseSpecPhase(
     IReadOnlyList<EncounterPhaseTransitionSpec>? Transitions = null,
     bool? Reentrant = null,
     long? WindowGameId = null,
-    IReadOnlyList<long>? WindowGameIds = null);
+    IReadOnlyList<long>? WindowGameIds = null,
+    string? Pool = null,
+    uint[]? KeepActions = null,
+    bool Optional = false);
 
 /// <summary>
 /// 作者（人或 AI）编写的阶段规格：只声明阶段边界与跳转条件，事件、同步点与停手窗由脚本机械推导。

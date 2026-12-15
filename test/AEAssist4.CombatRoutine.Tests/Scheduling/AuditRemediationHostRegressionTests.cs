@@ -10,6 +10,7 @@ using AEAssist4.Jobs;
 using AEAssist4.Jobs.Samurai;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using AEAssist4.Timeline.Scripting;
 using Dalamud.Game.DutyState;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -403,29 +404,41 @@ public sealed class AuditRemediationHostRegressionTests
     }
 
     [Fact]
-    public void TimelineJobLoweringPreservesBurstWindowsWhenBaseScheduleIsNull()
+    public void TimelinePlanExtractorProjectsPhaseBurstWindowsWhenScheduleIsNull()
     {
-        const string jobJson = """
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace AuditBurstScripts;
+
+            public sealed class StandaloneBurstScript : ITimelineJobScript
             {
-              "schemaVersion": 4,
-              "kind": "job",
-              "acrId": "ai.test",
-              "burstPlan": [
-                { "startMs": 10000, "endMs": 30000, "mode": "allowed" },
-                { "startMs": 50000, "endMs": 65000, "mode": "forbidden" }
-              ]
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("*");
+                    plan.AllowBurstWindow("*", 10000, 30000);
+                    plan.HoldBurstWindow("*", 50000, 65000);
+                }
             }
             """;
 
-        using var doc = JsonDocument.Parse(jobJson);
-        var sessionKey = PackageSessionKey.Create("ai.test");
-        var publication = TimelineJobLowering.Lower(doc.RootElement, encounterSchedule: null, sessionKey, "standalone.job.json");
+        using var dir = new TemporaryDirectory();
+        var scriptPath = Path.Combine(dir.Path, "StandaloneBurst.cs");
+        File.WriteAllText(scriptPath, source);
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("StandaloneBurst.cs", scriptPath, source)],
+            Path.Combine(dir.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
+        using var compiled = compile.Compiled!;
 
-        Assert.NotNull(publication.Schedule);
-        Assert.Equal(2, publication.Schedule!.BurstWindows.Count);
-        Assert.Equal(new TimelineBurstWindow(10_000, 30_000, TimelineBurstMode.Allowed), publication.Schedule.BurstWindows[0]);
-        Assert.Equal(new TimelineBurstWindow(50_000, 65_000, TimelineBurstMode.Forbidden), publication.Schedule.BurstWindows[1]);
-        Assert.Equal(65_000L, publication.Schedule.LengthMs);
+        var extraction = TimelineScriptPlanExtractor.Extract(compiled, encounterSchedule: null);
+        Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
+        var plan = extraction.Plan!;
+
+        Assert.Equal(2, plan.ProjectedBurstWindows.Count);
+        Assert.Equal(new TimelineBurstWindow(10_000, 30_000, TimelineBurstMode.Allowed), plan.ProjectedBurstWindows[0]);
+        Assert.Equal(new TimelineBurstWindow(50_000, 65_000, TimelineBurstMode.Forbidden), plan.ProjectedBurstWindows[1]);
     }
 
     [Fact]

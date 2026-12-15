@@ -1,216 +1,192 @@
-# AEAssist4 Timeline Reactive Rules & Script Cheatsheet
+# AEAssist4 `ITimelineJobScript` C# API Cheatsheet
 
-## Part 1: Supported Schema v4 JSON DSL
+In schema v4, `.job.json` attaches sandboxed C# scripts via `"scripts": [ "scripts/P01_P1.cs", ... ]` (relative `.cs` paths inside the job timeline directory; `..` traversal is rejected). Each script implements `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`.
 
-### Condition Kinds (`when` / `wait.condition`)
+## 1. Contract, Shape & Sandbox Rules
 
-- **Logical**:
-  - `constant`: `{ "kind": "constant", "value": "True" | "False" | "Unknown" }`
-  - `not`: `{ "kind": "not", "operand": <Condition> }`
-  - `all` / `any`: `{ "kind": "all"|"any", "operands": [ <Condition>, ... ] }`
-- **Phase, Encounter & Base Facts**:
-  - `phase`: `{ "kind": "phase", "fact": "PhaseId", "op": "Equal"|"NotEqual", "value": "<phaseId>" }`
-  - `phase`: `{ "kind": "phase", "fact": "PhaseElapsedMs", "op": "GreaterOrEqual", "value": 15000 }`
-  - `encounter`: `{ "kind": "encounter", "fact": "CombatElapsedMs"|"InCombat"|"CountdownRemainingMs"|"TerritoryId"|"ContentId"|"IsPvp"|"IsHighEndDuty"|"IsLevelSynced", "op": "<op>", "value": <int64> }`
-  - `compare`: `{ "kind": "compare", "fact": "SampledAtMs"|"TerritoryId"|"RuntimeSessionId"|"PlayerCurrentHp"|"PlayerMaxHp", "op": "<op>", "value": <int64> }`
-- **Entity, Target & Status**:
-  - `entity`: `{ "kind": "entity", "bossOnly": true, "fact": "Exists"|"HpPercent"|"HpPermille"|"IsTargetable"|"IsCasting"|"CastActionId"|"CastRemainingMs"|"Count"|"AnyTargetable", "op": "<op>", "value": <int64>, "dataId"?: <uint>, "bnpcNameId"?: <uint> }`
-  - `target`: `{ "kind": "target", "fact": "CurrentTargetExists"|"EntityExists"|"HostileCount"|"PartyCount", "op": "<op>", "value": <int64>, "objectId"?: <uint64> }`
-  - `statusByDataId` / `sourceStatus`: `{ "kind": "statusByDataId"|"sourceStatus", "statusId": <uint>, "targetScope"?: "player"|"currentTarget"|"boss"|"anyParty", "targetDataId"?: <uint>, "targetObjectId"?: <uint64>, "sourceObjectId"?: <uint64>, "minimumRemainingMs"?: <long> }` (requires at least one of `targetScope`, `targetDataId`, or `targetObjectId`)
-  - `event`: `{ "kind": "event", "eventKind": <byte>, "dataId"?: <uint>, "actorDataId"?: <uint>, "objectId"?: <uint64>, "targetObjectId"?: <uint64>, "rejected"?: <bool> }`
-- **ACR & Job**:
-  - `action`: `{ "kind": "action", "actionKey": "<key>", "fact": "Available"|"Unlocked"|"Usable"|"CooldownRemainingMs"|"Charges"|"ResolvedId", "op": "<op>", "value": <int64> }`
-  - `jobGauge` / `bardGauge`: `{ "kind": "jobGauge"|"bardGauge", "fact": "<gaugeField>", "op": "<op>", "value": <int64> }` (`bardGauge` is a historical alias of `jobGauge`). Supported by 21 built-in jobs (all built-in jobs except `BlueMage` and `Machinist`, which expose no `TimelineGaugeFields`); inspect exact field names for each ACR via `export-api` / `<ACRDir>/timeline-api.md` (and `timeline-api.json`).
-  - `fact`: `{ "kind": "fact", "name": "<factName>", "op": "<op>", "valueKind": "Bool", "value": true }`
-  - `variable`: `{ "kind": "variable", "name": "<varName>", "op": "<op>", "valueKind": "Bool", "value": true }`
-- **Script**:
-  - `script`: `{ "kind": "script", "entry": "<hookName>" }`
-
-Operators (`op`): `Equal`, `NotEqual`, `Less`, `LessOrEqual`, `Greater`, `GreaterOrEqual`.
-
-### Action Kinds (`then` / `action.actions`)
-
-- `command`: `{ "kind": "command", "name": "mit.party.troubadour" }`
-- `setting`: `{ "kind": "setting", "mutationKey": "burst.off" | "burst.on" | "<acrMutation>" }`
-- `hotkey`: `{ "kind": "hotkey", "hotkeyKey": "<acrHotkey>" }`
-- `variable`: `{ "kind": "variable", "name": "<declaredVar>", "valueKind": "Bool", "value": true }`
-- `script`: `{ "kind": "script", "entry": "<hookName>" }`
-
-### Common Patterns
-
-1. **Edge-triggered boss cast reaction**:
-```json
-{
-  "kind": "sequence",
-  "children": [
-    { "kind": "wait", "condition": { "kind": "entity", "bossOnly": true, "fact": "CastActionId", "op": "Equal", "value": 12345 } },
-    { "kind": "action", "actions": [ { "kind": "command", "name": "util.anti_kb" } ] }
-  ]
-}
-```
-
-2. **Safe infinite reactive loop (must contain `wait` or `delay`)**:
-```json
-{
-  "when": { "kind": "statusByDataId", "statusId": 1001, "targetScope": "anyParty" },
-  "then": [ { "kind": "command", "name": "util.cleanse.wardens_paean" } ],
-  "repeat": "cooldown",
-  "cooldownMs": 45000
-}
-```
+- **Entry class (`SEC007` / `SEC008`)**: at least one `public`, non-abstract, non-generic `sealed class` implementing `ITimelineJobScript` with a `public` parameterless constructor.
+- **Static analyzability (`TLSC*` shape gate)**:
+  - `Configure(ITimelineJobPlan plan)` must be flat registration statements (`plan.Phases(...)`, `plan.DeclareFlag(...)`, `plan.DeclareInt(...)`, `plan.AllowBurstWindow(...)`, `plan.HoldBurstWindow(...)`, `plan.OnMechanic(...)...`, `plan.OnPhaseEnter(...)...`, etc.).
+  - **Zero lambdas / anonymous methods / local closures**: pass named `private static` method groups to `.Run(Handler)` and `.Poll(Handler)` so the extractor and L3 validator can resolve `HandlerMethodSpan` and statically extract `HandlerEffects`.
+- **Allowed references**: BCL whitelist (`System.Private.CoreLib`, `System.Runtime`, `System.Collections`, `System.Linq`, `System.Numerics`, `System.Numerics.Vectors`, `System.Memory`, `netstandard`) + `AEAssist4.CombatRoutine.Contracts` + `AEAssist4.Jobs`.
+- **Forbidden at compile time (`TimelineScriptSecurityAnalyzer`, `SEC001`–`SEC006`, `SEC009`–`SEC010`)**: `unsafe`, pointers, `fixed`, `DllImport`/`LibraryImport`/`UnmanagedCallersOnly`, `System.IO.*`, `System.Net.*`, `System.Reflection.*`, `System.Threading.*`, `System.Runtime.InteropServices.*`, `System.Runtime.Loader.*`, `Process`, `Environment`, `AppDomain`, `GC`, `Activator`, `Delegate`/`MulticastDelegate`, runtime handles, `TimelineRepositoryLayout`, and `System.Type` reflection members.
+- **Runtime circuit breaker & L4 gate**: zero exceptions, `< 0.2ms` average frame time across 200 synthetic frames (`5` consecutive frames `> 1.0ms` or `3` consecutive callback exceptions trip the script), and clean collectible `AssemblyLoadContext` unloadability.
 
 ---
 
-## Part 2: Controlled C# Timeline Scripts
-
-`.job.json` can attach sandboxed C# scripts via top-level `"scripts": [ "scripts/MyHelper.cs" ]` (relative `.cs` paths inside the timeline directory; `..` traversal is rejected) and optionally invoke hooks via `{ "kind": "script", "entry": "<hookName>" }` in `rules[]` or `root`.
-
-### Contract & Sandbox Rules
-
-- Entry class (`SEC007`): at least one `public`, non-abstract, non-generic `sealed class` implementing `AEAssist4.CombatRoutine.Contracts.ITimelineScript` with a `public` parameterless constructor.
-- Allowed references: minimal BCL whitelist (`System.Private.CoreLib`, `System.Runtime`, `System.Collections`, `System.Linq`, `System.Numerics`, `System.Numerics.Vectors`, `System.Memory`, `netstandard`) + `AEAssist4.CombatRoutine.Contracts` + `AEAssist4.Jobs`.
-- Forbidden at compile time (`TimelineScriptSecurityAnalyzer`): `unsafe`, pointers, `fixed`, pointer `stackalloc`, `DllImport`/`LibraryImport`/`UnmanagedCallersOnly`, `System.IO.*`, `System.Net.*`, `System.Reflection.*`, `System.Threading.*`, `System.Runtime.InteropServices.*`, `System.Runtime.Loader.*`, `System.Diagnostics.Process`, `System.Diagnostics.ProcessStartInfo`, `System.Environment`, `System.AppDomain`, `System.GC`, `System.Activator`, and `System.Type` reflection members (`GetMethod`, `GetMethods`, `GetField`, `GetFields`, `GetProperty`, `GetProperties`, `GetConstructor`, `GetConstructors`, `GetMember`, `GetMembers`, `GetEvent`, `GetEvents`, `InvokeMember`, `Assembly`, `GetType`).
-- Runtime circuit breaker: 3 consecutive callback exceptions (or 1 constructor exception) OR 5 consecutive frames `> 1.0ms` trips the script extension while the declarative timeline and ACR keep running.
-- L4 validation gate: zero exceptions, `< 0.2ms` average frame time across 200 synthetic frames, and clean collectible `AssemblyLoadContext` unload.
-
-### `ITimelineScript` & `ITimelineScriptContext` Surface
+## 2. `ITimelineJobPlan` Registration Surface
 
 ```csharp
-public interface ITimelineScript
+public interface ITimelineJobPlan
 {
-    void OnFightStart(ITimelineScriptContext context);
-    void OnPhaseEnter(string phaseId, ITimelineScriptContext context);
-    void OnFrame(in CombatFrame frame, ITimelineScriptContext context);
-    void OnFightEnd(ITimelineScriptContext context);
-    bool EvaluateCondition(string name, in CombatFrame frame, ITimelineScriptContext context) => false;
-    void ExecuteAction(string name, in CombatFrame frame, ITimelineScriptContext context) { }
+    ITimelineJobPlan Phases(params string[] phaseIds); // e.g. "p1", "p2", or "*" / "global"
+    ITimelineJobPlan DeclareFlag(string name, bool defaultValue = false);
+    ITimelineJobPlan DeclareInt(string name, long defaultValue = 0);
+    ITimelineJobPlan AllowBurstWindow(string phaseId, long startMs, long endMs);
+    ITimelineJobPlan HoldBurstWindow(string phaseId, long startMs, long endMs);
+
+    // Mechanic watches (resolved against encounter schedule)
+    ITimelineWatchBuilder OnMechanic(string eventId, TimelineAnchor anchor = TimelineAnchor.Start, long leadMs = 0, long windowMs = 2000);
+    ITimelineWatchBuilder OnMechanic(string phaseId, string eventId, TimelineAnchor anchor = TimelineAnchor.Start, long leadMs = 0, long windowMs = 2000);
+    ITimelineWatchBuilder OnMechanic(string phaseId, uint actionId, int occurrence = 1, TimelineAnchor anchor = TimelineAnchor.Start, long leadMs = 0, long windowMs = 2000);
+
+    // Reactive watches
+    ITimelineWatchBuilder OnPhaseEnter(string phaseId);
+    ITimelineWatchBuilder AtPhaseTime(string phaseId, long offsetMs, long windowMs = 2000);
+    ITimelineWatchBuilder OnStatusApplied(string phaseId, uint statusId, TimelineStatusScope scope = TimelineStatusScope.Player, int minStacks = 1, long minRemainingMs = 0);
+    ITimelineWatchBuilder OnBossCast(string phaseId, uint actionId, TimelineCastStage stage = TimelineCastStage.Start, int occurrence = 0);
+    ITimelineWatchBuilder OnCombatEvent(string phaseId, CombatEventKind kind, uint actionId = 0, uint? actorDataId = null, int occurrence = 0);
+    ITimelineWatchBuilder OnPhaseFrame(string phaseId);
+}
+```
+
+### `ITimelineWatchBuilder` & `ITimelineCommandConfirmBuilder`
+
+```csharp
+public interface ITimelineWatchBuilder
+{
+    ITimelineWatchBuilder Note(string text);
+    ITimelineCommandConfirmBuilder UseCommand(string commandName);
+    ITimelineCommandConfirmBuilder UseCommand(string commandName, string argName, TimelineValue argValue);
+    ITimelineCommandConfirmBuilder UseCommand(string commandName, params (string Name, TimelineValue Value)[] args);
+    void ApplyMutation(string mutationKey);
+    void UseHotkey(string hotkeyKey);
+    void HoldBurst(long maxDurationMs = 60_000, bool phaseBound = false);
+    void ReleaseBurst();
+    void Run(TimelineActionCallback handler);    // void Handler(in CombatFrame frame, ITimelineJobContext ctx)
+    void Poll(TimelinePollingCallback handler);  // bool Handler(in CombatFrame frame, ITimelineJobContext ctx)
 }
 
-public interface ITimelineScriptContext
+public interface ITimelineCommandConfirmBuilder
+{
+    void Confirm(string actionKey, long timeoutMs = 4000, bool phaseBound = true);
+}
+```
+
+Enums:
+- `TimelineAnchor`: `Start` (`OffsetMs`), `Impact` (`ImpactAtMs`)
+- `TimelineStatusScope`: `Player`, `CurrentTarget`, `Boss`, `AnyParty`
+- `TimelineCastStage`: `Start`, `Finish`
+- `CombatEventKind`: `RequestAccepted`, `ActionEffect`, `CastStarted`, `CastCancelled`, `ActionRejected`, `StatusApplied`, `StatusRemoved`, `CastFinished`, `Headmarker`, `Tether`, `TetherBroken`, `MapEffect`
+
+---
+
+## 3. `ITimelineJobContext` & `TimelineFrameQuery`
+
+```csharp
+public interface ITimelineJobContext
 {
     TimelinePhaseState PhaseState { get; }
     TimelineSchedule? Schedule { get; }
     long CombatElapsedMs { get; }
-    bool TryGetVariable(string name, out TimelineValue value);
+
+    bool GetFlag(string name);
+    long GetInt(string name);
     bool TryGetFact(string name, out TimelineValue value);
-    void SetVariable(string name, TimelineValue value);
-    void ApplyMutation(string mutationKey);
+
+    void SetFlag(string name, bool value);
+    void SetInt(string name, long value);
+
     void InvokeCommand(string commandName);
     void InvokeCommand(string commandName, string argName, TimelineValue argValue);
     void InvokeCommand(string commandName, params (string Name, TimelineValue Value)[] args);
+    void ApplyMutation(string mutationKey);
     void InvokeHotkey(string hotkeyKey);
-    void SetBurstHold(bool hold);
+    void HoldBurst(long maxDurationMs = 60_000, bool phaseBound = false);
+    void ReleaseBurst();
     void LogInfo(string message);
     void LogWarning(string message);
 }
 ```
 
-### Example 1: Party HP Variance Reactive Mitigation (`scripts/PartyVarianceMitigation.cs`)
+Zero-allocation `in CombatFrame` helpers (`TimelineFrameQuery`):
+- `frame.HasPlayerStatus(uint statusId, long minRemainingMs = 0)`
+- `frame.HasPartyStatus(uint statusId, long minRemainingMs = 0)`
+- `frame.HasBossStatus(uint statusId, long minRemainingMs = 0)`
+- `frame.HasTargetableEnemy(uint dataId)`
+- `frame.CountInjuredParty(double ratioThreshold, out double hpSpread)`
 
-```csharp
-using System;
-using AEAssist4.CombatRoutine.Contracts;
+---
 
-namespace TimelineScripts;
+## 4. Examples
 
-public sealed class PartyVarianceMitigation : ITimelineScript
-{
-    private long _lastMitMs = long.MinValue;
-
-    public void OnFightStart(ITimelineScriptContext context)
-    {
-        _lastMitMs = long.MinValue;
-    }
-
-    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-
-    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
-    {
-        // Zero-allocation scan over party HP ratios.
-        var party = frame.Party.Span;
-        if (party.Length < 2)
-            return;
-
-        double minRatio = 1.0;
-        double maxRatio = 0.0;
-        int injuredCount = 0;
-
-        for (int i = 0; i < party.Length; i++)
-        {
-            ref readonly var member = ref party[i];
-            if (member.IsDead == true || member.CurrentHp is not { } cur || member.MaxHp is not (> 0 and var max))
-                continue;
-
-            double ratio = (double)cur / max;
-            if (ratio < minRatio) minRatio = ratio;
-            if (ratio > maxRatio) maxRatio = ratio;
-            if (ratio < 0.70) injuredCount++;
-        }
-
-        double spread = maxRatio - minRatio;
-        long nowMs = context.CombatElapsedMs;
-        if (injuredCount >= 2 && spread >= 0.25 && (_lastMitMs == long.MinValue || nowMs - _lastMitMs >= 90_000))
-        {
-            _lastMitMs = nowMs;
-            context.InvokeCommand("mit.party.troubadour");
-            context.LogInfo("Triggered party mitigation on uneven HP spread.");
-        }
-    }
-
-    public void OnFightEnd(ITimelineScriptContext context) { }
-}
-```
-
-### Example 2: Debuff-Targeted Condition & Action Hook (`scripts/DebuffUtilityHook.cs`)
-
-Wired from `.job.json`:
-```json
-{
-  "scripts": [ "scripts/DebuffUtilityHook.cs" ],
-  "rules": [
-    {
-      "when": { "kind": "script", "entry": "HasCriticalDebuff" },
-      "then": [ { "kind": "script", "entry": "TriggerCleanseAndHoldBurst" } ],
-      "repeat": "cooldown",
-      "cooldownMs": 45000
-    }
-  ]
-}
-```
+### Example 1: Phase-Scoped Burst, Mitigation + Command Confirmation (`scripts/P01_P1.cs`)
 
 ```csharp
 using AEAssist4.CombatRoutine.Contracts;
 
 namespace TimelineScripts;
 
-public sealed class DebuffUtilityHook : ITimelineScript
+public sealed class P01_P1Script : ITimelineJobScript
 {
-    private const uint TargetDebuffStatusId = 1001;
-
-    public void OnFightStart(ITimelineScriptContext context) { }
-    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }
-    public void OnFightEnd(ITimelineScriptContext context) { }
-
-    public bool EvaluateCondition(string name, in CombatFrame frame, ITimelineScriptContext context)
+    public void Configure(ITimelineJobPlan plan)
     {
-        if (name != "HasCriticalDebuff")
-            return false;
+        plan.Phases("p1");
+        plan.AllowBurstWindow("p1", 5_000, 25_000);
+        plan.HoldBurstWindow("p1", 68_000, 75_000);
 
-        var statuses = frame.Statuses.Span;
-        for (int i = 0; i < statuses.Length; i++)
+        plan.OnMechanic("p1", 11074, occurrence: 1, TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("寒风之歌 (Raidwide/Lethal)")
+            .UseCommand("mit.party.troubadour")
+            .Confirm("Troubadour", timeoutMs: 4000, phaseBound: true);
+    }
+}
+```
+
+### Example 2: Conditional Handler (`Run`) & Polling (`Poll`) (`scripts/P03_Gaols.cs`)
+
+```csharp
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts;
+
+public sealed class P03_GaolsScript : ITimelineJobScript
+{
+    private const uint GaolActorDataId = 19292;
+    private const uint TargetDebuffId = 1001;
+
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+        plan.DeclareFlag("gaolBurstHeld", defaultValue: false);
+
+        plan.OnStatusApplied("p3", TargetDebuffId, TimelineStatusScope.AnyParty, minStacks: 1, minRemainingMs: 1500)
+            .Note("Cleanse critical debuff")
+            .Run(OnDebuffApplied);
+
+        plan.OnMechanic("p3", 46570, occurrence: 1, TimelineAnchor.Start, leadMs: 1500, windowMs: 4000)
+            .Note("Hold burst until gaol targetable/cleared")
+            .Poll(PollGaolBurstHold);
+    }
+
+    private static void OnDebuffApplied(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (frame.HasPartyStatus(TargetDebuffId, minRemainingMs: 1500))
         {
-            ref readonly var st = ref statuses[i];
-            if (st.TargetObjectId == frame.Player.ObjectId && st.StatusId == TargetDebuffStatusId && st.RemainingMs >= 1_500)
-                return true;
+            ctx.InvokeCommand("util.cleanse.wardens_paean");
         }
+    }
+
+    private static bool PollGaolBurstHold(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (!ctx.GetFlag("gaolBurstHeld"))
+        {
+            ctx.HoldBurst(maxDurationMs: 56_000, phaseBound: true);
+            ctx.SetFlag("gaolBurstHeld", true);
+        }
+
+        if (frame.HasTargetableEnemy(GaolActorDataId))
+        {
+            return false; // keep polling until gaol is gone
+        }
+
+        if (ctx.PhaseState.ElapsedInPhaseMs >= 10_000)
+        {
+            ctx.ReleaseBurst();
+            return true; // finished
+        }
+
         return false;
-    }
-
-    public void ExecuteAction(string name, in CombatFrame frame, ITimelineScriptContext context)
-    {
-        if (name == "TriggerCleanseAndHoldBurst")
-            context.InvokeCommand("util.cleanse.wardens_paean");
     }
 }
 ```

@@ -13,10 +13,11 @@ public static partial class MultiLogPhaseAnalyzer
         List<NormalizedFight> fights,
         long lengthMs,
         EncounterAnalysisOptions options,
+        EncounterEventFilterMode filterMode,
         List<EncounterEvidenceEntry> evidence,
         List<EncounterUnresolvedEntry> unresolved)
     {
-        // 为每场日志里的每个事件分配 (ActionId, Occurrence) 键。
+        // 为每场日志里的每个事件分配 (ActionId, Occurrence) 键（全量事件用于骨干、阶段切分与校准）。
         var aligned = AlignEventsAcrossLogs(fights);
 
         // 提取强共现骨干事件（出现在 >= 75% 日志中，或仅 1 份日志时全部）。
@@ -31,12 +32,12 @@ public static partial class MultiLogPhaseAnalyzer
         if (split is { } s)
         {
             evidence.Add(s.Evidence);
-            return BuildSplitPhaseGraph(fights, aligned, backbone, s, consensusDowntime, lengthMs, options, evidence, unresolved);
+            return BuildSplitPhaseGraph(fights, aligned, backbone, s, consensusDowntime, lengthMs, options, filterMode, evidence, unresolved);
         }
 
         // 检查单一时间轴内部是否存在“互斥随机分支”或“乱序子块池”。
         var branchOrPool = TryBuildDivergentSubPhases(
-            "p1", "Phase 1", 0L, fights, aligned, consensusDowntime, lengthMs, options, evidence, unresolved);
+            "p1", "Phase 1", 0L, fights, aligned, consensusDowntime, lengthMs, options, filterMode, evidence, unresolved);
         if (branchOrPool is not null)
             return ([], branchOrPool, consensusDowntime);
 
@@ -48,10 +49,12 @@ public static partial class MultiLogPhaseAnalyzer
             terminalAligned,
             fights,
             options,
+            filterMode,
             unresolved);
 
         var syncPoints = BuildSyncPoints(backbone, 0L, options);
         var windows = ProjectWindowsIntoPhase(0L, lengthMs, consensusDowntime);
+        var p1DurationMs = Math.Max(1L, (long)Math.Round(Median(fights.Select(static f => (double)f.DurationMs))));
 
         var p1 = new TimelinePhase(
             "p1",
@@ -61,7 +64,10 @@ public static partial class MultiLogPhaseAnalyzer
             events: phaseEvents,
             transitions: [],
             syncPoints: syncPoints,
-            reentrant: false);
+            reentrant: false)
+        {
+            ExpectedDurationMs = p1DurationMs,
+        };
 
         var graph = new TimelinePhaseGraph("p1", [p1]);
         evidence.Add(new EncounterEvidenceEntry(
@@ -87,6 +93,7 @@ public static partial class MultiLogPhaseAnalyzer
         IReadOnlyList<TimelineSegment> consensusDowntime,
         long lengthMs,
         EncounterAnalysisOptions options,
+        EncounterEventFilterMode filterMode,
         List<EncounterEvidenceEntry> evidence,
         List<EncounterUnresolvedEntry> unresolved)
     {
@@ -97,7 +104,7 @@ public static partial class MultiLogPhaseAnalyzer
         var p1EndMedian = p1Backbone.Count > 0 ? (long)Math.Round(Median(p1Backbone[^1].Observations.Select(static o => (double)o.Event.OffsetMs))) + 2_000L : split.MedianAnchorMs;
         var p2AnchorMedian = split.MedianAnchorMs;
 
-        var p1Events = MaterializePhaseEvents("p1", 0L, p1Backbone, fights, options, unresolved);
+        var p1Events = MaterializePhaseEvents("p1", 0L, p1Backbone, fights, options, filterMode, unresolved);
         var p1Sync = BuildSyncPoints(p1Backbone, 0L, options);
         var p1Windows = ProjectWindowsIntoPhase(0L, Math.Max(p1EndMedian, p2AnchorMedian), consensusDowntime);
 
@@ -137,7 +144,10 @@ public static partial class MultiLogPhaseAnalyzer
                 Priority: 4));
         }
 
-        var p1 = new TimelinePhase("p1", "Phase 1", null, p1Windows, p1Events, p1Transitions, p1Sync);
+        var p1 = new TimelinePhase("p1", "Phase 1", null, p1Windows, p1Events, p1Transitions, p1Sync)
+        {
+            ExpectedDurationMs = Math.Max(1L, p2AnchorMedian),
+        };
 
         // 检查 P2 内部是否还有分支或乱序池。
         var p2AnchorByFight = new Dictionary<int, long>();
@@ -155,7 +165,7 @@ public static partial class MultiLogPhaseAnalyzer
         var p2SubGraph = TryBuildDivergentSubPhases(
             "p2", "Phase 2", 0L, p2FightsShifted, p2AlignedShifted,
             p2Downtime.Select(static w => new TimelineSegment(w.OffsetMs, w.OffsetMs + w.DurationMs, w.Window)).ToList(),
-            p2Duration, options, evidence, unresolved);
+            p2Duration, options, filterMode, evidence, unresolved);
 
         var phases = new List<TimelinePhase> { p1 };
         if (p2SubGraph is not null)
@@ -168,10 +178,13 @@ public static partial class MultiLogPhaseAnalyzer
             var minPresence = Math.Max(1, (int)Math.Ceiling(p2FightsShifted.Count * 0.75));
             var p2ShiftedBackbone = p2AlignedShifted.Where(a => a.Observations.Count >= minPresence).ToList();
             var p2Terminal = SelectTerminalEvents(p2AlignedShifted, p2ShiftedBackbone, p2FightsShifted);
-            var p2Events = MaterializePhaseEvents("p2", 0L, p2Terminal, p2FightsShifted, options, unresolved);
+            var p2Events = MaterializePhaseEvents("p2", 0L, p2Terminal, p2FightsShifted, options, filterMode, unresolved);
             var p2Sync = BuildSyncPoints(p2ShiftedBackbone, 0L, options);
 
-            phases.Add(new TimelinePhase("p2", "Phase 2", null, p2Downtime, p2Events, [], p2Sync));
+            phases.Add(new TimelinePhase("p2", "Phase 2", null, p2Downtime, p2Events, [], p2Sync)
+            {
+                ExpectedDurationMs = Math.Max(1L, (long)Math.Round(Median(p2FightsShifted.Select(static f => (double)f.DurationMs)))),
+            });
         }
 
         return ([], new TimelinePhaseGraph("p1", phases), consensusDowntime);
@@ -186,6 +199,7 @@ public static partial class MultiLogPhaseAnalyzer
         IReadOnlyList<TimelineSegment> downtime,
         long totalDurationMs,
         EncounterAnalysisOptions options,
+        EncounterEventFilterMode filterMode,
         List<EncounterEvidenceEntry> evidence,
         List<EncounterUnresolvedEntry> unresolved)
     {
@@ -232,7 +246,7 @@ public static partial class MultiLogPhaseAnalyzer
         // 1. 先检查“乱序子块池”：(A, B) vs (B, A) 收敛到 C。
         if (TryDetectUnorderedPool(
                 basePhaseId, basePhaseName, fights, logSequences, middleSlices, prefixCount, suffixCount,
-                downtime, totalDurationMs, evidence, out var poolGraph))
+                downtime, totalDurationMs, filterMode, evidence, out var poolGraph))
         {
             return poolGraph;
         }
@@ -240,7 +254,7 @@ public static partial class MultiLogPhaseAnalyzer
         // 2. 再检查“互斥随机分支”：2–4 个离散簇，各自拥有互斥的首个 actionId。
         if (TryDetectExclusiveBranches(
                 basePhaseId, basePhaseName, fights, logSequences, middleSlices, prefixCount, suffixCount,
-                downtime, totalDurationMs, evidence, out var branchGraph))
+                downtime, totalDurationMs, filterMode, evidence, out var branchGraph))
         {
             return branchGraph;
         }
@@ -258,6 +272,7 @@ public static partial class MultiLogPhaseAnalyzer
         int suffixCount,
         IReadOnlyList<TimelineSegment> downtime,
         long totalDurationMs,
+        EncounterEventFilterMode filterMode,
         List<EncounterEvidenceEntry> evidence,
         out TimelinePhaseGraph graph)
     {
@@ -304,7 +319,7 @@ public static partial class MultiLogPhaseAnalyzer
         var leadA = seq0[0].ActionId;
         var phases = new List<TimelinePhase>();
 
-        var prefixEvents = BuildMedianEventsForSlice(basePhaseId, logSequences, 0, prefixCount, baseOffsetMs: 0L, fights);
+        var prefixEvents = BuildMedianEventsForSlice(basePhaseId, logSequences, 0, prefixCount, baseOffsetMs: 0L, fights, filterMode: filterMode);
         var hubPhaseId = $"{basePhaseId}_pool";
         var blockAId = $"{basePhaseId}_pool_a";
         var blockBId = $"{basePhaseId}_pool_b";
@@ -359,8 +374,8 @@ public static partial class MultiLogPhaseAnalyzer
         var blockAInstances = middleSlices.Select(m => m.Where(e => blockAActionIds.Contains(e.ActionId)).ToList()).ToList();
         var blockBInstances = middleSlices.Select(m => m.Where(e => blockBActionIds.Contains(e.ActionId)).ToList()).ToList();
 
-        var blockAEvents = BuildMedianBlockEvents(blockAId, blockAInstances);
-        var blockBEvents = BuildMedianBlockEvents(blockBId, blockBInstances);
+        var blockAEvents = BuildMedianBlockEvents(blockAId, blockAInstances, filterMode);
+        var blockBEvents = BuildMedianBlockEvents(blockBId, blockBInstances, filterMode);
         var blockADur = blockAEvents.Count > 0 ? blockAEvents[^1].OffsetMs + Math.Max(1_000L, blockAEvents[^1].CastMs) + 500L : 5_000L;
         var blockBDur = blockBEvents.Count > 0 ? blockBEvents[^1].OffsetMs + Math.Max(1_000L, blockBEvents[^1].CastMs) + 500L : 5_000L;
 
@@ -375,7 +390,10 @@ public static partial class MultiLogPhaseAnalyzer
                 new TimelinePhaseTransition(blockBId, TimelinePhaseTrigger.AbilityCast(leadB), Priority: 10),
                 new TimelinePhaseTransition(hubPhaseId, TimelinePhaseTrigger.Time(blockADur), Priority: 5),
             ],
-            []));
+            [])
+        {
+            ExpectedDurationMs = Math.Max(1_000L, blockADur),
+        });
 
         phases.Add(new TimelinePhase(
             blockBId,
@@ -388,11 +406,14 @@ public static partial class MultiLogPhaseAnalyzer
                 new TimelinePhaseTransition(blockAId, TimelinePhaseTrigger.AbilityCast(leadA), Priority: 10),
                 new TimelinePhaseTransition(hubPhaseId, TimelinePhaseTrigger.Time(blockBDur), Priority: 5),
             ],
-            []));
+            [])
+        {
+            ExpectedDurationMs = Math.Max(1_000L, blockBDur),
+        });
 
         // 收敛阶段 C（即便无后缀事件也保留收敛节点以闭环）。
         var suffixEvents = suffixCount > 0
-            ? BuildMedianEventsForSlice(convPhaseId, logSequences.Select(s => s.Skip(s.Count - suffixCount).ToList()).ToList(), 0, suffixCount, 0L, fights, resetToFirstEvent: true)
+            ? BuildMedianEventsForSlice(convPhaseId, logSequences.Select(s => s.Skip(s.Count - suffixCount).ToList()).ToList(), 0, suffixCount, 0L, fights, resetToFirstEvent: true, filterMode: filterMode)
             : [];
         phases.Add(new TimelinePhase(
             convPhaseId,
@@ -423,6 +444,7 @@ public static partial class MultiLogPhaseAnalyzer
         int suffixCount,
         IReadOnlyList<TimelineSegment> downtime,
         long totalDurationMs,
+        EncounterEventFilterMode filterMode,
         List<EncounterEvidenceEntry> evidence,
         out TimelinePhaseGraph graph)
     {
@@ -453,7 +475,7 @@ public static partial class MultiLogPhaseAnalyzer
         }
 
         var phases = new List<TimelinePhase>();
-        var prefixEvents = BuildMedianEventsForSlice(basePhaseId, logSequences, 0, prefixCount, 0L, fights);
+        var prefixEvents = BuildMedianEventsForSlice(basePhaseId, logSequences, 0, prefixCount, 0L, fights, filterMode: filterMode);
         var prefixEndMs = prefixEvents.Count > 0 ? prefixEvents[^1].OffsetMs + Math.Max(1_000L, prefixEvents[^1].CastMs) : 0L;
 
         var branchTransitions = new List<TimelinePhaseTransition>();
@@ -474,7 +496,7 @@ public static partial class MultiLogPhaseAnalyzer
                 Priority: 10));
 
             var branchInstances = cluster.Select(static x => x.Slice).ToList();
-            var branchEvents = BuildMedianBlockEvents(branchId, branchInstances);
+            var branchEvents = BuildMedianBlockEvents(branchId, branchInstances, filterMode);
             var branchDur = branchEvents.Count > 0 ? branchEvents[^1].OffsetMs + Math.Max(1_000L, branchEvents[^1].CastMs) + 500L : 5_000L;
 
             var postTransitions = new List<TimelinePhaseTransition>();
@@ -509,7 +531,7 @@ public static partial class MultiLogPhaseAnalyzer
         if (hasConvergence)
         {
             var suffixInstances = logSequences.Select(s => s.Skip(s.Count - suffixCount).ToList()).ToList();
-            var suffixEvents = BuildMedianBlockEvents(convPhaseId, suffixInstances);
+            var suffixEvents = BuildMedianBlockEvents(convPhaseId, suffixInstances, filterMode);
             phases.Add(new TimelinePhase(convPhaseId, $"{basePhaseName} Post", null, [], suffixEvents, [], []));
         }
 
@@ -528,38 +550,62 @@ public static partial class MultiLogPhaseAnalyzer
         int count,
         long baseOffsetMs,
         List<NormalizedFight> fights,
-        bool resetToFirstEvent = false)
+        bool resetToFirstEvent = false,
+        EncounterEventFilterMode filterMode = EncounterEventFilterMode.StructuralAll)
     {
         if (count <= 0)
             return [];
 
         var result = new List<TimelineEncounterEvent>(count);
+        var occByAction = new Dictionary<uint, int>();
         var prevOffset = 0L;
         for (var i = 0; i < count; i++)
         {
             var offsets = new List<double>(sequences.Count);
-            foreach (var seq in sequences)
+            var obs = new List<EventObservation>(sequences.Count);
+            for (var sIdx = 0; sIdx < sequences.Count; sIdx++)
             {
+                var seq = sequences[sIdx];
                 var baseT = resetToFirstEvent ? seq[startIndex].OffsetMs : baseOffsetMs;
                 offsets.Add(Math.Max(0L, seq[startIndex + i].OffsetMs - baseT));
+                obs.Add(new EventObservation(sIdx, seq[startIndex + i]));
             }
 
             var template = sequences[0][startIndex + i];
+            var kind = template.Kind;
+            var severity = template.Severity;
+            var tags = template.Tags;
+
+            if (filterMode == EncounterEventFilterMode.PlayerResponseAnchored)
+            {
+                var telemetry = ComputeEventTelemetry(obs);
+                var filtered = PlayerResponseEventFilter.Evaluate(
+                    template.ActionId, kind, severity, tags, in telemetry, template.IsBleedMetadata, template.WaveCount);
+                if (!filtered.Keep)
+                    continue;
+                kind = filtered.Kind;
+                severity = filtered.Severity;
+                tags = filtered.Tags;
+            }
+
             var offsetMs = Math.Max(prevOffset, (long)Math.Round(Median(offsets)));
             prevOffset = offsetMs;
+            var occ = occByAction.GetValueOrDefault(template.ActionId) + 1;
+            occByAction[template.ActionId] = occ;
 
             result.Add(new TimelineEncounterEvent(
-                $"{phaseId}_ev_{i + 1}_{template.ActionId}",
+                $"{phaseId}_{template.ActionId}_{occ}",
                 offsetMs,
                 template.ActionId,
                 template.Name,
                 template.CastMs,
                 template.ImpactOffsetMs,
-                template.Kind,
+                kind,
                 template.DamageType,
-                template.Severity,
+                severity,
                 phaseId,
-                skippable: false));
+                skippable: false,
+                tags: tags));
         }
 
         return result;
@@ -567,34 +613,56 @@ public static partial class MultiLogPhaseAnalyzer
 
     private static List<TimelineEncounterEvent> BuildMedianBlockEvents(
         string phaseId,
-        List<List<NormalizedEvent>> blockInstances)
+        List<List<NormalizedEvent>> blockInstances,
+        EncounterEventFilterMode filterMode = EncounterEventFilterMode.StructuralAll)
     {
         if (blockInstances.Count == 0 || blockInstances[0].Count == 0)
             return [];
 
         var count = blockInstances.Min(static b => b.Count);
         var result = new List<TimelineEncounterEvent>(count);
+        var occByAction = new Dictionary<uint, int>();
         var prevOffset = 0L;
 
         for (var i = 0; i < count; i++)
         {
             var offsets = blockInstances.Select(b => (double)Math.Max(0L, b[i].OffsetMs - b[0].OffsetMs)).ToList();
+            var template = blockInstances[0][i];
+            var kind = template.Kind;
+            var severity = template.Severity;
+            var tags = template.Tags;
+
+            if (filterMode == EncounterEventFilterMode.PlayerResponseAnchored)
+            {
+                var obs = blockInstances.Select((b, idx) => new EventObservation(idx, b[i])).ToList();
+                var telemetry = ComputeEventTelemetry(obs);
+                var filtered = PlayerResponseEventFilter.Evaluate(
+                    template.ActionId, kind, severity, tags, in telemetry, template.IsBleedMetadata, template.WaveCount);
+                if (!filtered.Keep)
+                    continue;
+                kind = filtered.Kind;
+                severity = filtered.Severity;
+                tags = filtered.Tags;
+            }
+
             var offsetMs = Math.Max(prevOffset, (long)Math.Round(Median(offsets)));
             prevOffset = offsetMs;
-            var template = blockInstances[0][i];
+            var occ = occByAction.GetValueOrDefault(template.ActionId) + 1;
+            occByAction[template.ActionId] = occ;
 
             result.Add(new TimelineEncounterEvent(
-                $"{phaseId}_ev_{i + 1}_{template.ActionId}",
+                $"{phaseId}_{template.ActionId}_{occ}",
                 offsetMs,
                 template.ActionId,
                 template.Name,
                 template.CastMs,
                 template.ImpactOffsetMs,
-                template.Kind,
+                kind,
                 template.DamageType,
-                template.Severity,
+                severity,
                 phaseId,
-                skippable: false));
+                skippable: false,
+                tags: tags));
         }
 
         return result;
@@ -646,8 +714,10 @@ public static partial class MultiLogPhaseAnalyzer
         List<AlignedEvent> alignedEvents,
         List<NormalizedFight> fights,
         EncounterAnalysisOptions options,
+        EncounterEventFilterMode filterMode,
         List<EncounterUnresolvedEntry> unresolved,
-        bool phaseLocal = false)
+        bool phaseLocal = false,
+        IReadOnlySet<uint>? keepActions = null)
     {
         var fastExists = fights.Any(static f => f.Bucket == KillTimeBucket.Fast);
         var slowExists = fights.Any(static f => f.Bucket == KillTimeBucket.Slow);
@@ -655,9 +725,34 @@ public static partial class MultiLogPhaseAnalyzer
             ? fights.Where(static f => f.Bucket == KillTimeBucket.Fast).Max(static f => f.DurationMs)
             : long.MaxValue;
 
-        var items = new List<(AlignedEvent Aligned, long OffsetMs, bool Skippable)>(alignedEvents.Count);
+        var items = new List<(AlignedEvent Aligned, long OffsetMs, bool Skippable, TimelineEncounterEventKind Kind, TimelineEventSeverity Severity, IReadOnlyList<string>? Tags)>(alignedEvents.Count);
         foreach (var aligned in alignedEvents)
         {
+            var rep = aligned.Representative;
+            var kind = rep.Kind;
+            var severity = rep.Severity;
+            var tags = rep.Tags;
+
+            if (filterMode == EncounterEventFilterMode.PlayerResponseAnchored)
+            {
+                var telemetry = ComputeEventTelemetry(aligned.Observations);
+                var waveCount = Math.Max(1, aligned.Observations.Max(static o => o.Event.WaveCount));
+                var filtered = PlayerResponseEventFilter.Evaluate(
+                    rep.ActionId,
+                    kind,
+                    severity,
+                    tags,
+                    in telemetry,
+                    rep.IsBleedMetadata,
+                    waveCount,
+                    keepActions);
+                if (!filtered.Keep)
+                    continue;
+                kind = filtered.Kind;
+                severity = filtered.Severity;
+                tags = filtered.Tags;
+            }
+
             var relOffsets = aligned.Observations.Select(o => (double)Math.Max(0L, o.Event.OffsetMs - baseOffsetMs)).ToList();
             var medianOffset = (long)Math.Round(Median(relOffsets));
             var stdT = StdDev(relOffsets);
@@ -667,7 +762,7 @@ public static partial class MultiLogPhaseAnalyzer
                 unresolved.Add(new EncounterUnresolvedEntry(
                     $"unconverged-{phaseId}-{aligned.Key.ActionId}-{aligned.Key.Occurrence}",
                     "unconverged-timing",
-                    $"Event {aligned.Representative.Name ?? aligned.Key.ActionId.ToString(CultureInfo.InvariantCulture)} in {phaseId} has high timing variance sigma_t={stdT:0}ms.",
+                    $"Event {rep.Name ?? aligned.Key.ActionId.ToString(CultureInfo.InvariantCulture)} in {phaseId} has high timing variance sigma_t={stdT:0}ms.",
                     $"Using median offset {medianOffset}ms."));
             }
 
@@ -678,21 +773,25 @@ public static partial class MultiLogPhaseAnalyzer
             var skippable = phaseLocal ? IsTruncatedTail(aligned, fights) : fastExists && slowExists && !seenInFast && seenInSlow
                 && aligned.Observations.Average(static o => o.Event.OffsetMs) >= fastMaxDuration - 2_000L;
 
-            items.Add((aligned, medianOffset, skippable));
+            items.Add((aligned, medianOffset, skippable, kind, severity, tags));
         }
 
         items.Sort(static (left, right) => left.OffsetMs.CompareTo(right.OffsetMs));
 
         var result = new List<TimelineEncounterEvent>(items.Count);
+        var occByAction = new Dictionary<uint, int>();
         var prevOffset = 0L;
         for (var i = 0; i < items.Count; i++)
         {
-            var (aligned, offsetMs, skippable) = items[i];
+            var (aligned, offsetMs, skippable, kind, severity, tags) = items[i];
             offsetMs = Math.Max(prevOffset, offsetMs);
             prevOffset = offsetMs;
             var rep = aligned.Representative;
 
-            var id = $"{phaseId}_ev_{i + 1}_{rep.ActionId}";
+            var occ = occByAction.GetValueOrDefault(rep.ActionId) + 1;
+            occByAction[rep.ActionId] = occ;
+            var id = $"{phaseId}_{rep.ActionId}_{occ}";
+
             result.Add(new TimelineEncounterEvent(
                 id,
                 offsetMs,
@@ -700,11 +799,12 @@ public static partial class MultiLogPhaseAnalyzer
                 rep.Name,
                 rep.CastMs,
                 rep.ImpactOffsetMs,
-                rep.Kind,
+                kind,
                 rep.DamageType,
-                rep.Severity,
+                severity,
                 phaseId,
-                skippable));
+                skippable,
+                tags));
         }
 
         return result;

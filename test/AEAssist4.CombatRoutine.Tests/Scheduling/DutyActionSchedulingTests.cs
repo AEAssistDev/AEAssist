@@ -434,6 +434,47 @@ public sealed class DutyActionSchedulingTests
         Assert.Equal(expected, scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false).Succeeded);
     }
 
+    [Fact]
+    public void PhaseInstantTimelineRaidwideTriggersOccultCrescentPartyShield()
+    {
+        const uint shield = 41602;
+        var config = Enabled(shield);
+        var schedule = new TimelineSchedule(60_000, [], [], [], [], [], new TimelinePhaseGraph("p1",
+        [
+            new("p1", "Phase 1", null, [],
+            [
+                new("rw-instant", 10_000, 8801, "Instant Raidwide", 0, 0,
+                    TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1")
+            ], [], []),
+        ]));
+        var phaseState = new TimelinePhaseState("p1", 7_500, 0);
+        PhantomActionSlots slots = default;
+        slots[0] = shield;
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
+        {
+            nameof(IMemApiAction.ReadPhantomActions) => slots,
+            nameof(IMemApiAction.CheckActionChange) => (uint)args![0]!,
+            nameof(IMemApiAction.CheckActionRange) => ActionRangeCheck.Ok,
+            nameof(IMemApiAction.IsReadyOnTarget) => true,
+            nameof(IMemApiAction.CanQueueGcd) => false,
+            nameof(IMemApiAction.GetCastTimeMs) => 0L,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var data = DispatchProxyStub.Create<IMemApiData>((_, _) => DispatchProxyStub.Default(typeof(ActionDamageType?)));
+        var scheduler = new CombatScheduler(
+            config.CombatRoutine,
+            aoeActions: null,
+            diagnosticsEnabled: true,
+            actions: actions,
+            dutyActions: new(config, actions, data),
+            timelineContext: () => (schedule, phaseState));
+        var executor = new HarnessExecutionHost();
+
+        Assert.True(scheduler.ExecuteFrame(Frame(North), State(), executor, null, true, false).Succeeded);
+        Assert.Equal(shield, Assert.Single(scheduler.Attempts).ActualId);
+        Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+    }
+
     private static Configuration Enabled(params uint[] actions) => new()
     {
         DutyActions = new() { DisabledOccultCrescentActions = [.. OccultCrescentCatalog.Actions.Keys.Except(actions)] }

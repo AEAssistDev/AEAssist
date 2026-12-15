@@ -37,6 +37,9 @@ public sealed record FflogsEncounterSampleRequest
 
     /// <summary>单场战斗最大翻页请求预算。</summary>
     public int MaxRequestsPerFight { get; init; } = 120;
+
+    /// <summary>是否忽略既有缓存并强制在线重采样（用于升级旧版 v0/v1 缓存至 v2）。</summary>
+    public bool ForceResample { get; init; }
 }
 
 /// <summary>
@@ -64,6 +67,11 @@ public sealed class FflogsEncounterSampler
         "calculateddamage",
         "applydebuff",
         "death",
+    };
+
+    private static readonly HashSet<string> RetainedFriendlyCastTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "cast",
     };
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -220,37 +228,81 @@ public sealed class FflogsEncounterSampler
 
         var cacheDir = string.IsNullOrWhiteSpace(request.CacheDir) ? null : Path.GetFullPath(request.CacheDir);
 
-        // 未指定显式报告且未请求在线 encounter 捕获时，直接读取离线缓存：
+        // 未指定显式报告且未请求在线 encounter 捕获时，直接读取离线缓存（若需升级或强制重采样则在线刷新）：
         if (request.ExplicitReports.Count == 0 && request.EncounterId is null)
         {
             if (cacheDir is null)
                 throw new ArgumentException("Either --encounter, --reports, or --cache-dir must be provided.");
-            return LoadAllFromCache(cacheDir);
+            var cached = LoadAllFromCache(cacheDir);
+            var needsResample = request.ForceResample
+                || cached.Any(static b => b.CacheSchemaVersion < FflogsCachedFightBundle.CurrentCacheSchemaVersion);
+            if (!needsResample)
+                return cached;
+
+            if (cached.Count == 0)
+                throw new InvalidOperationException($"FFLogs cache directory '{cacheDir}' is empty; pass --encounter or --reports to sample.");
+
+            var (resampleId, resampleSecret) = ResolveCredentials(request, isResample: true);
+            var resampled = new List<FflogsCachedFightBundle>(cached.Count);
+            foreach (var entry in cached)
+            {
+                if (string.IsNullOrWhiteSpace(entry.ReportCode) || entry.FightId <= 0)
+                    throw new InvalidOperationException("Cached fight bundle is missing reportCode/fightId and cannot be resampled.");
+
+                var bucketHint = Enum.TryParse<KillTimeBucket>(entry.Bucket, ignoreCase: true, out var parsedBucket)
+                    ? parsedBucket
+                    : (KillTimeBucket?)null;
+                var fetched = await FetchFightBundleAsync(
+                    new ReportFightRef(entry.ReportCode, entry.FightId, bucketHint),
+                    entry.EncounterId > 0 ? entry.EncounterId : null,
+                    request.Realm,
+                    resampleId,
+                    resampleSecret,
+                    request.MaxRequestsPerFight,
+                    cancellationToken);
+
+                WriteCacheFile(cacheDir, fetched);
+                resampled.Add(fetched);
+            }
+
+            resampled.Sort(CompareBundles);
+            return resampled;
         }
 
-        // 若提供了 cacheDir 且其中已有对应缓存（或纯离线模式未配置凭据）：优先命中离线缓存。
+        // 若提供了 cacheDir 且其中已有有效 v2 缓存（未要求 --resample）：优先命中离线缓存。
+        var hasStaleCache = false;
         if (cacheDir is not null && Directory.Exists(cacheDir))
         {
             var cached = LoadAllFromCache(cacheDir);
-            if (request.ExplicitReports.Count > 0)
+            hasStaleCache = cached.Any(static b => b.CacheSchemaVersion < FflogsCachedFightBundle.CurrentCacheSchemaVersion);
+
+            if (!request.ForceResample)
             {
-                var byKey = cached.ToDictionary(static b => (b.ReportCode, b.FightId));
-                var allCached = request.ExplicitReports.All(r => byKey.ContainsKey((r.ReportCode, r.FightId)));
-                if (allCached)
+                if (request.ExplicitReports.Count > 0)
                 {
-                    return request.ExplicitReports
-                        .Select(r => byKey[(r.ReportCode, r.FightId)])
-                        .ToArray();
+                    var byKey = cached.ToDictionary(static b => (b.ReportCode, b.FightId));
+                    var allCachedV2 = request.ExplicitReports.All(r =>
+                        byKey.TryGetValue((r.ReportCode, r.FightId), out var bundle)
+                        && bundle.CacheSchemaVersion >= FflogsCachedFightBundle.CurrentCacheSchemaVersion);
+                    if (allCachedV2)
+                    {
+                        return request.ExplicitReports
+                            .Select(r => byKey[(r.ReportCode, r.FightId)])
+                            .ToArray();
+                    }
                 }
-            }
-            else if (request.EncounterId is { } encId && cached.Count > 0 && !HasCredentials(request))
-            {
-                var matching = cached.Where(c => c.EncounterId == 0 || c.EncounterId == encId).ToArray();
-                return matching.Length > 0 ? matching : cached;
+                else if (request.EncounterId is { } encId && cached.Count > 0 && !HasCredentials(request))
+                {
+                    var matching = cached.Where(c => c.EncounterId == 0 || c.EncounterId == encId).ToArray();
+                    var candidates = matching.Length > 0 ? matching : cached.ToArray();
+                    if (candidates.All(static b => b.CacheSchemaVersion >= FflogsCachedFightBundle.CurrentCacheSchemaVersion))
+                        return candidates;
+                    hasStaleCache = true;
+                }
             }
         }
 
-        var (clientId, clientSecret) = ResolveCredentials(request);
+        var (clientId, clientSecret) = ResolveCredentials(request, isResample: request.ForceResample || hasStaleCache);
         var refs = request.ExplicitReports.Count > 0
             ? request.ExplicitReports
             : await FetchBucketedRankingsAsync(request.EncounterId!.Value, request.SamplesPerBucket, request.Realm, clientId, clientSecret, cancellationToken);
@@ -261,14 +313,17 @@ public sealed class FflogsEncounterSampler
         var results = new List<FflogsCachedFightBundle>(refs.Count);
         foreach (var item in refs)
         {
-            if (cacheDir is not null)
+            if (!request.ForceResample && cacheDir is not null)
             {
                 var cacheFile = GetCacheFilePath(cacheDir, item.ReportCode, item.FightId);
                 if (File.Exists(cacheFile))
                 {
                     var loaded = ReadCacheFile(cacheFile);
-                    results.Add(loaded);
-                    continue;
+                    if (loaded.CacheSchemaVersion >= FflogsCachedFightBundle.CurrentCacheSchemaVersion)
+                    {
+                        results.Add(loaded);
+                        continue;
+                    }
                 }
             }
 
@@ -282,11 +337,7 @@ public sealed class FflogsEncounterSampler
                 cancellationToken);
 
             if (cacheDir is not null)
-            {
-                Directory.CreateDirectory(cacheDir);
-                var cacheFile = GetCacheFilePath(cacheDir, item.ReportCode, item.FightId);
-                File.WriteAllText(cacheFile, JsonSerializer.Serialize(fetched, JsonOptions));
-            }
+                WriteCacheFile(cacheDir, fetched);
 
             results.Add(fetched);
         }
@@ -308,15 +359,24 @@ public sealed class FflogsEncounterSampler
         foreach (var file in files)
             bundles.Add(ReadCacheFile(file));
 
-        bundles.Sort(static (left, right) =>
-        {
-            var cmp = left.DurationMs.CompareTo(right.DurationMs);
-            if (cmp != 0) return cmp;
-            cmp = string.CompareOrdinal(left.ReportCode, right.ReportCode);
-            return cmp != 0 ? cmp : left.FightId.CompareTo(right.FightId);
-        });
+        bundles.Sort(CompareBundles);
 
         return bundles;
+    }
+
+    private static int CompareBundles(FflogsCachedFightBundle left, FflogsCachedFightBundle right)
+    {
+        var cmp = left.DurationMs.CompareTo(right.DurationMs);
+        if (cmp != 0) return cmp;
+        cmp = string.CompareOrdinal(left.ReportCode, right.ReportCode);
+        return cmp != 0 ? cmp : left.FightId.CompareTo(right.FightId);
+    }
+
+    private static void WriteCacheFile(string cacheDir, FflogsCachedFightBundle bundle)
+    {
+        Directory.CreateDirectory(cacheDir);
+        var cacheFile = GetCacheFilePath(cacheDir, bundle.ReportCode, bundle.FightId);
+        File.WriteAllText(cacheFile, JsonSerializer.Serialize(bundle, JsonOptions));
     }
 
     private static FflogsCachedFightBundle ReadCacheFile(string filePath)
@@ -505,22 +565,42 @@ public sealed class FflogsEncounterSampler
         var events = new List<FflogsEncounterEvent>();
         var requests = 0;
 
-        // 1. 敌方事件流：begincast, cast, applybuff, targetabilityupdate, death
+        // 1. 敌方事件流：begincast, cast, applybuff, removebuff, targetabilityupdate, death
         requests += await FetchEventStreamAsync(
             target.ReportCode, target.FightId, startTime, endTime,
             hostilityType: "Enemies", dataType: "All",
             RetainedEnemyEventTypes, events, maxRequests - requests, realm, clientId, clientSecret, cancellationToken);
 
         // 2. 友方承伤流：damage / calculateddamage（includeResources: true 含 Boss 当前/最大血量）
-        await FetchEventStreamAsync(
+        requests += await FetchEventStreamAsync(
             target.ReportCode, target.FightId, startTime, endTime,
             hostilityType: "Friendlies", dataType: "DamageTaken",
             RetainedFriendlyDamageTypes, events, maxRequests - requests, realm, clientId, clientSecret, cancellationToken);
+
+        // 3. 友方防御/换坦/防击退施法流：仅保留 Player 且在 DefensiveActionCatalog 内的 cast
+        var playerActorIds = actors
+            .Where(static a => string.Equals(a.Type, "Player", StringComparison.OrdinalIgnoreCase))
+            .Select(static a => a.Id)
+            .ToHashSet();
+        var enemyActorIds = actors
+            .Where(static a => string.Equals(a.Type, "NPC", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(a.Type, "Boss", StringComparison.OrdinalIgnoreCase))
+            .Select(static a => a.Id)
+            .ToHashSet();
+
+        await FetchEventStreamAsync(
+            target.ReportCode, target.FightId, startTime, endTime,
+            hostilityType: "Friendlies", dataType: "Casts",
+            RetainedFriendlyCastTypes, events, maxRequests - requests, realm, clientId, clientSecret, cancellationToken,
+            ev => ev.SourceId is { } sid
+                && (playerActorIds.Count > 0 ? playerActorIds.Contains(sid) : !enemyActorIds.Contains(sid))
+                && DefensiveActionCatalog.Contains(ev.ResolvedAbilityId));
 
         events.Sort(static (left, right) => left.Timestamp.CompareTo(right.Timestamp));
 
         return new FflogsCachedFightBundle
         {
+            CacheSchemaVersion = FflogsCachedFightBundle.CurrentCacheSchemaVersion,
             ReportCode = target.ReportCode,
             FightId = target.FightId,
             EncounterId = encounterId,
@@ -548,7 +628,8 @@ public sealed class FflogsEncounterSampler
         FflogsSiteRealm realm,
         string clientId,
         string clientSecret,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<FflogsEncounterEvent, bool>? predicate = null)
     {
         var usedRequests = 0;
         var seen = new HashSet<(long, string, long, uint, long)>();
@@ -600,6 +681,8 @@ public sealed class FflogsEncounterSampler
                     {
                         var ev = JsonSerializer.Deserialize<FflogsEncounterEvent>(el.GetRawText(), JsonOptions);
                         if (ev is null || !allowedTypes.Contains(ev.Type))
+                            continue;
+                        if (predicate is not null && !predicate(ev))
                             continue;
                         var key = (ev.Timestamp, ev.Type, ev.SourceId ?? 0, ev.ResolvedAbilityId, ev.PacketId ?? 0);
                         if (seen.Add(key))
@@ -695,7 +778,9 @@ public sealed class FflogsEncounterSampler
         }
     }
 
-    private static (string ClientId, string ClientSecret) ResolveCredentials(FflogsEncounterSampleRequest request)
+    private static (string ClientId, string ClientSecret) ResolveCredentials(
+        FflogsEncounterSampleRequest request,
+        bool isResample = false)
     {
         var (id, secret) = TimelineCliConfig.ResolveCredentials(
             request.ClientId,
@@ -704,6 +789,13 @@ public sealed class FflogsEncounterSampler
             request.CliConfigPath);
         if (!string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(secret))
             return (id, secret);
+
+        if (isResample)
+        {
+            throw new InvalidOperationException(
+                "Cached FFLogs data requires v2 resampling (with player defensive casts), or --resample was requested, but FFLogs credentials are missing. "
+                + "Run 'init --client-id <id> --client-secret <secret>', set FFLOGS_CLIENT_ID/FFLOGS_CLIENT_SECRET, or pass --credentials.");
+        }
 
         throw new InvalidOperationException(
             "FFLogs credentials are required for online queries. Run 'init --client-id <id> --client-secret <secret>', set FFLOGS_CLIENT_ID/FFLOGS_CLIENT_SECRET, pass --credentials, or use offline --cache-dir.");

@@ -10,12 +10,12 @@ namespace AEAssist4.Timeline.Scripting;
 /// 受控时间轴 C# 脚本的编译期安全扫描器：
 /// 基于 Roslyn <see cref="CSharpSyntaxWalker"/> 与 <see cref="SemanticModel"/>，结合安全命名空间白名单与显式黑名单，
 /// 阻断不安全代码、本机互操作/初始化特性、危险命名空间/类型及反射调用，并强制要求至少存在一个带公共无参构造函数的
-/// <c>public sealed class</c> 实现 <see cref="ITimelineScript"/>。
+/// <c>public sealed class</c> 实现 <see cref="ITimelineJobScript"/>。
 /// </summary>
 public static class TimelineScriptSecurityAnalyzer
 {
     /// <summary>安全规则版本（参与编译缓存哈希键计算）。</summary>
-    public const string SecurityRuleVersion = "sec-v4";
+    public const string SecurityRuleVersion = "sec-v5";
 
     private static readonly HashSet<string> AllowedNamespaces = new(StringComparer.Ordinal)
     {
@@ -116,7 +116,7 @@ public static class TimelineScriptSecurityAnalyzer
         "UnsafeAccessorAttribute",
     };
 
-    /// <summary>分析编译单元并产出安全诊断与按序号排序的合法 <see cref="ITimelineScript"/> 实现类名列表。</summary>
+    /// <summary>分析编译单元并产出安全诊断与按序号排序的合法 <see cref="ITimelineJobScript"/> 实现类名列表。</summary>
     public static (IReadOnlyList<TimelineScriptDiagnostic> Diagnostics, IReadOnlyList<string> ScriptClassNames) Analyze(
         CSharpCompilation compilation,
         CancellationToken cancellationToken = default)
@@ -127,7 +127,7 @@ public static class TimelineScriptSecurityAnalyzer
         var diagnostics = new List<TimelineScriptDiagnostic>();
         var scriptClassNames = new List<string>();
         var seenLocations = new HashSet<(string FilePath, int Start, string Code)>();
-        var scriptInterface = compilation.GetTypeByMetadataName(typeof(ITimelineScript).FullName!);
+        var scriptInterface = compilation.GetTypeByMetadataName(typeof(ITimelineJobScript).FullName!);
         var userNamespaces = CollectUserDeclaredNamespaces(compilation, cancellationToken);
 
         foreach (var tree in compilation.SyntaxTrees)
@@ -146,7 +146,7 @@ public static class TimelineScriptSecurityAnalyzer
             diagnostics.Add(new TimelineScriptDiagnostic(
                 TimelineScriptDiagnosticSeverity.Error,
                 "SEC008",
-                "Timeline script must declare at least one public sealed class implementing ITimelineScript with a public parameterless constructor.",
+                "Timeline script must declare at least one public sealed class implementing ITimelineJobScript with a public parameterless constructor.",
                 firstFile,
                 1,
                 1));
@@ -450,14 +450,14 @@ public static class TimelineScriptSecurityAnalyzer
             if (!IsEffectivelyPublic(symbol))
             {
                 Report(node.Identifier.GetLocation(), "SEC007",
-                    $"Timeline script type '{symbol.Name}' implementing ITimelineScript must be public.");
+                    $"Timeline script type '{symbol.Name}' implementing ITimelineJobScript must be public.");
                 valid = false;
             }
 
             if (symbol.TypeKind != TypeKind.Class || !symbol.IsSealed || symbol.IsAbstract || symbol.IsGenericType)
             {
                 Report(node.Identifier.GetLocation(), "SEC007",
-                    $"Timeline script type '{symbol.Name}' implementing ITimelineScript must be a non-abstract, non-generic sealed class.");
+                    $"Timeline script type '{symbol.Name}' implementing ITimelineJobScript must be a non-abstract, non-generic sealed class.");
                 valid = false;
             }
 
@@ -581,7 +581,7 @@ public static class TimelineScriptSecurityAnalyzer
 
             foreach (var iface in symbol.AllInterfaces)
             {
-                if (string.Equals(iface.ToDisplayString(), typeof(ITimelineScript).FullName, StringComparison.Ordinal))
+                if (string.Equals(iface.ToDisplayString(), typeof(ITimelineJobScript).FullName, StringComparison.Ordinal))
                     return true;
             }
             return false;

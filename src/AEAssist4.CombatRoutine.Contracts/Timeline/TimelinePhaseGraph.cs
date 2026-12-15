@@ -2,7 +2,17 @@ using System.Globalization;
 
 namespace AEAssist4.CombatRoutine.Contracts;
 
-/// <summary>阶段触发器种类：覆盖时间、血量、读条、效果、生成、可选中切换、台词、变量与逻辑组合。</summary>
+/// <summary>读条触发器匹配的阶段时机。</summary>
+public enum TimelineCastStage : byte
+{
+    /// <summary>开始读条。</summary>
+    Start = 0,
+
+    /// <summary>读条完成。</summary>
+    Finish = 1,
+}
+
+/// <summary>阶段触发器种类：覆盖时间、血量、读条、效果、生成/退场、状态、标点、连线、场地机关、导演更新、动作时间轴、可选中切换、台词、变量与逻辑组合。</summary>
 public enum TimelinePhaseTriggerKind : byte
 {
     /// <summary>相对当前阶段已流逝时间（或绝对时刻）触发。</summary>
@@ -11,7 +21,7 @@ public enum TimelinePhaseTriggerKind : byte
     /// <summary>实体血量低于指定百分比时触发。</summary>
     HpBelow = 1,
 
-    /// <summary>技能开始读条时触发。</summary>
+    /// <summary>技能读条（开始或完成）时触发。</summary>
     AbilityCast = 2,
 
     /// <summary>技能产生效果判定时触发。</summary>
@@ -23,7 +33,7 @@ public enum TimelinePhaseTriggerKind : byte
     /// <summary>实体可选中状态发生边沿切换时触发。</summary>
     TargetableChanged = 5,
 
-    /// <summary>台词文本出现时触发。</summary>
+    /// <summary>台词文本或 NPC Yell ID 出现时触发。</summary>
     VoiceLine = 6,
 
     /// <summary>时间轴变量匹配指定值时触发。</summary>
@@ -34,6 +44,27 @@ public enum TimelinePhaseTriggerKind : byte
 
     /// <summary>所有子触发器同时成立才触发。</summary>
     All = 9,
+
+    /// <summary>指定状态获得或移除（含可选最低层数）时触发。</summary>
+    StatusChanged = 10,
+
+    /// <summary>指定实体退场（单个或全部清除）时触发。</summary>
+    ActorDespawn = 11,
+
+    /// <summary>头顶标点出现时触发。</summary>
+    Headmarker = 12,
+
+    /// <summary>连线建立或断开时触发。</summary>
+    Tether = 13,
+
+    /// <summary>场地机关/地形变化事件匹配时触发。</summary>
+    MapEffect = 14,
+
+    /// <summary>副本导演状态更新匹配时触发。</summary>
+    DirectorUpdate = 15,
+
+    /// <summary>实体播放指定动作时间轴时触发。</summary>
+    ActionTimeline = 16,
 }
 
 /// <summary>
@@ -56,16 +87,61 @@ public sealed record TimelinePhaseTrigger
     public uint ActionId { get; private init; }
 
     /// <summary>
-    /// 读条/效果触发器要求第几次出现（从进入当前阶段起计数，1 表示任意一次）。仅
-    /// <see cref="TimelinePhaseTriggerKind.AbilityCast"/> 与 <see cref="TimelinePhaseTriggerKind.ActionEffect"/> 使用。
+    /// 计数型事件触发器要求第几次出现（从进入当前阶段起计数，1 表示任意一次）。可用于
+    /// <see cref="TimelinePhaseTriggerKind.AbilityCast"/>、<see cref="TimelinePhaseTriggerKind.ActionEffect"/>、
+    /// <see cref="TimelinePhaseTriggerKind.StatusChanged"/>、<see cref="TimelinePhaseTriggerKind.Headmarker"/>、
+    /// <see cref="TimelinePhaseTriggerKind.Tether"/>、<see cref="TimelinePhaseTriggerKind.MapEffect"/>、
+    /// <see cref="TimelinePhaseTriggerKind.DirectorUpdate"/> 与 <see cref="TimelinePhaseTriggerKind.ActionTimeline"/>。
     /// </summary>
     public int Occurrence { get; private init; } = 1;
 
-    /// <summary><see cref="TimelinePhaseTriggerKind.ActorSpawn"/> 使用的实体名称 ID。</summary>
+    /// <summary><see cref="TimelinePhaseTriggerKind.AbilityCast"/> 匹配的读条时机（默认 <see cref="TimelineCastStage.Start"/>）。</summary>
+    public TimelineCastStage CastStage { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.ActorSpawn"/> / <see cref="TimelinePhaseTriggerKind.ActorDespawn"/> 使用的实体名称 ID。</summary>
     public uint NameId { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.ActorDespawn"/> 是否要求所有匹配实体均已退场。</summary>
+    public bool AllCleared { get; private init; }
 
     /// <summary><see cref="TimelinePhaseTriggerKind.VoiceLine"/> 使用的台词片段。</summary>
     public string? Text { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.VoiceLine"/> 可选匹配的 NPC Yell ID。</summary>
+    public uint? YellId { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.StatusChanged"/> 使用的状态 ID。</summary>
+    public uint StatusId { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.StatusChanged"/> 匹配获得（true）还是移除（false）。</summary>
+    public bool StatusGained { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.StatusChanged"/> 要求的最少层数。</summary>
+    public uint? MinStacks { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.Headmarker"/> 使用的标点图标 ID。</summary>
+    public uint IconId { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.Tether"/> 使用的连线类型 ID。</summary>
+    public uint TetherId { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.Tether"/> 匹配建立（true）还是断开（false）。</summary>
+    public bool Active { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.MapEffect"/> 使用的场地机关索引。</summary>
+    public byte MapIndex { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.MapEffect"/> 使用的场地状态字。</summary>
+    public uint MapState { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.DirectorUpdate"/> 使用的更新命令 ID。</summary>
+    public uint DirectorUpdateId { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.DirectorUpdate"/> 可选匹配的参数 1。</summary>
+    public uint? DirectorParam1 { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.ActionTimeline"/> 使用的动作时间轴 ID。</summary>
+    public ushort ActionTimelineId { get; private init; }
 
     /// <summary><see cref="TimelinePhaseTriggerKind.Variable"/> 使用的变量名。</summary>
     public string? VariableName { get; private init; }
@@ -114,10 +190,18 @@ public sealed record TimelinePhaseTrigger
     /// <param name="entityDataId">可选：施法者的 DataId。</param>
     /// <param name="bnpcNameId">可选：施法者的 BNpcNameId。</param>
     /// <param name="occurrence">要求第几次读条出现（进入阶段起计数，1 表示任意一次）。</param>
-    public static TimelinePhaseTrigger AbilityCast(uint actionId, uint? entityDataId = null, uint? bnpcNameId = null, int occurrence = 1)
+    /// <param name="stage">读条匹配时机（开始或完成）。</param>
+    public static TimelinePhaseTrigger AbilityCast(
+        uint actionId,
+        uint? entityDataId = null,
+        uint? bnpcNameId = null,
+        int occurrence = 1,
+        TimelineCastStage stage = TimelineCastStage.Start)
     {
         if (actionId == 0)
             throw new ArgumentOutOfRangeException(nameof(actionId), actionId, "ActionId must be non-zero.");
+        if (!Enum.IsDefined(stage))
+            throw new ArgumentOutOfRangeException(nameof(stage), stage, "Invalid cast stage.");
         return new()
         {
             Kind = TimelinePhaseTriggerKind.AbilityCast,
@@ -125,6 +209,7 @@ public sealed record TimelinePhaseTrigger
             EntityDataId = entityDataId,
             BnpcNameId = bnpcNameId,
             Occurrence = ValidateOccurrence(occurrence),
+            CastStage = stage,
         };
     }
 
@@ -181,10 +266,141 @@ public sealed record TimelinePhaseTrigger
         };
 
     /// <summary>构造台词触发器。</summary>
-    public static TimelinePhaseTrigger VoiceLine(string text)
+    public static TimelinePhaseTrigger VoiceLine(string? text = null, uint? yellId = null)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(text);
-        return new() { Kind = TimelinePhaseTriggerKind.VoiceLine, Text = text };
+        if (yellId is 0)
+            throw new ArgumentOutOfRangeException(nameof(yellId), yellId, "YellId must be positive.");
+        var normalizedText = string.IsNullOrWhiteSpace(text) ? null : text;
+        if (normalizedText is null && yellId is null)
+            throw new ArgumentException("VoiceLine requires non-empty text or positive yellId.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.VoiceLine,
+            Text = normalizedText,
+            YellId = yellId,
+        };
+    }
+
+    /// <summary>构造状态变化触发器。</summary>
+    public static TimelinePhaseTrigger StatusChanged(
+        uint statusId,
+        bool gained = true,
+        uint? minStacks = null,
+        uint? entityDataId = null,
+        uint? bnpcNameId = null,
+        int occurrence = 1)
+    {
+        if (statusId == 0)
+            throw new ArgumentOutOfRangeException(nameof(statusId), statusId, "StatusId must be non-zero.");
+        if (minStacks is 0)
+            throw new ArgumentOutOfRangeException(nameof(minStacks), minStacks, "MinStacks must be positive.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.StatusChanged,
+            StatusId = statusId,
+            StatusGained = gained,
+            MinStacks = minStacks,
+            EntityDataId = entityDataId,
+            BnpcNameId = bnpcNameId,
+            Occurrence = ValidateOccurrence(occurrence),
+        };
+    }
+
+    /// <summary>构造实体退场触发器。</summary>
+    public static TimelinePhaseTrigger ActorDespawn(uint nameId = 0, uint? entityDataId = null, bool allCleared = false)
+    {
+        if (nameId == 0 && entityDataId is null or 0)
+            throw new ArgumentException("ActorDespawn requires nameId or entityDataId.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.ActorDespawn,
+            NameId = nameId,
+            EntityDataId = entityDataId,
+            AllCleared = allCleared,
+        };
+    }
+
+    /// <summary>构造头顶标点触发器。</summary>
+    public static TimelinePhaseTrigger Headmarker(
+        uint iconId,
+        uint? entityDataId = null,
+        uint? bnpcNameId = null,
+        int occurrence = 1)
+    {
+        if (iconId == 0)
+            throw new ArgumentOutOfRangeException(nameof(iconId), iconId, "IconId must be non-zero.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.Headmarker,
+            IconId = iconId,
+            EntityDataId = entityDataId,
+            BnpcNameId = bnpcNameId,
+            Occurrence = ValidateOccurrence(occurrence),
+        };
+    }
+
+    /// <summary>构造连线触发器。</summary>
+    public static TimelinePhaseTrigger Tether(
+        uint tetherId,
+        bool active = true,
+        uint? entityDataId = null,
+        uint? bnpcNameId = null,
+        int occurrence = 1)
+    {
+        if (tetherId == 0)
+            throw new ArgumentOutOfRangeException(nameof(tetherId), tetherId, "TetherId must be non-zero.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.Tether,
+            TetherId = tetherId,
+            Active = active,
+            EntityDataId = entityDataId,
+            BnpcNameId = bnpcNameId,
+            Occurrence = ValidateOccurrence(occurrence),
+        };
+    }
+
+    /// <summary>构造场地机关/地形变化触发器。</summary>
+    public static TimelinePhaseTrigger MapEffect(byte mapIndex, uint mapState, int occurrence = 1) =>
+        new()
+        {
+            Kind = TimelinePhaseTriggerKind.MapEffect,
+            MapIndex = mapIndex,
+            MapState = mapState,
+            Occurrence = ValidateOccurrence(occurrence),
+        };
+
+    /// <summary>构造副本导演状态更新触发器。</summary>
+    public static TimelinePhaseTrigger DirectorUpdate(uint updateId, uint? param1 = null, int occurrence = 1)
+    {
+        if (updateId == 0)
+            throw new ArgumentOutOfRangeException(nameof(updateId), updateId, "DirectorUpdateId must be non-zero.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.DirectorUpdate,
+            DirectorUpdateId = updateId,
+            DirectorParam1 = param1,
+            Occurrence = ValidateOccurrence(occurrence),
+        };
+    }
+
+    /// <summary>构造动作时间轴播放触发器。</summary>
+    public static TimelinePhaseTrigger ActionTimeline(
+        ushort actionTimelineId,
+        uint? entityDataId = null,
+        uint? bnpcNameId = null,
+        int occurrence = 1)
+    {
+        if (actionTimelineId == 0)
+            throw new ArgumentOutOfRangeException(nameof(actionTimelineId), actionTimelineId, "ActionTimelineId must be non-zero.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.ActionTimeline,
+            ActionTimelineId = actionTimelineId,
+            EntityDataId = entityDataId,
+            BnpcNameId = bnpcNameId,
+            Occurrence = ValidateOccurrence(occurrence),
+        };
     }
 
     /// <summary>构造变量匹配触发器。</summary>
@@ -222,14 +438,38 @@ public sealed record TimelinePhaseTrigger
     {
         TimelinePhaseTriggerKind.Time => string.Create(CultureInfo.InvariantCulture, $"time {AtMs}ms"),
         TimelinePhaseTriggerKind.HpBelow => string.Create(CultureInfo.InvariantCulture, $"hp<{HpPercent:0.##}%"),
-        TimelinePhaseTriggerKind.AbilityCast => string.Create(CultureInfo.InvariantCulture, $"cast {ActionId}x{Occurrence}"),
+        TimelinePhaseTriggerKind.AbilityCast => CastStage == TimelineCastStage.Finish
+            ? string.Create(CultureInfo.InvariantCulture, $"cast-finish {ActionId}x{Occurrence}")
+            : string.Create(CultureInfo.InvariantCulture, $"cast {ActionId}x{Occurrence}"),
         TimelinePhaseTriggerKind.ActionEffect => string.Create(CultureInfo.InvariantCulture, $"effect {ActionId}x{Occurrence}"),
         TimelinePhaseTriggerKind.ActorSpawn => string.Create(CultureInfo.InvariantCulture, $"spawn {NameId}/{EntityDataId ?? 0}"),
         TimelinePhaseTriggerKind.TargetableChanged => string.Create(CultureInfo.InvariantCulture, $"targetable={Targetable}"),
-        TimelinePhaseTriggerKind.VoiceLine => $"line \"{Text}\"",
+        TimelinePhaseTriggerKind.VoiceLine => (Text, YellId) switch
+        {
+            (not null, not null) => string.Create(CultureInfo.InvariantCulture, $"line \"{Text}\" (yell {YellId.Value})"),
+            (null, not null) => string.Create(CultureInfo.InvariantCulture, $"yell {YellId.Value}"),
+            _ => $"line \"{Text}\"",
+        },
         TimelinePhaseTriggerKind.Variable => $"var {VariableName}={VariableValue}",
         TimelinePhaseTriggerKind.Any => $"any({string.Join(",", Children.Select(c => c.Describe()))})",
         TimelinePhaseTriggerKind.All => $"all({string.Join(",", Children.Select(c => c.Describe()))})",
+        TimelinePhaseTriggerKind.StatusChanged => string.Create(
+            CultureInfo.InvariantCulture,
+            $"status {StatusId} {(StatusGained ? "+" : "-")}{(MinStacks is { } stacks ? $">={stacks}" : string.Empty)}x{Occurrence}"),
+        TimelinePhaseTriggerKind.ActorDespawn => string.Create(
+            CultureInfo.InvariantCulture,
+            $"despawn {NameId}/{EntityDataId ?? 0}{(AllCleared ? ":all" : string.Empty)}"),
+        TimelinePhaseTriggerKind.Headmarker => string.Create(CultureInfo.InvariantCulture, $"headmarker {IconId}x{Occurrence}"),
+        TimelinePhaseTriggerKind.Tether => string.Create(
+            CultureInfo.InvariantCulture,
+            $"tether {TetherId}={(Active ? "on" : "off")}x{Occurrence}"),
+        TimelinePhaseTriggerKind.MapEffect => string.Create(
+            CultureInfo.InvariantCulture,
+            $"map-effect {MapIndex}:{MapState:X8}x{Occurrence}"),
+        TimelinePhaseTriggerKind.DirectorUpdate => string.Create(
+            CultureInfo.InvariantCulture,
+            $"director {DirectorUpdateId:X8}{(DirectorParam1 is { } p1 ? $":{p1:X8}" : string.Empty)}x{Occurrence}"),
+        TimelinePhaseTriggerKind.ActionTimeline => string.Create(CultureInfo.InvariantCulture, $"action-timeline {ActionTimelineId}x{Occurrence}"),
         _ => string.Create(CultureInfo.InvariantCulture, $"unknown({(byte)Kind})"),
     };
 }
@@ -324,8 +564,22 @@ public sealed record TimelinePhase
     /// <summary>本阶段内的时钟同步校准点列表。</summary>
     public IReadOnlyList<TimelinePhaseSyncPoint> SyncPoints { get; }
 
+    private readonly long? _expectedDurationMs;
+
     /// <summary>是否允许从同一阶段或已访问阶段再次进入。</summary>
     public bool Reentrant { get; }
+
+    /// <summary>可选阶段期望持续时间（毫秒）；非空时必须大于 0。</summary>
+    public long? ExpectedDurationMs
+    {
+        get => _expectedDurationMs;
+        init
+        {
+            if (value is <= 0)
+                throw new ArgumentOutOfRangeException(nameof(ExpectedDurationMs), value, "ExpectedDurationMs must be positive.");
+            _expectedDurationMs = value;
+        }
+    }
 }
 
 /// <summary>

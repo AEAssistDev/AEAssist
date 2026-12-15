@@ -13,7 +13,8 @@
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineScheduleHash.cs` | `TimelineScheduleHash` | 计算副本轴内容指纹（16 位小写十六进制 SHA-256 前缀） |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/CombatTimeline.cs` | `CombatTimeline` | 通用时间轴查询面（`CombatTimeline.FromSchedule`）；ACR 可直接继承扩展或通过 `AcrTimelineView`（`AEAssist4.ACR.Common`）复用只读查询 |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` 与 `TimelinePhaseState PhaseState` |
-| `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelinePhaseGraph.cs` | `TimelinePhaseGraph` | 阶段图模型：`TimelinePhase`、`TimelinePhaseScript`、`TimelinePhaseTrigger`、`TimelinePhaseTransition`、`TimelinePhaseSyncPoint` |
+| `src/AEAssist4.CombatRoutine.Contracts/CombatFrame/Events.cs` | `CombatEventKind` / `CombatEvent` | 战斗事件种类（含 `CastFinished`、`Headmarker`、`Tether`、`TetherBroken`、`MapEffect`、`DirectorUpdate`、`PlayActionTimeline`、`EventObjectState`、`EventObjectAnimation`、`NpcYell`）与可选 `AuxiliaryValue` |
+| `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelinePhaseGraph.cs` | `TimelinePhaseGraph` | 阶段图模型：`TimelinePhase`（含可选 `ExpectedDurationMs`）、`TimelinePhaseScript`、`TimelinePhaseTrigger`（含 `TimelineCastStage` 与扩展触发器）、`TimelinePhaseTransition`、`TimelinePhaseSyncPoint` |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/EncounterTimelineLoader.cs` | `EncounterTimelineLoader` | 宿主侧加载副本轴并经 `TimelineResponseWindows.Bind` 绑定同目录应对轴 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineProvider.cs` | `CombatTimelineProvider` | 向 ACR 暴露 `ICombatTimeline` |
@@ -64,18 +65,27 @@
 
 阶段图（`TimelinePhaseGraph`）包含 `initialPhaseId`（string，必填，须存在于 `phases[]`）与非空 `phases[]`（`TimelinePhase`），按触发器激活阶段、推进转移并在当前阶段内展开相对时间窗口（`TimelinePhaseScript`）：
 
-- `id`（string，必填）：阶段唯一标识；`name`（string?，可选）：显示名；`reentrant`（bool，可选，默认 `false`）：是否允许重复进入。
+- `id`（string，必填）：阶段唯一标识；`name`（string?，可选）：显示名；`reentrant`（bool，可选，默认 `false`）：是否允许重复进入；`expectedDurationMs`（long?，可选；非空时必须 `> 0`）：阶段期望持续时间（毫秒）。
 - `entryTrigger`（object?，可选 `TimelinePhaseTrigger`）：入口触发器；`transitions[]`（object[]，可选 `TimelinePhaseTransition`）：含 `targetPhaseId`、`trigger`、可选 `priority`（int，默认 `0`）与 `entryOffsetMs`（long，`0 ≤ entryOffsetMs ≤ int.MaxValue`）。
 - `syncPoints[]`（object[]，可选 `TimelinePhaseSyncPoint`）：阶段内时钟校准点，含 `expectedOffsetMs`（long，`≥ 0`）、可选 `windowBeforeMs` / `windowAfterMs`（long，`≥ 0`）与 `trigger`。
 - `trigger` / `entryTrigger` 按 `kind` 校验参数键：
   - `time`：`atMs`（long，`≥ 0`）
   - `hp-below`：`hpPercent`（float，`0 < hpPercent ≤ 100`），可选 `entityDataId` / `bnpcNameId`
-  - `ability-cast` / `action-effect`：`actionId`（uint，`> 0`），可选 `entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）
+  - `ability-cast`：`actionId`（uint，`> 0`），可选 `entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）与 `stage`（`"start"` | `"finish"`，对应 `TimelineCastStage`，默认 `"start"`）
+  - `action-effect`：`actionId`（uint，`> 0`），可选 `entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）
   - `actor-spawn`：`nameId`（uint）与 `entityDataId`（uint?，`> 0`）至少声明一个非零值
+  - `actor-despawn`：`nameId`（uint）与 `entityDataId`（uint?，`> 0`）至少声明一个非零值，可选 `allCleared`（bool，默认 `false`）
   - `targetable-changed`：`targetable`（bool），可选 `entityDataId` / `bnpcNameId`
-  - `voice-line`：`text`（string，非空）
+  - `voice-line`：`text`（string?，非空）与 `yellId`（uint?，`> 0`）至少声明其一
+  - `status-changed`：`statusId`（uint，`> 0`），可选 `gained`（bool，默认 `true`）、`minStacks`（uint?，`> 0`）、`entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）
+  - `headmarker`：`iconId`（uint，`> 0`），可选 `entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）
+  - `tether`：`tetherId`（uint，`> 0`），可选 `active`（bool，默认 `true`）、`entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）
+  - `map-effect`：`index`（byte，`0..255`）与 `state`（uint，`≥ 0`），可选 `occurrence`（int，`[1, 64]`，默认 `1`）
+  - `director-update`：`updateId`（uint，`> 0`），可选 `param1`（uint?，`≥ 0`）与 `occurrence`（int，`[1, 64]`，默认 `1`）
+  - `action-timeline`：`timelineId`（ushort，`> 0`），可选 `entityDataId` / `bnpcNameId` / `occurrence`（int，`[1, 64]`，默认 `1`）
   - `variable`：`variableName`（string，非空），可选 `variableValue`（标量转文本）
   - `any` / `all`：`children` 或 `triggers`（非空子触发器数组，最大嵌套深度 16）
+- 哈希向后兼容：`TimelineScheduleHash.Of` 仅在显式提供非默认值（`expectedDurationMs != null`、`stage != "start"`、`yellId != null`）或新增触发器种类时追加对应指纹段落；未使用的旧格式副本轴哈希保持不变。
 - `windows[]`（object[]，可选，对应 `TimelinePhase.Windows` / `TimelinePhaseScript[]`）：每项含 `offsetMs`（long，`≥ 0`）、`durationMs`（long，`> 0`）、`window`（`+` 组合标志）、可选 `targetId`（string?，缺省为全局窗口）；同 `targetId` 下须按 `offsetMs` 升序不重叠。
 - `events[]`（object[]，可选，对应 `TimelinePhase.Events`）：阶段内机制事件表（`TimelineEncounterEvent[]`）。
 

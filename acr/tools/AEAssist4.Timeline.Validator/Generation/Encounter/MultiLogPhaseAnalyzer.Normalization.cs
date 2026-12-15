@@ -93,8 +93,12 @@ public static partial class MultiLogPhaseAnalyzer
         // 停手窗口提取：优先 targetabilityupdate；缺省时合并全队玩家的攻击/伤害时间戳。
         var downtime = ExtractDowntimeWindows(fight, start, durationMs, playerIds, primaryBossId, gapThresholdMs, out var inferred);
 
-        // 事件配对与伤害分类。
-        var events = ExtractNormalizedEvents(fight, start, durationMs, playerIds, tankIds, primaryBossId, hpSamples, lumina);
+        // 事件配对、多段聚合与玩家防御响应匹配。
+        var playerDefensiveCasts = ExtractPlayerDefensiveCasts(fight, start, durationMs, playerIds);
+        var events = ExtractNormalizedEvents(
+            fight, start, durationMs, playerIds, tankIds, primaryBossId, hpSamples, lumina, playerDefensiveCasts);
+        var hasTelemetry = fight.CacheSchemaVersion >= FflogsCachedFightBundle.CurrentCacheSchemaVersion
+            || playerDefensiveCasts.Count > 0;
 
         return new NormalizedFight
         {
@@ -108,9 +112,32 @@ public static partial class MultiLogPhaseAnalyzer
             PrimaryBoss = primaryBossActor,
             DowntimeWindows = downtime,
             DowntimeInferredFromPartyGap = inferred,
+            HasPlayerResponseTelemetry = hasTelemetry,
             Events = events,
             HpSamples = hpSamples,
         };
+    }
+
+    private static List<(long OffsetMs, DefensiveActionInfo Info)> ExtractPlayerDefensiveCasts(
+        FflogsCachedFightBundle fight,
+        long startTime,
+        long durationMs,
+        HashSet<long> playerIds)
+    {
+        var casts = new List<(long OffsetMs, DefensiveActionInfo Info)>();
+        foreach (var ev in fight.Events)
+        {
+            if (!string.Equals(ev.Type, "cast", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (ev.SourceId is not { } sid || !playerIds.Contains(sid))
+                continue;
+            if (!DefensiveActionCatalog.TryGet(ev.ResolvedAbilityId, out var info))
+                continue;
+            var rel = Math.Clamp(ev.Timestamp - startTime, 0L, durationMs);
+            casts.Add((rel, info));
+        }
+
+        return casts;
     }
 
     private static List<TimelineInterval> ExtractDowntimeWindows(
@@ -197,7 +224,8 @@ public static partial class MultiLogPhaseAnalyzer
         HashSet<long> tankIds,
         long primaryBossId,
         List<(long OffsetMs, double HpPercent)> hpSamples,
-        LuminaLookupAdapter lumina)
+        LuminaLookupAdapter lumina,
+        List<(long OffsetMs, DefensiveActionInfo Info)> playerDefensiveCasts)
     {
         var enemyCasts = new List<FflogsEncounterEvent>();
         var damageToPlayers = new List<FflogsEncounterEvent>();
@@ -220,7 +248,7 @@ public static partial class MultiLogPhaseAnalyzer
         }
 
         var consumedDamage = new HashSet<int>();
-        var result = new List<NormalizedEvent>();
+        var working = new List<WorkingNormalizedEvent>();
 
         // 1. 以 begincast 为锚配对 cast 与后续 damage。
         var beginCasts = enemyCasts.Where(static e => string.Equals(e.Type, "begincast", StringComparison.OrdinalIgnoreCase)).ToList();
@@ -289,7 +317,7 @@ public static partial class MultiLogPhaseAnalyzer
             var impactTs = hits.Count > 0 ? hits[0].Timestamp : castEndTs;
             var impactOffsetMs = Math.Max(0L, impactTs - bc.Timestamp);
 
-            var classified = ClassifyEvent(
+            var classified = ClassifyWorkingEvent(
                 actionId,
                 luminaInfo?.Name ?? bc.ResolvedAbilityName,
                 bcRel,
@@ -299,12 +327,15 @@ public static partial class MultiLogPhaseAnalyzer
                 debuffsToPlayers,
                 bc.Timestamp,
                 damageWindowEnd,
+                startTime,
+                durationMs,
                 tankIds,
                 luminaInfo,
                 GetBossHpBefore(hpSamples, bcRel),
-                bc.ResolvedAbilityType);
+                bc.ResolvedAbilityType,
+                castStarted: true);
 
-            result.Add(classified with { CastStarted = true });
+            working.Add(classified);
         }
 
         // 2. 处理无 begincast 的瞬发 cast（仅限技能 ID > 0 且未配对的）。
@@ -318,6 +349,19 @@ public static partial class MultiLogPhaseAnalyzer
                 continue;
 
             var cRel = Math.Clamp(c.Timestamp - startTime, 0L, durationMs);
+            var nextSameCastTs = long.MaxValue;
+            for (var n = cIdx + 1; n < casts.Count; n++)
+            {
+                if (!consumedCasts.Contains(n)
+                    && casts[n].ResolvedAbilityId == actionId
+                    && casts[n].Timestamp > c.Timestamp + 50)
+                {
+                    nextSameCastTs = casts[n].Timestamp;
+                    break;
+                }
+            }
+            var castDamageWindowEnd = Math.Min(c.Timestamp + 6_000, nextSameCastTs);
+
             var hits = new List<FflogsEncounterEvent>();
             for (var dIdx = 0; dIdx < damageToPlayers.Count; dIdx++)
             {
@@ -326,7 +370,7 @@ public static partial class MultiLogPhaseAnalyzer
                 var d = damageToPlayers[dIdx];
                 if (d.ResolvedAbilityId != actionId)
                     continue;
-                if (d.Timestamp >= c.Timestamp - 100 && d.Timestamp <= c.Timestamp + 6_000)
+                if (d.Timestamp >= c.Timestamp - 100 && d.Timestamp < castDamageWindowEnd)
                 {
                     hits.Add(d);
                     consumedDamage.Add(dIdx);
@@ -339,7 +383,7 @@ public static partial class MultiLogPhaseAnalyzer
                 continue;
 
             var luminaInfo = lumina.TryGetAction(actionId, out var lInfo2) ? lInfo2 : null;
-            result.Add(ClassifyEvent(
+            working.Add(ClassifyWorkingEvent(
                 actionId,
                 name,
                 cRel,
@@ -349,13 +393,16 @@ public static partial class MultiLogPhaseAnalyzer
                 debuffsToPlayers,
                 c.Timestamp,
                 c.Timestamp + 6_000,
+                startTime,
+                durationMs,
                 tankIds,
                 luminaInfo,
                 GetBossHpBefore(hpSamples, cRel),
-                c.ResolvedAbilityType));
+                c.ResolvedAbilityType,
+                castStarted: false));
         }
 
-        // 3. 处理纯伤害事件（无 begincast 也无 cast，例如流血跳伤或环境伤害）。
+        // 3. 处理纯伤害事件（无 begincast 也无 cast，例如流血跳伤或无读条多段爆发，间隔 <= 2500ms 聚合成单条）。
         for (var dIdx = 0; dIdx < damageToPlayers.Count; dIdx++)
         {
             if (consumedDamage.Contains(dIdx))
@@ -375,7 +422,7 @@ public static partial class MultiLogPhaseAnalyzer
                 var next = damageToPlayers[j];
                 if (next.ResolvedAbilityId != actionId)
                     continue;
-                if (next.Timestamp - cluster[^1].Timestamp <= 3_500)
+                if (next.Timestamp - cluster[^1].Timestamp <= 2_500)
                 {
                     cluster.Add(next);
                     consumedDamage.Add(j);
@@ -386,7 +433,7 @@ public static partial class MultiLogPhaseAnalyzer
                 continue;
 
             var rel = Math.Clamp(first.Timestamp - startTime, 0L, durationMs);
-            result.Add(ClassifyEvent(
+            working.Add(ClassifyWorkingEvent(
                 actionId,
                 name,
                 rel,
@@ -396,35 +443,41 @@ public static partial class MultiLogPhaseAnalyzer
                 debuffsToPlayers,
                 first.Timestamp,
                 cluster[^1].Timestamp + 1_000,
+                startTime,
+                durationMs,
                 tankIds,
                 luminaInfo,
                 GetBossHpBefore(hpSamples, rel),
-                first.ResolvedAbilityType));
+                first.ResolvedAbilityType,
+                castStarted: false));
         }
 
-        result.Sort(static (left, right) =>
+        working.Sort(static (left, right) =>
         {
-            var cmp = left.OffsetMs.CompareTo(right.OffsetMs);
-            return cmp != 0 ? cmp : left.ActionId.CompareTo(right.ActionId);
+            var cmp = left.Event.OffsetMs.CompareTo(right.Event.OffsetMs);
+            return cmp != 0 ? cmp : left.Event.ActionId.CompareTo(right.Event.ActionId);
         });
-        return DeduplicateMirroredCasts(result);
+
+        var deduped = DeduplicateMirroredCasts(working);
+        var collapsed = CollapseMultiHitBursts(deduped);
+        return AttachPlayerResponses(collapsed, playerDefensiveCasts);
     }
 
     // 同一战斗里可能存在与 Boss 同名、由 Boss 本体驱动的镜像 NPC；它们会把同一次机制重复上报。
     // 时间轴事件不含施法者信息，同一技能在 ±50ms 内只保留一条，避免 occurrence 计数被重复项撑爆。
-    private static List<NormalizedEvent> DeduplicateMirroredCasts(List<NormalizedEvent> events)
+    private static List<WorkingNormalizedEvent> DeduplicateMirroredCasts(List<WorkingNormalizedEvent> events)
     {
-        var result = new List<NormalizedEvent>(events.Count);
+        var result = new List<WorkingNormalizedEvent>(events.Count);
         foreach (var item in events)
         {
             var duplicate = false;
             for (var i = result.Count - 1; i >= 0; i--)
             {
                 var previous = result[i];
-                if (previous.OffsetMs < item.OffsetMs - 50)
+                if (previous.Event.OffsetMs < item.Event.OffsetMs - 50)
                     break;
 
-                if (previous.ActionId == item.ActionId)
+                if (previous.Event.ActionId == item.Event.ActionId)
                 {
                     duplicate = true;
                     break;
@@ -438,7 +491,225 @@ public static partial class MultiLogPhaseAnalyzer
         return result;
     }
 
-    private static NormalizedEvent ClassifyEvent(
+    // 折叠无读条/多跳同技能连续伤害（如 Tumult 8 段、Incinerate 3 段，段间 <= 2500ms），
+    // 保留首段 OffsetMs 并附加 "hits:<n>" 标签，>=3 目标归类 MultiHit，1..2 坦克目标归类 TankBuster。
+    private static List<WorkingNormalizedEvent> CollapseMultiHitBursts(List<WorkingNormalizedEvent> events)
+    {
+        var result = new List<WorkingNormalizedEvent>(events.Count);
+        foreach (var item in events)
+        {
+            if (!item.Event.CastStarted && item.TargetIds.Count > 0)
+            {
+                WorkingNormalizedEvent? match = null;
+                for (var i = result.Count - 1; i >= 0; i--)
+                {
+                    var candidate = result[i];
+                    if (item.Event.OffsetMs - candidate.LastHitOffsetMs > 2_500)
+                    {
+                        if (candidate.Event.OffsetMs < item.Event.OffsetMs - 10_000)
+                            break;
+                        continue;
+                    }
+
+                    if (!candidate.Event.CastStarted
+                        && candidate.Event.ActionId == item.Event.ActionId
+                        && candidate.TargetIds.Count > 0)
+                    {
+                        match = candidate;
+                        break;
+                    }
+                }
+
+                if (match is not null)
+                {
+                    match.WaveCount += item.WaveCount;
+                    match.LastHitOffsetMs = Math.Max(match.LastHitOffsetMs, item.LastHitOffsetMs);
+                    foreach (var tid in item.TargetIds)
+                        match.TargetIds.Add(tid);
+                    foreach (var ttid in item.TankTargetIds)
+                        match.TankTargetIds.Add(ttid);
+
+                    var mergedSpan = Math.Max(0L, match.LastHitOffsetMs - match.Event.OffsetMs);
+                    var mergedRatio = Math.Max(match.Event.MaxUnmitigatedRatio, item.Event.MaxUnmitigatedRatio);
+                    var mergedTankHit = match.Event.HasTankDebuffOrHit || item.Event.HasTankDebuffOrHit;
+                    var mergedSeverity = item.Event.Severity > match.Event.Severity ? item.Event.Severity : match.Event.Severity;
+                    var mergedKind = match.Event.Kind;
+                    if (!match.Event.IsBleedMetadata && mergedKind != TimelineEncounterEventKind.Knockback)
+                    {
+                        if (match.TargetIds.Count >= 3
+                            || (match.TargetIds.Count >= 2 && match.TankTargetIds.Count < match.TargetIds.Count))
+                            mergedKind = TimelineEncounterEventKind.MultiHit;
+                        else if (match.TargetIds.Count is >= 1 and <= 2
+                            && (match.TankTargetIds.Count > 0 || mergedTankHit || mergedRatio > 0.40))
+                            mergedKind = TimelineEncounterEventKind.TankBuster;
+                    }
+
+                    match.Event = match.Event with
+                    {
+                        Kind = mergedKind,
+                        Severity = mergedSeverity,
+                        WaveCount = match.WaveCount,
+                        SpanMs = mergedSpan,
+                        DistinctTargetCount = match.TargetIds.Count,
+                        HasTankDebuffOrHit = mergedTankHit,
+                        MaxUnmitigatedRatio = mergedRatio,
+                    };
+                    continue;
+                }
+            }
+
+            result.Add(item);
+        }
+
+        foreach (var item in result)
+        {
+            if (item.WaveCount >= 2)
+            {
+                var tags = item.Event.Tags is { Count: > 0 } existing
+                    ? new List<string>(existing)
+                    : new List<string>(1);
+                var hitTag = $"hits:{item.WaveCount}";
+                if (!tags.Contains(hitTag, StringComparer.Ordinal))
+                    tags.Add(hitTag);
+                item.Event = item.Event with { Tags = tags };
+            }
+        }
+
+        return result;
+    }
+
+    private static List<NormalizedEvent> AttachPlayerResponses(
+        List<WorkingNormalizedEvent> working,
+        List<(long OffsetMs, DefensiveActionInfo Info)> playerDefensiveCasts)
+    {
+        if (playerDefensiveCasts.Count == 0)
+            return working.Select(static w => w.Event).ToList();
+
+        // 每个防击退施法（7548/7559）最多只能归因到窗口内的 1 个 Boss 事件，防止 6s buff 尾段污染后续技能。
+        var antiKbAssigned = new bool[working.Count];
+        var impacts = new long[working.Count];
+        var spanEnds = new long[working.Count];
+        for (var i = 0; i < working.Count; i++)
+        {
+            var ev = working[i].Event;
+            var imp = ev.OffsetMs + (ev.ImpactOffsetMs > 0 ? ev.ImpactOffsetMs : ev.CastMs);
+            impacts[i] = imp;
+            spanEnds[i] = Math.Max(imp, ev.OffsetMs + ev.SpanMs);
+        }
+
+        foreach (var (castOffsetMs, info) in playerDefensiveCasts)
+        {
+            if (info.Category != DefensiveActionCategory.AntiKnockback)
+                continue;
+
+            var bestIdx = -1;
+            var bestImpact = long.MaxValue;
+
+            // 首选：[-300ms, +6200ms] 内最早的击退事件（Kind == Knockback）
+            for (var i = 0; i < working.Count; i++)
+            {
+                var ev = working[i].Event;
+                if (ev.Kind != TimelineEncounterEventKind.Knockback)
+                    continue;
+                if (spanEnds[i] >= castOffsetMs - DefensiveActionCatalog.AntiKnockbackWindowBeforeMs
+                    && impacts[i] <= castOffsetMs + DefensiveActionCatalog.AntiKnockbackWindowAfterMs
+                    && impacts[i] < bestImpact)
+                {
+                    bestImpact = impacts[i];
+                    bestIdx = i;
+                }
+            }
+
+            // 次选：[-300ms, +4500ms] 内最早的命中玩家事件或读条覆盖该防击退施法的事件
+            if (bestIdx < 0)
+            {
+                for (var i = 0; i < working.Count; i++)
+                {
+                    var ev = working[i].Event;
+                    var hitsPlayer = ev.DistinctTargetCount > 0;
+                    var castCovers = ev.CastMs > 0
+                        && castOffsetMs >= ev.OffsetMs
+                        && castOffsetMs <= ev.OffsetMs + ev.CastMs;
+                    if (!hitsPlayer && !castCovers)
+                        continue;
+
+                    if (spanEnds[i] >= castOffsetMs - DefensiveActionCatalog.AntiKnockbackWindowBeforeMs
+                        && impacts[i] <= castOffsetMs + 4_500L
+                        && impacts[i] < bestImpact)
+                    {
+                        bestImpact = impacts[i];
+                        bestIdx = i;
+                    }
+                }
+            }
+
+            if (bestIdx >= 0)
+                antiKbAssigned[bestIdx] = true;
+        }
+
+        var result = new List<NormalizedEvent>(working.Count);
+        for (var i = 0; i < working.Count; i++)
+        {
+            var ev = working[i].Event;
+            var impactMs = impacts[i];
+            var spanEndMs = spanEnds[i];
+            var hasPartyMit = false;
+            var hasTankMit = false;
+            var hasPrimarySwap = false;
+            var hasStance = false;
+
+            foreach (var (castOffsetMs, info) in playerDefensiveCasts)
+            {
+                switch (info.Category)
+                {
+                    case DefensiveActionCategory.TankSwap:
+                        if (PlayerResponseEventFilter.MatchesTankSwapWindow(castOffsetMs, impactMs, spanEndMs))
+                            hasPrimarySwap = true;
+                        break;
+
+                    case DefensiveActionCategory.TankStance:
+                        if (castOffsetMs > DefensiveActionCatalog.TankStanceMinOffsetMs
+                            && PlayerResponseEventFilter.MatchesTankSwapWindow(castOffsetMs, impactMs, spanEndMs))
+                        {
+                            hasStance = true;
+                        }
+                        break;
+
+                    case DefensiveActionCategory.PartyMitigation:
+                        if (PlayerResponseEventFilter.MatchesMitigationWindow(castOffsetMs, info.DurationMs, impactMs, spanEndMs))
+                            hasPartyMit = true;
+                        break;
+
+                    case DefensiveActionCategory.TankPersonalMitigation:
+                        if (PlayerResponseEventFilter.MatchesMitigationWindow(castOffsetMs, info.DurationMs, impactMs, spanEndMs))
+                            hasTankMit = true;
+                        break;
+                }
+            }
+
+            result.Add(ev with
+            {
+                HasPartyMitigation = hasPartyMit,
+                HasTankMitigation = hasTankMit,
+                HasAntiKnockback = antiKbAssigned[i],
+                HasPrimaryTankSwap = hasPrimarySwap,
+                HasTankStanceCorroboration = hasStance,
+            });
+        }
+
+        return result;
+    }
+
+    private sealed class WorkingNormalizedEvent
+    {
+        public NormalizedEvent Event { get; set; } = null!;
+        public HashSet<long> TargetIds { get; } = [];
+        public HashSet<long> TankTargetIds { get; } = [];
+        public int WaveCount { get; set; } = 1;
+        public long LastHitOffsetMs { get; set; }
+    }
+
+    private static WorkingNormalizedEvent ClassifyWorkingEvent(
         uint actionId,
         string? name,
         long offsetMs,
@@ -448,10 +719,13 @@ public static partial class MultiLogPhaseAnalyzer
         List<FflogsEncounterEvent> debuffs,
         long windowStartTs,
         long windowEndTs,
+        long fightStartTime,
+        long fightDurationMs,
         HashSet<long> tankIds,
         LuminaActionInfo? luminaInfo,
         double? bossHpBefore,
-        string? rawAbilityType)
+        string? rawAbilityType,
+        bool castStarted)
     {
         var distinctTargets = new HashSet<long>();
         var distinctTankTargets = new HashSet<long>();
@@ -462,6 +736,16 @@ public static partial class MultiLogPhaseAnalyzer
         var anyBleedTick = luminaInfo?.IsBleed == true;
         string? abilityTypeHint = rawAbilityType;
 
+        var hasActualDamage = false;
+        foreach (var h in hits)
+        {
+            if (string.Equals(h.Type, "damage", StringComparison.OrdinalIgnoreCase))
+            {
+                hasActualDamage = true;
+                break;
+            }
+        }
+
         foreach (var h in hits)
         {
             if (h.TargetId is { } tid)
@@ -471,10 +755,14 @@ public static partial class MultiLogPhaseAnalyzer
                     distinctTankTargets.Add(tid);
             }
 
-            if (h.PacketId is { } pid && pid > 0)
-                packetIds.Add(pid);
+            if (!hasActualDamage || string.Equals(h.Type, "damage", StringComparison.OrdinalIgnoreCase))
+            {
+                if (h.PacketId is { } pid && pid > 0)
+                    packetIds.Add(pid);
 
-            hitTimestamps.Add(h.Timestamp);
+                hitTimestamps.Add(h.Timestamp);
+            }
+
             if (h.Knockback == true)
                 anyKnockback = true;
             if (h.Tick == true)
@@ -491,17 +779,22 @@ public static partial class MultiLogPhaseAnalyzer
             }
         }
 
-        // 检查关联 debuff 是否为流血。
+        // 检查关联 debuff 是否为流血或坦克易伤/死刑 debuff。
         var hasBleedDebuff = false;
+        var hasTankDebuff = false;
         foreach (var debuff in debuffs)
         {
             if (debuff.Timestamp < windowStartTs || debuff.Timestamp > windowEndTs)
                 continue;
+            if (debuff.TargetId is { } dtid && tankIds.Contains(dtid)
+                && debuff.ResolvedAbilityId == actionId)
+            {
+                hasTankDebuff = true;
+            }
             if (debuff.ResolvedAbilityId == actionId
                 || (debuff.ResolvedAbilityName is { } dn && dn.Contains("bleed", StringComparison.OrdinalIgnoreCase)))
             {
                 hasBleedDebuff = true;
-                break;
             }
         }
 
@@ -525,13 +818,18 @@ public static partial class MultiLogPhaseAnalyzer
                 waves++;
         }
         var effectiveWaves = Math.Max(waves, packetIds.Count);
+        var spanMs = hitTimestamps.Count > 1 ? Math.Max(0L, hitTimestamps[^1] - hitTimestamps[0]) : 0L;
+        var lastHitRel = hitTimestamps.Count > 0
+            ? Math.Clamp(hitTimestamps[^1] - fightStartTime, 0L, fightDurationMs)
+            : offsetMs + impactOffsetMs;
 
         TimelineEncounterEventKind kind;
         if (anyKnockback)
             kind = TimelineEncounterEventKind.Knockback;
         else if (anyBleedTick || (hasBleedDebuff && anyBleedTick))
             kind = TimelineEncounterEventKind.Bleed;
-        else if (effectiveWaves >= 3 && distinctTargets.Count >= 2)
+        else if (effectiveWaves >= 3
+            && (distinctTargets.Count >= 3 || (distinctTargets.Count >= 2 && distinctTankTargets.Count < distinctTargets.Count)))
             kind = TimelineEncounterEventKind.MultiHit;
         else if (distinctTargets.Count >= 4)
             kind = TimelineEncounterEventKind.Raidwide;
@@ -558,15 +856,32 @@ public static partial class MultiLogPhaseAnalyzer
         else
             severity = TimelineEventSeverity.Low;
 
-        return new NormalizedEvent(
-            actionId,
-            name,
-            offsetMs,
-            castMs,
-            impactOffsetMs,
-            kind,
-            damageType,
-            severity,
-            bossHpBefore);
+        var working = new WorkingNormalizedEvent
+        {
+            WaveCount = Math.Max(1, effectiveWaves),
+            LastHitOffsetMs = lastHitRel,
+            Event = new NormalizedEvent(
+                actionId,
+                name,
+                offsetMs,
+                castMs,
+                impactOffsetMs,
+                kind,
+                damageType,
+                severity,
+                bossHpBefore,
+                CastStarted: castStarted,
+                WaveCount: Math.Max(1, effectiveWaves),
+                SpanMs: spanMs,
+                DistinctTargetCount: distinctTargets.Count,
+                HasTankDebuffOrHit: distinctTankTargets.Count > 0 || hasTankDebuff,
+                MaxUnmitigatedRatio: maxRatio,
+                IsBleedMetadata: anyBleedTick || hasBleedDebuff),
+        };
+        foreach (var tid in distinctTargets)
+            working.TargetIds.Add(tid);
+        foreach (var ttid in distinctTankTargets)
+            working.TankTargetIds.Add(ttid);
+        return working;
     }
 }

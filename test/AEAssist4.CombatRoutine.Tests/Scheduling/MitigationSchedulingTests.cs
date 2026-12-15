@@ -1,7 +1,10 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.OnlineData;
+using AEAssist4.Jobs;
+using AEAssist4.Simulation;
 using Xunit;
 using ActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 using ActionTarget = AEAssist4.CombatRoutine.Contracts.ActionTarget;
@@ -592,6 +595,153 @@ public sealed class MitigationSchedulingTests
             IsMultiHit = true
         }, rotation.LastRequest);
         Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+    }
+
+    [Fact]
+    public void PhaseEventsEnrichCastAliasesAndTriggerInstantMitigationPreAlert()
+    {
+        var phaseEvents = new TimelineEncounterEvent[]
+        {
+            new("alias-aoe", 5_000, 6001, "Cast Alias", 2_500, 2_500,
+                TimelineEncounterEventKind.Raidwide, TimelineDamageType.Physical, TimelineEventSeverity.High, "p1")
+            {
+                ActionIds = [6002]
+            },
+            new("instant-aoe", 10_000, 7001, "Instant Raidwide", 0, 0,
+                TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.Medium, "p1"),
+            new("instant-tb", 15_000, 7002, "Instant Buster", 0, 0,
+                TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p1"),
+            new("low-mech", 20_000, 7003, "Low Mechanic", 0, 0,
+                TimelineEncounterEventKind.Mechanic, TimelineDamageType.Unknown, TimelineEventSeverity.Low, "p1"),
+        };
+        var schedule = new TimelineSchedule(60_000, [], [], [], [], [], new TimelinePhaseGraph("p1",
+        [
+            new("p1", "Phase 1", null, [], phaseEvents, [], []),
+        ]));
+
+        var phaseState = new TimelinePhaseState("p1", 1_000, 0);
+        var scheduler = new CombatScheduler(
+            new CombatRoutineSettings { AutoMitigation = true },
+            aoeActions: null,
+            diagnosticsEnabled: true,
+            timelineContext: () => (schedule, phaseState));
+        var host = new Host();
+        using var rotation = new MitigationRotation(tankBuster: true);
+
+        // 1. Alias match on active enemy cast enriches DamageType and Severity from phase-local event.
+        var aliasEnemy = Enemy(30, 6002, 2_000) with { IsBoss = true, CurrentTargetObjectId = 7 };
+        var aliasFrame = Frame(1_000, [aliasEnemy]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false }
+        };
+        Assert.True(scheduler.ExecuteFrame(aliasFrame, State(1_000, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(30, 6002, 3_000)
+        {
+            DamageType = TimelineDamageType.Physical,
+            Severity = TimelineEventSeverity.High
+        }, rotation.LastRequest);
+        Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+
+        // 2. Instant Raidwide (CastMs=0, Severity=Medium) at remaining=2500ms triggers TimelineEvent pre-mitigation once.
+        phaseState = new TimelinePhaseState("p1", 7_500, 0);
+        var boss = Enemy(30, 0, 0) with { IsCasting = false, CastActionId = null, CastRemainingMs = null, IsBoss = true, CurrentTargetObjectId = 7 };
+        var instantAoeFrame = Frame(7_500, [boss]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false }
+        };
+        Assert.True(scheduler.ExecuteFrame(instantAoeFrame, State(7_500, cycle: 2, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(30, 7001, 10_000)
+        {
+            DamageType = TimelineDamageType.Magical,
+            Severity = TimelineEventSeverity.Medium
+        }, rotation.LastRequest);
+        Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+
+        // Same instant Raidwide on next frame must deduplicate.
+        phaseState = new TimelinePhaseState("p1", 7_700, 0);
+        Assert.False(scheduler.ExecuteFrame(instantAoeFrame with { Header = new(7_700, 1, 1) }, State(7_700, cycle: 3, gcd: 0), host, rotation, true, false).Succeeded);
+
+        // 3. Instant TankBuster resolves boss aggro target and triggers TankBuster mitigation.
+        phaseState = new TimelinePhaseState("p1", 11_500, 0);
+        var instantTbFrame = Frame(11_500, [boss]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false }
+        };
+        Assert.True(scheduler.ExecuteFrame(instantTbFrame, State(11_500, cycle: 4, gcd: 0), host, rotation, true, false).Succeeded);
+        Assert.Equal(new MitigationRequest(30, 7002, 15_000)
+        {
+            TargetObjectId = 7,
+            DamageType = TimelineDamageType.Physical,
+            Severity = TimelineEventSeverity.High
+        }, rotation.LastRequest);
+        Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
+
+        // 4. Low-severity Mechanic does not trigger pre-mitigation.
+        phaseState = new TimelinePhaseState("p1", 18_000, 0);
+        var lowMechFrame = Frame(18_000, [boss]) with
+        {
+            Player = default(PlayerSnapshot) with { ObjectId = 7, Role = JobRole.Tank, IsDead = false }
+        };
+        Assert.False(scheduler.ExecuteFrame(lowMechFrame, State(18_000, cycle: 5, gcd: 0), host, rotation, true, false).Succeeded);
+    }
+
+    [Fact]
+    public void TimelineKnockbackDrivesAntiKnockbackWithoutBossMod()
+    {
+        const uint armsLengthId = 7548;
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Bard, Role = JobRole.RangedDps, Level = 100 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        world.SetEntities([new(player, "Player")]);
+        world.SetCurrentTarget(null);
+        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+        world.DeclareRange([SimulatedActionSpec.Ogcd(armsLengthId, recastMs: 120_000, rangeYalms: 0) with { Level = 32 }]);
+
+        var schedule = new TimelineSchedule(60_000, [], [], [], [], [], new TimelinePhaseGraph("p1",
+        [
+            new("p1", "Phase 1", null, [],
+            [
+                new("kb-1", 10_000, 8001, "Knockback", 3_000, 3_000,
+                    TimelineEncounterEventKind.Knockback, TimelineDamageType.Unknown, TimelineEventSeverity.High, "p1")
+            ], [], []),
+        ]));
+
+        var timelineService = new CombatTimelineService();
+        timelineService.Set(schedule);
+
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoAntiKnockback = true }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            world, auras, CombatRoutineServiceStubs.Client(), world, config,
+            CombatRoutineServiceStubs.PluginInterface(), new EncounterTimelineLoader(), timelineService,
+            new WorldProbe(config, world, auras));
+        service.IsEnabled = true;
+
+        var dispatcher = DispatchProxyStub.Create<IBindingDispatcher>((_, _) => null);
+        var hotkeys = new CombatRoutineHotkeys(
+            new RotationUiService(),
+            dispatcher,
+            DispatchProxyStub.Create<ICombatHotkeyInput>((method, _) => DispatchProxyStub.Default(method.ReturnType)),
+            new HotkeyCapture());
+        var timeline = new TimelineInterpreter();
+
+        // At remaining = 3500ms (inside KnockbackLeadMs + 1000, outside KnockbackLeadMs): HostState populated, action held.
+        timelineService.SetPhaseState(new TimelinePhaseState("p1", 9_500, 0));
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.NotNull(service.Snapshot.HostState.KnockbackAtMs);
+        Assert.Equal(0, world.ActionRequests);
+
+        // At remaining = 2500ms (inside KnockbackLeadMs): Arm's Length is submitted once.
+        timelineService.SetPhaseState(new TimelinePhaseState("p1", 10_500, 0));
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(1, world.ActionRequests);
+        Assert.Equal(armsLengthId, Assert.Single(service.Snapshot.Attempts).ActualId);
     }
 
     private static CombatScheduler Scheduler(bool enabled = true) =>

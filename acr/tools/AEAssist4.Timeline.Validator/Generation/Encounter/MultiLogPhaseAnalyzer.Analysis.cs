@@ -46,6 +46,7 @@ public static partial class MultiLogPhaseAnalyzer
         var events = ApplyNameOverrides(BuildAnalysisEvents(aligned, fights.Count), options.NameOverrides);
         var bosses = BuildBossSummaries(entries);
         var candidates = BuildAnalysisCandidates(bosses, segments);
+        var hasTelemetry = fights.Any(static f => f.HasPlayerResponseTelemetry);
 
         var first = fights[0];
         var encounterId = options.EncounterId;
@@ -70,11 +71,52 @@ public static partial class MultiLogPhaseAnalyzer
                 f.FightId,
                 f.DurationMs,
                 f.Bucket.ToString(),
-                f.DowntimeWindows, ExtractTargetability(entries[index].Bundle))).ToArray(),
+                f.DowntimeWindows,
+                ExtractTargetability(entries[index].Bundle),
+                ExtractStatusObservations(entries[index].Bundle, lumina))).ToArray(),
             bosses,
             candidates,
             events,
-            unresolved);
+            unresolved)
+        {
+            HasPlayerResponseTelemetry = hasTelemetry,
+        };
+    }
+
+    private static IReadOnlyList<EncounterStatusObservation> ExtractStatusObservations(
+        FflogsCachedFightBundle fight,
+        LuminaLookupAdapter lumina)
+    {
+        var actors = fight.Actors
+            .Where(static a => a.Type is "NPC" or "Boss")
+            .ToDictionary(static a => a.Id, static a => a.GameId);
+        if (actors.Count == 0)
+            return [];
+
+        var list = new List<EncounterStatusObservation>();
+        foreach (var ev in fight.Events.OrderBy(static e => e.Timestamp))
+        {
+            if (ev.Type is not ("applybuff" or "removebuff"))
+                continue;
+            var statusId = ev.ResolvedAbilityId;
+            if (statusId == 0)
+                continue;
+            var actorId = ev.TargetId ?? ev.SourceId;
+            if (actorId is not { } aid || !actors.TryGetValue(aid, out var gameId))
+                continue;
+            var at = ev.Timestamp - fight.StartTime;
+            if (at < 0 || at > fight.DurationMs)
+                continue;
+            uint? dataId = lumina.TryGetBnpc(gameId, null, out var bnpc) ? bnpc.DataId : null;
+            list.Add(new EncounterStatusObservation(
+                statusId,
+                at,
+                gameId,
+                dataId,
+                Gained: string.Equals(ev.Type, "applybuff", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        return list;
     }
 
     private static List<EncounterAnalysisEvent> BuildAnalysisEvents(List<AlignedEvent> aligned, int fightCount)
@@ -105,6 +147,8 @@ public static partial class MultiLogPhaseAnalyzer
             if (IsSyntheticEntry(item.Key.ActionId))
                 continue;
 
+            var telemetry = ComputeEventTelemetry(item.Observations);
+
             result.Add(new EncounterAnalysisEvent(
                 item.Key.ActionId,
                 item.Key.Occurrence,
@@ -115,10 +159,88 @@ public static partial class MultiLogPhaseAnalyzer
                 (long)Math.Round(castMs ?? rep.CastMs),
                 rep.ImpactOffsetMs,
                 hpValues.Count > 0 ? Math.Round(Median(hpValues), 2) : null,
-                offsets, castStarts));
+                offsets,
+                castStarts)
+            {
+                PlayerHitPresenceRate = Math.Round(telemetry.PlayerHitPresenceRate, 4),
+                PartyMitigationRate = Math.Round(telemetry.PartyMitigationRate, 4),
+                TankMitigationRate = Math.Round(telemetry.TankMitigationRate, 4),
+                AntiKnockbackRate = Math.Round(telemetry.AntiKnockbackRate, 4),
+                TankSwapRate = Math.Round(telemetry.TankSwapRate, 4),
+                MedianPlayerHitCount = Math.Round(telemetry.MedianPlayerHitCount, 2),
+                MaxUnmitigatedRatio = Math.Round(telemetry.MaxUnmitigatedRatio, 4),
+                AntiKnockbackFightCount = telemetry.AntiKnockbackFightCount,
+                HasTankDebuffOrHit = telemetry.HasTankDebuffOrHit,
+                TankHitOrDebuffRate = Math.Round(telemetry.TankHitOrDebuffRate, 4),
+                IsBleedMetadata = rep.IsBleedMetadata,
+                WaveCount = Math.Max(1, item.Observations.Max(static o => o.Event.WaveCount)),
+                Tags = rep.Tags,
+            });
         }
 
         return result;
+    }
+
+    private static PlayerResponseTelemetry ComputeEventTelemetry(IReadOnlyList<EventObservation> observations)
+    {
+        if (observations.Count == 0)
+            return default;
+
+        var precomputed = observations[0].Event.PrecomputedTelemetry;
+        if (precomputed is { } pt)
+            return pt;
+
+        var n = (double)observations.Count;
+        var hitPresentCount = 0;
+        var partyMitCount = 0;
+        var tankMitCount = 0;
+        var antiKbCount = 0;
+        var hasPrimarySwap = false;
+        var swapCount = 0;
+        var tankHitOrDebuffCount = 0;
+        var maxRatio = 0.0;
+        var hitCounts = new List<double>(observations.Count);
+
+        foreach (var obs in observations)
+        {
+            var e = obs.Event;
+            if (e.DistinctTargetCount > 0)
+                hitPresentCount++;
+            if (e.HasPartyMitigation)
+                partyMitCount++;
+            if (e.HasTankMitigation)
+                tankMitCount++;
+            if (e.HasAntiKnockback)
+                antiKbCount++;
+            if (e.HasPrimaryTankSwap)
+                hasPrimarySwap = true;
+            if (e.HasTankDebuffOrHit)
+                tankHitOrDebuffCount++;
+            if (e.MaxUnmitigatedRatio > maxRatio)
+                maxRatio = e.MaxUnmitigatedRatio;
+            hitCounts.Add(e.DistinctTargetCount);
+        }
+
+        if (hasPrimarySwap)
+        {
+            foreach (var obs in observations)
+            {
+                if (obs.Event.HasPrimaryTankSwap || obs.Event.HasTankStanceCorroboration)
+                    swapCount++;
+            }
+        }
+
+        return new PlayerResponseTelemetry(
+            PlayerHitPresenceRate: hitPresentCount / n,
+            PartyMitigationRate: partyMitCount / n,
+            TankMitigationRate: tankMitCount / n,
+            AntiKnockbackRate: antiKbCount / n,
+            TankSwapRate: hasPrimarySwap ? swapCount / n : 0.0,
+            MedianPlayerHitCount: Median(hitCounts),
+            MaxUnmitigatedRatio: maxRatio,
+            AntiKnockbackFightCount: antiKbCount,
+            HasTankDebuffOrHit: tankHitOrDebuffCount > 0,
+            TankHitOrDebuffRate: tankHitOrDebuffCount / n);
     }
 
     /// <summary>

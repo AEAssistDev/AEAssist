@@ -1,6 +1,6 @@
 # AEAssist4 Job Timeline Schema v4 Reference
 
-A `.job.json` document binds a specific `acrId` to an encounter (`encounterId` + `encounterHash`) and lowers deterministically via `TimelineJobLowering` into host `TimelineNode` trees (`NodeCapacity=1024`, `ActionCapacity=1024`, `VariableCapacity=64`).
+In schema v4, a `.job.json` document is a minimal manifest that binds an `acrId` and an encounter (`encounterId` + `encounterHash`) to one or more phase-scoped C# scripts (`scripts[]`) implementing `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`.
 
 ## Top-Level Whitelist (`TimelineDocumentValidator`)
 
@@ -8,48 +8,72 @@ A `.job.json` document binds a specific `acrId` to an encounter (`encounterId` +
 |---|---|---|
 | `schemaVersion` | Yes | Must be `4` |
 | `kind` | Recommended | `"job"` |
-| `acrId` | Yes | Target rotation ID (e.g. `"ai.bard"`, `"ai.mch"`, `"ai.pct"`, `"ai.war"`, `"ai.whm"`) |
-| `id` | Recommended | Document identifier (e.g. `"bard-m2s"`) |
+| `id` | Recommended | Document identifier (e.g. `"ai.bard-uwu"`) |
 | `title` | Optional | Display title |
+| `territoryId` | Optional | Duty territory ID (`uint`) used for repository layout & fallback pairing |
+| `acrId` | Yes | Target rotation ID (e.g. `"ai.bard"`, `"ai.mch"`, `"ai.pct"`, `"ai.war"`, `"ai.whm"`) |
 | `encounterId` | Recommended | Paired `.encounter.json` ID |
 | `encounterHash` | Recommended | 16-hex-char `TimelineScheduleHash` of the paired encounter schedule |
-| `variables` | Optional | Array of `{ name, kind, default }` (`kind` in `Bool | Int64 | FiniteDouble | Utf8String | DurationMs`) |
-| `burstPlan` | Optional | `{ windows: [ { startMs, endMs, mode, phaseId?, offsetMs?, action?, reason?, origin?, locked? } ] }` or bare array `[ ... ]` (`mode` in `allowed \| forbidden \| Allowed \| Forbidden`) |
-| `mitigationPlan` | Optional | Array of `{ id?, eventId, phaseId?, offsetMs?, leadMs?, command\|setting\|hotkey\|action\|actions, actionKey?, scope?, exclusivityGroup?, origin?, locked? }` |
-| `jobResponse` | Optional | Job-specific response payload bound to `scheduleHash` |
-| `rules` | Optional | Array of `{ id?, when\|condition, then\|actions, repeat?, cooldownMs?, origin?, locked? }` |
-| `scripts` | Optional | Array of unique relative `.cs` script file paths inside the timeline directory (no `..` traversal) |
-| `root` | Optional | Explicit `TimelineNode` tree |
-| `schedule` | Optional | Optional embedded `TimelineSchedule` (for unified job+schedule documents) |
+| `scripts` | Optional | Array of unique relative `.cs` script file paths inside the job timeline directory (no `..` traversal) |
 | `evidence` | Optional | Provenance entries |
 | `unresolved` | Optional | Open items / uncovered mechanics |
 
-## `origin` and `locked` Merge Semantics
+> Legacy JSON fields (`burstPlan`, `mitigationPlan`, `rules`, `variables`, `root`, `jobResponse`) are **not** allowed in schema v4 `.job.json` manifests; `TimelineDocumentValidator` enforces the whitelist above.
 
-- Auto-generated entries carry `"origin": "auto", "locked": false`.
-- User-edited or pinned entries carry `"origin": "manual"` and/or `"locked": true`.
-- Re-running `generate-job --existing <old.job.json>` preserves all manual/locked entries and warns if a locked event moved by `> 2000ms` or was removed.
+## Minimal `.job.json` Example
 
-## `rules[]` Format
+```json
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.bard",
+  "id": "ai.bard-uwu",
+  "title": "Bard 究极神兵绝境战",
+  "territoryId": 777,
+  "encounterId": "uwu",
+  "encounterHash": "f1b00b5d159c3f2b",
+  "scripts": [
+    "scripts/P01_P1.cs",
+    "scripts/P02_P2.cs"
+  ]
+}
+```
 
-- `when` (or `condition`): any valid condition tree (`phase`, `encounter`, `entity`, `action`, `jobGauge`, `bardGauge`, `statusByDataId`, `sourceStatus`, `target`, `event`, `variable`, `fact`, `compare`, `constant`, `not`, `all`, `any`, `script`).
-- `then` (or `actions`): non-empty array of action entries:
-  - `{ "kind": "command", "name": "<commandName>" }`
-  - `{ "kind": "setting", "mutationKey": "<mutationKey>" }` (`burst.off` / `burst.on` built-in for all ACRs)
-  - `{ "kind": "hotkey", "hotkeyKey": "<hotkeyKey>" }`
-  - `{ "kind": "variable", "name": "<varName>", "valueKind"?: "Bool", "value": true }`
-  - `{ "kind": "script", "entry": "<hookName>" }`
-- `repeat`: `"once"` (default), `"everyFrame"`, or `"cooldown"` (with `cooldownMs`).
+## C# Script Contract (`ITimelineJobScript`)
 
-## Node Kinds (`root`)
+Each file in `scripts[]` declares one or more `public sealed class <Name> : ITimelineJobScript` types with a public parameterless constructor:
 
-| `kind` | Fields | Notes |
-|---|---|---|
-| `sequence` | `children[]` | Executes children sequentially; blocks until child finishes |
-| `parallel` | `children[]`, `mode?` (`WaitAll` \| `FirstWins`) | Runs branches concurrently |
-| `loop` | `times` (`0..1024`), `children[]` | `times=0` is infinite and MUST contain a `wait`, `delay`, or `confirmed` |
-| `scope` | `timeoutMs` (`1..3600000`), `holdBurst?`, `phaseBound?`, `children[]` | Scoped child sequence with timeout; `phaseBound: true` requires encounter `phaseGraph` |
-| `confirmed` | `actionKey` | Must sit inside `scope` and immediately follow an ordered `action` node with a `command` entry |
-| `wait` | `condition` | Blocks until condition evaluates to `True` (max once per frame) |
-| `delay` | `durationMs` (`0..3600000`) | Waits `durationMs` on frame clock |
-| `action` | `actions[]` | Dispatches all actions in the same frame |
+```csharp
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1");
+        plan.AllowBurstWindow("p1", 5_000, 25_000);
+        plan.OnMechanic("p1", 11074, occurrence: 1, TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("寒风之歌 (Raidwide/Lethal)")
+            .UseCommand("mit.party.troubadour");
+    }
+}
+```
+
+At load/validation time, `TimelineScriptCompiler` compiles the scripts into a collectible `AssemblyLoadContext`, and `TimelineScriptPlanExtractor` deterministically extracts a `TimelineCompiledJobPlan` (`DeclaredPhases`, `Flags`, `Ints`, `PhaseBurstWindows`, `Watches`, `StaticMetadata`).
+
+## `JobPlanProjection` Schema (`parse-job` Output)
+
+`AEAssist4.Timeline.Validator parse-job --encounter <enc> --job <job>` outputs `{ ok, projection, diagnostics }`:
+
+- `projection.schemaVersion`: `1`
+- `projection.encounterId`, `projection.encounterHash`, `projection.acrId`
+- `projection.scripts[]`: `{ relativePath, scriptClassName, declaredPhases[] }`
+- `projection.flags[]`: `{ name, defaultValue, sourceSpan }`
+- `projection.ints[]`: `{ name, defaultValue, sourceSpan }`
+- `projection.burstWindows[]`: `{ phaseId, startMs, endMs, nominalStartMs, nominalEndMs, mode, sourceSpan }`
+- `projection.mechanicWatches[]`: `{ index, phaseId, eventId, eventName, actionId, kind, damageType, severity, skippable, anchor, leadMs, eventOffsetMs, eventImpactMs, triggerOffsetMs, windowMs, nominalPlotMs, note, actionKind, isConditional, directCommand, directCommandArgs, confirmActionKey, confirmTimeoutMs, confirmPhaseBound, mutationKey, hotkeyKey, holdBurstMaxDurationMs, holdBurstPhaseBound, handlerMethodName, extractedCommands, extractedMutations, extractedHotkeys, cooldownMs, displayName, sourceSpan, handlerMethodSpan }`
+- `projection.reactiveWatches[]`: `{ index, kind, phaseId, offsetMs, windowMs, triggerSummary, note, actionKind, isConditional, directCommand, handlerMethodName, extractedCommands, extractedMutations, extractedHotkeys, cooldownMs, sourceSpan, handlerMethodSpan }`
+- `projection.uncoveredEvents[]`: `{ eventId, phaseId, name, offsetMs, impactAtMs, kind, severity, damageType }`
+- `diagnostics[]`: `{ level, severity, code, message, location }` (where `location` preserves `"scripts/Foo.cs:15"`).

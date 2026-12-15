@@ -33,4 +33,73 @@ public sealed unsafe class EnemyAoePacketTests
         meta.NumTargets = 33;
         Assert.False(MemApiEnemyActionEffects.TryReadDamagedTargets(20, &meta, effects, (GameObjectId*)targets, 9, out _));
     }
+
+    [Fact]
+    public void SharedActionEffectForwardingCapturesZeroAndSingleTargetHostileActionsAndSkipsLocalPlayer()
+    {
+        var clock = new TestClock { ElapsedMs = 500 };
+        var interop = DispatchProxyStub.Create<Dalamud.Plugin.Services.IGameInteropProvider>((_, _) =>
+            throw new NotSupportedException("Offline test host"));
+        var player = DispatchProxyStub.Create<Dalamud.Game.ClientState.Objects.SubKinds.IPlayerCharacter>((method, _) =>
+            method.Name == "get_EntityId" ? 1u : DispatchProxyStub.Default(method.ReturnType));
+        var objects = DispatchProxyStub.Create<Dalamud.Plugin.Services.IObjectTable>((method, _) =>
+            method.Name == "get_LocalPlayer" ? player : DispatchProxyStub.Default(method.ReturnType));
+
+        using var effectsApi = new MemApiEnemyActionEffects(interop, clock);
+        using var capture = new MemApiCombatEventCapture(interop, objects, clock, effectsApi);
+
+        // 离线状态下 Start() 不抛异常且安全降级，不阻塞队列转发验证。
+        Assert.NotNull(effectsApi.Start());
+        capture.Start();
+
+        var zeroTargetHeader = new ActionEffectHandler.Header
+        {
+            ActionId = 9001,
+            ActionType = (byte)ActionType.Action,
+            NumTargets = 0
+        };
+        Assert.True(MemApiCombatEventCapture.TryDecodeActionEffect(20, 1, &zeroTargetHeader, null, out var zeroActionId, out var zeroTarget));
+        Assert.Equal(9001u, zeroActionId);
+        Assert.Null(zeroTarget);
+
+        var singleTargetHeader = new ActionEffectHandler.Header
+        {
+            ActionId = 9002,
+            ActionType = (byte)ActionType.Action,
+            NumTargets = 2
+        };
+        var singleEffects = stackalloc ActionEffectHandler.TargetEffects[2];
+        new Span<ActionEffectHandler.TargetEffects>(singleEffects, 2).Clear();
+        var targets = stackalloc ulong[] { 0xE0000000UL, 77UL };
+
+        Assert.True(MemApiCombatEventCapture.TryDecodeActionEffect(20, 1, &singleTargetHeader, (GameObjectId*)targets, out var singleActionId, out var singleTarget));
+        Assert.Equal(9002u, singleActionId);
+        Assert.Equal(77UL, singleTarget);
+
+        // 本地玩家自身触发的结算不入事件流（玩家已由 RequestAccepted 跟踪）。
+        Assert.False(MemApiCombatEventCapture.TryDecodeActionEffect(1, 1, &singleTargetHeader, (GameObjectId*)targets, out _, out _));
+
+        // 验证 MemApiEnemyActionEffects 共享转发链路在 AoE 录制关闭时仍能把单目标与零目标战果送达采集器。
+        Assert.NotNull(effectsApi.RegisterEventObserver(capture.OnActionEffect));
+        capture.OnActionEffect(20, null, null, &singleTargetHeader, singleEffects, (GameObjectId*)targets);
+        capture.OnActionEffect(1, null, null, &singleTargetHeader, singleEffects, (GameObjectId*)targets);
+        capture.OnActionEffect(20, null, null, &zeroTargetHeader, null, null);
+
+        Span<AEAssist4.CombatRoutine.Contracts.CombatEvent> events = new AEAssist4.CombatRoutine.Contracts.CombatEvent[4];
+        var count = capture.CopyPendingEvents(events, out var overflowed);
+        Assert.False(overflowed);
+        Assert.Equal(2, count);
+        Assert.Equal(AEAssist4.CombatRoutine.Contracts.CombatEventKind.ActionEffect, events[0].Kind);
+        Assert.Equal(9002u, events[0].ActionId);
+        Assert.Equal(77UL, events[0].TargetObjectId);
+        Assert.Equal(AEAssist4.CombatRoutine.Contracts.CombatEventKind.ActionEffect, events[1].Kind);
+        Assert.Equal(9001u, events[1].ActionId);
+        Assert.Null(events[1].TargetObjectId);
+    }
+
+    private sealed class TestClock : AEAssist4.Framework.Services.IClock
+    {
+        public long ElapsedMs { get; set; }
+        public long ElapsedMicroseconds => ElapsedMs * 1_000L;
+    }
 }

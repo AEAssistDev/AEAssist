@@ -144,6 +144,8 @@ public static partial class MultiLogPhaseAnalyzer
                     writer.WriteString("name", phase.Name);
                 if (phase.Reentrant)
                     writer.WriteBoolean("reentrant", true);
+                if (phase.ExpectedDurationMs is { } expectedDurationMs)
+                    writer.WriteNumber("expectedDurationMs", expectedDurationMs);
 
                 if (phase.Windows.Count > 0)
                 {
@@ -217,6 +219,13 @@ public static partial class MultiLogPhaseAnalyzer
         writer.WriteString("id", ev.Id);
         writer.WriteNumber("offsetMs", ev.OffsetMs);
         writer.WriteNumber("actionId", ev.ActionId);
+        if (ev.ActionIds.Count > 0)
+        {
+            writer.WriteStartArray("actionIds");
+            foreach (var alias in ev.ActionIds)
+                writer.WriteNumberValue(alias);
+            writer.WriteEndArray();
+        }
         if (!string.IsNullOrWhiteSpace(ev.Name))
             writer.WriteString("name", ev.Name);
         writer.WriteNumber("castMs", ev.CastMs);
@@ -262,6 +271,8 @@ public static partial class MultiLogPhaseAnalyzer
                     writer.WriteNumber("bnpcNameId", cBnid);
                 if (trigger.Occurrence > 1)
                     writer.WriteNumber("occurrence", trigger.Occurrence);
+                if (trigger.CastStage != TimelineCastStage.Start)
+                    writer.WriteString("stage", trigger.CastStage == TimelineCastStage.Finish ? "finish" : "start");
                 break;
             case TimelinePhaseTriggerKind.ActionEffect:
                 writer.WriteString("kind", "action-effect");
@@ -273,6 +284,13 @@ public static partial class MultiLogPhaseAnalyzer
                 if (trigger.Occurrence > 1)
                     writer.WriteNumber("occurrence", trigger.Occurrence);
                 break;
+            case TimelinePhaseTriggerKind.ActorSpawn:
+                writer.WriteString("kind", "actor-spawn");
+                if (trigger.NameId > 0)
+                    writer.WriteNumber("nameId", trigger.NameId);
+                if (trigger.EntityDataId is { } spawnEdid)
+                    writer.WriteNumber("entityDataId", spawnEdid);
+                break;
             case TimelinePhaseTriggerKind.TargetableChanged:
                 writer.WriteString("kind", "targetable-changed");
                 writer.WriteBoolean("targetable", trigger.Targetable);
@@ -280,6 +298,81 @@ public static partial class MultiLogPhaseAnalyzer
                     writer.WriteNumber("entityDataId", targetData);
                 if (trigger.BnpcNameId is { } targetName)
                     writer.WriteNumber("bnpcNameId", targetName);
+                break;
+            case TimelinePhaseTriggerKind.VoiceLine:
+                writer.WriteString("kind", "voice-line");
+                if (!string.IsNullOrWhiteSpace(trigger.Text))
+                    writer.WriteString("text", trigger.Text);
+                if (trigger.YellId is { } yellId)
+                    writer.WriteNumber("yellId", yellId);
+                break;
+            case TimelinePhaseTriggerKind.StatusChanged:
+                writer.WriteString("kind", "status-changed");
+                writer.WriteNumber("statusId", trigger.StatusId);
+                writer.WriteBoolean("gained", trigger.StatusGained);
+                if (trigger.MinStacks is { } minStacks)
+                    writer.WriteNumber("minStacks", minStacks);
+                if (trigger.EntityDataId is { } stEdid)
+                    writer.WriteNumber("entityDataId", stEdid);
+                if (trigger.BnpcNameId is { } stBnid)
+                    writer.WriteNumber("bnpcNameId", stBnid);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
+                break;
+            case TimelinePhaseTriggerKind.ActorDespawn:
+                writer.WriteString("kind", "actor-despawn");
+                if (trigger.NameId > 0)
+                    writer.WriteNumber("nameId", trigger.NameId);
+                if (trigger.EntityDataId is { } despawnEdid)
+                    writer.WriteNumber("entityDataId", despawnEdid);
+                if (trigger.AllCleared)
+                    writer.WriteBoolean("allCleared", true);
+                break;
+            case TimelinePhaseTriggerKind.Headmarker:
+                writer.WriteString("kind", "headmarker");
+                writer.WriteNumber("iconId", trigger.IconId);
+                if (trigger.EntityDataId is { } hmEdid)
+                    writer.WriteNumber("entityDataId", hmEdid);
+                if (trigger.BnpcNameId is { } hmBnid)
+                    writer.WriteNumber("bnpcNameId", hmBnid);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
+                break;
+            case TimelinePhaseTriggerKind.Tether:
+                writer.WriteString("kind", "tether");
+                writer.WriteNumber("tetherId", trigger.TetherId);
+                writer.WriteBoolean("active", trigger.Active);
+                if (trigger.EntityDataId is { } thEdid)
+                    writer.WriteNumber("entityDataId", thEdid);
+                if (trigger.BnpcNameId is { } thBnid)
+                    writer.WriteNumber("bnpcNameId", thBnid);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
+                break;
+            case TimelinePhaseTriggerKind.MapEffect:
+                writer.WriteString("kind", "map-effect");
+                writer.WriteNumber("index", trigger.MapIndex);
+                writer.WriteNumber("state", trigger.MapState);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
+                break;
+            case TimelinePhaseTriggerKind.DirectorUpdate:
+                writer.WriteString("kind", "director-update");
+                writer.WriteNumber("updateId", trigger.DirectorUpdateId);
+                if (trigger.DirectorParam1 is { } dirP1)
+                    writer.WriteNumber("param1", dirP1);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
+                break;
+            case TimelinePhaseTriggerKind.ActionTimeline:
+                writer.WriteString("kind", "action-timeline");
+                writer.WriteNumber("timelineId", trigger.ActionTimelineId);
+                if (trigger.EntityDataId is { } atEdid)
+                    writer.WriteNumber("entityDataId", atEdid);
+                if (trigger.BnpcNameId is { } atBnid)
+                    writer.WriteNumber("bnpcNameId", atBnid);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
                 break;
             case TimelinePhaseTriggerKind.Variable:
                 writer.WriteString("kind", "variable");

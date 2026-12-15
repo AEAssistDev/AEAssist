@@ -7,7 +7,7 @@
 | 查询 | 用途 |
 |---|---|
 | `JobCatalog.For(job)` | 按 `JobId` 取定义，访问 `World` 或 `Client` |
-| `JobCatalog.ForGauge(kind)` | 按 `JobGaugeKind` 取定义，供量谱诊断和时间轴求值 |
+| `JobCatalog.ForGauge(kind)` | 按 `JobGaugeKind` 取定义，供量谱钳位诊断、探针、模拟世界量谱模型与统计面板使用 |
 | `JobCatalog.Has(job)` | 判断是否有内置定义 |
 | `JobCatalog.All` | 枚举内置定义，不代表已安装的策略 |
 
@@ -19,10 +19,10 @@
 |---|---|---|
 | `Id` | 稳定职业定义标识 | 识别职业定义 |
 | `Job` | 对应 `JobId` | `JobCatalog.For(JobId)` 主键；`JobGaugeMapping`、`WorldProbe`、`FrameworkActionDecision`、`SimulatedCombatWorld` |
-| `GaugeKind` | 对应 `JobGaugeKind` | `JobCatalog.ForGauge(JobGaugeKind)` 次键；`CombatFramePublisher`、`TimelineConditionEvaluator`、`PlayerStatsDebugStateProvider` |
+| `GaugeKind` | 对应 `JobGaugeKind` | `JobCatalog.ForGauge(JobGaugeKind)` 次键；`CombatFramePublisher`、`WorldProbe`、`SimulatedCombatWorld`、`PlayerStatsDebugStateProvider` |
 | `FactsHash` | 职业事实 SHA-256（64 位十六进制） | 宿主运行期不校验；由 `AcrTests` 中的职业事实哈希一致性测试校验 |
 | `World` | `IJobWorld` 实例 | `SimulatedCombatWorld` 与 ACR 测试 |
-| `Client` | `IJobClient` 实例 | 框架层（量谱、钳位诊断、探针、时间轴、统计面板、自动盾姿） |
+| `Client` | `IJobClient` 实例 | 框架层（量谱、钳位诊断、探针、统计面板、自动盾姿、复活技能） |
 
 ## `IJobWorld`
 
@@ -51,7 +51,7 @@
 | `TryReadGauge(IJobGaugeSource, out JobGaugePayload)` | 从宿主提供的原始量谱属性构建 `JobGaugePayload` | `JobGaugeMapping.TryBuildCore` |
 | `GaugeBounds` | `IReadOnlyList<JobGaugeBound>`（`FieldId`、`Field`、`Max`） | `CombatFramePublisher` 钳位诊断（越界记录 `GaugeAnomaly`，不拦帧） |
 | `CreateProbeTracker()` | 为单个 `WorldProbe` 创建独立 `IJobProbeTracker` | `WorldProbe` |
-| `TryReadTimelineField(in JobGaugePayload, string field, out long value)` | 解释时间轴 `jobGauge` 不透明字段名 | `TimelineConditionEvaluator` |
+| `TryReadTimelineField(in JobGaugePayload, string field, out long value)` | 按字段名从 `JobGaugePayload` 读取整数值 | `CombatFramePublisher`（量谱上界钳位诊断回退）与职业契约测试 |
 | `StatsDebugFields` | `IReadOnlyList<JobStatsDebugField>`（`Key` + 读取委托） | `PlayerStatsDebugStateProvider` |
 | `TankStance` | 可选 `(uint ActionId, uint StatusId)?`（默认 `null`） | `FrameworkActionDecision.SelectTankStance`（未提供盾姿时回落宿主基础职业表） |
 
@@ -66,10 +66,10 @@
 
 `MemApiJobGauge` 将游戏读数映射为 `IJobGaugeSource` 的原始值。`JobGaugeMapping` 按职业查找定义，由 `IJobClient.TryReadGauge` 构造 `JobGaugePayload`。有职业定义不等于本帧一定有可用读数；缺失时不得捏造量谱。数值超界只作诊断，不丢弃整帧。
 
-## `WORLD` 探针行与时间轴条件
+## `WORLD` 探针行与量谱字段查询
 
 - **`WORLD` 骨架**：职业中立格式原语统一在 `JobProbeLines`（`src/AEAssist4.Jobs/JobProbeLines.cs`），行首 `WORLD <kind> | t=<ms>`，`AppendGauge` 仅输出 `gauge=<Kind>`。`WorldProbe` 在首帧或量谱种类变化时输出种类行；若同帧职业定义 tracker 已输出 `gauge` 通道则不重复补打。
-- **时间轴条件**：`{"kind":"jobGauge","fact":"<字段名>","op":"...","value":...}` 解析为 `TimelineJobGaugeCondition`，求值交给 `IJobClient.TryReadTimelineField`；定义缺失、载荷缺失或字段未识别一律返回 `Unknown`（`"bardGauge"` 作为兼容别名解析为同一类型）。
+- **量谱字段查询**：`IJobClient.TryReadTimelineField` 按字段名从 `JobGaugePayload` 读取整数值（未识别或载荷缺失时返回 `false`），供 `CombatFramePublisher` 量谱上界钳位诊断回退与职业契约测试使用；职业应对轴 C# 脚本（`ITimelineJobScript`）则在回调内直接读取强类型 `frame.JobGauge` 或通过 `context.TryGetFact` 读取 ACR 发布的命名事实。
 
 ## 宿主边界
 

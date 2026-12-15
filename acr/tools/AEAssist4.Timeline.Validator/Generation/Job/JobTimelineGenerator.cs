@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
@@ -14,28 +15,31 @@ public sealed record JobGenerationOptions
     /// <summary>生成文档标题。</summary>
     public string? Title { get; init; }
 
+    /// <summary>可选区域 ID（缺省时自动从副本轴顶层 <c>territoryId</c> 读取）。</summary>
+    public uint? TerritoryId { get; init; }
+
     /// <summary>可选快速击杀时长（毫秒，用于验证延迟爆发是否损失总爆发次数）。</summary>
     public long? FastKillDurationMs { get; init; }
 
     /// <summary>可选中位击杀时长（毫秒）。</summary>
     public long? MedianKillDurationMs { get; init; }
 
-    /// <summary>可选已声明的时间轴变量列表（保留副本轴或既有职业轴中的变量 <c>kind</c> 与默认值）。</summary>
-    public IReadOnlyList<TimelineVariableEntry>? DeclaredVariables { get; init; }
-
     /// <summary>可选 FFLogs 观测到的实际爆发施放时间点（毫秒）。</summary>
     public IReadOnlyList<long>? ObservedBurstCastMs { get; init; }
 }
 
 /// <summary>
-/// 职业时间轴生成器（爆发调度 + 减伤调度 + 阶段图变量下沉）：
-/// 依据 <see cref="JobProfileDocument"/> 与 schema v4 <see cref="TimelineSchedule"/> 生成
-/// 完全符合 <c>TimelineDocumentValidator</c> 与 <c>TimelineJobLowering</c> 的 <c>.job.json</c>。
+/// 职业时间轴多脚本脚手架生成器：
+/// 依据 <see cref="JobProfileDocument"/> 与 schema v4 <see cref="TimelineSchedule"/>，
+/// 生成精简 <c>.job.json</c> 清单与按逻辑阶段组拆分的 <c>scripts/P*.cs</c>（<see cref="ITimelineJobScript"/>），
+/// 包含阶段声明、爆发允许/禁止窗与 <c>OnMechanic(..., TimelineAnchor.Impact)</c> 减伤监听链。
 /// </summary>
 public static class JobTimelineGenerator
 {
-    /// <summary>从副本轴 JSON 文本与职业档案生成完整 <see cref="JobTimelineDocument"/>。</summary>
-    public static JobTimelineDocument GenerateFromEncounterJson(
+    private const long DefaultMechanicWindowMs = 2_000L;
+
+    /// <summary>从副本轴 JSON 文本生成精简清单与多 <c>.cs</c> 脚本内容（纯内存，不落盘）。</summary>
+    public static (JobTimelineDocument Document, IReadOnlyList<(string RelativePath, string Content)> Scripts) GenerateScriptFilesFromEncounterJson(
         string encounterJson,
         JobProfileDocument profile,
         JobGenerationOptions? options = null,
@@ -56,6 +60,10 @@ public static class JobTimelineGenerator
             ? titleEl.GetString()
             : encId;
 
+        uint? territoryId = options?.TerritoryId;
+        if (territoryId is null && root.TryGetProperty("territoryId", out var tidEl) && tidEl.ValueKind == JsonValueKind.Number && tidEl.TryGetUInt32(out var parsedTid) && parsedTid > 0)
+            territoryId = parsedTid;
+
         long? fastDur = options?.FastKillDurationMs;
         long? medianDur = options?.MedianKillDurationMs;
         if ((fastDur is null || medianDur is null) && root.TryGetProperty("evidence", out var evEl) && evEl.ValueKind == JsonValueKind.Array)
@@ -72,48 +80,70 @@ public static class JobTimelineGenerator
             }
         }
 
-        List<TimelineVariableEntry>? declaredVars = null;
-        if (root.TryGetProperty("variables", out var varsEl) && varsEl.ValueKind == JsonValueKind.Array)
-        {
-            declaredVars = [];
-            foreach (var v in varsEl.EnumerateArray())
-            {
-                if (v.ValueKind != JsonValueKind.Object
-                    || !v.TryGetProperty("name", out var nEl) || nEl.ValueKind != JsonValueKind.String
-                    || string.IsNullOrWhiteSpace(nEl.GetString()))
-                {
-                    continue;
-                }
-
-                var vKind = v.TryGetProperty("kind", out var kEl) && kEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(kEl.GetString())
-                    ? kEl.GetString()!
-                    : "Bool";
-                var vDefault = v.TryGetProperty("default", out var dEl)
-                    ? dEl.Clone()
-                    : DefaultJsonElementForKind(vKind);
-                declaredVars.Add(new TimelineVariableEntry
-                {
-                    Name = nEl.GetString()!,
-                    Kind = vKind,
-                    Default = vDefault,
-                });
-            }
-        }
-
         var mergedOptions = (options ?? new JobGenerationOptions()) with
         {
             EncounterId = encId,
             Title = options?.Title ?? $"{profile.JobName} {encTitle}",
+            TerritoryId = territoryId,
             FastKillDurationMs = fastDur,
             MedianKillDurationMs = medianDur,
-            DeclaredVariables = options?.DeclaredVariables ?? declaredVars,
         };
 
-        return Generate(schedule, profile, mergedOptions);
+        return GenerateScriptFiles(schedule, profile, mergedOptions);
     }
 
-    /// <summary>从纯值 <see cref="TimelineSchedule"/> 与职业档案生成 <see cref="JobTimelineDocument"/>。</summary>
-    public static JobTimelineDocument Generate(
+    /// <summary>从副本轴 JSON 文本生成并落盘 <c>.job.json</c> 与所有 <c>scripts/*.cs</c> 文件。</summary>
+    public static (JobTimelineDocument Document, IReadOnlyList<string> WrittenFiles) GenerateFiles(
+        string encounterJson,
+        JobProfileDocument profile,
+        string outJobPath,
+        JobGenerationOptions? options = null,
+        string? origin = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(encounterJson);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outJobPath);
+
+        var fullJobPath = Path.GetFullPath(outJobPath);
+        var jobDir = Path.GetDirectoryName(fullJobPath)
+            ?? throw new ArgumentException($"Invalid output job path: '{outJobPath}'.", nameof(outJobPath));
+
+        var effectiveOptions = options ?? new JobGenerationOptions();
+        var (document, scripts) = GenerateScriptFilesFromEncounterJson(
+            encounterJson,
+            profile,
+            effectiveOptions,
+            origin ?? "<encounter>");
+
+        var jobJson = JobTimelineSerializer.Serialize(document);
+        TimelineDocumentValidator.Validate(jobJson, fullJobPath, requireAcrId: true);
+
+        Directory.CreateDirectory(jobDir);
+        var written = new List<string>(1 + scripts.Count);
+        File.WriteAllText(fullJobPath, jobJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        written.Add(fullJobPath);
+
+        var jobDirWithSep = jobDir.EndsWith(Path.DirectorySeparatorChar) ? jobDir : jobDir + Path.DirectorySeparatorChar;
+        var utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        foreach (var (relPath, content) in scripts)
+        {
+            var destPath = Path.GetFullPath(Path.Combine(jobDir, relPath));
+            if (!destPath.StartsWith(jobDirWithSep, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"Generated script path '{relPath}' escapes output directory.");
+
+            var parent = Path.GetDirectoryName(destPath);
+            if (!string.IsNullOrEmpty(parent))
+                Directory.CreateDirectory(parent);
+
+            File.WriteAllText(destPath, content, utf8NoBom);
+            written.Add(destPath);
+        }
+
+        return (document, written);
+    }
+
+    /// <summary>从纯值 <see cref="TimelineSchedule"/> 与职业档案生成精简清单与多 <c>.cs</c> 脚本。</summary>
+    public static (JobTimelineDocument Document, IReadOnlyList<(string RelativePath, string Content)> Scripts) GenerateScriptFiles(
         TimelineSchedule schedule,
         JobProfileDocument profile,
         JobGenerationOptions? options = null)
@@ -130,185 +160,269 @@ public static class JobTimelineGenerator
         var evidence = new List<EncounterEvidenceEntry>();
         var unresolved = new List<EncounterUnresolvedEntry>();
 
-        // 1. 提取阶段图里的变量触发器（如乱序池 done_pool_a），保留变量类型并自动声明变量与赋值规则。
-        var (variables, poolRules) = ExtractPoolVariablesAndRules(schedule.PhaseGraph, options.DeclaredVariables);
+        // 1. 规划典型路径上的爆发窗（并拆分为阶段本地坐标）。
+        var (slices, scheduledBursts) = ScheduleBursts(schedule, profile, options, evidence);
 
-        // 2. 爆发窗调度（沿典型路径推算停手窗，决定按时/延迟 hold+resume）。
-        var burstWindows = ScheduleBursts(schedule, profile, options, evidence);
+        // 2. 规划全部阶段与分支上的减伤响应（含最短路径 CD 可达性与互斥组校验）。
+        var scheduledMitigations = ScheduleMitigations(schedule, profile, evidence, unresolved);
 
-        // 3. 减伤调度（遍历全部阶段及随机分支，含互斥组与最短路径 CD 可达性校验）。
-        var mitigations = ScheduleMitigations(schedule, profile, evidence, unresolved);
+        // 3. 分组阶段：将紧随 Boss 阶段后的空微阶段（如 wind-end / fire-end / earth-end）折叠进前驱阶段组。
+        var groups = BuildPhaseGroups(schedule);
+        var localBursts = SplitBurstsToPhaseLocal(schedule, slices, scheduledBursts);
 
-        return new JobTimelineDocument
+        var scripts = new List<(string RelativePath, string Content)>(groups.Count);
+        var scriptPaths = new List<string>(groups.Count);
+        var usedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < groups.Count; i++)
+        {
+            var group = groups[i];
+            var prefix = $"P{i + 1:00}";
+            var safeName = SanitizePascalIdentifier(group.PrimaryPhaseId);
+            var relPath = $"scripts/{prefix}_{safeName}.cs";
+            var suffix = 2;
+            while (!usedPaths.Add(relPath))
+            {
+                relPath = $"scripts/{prefix}_{safeName}_{suffix}.cs";
+                suffix++;
+            }
+
+            var className = Path.GetFileNameWithoutExtension(relPath) + "Script";
+            var content = RenderPhaseGroupScript(
+                className,
+                group,
+                localBursts,
+                scheduledMitigations);
+
+            scriptPaths.Add(relPath);
+            scripts.Add((relPath, content));
+        }
+
+        evidence.Add(new EncounterEvidenceEntry(
+            "script-scaffold",
+            $"Generated {scripts.Count} phase script(s) covering {groups.Sum(static g => g.PhaseIds.Count)} phase(s)."));
+
+        var document = new JobTimelineDocument
         {
             SchemaVersion = TimelineDocumentValidator.SupportedSchemaVersion,
             Kind = "job",
             AcrId = profile.AcrId,
             Id = docId,
             Title = title,
+            TerritoryId = options.TerritoryId,
             EncounterId = encounterId,
             EncounterHash = encounterHash,
-            Variables = variables.Count > 0 ? variables : null,
-            BurstPlan = new BurstPlanDocument { Windows = burstWindows },
-            MitigationPlan = mitigations,
-            Rules = poolRules.Count > 0 ? poolRules : null,
+            Scripts = scriptPaths,
             Evidence = evidence,
             Unresolved = unresolved,
         };
+
+        return (document, scripts);
     }
 
-    private static (List<TimelineVariableEntry> Variables, List<JobRuleEntry> Rules) ExtractPoolVariablesAndRules(
-        TimelinePhaseGraph? graph,
-        IReadOnlyList<TimelineVariableEntry>? declaredVariables = null)
+    private static List<PhaseGroup> BuildPhaseGroups(TimelineSchedule schedule)
     {
-        var declaredByName = new Dictionary<string, TimelineVariableEntry>(StringComparer.Ordinal);
-        if (declaredVariables is not null)
+        if (schedule.PhaseGraph is not { } graph || graph.Phases.Count == 0)
+            return [new PhaseGroup("global", ["global"])];
+
+        var groups = new List<PhaseGroup>(graph.Phases.Count);
+        for (var i = 0; i < graph.Phases.Count; i++)
         {
-            foreach (var entry in declaredVariables)
+            var phase = graph.Phases[i];
+            var distinctTargets = phase.Transitions
+                .Select(static t => t.TargetPhaseId)
+                .Distinct(StringComparer.Ordinal)
+                .Count();
+
+            var isFoldableMicroPhase = groups.Count > 0
+                && !string.Equals(phase.Id, graph.InitialPhaseId, StringComparison.Ordinal)
+                && !phase.Reentrant
+                && phase.Events.Count == 0
+                && distinctTargets <= 1;
+
+            if (isFoldableMicroPhase)
+                groups[^1].PhaseIds.Add(phase.Id);
+            else
+                groups.Add(new PhaseGroup(phase.Id, [phase.Id]));
+        }
+
+        return groups;
+    }
+
+    private static List<LocalBurstEntry> SplitBurstsToPhaseLocal(
+        TimelineSchedule schedule,
+        List<PhaseSlice> slices,
+        List<ScheduledBurst> bursts)
+    {
+        var result = new List<LocalBurstEntry>();
+        if (bursts.Count == 0)
+            return result;
+
+        if (schedule.PhaseGraph is not { } graph)
+        {
+            foreach (var b in bursts)
             {
-                if (!string.IsNullOrWhiteSpace(entry.Name))
-                    declaredByName[entry.Name] = entry;
+                if (b.EndMs > b.StartMs)
+                    result.Add(new LocalBurstEntry("global", b.StartMs, b.EndMs, b.Allowed));
+            }
+            return result;
+        }
+
+        var nominalStarts = ComputeNominalPhaseStarts(graph, schedule.LengthMs);
+        var sliceIntervals = new List<(string PhaseId, long StartMs, long EndMs)>(slices.Count);
+        for (var i = 0; i < slices.Count; i++)
+        {
+            var s = slices[i];
+            var start = nominalStarts.TryGetValue(s.PhaseId, out var ns) ? ns : s.StartMs;
+            var duration = Math.Max(1_000L, s.EndMs - s.StartMs);
+            var end = start + duration;
+            if (i + 1 < slices.Count && nominalStarts.TryGetValue(slices[i + 1].PhaseId, out var nextStart) && nextStart > start)
+                end = nextStart;
+            else if (i == slices.Count - 1 && schedule.LengthMs > start)
+                end = Math.Max(end, schedule.LengthMs);
+            sliceIntervals.Add((s.PhaseId, start, end));
+        }
+
+        foreach (var b in bursts)
+        {
+            var matchedAny = false;
+            foreach (var (phaseId, pStart, pEnd) in sliceIntervals)
+            {
+                var segStart = Math.Max(b.StartMs, pStart);
+                var segEnd = Math.Min(b.EndMs, pEnd);
+                if (segEnd <= segStart)
+                    continue;
+
+                var localStart = segStart - pStart;
+                var localEnd = segEnd - pStart;
+                if (b.Allowed && localEnd - localStart < 1_000L)
+                    continue;
+
+                result.Add(new LocalBurstEntry(phaseId, localStart, localEnd, b.Allowed));
+                matchedAny = true;
+            }
+
+            if (!matchedAny && sliceIntervals.Count > 0)
+            {
+                var (phaseId, pStart, _) = sliceIntervals[^1];
+                var localStart = Math.Max(0L, b.StartMs - pStart);
+                var localEnd = Math.Max(localStart + 1L, b.EndMs - pStart);
+                result.Add(new LocalBurstEntry(phaseId, localStart, localEnd, b.Allowed));
             }
         }
 
-        if (graph is null && declaredByName.Count == 0)
-            return ([], []);
+        return result;
+    }
 
-        var observedValuesByVar = new Dictionary<string, List<string?>>(StringComparer.Ordinal);
-        foreach (var declaredName in declaredByName.Keys)
-            observedValuesByVar[declaredName] = [];
+    private static string RenderPhaseGroupScript(
+        string className,
+        PhaseGroup group,
+        List<LocalBurstEntry> localBursts,
+        List<ScheduledUse> scheduledMitigations)
+    {
+        var ownedSet = group.PhaseIds.ToHashSet(StringComparer.Ordinal);
+        var groupBursts = localBursts
+            .Where(b => ownedSet.Contains(b.PhaseId))
+            .OrderBy(static b => b.PhaseId, StringComparer.Ordinal)
+            .ThenBy(static b => b.StartMs)
+            .ToList();
 
-        if (graph is not null)
+        var groupMitigations = scheduledMitigations
+            .Where(m => ownedSet.Contains(m.PhaseId ?? "global"))
+            .ToList();
+
+        var sb = new StringBuilder(1024);
+        sb.AppendLine("using AEAssist4.CombatRoutine.Contracts;");
+        sb.AppendLine();
+        sb.AppendLine("namespace TimelineScripts;");
+        sb.AppendLine();
+        sb.AppendLine(CultureInfo.InvariantCulture, $"public sealed class {className} : ITimelineJobScript");
+        sb.AppendLine("{");
+        sb.AppendLine("    public void Configure(ITimelineJobPlan plan)");
+        sb.AppendLine("    {");
+
+        var phaseArgs = string.Join(", ", group.PhaseIds.Select(QuoteCSharpString));
+        sb.AppendLine(CultureInfo.InvariantCulture, $"        plan.Phases({phaseArgs});");
+
+        if (groupBursts.Count > 0)
         {
-            foreach (var phase in graph.Phases)
+            sb.AppendLine();
+            foreach (var b in groupBursts)
             {
-                foreach (var tr in phase.Transitions)
-                    CollectVariables(tr.Trigger, observedValuesByVar);
-                foreach (var sync in phase.SyncPoints)
-                    CollectVariables(sync.Trigger, observedValuesByVar);
+                var method = b.Allowed ? "AllowBurstWindow" : "HoldBurstWindow";
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"        plan.{method}({QuoteCSharpString(b.PhaseId)}, {b.StartMs}, {b.EndMs});");
             }
         }
 
-        if (observedValuesByVar.Count == 0)
-            return ([], []);
-
-        var variables = new List<TimelineVariableEntry>(observedValuesByVar.Count);
-        var rules = new List<JobRuleEntry>(observedValuesByVar.Count);
-        var phaseIds = graph is not null
-            ? graph.Phases.Select(static p => p.Id).ToHashSet(StringComparer.Ordinal)
-            : new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var name in observedValuesByVar.Keys.OrderBy(static n => n, StringComparer.Ordinal))
+        if (groupMitigations.Count > 0)
         {
-            // 约定：变量名 `done_<phaseId>` 在进入 `<phaseId>` 时置为 true。
-            string? targetPhaseId = null;
-            if (name.StartsWith("done_", StringComparison.Ordinal))
+            sb.AppendLine();
+            foreach (var m in groupMitigations)
             {
-                var candidate = name["done_".Length..];
-                if (phaseIds.Contains(candidate))
-                    targetPhaseId = candidate;
-            }
+                var noteText = string.IsNullOrWhiteSpace(m.Event.Name)
+                    ? $"{m.Event.Kind}/{m.Event.Severity}"
+                    : $"{m.Event.Name} ({m.Event.Kind}/{m.Event.Severity})";
 
-            TimelineVariableEntry varEntry;
-            if (declaredByName.TryGetValue(name, out var declared))
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"        plan.OnMechanic({QuoteCSharpString(m.Event.Id)}, TimelineAnchor.Impact, leadMs: {m.LeadMs}, windowMs: {DefaultMechanicWindowMs})");
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"            .Note({QuoteCSharpString(noteText)})");
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"            .UseCommand({QuoteCSharpString(m.Skill.Command)});");
+            }
+        }
+
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+        return sb.ToString();
+    }
+
+    private static string QuoteCSharpString(string value)
+    {
+        var sb = new StringBuilder(value.Length + 4);
+        sb.Append('"');
+        foreach (var ch in value)
+        {
+            switch (ch)
             {
-                varEntry = new TimelineVariableEntry
-                {
-                    Name = name,
-                    Kind = string.IsNullOrWhiteSpace(declared.Kind) ? "Bool" : declared.Kind,
-                    Default = declared.Default.ValueKind == JsonValueKind.Undefined
-                        ? DefaultJsonElementForKind(declared.Kind)
-                        : declared.Default.Clone(),
-                };
+                case '\\': sb.Append("\\\\"); break;
+                case '"': sb.Append("\\\""); break;
+                case '\r': sb.Append("\\r"); break;
+                case '\n': sb.Append("\\n"); break;
+                case '\t': sb.Append("\\t"); break;
+                default: sb.Append(ch); break;
+            }
+        }
+        sb.Append('"');
+        return sb.ToString();
+    }
+
+    private static string SanitizePascalIdentifier(string raw)
+    {
+        var sb = new StringBuilder(raw.Length);
+        var upperNext = true;
+        foreach (var ch in raw)
+        {
+            if (char.IsLetterOrDigit(ch))
+            {
+                sb.Append(upperNext ? char.ToUpperInvariant(ch) : ch);
+                upperNext = false;
             }
             else
             {
-                var inferredKind = targetPhaseId is not null
-                    ? "Bool"
-                    : InferVariableKind(observedValuesByVar[name]);
-                varEntry = new TimelineVariableEntry
-                {
-                    Name = name,
-                    Kind = inferredKind,
-                    Default = DefaultJsonElementForKind(inferredKind),
-                };
-            }
-
-            variables.Add(varEntry);
-
-            if (targetPhaseId is not null && string.Equals(varEntry.Kind, "Bool", StringComparison.OrdinalIgnoreCase))
-            {
-                var whenElement = JsonSerializer.SerializeToElement(new
-                {
-                    kind = "phase",
-                    fact = "PhaseId",
-                    op = "Equal",
-                    value = targetPhaseId,
-                });
-                var thenElement = JsonSerializer.SerializeToElement(new[]
-                {
-                    new
-                    {
-                        kind = "variable",
-                        name,
-                        valueKind = "Bool",
-                        value = true,
-                    },
-                });
-
-                rules.Add(new JobRuleEntry
-                {
-                    Id = $"set-{name}",
-                    When = whenElement,
-                    Then = thenElement,
-                    Repeat = "once",
-                    Origin = "auto",
-                    Locked = false,
-                });
+                upperNext = true;
             }
         }
 
-        return (variables, rules);
+        if (sb.Length == 0)
+            return "Phase";
+        if (char.IsDigit(sb[0]))
+            sb.Insert(0, 'P');
+        return sb.ToString();
     }
 
-    private static void CollectVariables(TimelinePhaseTrigger trigger, Dictionary<string, List<string?>> observed)
-    {
-        if (trigger.Kind == TimelinePhaseTriggerKind.Variable && !string.IsNullOrWhiteSpace(trigger.VariableName))
-        {
-            if (!observed.TryGetValue(trigger.VariableName, out var values))
-            {
-                values = [];
-                observed[trigger.VariableName] = values;
-            }
-            values.Add(trigger.VariableValue);
-        }
-
-        foreach (var child in trigger.Children)
-            CollectVariables(child, observed);
-    }
-
-    private static string InferVariableKind(List<string?> values)
-    {
-        var nonEmpty = values.Where(static v => !string.IsNullOrEmpty(v)).Select(static v => v!).ToList();
-        if (nonEmpty.Count == 0 || nonEmpty.All(static v => bool.TryParse(v, out _)))
-            return "Bool";
-        if (nonEmpty.All(static v => long.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out _)))
-            return "Int64";
-        if (nonEmpty.All(static v => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && double.IsFinite(d)))
-            return "FiniteDouble";
-        return "Utf8String";
-    }
-
-    private static JsonElement DefaultJsonElementForKind(string? kind) =>
-        (kind ?? "Bool") switch
-        {
-            "Int64" or "Int" or "DurationMs" => JsonSerializer.SerializeToElement(0L),
-            "FiniteDouble" or "Double" or "Float" => JsonSerializer.SerializeToElement(0.0),
-            "Utf8String" or "String" => JsonSerializer.SerializeToElement(string.Empty),
-            _ => JsonSerializer.SerializeToElement(false),
-        };
-
-    private static List<BurstPlanWindowEntry> ScheduleBursts(
+    private static (List<PhaseSlice> Slices, List<ScheduledBurst> Bursts) ScheduleBursts(
         TimelineSchedule schedule,
         JobProfileDocument profile,
         JobGenerationOptions options,
@@ -316,14 +430,14 @@ public static class JobTimelineGenerator
     {
         var bp = profile.BurstProfile;
         var lengthMs = schedule.LengthMs;
-        if (lengthMs <= bp.OpenerOffsetMs)
-            return [];
-
         var (slices, downtime) = ProjectTypicalPath(schedule);
+        if (lengthMs <= bp.OpenerOffsetMs)
+            return (slices, []);
+
         var fastKillMs = Math.Min(lengthMs, options.FastKillDurationMs ?? lengthMs);
         var medianKillMs = Math.Min(lengthMs, options.MedianKillDurationMs ?? lengthMs);
 
-        var windows = new List<BurstPlanWindowEntry>();
+        var windows = new List<ScheduledBurst>();
         var cursor = bp.OpenerOffsetMs;
         var lastEndMs = 0L;
 
@@ -353,19 +467,7 @@ public static class JobTimelineGenerator
                         var holdStart = Math.Max(lastEndMs, Math.Min(cursor, down.StartMs));
                         if (resumeT > holdStart)
                         {
-                            var (holdPhase, holdOffset) = MapToPhase(slices, holdStart);
-                            windows.Add(new BurstPlanWindowEntry
-                            {
-                                StartMs = holdStart,
-                                EndMs = resumeT,
-                                Mode = "forbidden",
-                                PhaseId = holdPhase,
-                                OffsetMs = holdOffset,
-                                Action = "hold-resume",
-                                Reason = insideDowntime ? "downtime-overlap" : "insufficient-uptime-before-downtime",
-                                Origin = "auto",
-                                Locked = false,
-                            });
+                            windows.Add(new ScheduledBurst(holdStart, resumeT, Allowed: false, IsMinor: false));
                             lastEndMs = resumeT;
                         }
 
@@ -375,7 +477,6 @@ public static class JobTimelineGenerator
                 }
             }
 
-            // 当前时刻可打爆发：计算截止时间（确保不与后续停手窗重叠）。
             var effectiveStart = Math.Max(lastEndMs, cursor);
             if (effectiveStart >= lengthMs)
                 break;
@@ -392,31 +493,18 @@ public static class JobTimelineGenerator
 
             if (effectiveEnd - effectiveStart >= 3_000L)
             {
-                var (burstPhase, burstOffset) = MapToPhase(slices, effectiveStart);
-                windows.Add(new BurstPlanWindowEntry
-                {
-                    StartMs = effectiveStart,
-                    EndMs = effectiveEnd,
-                    Mode = "allowed",
-                    PhaseId = burstPhase,
-                    OffsetMs = burstOffset,
-                    Action = "burst",
-                    Origin = "auto",
-                    Locked = false,
-                });
+                windows.Add(new ScheduledBurst(effectiveStart, effectiveEnd, Allowed: true, IsMinor: false));
                 lastEndMs = effectiveEnd;
             }
 
             cursor = effectiveStart + bp.CycleMs;
         }
 
-        // 小爆发：60s 职业在两次主爆发之间还有一个较短的开窗，只补位、不与主爆发/停手窗重叠。
-        ScheduleMinorBursts(bp, windows, slices, downtime, lengthMs);
+        ScheduleMinorBursts(bp, windows, downtime, lengthMs);
 
-        // 记录药水对齐与可选 FFLogs 实操样本对比说明。
-        var allowedCount = windows.Count(static w => w.Mode == "allowed");
-        var minorCount = windows.Count(static w => w.Action == "mini-burst");
-        var holdCount = windows.Count(static w => w.Mode == "forbidden");
+        var allowedCount = windows.Count(static w => w.Allowed);
+        var minorCount = windows.Count(static w => w.IsMinor);
+        var holdCount = windows.Count(static w => !w.Allowed);
         var potionMinutes = bp.PotionPreferredMinutes.Count > 0
             ? string.Join(",", bp.PotionPreferredMinutes)
             : "none";
@@ -426,23 +514,18 @@ public static class JobTimelineGenerator
         if (options.ObservedBurstCastMs is { Count: > 0 } observed)
         {
             var matched = windows
-                .Where(static w => w.Mode == "allowed")
+                .Where(static w => w.Allowed)
                 .Count(w => observed.Any(o => Math.Abs(o - w.StartMs) <= 5_000));
             claim += $" Matched {matched}/{observed.Count} observed FFLogs burst samples within 5000ms.";
         }
 
         evidence.Add(new EncounterEvidenceEntry("burst-schedule", claim));
-        return windows;
+        return (slices, windows);
     }
 
-    /// <summary>
-    /// 排小爆发窗：按 <see cref="BurstProfileSpec.MinorCycleMs"/> 在两次主爆发之间补一段较短的开窗，
-    /// 与主爆发窗、停手窗或不可选中时段重叠时直接跳过（运行时要求 burstPlan 窗口互不重叠）。
-    /// </summary>
     private static void ScheduleMinorBursts(
         BurstProfileSpec bp,
-        List<BurstPlanWindowEntry> windows,
-        List<PhaseSlice> slices,
+        List<ScheduledBurst> windows,
         List<TimelineInterval> downtime,
         long lengthMs)
     {
@@ -458,25 +541,13 @@ public static class JobTimelineGenerator
             if (downtime.Any(d => start < d.EndMs && end > d.StartMs))
                 continue;
 
-            var (phase, offset) = MapToPhase(slices, start);
-            windows.Add(new BurstPlanWindowEntry
-            {
-                StartMs = start,
-                EndMs = end,
-                Mode = "allowed",
-                PhaseId = phase,
-                OffsetMs = offset,
-                Action = "mini-burst",
-                Reason = "minor-cycle",
-                Origin = "auto",
-                Locked = false,
-            });
+            windows.Add(new ScheduledBurst(start, end, Allowed: true, IsMinor: true));
         }
 
         windows.Sort(static (left, right) => left.StartMs.CompareTo(right.StartMs));
     }
 
-    private static List<MitigationPlanEntry> ScheduleMitigations(
+    private static List<ScheduledUse> ScheduleMitigations(
         TimelineSchedule schedule,
         JobProfileDocument profile,
         List<EncounterEvidenceEntry> evidence,
@@ -526,7 +597,6 @@ public static class JobTimelineGenerator
                 unresolved,
                 requiredIfHigh: ev.Event.Severity >= TimelineEventSeverity.High && !profile.Role.Equals("Ranged", StringComparison.OrdinalIgnoreCase));
 
-            // 致死死刑且当前为坦克时尽量再叠第二层短减/无敌。
             if (assigned && ev.Event.Severity == TimelineEventSeverity.Lethal
                 && profile.Role.Equals("Tank", StringComparison.OrdinalIgnoreCase))
             {
@@ -541,7 +611,7 @@ public static class JobTimelineGenerator
             }
         }
 
-        // 3. 处理全屏团伤 / 多段 / 流血 / 分摊 / 分散（按威胁度降序优先分配核心团队减伤）。
+        // 3. 处理全屏团伤 / 多段 / 流血 / 分摊 / 分散。
         var partyEvents = allEvents
             .Where(static e => e.Event.Kind is TimelineEncounterEventKind.Raidwide
                 or TimelineEncounterEventKind.MultiHit
@@ -556,7 +626,6 @@ public static class JobTimelineGenerator
 
         foreach (var ev in partyEvents)
         {
-            // 若同阶段已有尚未失效的团队减伤覆盖该事件，且不是致死伤害，则不重复交减伤。
             if (ev.Event.Severity != TimelineEventSeverity.Lethal && IsAlreadyCoveredByPartyMit(ev, scheduled))
                 continue;
 
@@ -577,7 +646,7 @@ public static class JobTimelineGenerator
 
         scheduled.Sort(static (left, right) =>
         {
-            var cmp = string.CompareOrdinal(left.PhaseId ?? string.Empty, right.PhaseId ?? string.Empty);
+            var cmp = left.PhaseOrder.CompareTo(right.PhaseOrder);
             if (cmp != 0) return cmp;
             cmp = left.TriggerOffsetMs.CompareTo(right.TriggerOffsetMs);
             if (cmp != 0) return cmp;
@@ -585,31 +654,11 @@ public static class JobTimelineGenerator
             return cmp != 0 ? cmp : string.CompareOrdinal(left.Skill.Command, right.Skill.Command);
         });
 
-        var entries = new List<MitigationPlanEntry>(scheduled.Count);
-        for (var i = 0; i < scheduled.Count; i++)
-        {
-            var item = scheduled[i];
-            entries.Add(new MitigationPlanEntry
-            {
-                Id = $"mit-{i + 1}-{item.Event.Id}",
-                EventId = item.Event.Id,
-                PhaseId = item.PhaseId,
-                OffsetMs = item.Event.OffsetMs,
-                LeadMs = item.LeadMs,
-                Command = item.Skill.Command,
-                ActionKey = item.Skill.ActionKey,
-                Scope = item.Skill.Scope,
-                ExclusivityGroup = item.Skill.ExclusivityGroup,
-                Origin = "auto",
-                Locked = false,
-            });
-        }
-
         evidence.Add(new EncounterEvidenceEntry(
             "mitigation-schedule",
-            $"Scheduled {entries.Count} mitigation entries across {navigator.PhaseCount} phase(s) with shortest-path CD & exclusivity verification."));
+            $"Scheduled {scheduled.Count} mitigation watch(es) across {navigator.PhaseCount} phase(s) with shortest-path CD & exclusivity verification."));
 
-        return entries;
+        return scheduled;
     }
 
     private static bool TryScheduleSingleForEvent(
@@ -628,22 +677,20 @@ public static class JobTimelineGenerator
 
         foreach (var skill in candidateSkills)
         {
-            var lead = Math.Min(skill.LeadMs, target.Event.OffsetMs);
-            var triggerOffset = Math.Max(0L, target.Event.OffsetMs - lead);
+            // 按伤害命中时刻（ImpactAtMs）倒推提前量，避免长读条阶段浪费减伤持续时间。
+            var anchorMs = target.Event.ImpactAtMs;
+            var lead = Math.Min(skill.LeadMs, anchorMs);
+            var triggerOffset = Math.Max(0L, anchorMs - lead);
 
-            // 检查同一事件上是否已经排过同一个技能。
             if (scheduled.Any(u => u.Event.Id == target.Event.Id && u.Skill.Command == skill.Command))
                 continue;
 
-            // 1. 校验互斥组冲突（如战士摆脱与个人减伤）。
             if (HasExclusivityConflict(skill, target.PhaseId, triggerOffset, scheduled, navigator))
                 continue;
 
-            // 2. 校验阶段图全路径最短时间 CD 可达性（含乱序池双向）。
             if (!IsCooldownReachable(skill, target.PhaseId, triggerOffset, scheduled, navigator))
                 continue;
 
-            // 3. 计算覆盖分值：优先级 + 同阶段额外覆盖的高/中威胁事件数（偏好一段减伤罩住多段/连续伤害）。
             var extraCovered = 0;
             if (skill.Scope.Equals("party", StringComparison.OrdinalIgnoreCase))
             {
@@ -654,7 +701,7 @@ public static class JobTimelineGenerator
                         continue;
                     if (other.Event.Id == target.Event.Id)
                         continue;
-                    if (other.Event.OffsetMs >= triggerOffset && other.Event.OffsetMs <= coverEnd
+                    if (other.Event.ImpactAtMs >= triggerOffset && other.Event.ImpactAtMs <= coverEnd
                         && other.Event.Kind is TimelineEncounterEventKind.Raidwide or TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed)
                     {
                         extraCovered++;
@@ -680,12 +727,12 @@ public static class JobTimelineGenerator
                     $"uncovered-{target.Event.Id}",
                     "uncovered-high-severity",
                     $"No available mitigation for {target.Event.Severity} {target.Event.Kind} '{target.Event.Name ?? target.Event.Id}' ({target.PhaseId ?? "global"}@{target.Event.OffsetMs}ms).",
-                    "Left uncovered; consider co-healer/co-tank mitigation or manual lock."));
+                    "Left uncovered; consider co-healer/co-tank mitigation or manual script override."));
             }
             return false;
         }
 
-        scheduled.Add(new ScheduledUse(target.Event, target.PhaseId, bestTrigger, bestLead, bestSkill));
+        scheduled.Add(new ScheduledUse(target.Event, target.PhaseId, target.PhaseOrder, bestTrigger, bestLead, bestSkill));
         return true;
     }
 
@@ -697,8 +744,8 @@ public static class JobTimelineGenerator
                 continue;
             if (!use.Skill.Scope.Equals("party", StringComparison.OrdinalIgnoreCase))
                 continue;
-            if (use.TriggerOffsetMs <= target.Event.OffsetMs
-                && use.TriggerOffsetMs + use.Skill.DurationMs >= target.Event.OffsetMs + 500)
+            if (use.TriggerOffsetMs <= target.Event.ImpactAtMs
+                && use.TriggerOffsetMs + use.Skill.DurationMs >= target.Event.ImpactAtMs + 500)
             {
                 return true;
             }
@@ -750,13 +797,15 @@ public static class JobTimelineGenerator
         List<ScheduledUse> scheduled,
         PhaseGraphNavigator navigator)
     {
+        var candidateRecast = Validation.TimelineL3Validator.ResolveRecastGroup(candidate.Command);
         foreach (var existing in scheduled)
         {
-            if (!string.Equals(existing.Skill.Command, candidate.Command, StringComparison.Ordinal))
+            var sameCommand = string.Equals(existing.Skill.Command, candidate.Command, StringComparison.Ordinal);
+            var sameRecastGroup = candidateRecast is not null
+                && string.Equals(Validation.TimelineL3Validator.ResolveRecastGroup(existing.Skill.Command), candidateRecast, StringComparison.OrdinalIgnoreCase);
+            if (!sameCommand && !sameRecastGroup)
                 continue;
 
-            // 双向检查：若既有使用在前可达当前使用，间距必须 >= CooldownMs；
-            // 若当前使用在另一条路径上也可先于既有使用（例如乱序池 A<->B），反向间距也必须 >= CooldownMs！
             if (navigator.TryMinElapsedMs(existing.PhaseId, existing.TriggerOffsetMs, phaseId, triggerOffset, out var forwardGap)
                 && forwardGap < candidate.CooldownMs)
             {
@@ -790,6 +839,87 @@ public static class JobTimelineGenerator
         }
 
         return list;
+    }
+
+    /// <summary>沿典型路径推算战斗中的不可选中/免疫停手区间。</summary>
+    internal static List<TimelineInterval> TypicalDowntime(TimelineSchedule schedule) => ProjectTypicalPath(schedule).Downtime;
+
+    /// <summary>沿阶段图 BFS 推算各阶段名义起始绝对时刻（与 <c>TimelineScriptPlanExtractor</c> 保持同口径）。</summary>
+    internal static Dictionary<string, long> ComputeNominalPhaseStarts(TimelinePhaseGraph graph, long scheduleLengthMs)
+    {
+        var starts = new Dictionary<string, long>(StringComparer.Ordinal)
+        {
+            [graph.InitialPhaseId] = 0L,
+        };
+        var byId = new Dictionary<string, TimelinePhase>(graph.Phases.Count, StringComparer.Ordinal);
+        for (var i = 0; i < graph.Phases.Count; i++)
+            byId[graph.Phases[i].Id] = graph.Phases[i];
+
+        var queue = new Queue<string>();
+        queue.Enqueue(graph.InitialPhaseId);
+
+        while (queue.Count > 0)
+        {
+            var id = queue.Dequeue();
+            if (!byId.TryGetValue(id, out var phase))
+                continue;
+
+            var currentStart = starts[id];
+            var durationMs = EstimatePhaseDurationForBfs(phase);
+            for (var t = 0; t < phase.Transitions.Count; t++)
+            {
+                var tr = phase.Transitions[t];
+                if (starts.ContainsKey(tr.TargetPhaseId))
+                    continue;
+
+                var stepMs = phase.ExpectedDurationMs
+                    ?? (tr.Trigger.Kind == TimelinePhaseTriggerKind.Time && tr.Trigger.AtMs > 0
+                        ? tr.Trigger.AtMs
+                        : durationMs);
+                var nextStart = currentStart + stepMs;
+                if (scheduleLengthMs > 0)
+                    nextStart = Math.Min(scheduleLengthMs, nextStart);
+
+                starts[tr.TargetPhaseId] = nextStart;
+                queue.Enqueue(tr.TargetPhaseId);
+            }
+        }
+
+        return starts;
+    }
+
+    private static long EstimatePhaseDurationForBfs(TimelinePhase phase)
+    {
+        if (phase.ExpectedDurationMs is { } expectedMs)
+            return expectedMs;
+
+        var maxEvent = 0L;
+        for (var i = 0; i < phase.Events.Count; i++)
+        {
+            var ev = phase.Events[i];
+            var end = ev.OffsetMs + Math.Max(1_000L, ev.CastMs);
+            if (end > maxEvent)
+                maxEvent = end;
+        }
+
+        var maxWin = 0L;
+        for (var i = 0; i < phase.Windows.Count; i++)
+        {
+            var win = phase.Windows[i];
+            var end = win.OffsetMs + win.DurationMs;
+            if (end > maxWin)
+                maxWin = end;
+        }
+
+        var maxTime = 0L;
+        for (var i = 0; i < phase.Transitions.Count; i++)
+        {
+            var tr = phase.Transitions[i];
+            if (tr.Trigger.Kind == TimelinePhaseTriggerKind.Time && tr.Trigger.AtMs > maxTime)
+                maxTime = tr.Trigger.AtMs;
+        }
+
+        return Math.Max(1_000L, Math.Max(maxEvent, Math.Max(maxWin, maxTime)));
     }
 
     private static (List<PhaseSlice> Slices, List<TimelineInterval> Downtime) ProjectTypicalPath(TimelineSchedule schedule)
@@ -838,8 +968,6 @@ public static class JobTimelineGenerator
         return (slices, MergeIntervals(downtime));
     }
 
-    internal static List<TimelineInterval> TypicalDowntime(TimelineSchedule schedule) => ProjectTypicalPath(schedule).Downtime;
-
     private static long EstimateTypicalPhaseDuration(TimelinePhase phase, long remainingMs)
     {
         var maxEvent = phase.Events.Count > 0 ? phase.Events.Max(static e => e.OffsetMs + Math.Max(1_000L, e.CastMs)) : 0L;
@@ -851,19 +979,9 @@ public static class JobTimelineGenerator
             .Max();
 
         var est = Math.Max(maxEvent, Math.Max(maxWindow, timeTrans));
+        if (phase.ExpectedDurationMs is { } expectedMs)
+            est = Math.Max(est, expectedMs);
         return phase.Transitions.Count == 0 ? Math.Max(est, remainingMs) : Math.Max(est, 1_000L);
-    }
-
-    private static (string PhaseId, long OffsetMs) MapToPhase(List<PhaseSlice> slices, long absMs)
-    {
-        for (var i = 0; i < slices.Count; i++)
-        {
-            var s = slices[i];
-            if (absMs >= s.StartMs && absMs <= s.EndMs)
-                return (s.PhaseId, Math.Max(0L, absMs - s.StartMs));
-        }
-        var last = slices[^1];
-        return (last.PhaseId, Math.Max(0L, absMs - last.StartMs));
     }
 
     private static TimelineInterval? FindFirstOverlappingDowntime(
@@ -877,11 +995,10 @@ public static class JobTimelineGenerator
             var d = downtime[i];
             if (d.EndMs <= startMs)
                 continue;
-            if (d.StartMs < endMs || d.StartMs - startMs < minUptimeBeforeDowntimeMs)
-            {
-                if (d.StartMs < endMs)
-                    return d;
-            }
+            if (d.StartMs < endMs && d.StartMs - startMs < minUptimeBeforeDowntimeMs)
+                return d;
+            if (d.StartMs < endMs)
+                return d;
         }
         return null;
     }
@@ -911,11 +1028,15 @@ public static class JobTimelineGenerator
         return merged;
     }
 
+    private sealed record PhaseGroup(string PrimaryPhaseId, List<string> PhaseIds);
+    private sealed record ScheduledBurst(long StartMs, long EndMs, bool Allowed, bool IsMinor);
+    private sealed record LocalBurstEntry(string PhaseId, long StartMs, long EndMs, bool Allowed);
     private sealed record EventInPhase(TimelineEncounterEvent Event, string? PhaseId, int PhaseOrder);
     private sealed record PhaseSlice(string PhaseId, long StartMs, long EndMs);
     private sealed record ScheduledUse(
         TimelineEncounterEvent Event,
         string? PhaseId,
+        int PhaseOrder,
         long TriggerOffsetMs,
         long LeadMs,
         MitigationSkillSpec Skill);
@@ -957,7 +1078,6 @@ public static class JobTimelineGenerator
                     dist[i, j] = long.MaxValue;
             }
 
-            // 边 (u -> v) 的中间阶段耗时（不含 u 的自身阶段内剩余时间和 v 的目标偏移）。
             for (var u = 0; u < n; u++)
             {
                 foreach (var tr in graph.Phases[u].Transitions)
@@ -967,7 +1087,6 @@ public static class JobTimelineGenerator
                 }
             }
 
-            // Floyd-Warshall 求任意阶段对之间经过中间阶段的最小耗时。
             for (var k = 0; k < n; k++)
             {
                 for (var i = 0; i < n; i++)
@@ -1020,7 +1139,6 @@ public static class JobTimelineGenerator
                     return true;
                 }
 
-                // 若该阶段可通过环路重入，也计入环路最短时间。
                 if (_minInterPhaseMs[u, u] != long.MaxValue)
                 {
                     var tail = Math.Max(0L, _minPhaseDurations[u] - fromOffsetMs);
@@ -1046,7 +1164,6 @@ public static class JobTimelineGenerator
 
         private static long ComputeMinDuration(TimelinePhase phase)
         {
-            // 可跳过尾巴不能为下一阶段提供保证可用的冷却时间。
             var maxEvent = phase.Events.Where(static e => !e.Skippable).Select(static e => e.OffsetMs).DefaultIfEmpty().Max();
             var maxWin = phase.Windows.Count > 0 ? phase.Windows.Max(static w => w.OffsetMs + w.DurationMs) : 0L;
             var firstTime = phase.Transitions
@@ -1054,10 +1171,12 @@ public static class JobTimelineGenerator
                 .Select(static t => t.Trigger.AtMs)
                 .DefaultIfEmpty(long.MaxValue)
                 .Min();
-            // 固定时间边是最迟离场上限，不给更早的读条/退场路径额外加时。
             if (firstTime != long.MaxValue && phase.Transitions.All(static t => t.Trigger.Kind == TimelinePhaseTriggerKind.Time))
                 return firstTime;
-            return Math.Min(firstTime, Math.Max(maxEvent, maxWin));
+            var structural = Math.Max(maxEvent, maxWin);
+            if (phase.ExpectedDurationMs is { } expectedMs)
+                structural = Math.Max(structural, expectedMs);
+            return Math.Min(firstTime, structural);
         }
     }
 }

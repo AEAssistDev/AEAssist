@@ -9,8 +9,15 @@ namespace AEAssist4.Timeline.Validator.Validation;
 public sealed record ReplayOracle(int EncounterId, string[] Fights, Dictionary<long, uint> DataIds, ReplayBoundary[] Boundaries,
     string[]? Holdout = null, string[]? Confirmation = null);
 
-/// <summary>开场、指定读条，或该读条前某个演员最后一次不可选中。</summary>
-public sealed record ReplayBoundary(string Phase, uint Cast = 0, long? Retirement = null, uint? Recovery = null);
+/// <summary>开场、指定读条/效果，或该边界前某个演员最后一次不可选中；支持 <c>Pool</c> 乱序池组与 <c>Optional</c> 快杀可选跳过。</summary>
+public sealed record ReplayBoundary(
+    string Phase,
+    uint Cast = 0,
+    long? Retirement = null,
+    uint? Recovery = null,
+    string? Pool = null,
+    uint Effect = 0,
+    bool Optional = false);
 
 /// <summary>首次进入时刻和当时的阶段时钟（恢复路径可以非零）。</summary>
 public sealed record ReplayVisit(string Phase, long AtMs, long ElapsedMs);
@@ -18,7 +25,7 @@ public sealed record ReplayVisit(string Phase, long AtMs, long ElapsedMs);
 /// <summary>同场日志中完整的期望/实际轨迹。</summary>
 public sealed record ReplayResult(string Fight, ReplayVisit[] Expected, ReplayVisit[] Actual, bool Passed);
 
-/// <summary>按原始时间戳将 NPC 读条边沿、HP 和可选中变化投影到真实阶段追踪器。</summary>
+/// <summary>按原始时间戳将 NPC 读条边沿、动作效果、状态变化、HP 与可选中变化投影到真实阶段追踪器。</summary>
 public static class EncounterReplay
 {
     private const int ToleranceMs = 500;
@@ -64,38 +71,132 @@ public static class EncounterReplay
     public static ReplayResult Replay(TimelinePhaseGraph graph, ReplayOracle oracle, FflogsCachedFightBundle fight, uint drop = 0)
     {
         if (fight.EncounterId != oracle.EncounterId || !fight.Kill || fight.DurationMs <= 0
-            || oracle.Boundaries is not { Length: > 1 } || oracle.Boundaries[0].Cast != 0 || oracle.DataIds is null)
+            || oracle.Boundaries is not { Length: > 1 } || (oracle.Boundaries[0].Cast != 0 || oracle.Boundaries[0].Effect != 0)
+            || oracle.DataIds is null)
             throw new FormatException("Invalid replay oracle or kill.");
         var actors = fight.Actors.Where(a => a.Type is "NPC" or "Boss" && a.Id > 0).ToDictionary(a => a.Id, a => a.GameId);
         var events = fight.Events.Where(e => e.Timestamp >= fight.StartTime && e.Timestamp <= fight.EndTime)
             .OrderBy(e => e.Timestamp).ToArray();
         var casts = events.Where(e => e.Type == "begincast" && actors.ContainsKey(e.SourceId ?? 0)).ToArray();
+        var effects = events.Where(e => e.Type == "cast" && actors.ContainsKey(e.SourceId ?? 0)).ToArray();
         var suppressed = drop == 0 ? null : casts.First(e => e.ResolvedAbilityId == drop);
         var expected = new List<ReplayVisit>();
         long previous = -1;
-        foreach (var b in oracle.Boundaries)
+
+        for (var bIdx = 0; bIdx < oracle.Boundaries.Length; bIdx++)
         {
-            var anchor = b.Cast == 0 ? null : casts.First(e => e.ResolvedAbilityId == b.Cast && e.Timestamp - fight.StartTime > previous);
+            var b = oracle.Boundaries[bIdx];
+            if (!string.IsNullOrWhiteSpace(b.Pool))
+            {
+                var poolName = b.Pool!.Trim();
+                var poolEnd = bIdx;
+                while (poolEnd + 1 < oracle.Boundaries.Length
+                    && string.Equals(oracle.Boundaries[poolEnd + 1].Pool?.Trim(), poolName, StringComparison.Ordinal))
+                {
+                    poolEnd++;
+                }
+
+                var poolVisits = new List<(int Index, string Phase, long AtMs, long ElapsedMs)>();
+                for (var p = bIdx; p <= poolEnd; p++)
+                {
+                    var pb = oracle.Boundaries[p];
+                    if (!TryResolveBoundary(pb, previous, out var atMs, out var elapsedMs))
+                        continue;
+                    if (atMs <= previous)
+                        throw new FormatException($"Out of order oracle pool boundary: {pb.Phase}");
+                    poolVisits.Add((p, pb.Phase, atMs, elapsedMs));
+                }
+
+                poolVisits.Sort(static (left, right) =>
+                {
+                    var cmp = left.AtMs.CompareTo(right.AtMs);
+                    return cmp != 0 ? cmp : left.Index.CompareTo(right.Index);
+                });
+
+                foreach (var pv in poolVisits)
+                {
+                    expected.Add(new(pv.Phase, pv.AtMs, pv.ElapsedMs));
+                    previous = pv.AtMs;
+                }
+
+                bIdx = poolEnd;
+                continue;
+            }
+
+            if (!TryResolveBoundary(b, previous, out var resolvedAtMs, out var resolvedElapsedMs))
+                continue;
+            if (resolvedAtMs <= previous)
+                throw new FormatException($"Out of order oracle boundary: {b.Phase}");
+            previous = resolvedAtMs;
+            expected.Add(new(b.Phase, resolvedAtMs, resolvedElapsedMs));
+        }
+
+        bool TryResolveBoundary(ReplayBoundary boundary, long afterRelMs, out long atMs, out long elapsedMs)
+        {
+            atMs = 0;
+            elapsedMs = 0;
+            FflogsEncounterEvent? anchor = null;
+            if (boundary.Effect != 0)
+            {
+                anchor = effects.FirstOrDefault(e => e.ResolvedAbilityId == boundary.Effect && e.Timestamp - fight.StartTime > afterRelMs);
+                if (anchor is null)
+                {
+                    if (boundary.Optional)
+                        return false;
+                    throw new FormatException($"Missing boundary '{boundary.Phase}' effect {boundary.Effect} after {afterRelMs}ms.");
+                }
+            }
+            else if (boundary.Cast != 0)
+            {
+                anchor = casts.FirstOrDefault(e => e.ResolvedAbilityId == boundary.Cast && e.Timestamp - fight.StartTime > afterRelMs);
+                if (anchor is null)
+                {
+                    if (boundary.Optional)
+                        return false;
+                    throw new FormatException($"Missing boundary '{boundary.Phase}' cast {boundary.Cast} after {afterRelMs}ms.");
+                }
+            }
+
             var t = anchor?.Timestamp ?? fight.StartTime;
             long elapsed = 0;
-            if (b.Retirement is { } id)
-                t = events.Last(e => e.Timestamp < t && e.Type == "targetabilityupdate" && e.Targetable == 0
-                    && actors.GetValueOrDefault(e.TargetId ?? 0) == id).Timestamp;
-            else if (anchor is not null && ReferenceEquals(anchor, suppressed) && b.Recovery is { } backup)
+            if (boundary.Retirement is { } id)
             {
-                t = casts.First(e => e.Timestamp > anchor.Timestamp && e.ResolvedAbilityId == backup).Timestamp;
+                var retire = events.LastOrDefault(e => e.Timestamp < t && e.Type == "targetabilityupdate" && e.Targetable == 0
+                    && actors.GetValueOrDefault(e.TargetId ?? 0) == id);
+                if (retire is null)
+                {
+                    if (boundary.Optional)
+                        return false;
+                    throw new FormatException($"Missing retirement of {id} for boundary '{boundary.Phase}'.");
+                }
+                t = retire.Timestamp;
+            }
+            else if (anchor is not null && ReferenceEquals(anchor, suppressed) && boundary.Recovery is { } backup)
+            {
+                var rec = casts.FirstOrDefault(e => e.Timestamp > anchor.Timestamp && e.ResolvedAbilityId == backup);
+                if (rec is null)
+                {
+                    if (boundary.Optional)
+                        return false;
+                    throw new FormatException($"Missing recovery cast {backup} for boundary '{boundary.Phase}'.");
+                }
+                t = rec.Timestamp;
                 elapsed = t - anchor.Timestamp;
             }
-            if (t - fight.StartTime <= previous)
-                throw new FormatException($"Out of order oracle boundary: {b.Phase}");
-            previous = t - fight.StartTime;
-            expected.Add(new(b.Phase, previous, elapsed));
+
+            atMs = t - fight.StartTime;
+            elapsedMs = elapsed;
+            return true;
         }
 
         var tracker = new EncounterPhaseTracker();
         tracker.SetGraph(graph);
         var actual = new List<ReplayVisit>();
         var entities = new Dictionary<(long Id, long Instance), EntitySnapshot>();
+        var activeStatuses = new Dictionary<(ulong TargetObjectId, uint StatusId), StatusSnapshot>();
+        var frameEvents = new List<CombatEvent>();
+        ulong seqCounter = 0;
+
         Tick(0);
         long lastMs = 0;
         foreach (var group in events.GroupBy(e => e.Timestamp))
@@ -111,6 +212,49 @@ public static class EncounterReplay
                 changed |= Update(e.SourceId, e.SourceInstance, e.ResolvedSourceHp, e.ResolvedSourceMaxHp, null, cast);
                 changed |= Update(e.TargetId, e.TargetInstance, e.ResolvedTargetHp, e.ResolvedTargetMaxHp,
                     e.Type == "targetabilityupdate" && e.Targetable.HasValue ? e.Targetable == 1 : null, 0);
+
+                if (e.Type == "cast" && e.ResolvedAbilityId > 0 && e.SourceId is { } castSrc
+                    && EnsureEntity(castSrc, e.SourceInstance, out var castSrcObjId))
+                {
+                    ulong? castTgtObjId = e.TargetId is { } cTid && EnsureEntity(cTid, e.TargetInstance, out var resolvedTgt)
+                        ? resolvedTgt
+                        : null;
+                    frameEvents.Add(new CombatEvent(
+                        CombatEventKind.ActionEffect,
+                        castSrcObjId,
+                        e.ResolvedAbilityId,
+                        at + 1000,
+                        (ushort)frameEvents.Count,
+                        ++seqCounter,
+                        castTgtObjId));
+                    changed = true;
+                }
+                else if (e.Type is "applybuff" or "removebuff" && e.ResolvedAbilityId > 0)
+                {
+                    var targetActorId = e.TargetId ?? e.SourceId;
+                    if (targetActorId is { } tgtId && EnsureEntity(tgtId, e.TargetInstance ?? e.SourceInstance, out var tgtObjId))
+                    {
+                        ulong? srcObjId = e.SourceId is { } sid && EnsureEntity(sid, e.SourceInstance, out var resolvedSrc)
+                            ? resolvedSrc
+                            : null;
+                        var gained = string.Equals(e.Type, "applybuff", StringComparison.OrdinalIgnoreCase);
+                        frameEvents.Add(new CombatEvent(
+                            gained ? CombatEventKind.StatusApplied : CombatEventKind.StatusRemoved,
+                            srcObjId ?? tgtObjId,
+                            e.ResolvedAbilityId,
+                            at + 1000,
+                            (ushort)frameEvents.Count,
+                            ++seqCounter,
+                            tgtObjId,
+                            AuxiliaryValue: gained ? 1u : 0u));
+
+                        if (gained)
+                            activeStatuses[(tgtObjId, e.ResolvedAbilityId)] = new StatusSnapshot(tgtObjId, e.ResolvedAbilityId, srcObjId, null, 1);
+                        else
+                            activeStatuses.Remove((tgtObjId, e.ResolvedAbilityId));
+                        changed = true;
+                    }
+                }
             }
             if (changed)
                 Tick(lastMs = at);
@@ -123,20 +267,34 @@ public static class EncounterReplay
             && Math.Abs(pair.First.ElapsedMs - pair.Second.ElapsedMs) <= ToleranceMs);
         return new($"{fight.ReportCode}:{fight.FightId}", [.. expected], [.. actual], passed);
 
-        bool Update(long? id, long? instance, long? hp, long? max, bool? targetable, uint cast)
+        bool EnsureEntity(long actorId, long? instance, out ulong objectId)
         {
-            if (id is not { } actor || !actors.TryGetValue(actor, out var game))
-                return false;
-            var key = (actor, instance ?? 1);
-            if (!entities.TryGetValue(key, out var s))
+            if (!actors.TryGetValue(actorId, out var game))
             {
-                s = default(EntitySnapshot) with
+                objectId = 0;
+                return false;
+            }
+            var key = (actorId, instance ?? 1);
+            if (!entities.TryGetValue(key, out var existing))
+            {
+                existing = default(EntitySnapshot) with
                 {
                     ObjectId = (ulong)entities.Count + 1, DataId = oracle.DataIds.GetValueOrDefault(game),
                     Category = CombatEntityCategory.Hostile, IsHostile = true, IsCasting = false,
                     IsBoss = oracle.DataIds.ContainsKey(game), IsDead = false, InCombat = true,
                 };
+                entities[key] = existing;
             }
+            objectId = existing.ObjectId;
+            return true;
+        }
+
+        bool Update(long? id, long? instance, long? hp, long? max, bool? targetable, uint cast)
+        {
+            if (id is not { } actor || !EnsureEntity(actor, instance, out _))
+                return false;
+            var key = (actor, instance ?? 1);
+            var s = entities[key];
             if (hp is >= 0 && max is > 0 && hp <= max)
                 s = s with { CurrentHp = checked((uint)hp), MaxHp = checked((uint)max) };
             if (targetable.HasValue)
@@ -156,10 +314,17 @@ public static class EncounterReplay
                 Header = new CombatFrameHeader(ms + 1000, 1, 1),
                 Encounter = new EncounterSnapshot(true, ms, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
                 Entities = entities.Values.ToArray(),
+                Statuses = activeStatuses.Values.ToArray(),
+                Events = new CombatEventBatch(
+                    ms + 1000,
+                    ms + 1000,
+                    new EventLoss(EventLossKind.Complete, null),
+                    frameEvents.ToArray()),
             };
             var state = tracker.Tick(in frame);
             if (state.PhaseId is { } phase && (actual.Count == 0 || actual[^1].Phase != phase || state.TransitionCount >= actual.Count))
                 actual.Add(new(phase, ms, state.PhaseElapsedMs));
+            frameEvents.Clear();
             // 日志只能证明读条开始，不能把结算伪造成开始，也不能无限持有上次读条。
             foreach (var (key, s) in entities)
                 if (s.IsCasting == true)

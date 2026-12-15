@@ -41,6 +41,14 @@ public sealed partial class SimulatedCombatWorld
     private int _phaseKnownActorCount;
     private readonly (ulong ObjectId, bool Targetable)[] _phaseTargetability = new (ulong, bool)[EntityCapacity];
     private int _phaseTargetabilityCount;
+    private readonly Dictionary<TimelinePhaseTrigger, int> _phaseTriggerCounts = new();
+    private readonly List<TimelinePhaseTrigger> _phaseCountedTriggers = [];
+    private readonly HashSet<(ulong Actor, uint Action)> _phaseActiveCasts = new(EntityCapacity);
+    private readonly Dictionary<ulong, (uint DataId, uint? BattleNpcNameId)> _phaseSeenActors = new(EntityCapacity);
+    private Dictionary<(ulong TargetObjectId, uint StatusId), uint> _phasePrevStatuses = new(EntityCapacity);
+    private Dictionary<(ulong TargetObjectId, uint StatusId), uint> _phaseCurrStatuses = new(EntityCapacity);
+    private readonly HashSet<ulong> _phaseStatusDedup = new(64);
+    private ulong _phaseObservedEventSequence;
 
     /// <summary>当前所处的阶段 ID；未配置阶段图时为 null。</summary>
     public string? CurrentPhaseId =>
@@ -141,7 +149,9 @@ public sealed partial class SimulatedCombatWorld
             var initialIdx = FindPhaseIndex(graph, graph.InitialPhaseId);
             if (initialIdx >= 0)
                 EnterPhase(graph, initialIdx, _clock.ElapsedMs, scheduleEvents: false);
+            PopulatePhaseCurrentStatuses();
             RefreshPhaseEntityCaches();
+            AdvancePhaseObservedEventWatermark();
         }
 
         ApplyWindow(_schedule.WindowAt(_clock.ElapsedMs) | ActivePhaseGlobalWindowAt(_clock.ElapsedMs));
@@ -745,6 +755,16 @@ public sealed partial class SimulatedCombatWorld
                         _statuses[index].TargetObjectId, remainingMs: null);
                 }
 
+                if (_statuses[index].SourceObjectId != _player.ObjectId || _statuses[index].TargetObjectId != _player.ObjectId)
+                {
+                    EmitFrameEvent(
+                        CombatEventKind.StatusRemoved,
+                        _statuses[index].SourceObjectId ?? 0UL,
+                        _statuses[index].StatusId,
+                        _statuses[index].TargetObjectId,
+                        _statuses[index].Stacks is > 0 ? _statuses[index].Stacks!.Value : 1u);
+                }
+
                 continue;
             }
             if (kept != index)
@@ -845,17 +865,27 @@ public sealed partial class SimulatedCombatWorld
         _phaseWindowCount = 0;
         _phaseKnownActorCount = 0;
         _phaseTargetabilityCount = 0;
+        _phaseTriggerCounts.Clear();
+        _phaseCountedTriggers.Clear();
+        _phaseActiveCasts.Clear();
+        _phaseSeenActors.Clear();
+        _phasePrevStatuses.Clear();
+        _phaseCurrStatuses.Clear();
+        _phaseStatusDedup.Clear();
+        _phaseObservedEventSequence = 0;
         Array.Clear(_phaseSyncFired);
     }
 
-    private void EnterPhase(TimelinePhaseGraph graph, int phaseIndex, long atMs, bool scheduleEvents)
+    private void EnterPhase(TimelinePhaseGraph graph, int phaseIndex, long atMs, bool scheduleEvents, long entryOffsetMs = 0)
     {
         _phaseIndex = phaseIndex;
         _phaseStartMs = atMs;
-        _phaseClockOffsetMs = 0;
+        _phaseClockOffsetMs = entryOffsetMs;
         Array.Clear(_phaseSyncFired);
+        _phaseSeenActors.Clear();
 
         var phase = graph.Phases[phaseIndex];
+        RebuildPhaseCountedTriggers(phase);
         _phaseWindowCount = 0;
         var limit = Math.Min(phase.Windows.Count, _phaseWindows.Length);
         for (var index = 0; index < limit; index++)
@@ -870,6 +900,25 @@ public sealed partial class SimulatedCombatWorld
 
         if (scheduleEvents)
             ScheduleCurrentPhaseEvents();
+    }
+
+    private void RebuildPhaseCountedTriggers(TimelinePhase phase)
+    {
+        _phaseTriggerCounts.Clear();
+        _phaseCountedTriggers.Clear();
+
+        for (var i = 0; i < phase.Transitions.Count; i++)
+            Register(phase.Transitions[i].Trigger);
+        for (var i = 0; i < phase.SyncPoints.Count; i++)
+            Register(phase.SyncPoints[i].Trigger);
+
+        void Register(TimelinePhaseTrigger trigger)
+        {
+            if (IsPhaseCountedKind(trigger.Kind) && trigger.Occurrence > 1 && _phaseTriggerCounts.TryAdd(trigger, 0))
+                _phaseCountedTriggers.Add(trigger);
+            for (var c = 0; c < trigger.Children.Count; c++)
+                Register(trigger.Children[c]);
+        }
     }
 
     private void ScheduleCurrentPhaseEvents()
@@ -902,6 +951,13 @@ public sealed partial class SimulatedCombatWorld
     {
         var phase = graph.Phases[_phaseIndex];
         var elapsed = Math.Max(0L, (toMs - _phaseStartMs) + _phaseClockOffsetMs);
+        PopulatePhaseCurrentStatuses();
+
+        for (var index = 0; index < _phaseCountedTriggers.Count; index++)
+        {
+            var counted = _phaseCountedTriggers[index];
+            _phaseTriggerCounts[counted] += ObservePhaseCountedTrigger(counted);
+        }
 
         // 按 Priority 降序、声明顺序竞争（FirstWins，无分配扫描）。
         var bestIdx = -1;
@@ -927,10 +983,11 @@ public sealed partial class SimulatedCombatWorld
 
         if (bestIdx >= 0)
         {
+            var entryOffsetMs = phase.Transitions[bestIdx].EntryOffsetMs;
             _phaseTransitionCount++;
-            EnterPhase(graph, bestTargetIndex, toMs, scheduleEvents: true);
+            EnterPhase(graph, bestTargetIndex, toMs, scheduleEvents: true, entryOffsetMs);
             phase = graph.Phases[_phaseIndex];
-            elapsed = 0;
+            elapsed = entryOffsetMs;
         }
 
         for (var index = 0; index < phase.SyncPoints.Count && index < _phaseSyncFired.Length; index++)
@@ -950,6 +1007,7 @@ public sealed partial class SimulatedCombatWorld
             }
         }
 
+        AdvancePhaseObservedEventWatermark();
         RefreshPhaseEntityCaches();
     }
 
@@ -964,11 +1022,7 @@ public sealed partial class SimulatedCombatWorld
                 for (var index = 0; index < _entityCount; index++)
                 {
                     var snapshot = _entities[index].Snapshot;
-                    if (snapshot.Category != CombatEntityCategory.Hostile)
-                        continue;
-                    if (trigger.EntityDataId is { } dId && snapshot.DataId != dId)
-                        continue;
-                    if (trigger.BnpcNameId is { } bId && snapshot.BattleNpcNameId != bId)
+                    if (!MatchesPhaseEntityFilter(in snapshot, trigger.EntityDataId, trigger.BnpcNameId, defaultBossOnly: true))
                         continue;
                     if (snapshot.CurrentHp is { } cur && snapshot.MaxHp is > 0 and { } max)
                     {
@@ -979,15 +1033,16 @@ public sealed partial class SimulatedCombatWorld
                 return false;
 
             case TimelinePhaseTriggerKind.AbilityCast:
-                for (var index = 0; index < _entityCount; index++)
-                {
-                    var snapshot = _entities[index].Snapshot;
-                    if (snapshot.IsCasting == true && snapshot.CastActionId == trigger.ActionId
-                        && (trigger.EntityDataId is null || snapshot.DataId == trigger.EntityDataId)
-                        && (trigger.BnpcNameId is null || snapshot.BattleNpcNameId == trigger.BnpcNameId))
-                        return true;
-                }
-                return false;
+            case TimelinePhaseTriggerKind.ActionEffect:
+            case TimelinePhaseTriggerKind.StatusChanged:
+            case TimelinePhaseTriggerKind.Headmarker:
+            case TimelinePhaseTriggerKind.Tether:
+            case TimelinePhaseTriggerKind.MapEffect:
+            case TimelinePhaseTriggerKind.DirectorUpdate:
+            case TimelinePhaseTriggerKind.ActionTimeline:
+                return trigger.Occurrence > 1
+                    ? _phaseTriggerCounts[trigger] >= trigger.Occurrence
+                    : ObservePhaseCountedTrigger(trigger) > 0;
 
             case TimelinePhaseTriggerKind.ActorSpawn:
                 for (var index = 0; index < _entityCount; index++)
@@ -1002,19 +1057,34 @@ public sealed partial class SimulatedCombatWorld
                 }
                 return false;
 
+            case TimelinePhaseTriggerKind.ActorDespawn:
+                return EvaluatePhaseActorDespawn(trigger);
+
             case TimelinePhaseTriggerKind.TargetableChanged:
                 for (var index = 0; index < _entityCount; index++)
                 {
                     var snapshot = _entities[index].Snapshot;
-                    if (trigger.EntityDataId is { } dId && snapshot.DataId != dId)
-                        continue;
-                    if (trigger.BnpcNameId is { } bId && snapshot.BattleNpcNameId != bId)
+                    if (!MatchesPhaseEntityFilter(in snapshot, trigger.EntityDataId, trigger.BnpcNameId, defaultBossOnly: false))
                         continue;
                     if (snapshot.IsTargetable is { } cur
                         && TryGetPrevPhaseTargetable(snapshot.ObjectId, out var prev)
                         && prev != cur
                         && cur == trigger.Targetable)
                         return true;
+                }
+                return false;
+
+            case TimelinePhaseTriggerKind.VoiceLine:
+                if (trigger.YellId is { } yellId)
+                {
+                    for (var index = 0; index < _pendingFrameEventCount; index++)
+                    {
+                        ref readonly var ev = ref _pendingFrameEvents[index];
+                        if (ev.SourceSequence > _phaseObservedEventSequence
+                            && ev.Kind == CombatEventKind.NpcYell
+                            && ev.ActionId == yellId)
+                            return true;
+                    }
                 }
                 return false;
 
@@ -1027,6 +1097,8 @@ public sealed partial class SimulatedCombatWorld
                 return false;
 
             case TimelinePhaseTriggerKind.All:
+                if (trigger.Children.Count == 2 && TryMatchPhaseRetirement(trigger.Children[0], trigger.Children[1], out var retired))
+                    return retired;
                 if (trigger.Children.Count == 0)
                     return false;
                 for (var index = 0; index < trigger.Children.Count; index++)
@@ -1038,6 +1110,383 @@ public sealed partial class SimulatedCombatWorld
 
             default:
                 return false;
+        }
+    }
+
+    private bool EvaluatePhaseActorDespawn(TimelinePhaseTrigger trigger)
+    {
+        if (!trigger.AllCleared)
+        {
+            foreach (var (objectId, info) in _phaseSeenActors)
+            {
+                if (trigger.NameId != 0 && info.BattleNpcNameId != trigger.NameId)
+                    continue;
+                if (trigger.EntityDataId is { } dataId && info.DataId != dataId)
+                    continue;
+                var entityIndex = IndexOfEntity(objectId);
+                if (entityIndex < 0 || _entities[entityIndex].Snapshot.IsDead == true)
+                    return true;
+            }
+            return false;
+        }
+
+        var seenAny = false;
+        foreach (var (_, info) in _phaseSeenActors)
+        {
+            if (trigger.NameId != 0 && info.BattleNpcNameId != trigger.NameId)
+                continue;
+            if (trigger.EntityDataId is { } dataId && info.DataId != dataId)
+                continue;
+            seenAny = true;
+            break;
+        }
+        if (!seenAny)
+            return false;
+
+        for (var index = 0; index < _entityCount; index++)
+        {
+            var snapshot = _entities[index].Snapshot;
+            if (snapshot.IsDead == true)
+                continue;
+            if (trigger.NameId != 0 && snapshot.BattleNpcNameId != trigger.NameId)
+                continue;
+            if (trigger.EntityDataId is { } dataId && snapshot.DataId != dataId)
+                continue;
+            return false;
+        }
+        return true;
+    }
+
+    private bool TryMatchPhaseRetirement(TimelinePhaseTrigger hp, TimelinePhaseTrigger edge, out bool retired)
+    {
+        retired = false;
+        if (hp.Kind == TimelinePhaseTriggerKind.TargetableChanged)
+            (hp, edge) = (edge, hp);
+        if (hp.Kind != TimelinePhaseTriggerKind.HpBelow || edge.Kind != TimelinePhaseTriggerKind.TargetableChanged || edge.Targetable
+            || hp.EntityDataId != edge.EntityDataId || hp.BnpcNameId != edge.BnpcNameId
+            || (hp.EntityDataId is null && hp.BnpcNameId is null))
+            return false;
+        for (var index = 0; index < _entityCount; index++)
+        {
+            var snapshot = _entities[index].Snapshot;
+            if (snapshot.IsTargetable == false
+                && MatchesPhaseEntityFilter(in snapshot, hp.EntityDataId, hp.BnpcNameId, defaultBossOnly: false)
+                && snapshot.MaxHp is > 0 and var max && snapshot.CurrentHp is { } current
+                && (current * 100.0) / max < hp.HpPercent
+                && TryGetPrevPhaseTargetable(snapshot.ObjectId, out var prev) && prev)
+            {
+                retired = true;
+                break;
+            }
+        }
+        return true;
+    }
+
+    private static bool IsPhaseCountedKind(TimelinePhaseTriggerKind kind) => kind is
+        TimelinePhaseTriggerKind.AbilityCast
+        or TimelinePhaseTriggerKind.ActionEffect
+        or TimelinePhaseTriggerKind.StatusChanged
+        or TimelinePhaseTriggerKind.Headmarker
+        or TimelinePhaseTriggerKind.Tether
+        or TimelinePhaseTriggerKind.MapEffect
+        or TimelinePhaseTriggerKind.DirectorUpdate
+        or TimelinePhaseTriggerKind.ActionTimeline;
+
+    private int ObservePhaseCountedTrigger(TimelinePhaseTrigger trigger) => trigger.Kind switch
+    {
+        TimelinePhaseTriggerKind.AbilityCast => ObservePhaseAbilityCast(trigger),
+        TimelinePhaseTriggerKind.ActionEffect => ObservePhaseActionEffect(trigger),
+        TimelinePhaseTriggerKind.StatusChanged => ObservePhaseStatusChanged(trigger),
+        TimelinePhaseTriggerKind.Headmarker => ObservePhaseHeadmarker(trigger),
+        TimelinePhaseTriggerKind.Tether => ObservePhaseTether(trigger),
+        TimelinePhaseTriggerKind.MapEffect => ObservePhaseMapEffect(trigger),
+        TimelinePhaseTriggerKind.DirectorUpdate => ObservePhaseDirectorUpdate(trigger),
+        TimelinePhaseTriggerKind.ActionTimeline => ObservePhaseActionTimeline(trigger),
+        _ => 0,
+    };
+
+    private int ObservePhaseAbilityCast(TimelinePhaseTrigger trigger)
+    {
+        if (trigger.CastStage == TimelineCastStage.Finish)
+        {
+            var finished = 0;
+            for (var index = 0; index < _pendingFrameEventCount; index++)
+            {
+                ref readonly var ev = ref _pendingFrameEvents[index];
+                if (ev.SourceSequence > _phaseObservedEventSequence
+                    && ev.Kind == CombatEventKind.CastFinished
+                    && ev.ActionId == trigger.ActionId
+                    && MatchesPhaseActorFilter(ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    finished++;
+            }
+            return finished;
+        }
+
+        var observed = 0;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence > _phaseObservedEventSequence
+                && ev.Kind == CombatEventKind.CastStarted
+                && ev.ActionId == trigger.ActionId
+                && MatchesPhaseActorFilter(ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+
+        for (var index = 0; index < _entityCount; index++)
+        {
+            var snapshot = _entities[index].Snapshot;
+            if (snapshot.IsCasting != true || snapshot.CastActionId != trigger.ActionId
+                || !MatchesPhaseEntityFilter(in snapshot, trigger.EntityDataId, trigger.BnpcNameId, defaultBossOnly: false))
+                continue;
+            if (_phaseActiveCasts.Contains((snapshot.ObjectId, trigger.ActionId)))
+                continue;
+            var seenInEvents = false;
+            for (var evIndex = 0; evIndex < _pendingFrameEventCount; evIndex++)
+            {
+                ref readonly var ev = ref _pendingFrameEvents[evIndex];
+                if (ev.SourceSequence > _phaseObservedEventSequence
+                    && ev.Kind == CombatEventKind.CastStarted
+                    && ev.ActorObjectId == snapshot.ObjectId
+                    && ev.ActionId == trigger.ActionId)
+                {
+                    seenInEvents = true;
+                    break;
+                }
+            }
+            if (!seenInEvents)
+                observed++;
+        }
+        return observed;
+    }
+
+    private int ObservePhaseActionEffect(TimelinePhaseTrigger trigger)
+    {
+        var observed = 0;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence > _phaseObservedEventSequence
+                && ev.Kind == CombatEventKind.ActionEffect
+                && ev.ActionId == trigger.ActionId
+                && MatchesPhaseActorFilter(ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+        return observed;
+    }
+
+    private int ObservePhaseStatusChanged(TimelinePhaseTrigger trigger)
+    {
+        _phaseStatusDedup.Clear();
+        var expectedEventKind = trigger.StatusGained ? CombatEventKind.StatusApplied : CombatEventKind.StatusRemoved;
+        var observed = 0;
+
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence <= _phaseObservedEventSequence
+                || ev.Kind != expectedEventKind
+                || ev.ActionId != trigger.StatusId)
+                continue;
+            if (trigger.MinStacks is { } minEventStacks && ev.AuxiliaryValue < minEventStacks)
+                continue;
+            if (!MatchesPhaseEventEntityFilter(in ev, trigger.EntityDataId, trigger.BnpcNameId))
+                continue;
+            _phaseStatusDedup.Add(ev.TargetObjectId ?? ev.ActorObjectId);
+            observed++;
+        }
+
+        if (trigger.StatusGained)
+        {
+            for (var index = 0; index < _statusCount; index++)
+            {
+                var status = _statuses[index];
+                if (status.StatusId != trigger.StatusId)
+                    continue;
+                uint stacks = status.Stacks is > 0 ? status.Stacks.Value : 1u;
+                if (trigger.MinStacks is { } minStacks && stacks < minStacks)
+                    continue;
+                if (!MatchesPhaseStatusTargetFilter(status.TargetObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    continue;
+                var hadPrev = _phasePrevStatuses.TryGetValue((status.TargetObjectId, status.StatusId), out var prevStacks);
+                var crossed = !hadPrev || (trigger.MinStacks is { } threshold && prevStacks < threshold && stacks >= threshold);
+                if (!crossed)
+                    continue;
+                if (_phaseStatusDedup.Add(status.TargetObjectId))
+                    observed++;
+            }
+        }
+        else
+        {
+            foreach (var (key, prevStacks) in _phasePrevStatuses)
+            {
+                if (key.StatusId != trigger.StatusId)
+                    continue;
+                if (trigger.MinStacks is { } minStacks && prevStacks < minStacks)
+                    continue;
+                if (_phaseCurrStatuses.ContainsKey(key))
+                    continue;
+                if (!MatchesPhaseStatusTargetFilter(key.TargetObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    continue;
+                if (_phaseStatusDedup.Add(key.TargetObjectId))
+                    observed++;
+            }
+        }
+
+        return observed;
+    }
+
+    private int ObservePhaseHeadmarker(TimelinePhaseTrigger trigger)
+    {
+        var observed = 0;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence > _phaseObservedEventSequence
+                && ev.Kind == CombatEventKind.Headmarker
+                && ev.ActionId == trigger.IconId
+                && MatchesPhaseEventEntityFilter(in ev, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+        return observed;
+    }
+
+    private int ObservePhaseTether(TimelinePhaseTrigger trigger)
+    {
+        var expected = trigger.Active ? CombatEventKind.Tether : CombatEventKind.TetherBroken;
+        var observed = 0;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence > _phaseObservedEventSequence
+                && ev.Kind == expected
+                && ev.ActionId == trigger.TetherId
+                && MatchesPhaseEventEntityFilter(in ev, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+        return observed;
+    }
+
+    private int ObservePhaseMapEffect(TimelinePhaseTrigger trigger)
+    {
+        var observed = 0;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence > _phaseObservedEventSequence
+                && ev.Kind == CombatEventKind.MapEffect
+                && ev.ActionId == trigger.MapState
+                && ev.AuxiliaryValue == trigger.MapIndex)
+                observed++;
+        }
+        return observed;
+    }
+
+    private int ObservePhaseDirectorUpdate(TimelinePhaseTrigger trigger)
+    {
+        var observed = 0;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence > _phaseObservedEventSequence
+                && ev.Kind == CombatEventKind.DirectorUpdate
+                && ev.ActionId == trigger.DirectorUpdateId
+                && (trigger.DirectorParam1 is null || ev.AuxiliaryValue == trigger.DirectorParam1.Value))
+                observed++;
+        }
+        return observed;
+    }
+
+    private int ObservePhaseActionTimeline(TimelinePhaseTrigger trigger)
+    {
+        var observed = 0;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            ref readonly var ev = ref _pendingFrameEvents[index];
+            if (ev.SourceSequence > _phaseObservedEventSequence
+                && ev.Kind == CombatEventKind.PlayActionTimeline
+                && ev.ActionId == trigger.ActionTimelineId
+                && MatchesPhaseEventEntityFilter(in ev, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+        return observed;
+    }
+
+    private bool MatchesPhaseActorFilter(ulong actorObjectId, uint? entityDataId, uint? bnpcNameId)
+    {
+        if (entityDataId is null && bnpcNameId is null)
+            return true;
+        var index = IndexOfEntity(actorObjectId);
+        if (index < 0)
+            return false;
+        var snapshot = _entities[index].Snapshot;
+        return MatchesPhaseEntityFilter(in snapshot, entityDataId, bnpcNameId, defaultBossOnly: false);
+    }
+
+    private bool MatchesPhaseEventEntityFilter(in CombatEvent ev, uint? entityDataId, uint? bnpcNameId)
+    {
+        if (entityDataId is null && bnpcNameId is null)
+            return true;
+        if (MatchesPhaseActorFilter(ev.ActorObjectId, entityDataId, bnpcNameId))
+            return true;
+        return ev.TargetObjectId is { } targetId && MatchesPhaseActorFilter(targetId, entityDataId, bnpcNameId);
+    }
+
+    private bool MatchesPhaseStatusTargetFilter(ulong targetObjectId, uint? entityDataId, uint? bnpcNameId)
+    {
+        if (entityDataId is null && bnpcNameId is null)
+            return true;
+        var index = IndexOfEntity(targetObjectId);
+        if (index >= 0)
+        {
+            var snapshot = _entities[index].Snapshot;
+            return MatchesPhaseEntityFilter(in snapshot, entityDataId, bnpcNameId, defaultBossOnly: false);
+        }
+        if (_phaseSeenActors.TryGetValue(targetObjectId, out var seen))
+        {
+            if (entityDataId is { } dataId && seen.DataId != dataId)
+                return false;
+            if (bnpcNameId is { } nameId && seen.BattleNpcNameId != nameId)
+                return false;
+            return true;
+        }
+        return false;
+    }
+
+    private static bool MatchesPhaseEntityFilter(
+        in EntitySnapshot snapshot,
+        uint? entityDataId,
+        uint? bnpcNameId,
+        bool defaultBossOnly)
+    {
+        if (entityDataId is { } dataId && snapshot.DataId != dataId)
+            return false;
+        if (bnpcNameId is { } nameId && snapshot.BattleNpcNameId != nameId)
+            return false;
+        if (defaultBossOnly && entityDataId is null && bnpcNameId is null && snapshot.IsBoss != true && snapshot.Category != CombatEntityCategory.Hostile)
+            return false;
+        return true;
+    }
+
+    private void PopulatePhaseCurrentStatuses()
+    {
+        _phaseCurrStatuses.Clear();
+        for (var index = 0; index < _statusCount; index++)
+        {
+            var status = _statuses[index];
+            var key = (status.TargetObjectId, status.StatusId);
+            uint stacks = status.Stacks is > 0 ? status.Stacks.Value : 1u;
+            if (!_phaseCurrStatuses.TryGetValue(key, out var existing) || stacks > existing)
+                _phaseCurrStatuses[key] = stacks;
+        }
+    }
+
+    private void AdvancePhaseObservedEventWatermark()
+    {
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            if (_pendingFrameEvents[index].SourceSequence > _phaseObservedEventSequence)
+                _phaseObservedEventSequence = _pendingFrameEvents[index].SourceSequence;
         }
     }
 
@@ -1124,8 +1573,16 @@ public sealed partial class SimulatedCombatWorld
     private void RefreshPhaseEntityCaches()
     {
         var count = Math.Min(_entityCount, _phaseKnownActors.Length);
+        _phaseActiveCasts.Clear();
         for (var index = 0; index < count; index++)
-            _phaseKnownActors[index] = _entities[index].Snapshot.ObjectId;
+        {
+            var snapshot = _entities[index].Snapshot;
+            _phaseKnownActors[index] = snapshot.ObjectId;
+            if (snapshot.IsCasting == true && snapshot.CastActionId is { } actionId)
+                _phaseActiveCasts.Add((snapshot.ObjectId, actionId));
+            if (snapshot.IsDead != true)
+                _phaseSeenActors[snapshot.ObjectId] = (snapshot.DataId, snapshot.BattleNpcNameId);
+        }
         _phaseKnownActorCount = count;
 
         var tCount = 0;
@@ -1136,5 +1593,7 @@ public sealed partial class SimulatedCombatWorld
                 _phaseTargetability[tCount++] = (snapshot.ObjectId, targetable);
         }
         _phaseTargetabilityCount = tCount;
+
+        (_phasePrevStatuses, _phaseCurrStatuses) = (_phaseCurrStatuses, _phasePrevStatuses);
     }
 }

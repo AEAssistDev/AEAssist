@@ -28,13 +28,20 @@ public sealed class TimelineHotReloadAndRecapTests
 
         namespace TestHotReloadScripts;
 
-        public sealed class FaultyRecapScript : ITimelineScript
+        public sealed class FaultyRecapScript : ITimelineJobScript
         {
-            public void OnFightStart(ITimelineScriptContext context) { }
-            public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-            public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+            public void Configure(ITimelineJobPlan plan)
+            {
+                plan.Phases("p1", "p2");
+                plan.OnPhaseEnter("p1").ApplyMutation("burst.off");
+                plan.OnPhaseEnter("p1").UseCommand("cmd1");
+                plan.OnPhaseEnter("p1").UseHotkey("hk.valid");
+                plan.OnPhaseEnter("p1").UseHotkey("hk.broken_req");
+                plan.OnPhaseFrame("p2").Run(ThrowOnP2Frame);
+            }
+
+            private static void ThrowOnP2Frame(in CombatFrame frame, ITimelineJobContext context)
                 => throw new InvalidOperationException("simulated script frame failure");
-            public void OnFightEnd(ITimelineScriptContext context) { }
         }
         """;
 
@@ -43,6 +50,23 @@ public sealed class TimelineHotReloadAndRecapTests
     {
         using var dir = new TemporaryDirectory();
         var (encounterPath, encounterHash) = WriteEncounterFile(dir.Path, "m2s");
+        var jobDir = Path.Combine(dir.Path, "Timelines", "jobs", TestTerritoryId.ToString(), "bard");
+        var scriptsDir = Path.Combine(jobDir, "scripts");
+        Directory.CreateDirectory(scriptsDir);
+
+        File.WriteAllText(Path.Combine(scriptsDir, "Cmd1.cs"), """
+            using AEAssist4.CombatRoutine.Contracts;
+            namespace TestHotReloadScripts;
+            public sealed class Cmd1Script : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1", "p2");
+                    plan.OnPhaseEnter("p1").UseCommand("cmd1");
+                }
+            }
+            """);
+
         var jobPath = WriteJobFile(
             dir.Path,
             "m2s.job.json",
@@ -53,13 +77,7 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "{{encounterHash}}",
-              "rules": [
-                {
-                  "when": { "kind": "encounter", "fact": "InCombat", "op": "Equal", "value": 1 },
-                  "then": [ { "kind": "command", "name": "cmd1" } ],
-                  "repeat": "once"
-                }
-              ]
+              "scripts": [ "scripts/Cmd1.cs" ]
             }
             """);
 
@@ -84,7 +102,7 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "bad-hash-value",
-              "rules": []
+              "scripts": [ "scripts/Cmd1.cs" ]
             }
             """);
         harness.Dispatcher.Dispatched.Clear();
@@ -98,7 +116,19 @@ public sealed class TimelineHotReloadAndRecapTests
         Assert.Equal(EncounterTimelineLoadOutcome.InvalidJson, harness.Service.TimelineStatus.LoadOutcome);
         Assert.False(string.IsNullOrWhiteSpace(harness.Service.TimelineStatus.LastDiagnostic));
 
-        // 修复为合法 JSON（动作改为 cmd2）并再次 ReloadTimeline：恢复为 Loaded 且 LastDiagnostic 清空。
+        // 修复为合法 JSON（脚本改为 cmd2）并再次 ReloadTimeline：恢复为 Loaded 且 LastDiagnostic 清空。
+        File.WriteAllText(Path.Combine(scriptsDir, "Cmd2.cs"), """
+            using AEAssist4.CombatRoutine.Contracts;
+            namespace TestHotReloadScripts;
+            public sealed class Cmd2Script : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1", "p2");
+                    plan.OnPhaseEnter("p1").UseCommand("cmd2");
+                }
+            }
+            """);
         WriteJobFile(
             dir.Path,
             "m2s.job.json",
@@ -109,13 +139,7 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "{{encounterHash}}",
-              "rules": [
-                {
-                  "when": { "kind": "encounter", "fact": "InCombat", "op": "Equal", "value": 1 },
-                  "then": [ { "kind": "command", "name": "cmd2" } ],
-                  "repeat": "once"
-                }
-              ]
+              "scripts": [ "scripts/Cmd2.cs" ]
             }
             """);
 
@@ -133,6 +157,22 @@ public sealed class TimelineHotReloadAndRecapTests
     {
         using var dir = new TemporaryDirectory();
         var (_, encounterHash) = WriteEncounterFile(dir.Path, "m2s");
+        var jobDir = Path.Combine(dir.Path, "Timelines", "jobs", TestTerritoryId.ToString(), "bard");
+        var scriptsDir = Path.Combine(jobDir, "scripts");
+        Directory.CreateDirectory(scriptsDir);
+        File.WriteAllText(Path.Combine(scriptsDir, "BrokenRef.cs"), """
+            using AEAssist4.CombatRoutine.Contracts;
+            namespace TestHotReloadScripts;
+            public sealed class BrokenRefScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    plan.OnPhaseEnter("p1").UseCommand("undeclared.command");
+                }
+            }
+            """);
+
         var jobPath = WriteJobFile(
             dir.Path,
             "broken-ref.job.json",
@@ -143,13 +183,7 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "{{encounterHash}}",
-              "rules": [
-                {
-                  "when": { "kind": "encounter", "fact": "InCombat", "op": "Equal", "value": 1 },
-                  "then": [ { "kind": "command", "name": "undeclared.command" } ],
-                  "repeat": "once"
-                }
-              ]
+              "scripts": [ "scripts/BrokenRef.cs" ]
             }
             """);
 
@@ -227,26 +261,14 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "{{encounterHash}}",
-              "scripts": [ "scripts/Faulty.cs" ],
-              "rules": [
-                {
-                  "when": { "kind": "encounter", "fact": "InCombat", "op": "Equal", "value": 1 },
-                  "then": [
-                    { "kind": "setting", "mutationKey": "burst.off" },
-                    { "kind": "command", "name": "cmd1" },
-                    { "kind": "hotkey", "hotkeyKey": "hk.valid" },
-                    { "kind": "hotkey", "hotkeyKey": "hk.broken_req" }
-                  ],
-                  "repeat": "once"
-                }
-              ]
+              "scripts": [ "scripts/Faulty.cs" ]
             }
             """);
 
         await using var harness = await CreateTimelineServiceHarnessAsync(dir.Path);
 
-        // 第 1-5 帧推进战斗：记录阶段进入 p1、setting/command/hotkey 派发、unresolved-request-template 丢弃、
-        // 第 3 帧转入 p2（OnPhaseEnter 重置连续异常计数），第 3-5 帧连续 3 次 OnFrame 异常触发熔断。
+        // 第 1-5 帧推进战斗：第 1 帧进入 p1 并派发 setting/command/hotkey/丢弃坏热键；
+        // 第 3-5 帧转入 p2 后连续 3 次 ThrowOnP2Frame 异常触发熔断。
         harness.StepFrame(inCombat: true, combatElapsedMs: 50);
         harness.StepFrame(inCombat: true, combatElapsedMs: 150);
         harness.StepFrame(inCombat: true, combatElapsedMs: 300);
@@ -333,7 +355,7 @@ public sealed class TimelineHotReloadAndRecapTests
     }
 
     [Fact]
-    public async Task AsyncScriptCompilationMountsScriptViaDispatcherWithoutBlockingDeclarativeTimeline()
+    public async Task AsyncScriptCompilationMountsPlanAndBurstWindowsWithoutBlockingEncounterSchedule()
     {
         using var dir = new TemporaryDirectory();
         var (_, encounterHash) = WriteEncounterFile(dir.Path, "m2s");
@@ -347,21 +369,20 @@ public sealed class TimelineHotReloadAndRecapTests
 
             namespace TestHotReloadScripts;
 
-            public sealed class DeferredMountScript : ITimelineScript
+            public sealed class DeferredMountScript : ITimelineJobScript
             {
-                private bool _issued;
-
-                public void OnFightStart(ITimelineScriptContext context) { }
-                public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-                public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+                public void Configure(ITimelineJobPlan plan)
                 {
-                    if (!_issued)
-                    {
-                        _issued = true;
-                        context.InvokeCommand("cmd2");
-                    }
+                    plan.Phases("p1", "p2");
+                    plan.AllowBurstWindow("p1", 1000, 15000);
+                    plan.OnPhaseFrame("p1").Run(InvokeCmd2Once);
                 }
-                public void OnFightEnd(ITimelineScriptContext context) { }
+
+                private static void InvokeCmd2Once(in CombatFrame frame, ITimelineJobContext context)
+                {
+                    if (frame.Encounter.CombatElapsedMs >= 150)
+                        context.InvokeCommand("cmd2");
+                }
             }
             """;
         File.WriteAllText(Path.Combine(scriptsDir, "Deferred.cs"), sampleScript);
@@ -376,14 +397,7 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "{{encounterHash}}",
-              "scripts": [ "scripts/Deferred.cs" ],
-              "rules": [
-                {
-                  "when": { "kind": "encounter", "fact": "InCombat", "op": "Equal", "value": 1 },
-                  "then": [ { "kind": "command", "name": "cmd1" } ],
-                  "repeat": "once"
-                }
-              ]
+              "scripts": [ "scripts/Deferred.cs" ]
             }
             """);
 
@@ -392,15 +406,16 @@ public sealed class TimelineHotReloadAndRecapTests
 
         await using var harness = await CreateTimelineServiceHarnessAsync(dir.Path, frameworkDispatcher);
 
-        // 首帧声明式时间轴必须立刻就绪并派发 cmd1，不等待冷 Roslyn 编译；脚本此时尚未挂载。
+        // 首帧副本时间轴快照立即可用，不阻塞等待冷 Roslyn 编译；脚本此时尚未挂载。
         harness.StepFrame(inCombat: true, combatElapsedMs: 50);
         Assert.Equal("m2s.job", harness.Service.TimelineStatus.ActiveName);
         Assert.Equal(EncounterTimelineLoadOutcome.Loaded, harness.Service.TimelineStatus.LoadOutcome);
         Assert.Equal(TimelineScriptRuntimeState.None, harness.Service.TimelineStatus.ScriptState);
-        Assert.Contains(harness.Dispatcher.Dispatched, static d => d.Name == "cmd1");
+        Assert.NotNull(harness.TimelineSnapshot.Current);
+        Assert.Empty(harness.TimelineSnapshot.Current!.BurstWindows);
         Assert.DoesNotContain(harness.Dispatcher.Dispatched, static d => d.Name == "cmd2");
 
-        // 轮询排空框架线程调度器直至后台编译完成并挂载脚本。
+        // 轮询排空框架线程调度器直至后台编译完成并提取/挂载计划。
         for (var i = 0; i < 400 && harness.Service.TimelineStatus.ScriptState != TimelineScriptRuntimeState.Active; i++)
         {
             await Task.Delay(25, TestContext.Current.CancellationToken);
@@ -408,10 +423,72 @@ public sealed class TimelineHotReloadAndRecapTests
         }
 
         Assert.Equal(TimelineScriptRuntimeState.Active, harness.Service.TimelineStatus.ScriptState);
+        Assert.Single(harness.TimelineSnapshot.Current!.BurstWindows);
 
         harness.Dispatcher.Dispatched.Clear();
         harness.StepFrame(inCombat: true, combatElapsedMs: 150);
         Assert.Contains(harness.Dispatcher.Dispatched, static d => d.Name == "cmd2");
+    }
+
+    [Fact]
+    public async Task AsyncScriptCompilationRejectsInvalidReferenceOnMount()
+    {
+        using var dir = new TemporaryDirectory();
+        var (_, encounterHash) = WriteEncounterFile(dir.Path, "m2s");
+
+        var jobDir = Path.Combine(dir.Path, "Timelines", "jobs", TestTerritoryId.ToString(), "bard");
+        var scriptsDir = Path.Combine(jobDir, "scripts");
+        Directory.CreateDirectory(scriptsDir);
+
+        File.WriteAllText(Path.Combine(scriptsDir, "BadAsyncRef.cs"), """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace TestHotReloadScripts;
+
+            public sealed class BadAsyncRefScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    plan.OnPhaseEnter("p1").Run(Helper);
+                }
+
+                private static void Helper(in CombatFrame frame, ITimelineJobContext context)
+                    => context.InvokeCommand("undeclared.async.cmd");
+            }
+            """);
+
+        WriteJobFile(
+            dir.Path,
+            "m2s.job.json",
+            $$"""
+            {
+              "schemaVersion": 4,
+              "kind": "job",
+              "acrId": "bard",
+              "encounterId": "m2s",
+              "encounterHash": "{{encounterHash}}",
+              "scripts": [ "scripts/BadAsyncRef.cs" ]
+            }
+            """);
+
+        var frameworkDispatcher = new FrameworkDispatcher();
+        frameworkDispatcher.MarkFrameworkThread();
+
+        await using var harness = await CreateTimelineServiceHarnessAsync(dir.Path, frameworkDispatcher);
+        harness.StepFrame(inCombat: true, combatElapsedMs: 50);
+
+        for (var i = 0; i < 400 && harness.Service.TimelineStatus.LoadOutcome == EncounterTimelineLoadOutcome.Loaded; i++)
+        {
+            await Task.Delay(25, TestContext.Current.CancellationToken);
+            frameworkDispatcher.OnFrameworkUpdate();
+        }
+
+        var status = harness.Service.TimelineStatus;
+        Assert.Equal(EncounterTimelineLoadOutcome.InvalidReference, status.LoadOutcome);
+        Assert.Null(status.ActiveName);
+        Assert.Contains("undeclared.async.cmd", status.LastDiagnostic, StringComparison.Ordinal);
+        Assert.Null(harness.TimelineSnapshot.Current);
     }
 
     [Fact]
@@ -429,12 +506,13 @@ public sealed class TimelineHotReloadAndRecapTests
 
             namespace TestHotReloadScripts;
 
-            public sealed class StaleScriptA : ITimelineScript
+            public sealed class StaleScriptA : ITimelineJobScript
             {
-                public void OnFightStart(ITimelineScriptContext context) { }
-                public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-                public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) => context.InvokeCommand("cmd1");
-                public void OnFightEnd(ITimelineScriptContext context) { }
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1", "p2");
+                    plan.OnPhaseFrame("p1").UseCommand("cmd1");
+                }
             }
             """;
 
@@ -443,21 +521,13 @@ public sealed class TimelineHotReloadAndRecapTests
 
             namespace TestHotReloadScripts;
 
-            public sealed class FreshScriptB : ITimelineScript
+            public sealed class FreshScriptB : ITimelineJobScript
             {
-                private bool _issued;
-
-                public void OnFightStart(ITimelineScriptContext context) { }
-                public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-                public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+                public void Configure(ITimelineJobPlan plan)
                 {
-                    if (!_issued)
-                    {
-                        _issued = true;
-                        context.InvokeCommand("cmd2");
-                    }
+                    plan.Phases("p1", "p2");
+                    plan.OnPhaseFrame("p2").UseCommand("cmd2");
                 }
-                public void OnFightEnd(ITimelineScriptContext context) { }
             }
             """;
 
@@ -474,8 +544,7 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "{{encounterHash}}",
-              "scripts": [ "scripts/ScriptA.cs" ],
-              "rules": []
+              "scripts": [ "scripts/ScriptA.cs" ]
             }
             """);
 
@@ -497,15 +566,14 @@ public sealed class TimelineHotReloadAndRecapTests
               "acrId": "bard",
               "encounterId": "m2s",
               "encounterHash": "{{encounterHash}}",
-              "scripts": [ "scripts/ScriptB.cs" ],
-              "rules": []
+              "scripts": [ "scripts/ScriptB.cs" ]
             }
             """);
 
         harness.Service.ReloadTimeline();
         harness.StepFrame(inCombat: true, combatElapsedMs: 100);
 
-        // 排空后仅允许最新代次的 ScriptB 挂载并执行 cmd2，旧代次 ScriptA 的 cmd1 绝不可出现。
+        // 排空后仅允许最新代次的 ScriptB 挂载，旧代次 ScriptA 的 cmd1 绝不可出现。
         for (var i = 0; i < 400 && harness.Service.TimelineStatus.ScriptState != TimelineScriptRuntimeState.Active; i++)
         {
             await Task.Delay(25, TestContext.Current.CancellationToken);
@@ -514,12 +582,13 @@ public sealed class TimelineHotReloadAndRecapTests
 
         Assert.Equal(TimelineScriptRuntimeState.Active, harness.Service.TimelineStatus.ScriptState);
 
-        // 继续多等一小段以确认即便旧任务晚到入队也被代次守卫丢弃，不会覆盖 ScriptB。
         await Task.Delay(100, TestContext.Current.CancellationToken);
         frameworkDispatcher.OnFrameworkUpdate();
 
         harness.Dispatcher.Dispatched.Clear();
-        harness.StepFrame(inCombat: true, combatElapsedMs: 200);
+        harness.StepFrame(inCombat: true, combatElapsedMs: 250);
+        harness.StepFrame(inCombat: true, combatElapsedMs: 350);
+        harness.StepFrame(inCombat: true, combatElapsedMs: 450);
         Assert.Contains(harness.Dispatcher.Dispatched, static d => d.Name == "cmd2");
         Assert.DoesNotContain(harness.Dispatcher.Dispatched, static d => d.Name == "cmd1");
     }
@@ -592,6 +661,7 @@ public sealed class TimelineHotReloadAndRecapTests
             method.Name == "IsInCombat" ? source.InCombat : DispatchProxyStub.Default(method.ReturnType));
         var client = CombatRoutineServiceStubs.Client();
 
+        var timelineSnapshot = new CombatTimelineService();
         var service = new CombatRoutineService(
             actions,
             auras,
@@ -600,7 +670,7 @@ public sealed class TimelineHotReloadAndRecapTests
             config,
             pluginInterface,
             new EncounterTimelineLoader(pluginInterface),
-            new CombatTimelineService(),
+            timelineSnapshot,
             new WorldProbe(config, actions, auras),
             frameworkDispatcher: frameworkDispatcher);
         service.IsEnabled = true;
@@ -652,11 +722,12 @@ public sealed class TimelineHotReloadAndRecapTests
         var hotkeys = new CombatRoutineHotkeys(uiService, dispatcher, input, new HotkeyCapture());
         var interpreter = new TimelineInterpreter();
 
-        return new TimelineServiceHarness(service, source, hotkeys, interpreter, dispatcher, uiSession);
+        return new TimelineServiceHarness(service, timelineSnapshot, source, hotkeys, interpreter, dispatcher, uiSession);
     }
 
     private sealed class TimelineServiceHarness(
         CombatRoutineService service,
+        CombatTimelineService timelineSnapshot,
         MutableSnapshotSource source,
         CombatRoutineHotkeys hotkeys,
         TimelineInterpreter interpreter,
@@ -664,6 +735,7 @@ public sealed class TimelineHotReloadAndRecapTests
         IRotationUiSession uiSession) : IAsyncDisposable
     {
         public CombatRoutineService Service { get; } = service;
+        public CombatTimelineService TimelineSnapshot { get; } = timelineSnapshot;
         public RecordingDispatcher Dispatcher { get; } = dispatcher;
 
         public void StepFrame(bool inCombat, long combatElapsedMs)

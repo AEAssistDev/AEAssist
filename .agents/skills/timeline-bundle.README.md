@@ -1,6 +1,6 @@
 # AEAssist4 Timeline Skills
 
-Portable user-facing skill bundle for creating, customizing, iterating on, visualizing, and verifying AEAssist4 schema v4 encounter timelines (`.encounter.json`) and job timelines (`.job.json`).
+Portable user-facing skill bundle for creating, customizing, iterating on, visualizing, and verifying AEAssist4 schema v4 encounter timelines (`.encounter.json`) and phase-scoped C# job timelines (`.job.json` + `scripts/*.cs`).
 
 ## Included Skills
 
@@ -8,8 +8,8 @@ Portable user-facing skill bundle for creating, customizing, iterating on, visua
 |---|---|
 | `aeassist4-acr-author` | Create, build, verify, and publish external AEAssist4 combat routine packages (ACRs) via `ProjectReference` and `acr-repo.json` v1 repositories. |
 | `aeassist4-encounter-timeline` | Create or update boss encounter timelines (`.encounter.json`) from FFLogs, Lumina data, or manual phase-graph authoring. |
-| `aeassist4-job-timeline` | Export ACR capability manifests and generate job timelines (`.job.json`) with burst hold/resume and shortest-path mitigation plans. |
-| `aeassist4-timeline-iterate` | Inspect, visualize (HTML Gantt), merge/patch across encounter updates, lock manual overrides, and write reactive rules/scripts. |
+| `aeassist4-job-timeline` | Export ACR capability manifests and scaffold phase-scoped C# job timelines (`.job.json` + `scripts/*.cs`). |
+| `aeassist4-timeline-iterate` | Inspect, visualize (HTML Gantt), customize phase-scoped `ITimelineJobScript` C# files, and re-parse/audit across encounter updates. |
 | `aeassist4-timeline-verify` | Run the 5-level verification gate (`L1`–`L5`: schema, phase graph, capability/CD deduction, C# script sandbox/perf, multi-path offline simulation) before deploying to AEAssist4. |
 
 ## Bundle Layout
@@ -37,7 +37,7 @@ TimelineSkills/
 
 `cli/` is a framework-dependent `net10.0-windows` build packaged from `Output/Tools/Timeline.Validator` (using the local machine's .NET 10 runtime; Roslyn is resolved from the sibling `../Core` folder at runtime so C# timeline scripts compile against the same compiler version as the host).
 
-Supported CLI workflows include `analyze-encounter` / `compose-encounter`, `generate-job` (with optional `--job-casts`), `audit-mechanics` / `compose-job` (for `mechanicWindow`-based strategy trees), `inspect`, `validate --level=all` (L1–L5), `studio`, and `deploy`.
+Supported CLI workflows include `analyze-encounter` / `compose-encounter`, `generate-job` (with optional `--job-casts`), `parse-job`, `audit-mechanics`, `inspect`, `validate --level=all` (L1–L5), `studio`, and `deploy`.
 
 ## Quick Setup (One-Click Installer)
 
@@ -106,7 +106,7 @@ Launch the loopback HTTP Studio (`http://127.0.0.1:<port>/`, zero CDN dependenci
 dotnet ./cli/AEAssist4.Timeline.Validator.dll studio [--encounter <fight.encounter.json> --job <fight.job.json>]
 ```
 
-Supports `--timelines-dir`, `--acr-dir`, `--capabilities-dir`, `--job-profiles-dir`, `--port`, and `--no-open`; provides 5-lane Gantt editing (`100ms` snap, `origin: "manual"`), locking, C# `scripts[]` editing, L1–L5 validation, in-place `.bak.<timestamp>` save, and `deploy`.
+Supports `--timelines-dir`, `--acr-dir`, `--capabilities-dir`, `--job-profiles-dir`, `--port`, and `--no-open`; provides encounter Gantt editing (`100ms` snap, `origin: "manual"`, locking), read-only `JobPlanProjection` Gantt lanes with click-to-source highlighting, C# `ITimelineJobScript` editing & deterministic re-parse, L1–L5 validation, in-place `.bak.<timestamp>` save, and `deploy`.
 
 ## Interactive Gantt Visualization (Static HTML)
 

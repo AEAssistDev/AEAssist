@@ -62,6 +62,8 @@ public static class TimelineScheduleHash
                     .Append(',').Append(phase.Reentrant ? '1' : '0')
                     .Append(',');
                 AppendTrigger(builder, phase.EntryTrigger);
+                if (phase.ExpectedDurationMs is { } expectedDurationMs)
+                    builder.Append(",expectedDuration=").Append(expectedDurationMs.ToString(CultureInfo.InvariantCulture));
                 builder.Append('\n');
 
                 foreach (var script in phase.Windows)
@@ -148,6 +150,9 @@ public static class TimelineScheduleHash
                 // 仅在“第 N 次”语义生效时追加，保持既有单次触发文档的哈希不变。
                 if (trigger.Occurrence > 1)
                     builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
+                // 仅在读条完成时机生效时追加，保持既有默认开始读条文档的哈希不变。
+                if (trigger.Kind == TimelinePhaseTriggerKind.AbilityCast && trigger.CastStage != TimelineCastStage.Start)
+                    builder.Append(":stage=").Append(((byte)trigger.CastStage).ToString(CultureInfo.InvariantCulture));
                 break;
             case TimelinePhaseTriggerKind.ActorSpawn:
                 builder.Append(trigger.NameId.ToString(CultureInfo.InvariantCulture))
@@ -160,6 +165,9 @@ public static class TimelineScheduleHash
                 break;
             case TimelinePhaseTriggerKind.VoiceLine:
                 builder.Append(trigger.Text ?? string.Empty);
+                // 仅在指定 yellId 时追加，保持既有纯文本台词文档的哈希不变。
+                if (trigger.YellId is { } yellId)
+                    builder.Append(":yell=").Append(yellId.ToString(CultureInfo.InvariantCulture));
                 break;
             case TimelinePhaseTriggerKind.Variable:
                 builder.Append(trigger.VariableName ?? string.Empty).Append('=').Append(trigger.VariableValue ?? string.Empty);
@@ -174,6 +182,54 @@ public static class TimelineScheduleHash
                     AppendTrigger(builder, trigger.Children[index]);
                 }
                 builder.Append(']');
+                break;
+            case TimelinePhaseTriggerKind.StatusChanged:
+                builder.Append(trigger.StatusId.ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(trigger.StatusGained ? '1' : '0')
+                    .Append(':').Append(trigger.MinStacks?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                    .Append(':').Append(trigger.EntityDataId?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                    .Append(':').Append(trigger.BnpcNameId?.ToString(CultureInfo.InvariantCulture) ?? "-");
+                if (trigger.Occurrence > 1)
+                    builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
+                break;
+            case TimelinePhaseTriggerKind.ActorDespawn:
+                builder.Append(trigger.NameId.ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(trigger.EntityDataId?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                    .Append(':').Append(trigger.AllCleared ? '1' : '0');
+                break;
+            case TimelinePhaseTriggerKind.Headmarker:
+                builder.Append(trigger.IconId.ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(trigger.EntityDataId?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                    .Append(':').Append(trigger.BnpcNameId?.ToString(CultureInfo.InvariantCulture) ?? "-");
+                if (trigger.Occurrence > 1)
+                    builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
+                break;
+            case TimelinePhaseTriggerKind.Tether:
+                builder.Append(trigger.TetherId.ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(trigger.Active ? '1' : '0')
+                    .Append(':').Append(trigger.EntityDataId?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                    .Append(':').Append(trigger.BnpcNameId?.ToString(CultureInfo.InvariantCulture) ?? "-");
+                if (trigger.Occurrence > 1)
+                    builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
+                break;
+            case TimelinePhaseTriggerKind.MapEffect:
+                builder.Append(trigger.MapIndex.ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(trigger.MapState.ToString(CultureInfo.InvariantCulture));
+                if (trigger.Occurrence > 1)
+                    builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
+                break;
+            case TimelinePhaseTriggerKind.DirectorUpdate:
+                builder.Append(trigger.DirectorUpdateId.ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(trigger.DirectorParam1?.ToString(CultureInfo.InvariantCulture) ?? "-");
+                if (trigger.Occurrence > 1)
+                    builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
+                break;
+            case TimelinePhaseTriggerKind.ActionTimeline:
+                builder.Append(trigger.ActionTimelineId.ToString(CultureInfo.InvariantCulture))
+                    .Append(':').Append(trigger.EntityDataId?.ToString(CultureInfo.InvariantCulture) ?? "-")
+                    .Append(':').Append(trigger.BnpcNameId?.ToString(CultureInfo.InvariantCulture) ?? "-");
+                if (trigger.Occurrence > 1)
+                    builder.Append(':').Append(trigger.Occurrence.ToString(CultureInfo.InvariantCulture));
                 break;
         }
     }

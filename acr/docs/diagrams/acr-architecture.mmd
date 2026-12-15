@@ -54,7 +54,7 @@ flowchart TB
 
     subgraph TLFALL["外部 timeline：归主工程，按仓库 + 场景 + acrId 选"]
         direction LR
-        T1["{插件配置目录}/Timelines/<br/>仓库目录：_baseline/ 优先，其次 {repoId}/<br/>内含 encounters/{territoryId}/*.encounter.json + jobs/{territoryId}/{acrId}/*.job.json<br/>（及单文件 {territoryId}/*.json，缺则回退 default/；兼容旧式扁平布局）"] --> T2["按仓库顺序扫描，按 territoryId、acrId 与<br/>encounterId / encounterHash 匹配候选"] --> T3["多份时用用户的临时选择<br/>否则取排序最前的一份"] --> T4["未找到<br/>该帧不评估 timeline"]
+        T1["{插件配置目录}/Timelines/<br/>仓库目录：_baseline/ 优先，其次 {repoId}/<br/>内含 encounters/{territoryId|分类}/*.encounter.json +<br/>jobs/{territoryId|分类}/{acrId}/*.job.json 与 scripts/*.cs<br/>（缺则回退 default/；兼容旧式扁平布局）"] --> T2["按仓库顺序扫描，按 territoryId、acrId 与<br/>encounterId / encounterHash 匹配候选"] --> T3["多份时用用户的临时选择<br/>否则取排序最前的一份"] --> T4["未找到<br/>该帧不评估 timeline"]
         TLNOTE["重解析只在 territory / rotation / 用户选择变化时触发，<br/>不在热路径上；ACR 包里没有时间轴数据"]
         T4 -.-> TLNOTE
     end
@@ -63,7 +63,7 @@ flowchart TB
         direction TB
         SCHED["Scheduling<br/>CombatRoutineFrameCoordinator<br/>CombatRoutineService · CombatScheduler<br/>GcdCycleTracker"]
         TARG["Targeting<br/>CombatFramePublisher · TargetMemory<br/>CombatFrame 的采样与校验"]
-        TIMER["Timeline<br/>TimelineInterpreter · TimelineJsonReader<br/>EncounterTimelineLoader · TimelineJobLowering · 条件 AST 求值"]
+        TIMER["Timeline<br/>TimelineInterpreter · EncounterTimelineLoader · EncounterPhaseTracker<br/>TimelineScriptHost · TimelineScriptCompiler · TimelineScriptPlanExtractor"]
         UI["Ui<br/>RotationUiService · BindingDispatcher<br/>RotationOverlayRenderer · AcrHubWindow"]
         HOTKEY["Hotkeys<br/>CombatRoutineHotkeys · DalamudKeyStateHotkeyInput"]
         HOSTING["Hosting<br/>CombatRoutineHostAbilitiesFacade"]

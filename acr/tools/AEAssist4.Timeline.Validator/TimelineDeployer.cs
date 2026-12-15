@@ -111,7 +111,7 @@ public static class TimelineDeployer
         string? jobSourcePath = null;
         string? jobJson = null;
         string? jobDestDir = null;
-        List<(string SourcePath, string DestPath)> scriptCopies = [];
+        List<(string RelativePath, string SourcePath, string DestPath)> scriptCopies = [];
 
         if (hasJob)
         {
@@ -133,7 +133,7 @@ public static class TimelineDeployer
                 requireAcrId: true,
                 encounterHasPhaseGraph: hasCompanionEncounter ? deployedEncounterSchedule!.PhaseGraph is not null : null);
 
-            if (!hasEncounter && TryReadTerritoryId(root, out var jobTid))
+            if (territoryFolder == "default" && TryReadTerritoryId(root, out var jobTid))
                 territoryFolder = jobTid.ToString(CultureInfo.InvariantCulture);
 
             var acrId = SanitizePathSegment(
@@ -161,7 +161,7 @@ public static class TimelineDeployer
             scriptCopies = CollectScriptCopies(root, jobSourcePath, sourceScriptsBase, sourceScriptsBaseWithSep, jobDestDir, jobDestDirWithSep);
         }
 
-        ValidateBeforeDeploy(encJson, encSourcePath, jobJson, jobSourcePath, options.ScriptsBaseDir, scriptCopies.Count > 0);
+        ValidateBeforeDeploy(encJson, encSourcePath, jobJson, jobSourcePath, scriptCopies);
 
         EnsureRepositoryManifest(timelinesDir, repositoryId);
 
@@ -182,7 +182,7 @@ public static class TimelineDeployer
             File.WriteAllText(jobTargetPath, jobJson);
             deployedFiles.Add(jobTargetPath);
 
-            foreach (var (srcScript, destScript) in scriptCopies)
+            foreach (var (_, srcScript, destScript) in scriptCopies)
             {
                 var destParent = Path.GetDirectoryName(destScript);
                 if (!string.IsNullOrEmpty(destParent))
@@ -235,64 +235,26 @@ public static class TimelineDeployer
         string? encSourcePath,
         string? jobJson,
         string? jobSourcePath,
-        string? scriptsBaseDir,
-        bool hasScripts)
+        List<(string RelativePath, string SourcePath, string DestPath)> scriptCopies)
     {
-        var (l1Findings, context) = TimelineL1Validator.Validate(encJson, encSourcePath, jobJson, jobSourcePath);
-        ThrowIfValidationErrors(l1Findings);
+        IReadOnlyList<(string RelativePath, string Content)>? scriptOverrides = scriptCopies.Count > 0
+            ? scriptCopies.Select(static s => (s.RelativePath, File.ReadAllText(s.SourcePath))).ToArray()
+            : null;
 
-        var (l2Findings, publication) = TimelineL2Validator.Validate(context, jobSourcePath);
-        ThrowIfValidationErrors(l2Findings);
-
-        if (!hasScripts || jobJson is null || jobSourcePath is null)
-            return;
-
-        string? stagedTempDir = null;
-        var l4JobOrigin = jobSourcePath;
-        try
+        var report = TimelineValidatorRunner.Run(new ValidationRequest
         {
-            if (!string.IsNullOrWhiteSpace(scriptsBaseDir))
-            {
-                var fullBase = Path.GetFullPath(scriptsBaseDir);
-                var jobDir = Path.GetDirectoryName(jobSourcePath)!;
-                if (!string.Equals(EnsureTrailingSeparator(fullBase), EnsureTrailingSeparator(jobDir), StringComparison.OrdinalIgnoreCase))
-                {
-                    stagedTempDir = Path.Combine(Path.GetTempPath(), "ae-deploy-l4-" + Guid.NewGuid().ToString("N"));
-                    Directory.CreateDirectory(stagedTempDir);
-                    l4JobOrigin = Path.Combine(stagedTempDir, Path.GetFileName(jobSourcePath));
-                    File.WriteAllText(l4JobOrigin, jobJson);
-                    foreach (var rawRel in publication?.ScriptPaths ?? [])
-                    {
-                        if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(rawRel, out var clean, out _))
-                            continue;
-                        var src = Path.GetFullPath(Path.Combine(fullBase, clean));
-                        var dst = Path.GetFullPath(Path.Combine(stagedTempDir, clean));
-                        if (!File.Exists(src))
-                            continue;
-                        Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                        File.Copy(src, dst, overwrite: true);
-                    }
-                }
-            }
+            EncounterPath = encSourcePath,
+            JobPath = jobSourcePath,
+            EncounterJson = encJson,
+            JobJson = jobJson,
+            Level = scriptCopies.Count > 0 ? "L1,L2,L4" : "L1,L2",
+            ScriptOverrides = scriptOverrides,
+        });
 
-            AcrCapabilityManifest? manifest = null;
-            if (!string.IsNullOrWhiteSpace(context.AcrId))
-                manifest = CapabilitiesCommand.ResolveManifestForAcr(context.AcrId!, null, null);
-
-            var (l4Findings, _) = TimelineL4Validator.Validate(context, publication, manifest, l4JobOrigin);
-            ThrowIfValidationErrors(l4Findings);
-        }
-        finally
-        {
-            if (stagedTempDir is not null && Directory.Exists(stagedTempDir))
-            {
-                try { Directory.Delete(stagedTempDir, recursive: true); }
-                catch { }
-            }
-        }
+        ThrowIfValidationErrors(report.Findings);
     }
 
-    private static void ThrowIfValidationErrors(List<ValidationFinding> findings)
+    private static void ThrowIfValidationErrors(IReadOnlyList<ValidationFinding> findings)
     {
         var errors = findings.Where(static f => f.Severity == ValidationSeverity.Error).ToList();
         if (errors.Count == 0)
@@ -336,7 +298,7 @@ public static class TimelineDeployer
         return Path.GetFullPath(TimelineCliConfig.DetectDefaultTimelinesDir());
     }
 
-    private static List<(string SourcePath, string DestPath)> CollectScriptCopies(
+    private static List<(string RelativePath, string SourcePath, string DestPath)> CollectScriptCopies(
         JsonElement jobRoot,
         string jobSourcePath,
         string sourceBaseDir,
@@ -344,7 +306,7 @@ public static class TimelineDeployer
         string destJobDir,
         string destJobDirWithSep)
     {
-        var copies = new List<(string, string)>();
+        var copies = new List<(string, string, string)>();
         if (!jobRoot.TryGetProperty("scripts", out var scriptsEl) || scriptsEl.ValueKind != JsonValueKind.Array)
             return copies;
 
@@ -374,7 +336,7 @@ public static class TimelineDeployer
             if (!destFull.StartsWith(destJobDirWithSep, StringComparison.OrdinalIgnoreCase))
                 throw new FormatException($"{jobSourcePath}: script path '{rawPath}' escapes target job directory.");
 
-            copies.Add((srcFull, destFull));
+            copies.Add((normalized, srcFull, destFull));
         }
 
         return copies;

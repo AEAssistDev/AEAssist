@@ -4,6 +4,7 @@ using System.Text.Json;
 using AEAssist.ACR.BardAI;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using Xunit;
@@ -11,10 +12,10 @@ using Xunit;
 namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 
 /// <summary>
-/// 职业时间轴生成器、增量合并器与审阅器回归测试：
-/// 覆盖 4 个职业档案（诗人/机工/战士/白魔）、爆发停手延后判定、减伤互斥组与阶段图最短路径 CD 可达性、
-/// 乱序池布尔变量自动声明、<see cref="TimelineDocumentValidator"/> 与 <see cref="TimelineJobLowering"/> 全量通关，
-/// 以及 <see cref="TimelinePatchMerger"/> 与 <see cref="TimelineInspector"/>。
+/// 职业时间轴多 <c>.cs</c> 脚手架生成器与审阅器回归测试：
+/// 覆盖 7 个职业档案（诗人/机工/战士/白魔/学者/占星/贤者）、爆发停手延后判定、60s 小爆发排窗、
+/// 减伤互斥组与阶段图最短路径 CD 可达性、空微阶段折叠、零 Lambda 约束、
+/// <see cref="JobPlanProjector"/> 与 <see cref="TimelineInspector"/>，以及 <see cref="EncounterTimelineLoader"/> 端到端加载。
 /// </summary>
 public sealed class JobTimelineGeneratorTests
 {
@@ -29,9 +30,14 @@ public sealed class JobTimelineGeneratorTests
                 [new("b", TimelinePhaseTrigger.AbilityCast(202))], []),
             new("b", null, null, [], [Hit("next", 5000, "b")], [], []),
         ]);
-        var job = JobTimelineGenerator.Generate(new TimelineSchedule(180000, [], [], [], [], [], graph),
-            JobProfileLoader.Load("bard"), new JobGenerationOptions { EncounterId = "fast-phase" });
-        Assert.Single(job.MitigationPlan, m => m.EventId is "first" or "next" && m.Command == "mit.party.troubadour");
+        var schedule = new TimelineSchedule(180000, [], [], [], [], [], graph);
+        var (jobDoc, scripts) = JobTimelineGenerator.GenerateScriptFiles(
+            schedule, JobProfileLoader.Load("bard"), new JobGenerationOptions { EncounterId = "fast-phase" });
+
+        var plan = CompileAndExtract(scripts, schedule);
+        var projection = JobPlanProjector.Project(schedule, plan, manifest: null, profile: null);
+        Assert.Single(projection.MechanicWatches, m => m.EventId is "first" or "next" && m.DirectCommand == "mit.party.troubadour");
+        Assert.Equal(jobDoc.Scripts.Count, scripts.Count);
     }
 
     [Theory]
@@ -42,7 +48,7 @@ public sealed class JobTimelineGeneratorTests
     [InlineData("scholar")]
     [InlineData("astrologian")]
     [InlineData("sage")]
-    public void AllFourProfilesGenerateValidJobTimelinesAndMatchRealAcrCommands(string profileName)
+    public void AllSevenProfilesGenerateValidJobTimelinesAndMatchRealAcrCommands(string profileName)
     {
         var profile = JobProfileLoader.Load(profileName);
         var (expectedCommands, expectedActions) = GetRealAcrManifest(profile.AcrId);
@@ -57,7 +63,7 @@ public sealed class JobTimelineGeneratorTests
         var encounterJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(encounterResult);
         TimelineDocumentValidator.Validate(encounterJson, "rich.encounter.json", requireAcrId: false);
 
-        var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(
+        var (jobDoc, scripts) = JobTimelineGenerator.GenerateScriptFilesFromEncounterJson(
             encounterJson,
             profile,
             new JobGenerationOptions { ObservedBurstCastMs = [5_000L, 145_000L] },
@@ -65,33 +71,19 @@ public sealed class JobTimelineGeneratorTests
 
         var jobJson = JobTimelineSerializer.Serialize(jobDoc);
 
-        // 1. 必须通过共享 schema v4 校验器（requireAcrId: true）。
+        // 1. 必须通过共享 schema v4 校验器（requireAcrId: true），且脚手架脚本无任何内联 Lambda。
         TimelineDocumentValidator.Validate(jobJson, $"{profileName}.job.json", requireAcrId: true);
+        Assert.NotEmpty(jobDoc.Scripts);
+        Assert.Equal(jobDoc.Scripts.Count, scripts.Count);
+        Assert.All(scripts, s => Assert.DoesNotContain("=>", s.Content, StringComparison.Ordinal));
 
-        // 2. 必须通过 TimelineJobLowering 下沉编译。
-        using var jobJsonDoc = JsonDocument.Parse(jobJson);
-        var publication = TimelineJobLowering.Lower(
-            jobJsonDoc.RootElement,
-            encounterResult.Schedule,
-            PackageSessionKey.Create(profile.AcrId),
-            $"{profileName}.job.json");
+        // 2. 必须通过脚本编译 + TimelineScriptPlanExtractor 提取 + JobPlanProjector 投影。
+        var plan = CompileAndExtract(scripts, encounterResult.Schedule);
+        var projection = JobPlanProjector.Project(encounterResult.Schedule, plan, manifest: null, profile: profile, encounterId: jobDoc.EncounterId, encounterHash: jobDoc.EncounterHash, acrId: profile.AcrId);
+        Assert.NotEmpty(projection.BurstWindows);
+        Assert.NotEmpty(plan.ProjectedBurstWindows);
 
-        Assert.NotNull(publication.Schedule);
-        Assert.NotEmpty(publication.Schedule!.BurstWindows);
-
-        // 3. 所有自动生成条目必须携带 origin="auto", locked=false。
-        Assert.All(jobDoc.BurstPlan.Windows, w =>
-        {
-            Assert.Equal("auto", w.Origin);
-            Assert.False(w.Locked);
-        });
-        Assert.All(jobDoc.MitigationPlan, m =>
-        {
-            Assert.Equal("auto", m.Origin);
-            Assert.False(m.Locked);
-        });
-
-        // 4. 校验引用一致性（经宿主 EncounterTimelineLoader 双文件布局端到端加载校验）。
+        // 3. 校验引用一致性（经宿主 EncounterTimelineLoader 双文件 + scripts/*.cs 布局端到端加载校验）。
         var tempRoot = Path.Combine(Path.GetTempPath(), "ae-tl-e2e-" + Guid.NewGuid().ToString("N"));
         try
         {
@@ -101,7 +93,13 @@ public sealed class JobTimelineGeneratorTests
             Directory.CreateDirectory(jobDir);
             File.WriteAllText(Path.Combine(encDir, $"{encounterResult.EncounterId}.encounter.json"), encounterJson);
             var jobFilePath = Path.Combine(jobDir, $"{encounterResult.EncounterId}.job.json");
-            File.WriteAllText(jobFilePath, jobJson);
+            var (_, written) = JobTimelineGenerator.GenerateFiles(
+                encounterJson,
+                profile,
+                jobFilePath,
+                new JobGenerationOptions { ObservedBurstCastMs = [5_000L, 145_000L] },
+                "rich.encounter.json");
+            Assert.True(written.Count >= 2);
 
             var loader = new EncounterTimelineLoader();
             var candidates = loader.FindCandidates(tempRoot, 1228, profile.AcrId);
@@ -120,6 +118,9 @@ public sealed class JobTimelineGeneratorTests
             Assert.True(loaded.Outcome == EncounterTimelineLoadOutcome.Loaded, loaded.Diagnostic);
             Assert.NotNull(loaded.Publication);
             Assert.NotNull(loaded.Publication!.Schedule);
+            Assert.NotNull(loaded.Publication.JobPlan);
+            Assert.NotNull(loaded.Publication.CompiledScript);
+            loaded.Publication.CompiledScript!.Dispose();
         }
         finally
         {
@@ -133,7 +134,7 @@ public sealed class JobTimelineGeneratorTests
     {
         var profile = JobProfileLoader.Load("bard");
         // 战斗长 300s，循环 120s：正常第 2 轮爆发在 125s，正好撞上 [120s, 140s) 停手窗口；
-        // 延后到 140s（总爆发仍为 5s, 140s, 260s 共 3 轮，不减少次数）-> 必须发射 hold+resume！
+        // 延后到 140s（总爆发仍为 5s, 140s, 260s 共 3 轮，不减少次数）-> 必须发射 HoldBurstWindow + AllowBurstWindow！
         var schedule = new TimelineSchedule(
             300_000,
             [new TimelineSegment(120_000, 140_000, TimelineWindowFlags.Untargetable)],
@@ -141,21 +142,20 @@ public sealed class JobTimelineGeneratorTests
             [],
             []);
 
-        var jobDoc = JobTimelineGenerator.Generate(schedule, profile, new JobGenerationOptions
+        var (jobDoc, scripts) = JobTimelineGenerator.GenerateScriptFiles(schedule, profile, new JobGenerationOptions
         {
             EncounterId = "downtime-hold",
             FastKillDurationMs = 285_000,
             MedianKillDurationMs = 295_000,
         });
 
-        Assert.Contains(jobDoc.BurstPlan.Windows, w => w.Mode == "forbidden" && w.StartMs == 120_000 && w.EndMs == 140_000);
-        Assert.Contains(jobDoc.BurstPlan.Windows, w => w.Mode == "allowed" && w.StartMs == 140_000);
+        var plan = CompileAndExtract(scripts, schedule);
+        Assert.Contains(plan.PhaseBurstWindows, w => w.Mode == TimelineBurstMode.Forbidden && w.StartMs == 120_000 && w.EndMs == 140_000);
+        Assert.Contains(plan.PhaseBurstWindows, w => w.Mode == TimelineBurstMode.Allowed && w.StartMs == 140_000);
 
         var jobJson = JobTimelineSerializer.Serialize(jobDoc);
         TimelineDocumentValidator.Validate(jobJson, "hold.job.json", requireAcrId: true);
-        using var parsed = JsonDocument.Parse(jobJson);
-        var lowered = TimelineJobLowering.Lower(parsed.RootElement, schedule, PackageSessionKey.Create(profile.AcrId));
-        Assert.Contains(lowered.Schedule!.BurstWindows, b => b.Mode == TimelineBurstMode.Forbidden && b.StartMs == 120_000);
+        Assert.Contains(plan.ProjectedBurstWindows, b => b.Mode == TimelineBurstMode.Forbidden && b.StartMs == 120_000);
     }
 
     [Fact]
@@ -169,36 +169,33 @@ public sealed class JobTimelineGeneratorTests
             Assert.Equal(60_000L, profile.BurstProfile.MinorCycleMs);
 
             var schedule = new TimelineSchedule(300_000, [], [], [], []);
-            var jobDoc = JobTimelineGenerator.Generate(schedule, profile, new JobGenerationOptions
+            var (jobDoc, scripts) = JobTimelineGenerator.GenerateScriptFiles(schedule, profile, new JobGenerationOptions
             {
                 EncounterId = "mini-burst",
                 FastKillDurationMs = 300_000,
                 MedianKillDurationMs = 300_000,
             });
 
-            var major = jobDoc.BurstPlan.Windows.Where(static w => w.Action == "burst").ToList();
-            var minor = jobDoc.BurstPlan.Windows.Where(static w => w.Action == "mini-burst").ToList();
-            Assert.True(major.Count >= 2, $"{name}: expected at least two main bursts");
-            Assert.True(minor.Count >= 2, $"{name}: expected at least two mini bursts");
+            var plan = CompileAndExtract(scripts, schedule);
+            var allowed = plan.PhaseBurstWindows.Where(static w => w.Mode == TimelineBurstMode.Allowed).OrderBy(static w => w.StartMs).ToList();
+            Assert.True(allowed.Count >= 4, $"{name}: expected main + mini burst windows, got {allowed.Count}");
 
-            // 主爆发严格 120s；小爆发也严格 120s，且恰好落在两次主爆发的中点。
-            Assert.All(major.Zip(major.Skip(1)), pair => Assert.Equal(120_000L, pair.Second.StartMs - pair.First.StartMs));
-            Assert.All(minor.Zip(minor.Skip(1)), pair => Assert.Equal(120_000L, pair.Second.StartMs - pair.First.StartMs));
-            Assert.All(minor, m => Assert.Contains(major, b => b.StartMs + 60_000L == m.StartMs));
+            // 主/小爆发窗均按 60s 交替排布，有序且互不重叠。
+            Assert.Contains(allowed, w => w.StartMs == 5_000);
+            Assert.Contains(allowed, w => w.StartMs == 65_000);
+            Assert.Contains(allowed, w => w.StartMs == 125_000);
+            for (var index = 1; index < allowed.Count; index++)
+            {
+                Assert.True(allowed[index].StartMs >= allowed[index - 1].EndMs,
+                    $"{name}: overlapping burst windows [{allowed[index - 1].StartMs},{allowed[index - 1].EndMs}) and [{allowed[index].StartMs},{allowed[index].EndMs})");
+            }
 
-            // 运行时要求 burstPlan 窗口有序且互不重叠，这里直接按该规则断言。
-            var ordered = jobDoc.BurstPlan.Windows.ToList();
-            for (var index = 1; index < ordered.Count; index++)
-                Assert.True(ordered[index].StartMs >= ordered[index - 1].EndMs,
-                    $"{name}: overlapping burst windows [{ordered[index - 1].StartMs},{ordered[index - 1].EndMs}) and [{ordered[index].StartMs},{ordered[index].EndMs})");
-
-            var jobJson = JobTimelineSerializer.Serialize(jobDoc);
-            TimelineDocumentValidator.Validate(jobJson, $"{name}-mini.job.json", requireAcrId: true);
+            TimelineDocumentValidator.Validate(JobTimelineSerializer.Serialize(jobDoc), $"{name}-mini.job.json", requireAcrId: true);
         }
     }
 
     [Fact]
-    public void EnforcesWarriorExclusivityGroupAndBranchPoolCooldownReachability()
+    public void EnforcesWarriorExclusivityGroupBranchCooldownReachabilityAndMicroPhaseFolding()
     {
         var warrior = JobProfileLoader.Load("warrior");
         var bard = JobProfileLoader.Load("bard");
@@ -217,33 +214,43 @@ public sealed class JobTimelineGeneratorTests
             [],
             []);
         var warSchedule = new TimelineSchedule(120_000, [], [], [], [], [], new TimelinePhaseGraph("p1", [p1]));
-        var warJob = JobTimelineGenerator.Generate(warSchedule, warrior, new JobGenerationOptions { EncounterId = "war-excl" });
+        var (_, warScripts) = JobTimelineGenerator.GenerateScriptFiles(warSchedule, warrior, new JobGenerationOptions { EncounterId = "war-excl" });
+        var warPlan = CompileAndExtract(warScripts, warSchedule);
+        var warProjection = JobPlanProjector.Project(warSchedule, warPlan, manifest: null, profile: warrior);
 
-        var tbMit = warJob.MitigationPlan.FirstOrDefault(m => m.EventId == "tb1");
-        var rwMit = warJob.MitigationPlan.FirstOrDefault(m => m.EventId == "rw1");
+        var tbMit = warProjection.MechanicWatches.FirstOrDefault(m => m.EventId == "tb1");
+        var rwMit = warProjection.MechanicWatches.FirstOrDefault(m => m.EventId == "rw1");
         Assert.NotNull(tbMit);
         Assert.NotNull(rwMit);
-        Assert.NotEqual("mit.party.shake_it_off", rwMit!.Command);
+        Assert.NotEqual("mit.party.shake_it_off", rwMit!.DirectCommand);
 
-        // 场景 B：互斥分支（Fire / Ice）均可用同一 90s 减伤；但乱序池（pool_a <-> pool_b，各自只有 15s）
-        // 最坏情况间隔只有 15s < 90s，不允许在两块同时排同一 90s 技能！
+        // 场景 B：互斥分支（Fire / Ice）均可用同一 90s 减伤，且空微阶段 wind-end 自动折叠进前驱阶段脚本。
         var branchPre = new TimelinePhase("pre", "Pre", null, [], [],
             [
                 new("b1", TimelinePhaseTrigger.AbilityCast(101), 10),
                 new("b2", TimelinePhaseTrigger.AbilityCast(102), 10),
             ], []);
         var branch1 = new TimelinePhase("b1", "Fire", null, [],
-            [new("b1_rw", 5_000, 201, "Fire RW", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "b1")], [], []);
+            [new("b1_rw", 5_000, 201, "Fire RW", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "b1")],
+            [new("wind-end", TimelinePhaseTrigger.Time(10_000), 10)], []);
+        var microEnd = new TimelinePhase("wind-end", "Wind End", null, [new(0, 5_000, TimelineWindowFlags.Untargetable)], [], [], []);
         var branch2 = new TimelinePhase("b2", "Ice", null, [],
             [new("b2_rw", 5_000, 202, "Ice RW", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "b2")], [], []);
 
-        var branchSchedule = new TimelineSchedule(120_000, [], [], [], [], [], new TimelinePhaseGraph("pre", [branchPre, branch1, branch2]));
-        var brdBranchJob = JobTimelineGenerator.Generate(branchSchedule, bard, new JobGenerationOptions { EncounterId = "branches" });
+        var branchSchedule = new TimelineSchedule(120_000, [], [], [], [], [], new TimelinePhaseGraph("pre", [branchPre, branch1, microEnd, branch2]));
+        var (brdBranchDoc, brdBranchScripts) = JobTimelineGenerator.GenerateScriptFiles(branchSchedule, bard, new JobGenerationOptions { EncounterId = "branches" });
+        // pre, b1(+wind-end folded), b2 => 3 个脚本，microEnd 被折叠进 b1。
+        Assert.Equal(3, brdBranchDoc.Scripts.Count);
 
-        var b1Mit = Assert.Single(brdBranchJob.MitigationPlan, m => m.EventId == "b1_rw");
-        var b2Mit = Assert.Single(brdBranchJob.MitigationPlan, m => m.EventId == "b2_rw");
-        Assert.Equal("mit.party.troubadour", b1Mit.Command);
-        Assert.Equal("mit.party.troubadour", b2Mit.Command);
+        var brdBranchPlan = CompileAndExtract(brdBranchScripts, branchSchedule);
+        var brdBranchProj = JobPlanProjector.Project(branchSchedule, brdBranchPlan, manifest: null, profile: bard);
+        var b1Script = Assert.Single(brdBranchProj.Scripts, s => s.DeclaredPhases.Contains("b1"));
+        Assert.Contains("wind-end", b1Script.DeclaredPhases);
+
+        var b1Mit = Assert.Single(brdBranchProj.MechanicWatches, m => m.EventId == "b1_rw");
+        var b2Mit = Assert.Single(brdBranchProj.MechanicWatches, m => m.EventId == "b2_rw");
+        Assert.Equal("mit.party.troubadour", b1Mit.DirectCommand);
+        Assert.Equal("mit.party.troubadour", b2Mit.DirectCommand);
 
         // 乱序池：pool_a 与 pool_b 互可达且各仅 15s，Troubadour (90s CD) 不能在两边重复使用。
         var hub = new TimelinePhase("hub", "Hub", null, [], [],
@@ -261,95 +268,17 @@ public sealed class JobTimelineGeneratorTests
         var pc = new TimelinePhase("pc", "Converge", null, [], [], [], []);
 
         var poolSchedule = new TimelineSchedule(120_000, [], [], [], [], [], new TimelinePhaseGraph("hub", [hub, pa, pb, pc]));
-        var brdPoolJob = JobTimelineGenerator.Generate(poolSchedule, bard, new JobGenerationOptions { EncounterId = "pool" });
+        var (_, brdPoolScripts) = JobTimelineGenerator.GenerateScriptFiles(poolSchedule, bard, new JobGenerationOptions { EncounterId = "pool" });
+        var brdPoolPlan = CompileAndExtract(brdPoolScripts, poolSchedule);
+        var brdPoolProj = JobPlanProjector.Project(poolSchedule, brdPoolPlan, manifest: null, profile: bard);
 
-        // 应自动声明 done_pa / done_pb 布尔变量及规则，且 pa_rw / pb_rw 不复用同一技能。
-        Assert.NotNull(brdPoolJob.Variables);
-        Assert.Contains(brdPoolJob.Variables!, v => v.Name == "done_pa" && v.Kind == "Bool");
-        Assert.Contains(brdPoolJob.Variables!, v => v.Name == "done_pb" && v.Kind == "Bool");
-        Assert.NotNull(brdPoolJob.Rules);
-        Assert.Equal(2, brdPoolJob.Rules!.Count);
-
-        var paMit = Assert.Single(brdPoolJob.MitigationPlan, m => m.EventId == "pa_rw");
-        var pbMit = Assert.Single(brdPoolJob.MitigationPlan, m => m.EventId == "pb_rw");
-        Assert.NotEqual(paMit.Command, pbMit.Command);
+        var paMit = Assert.Single(brdPoolProj.MechanicWatches, m => m.EventId == "pa_rw");
+        var pbMit = Assert.Single(brdPoolProj.MechanicWatches, m => m.EventId == "pb_rw");
+        Assert.NotEqual(paMit.DirectCommand, pbMit.DirectCommand);
     }
 
     [Fact]
-    public void PatchMergerPreservesManualAndLockedEntriesAndWarnsOnShiftedOrMissingEvents()
-    {
-        var profile = JobProfileLoader.Load("bard");
-
-        // 基线职业轴包含：1 条 locked+manual 减伤（ev_keep_shifted @15000ms）、
-        // 1 条 locked 减伤（ev_deleted @30000ms）、1 条 auto 减伤（ev_auto_old），以及 1 个 manual 爆发窗。
-        const string oldJobJson = """
-            {
-              "schemaVersion": 4,
-              "kind": "job",
-              "acrId": "ai.bard",
-              "id": "bard-patch",
-              "title": "Bard Patch",
-              "encounterId": "patch-test",
-              "encounterHash": "0000000000000000",
-              "burstPlan": {
-                "windows": [
-                  { "startMs": 3000, "endMs": 23000, "mode": "allowed", "origin": "manual", "locked": true },
-                  { "startMs": 125000, "endMs": 145000, "mode": "allowed", "origin": "auto", "locked": false }
-                ]
-              },
-              "mitigationPlan": [
-                { "id": "m-manual", "eventId": "ev_shifted", "phaseId": "p1", "offsetMs": 15000, "leadMs": 3000, "command": "mit.party.troubadour", "origin": "manual", "locked": true },
-                { "id": "m-missing", "eventId": "ev_deleted", "phaseId": "p1", "offsetMs": 30000, "leadMs": 3000, "command": "mit.party.natures_minne", "origin": "auto", "locked": true },
-                { "id": "m-auto-old", "eventId": "ev_auto_old", "phaseId": "p1", "offsetMs": 110000, "leadMs": 3000, "command": "mit.party.troubadour", "origin": "auto", "locked": false }
-              ]
-            }
-            """;
-
-        // 更新后的副本轴：ev_shifted 从 15000ms 移到 19000ms（偏移 +4000ms > 2000ms），ev_deleted 被移除，新增 ev_new。
-        var newP1 = new TimelinePhase(
-            "p1",
-            "Phase 1",
-            null,
-            [],
-            [
-                new TimelineEncounterEvent("ev_shifted", 19_000, 1001, "Shifted Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
-                new TimelineEncounterEvent("ev_new", 120_000, 1002, "New Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
-            ],
-            [],
-            []);
-        var newSchedule = new TimelineSchedule(180_000, [], [], [], [], [], new TimelinePhaseGraph("p1", [newP1]));
-        var generatedAuto = JobTimelineGenerator.Generate(newSchedule, profile, new JobGenerationOptions { EncounterId = "patch-test" });
-
-        var mergeResult = TimelinePatchMerger.Merge(oldJobJson, generatedAuto, newSchedule);
-
-        // 1. manual/locked 爆发窗与减伤原样保留；auto 旧条目被替换。
-        Assert.Contains(mergeResult.MergedDocument.BurstPlan.Windows, w => w.StartMs == 3000 && w.Origin == "manual" && w.Locked);
-        Assert.DoesNotContain(mergeResult.MergedDocument.MitigationPlan, m => m.Id == "m-auto-old");
-        var keptShifted = Assert.Single(mergeResult.MergedDocument.MitigationPlan, m => m.EventId == "ev_shifted");
-        Assert.Equal(15_000L, keptShifted.OffsetMs);
-        Assert.Equal("manual", keptShifted.Origin);
-        Assert.True(keptShifted.Locked);
-
-        // 2. 必须发出显式告警（ev_shifted 偏移 >2000ms 且 ev_deleted 消失）。
-        Assert.Single(mergeResult.DiffSummary.MissingLockedEventIds, id => id == "ev_deleted");
-        Assert.Single(mergeResult.DiffSummary.ShiftedLockedEvents, s => s.Contains("ev_shifted", StringComparison.Ordinal));
-        Assert.Equal(2, mergeResult.Warnings.Count);
-
-        // 3. 若去掉已消失的 ev_deleted 条目，合并结果也必须直接通过 Lowering。
-        var cleanOldJson = oldJobJson.Replace(
-            """{ "id": "m-missing", "eventId": "ev_deleted", "phaseId": "p1", "offsetMs": 30000, "leadMs": 3000, "command": "mit.party.natures_minne", "origin": "auto", "locked": true },""",
-            string.Empty,
-            StringComparison.Ordinal);
-        var cleanMerge = TimelinePatchMerger.Merge(cleanOldJson, generatedAuto, newSchedule);
-        var mergedJson = JobTimelineSerializer.Serialize(cleanMerge.MergedDocument);
-        TimelineDocumentValidator.Validate(mergedJson, "merged.job.json", requireAcrId: true);
-        using var mergedParsed = JsonDocument.Parse(mergedJson);
-        var lowered = TimelineJobLowering.Lower(mergedParsed.RootElement, newSchedule, PackageSessionKey.Create(profile.AcrId));
-        Assert.NotNull(lowered.Schedule);
-    }
-
-    [Fact]
-    public void InspectorOutputsMarkdownTablesWithCdMarginAndUncoveredHighSeverityWarnings()
+    public void InspectorOutputsMarkdownTablesWithScriptsSpansCdMarginAndUncoveredHighSeverityWarnings()
     {
         var profile = JobProfileLoader.Load("bard");
         var p1 = new TimelinePhase(
@@ -365,21 +294,67 @@ public sealed class JobTimelineGeneratorTests
             [],
             []);
         var schedule = new TimelineSchedule(180_000, [], [], [], [], [], new TimelinePhaseGraph("p1", [p1]));
-        var job = JobTimelineGenerator.Generate(schedule, profile, new JobGenerationOptions { EncounterId = "inspect-test" });
+        var (jobDoc, scripts) = JobTimelineGenerator.GenerateScriptFiles(schedule, profile, new JobGenerationOptions { EncounterId = "inspect-test" });
 
-        // 构造一个带未覆盖 High 事件与正/负 CD 余量场景的审阅副本。
-        var trimmedJob = job with
-        {
-            MitigationPlan = job.MitigationPlan.Where(m => m.EventId != "ev3").ToList(),
-        };
+        // 仅保留 ev1/ev2 脚本覆盖，让 ev3 保持未覆盖高危 Raidwide。
+        const string trimmedSource = """
+            using AEAssist4.CombatRoutine.Contracts;
 
-        var markdown = TimelineInspector.Inspect(schedule, trimmedJob, profile, "inspect-test");
+            namespace TimelineScripts;
 
+            public sealed class P01_P1Script : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    plan.OnMechanic("p1", "ev1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+                        .UseCommand("mit.party.troubadour")
+                        .Confirm("troubadour", timeoutMs: 4000, phaseBound: true);
+                    plan.OnMechanic("p1", "ev2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+                        .UseCommand("mit.party.natures_minne")
+                        .Confirm("natures_minne", timeoutMs: 4000, phaseBound: true);
+                }
+            }
+            """;
+        var trimmedScripts = new List<(string RelativePath, string Content)> { (scripts[0].RelativePath, trimmedSource) };
+        var plan = CompileAndExtract(trimmedScripts, schedule);
+
+        var markdown = TimelineInspector.Inspect(schedule, jobDoc, profile, "inspect-test", compiledPlan: plan);
+
+        Assert.Contains("## Scripts & Owned Phases", markdown, StringComparison.Ordinal);
         Assert.Contains("## Phase `p1 (Main)`", markdown, StringComparison.Ordinal);
         Assert.Contains("| Local Offset | Ref Abs Time | Mechanic | Kind / DamageType / Severity |", markdown, StringComparison.Ordinal);
         Assert.Contains("Opening AoE", markdown, StringComparison.Ordinal);
+        Assert.Contains("scripts/", markdown, StringComparison.Ordinal);
         Assert.Contains("Uncovered High Raidwide", markdown, StringComparison.Ordinal);
         Assert.Contains("## Warnings", markdown, StringComparison.Ordinal);
+    }
+
+    private static TimelineCompiledJobPlan CompileAndExtract(
+        IReadOnlyList<(string RelativePath, string Content)> scripts,
+        TimelineSchedule? schedule)
+    {
+        var cacheDir = Path.Combine(Path.GetTempPath(), "ae-jtg-cache-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var sources = scripts
+                .Select(static s => new TimelineScriptSource(s.RelativePath, s.RelativePath, s.Content))
+                .ToArray();
+            var compile = TimelineScriptCompiler.CompileOrLoadFromCache(sources, cacheDir, bypassCache: true);
+            Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
+            var extraction = TimelineScriptPlanExtractor.Extract(compile.Compiled!, schedule);
+            Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
+            compile.Compiled!.Dispose();
+            return extraction.Plan!;
+        }
+        finally
+        {
+            if (Directory.Exists(cacheDir))
+            {
+                try { Directory.Delete(cacheDir, recursive: true); }
+                catch { }
+            }
+        }
     }
 
     private static EncounterGenerationResult CreateRichEncounter()

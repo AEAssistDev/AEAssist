@@ -83,6 +83,7 @@
     if (!S.state.encounterDoc && !S.state.jobDoc) return;
     S.state.undoStack.push({
       encounterDoc: deepClone(S.state.encounterDoc), jobDoc: deepClone(S.state.jobDoc), scripts: deepClone(S.state.scripts),
+      projection: deepClone(S.state.projection), parseDiagnostics: deepClone(S.state.parseDiagnostics),
       activePhaseId: S.state.activePhaseId, encounterDirty: S.state.encounterDirty, jobDirty: S.state.jobDirty
     });
     if (S.state.undoStack.length > 35) S.state.undoStack.shift();
@@ -93,6 +94,7 @@
     if (S.state.undoStack.length === 0) return;
     const prev = S.state.undoStack.pop();
     S.state.encounterDoc = prev.encounterDoc; S.state.jobDoc = prev.jobDoc; S.state.scripts = prev.scripts;
+    S.state.projection = prev.projection || null; S.state.parseDiagnostics = prev.parseDiagnostics || [];
     S.state.activePhaseId = prev.activePhaseId || S.state.activePhaseId;
     S.state.encounterDirty = !!prev.encounterDirty; S.state.jobDirty = !!prev.jobDirty;
     S.state.selected = null;
@@ -104,12 +106,17 @@
 
   S.syncModeControls = function () {
     const isCombined = S.state.editMode === 'combined';
+    const hasJob = isCombined && !!S.state.jobDoc;
     $('modeCombinedBtn').classList.toggle('active', isCombined);
     $('modeEncounterBtn').classList.toggle('active', !isCombined);
     $('autoSyncHashWrap').style.display = isCombined ? 'flex' : 'none';
     $('btnValidate').textContent = isCombined ? t('btn.validateFast') : t('btn.validateEnc');
-    $('btnValidateFull').disabled = !isCombined || !S.state.jobDoc;
-    $('btnReportRunFull').style.display = (isCombined && S.state.jobDoc) ? 'inline-flex' : 'none';
+    $('btnValidateFull').disabled = !hasJob;
+    $('btnReportRunFull').style.display = hasJob ? 'inline-flex' : 'none';
+    $('btnReparseTop').style.display = hasJob ? 'inline-flex' : 'none';
+    $('btnReloadTop').style.display = hasJob ? 'inline-flex' : 'none';
+    $('btnReparseTop').disabled = !hasJob;
+    $('btnReloadTop').disabled = !hasJob;
     updateHeaderIndicators();
   };
 
@@ -120,7 +127,7 @@
     } else {
       S.state.editMode = mode;
     }
-    if (S.state.selected && S.state.editMode === 'encounter' && ['burst', 'mitigation', 'rule', 'script'].includes(S.state.selected.lane)) {
+    if (S.state.selected && S.state.editMode === 'encounter' && ['burst', 'mechanic', 'reactive', 'script'].includes(S.state.selected.lane)) {
       S.state.selected = null;
     }
     S.renderWorkspace();
@@ -157,6 +164,9 @@
     S.state.jobDoc = srv.job && srv.job.json ? JSON.parse(srv.job.json) : null;
     S.state.scripts = (srv.scripts || []).map(s => ({ relativePath: s.relativePath, content: s.content || '', path: s.path || '' }));
     S.state.activeScriptPath = S.state.scripts.length > 0 ? S.state.scripts[0].relativePath : '';
+    S.state.projection = srv.projection || null;
+    S.state.parseDiagnostics = srv.parseDiagnostics || [];
+    S.state.highlightedSpan = null;
     S.state.selected = null; S.state.undoStack = []; S.state.userZoomManual = false;
     $('btnUndo').disabled = true;
     clearDirty();
@@ -214,25 +224,105 @@
   }
 
   function jumpToFinding(f) {
-    const loc = f.location || '', msg = f.message || '', mitMatch = /mitigationPlan\[(\d+)\]/i.exec(loc);
-    if (mitMatch && S.state.jobDoc && S.state.jobDoc.mitigationPlan) {
-      const idx = Number(mitMatch[1]), m = S.state.jobDoc.mitigationPlan[idx];
-      if (m) {
-        const spec = S.getMitigationSpec(m, S.buildEventLookup());
-        if (spec.phaseId && spec.phaseId !== 'global' && S.getPhaseById(spec.phaseId)) { S.state.viewMode = 'phase'; S.state.selectedPathIndex = -1; S.state.activePhaseId = spec.phaseId; }
-        S.selectItem({ lane: 'mitigation', index: idx, key: `mitigation:${idx}` }, true); return;
-      }
+    const loc = f.location || '', msg = f.message || '';
+    const lineMatch = /([^\s"':()]+\.cs):(\d+)/i.exec(loc) || /([^\s"':()]+\.cs):(\d+)/i.exec(msg);
+    if (lineMatch) {
+      const lineNum = Number(lineMatch[2]) || 1;
+      if (S.highlightScriptSpan({ filePath: lineMatch[1], startLine: lineNum, endLine: lineNum }, true)) return;
     }
     const csMatch = /([^\s"']+\.cs)/i.exec(loc) || /([^\s"']+\.cs)/i.exec(msg);
     if (csMatch) {
-      const target = S.state.scripts.find(s => csMatch[1].toLowerCase().endsWith(s.relativePath.toLowerCase()));
-      if (target) { S.state.activeScriptPath = target.relativePath; S.renderScriptsTab(); S.openDrawerTab('scripts'); return; }
+      if (S.highlightScriptSpan({ filePath: csMatch[1], startLine: 1, endLine: 1 }, true)) return;
     }
     if (loc && S.getPhaseById(loc)) { S.switchToPhase(loc); return; }
     const msMatch = /(\d+)\s*ms\b/i.exec(msg), secMatch = /(\d+(?:\.\d+)?)\s*s\b/i.exec(msg);
     if (msMatch) S.scrollGanttToMs(Number(msMatch[1]));
     else if (secMatch) S.scrollGanttToMs(S.secToMs(secMatch[1]));
   }
+
+  function renderParseDiagnosticsStrip() {
+    const strip = $('parseDiagStrip');
+    const diags = S.state.parseDiagnostics || [];
+    if (diags.length === 0) {
+      strip.style.display = 'none';
+      strip.innerHTML = '';
+      return;
+    }
+    strip.style.display = 'flex';
+    strip.innerHTML = '';
+    for (const d of diags) {
+      const row = document.createElement('div');
+      row.className = 'parse-diag-item';
+      const sevClass = d.severity === 'error' ? 'sev-error' : d.severity === 'warning' ? 'sev-warning' : 'sev-info';
+      row.innerHTML = `<span class="${sevClass}">[${escapeHtml(d.level)} ${escapeHtml(d.severity)}]</span><code>${escapeHtml(d.code)}</code><span>${escapeHtml(d.message)}</span><span class="parse-diag-loc">${escapeHtml(d.location || '')}</span>`;
+      row.onclick = () => jumpToFinding(d);
+      strip.appendChild(row);
+    }
+  }
+
+  function syncScriptCodeView() {
+    const editor = $('scriptEditor'), gutter = $('scriptGutter'), backdrop = $('scriptBackdrop');
+    const text = editor.value || '';
+    const lines = text.split('\n');
+    const hl = S.state.highlightedSpan;
+    const normActive = (S.state.activeScriptPath || '').replace(/\\/g, '/').toLowerCase();
+    const normHl = hl && hl.filePath ? String(hl.filePath).replace(/\\/g, '/').toLowerCase() : '';
+    const hlMatches = normActive && normHl && (normActive === normHl || normActive.endsWith(normHl) || normHl.endsWith(normActive));
+    const sLine = hlMatches ? Number(hl.startLine || 1) : -1;
+    const eLine = hlMatches ? Math.max(sLine, Number(hl.endLine || sLine)) : -1;
+
+    const gutterHtml = [];
+    const backdropHtml = [];
+    for (let i = 0; i < lines.length; i++) {
+      const ln = i + 1;
+      const isHl = ln >= sLine && ln <= eLine;
+      gutterHtml.push(`<div class="code-gutter-line${isHl ? ' hl' : ''}">${ln}</div>`);
+      const safeLine = lines[i].length > 0 ? escapeHtml(lines[i]) : '&nbsp;';
+      backdropHtml.push(`<div class="code-line${isHl ? ' hl' : ''}">${safeLine}</div>`);
+    }
+    gutter.innerHTML = gutterHtml.join('');
+    backdrop.innerHTML = backdropHtml.join('');
+    gutter.scrollTop = editor.scrollTop;
+    backdrop.scrollTop = editor.scrollTop;
+    backdrop.scrollLeft = editor.scrollLeft;
+  }
+
+  S.highlightScriptSpan = function (span, focusEditor = false) {
+    if (!span || !span.filePath) return false;
+    const normTarget = String(span.filePath).replace(/\\/g, '/').toLowerCase();
+    const target = S.state.scripts.find(s => {
+      const rel = String(s.relativePath || '').replace(/\\/g, '/').toLowerCase();
+      return rel === normTarget || rel.endsWith(normTarget) || normTarget.endsWith(rel);
+    });
+    if (!target) return false;
+
+    const startLine = Math.max(1, Number(span.startLine || 1));
+    const endLine = Math.max(startLine, Number(span.endLine || startLine));
+    S.state.activeScriptPath = target.relativePath;
+    S.state.highlightedSpan = { filePath: target.relativePath, startLine, endLine };
+    S.renderScriptsTab();
+    S.openDrawerTab('scripts');
+
+    const editor = $('scriptEditor');
+    const lines = (editor.value || '').split('\n');
+    let selStart = 0;
+    for (let i = 0; i < Math.min(startLine - 1, lines.length); i++) selStart += lines[i].length + 1;
+    let selEnd = selStart;
+    for (let i = startLine - 1; i < Math.min(endLine, lines.length); i++) selEnd += lines[i].length + (i < endLine - 1 ? 1 : 0);
+
+    const lineHeight = 18;
+    const targetScroll = Math.max(0, (startLine - 4) * lineHeight);
+    requestAnimationFrame(() => {
+      editor.scrollTop = targetScroll;
+      $('scriptGutter').scrollTop = targetScroll;
+      $('scriptBackdrop').scrollTop = targetScroll;
+      if (focusEditor) {
+        editor.focus();
+        try { editor.setSelectionRange(selStart, selEnd); } catch {}
+      }
+    });
+    return true;
+  };
 
   S.renderScriptsTab = function () {
     const sel = $('scriptSelect'); sel.innerHTML = '';
@@ -241,7 +331,12 @@
     const active = S.state.scripts.find(s => s.relativePath === S.state.activeScriptPath) || S.state.scripts[0] || null;
     S.state.activeScriptPath = active ? active.relativePath : '';
     sel.value = S.state.activeScriptPath; $('scriptEditor').value = active ? active.content : '';
-    $('scriptEditor').disabled = !active; $('btnRemoveScript').disabled = !active;
+    const hasScripts = !!active;
+    $('scriptEditor').disabled = !hasScripts; $('btnRemoveScript').disabled = !hasScripts;
+    $('btnReparseScripts').disabled = !S.state.jobDoc;
+    $('btnReloadScripts').disabled = !S.state.jobDoc;
+    renderParseDiagnosticsStrip();
+    syncScriptCodeView();
   };
 
   S.removeScriptByPath = function (relPath) {
@@ -297,6 +392,73 @@
       S.state.lastReport = null; applyServerState(data); $('filePopover').classList.remove('open');
       S.showToast(clearJob ? t('toast.encOnlyLoaded') : t('toast.loaded'), 'ok');
     } catch (err) { S.showToast(err.message, 'err'); }
+  }
+
+  S.copyMechanicSnippet = function (evInfo) {
+    if (!evInfo || !evInfo.ev) return;
+    const ev = evInfo.ev;
+    const rec = S.pickRecommendedMitigation(ev.kind || 'Mechanic', S.getActiveProfile(), S.getActiveCapabilityManifest());
+    const phaseId = evInfo.phaseId || 'p1';
+    const noteText = String(ev.name || ev.id || 'mechanic').replace(/"/g, '\\"');
+    const anchorCall = Number(ev.actionId || 0) > 0
+      ? `plan.OnMechanic("${phaseId}", ${Number(ev.actionId)}, occurrence: 1, TimelineAnchor.Impact, leadMs: ${rec.leadMs}, windowMs: 2000)`
+      : `plan.OnMechanic("${phaseId}", "${ev.id}", TimelineAnchor.Impact, leadMs: ${rec.leadMs}, windowMs: 2000)`;
+    const snippet = `${anchorCall}\n    .Note("${noteText}")\n    .UseCommand("${rec.command}");`;
+    const fallbackCopy = text => {
+      const ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch {}
+      document.body.removeChild(ta);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(snippet).catch(() => fallbackCopy(snippet));
+    } else {
+      fallbackCopy(snippet);
+    }
+    S.showToast(t('toast.copiedSnippet'), 'ok');
+  };
+
+  async function reparseScripts(reloadFromDisk = false) {
+    if (!S.state.jobDoc) return;
+    const srv = S.state.serverState || {};
+    try {
+      await syncEncounterHashIfNeeded();
+      const res = await apiJson('/api/parse-job', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          encounterJson: S.state.encounterDoc ? JSON.stringify(S.state.encounterDoc, null, 2) : null,
+          jobJson: (!reloadFromDisk && S.state.jobDoc) ? JSON.stringify(S.state.jobDoc, null, 2) : null,
+          jobPath: srv.job ? srv.job.path : null,
+          scripts: reloadFromDisk ? null : S.state.scripts.map(s => ({ relativePath: s.relativePath, content: s.content })),
+          reloadFromDisk: !!reloadFromDisk
+        })
+      });
+      if (reloadFromDisk) {
+        if (res.jobJson) S.state.jobDoc = JSON.parse(res.jobJson);
+        if (Array.isArray(res.scripts)) {
+          S.state.scripts = res.scripts.map(s => ({ relativePath: s.relativePath, content: s.content || '', path: s.path || '' }));
+          if (!S.state.scripts.some(s => s.relativePath === S.state.activeScriptPath)) {
+            S.state.activeScriptPath = S.state.scripts.length > 0 ? S.state.scripts[0].relativePath : '';
+          }
+        }
+        S.state.jobDirty = false;
+        updateHeaderIndicators();
+      }
+      S.state.projection = res.projection || null;
+      S.state.parseDiagnostics = res.diagnostics || [];
+      S.renderAll();
+      const errCount = (S.state.parseDiagnostics || []).filter(d => d.severity === 'error').length;
+      if (reloadFromDisk && errCount === 0) S.showToast(t('toast.reloadedOk'), 'ok');
+      else if (errCount === 0) S.showToast(t('toast.reparsedOk'), 'ok');
+      else {
+        S.openDrawerTab('scripts');
+        S.showToast(t('toast.reparsedErr', errCount), 'err');
+      }
+    } catch (err) {
+      S.showToast(err.message, 'err');
+    }
   }
 
   async function runValidation(fastMode = true) {
@@ -444,6 +606,10 @@
   $('btnValidate').addEventListener('click', () => runValidation(true));
   $('btnValidateFull').addEventListener('click', () => runValidation(false));
   $('btnReportRunFull').addEventListener('click', () => runValidation(false));
+  $('btnReparseTop').addEventListener('click', () => reparseScripts(false));
+  $('btnReloadTop').addEventListener('click', () => reparseScripts(true));
+  $('btnReparseScripts').addEventListener('click', () => reparseScripts(false));
+  $('btnReloadScripts').addEventListener('click', () => reparseScripts(true));
   $('btnSaveInplace').addEventListener('click', () => saveChanges('inplace'));
   $('btnDeploy').addEventListener('click', () => saveChanges('deploy'));
   $('btnUndo').addEventListener('click', undo);
@@ -456,20 +622,31 @@
   $('btnToggleDrawer').addEventListener('click', () => setDrawerOpen(!S.state.drawerOpen));
   document.querySelectorAll('.tab-btn').forEach(btn => btn.addEventListener('click', () => S.openDrawerTab(btn.dataset.tab)));
 
-  $('scriptSelect').addEventListener('change', () => { S.state.activeScriptPath = $('scriptSelect').value; S.renderScriptsTab(); });
-  $('scriptEditor').addEventListener('input', () => { const active = S.state.scripts.find(s => s.relativePath === S.state.activeScriptPath); if (active) { active.content = $('scriptEditor').value; S.markJobDirty(); } });
+  $('scriptSelect').addEventListener('change', () => { S.state.activeScriptPath = $('scriptSelect').value; S.state.highlightedSpan = null; S.renderScriptsTab(); });
+  $('scriptEditor').addEventListener('input', () => {
+    const active = S.state.scripts.find(s => s.relativePath === S.state.activeScriptPath);
+    if (active) { active.content = $('scriptEditor').value; S.markJobDirty(); }
+    syncScriptCodeView();
+  });
+  $('scriptEditor').addEventListener('scroll', () => {
+    $('scriptGutter').scrollTop = $('scriptEditor').scrollTop;
+    $('scriptBackdrop').scrollTop = $('scriptEditor').scrollTop;
+    $('scriptBackdrop').scrollLeft = $('scriptEditor').scrollLeft;
+  });
   $('btnAddScript').addEventListener('click', () => {
     if (!S.state.jobDoc) return;
-    const idx = S.state.scripts.length + 1, rel = `scripts/CustomHook${idx}.cs`;
-    if (S.state.scripts.some(s => s.relativePath === rel)) return;
+    let idx = S.state.scripts.length + 1;
+    while (S.state.scripts.some(s => s.relativePath === `scripts/CustomPlan${idx}.cs`)) idx++;
+    const rel = `scripts/CustomPlan${idx}.cs`;
+    const phaseId = (S.state.activePhaseId && S.state.activePhaseId !== 'global') ? S.state.activePhaseId : 'p1';
     S.pushUndo();
-    const content = `using AEAssist4.CombatRoutine.Contracts;\n\nnamespace TimelineScripts;\n\npublic sealed class CustomHook${idx} : ITimelineScript\n{\n    public void OnFightStart(ITimelineScriptContext context) { }\n    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }\n    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }\n    public void OnFightEnd(ITimelineScriptContext context) { }\n}\n`;
+    const content = `using AEAssist4.CombatRoutine.Contracts;\n\nnamespace TimelineScripts;\n\npublic sealed class CustomPlan${idx}Script : ITimelineJobScript\n{\n    public void Configure(ITimelineJobPlan plan)\n    {\n        plan.Phases("${phaseId}");\n        plan.OnMechanic("${phaseId}", 10001, occurrence: 1, TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)\n            .Note("Custom mechanic watch")\n            .Run(OnMechanicCheck);\n    }\n\n    private static void OnMechanicCheck(in CombatFrame frame, ITimelineJobContext ctx)\n    {\n        // Inspect frame/facts and invoke ACR commands via ctx.InvokeCommand(...)\n    }\n}\n`;
     S.state.scripts.push({ relativePath: rel, content, path: '' });
     if (!Array.isArray(S.state.jobDoc.scripts)) S.state.jobDoc.scripts = [];
     if (!S.state.jobDoc.scripts.includes(rel)) S.state.jobDoc.scripts.push(rel);
-    S.state.activeScriptPath = rel; S.markJobDirty(); S.renderAll(); S.openDrawerTab('scripts');
+    S.state.activeScriptPath = rel; S.state.highlightedSpan = null; S.markJobDirty(); S.renderAll(); S.openDrawerTab('scripts');
   });
-  $('btnRemoveScript').addEventListener('click', () => { if (!S.state.activeScriptPath) return; S.pushUndo(); S.removeScriptByPath(S.state.activeScriptPath); S.markJobDirty(); S.renderAll(); });
+  $('btnRemoveScript').addEventListener('click', () => { if (!S.state.activeScriptPath) return; S.pushUndo(); S.removeScriptByPath(S.state.activeScriptPath); S.state.highlightedSpan = null; S.markJobDirty(); S.renderAll(); });
 
   $('btnRawJson').addEventListener('click', () => openRawModal(S.state.editMode === 'encounter' ? 'encounter' : 'job'));
   $('rawTabEncBtn').addEventListener('click', () => openRawModal('encounter'));
@@ -487,6 +664,7 @@
 
   document.addEventListener('keydown', ev => {
     const tag = ev.target && ev.target.tagName, isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+    if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && S.state.editMode === 'combined' && S.state.jobDoc) { ev.preventDefault(); reparseScripts(false); return; }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'z' && !isEditable) { ev.preventDefault(); undo(); return; }
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') { ev.preventDefault(); saveChanges('inplace'); return; }
     if (ev.key === 'Escape') {

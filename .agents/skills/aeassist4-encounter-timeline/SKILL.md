@@ -54,6 +54,7 @@ Phase segmentation is a judgment call about what the fight actually contains, so
 dotnet $CliDll analyze-encounter `
   --encounter <fflogs-encounter-id> --realm cn `
   --cache-dir artifacts/timeline-gen/cache `
+  [--resample] `
   --id <encounter-id> --title "<Encounter Title>" --territory-id <uint> `
   --lumina-json <lumina.json> `
   [--names specs/<category>/<encounter-id>.names.json] `
@@ -70,13 +71,14 @@ dotnet $CliDll compose-encounter `
   --out <encounter-id>.encounter.json
 ```
 
-`analyze-encounter` accepts the same sampling options as `generate-encounter` (`--encounter`, `--reports`, `--realm`, `--cache-dir`, `--lumina-json`/`--lumina-dir`, `--credentials`). `--names` takes an optional author-written name override map (`{"11475": "家长会·风", "_source": "evidence"}`) that replaces the `unknown_<hex>` placeholders FFLogs emits for abilities the game's Action sheet does not contain — never invent a name, only fill one you can source from a hand-written timeline, a guide, or the fight's own act structure. It reports `events`, `bosses`, `candidates` and `unresolved` counts; candidates are hints (`boss-hp-depleted`, `ability-cast`, `untargetable`), never a finished phase list.
+`analyze-encounter` accepts the same sampling options as `generate-encounter` (`--encounter`, `--reports`, `--realm`, `--cache-dir`, `--resample`, `--lumina-json`/`--lumina-dir`, `--credentials`). Cache files require `cacheSchemaVersion >= 2` (which captures the 3rd `Friendlies/Casts` stream filtered to `DefensiveActionCatalog`); pass `--resample` (with valid FFLogs credentials) to re-fetch and upgrade legacy v0/v1 caches. On v2 logs, `compose-encounter` and `generate-encounter` default to `PlayerResponseAnchored` 4-signal distillation (keeping Arm's Length/Surecast knockbacks, Provoke/Shirk tank swaps, mitigated/lethal raidwides & tankbusters, multi-hit bursts collapsed within `<= 2500ms`, tail enrages, and `keepActions[]`) while keeping all events for phase anchors/syncPoints/expectedDurationMs and assigning stable IDs `{phaseId}_{actionId}_{occurrence}`. `--names` takes an optional author-written name override map (`{"11475": "家长会·风", "_source": "evidence"}`) that replaces the `unknown_<hex>` placeholders FFLogs emits for abilities the game's Action sheet does not contain — never invent a name, only fill one you can source from a hand-written timeline, a guide, or the fight's own act structure. It reports `events`, `bosses`, `candidates` and `unresolved` counts; candidates are hints (`boss-hp-depleted`, `ability-cast`, `untargetable`), never a finished phase list.
 
 Rules for the phase spec you author:
 
-- Prefer the opening **observed `begincast`** of the new boss/add set, not a `cast` completion or damage event. If the old boss retires first, represent the gap with a separate phase. Use `start: {actionId, retirementGameId}` to find the final retirement before that cast and `windowGameId` on phases for actor-local downtime. Re-analyze old logs to obtain `castStarts` and `targetability`.
+- Prefer the opening **observed `begincast`** of the new boss/add set, not a `cast` completion or damage event. If the old boss retires first, represent the gap with a separate phase. Use `start: {actionId, retirementGameId}` to find the final retirement before that cast and `windowGameId` on phases for actor-local downtime. Re-analyze old logs to obtain `castStarts` and `targetability`. `start` also supports `eventKind: "cast" | "effect" | "status"` (`statusId`, optional `entityDataId`).
+- For unordered phase pools (e.g., UWU primal roulette), tag contiguous pool phases with the same `"pool": "<name>"`: `compose-encounter` resolves each pool member's anchor per fight, sorts them chronologically within each fight, and slices `[anchor_k, nextAnchor_k)` per fight so each phase collects 100%-aligned events regardless of execution order. Use `"keepActions": [actionId, ...]` on a phase to retain specific non-damaging/unmitigated actions through 4-signal distillation.
 - For simultaneous targets use `windowGameIds` instead of `windowGameId`: downtime is their intersection; `[]` explicitly disables inference. A brief disappearance can occur at zero HP (TEA). When justified, gate a same-instance retirement pair with an outer `all(time, all(hp-below, targetable-changed))`, not three independent predicates.
-- `start` may be `{actionId, occurrence}` or `{atMs, toleranceMs}`; `atMs` snaps to the nearest existing event within tolerance (default 5000 ms), so do not hand-tune timestamps.
+- `start` may be `{actionId, occurrence}`, `{eventKind: "effect", actionId, occurrence}`, `{eventKind: "status", statusId, occurrence?, entityDataId?}`, or `{atMs, toleranceMs}`; `atMs` snaps to the nearest existing event within tolerance (default 5000 ms), so do not hand-tune timestamps.
 - Give every phase a `rationale` explaining *why* the content belongs there (HP gates, boss swaps, untargetable transitions, fixed-time phases). Write it for the next editor, not for the machine.
 - The first phase may omit `start` (anchor 0). Phase order = array order, `phases[0]` is `initialPhaseId`.
 - Compose splits each fight first, then re-counts abilities per phase. Review `skippable` tails, unresolved timing, the fastest and slowest **per-phase** paths and late extensions. Keep recovery edges below normal paths in priority. Never infer a fixed HP threshold from a single extension.
@@ -99,11 +101,11 @@ Rules for the phase spec you author:
 }
 ```
 
-Compose accepts `ability-cast` / `action-effect` (`actionId`, optional `occurrence`), `hp-below` (`hpPercent`), `targetable-changed` (`targetable`), `time` (`atMs`), `variable` (`variableName`/`variableValue`), plus `any` / `all` with `children[]`. An event kind being legal does not guarantee the host publishes it. For retirement use `all` of `hp-below` and `targetable-changed:false` with identical verified `entityDataId` or `bnpcNameId` filters to match one instance. Never copy FFLogs gameID into a name filter. Keep an independent opening cast edge if retirement is missed.
+Compose accepts `ability-cast` (`actionId`, optional `occurrence`, optional `stage: "start" | "finish"`), `action-effect` (`actionId`, optional `occurrence`), `hp-below` (`hpPercent`), `actor-spawn` (`nameId`/`entityDataId`), `actor-despawn` (`nameId`/`entityDataId`, `allCleared`), `targetable-changed` (`targetable`), `voice-line` (`text` and/or `yellId`), `status-changed` (`statusId`, `gained`, `minStacks`, `occurrence`), `headmarker` (`iconId`, `occurrence`), `tether` (`tetherId`, `active`, `occurrence`), `map-effect` (`index`, `state`, `occurrence`), `director-update` (`updateId`, `param1`, `occurrence`), `action-timeline` (`timelineId`, `occurrence`), `time` (`atMs`), `variable` (`variableName`/`variableValue`), plus `any` / `all` with `children[]`. Packet-only triggers (`headmarker`, `tether`, `map-effect`, `director-update`, `action-timeline`) should include an `any(..., ability-cast|action-effect)` fallback (otherwise L2 emits `L2-PACKET-ONLY-TRIGGER-NO-FALLBACK`). For retirement use `all` of `hp-below` and `targetable-changed:false` with identical verified `entityDataId` or `bnpcNameId` filters to match one instance. Never copy FFLogs gameID into a name filter. Keep an independent opening cast edge if retirement is missed.
 
 `trigger.occurrence` (1–64, default 1) counts from phase entry. There is no automatic time backstop. Use a verified secondary cast with `entryOffsetMs` equal to the time already elapsed in the destination phase. Allow a timer only after an independently confirmed fixed checkpoint.
 
-Before shipping, run `dotnet $CliDll replay-encounter --encounter <file> --oracle <oracle> --cache-dir <cache> --set <training|holdout|confirmation> --json <report>` on disjoint kills, then repeat with `--drop-first-cast <id>` for each main cast. Author the oracle separately from the schedule: `encounterId` (numeric), `fights`, `holdout`, `confirmation` (arrays of `reportCode_fightId` cache stems), `dataIds` (verified gameID → DataId), `boundaries` (ordered `{phase, cast?, retirement?, recovery?}`; first phase at pull). Require exact order and both entry time and entry clock within 500ms. Do not call synthetic L5 trajectories real-log verification, or log replay a live-client test. Rebuild paired job hashes after changes.
+Before shipping, run `dotnet $CliDll replay-encounter --encounter <file> --oracle <oracle> --cache-dir <cache> --set <training|holdout|confirmation> --json <report>` on disjoint kills, then repeat with `--drop-first-cast <id>` for each main cast. Author the oracle separately from the schedule: `encounterId` (numeric), `fights`, `holdout`, `confirmation` (arrays of `reportCode_fightId` cache stems), `dataIds` (verified gameID → DataId), `boundaries` (ordered `{phase, cast?, effect?, retirement?, recovery?, pool?}`; first phase at pull). Require exact order and both entry time and entry clock within 500ms. Do not call synthetic L5 trajectories real-log verification, or log replay a live-client test. Rebuild paired job hashes after changes.
 
 #### One duty split across several FFLogs encounters
 
@@ -149,7 +151,8 @@ dotnet $CliDll generate-encounter `
 
 Useful options:
 - `--reports <url|code:fight,...>`: sample explicit FFLogs report URLs or `code:fightId` pairs instead of ranking search.
-- `--cache-dir <dir>`: reuse cached FFLogs JSONL responses offline.
+- `--cache-dir <dir>`: reuse cached FFLogs v2 (`cacheSchemaVersion >= 2`) responses offline.
+- `--resample`: ignore stale/existing cache files and re-fetch online (writes `cacheSchemaVersion: 2` with player defensive casts).
 - `--lumina-json <path>` or `--lumina-dir <dir>`: resolve action names and damage types.
 - `--credentials <path>`: override saved `timeline-cli.json` credentials with a JSON file (`clientId`, `clientSecret`).
 

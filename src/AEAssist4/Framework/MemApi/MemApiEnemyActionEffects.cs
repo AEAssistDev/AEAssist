@@ -29,11 +29,60 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
     private readonly Channel<EnemyActionEffect> _pending = Channel.CreateBounded<EnemyActionEffect>(
         new BoundedChannelOptions(64) { FullMode = BoundedChannelFullMode.DropOldest });
     private Hook<ActionEffectHandler.Delegates.Receive>? _hook;
+    private ActionEffectObserver? _eventObserver;
+    private bool _aoeStarted;
     private volatile bool _captureActive;
+
+    internal delegate void ActionEffectObserver(uint source, Character* caster, Vector3* position,
+        ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targets);
 
     public bool CaptureActive { set => _captureActive = value; }
 
     public string? Start()
+    {
+        if (_aoeStarted)
+            return null;
+
+        _aoeStarted = true;
+        var error = EnsureHookInstalled();
+        if (error is not null)
+            _aoeStarted = false;
+        return error;
+    }
+
+    public void Stop()
+    {
+        _aoeStarted = false;
+        _captureActive = false;
+        ReleaseHookIfUnused();
+        while (_pending.Reader.TryRead(out _)) { }
+    }
+
+    internal string? RegisterEventObserver(ActionEffectObserver? observer)
+    {
+        Volatile.Write(ref _eventObserver, observer);
+        if (observer is not null)
+        {
+            var error = EnsureHookInstalled();
+            if (error is not null)
+                Volatile.Write(ref _eventObserver, null);
+            return error;
+        }
+
+        ReleaseHookIfUnused();
+        return null;
+    }
+
+    internal void ForwardActionEffectForTests(uint source, Character* caster, Vector3* position,
+        ActionEffectHandler.Header* header, ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
+    {
+        if (_aoeStarted && _captureActive && TryReadDamagedTargets(source, header, effects, targets, clock.ElapsedMs, out var result))
+            _pending.Writer.TryWrite(result);
+
+        Volatile.Read(ref _eventObserver)?.Invoke(source, caster, position, header, effects, targets);
+    }
+
+    private string? EnsureHookInstalled()
     {
         if (_hook is not null)
             return null;
@@ -50,22 +99,30 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
         }
         catch (Exception exception)
         {
-            Stop();
+            ReleaseHookIfUnused();
             return exception.Message;
         }
     }
 
-    public void Stop()
+    private void ReleaseHookIfUnused()
     {
-        _captureActive = false;
+        if (_aoeStarted || Volatile.Read(ref _eventObserver) is not null)
+            return;
+
         _hook?.Dispose();
         Volatile.Write(ref _hook, null);
-        while (_pending.Reader.TryRead(out _)) { }
     }
 
     public bool TryRead(out EnemyActionEffect effect) => _pending.Reader.TryRead(out effect);
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        _aoeStarted = false;
+        _captureActive = false;
+        Volatile.Write(ref _eventObserver, null);
+        ReleaseHookIfUnused();
+        while (_pending.Reader.TryRead(out _)) { }
+    }
 
     private void Receive(uint source, Character* caster, Vector3* position, ActionEffectHandler.Header* header,
         ActionEffectHandler.TargetEffects* effects, GameObjectId* targets)
@@ -76,8 +133,9 @@ internal sealed unsafe class MemApiEnemyActionEffects(IGameInteropProvider inter
         var original = hook.Original;
         try
         {
-            if (_captureActive && TryReadDamagedTargets(source, header, effects, targets, clock.ElapsedMs, out var result))
+            if (_aoeStarted && _captureActive && TryReadDamagedTargets(source, header, effects, targets, clock.ElapsedMs, out var result))
                 _pending.Writer.TryWrite(result);
+            Volatile.Read(ref _eventObserver)?.Invoke(source, caster, position, header, effects, targets);
         }
         catch (Exception exception)
         {

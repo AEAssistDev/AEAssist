@@ -68,6 +68,7 @@ public sealed partial class SimulatedCombatWorld
         AdvanceRecasts(deltaMs);
         _animationLockMs = MathF.Max(0f, _animationLockMs - deltaMs);
         AdvanceCast(deltaMs);
+        AdvanceNpcCasts(deltaMs);
         AdvanceStatuses(deltaMs);
         // 目标消失的收尾排在 DoT 跳伤之后：跨过消失点的那一步仍要结算消失点之前的跳。
         FinalizeTimelineTargets();

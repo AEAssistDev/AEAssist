@@ -17,7 +17,27 @@ public enum CombatEventKind : byte
     /// <summary>状态被施加。</summary>
     StatusApplied,
     /// <summary>状态被移除。</summary>
-    StatusRemoved
+    StatusRemoved,
+    /// <summary>咏唱完成。</summary>
+    CastFinished,
+    /// <summary>头顶标点（Headmarker / TargetIcon）。</summary>
+    Headmarker,
+    /// <summary>连线建立（Tether）。</summary>
+    Tether,
+    /// <summary>连线断开。</summary>
+    TetherBroken,
+    /// <summary>场地机关/地形变化（MapEffect）。</summary>
+    MapEffect,
+    /// <summary>副本导演状态更新（DirectorUpdate）。</summary>
+    DirectorUpdate,
+    /// <summary>播放动作时间轴（PlayActionTimeline）。</summary>
+    PlayActionTimeline,
+    /// <summary>场内事件对象状态变化（EventObjectState）。</summary>
+    EventObjectState,
+    /// <summary>场内事件对象动画（EventObjectAnimation）。</summary>
+    EventObjectAnimation,
+    /// <summary>NPC 喊话（NpcYell）。</summary>
+    NpcYell
 }
 
 /// <summary>单个战斗事件。</summary>
@@ -37,7 +57,9 @@ public readonly record struct CombatEvent(
     // 目标 ObjectId。
     ulong? TargetObjectId = null,
     // 拒绝/错误码；无错误为 None。
-    ErrorCode ErrorCode = ErrorCode.None);
+    ErrorCode ErrorCode = ErrorCode.None,
+    // 附加参数值（如状态层数/参数、MapEffect 索引或 DirectorUpdate 参数 1）。
+    uint AuxiliaryValue = 0);
 
 /// <summary>事件批的完整性。</summary>
 public enum EventLossKind : byte

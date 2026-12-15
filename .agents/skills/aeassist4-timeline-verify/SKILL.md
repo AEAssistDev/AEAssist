@@ -1,11 +1,11 @@
 ---
 name: aeassist4-timeline-verify
-description: Run AEAssist4's five-level timeline verification suite (L1 schema/fingerprints, L2 phase graph/lowering, L3 ACR capability binding/CD deduction, L4 C# script sandbox/performance gate, L5 multi-path offline simulation) and inspect JSON reports.
+description: Run AEAssist4's five-level timeline verification suite (L1 schema/fingerprints, L2 phase graph/script plan extraction, L3 ACR capability binding/CD deduction, L4 C# script sandbox/performance gate, L5 multi-path offline simulation) and inspect JSON reports.
 ---
 
 # AEAssist4 Timeline Verify
 
-Use this skill to verify any `.encounter.json`, `.job.json`, or unified timeline JSON before deploying or shipping changes.
+Use this skill to verify any `.encounter.json`, `.job.json` + `scripts/*.cs` bundle, or to run `parse-job` / `inspect` before deploying or shipping changes.
 
 ## CLI Resolution
 
@@ -30,11 +30,11 @@ $CapabilitiesDir = @(& $GetCfg "capabilitiesDir") + @(if ($CliDir) { Join-Path $
 
 | Level | Scope | What It Catches |
 |---|---|---|
-| **L1** | Structure & Fingerprints | Invalid schema v4 fields, unknown top-level keys, out-of-order intervals, `encounterHash` / `encounterId` mismatch. |
-| **L2** | Phase Graph & Lowering | Unreachable dead phases, inescapable phase cycles, duplicate sibling transitions, overlapping `syncPoints`, `TimelineJobLowering` errors, infinite loops without `wait`/`delay`, `TimelineLimits` (`1024/1024/64`) overflow. |
-| **L3** | Capability Binding & Static CD | Misspelled/undeclared `command`, `mutationKey`, `hotkeyKey`, `actionKey`, `fact`, `jobGauge`; shortest-path cooldown conflicts across branches and reentrant pools; potion CD conflicts; `damageType` / `effectiveAgainst` mismatch; severe burst vs downtime overlap (warning). |
-| **L4** | Script Security & Performance | Compiles `.job.json` `scripts[]` `.cs` files via Roslyn (`TimelineScriptSecurityAnalyzer`), verifies zero forbidden APIs (`unsafe`/`System.IO`/`System.Net`/`System.Reflection`/`System.Threading`/`DllImport`), feeds 200 synthetic frames (`< 0.2ms` avg, zero exceptions), and asserts `WeakReference` ALC unloadability. |
-| **L5** | Multi-path Offline Simulation | Runs `SimulatedCombatWorld` + `EncounterPhaseTracker` + `TimelineInterpreter` + real ACR across fast-kill, slow-kill, branch/pool permutations, and `±300ms` perturbations. Catches runtime rejections, stuck `wait` nodes, missed/rejected mitigations, burst-control violations, and catastrophic DPS regression vs baseline. |
+| **L1** | Structure, Fingerprints & Script Manifest | Invalid schema v4 fields, forbidden legacy top-level keys, out-of-order intervals, `encounterHash` / `encounterId` mismatch, invalid/missing `scripts[]` paths (`L1-INVALID-SCRIPT-PATH`, `L1-SCRIPT-NOT-FOUND`). |
+| **L2** | Phase Graph, Script Plan Extraction & Interpreter Publish | Unreachable dead phases, inescapable phase cycles, duplicate sibling transitions, overlapping `syncPoints`, Roslyn compile/shape/extraction diagnostics (`CS*`, `SEC*`, `TLSC*`, `TLPL*`, `TLPLW01` with `scripts/Foo.cs:Line`), and `TimelineInterpreter.Publish` limits (`WatchCapacity`, `ActionCapacity`, `StateCapacity`). |
+| **L3** | Capability Binding & Static CD Deduction | Misspelled/undeclared direct or `HandlerEffects`-extracted `command` (+ `CommandSpec` args), `mutationKey`, `hotkeyKey`, `actionKey`, `fact`; shortest-path phase-graph cooldown & `RecastGroup` conflicts across branches and reentrant pools; exclusivity groups; potion CD; `damageType` / `effectiveAgainst` mismatch; `PhaseBurstWindows` vs downtime overlap (Error for unconditional, Warning for conditional `Run`/`Poll` branches). |
+| **L4** | Script Security, Frame Budget & ALC Unload | Runs `TimelineScriptSecurityAnalyzer` (`SEC*` / `L4-SCRIPT-SECURITY`), loads compiled `ITimelineJobScript` assembly in a collectible `AssemblyLoadContext`, feeds 5 warmup + 200 synthetic frames across declared phases via `TimelineScriptHost` (`< 0.2ms` avg, zero exceptions), and asserts `WeakReference` ALC unload (`l4AlcUnloaded == 1.0`). |
+| **L5** | Multi-path Offline Simulation | Derives `ExpectedBurstWindow` & `ExpectedMitigation` directly from `TimelineCompiledJobPlan`; runs `SimulatedCombatWorld` + `EncounterPhaseTracker` + `TimelineInterpreter` + `TimelineScriptHost` + real ACR across fast-kill, slow-kill, branch/pool permutations, and `±300ms` perturbations. |
 
 ## Commands
 
@@ -51,17 +51,27 @@ dotnet $CliDll validate `
 
 When `--capabilities` is omitted, `validate` automatically searches `./capabilities`, `<cliDir>/capabilities`, and `<cliDir>/../capabilities` (or exports from `--acr-dir`).
 
+### Parse & Inspect Script Plan (`parse-job` / `inspect`)
+
+```powershell
+# Compile & extract JobPlanProjection JSON + L1/L2/L3 diagnostics
+dotnet $CliDll parse-job --encounter <fight.encounter.json> --job <fight.job.json> --capabilities $CapabilitiesDir --out plan.json
+
+# Print human-readable coverage, CD margin, conditional ⚡ handlers, and uncovered mechanics
+dotnet $CliDll inspect --encounter-file <fight.encounter.json> --job-file <fight.job.json> --capabilities $CapabilitiesDir
+```
+
 ### Targeted Level Checks & Flags
 
-`--level` accepts `L1`, `L2`, `L3`, `L4`, `L5`, `all`, or comma-separated lists (e.g., `--level=L1,L2,L3`). Running `L2`–`L5` always runs `L1` first to parse the schedule and lowered root.
+`--level` accepts `L1`, `L2`, `L3`, `L4`, `L5`, `all`, or comma-separated lists (e.g., `--level=L1,L2,L3`). Running `L2`–`L5` always runs `L1` first to parse the schedule, `.job.json` manifest, and `scripts[]`.
 
 ```powershell
 # Structure & fingerprint only (also accepts --file <path> for single-file validate)
 dotnet $CliDll validate --level=L1 --encounter <fight.encounter.json> --job <fight.job.json>
 dotnet $CliDll validate --level=L1 --file <fight.encounter.json>
 
-# Phase graph & lowering (encounter-only or paired)
-dotnet $CliDll validate --level=L2 --encounter <fight.encounter.json>
+# Phase graph & script plan extraction
+dotnet $CliDll validate --level=L2 --encounter <fight.encounter.json> --job <fight.job.json>
 
 # Comma-separated levels with explicit job profile for L3 burst/mitigation checks
 dotnet $CliDll validate --level=L1,L2,L3 --encounter <fight.encounter.json> --job <fight.job.json> --profile <name|path> --capabilities (Join-Path $CapabilitiesDir "acr-capabilities.ai.bard.json")
@@ -82,7 +92,7 @@ Additional `validate` flags:
 ### Deploy After Passing Validation
 
 ```powershell
-dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json> --repo <repoId>
 ```
 
 ### Legacy CI Directory Mode (Preserved)
@@ -114,13 +124,14 @@ dotnet $CliDll --file <timeline.json>
     {
       "level": "l3",
       "severity": "warning",
-      "code": "...",
+      "code": "L3-EFFECTIVE-AGAINST-MISMATCH",
       "message": "...",
-      "location": "..."
+      "location": "scripts/P01_P1.cs:15"
     }
   ],
   "metrics": {
-    "l4AvgFrameMs": 0.012
+    "l4AvgFrameMs": 0.012,
+    "l4AlcUnloaded": 1.0
   },
   "summary": "PASS levels=[L1,L2,L3,L4,L5] errors=0 warnings=0"
 }

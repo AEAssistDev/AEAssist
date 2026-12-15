@@ -948,7 +948,7 @@ public sealed class ProductionAcceptanceTests
     {
         using var fixture = new ProductionPackageFixture();
         fixture.InstallPackage();
-        fixture.InstallTimeline("opener", OpenerTimeline.Replace("burst.off", mutationKey, StringComparison.Ordinal));
+        fixture.InstallTimeline("opener", mutationKey: mutationKey);
         fixture.Service.IsBurstEnabled = burstEnabled;
         SelectPackage(fixture);
 
@@ -956,8 +956,11 @@ public sealed class ProductionAcceptanceTests
             fixture.Advance();
 
         // 加载与挑选：候选被发现、被选中、被发布。
-        Assert.Contains("opener", fixture.Service.TimelineCandidates);
-        Assert.Equal("opener", fixture.Service.ActiveTimelineName);
+        Assert.Contains("opener.job", fixture.Service.TimelineCandidates);
+        var st = fixture.Service.TimelineStatus;
+        Assert.True(
+            fixture.Service.ActiveTimelineName == "opener.job",
+            $"Expected ActiveTimelineName='opener.job', actual='{fixture.Service.ActiveTimelineName}', status={st}.");
         Assert.Equal(burstEnabled, fixture.Service.IsBurstEnabled);
         Assert.True(fixture.Service.Snapshot.LastFrame.BurstDisabled);
         // 执行：轴里拉的热键真的把绑定派发到了设置上。AI 包没有 plan 热键，这里用它真实声明的 DoT 开关
@@ -990,14 +993,14 @@ public sealed class ProductionAcceptanceTests
     {
         using var fixture = new ProductionPackageFixture();
         fixture.InstallPackage();
-        fixture.InstallTimeline("broken", OpenerTimeline.Replace("burst.off", "no.such.mutation", StringComparison.Ordinal));
+        fixture.InstallTimeline("broken", mutationKey: "no.such.mutation");
         SelectPackage(fixture);
 
         for (var frame = 0; frame < 5; frame++)
             fixture.Advance();
 
         // 文件被列为候选，但引用校验没过 → 不发布，当前无时间轴；职业循环照常跑。
-        Assert.Contains("broken", fixture.Service.TimelineCandidates);
+        Assert.Contains("broken.job", fixture.Service.TimelineCandidates);
         Assert.Null(fixture.Service.ActiveTimelineName);
         Assert.NotEmpty(fixture.Service.Snapshot.Diagnostics);
     }
@@ -1007,7 +1010,7 @@ public sealed class ProductionAcceptanceTests
     {
         using var fixture = new ProductionPackageFixture();
         fixture.InstallPackage();
-        fixture.InstallTimeline("someone-else", OpenerTimeline.Replace("\"ai.bard\"", "\"someone.else\"", StringComparison.Ordinal));
+        fixture.InstallTimeline("someone-else", acrId: "someone.else", writeEncounter: false);
         SelectPackage(fixture);
 
         fixture.Advance();
@@ -1025,24 +1028,20 @@ public sealed class ProductionAcceptanceTests
         Assert.True(fixture.Manager.SelectRotationByKey(loaded.Key));
     }
 
-    // 走一条真实的轴：起手设开关 → 等一个必然成立的条件 → 拉一个真实声明过的热键。
-    // 外部数据不能命名 plan；这里拉的是 AI 包真实声明的 DoT 开关热键，由它自己的绑定写设置。
-    private const string OpenerTimeline = """
+    // 走一条真实的双文件 schema v4 轴：起手设开关 → 拉真实声明过的 DoT 开关热键（`ai.dot.off`）。
+    private static string BuildOpenerScript(string mutationKey) => $$"""
+        using AEAssist4.CombatRoutine.Contracts;
+
+        namespace TimelineScripts;
+
+        public sealed class OpenerScript : ITimelineJobScript
         {
-          "schemaVersion": 4,
-          "acrId": "ai.bard",
-          "variables": [],
-          "root": {
-            "kind": "sequence",
-            "children": [
-              { "kind": "action", "actions": [
-                  { "kind": "setting", "mutationKey": "burst.off" } ] },
-              { "kind": "wait", "condition": {
-                  "kind": "encounter", "fact": "InCombat", "op": "Equal", "value": 1 } },
-              { "kind": "action", "actions": [
-                  { "kind": "hotkey", "hotkeyKey": "ai.dot.off" } ] }
-            ]
-          }
+            public void Configure(ITimelineJobPlan plan)
+            {
+                plan.Phases("p1");
+                plan.OnPhaseEnter("p1").ApplyMutation("{{mutationKey}}");
+                plan.OnPhaseEnter("p1").UseHotkey("ai.dot.off");
+            }
         }
         """;
 
@@ -1100,12 +1099,52 @@ public sealed class ProductionAcceptanceTests
 
         public void Advance() { Source.NowMs += 10; _coordinator.OnFrameworkUpdate(); }
 
-        // 走真磁盘文件 + 真加载器（线上那条路径）。
-        public void InstallTimeline(string name, string json)
+        // 走真磁盘双文件布局 + 真加载器（schema v4 .encounter.json + .job.json + scripts/*.cs）。
+        public void InstallTimeline(string name, string mutationKey = "burst.off", string acrId = "ai.bard", bool writeEncounter = true)
         {
-            var directory = Path.Combine(_root, "config", "Timelines", "default");
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(Path.Combine(directory, name + ".json"), json);
+            const string encounterJson = """
+                {
+                  "schemaVersion": 4,
+                  "kind": "encounter",
+                  "id": "opener-arena",
+                  "title": "Opener Arena",
+                  "schedule": {
+                    "lengthMs": 60000,
+                    "segments": [],
+                    "targets": [],
+                    "dotBlacklist": [],
+                    "events": [],
+                    "phaseGraph": { "initialPhaseId": "p1", "phases": [ { "id": "p1" } ] }
+                  }
+                }
+                """;
+            if (writeEncounter)
+            {
+                var encDir = Path.Combine(_root, "config", "Timelines", "encounters", "default");
+                Directory.CreateDirectory(encDir);
+                File.WriteAllText(Path.Combine(encDir, "opener-arena.encounter.json"), encounterJson);
+            }
+
+            using var encDoc = JsonDocument.Parse(encounterJson);
+            var encHash = TimelineScheduleHash.Of(TimelineScheduleReader.Read(encDoc.RootElement.GetProperty("schedule"), "opener-arena.encounter.json"));
+
+            var jobDir = Path.Combine(_root, "config", "Timelines", "jobs", "default", acrId);
+            var scriptsDir = Path.Combine(jobDir, "scripts");
+            Directory.CreateDirectory(scriptsDir);
+            File.WriteAllText(Path.Combine(scriptsDir, "Opener.cs"), BuildOpenerScript(mutationKey));
+
+            var jobJson = $$"""
+                {
+                  "schemaVersion": 4,
+                  "kind": "job",
+                  "id": "{{name}}-bard",
+                  "acrId": "{{acrId}}",
+                  "encounterId": "opener-arena",
+                  "encounterHash": "{{encHash}}",
+                  "scripts": ["scripts/Opener.cs"]
+                }
+                """;
+            File.WriteAllText(Path.Combine(jobDir, name + ".job.json"), jobJson);
         }
 
         public Assembly GetCallbackAssembly(PackageSessionKey sessionKey)

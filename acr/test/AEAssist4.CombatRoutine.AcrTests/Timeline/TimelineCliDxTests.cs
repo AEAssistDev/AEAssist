@@ -290,12 +290,14 @@ public sealed class TimelineCliDxTests
                 """
                 using AEAssist4.CombatRoutine.Contracts;
 
-                public sealed class CustomHelper : ITimelineScript
+                namespace TimelineScripts;
+
+                public sealed class CustomHelper : ITimelineJobScript
                 {
-                    public void OnFightStart(ITimelineScriptContext context) { }
-                    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-                    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }
-                    public void OnFightEnd(ITimelineScriptContext context) { }
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("*");
+                    }
                 }
                 """);
 
@@ -411,7 +413,24 @@ public sealed class TimelineCliDxTests
         try
         {
             var srcDir = Path.Combine(tempDir, "src");
-            Directory.CreateDirectory(srcDir);
+            var scriptsDir = Path.Combine(srcDir, "scripts");
+            Directory.CreateDirectory(scriptsDir);
+            File.WriteAllText(
+                Path.Combine(scriptsDir, "PhaseBound.cs"),
+                """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class PhaseBoundScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnPhaseEnter("p1").HoldBurst(maxDurationMs: 4000, phaseBound: true);
+                    }
+                }
+                """);
             var encWithoutGraphJson = BuildEncounterJson("phase-bound", territoryId: 1261);
             var encPath = Path.Combine(srcDir, "phase-bound.encounter.json");
             File.WriteAllText(encPath, encWithoutGraphJson);
@@ -426,7 +445,7 @@ public sealed class TimelineCliDxTests
                 TimelinesDir = timelinesDir,
                 AllowBaselineDeploy = true,
             }));
-            Assert.Contains("phaseBound", rejection.Message, StringComparison.Ordinal);
+            Assert.Contains("TLPL004", rejection.Message, StringComparison.Ordinal);
 
             // 同一对文件把配套副本轴换成带 phaseGraph 的版本即可部署。
             var encWithGraphJson = BuildEncounterJson("phase-bound", territoryId: 1261, phaseGraph: true);
@@ -441,6 +460,44 @@ public sealed class TimelineCliDxTests
             });
             Assert.NotNull(deployed.JobTargetPath);
             Assert.True(File.Exists(deployed.JobTargetPath));
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
+    }
+
+    [Fact]
+    public void ValidatorCliSupportsGenerateJobParseJobInspectAndValidate()
+    {
+        var tempDir = CreateTempDir();
+        try
+        {
+            var cliDll = ResolveValidatorCliDll();
+            var encPath = Path.Combine(tempDir, "cli-test.encounter.json");
+            File.WriteAllText(encPath, BuildEncounterJson("cli-test", territoryId: 1261, phaseGraph: true));
+
+            var jobPath = Path.Combine(tempDir, "cli-test.job.json");
+            var (genCode, genOut, genErr) = RunCli(cliDll, $"generate-job --encounter-file \"{encPath}\" --profile bard --out \"{jobPath}\"");
+            Assert.True(genCode == 0, $"generate-job failed ({genCode}): {genOut}\n{genErr}");
+            Assert.True(File.Exists(jobPath));
+
+            var projPath = Path.Combine(tempDir, "projection.json");
+            var (parseCode, parseOut, parseErr) = RunCli(cliDll, $"parse-job --encounter \"{encPath}\" --job \"{jobPath}\" --out \"{projPath}\"");
+            Assert.True(parseCode == 0, $"parse-job failed ({parseCode}): {parseOut}\n{parseErr}");
+            using (var projDoc = JsonDocument.Parse(File.ReadAllText(projPath)))
+            {
+                Assert.True(projDoc.RootElement.GetProperty("ok").GetBoolean());
+                Assert.Equal("cli-test", projDoc.RootElement.GetProperty("projection").GetProperty("encounterId").GetString());
+            }
+
+            var inspectPath = Path.Combine(tempDir, "inspect.md");
+            var (inspCode, inspOut, inspErr) = RunCli(cliDll, $"inspect --encounter-file \"{encPath}\" --job-file \"{jobPath}\" --profile bard --out \"{inspectPath}\"");
+            Assert.True(inspCode == 0, $"inspect failed ({inspCode}): {inspOut}\n{inspErr}");
+            Assert.Contains("Scripts & Owned Phases", File.ReadAllText(inspectPath), StringComparison.Ordinal);
+
+            var (valCode, valOut, valErr) = RunCli(cliDll, $"validate --level=L1,L2,L3,L4 --encounter \"{encPath}\" --job \"{jobPath}\"");
+            Assert.True(valCode == 0, $"validate failed ({valCode}): {valOut}\n{valErr}");
         }
         finally
         {
@@ -512,9 +569,9 @@ public sealed class TimelineCliDxTests
               "kind": "job",
               "acrId": "ai.bard",
               "id": "{{encounterId}}-bard",
+              "title": "Phase Bound Test",
               "encounterId": "{{encounterId}}",
-            {{hashLine}}  "root": { "kind": "scope", "timeoutMs": 4000, "phaseBound": true,
-                "children": [ { "kind": "wait", "condition": { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p1" } } ] }
+            {{hashLine}}  "scripts": [ "scripts/PhaseBound.cs" ]
             }
             """;
     }
@@ -531,11 +588,39 @@ public sealed class TimelineCliDxTests
               "id": "{{encounterId}}-bard",
               "title": "Test Job",
               "encounterId": "{{encounterId}}",
-            {{hashLine}}  "scripts": {{scriptsJson}},
-              "burstPlan": { "windows": [] },
-              "mitigationPlan": []
+            {{hashLine}}  "scripts": {{scriptsJson}}
             }
             """;
+    }
+
+    private static string ResolveValidatorCliDll()
+    {
+        var cursor = AppContext.BaseDirectory;
+        for (var i = 0; i < 8 && !string.IsNullOrEmpty(cursor); i++)
+        {
+            var candidate = Path.Combine(cursor, "Output", "Tools", "Timeline.Validator", "AEAssist4.Timeline.Validator.dll");
+            if (File.Exists(candidate))
+                return candidate;
+            cursor = Path.GetDirectoryName(cursor);
+        }
+
+        throw new FileNotFoundException("AEAssist4.Timeline.Validator.dll not found under Output/Tools/Timeline.Validator.");
+    }
+
+    private static (int ExitCode, string StdOut, string StdErr) RunCli(string dllPath, string arguments)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("dotnet", $"\"{dllPath}\" {arguments}")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        };
+        using var proc = System.Diagnostics.Process.Start(psi)!;
+        var stdout = proc.StandardOutput.ReadToEnd();
+        var stderr = proc.StandardError.ReadToEnd();
+        proc.WaitForExit();
+        return (proc.ExitCode, stdout, stderr);
     }
 
     private static HttpResponseMessage JsonResponse(string json) =>

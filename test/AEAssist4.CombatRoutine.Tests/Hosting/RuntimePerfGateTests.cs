@@ -39,18 +39,22 @@ public sealed class RuntimePerfGateTests
 
         namespace PerfGateScripts;
 
-        public sealed class PerfGateScript : ITimelineScript
+        public sealed class PerfGateScript : ITimelineJobScript
         {
-            public int Frames { get; private set; }
+            public void Configure(ITimelineJobPlan plan)
+            {
+                plan.Phases("p1");
+                plan.DeclareFlag("gate_started");
+                plan.DeclareInt("frame_count");
+                plan.OnPhaseEnter("p1").Run(OnEnter);
+                plan.OnPhaseFrame("p1").Run(OnEachFrame);
+            }
 
-            public void OnFightStart(ITimelineScriptContext context) =>
-                context.SetVariable("gate_started", TimelineValue.FromBool(true));
+            private static void OnEnter(in CombatFrame frame, ITimelineJobContext context)
+                => context.SetFlag("gate_started", true);
 
-            public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-
-            public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) => Frames++;
-
-            public void OnFightEnd(ITimelineScriptContext context) { }
+            private static void OnEachFrame(in CombatFrame frame, ITimelineJobContext context)
+                => context.SetInt("frame_count", context.GetInt("frame_count") + 1);
         }
         """;
 
@@ -697,10 +701,26 @@ public sealed class RuntimePerfGateTests
         var weakRef = compiled.CreateLoadContextWeakReference();
         Assert.True(weakRef.IsAlive);
 
+        var schedule = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [],
+            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "Phase 1", null, [], [], [], [])]));
+        var extraction = TimelineScriptPlanExtractor.Extract(compiled, schedule);
+        Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
+        var plan = extraction.Plan!;
+
+        var interpreter = new TimelineInterpreter();
+        var owner = PackageSessionKey.Create("perf-script");
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, schedule, ["PerfGateScript.cs"], plan, compiled), owner));
+
         using (var host = new TimelineScriptHost(
             compiled,
-            schedule: null,
-            declaredVariables: new HashSet<string>(["gate_started"], StringComparer.Ordinal),
+            plan,
+            schedule,
             mutationKeys: new HashSet<string>(StringComparer.Ordinal),
             commandNames: new HashSet<string>(StringComparer.Ordinal),
             hotkeyKeys: new HashSet<string>(StringComparer.Ordinal)))
@@ -711,12 +731,12 @@ public sealed class RuntimePerfGateTests
                 Encounter = new EncounterSnapshot(true, 100, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
                 Player = new PlayerSnapshot(1, JobId.Bard, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000)
             };
-            host.BeginFrame(in frame, default);
-            host.OnFightStart();
-            host.OnFrame(in frame);
-            host.EndFrame();
+            interpreter.Tick(in frame, null, host);
+            Assert.True(interpreter.Variables["gate_started"].Bool);
+            Assert.Equal(1L, interpreter.Variables["frame_count"].Int64);
         }
 
+        interpreter.Clear();
         return weakRef;
     }
 

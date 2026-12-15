@@ -43,3 +43,7 @@ tools/AEAssist4.ReleaseTool/release.config.json
 # （`Directory.CreateDirectory` 抛 `UnauthorizedAccessException`），把 TEMP 指到工作区内是唯一
 # 可复现的绕法，见各测试工程 AGENTS.md 的「验证」一节。
 .tmp/
+
+# Python 字节码缓存（脚本语法检查产物）。
+__pycache__/
+*.py[cod]

@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
 using Microsoft.CodeAnalysis;
@@ -11,8 +13,8 @@ namespace AEAssist4.Timeline.Scripting;
 
 /// <summary>
 /// 受控时间轴 C# 脚本编译器与内容哈希磁盘缓存管理器：
-/// 按 <c>SHA256(源码 + Contracts 版本 + Roslyn 版本 + 安全规则版本)</c> 在
-/// <c>Timelines/.cache/{hash}.dll</c> 与 <c>.pdb</c> 原子落盘缓存，命中时以流式读取加载进可回收
+/// 按 <c>SHA256(源码 + Contracts 版本 + Roslyn 版本 + 安全规则版本 + 形状规则版本)</c> 在
+/// <c>Timelines/.cache/{hash}.dll</c>、<c>.pdb</c> 与 <c>.meta.json</c> 原子落盘缓存，命中时以流式读取加载进可回收
 /// <see cref="TimelineScriptLoadContext"/>，永不锁定磁盘 DLL。
 /// </summary>
 public static class TimelineScriptCompiler
@@ -26,6 +28,14 @@ public static class TimelineScriptCompiler
             .WithAllowUnsafe(false)
             .WithWarningLevel(4);
 
+    private static readonly JsonSerializerOptions MetadataJsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
     /// <summary>计算给定源码集合的内容指纹哈希（64 位小写十六进制 SHA-256）。</summary>
     public static string ComputeSourceHash(IReadOnlyList<TimelineScriptSource> sources)
     {
@@ -33,7 +43,8 @@ public static class TimelineScriptCompiler
 
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         AppendLengthPrefixedUtf8(sha, TimelineScriptSecurityAnalyzer.SecurityRuleVersion);
-        AppendLengthPrefixedUtf8(sha, typeof(ITimelineScript).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
+        AppendLengthPrefixedUtf8(sha, TimelineScriptShapeAnalyzer.ShapeRuleVersion);
+        AppendLengthPrefixedUtf8(sha, typeof(ITimelineJobScript).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
         AppendLengthPrefixedUtf8(sha, typeof(IJobDefinition).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
         AppendLengthPrefixedUtf8(sha, typeof(TimelineScriptCompiler).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
         AppendLengthPrefixedUtf8(sha, typeof(CSharpCompilation).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
@@ -68,16 +79,24 @@ public static class TimelineScriptCompiler
         var cacheDllPath = Path.Combine(cacheDirectory, sourceHash + ".dll");
         var cachePdbPath = Path.Combine(cacheDirectory, sourceHash + ".pdb");
         var cacheShaPath = cacheDllPath + ".sha256";
+        var cacheMetaPath = Path.Combine(cacheDirectory, sourceHash + ".meta.json");
+        var cacheMetaShaPath = cacheMetaPath + ".sha256";
         var relativePaths = CollectRelativePaths(sources);
 
         if (!bypassCache && File.Exists(cacheDllPath) && File.Exists(cacheShaPath))
         {
             var cacheResult = TryLoadFromCache(
+                sources,
+                cacheDirectory,
                 cacheDllPath,
                 cachePdbPath,
                 cacheShaPath,
+                cacheMetaPath,
+                cacheMetaShaPath,
                 sourceHash,
                 relativePaths,
+                coreAssemblyDirectory,
+                assemblyLocationSelector,
                 cancellationToken);
             if (cacheResult is not null)
                 return cacheResult;
@@ -89,6 +108,8 @@ public static class TimelineScriptCompiler
             cacheDllPath,
             cachePdbPath,
             cacheShaPath,
+            cacheMetaPath,
+            cacheMetaShaPath,
             sourceHash,
             relativePaths,
             coreAssemblyDirectory,
@@ -97,11 +118,17 @@ public static class TimelineScriptCompiler
     }
 
     private static TimelineScriptCompileResult? TryLoadFromCache(
+        IReadOnlyList<TimelineScriptSource> sources,
+        string cacheDirectory,
         string cacheDllPath,
         string cachePdbPath,
         string cacheShaPath,
+        string cacheMetaPath,
+        string cacheMetaShaPath,
         string sourceHash,
         string[] relativePaths,
+        string? coreAssemblyDirectory,
+        Func<Assembly, string>? assemblyLocationSelector,
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -147,6 +174,25 @@ public static class TimelineScriptCompiler
                 return null;
             }
 
+            var staticMetadata = TryReadStaticMetadata(cacheMetaPath, cacheMetaShaPath);
+            if (staticMetadata is null)
+            {
+                staticMetadata = RecomputeStaticMetadata(
+                    sources,
+                    classNames,
+                    sourceHash,
+                    coreAssemblyDirectory,
+                    assemblyLocationSelector,
+                    cancellationToken);
+                if (staticMetadata is null)
+                {
+                    alc.Unload();
+                    return null;
+                }
+
+                TryWriteMetaAtomic(cacheDirectory, cacheMetaPath, cacheMetaShaPath, SerializeStaticMetadata(staticMetadata));
+            }
+
             var instances = InstantiateScripts(assembly, classNames, cacheDllPath, cancellationToken, out var initError);
             if (initError is not null)
             {
@@ -155,7 +201,7 @@ public static class TimelineScriptCompiler
             }
 
             var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNames);
-            var compiled = new CompiledTimelineScript(alc, instances, metadata, [], cacheDllPath, fromCache: true);
+            var compiled = new CompiledTimelineScript(alc, instances, metadata, staticMetadata, [], cacheDllPath, fromCache: true);
             return new TimelineScriptCompileResult(true, compiled, [], sourceHash, FromCache: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -183,6 +229,8 @@ public static class TimelineScriptCompiler
         string cacheDllPath,
         string cachePdbPath,
         string cacheShaPath,
+        string cacheMetaPath,
+        string cacheMetaShaPath,
         string sourceHash,
         string[] relativePaths,
         string? coreAssemblyDirectory,
@@ -208,21 +256,7 @@ public static class TimelineScriptCompiler
             return new TimelineScriptCompileResult(false, null, [refDiag], sourceHash, FromCache: false);
         }
 
-        var syntaxTrees = new SyntaxTree[sources.Count];
-        for (var i = 0; i < sources.Count; i++)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var src = sources[i];
-            syntaxTrees[i] = CSharpSyntaxTree.ParseText(
-                src.SourceText,
-                ParseOptions,
-                src.FullPath,
-                Encoding.UTF8,
-                cancellationToken);
-        }
-
-        var assemblyName = "TimelineScript_" + sourceHash[..16];
-        var compilation = CSharpCompilation.Create(assemblyName, syntaxTrees, references, CompilationOptions);
+        var compilation = CreateCompilation(sources, sourceHash, references, cancellationToken);
 
         var diagnostics = new List<TimelineScriptDiagnostic>();
         var roslynDiagnostics = compilation.GetDiagnostics(cancellationToken);
@@ -235,6 +269,14 @@ public static class TimelineScriptCompiler
 
         var (securityDiagnostics, classNames) = TimelineScriptSecurityAnalyzer.Analyze(compilation, cancellationToken);
         diagnostics.AddRange(securityDiagnostics);
+
+        var pathMap = BuildPathMap(sources);
+        var (shapeDiagnostics, staticMetadata) = TimelineScriptShapeAnalyzer.Analyze(
+            compilation,
+            classNames,
+            pathMap,
+            cancellationToken);
+        diagnostics.AddRange(shapeDiagnostics);
 
         if (HasErrors(diagnostics))
             return new TimelineScriptCompileResult(false, null, diagnostics, sourceHash, FromCache: false);
@@ -267,7 +309,17 @@ public static class TimelineScriptCompiler
 
         var dllBytes = peStream.ToArray();
         var pdbBytes = pdbStream.ToArray();
-        TryWriteCacheAtomic(cacheDirectory, cacheDllPath, cachePdbPath, cacheShaPath, dllBytes, pdbBytes);
+        var metaBytes = SerializeStaticMetadata(staticMetadata);
+        TryWriteCacheAtomic(
+            cacheDirectory,
+            cacheDllPath,
+            cachePdbPath,
+            cacheShaPath,
+            cacheMetaPath,
+            cacheMetaShaPath,
+            dllBytes,
+            pdbBytes,
+            metaBytes);
 
         var alc = new TimelineScriptLoadContext("TimelineScript-" + sourceHash[..12]);
         try
@@ -288,7 +340,7 @@ public static class TimelineScriptCompiler
 
             var warnings = CollectWarnings(diagnostics);
             var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNameArray);
-            var compiled = new CompiledTimelineScript(alc, instances, metadata, warnings, cacheDllPath, fromCache: false);
+            var compiled = new CompiledTimelineScript(alc, instances, metadata, staticMetadata, warnings, cacheDllPath, fromCache: false);
             return new TimelineScriptCompileResult(true, compiled, diagnostics, sourceHash, FromCache: false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -310,11 +362,102 @@ public static class TimelineScriptCompiler
         }
     }
 
+    private static CSharpCompilation CreateCompilation(
+        IReadOnlyList<TimelineScriptSource> sources,
+        string sourceHash,
+        IReadOnlyList<MetadataReference> references,
+        CancellationToken cancellationToken)
+    {
+        var syntaxTrees = new SyntaxTree[sources.Count];
+        for (var i = 0; i < sources.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var src = sources[i];
+            syntaxTrees[i] = CSharpSyntaxTree.ParseText(
+                src.SourceText,
+                ParseOptions,
+                src.FullPath,
+                Encoding.UTF8,
+                cancellationToken);
+        }
+
+        var assemblyName = "TimelineScript_" + sourceHash[..16];
+        return CSharpCompilation.Create(assemblyName, syntaxTrees, references, CompilationOptions);
+    }
+
+    private static TimelineScriptStaticMetadata? RecomputeStaticMetadata(
+        IReadOnlyList<TimelineScriptSource> sources,
+        string[] classNames,
+        string sourceHash,
+        string? coreAssemblyDirectory,
+        Func<Assembly, string>? assemblyLocationSelector,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var references = TimelineScriptMetadataReferences.Resolve(coreAssemblyDirectory, assemblyLocationSelector);
+            var compilation = CreateCompilation(sources, sourceHash, references, cancellationToken);
+            var (shapeDiags, staticMeta) = TimelineScriptShapeAnalyzer.Analyze(
+                compilation,
+                classNames,
+                BuildPathMap(sources),
+                cancellationToken);
+            for (var i = 0; i < shapeDiags.Count; i++)
+            {
+                if (shapeDiags[i].Severity == TimelineScriptDiagnosticSeverity.Error)
+                    return null;
+            }
+            return staticMeta;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return null;
+        }
+    }
+
+    private static TimelineScriptStaticMetadata? TryReadStaticMetadata(string cacheMetaPath, string cacheMetaShaPath)
+    {
+        try
+        {
+            if (!File.Exists(cacheMetaPath) || !File.Exists(cacheMetaShaPath))
+                return null;
+
+            var expectedSha256 = File.ReadAllText(cacheMetaShaPath, Encoding.UTF8).Trim();
+            if (expectedSha256.Length != 64)
+                return null;
+
+            var metaBytes = File.ReadAllBytes(cacheMetaPath);
+            var actualSha256 = Convert.ToHexStringLower(SHA256.HashData(metaBytes));
+            if (!string.Equals(expectedSha256, actualSha256, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return JsonSerializer.Deserialize<TimelineScriptStaticMetadata>(metaBytes, MetadataJsonOptions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static byte[] SerializeStaticMetadata(TimelineScriptStaticMetadata metadata)
+        => JsonSerializer.SerializeToUtf8Bytes(metadata, MetadataJsonOptions);
+
+    private static Dictionary<string, string> BuildPathMap(IReadOnlyList<TimelineScriptSource> sources)
+    {
+        var map = new Dictionary<string, string>(sources.Count, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < sources.Count; i++)
+        {
+            var normalizedRel = sources[i].RelativePath.Replace('\\', '/');
+            map[sources[i].FullPath] = normalizedRel;
+        }
+        return map;
+    }
+
     private static string[] DiscoverScriptClassNames(Assembly assembly)
     {
         var exported = assembly.GetExportedTypes();
         var list = new List<string>();
-        var scriptType = typeof(ITimelineScript);
+        var scriptType = typeof(ITimelineJobScript);
         for (var i = 0; i < exported.Length; i++)
         {
             var type = exported[i];
@@ -330,14 +473,14 @@ public static class TimelineScriptCompiler
         return list.ToArray();
     }
 
-    private static ITimelineScript[] InstantiateScripts(
+    private static ITimelineJobScript[] InstantiateScripts(
         Assembly assembly,
         string[] classNames,
         string diagnosticPath,
         CancellationToken cancellationToken,
         out TimelineScriptDiagnostic? error)
     {
-        var instances = new ITimelineScript[classNames.Length];
+        var instances = new ITimelineJobScript[classNames.Length];
         for (var i = 0; i < classNames.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -345,12 +488,12 @@ public static class TimelineScriptCompiler
             try
             {
                 var type = assembly.GetType(className, throwOnError: true)!;
-                if (Activator.CreateInstance(type) is not ITimelineScript instance)
+                if (Activator.CreateInstance(type) is not ITimelineJobScript instance)
                 {
                     error = new TimelineScriptDiagnostic(
                         TimelineScriptDiagnosticSeverity.Error,
                         "SCRIPT-INIT",
-                        $"Class '{className}' does not implement ITimelineScript.",
+                        $"Class '{className}' does not implement ITimelineJobScript.",
                         diagnosticPath,
                         1,
                         1);
@@ -385,8 +528,11 @@ public static class TimelineScriptCompiler
         string cacheDllPath,
         string cachePdbPath,
         string cacheShaPath,
+        string cacheMetaPath,
+        string cacheMetaShaPath,
         byte[] dllBytes,
-        byte[] pdbBytes)
+        byte[] pdbBytes,
+        byte[] metaBytes)
     {
         try
         {
@@ -395,18 +541,52 @@ public static class TimelineScriptCompiler
             var tmpDll = cacheDllPath + suffix;
             var tmpPdb = cachePdbPath + suffix;
             var tmpSha = cacheShaPath + suffix;
+            var tmpMeta = cacheMetaPath + suffix;
+            var tmpMetaSha = cacheMetaShaPath + suffix;
             var dllSha256Hex = Convert.ToHexStringLower(SHA256.HashData(dllBytes));
+            var metaSha256Hex = Convert.ToHexStringLower(SHA256.HashData(metaBytes));
 
             File.WriteAllBytes(tmpDll, dllBytes);
             File.WriteAllBytes(tmpPdb, pdbBytes);
             File.WriteAllText(tmpSha, dllSha256Hex, Encoding.ASCII);
+            File.WriteAllBytes(tmpMeta, metaBytes);
+            File.WriteAllText(tmpMetaSha, metaSha256Hex, Encoding.ASCII);
+
             File.Move(tmpDll, cacheDllPath, overwrite: true);
             File.Move(tmpPdb, cachePdbPath, overwrite: true);
             File.Move(tmpSha, cacheShaPath, overwrite: true);
+            File.Move(tmpMeta, cacheMetaPath, overwrite: true);
+            File.Move(tmpMetaSha, cacheMetaShaPath, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 缓存落盘失败不影响内存中的编译产物执行。
+        }
+    }
+
+    private static void TryWriteMetaAtomic(
+        string cacheDirectory,
+        string cacheMetaPath,
+        string cacheMetaShaPath,
+        byte[] metaBytes)
+    {
+        try
+        {
+            Directory.CreateDirectory(cacheDirectory);
+            var suffix = "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var tmpMeta = cacheMetaPath + suffix;
+            var tmpMetaSha = cacheMetaShaPath + suffix;
+            var metaSha256Hex = Convert.ToHexStringLower(SHA256.HashData(metaBytes));
+
+            File.WriteAllBytes(tmpMeta, metaBytes);
+            File.WriteAllText(tmpMetaSha, metaSha256Hex, Encoding.ASCII);
+
+            File.Move(tmpMeta, cacheMetaPath, overwrite: true);
+            File.Move(tmpMetaSha, cacheMetaShaPath, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 缓存回写失败不影响当前装载结果。
         }
     }
 

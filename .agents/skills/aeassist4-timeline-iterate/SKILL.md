@@ -1,11 +1,11 @@
 ---
 name: aeassist4-timeline-iterate
-description: Inspect, visualize with interactive Gantt HTML, customize, lock manual overrides, and incrementally patch AEAssist4 timelines across encounter updates.
+description: Inspect, visualize with interactive Gantt HTML, customize C# ITimelineJobScript files, and incrementally update AEAssist4 timelines across encounter revisions.
 ---
 
 # AEAssist4 Timeline Iterate
 
-Use this skill when refining an existing timeline, resolving uncovered mechanics, locking manual decisions, or updating a `.job.json` after an `.encounter.json` revision.
+Use this skill when refining an existing timeline, resolving uncovered mechanics, adding conditional C# handlers, or updating `scripts/*.cs` and `encounterHash` after an `.encounter.json` revision.
 
 ## CLI & Script Resolution
 
@@ -29,50 +29,50 @@ $HtmlScript = if ($ScriptsDir) { Join-Path $ScriptsDir "render_timeline_html.py"
 
 ## Iteration Loop
 
-### 1. Inspect, Render Visual Gantt, or Launch Local Timeline Studio
+### 1. Inspect, Parse Projection, Render Visual Gantt, or Launch Timeline Studio
 
 ```powershell
-dotnet $CliDll inspect --encounter-file <fight.encounter.json> --job-file <fight.job.json> --profile <profile> --out inspect.md
+# Human-readable coverage & CD margin report
+dotnet $CliDll inspect --encounter-file <fight.encounter.json> --job-file <fight.job.json> --profile <profile> --capabilities $CapabilitiesDir --out inspect.md
+
+# Machine-readable JobPlanProjection JSON
+dotnet $CliDll parse-job --encounter <fight.encounter.json> --job <fight.job.json> --capabilities $CapabilitiesDir --out plan.json
+
+# Interactive standalone HTML Gantt (auto-runs parse-job, or pass --projection plan.json)
 python $HtmlScript --encounter <fight.encounter.json> --job <fight.job.json> --out timeline.html
 
-# Or open the interactive Local Timeline Studio (drag timings, edit C# scripts, run L1-L5, save/deploy):
+# Interactive Local Timeline Studio (editable Encounter + read-only Job projection + C# script editor)
 dotnet $CliDll studio --encounter <fight.encounter.json> --job <fight.job.json>
 ```
 
-Open `timeline.html` or use **Local Timeline Studio** (`http://127.0.0.1:<port>/`, or double-click `open-studio.bat`) in a browser to inspect phase transitions, downtime segments, burst holds, mitigation lead windows, uncovered mechanics, drag nodes (`100ms` snap with automatic `origin: "manual"`), run L1–L5 validation live, edit `scripts[]`, copy AI modification prompts, and save or deploy directly to AEAssist4.
+In **Local Timeline Studio** (`http://127.0.0.1:<port>/` or `open-studio.bat`):
+- **Encounter tracks** (downtime windows, boss mechanics, phase transitions) remain directly editable (`100ms` snap drag, Inspector edits, undo).
+- **Job tracks** (Burst Windows, Mechanic Watches, Reactive Watches) are **read-only projections** of `scripts/*.cs` (`JobPlanProjection`):
+  - Conditional `.Run(...)` / `.Poll(...)` branches show `⚡ MethodName` badges alongside CD span underlines.
+  - Clicking any Job bar, table row, or diagnostic jumps directly to the `Scripts` drawer tab and highlights its `sourceSpan` (`scripts/Foo.cs:L15-L17`).
+  - On Boss event rows, click `📋 C#` to copy a ready-to-paste `plan.OnMechanic(...)` snippet.
+  - Edit C# code in the Scripts tab (or in your external IDE) and click **Re-parse Scripts (`Ctrl+Enter`)** or **Reload from Disk & Re-parse** to refresh the Gantt immediately.
 
-### 2. Pin Manual Adjustments Safely
+### 2. Author or Refine Phase-Scoped C# Watches
 
-When adjusting a burst window or mitigation entry by hand:
-- Set `"origin": "manual"` and `"locked": true` on the entry.
-- Keep phase-relative `mitigationPlan` entries independent (each lowers to its own parallel branch, avoiding stuck waits on fast kills).
-- Never chain unrelated phases inside a single sequential `sequence` node unless the earlier phase is guaranteed to finish before the later phase begins.
+All job timing, burst control, and conditional logic live in `scripts/*.cs` (`ITimelineJobScript`). See [references/script-api-cheatsheet.md](references/script-api-cheatsheet.md) for the complete `ITimelineJobPlan`, `ITimelineWatchBuilder`, `ITimelineJobContext`, and `TimelineFrameQuery` API surface:
 
-### 3. Merge When Encounter Changes
+- Anchor mitigations to `TimelineAnchor.Impact` (or `TimelineAnchor.Start`) by semantic `(phaseId, actionId, occurrence)` or explicit `eventId`.
+- Prefer direct `.UseCommand(...)` / `.ApplyMutation(...)` / `.UseHotkey(...)` / `.HoldBurst(...)` / `.ReleaseBurst()` when unconditional, and `.Run(MethodGroup)` / `.Poll(MethodGroup)` (with `private static` named methods, zero lambdas) when frame/fact conditions are needed.
+- Declare run-scoped state with `plan.DeclareFlag(...)` / `plan.DeclareInt(...)` (automatically reset on fight restart / run generation change).
 
-When the `.encounter.json` updates (new kill speed, adjusted offsets, new phases):
+### 3. Update When `.encounter.json` Changes
 
-```powershell
-dotnet $CliDll generate-job `
-  --encounter-file <updated.encounter.json> `
-  --profile <profile> `
-  --existing <old.job.json> `
-  --out <updated.job.json>
-```
+When the encounter schedule updates (new offsets, added/removed mechanics, updated `phaseGraph`):
+1. Run `audit-mechanics` + `parse-job` / `inspect` to verify every `OnMechanic(...)` binding resolves cleanly against the updated schedule (`TLPL*` diagnostics flag missing `eventId`s or out-of-range `(phaseId, actionId, occurrence)` anchors).
+2. Recompute or auto-sync `encounterHash` in `.job.json` (Studio's `Auto-sync encounterHash` option updates it automatically on Validate/Save, or run `generate-job` to a temp path and copy the updated `encounterHash`).
+3. Review `uncoveredEvents` in `inspect` / `parse-job` / HTML Gantt and add `OnMechanic(...)` watches to the corresponding phase script.
 
-`generate-job --existing` keeps all `"origin": "manual"` / `"locked": true` entries in `burstPlan`, `mitigationPlan`, and `rules[]` intact, regenerates `"auto"` entries with the updated `encounterHash`, and prints warnings if any locked `eventId` disappeared or shifted by `> 2000ms`.
-
-> **Important:** `generate-job --existing` (`TimelinePatchMerger`) preserves manual/locked plan and rule overrides, **but does NOT currently carry over `scripts[]`, `root`, `jobResponse`, or custom `variables`**. If your `.job.json` uses any of those top-level sections, re-attach them from your backup or `git` after merging.
-
-### 4. Add Reactive Rules or Custom Scripts
-
-Use `rules[]` or `scripts[]` (see [references/script-api-cheatsheet.md](references/script-api-cheatsheet.md)) for reactive triggers such as boss cast reactions, status/debuff cleansing, or job-gauge checks.
-
-### 5. Re-Verify & Deploy
+### 4. Re-Verify & Deploy
 
 ```powershell
 dotnet $CliDll validate --level=all --encounter <fight.encounter.json> --job <fight.job.json> --capabilities $CapabilitiesDir
-dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json>
+dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json> --repo <repoId>
 ```
 
 (When `--capabilities` is omitted, `validate` automatically searches `./capabilities`, `<cliDir>/capabilities`, and `<cliDir>/../capabilities`.)

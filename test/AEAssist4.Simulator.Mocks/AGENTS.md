@@ -7,7 +7,7 @@
 - 装配：`SimulatorEnvironment` (`EnvironmentMember`/`AdapterVerdict`/`AdapterLedgerEntry`/`NarrowPortBinding`/`FrameworkUpdateSuppression`), `MockDalamudHost`
 - 对象视图 (`WorldGameObject.cs`)：`WorldGameObject`, `WorldCharacter`, `WorldBattleChara`, `WorldPlayerCharacter`, `WorldPartyMember`, `WorldObjects`, `WorldObjectFacts`, `WorldObjectReader`, `WorldCustomizeData`
 - Dalamud：`MockBuddyList`, `MockChatGui`, `MockClientState`, `MockCommandManager`, `MockCondition`, `MockDataManager`, `MockDebouncer`, `MockDtrBar`, `MockDutyState`, `MockFramework`, `MockGameInteropProvider`, `MockJobGauges`, `MockKeyState`, `MockManifest`, `MockObjectTable`, `MockPartyList`, `MockPlayerState`, `MockPluginInterface` (`MockSanitizer`), `MockPluginLog`, `MockTargetManager`, `MockTextureProvider`, `MockToastGui`, `MockUiBuilder`, `MockWindowHost`
-- MemApi：`MockMemApiCombat`, `MockMemApiData`, `MockMemApiDuty`, `MockMemApiIcon`, `MockMemApiJobGauge`, `MockTargetFacts`
+- MemApi：`MockMemApiCombat`, `MockMemApiCombatEventCapture`, `MockMemApiData`, `MockMemApiDuty`, `MockMemApiIcon`, `MockMemApiJobGauge`, `MockTargetFacts`
 
 ## 环境面与替换边界
 
@@ -17,7 +17,7 @@
 - `SimulatorEnvironment.Ledger` + `SimulatorEnvironment.Ports`：
   - 生产：`IMemApiAura`/`IMemApiClient`/`IMemApiTextures`/`IMemApiTexture`。
   - 窄口子：`IMemApiTarget` 跑生产实现，3 处内存/表读由 `ITargetFacts` (`MockTargetFacts`) 回答。
-  - 整体替身：`IMemApiAction`（世界接管并抑制真 `MemApiAction` 每帧槽）, `IMemApiCombat`/`IMemApiData`/`IMemApiIcon`/`IMemApiJobGauge`/`IMemApiDuty`。
+  - 整体替身：`IMemApiAction`（世界接管并抑制真 `MemApiAction` 每帧槽）, `IMemApiCombat`/`IMemApiCombatEventCapture`/`IMemApiData`/`IMemApiIcon`/`IMemApiJobGauge`/`IMemApiDuty`。
   - 无替身：`IMemApiTargetOutline` (`Address==0` 跳过), `IMemApiEnemyActionEffects`/`IMemApiDamageVfx`/`IMemApiCountdown`。
 - `IKeyState` 由 `MockDalamudHost.MockKeyState` 单例替换。
 

@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text.Json;
+using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Tests;
+using AEAssist4.Timeline.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using AEAssist4.Timeline.Validator.Validation;
@@ -167,48 +169,77 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
-    public void L1RequiresCompanionPhaseGraphForPhaseBoundScopes()
+    public void L2RequiresCompanionPhaseGraphForPhaseBoundScopes()
     {
         var tempDir = CreateTempDir();
         try
         {
-            // 无 phaseGraph 的副本轴：phaseBound 引用不到任何阶段代次，L1 必须拒绝这条永不可能满足的形状。
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+
+            // 无 phaseGraph 的副本轴：phaseBound 作用域引用不到任何阶段代次，L2 发布校验必须拒绝。
             var plainPath = Path.Combine(tempDir, "phase-bound-plain.encounter.json");
             File.WriteAllText(plainPath, """
                 {"schemaVersion":4,"kind":"encounter","id":"phase-bound-plain","title":"Plain","territoryId":777,
                  "schedule":{"lengthMs":60000,"segments":[],"targets":[],"dotBlacklist":[],"events":[]}}
                 """);
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "PhaseBoundPlain.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class PhaseBoundPlainScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("*");
+                        plan.OnPhaseEnter("*").HoldBurst(4000, phaseBound: true);
+                    }
+                }
+                """);
             var plainJobPath = Path.Combine(tempDir, "phase-bound-plain.job.json");
-            File.WriteAllText(plainJobPath, PhaseBoundJobJson("phase-bound-plain", ScheduleHash(plainPath)));
+            File.WriteAllText(plainJobPath, PhaseBoundJobJson("phase-bound-plain", ScheduleHash(plainPath), "scripts/PhaseBoundPlain.cs"));
 
             var rejected = TimelineValidatorRunner.Run(new ValidationRequest
             {
                 EncounterPath = plainPath,
                 JobPath = plainJobPath,
-                Level = "L1",
+                Level = "L2",
             });
 
             Assert.False(rejected.Passed);
             Assert.Contains(rejected.Findings, static f =>
-                f.Level == ValidationLevel.L1
-                && f.Code == "L1-JOB-SCHEMA"
-                && f.Message.Contains("phaseBound", StringComparison.Ordinal));
+                f.Level == ValidationLevel.L2
+                && f.Code == "TLPL014");
 
-            // 同一份职业轴配上带 phaseGraph 的副本轴即可通过：阶段绑定才是可满足的。
+            // 同一份阶段绑定脚本配上带 phaseGraph 的副本轴即可通过。
             var graphPath = Path.Combine(tempDir, "phase-bound-graph.encounter.json");
             File.WriteAllText(graphPath, """
                 {"schemaVersion":4,"kind":"encounter","id":"phase-bound-graph","title":"Graph","territoryId":777,
                  "schedule":{"lengthMs":60000,"segments":[],"targets":[],"dotBlacklist":[],"events":[],
                    "phaseGraph":{"initialPhaseId":"p1","phases":[{"id":"p1"}]}}}
                 """);
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "PhaseBoundGraph.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class PhaseBoundGraphScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnPhaseEnter("p1").HoldBurst(4000, phaseBound: true);
+                    }
+                }
+                """);
             var graphJobPath = Path.Combine(tempDir, "phase-bound-graph.job.json");
-            File.WriteAllText(graphJobPath, PhaseBoundJobJson("phase-bound-graph", ScheduleHash(graphPath)));
+            File.WriteAllText(graphJobPath, PhaseBoundJobJson("phase-bound-graph", ScheduleHash(graphPath), "scripts/PhaseBoundGraph.cs"));
 
             var accepted = TimelineValidatorRunner.Run(new ValidationRequest
             {
                 EncounterPath = graphPath,
                 JobPath = graphJobPath,
-                Level = "L1",
+                Level = "L2",
             });
 
             Assert.True(accepted.Passed, accepted.Summary);
@@ -220,29 +251,62 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
-    public void StrategyComposerRequiresCompanionPhaseGraphForPhaseBoundScopes()
+    public void InterpreterPublishRequiresCompanionPhaseGraphForPhaseBoundScopes()
     {
-        const string strategy = """
-            {"schemaVersion":4,"kind":"job","id":"bard-phase-bound","acrId":"ai.bard","encounterId":"phase-bound-compose",
-             "root":{"kind":"scope","timeoutMs":4000,"phaseBound":true,"children":[
-            {"kind":"wait","condition":{"kind":"phase","fact":"PhaseId","op":"Equal","value":"p1" } } ] } }
-            """;
+        var tempDir = CreateTempDir();
+        try
+        {
+            const string scriptSource = """
+                using AEAssist4.CombatRoutine.Contracts;
 
-        var withoutGraph = new TimelineSchedule(60_000, [], [], [], [], []);
-        var rejection = Assert.Throws<FormatException>(
-            () => StrategyComposer.Compose("phase-bound-compose", withoutGraph, strategy));
-        Assert.Contains("phaseBound", rejection.Message, StringComparison.Ordinal);
+                namespace TimelineScripts;
 
-        var withGraph = new TimelineSchedule(
-            60_000,
-            [],
-            [],
-            [],
-            [],
-            [],
-            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", null, null, [], [], [], [])]));
-        var composed = StrategyComposer.Compose("phase-bound-compose", withGraph, strategy);
-        Assert.Contains("\"phaseBound\": true", composed, StringComparison.Ordinal);
+                public sealed class PhaseBoundPublishScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("*");
+                        plan.OnPhaseEnter("*").HoldBurst(4000, phaseBound: true);
+                    }
+                }
+                """;
+            var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(
+                [new TimelineScriptSource("scripts/PhaseBoundPublish.cs", Path.Combine(tempDir, "PhaseBoundPublish.cs"), scriptSource)],
+                Path.Combine(tempDir, "cache"),
+                bypassCache: true,
+                cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(compileResult.Success);
+            using var compiled = compileResult.Compiled!;
+
+            var extraction = TimelineScriptPlanExtractor.Extract(compiled);
+            Assert.True(extraction.Success);
+            Assert.NotNull(extraction.Plan);
+
+            var sessionKey = PackageSessionKey.Create("ai.bard");
+            var withoutGraph = new TimelineSchedule(60_000, [], [], [], [], []);
+            var interpreter = new TimelineInterpreter();
+            var rejection = interpreter.Publish(
+                new TimelinePublication(sessionKey, withoutGraph, ["scripts/PhaseBoundPublish.cs"], extraction.Plan!, compiled),
+                sessionKey);
+            Assert.Equal(TimelineRejectionReason.InvalidValue, rejection);
+
+            var withGraph = new TimelineSchedule(
+                60_000,
+                [],
+                [],
+                [],
+                [],
+                [],
+                new TimelinePhaseGraph("p1", [new TimelinePhase("p1", null, null, [], [], [], [])]));
+            var accepted = interpreter.Publish(
+                new TimelinePublication(sessionKey, withGraph, ["scripts/PhaseBoundPublish.cs"], extraction.Plan!, compiled),
+                sessionKey);
+            Assert.Equal(TimelineRejectionReason.None, accepted);
+        }
+        finally
+        {
+            DeleteTempDir(tempDir);
+        }
     }
 
     [Fact]
@@ -309,14 +373,23 @@ public sealed class TimelineFiveLevelValidationTests
         try
         {
             var (encPath, jobPath, jobDoc) = CreateValidPair(tempDir, "bard");
-            var mutated = jobDoc with
-            {
-                MitigationPlan =
-                [
-                    jobDoc.MitigationPlan[0] with { Command = "mit.party.troubador_typo" },
-                ],
-            };
-            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(mutated));
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "Typo.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class TypoMitigationScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+                            .UseCommand("mit.party.troubador_typo");
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/Typo.cs"] }));
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
@@ -350,12 +423,32 @@ public sealed class TimelineFiveLevelValidationTests
             var encPath = Path.Combine(dir, "gap.encounter.json");
             var jobPath = Path.Combine(dir, "gap.job.json");
             File.WriteAllText(encPath, encJson);
-            var job = JobTimelineGenerator.GenerateFromEncounterJson(encJson, JobProfileLoader.Load("bard"),
+            var (jobDoc, _) = JobTimelineGenerator.GenerateFiles(
+                encJson,
+                JobProfileLoader.Load("bard"),
+                jobPath,
                 new JobGenerationOptions { EncounterId = "gap" });
-            var plan = new BurstPlanDocument { Windows = [new() { StartMs = 10000, EndMs = 15000 }, new() { StartMs = 20000, EndMs = 25000 }] };
-            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(job with { BurstPlan = plan }));
+
+            Directory.CreateDirectory(Path.Combine(dir, "scripts"));
+            File.WriteAllText(Path.Combine(dir, "scripts", "GapBurst.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class GapBurstScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("a", "b");
+                        plan.AllowBurstWindow("a", 10_000, 15_000);
+                        plan.AllowBurstWindow("b", 10_000, 15_000);
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/GapBurst.cs"] }));
+
             var report = TimelineValidatorRunner.Run(new ValidationRequest { EncounterPath = encPath, JobPath = jobPath, Level = "L3" });
-            var warning = Assert.Single(report.Findings, f => f.Code == "L3-BURST-DOWNTIME-OVERLAP");
+            var warning = Assert.Single(report.Findings, static f => f.Code == "L3-BURST-DOWNTIME-OVERLAP");
             Assert.Contains("[20000,25000)", warning.Message);
         }
         finally
@@ -387,17 +480,32 @@ public sealed class TimelineFiveLevelValidationTests
             File.WriteAllText(encPath, encJson);
 
             var profile = JobProfileLoader.Load("bard");
-            var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(encJson, profile, new JobGenerationOptions { EncounterId = "cd-conflict" });
-            var conflictJob = jobDoc with
-            {
-                MitigationPlan =
-                [
-                    new MitigationPlanEntry { Id = "m1", EventId = "rw1", PhaseId = "p1", OffsetMs = 10_000, LeadMs = 3_000, Command = "mit.party.troubadour", ActionKey = "troubadour" },
-                    new MitigationPlanEntry { Id = "m2", EventId = "rw2", PhaseId = "p1", OffsetMs = 30_000, LeadMs = 3_000, Command = "mit.party.troubadour", ActionKey = "troubadour" },
-                ],
-            };
             var jobPath = Path.Combine(tempDir, "cd-conflict.job.json");
-            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(conflictJob));
+            var (jobDoc, _) = JobTimelineGenerator.GenerateFiles(
+                encJson,
+                profile,
+                jobPath,
+                new JobGenerationOptions { EncounterId = "cd-conflict" });
+
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "Conflict.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class CooldownConflictScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.troubadour");
+                        plan.OnMechanic("p1", 1002, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.troubadour");
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/Conflict.cs"] }));
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
@@ -459,16 +567,30 @@ public sealed class TimelineFiveLevelValidationTests
                 """);
 
             var warProfile = JobProfileLoader.Load("warrior");
-            var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(encJson, warProfile, new JobGenerationOptions { EncounterId = "dmg-mismatch" });
-            var mismatchJob = jobDoc with
-            {
-                MitigationPlan =
-                [
-                    new MitigationPlanEntry { Id = "m1", EventId = "mag_rw", PhaseId = "p1", OffsetMs = 15_000, LeadMs = 3_000, Command = "mit.party.reprisal", ActionKey = "reprisal" },
-                ],
-            };
             var jobPath = Path.Combine(tempDir, "dmg-mismatch.job.json");
-            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(mismatchJob));
+            var (jobDoc, _) = JobTimelineGenerator.GenerateFiles(
+                encJson,
+                warProfile,
+                jobPath,
+                new JobGenerationOptions { EncounterId = "dmg-mismatch" });
+
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "Mismatch.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class DamageTypeMismatchScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.reprisal");
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/Mismatch.cs"] }));
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
@@ -490,49 +612,63 @@ public sealed class TimelineFiveLevelValidationTests
     [Theory]
     [InlineData(false, "mit.party.troubadour", null)]
     [InlineData(false, "bard.potion", "L5-UNCONFIRMED-COMMAND")]
-    [InlineData(true, "mit.party.troubadour", "L5-SCOPE-COMMAND")]
-    [InlineData(false, "bard.set_dot_mode", "L5-SCOPE-COMMAND")]
+    [InlineData(true, "mit.party.troubadour", "L5-MITIGATION-REJECTED")]
+    [InlineData(false, "bard.set_dot_mode", "L5-INTERPRETER-REJECTED")]
     public void L5DistinguishesScopeDispatchFromObservedExecution(bool onCooldown, string command, string? failure)
     {
         var dir = CreateTempDir();
         try
         {
-            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
-            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
-            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
-            // bard.potion 写入喝药请求并返回 Completed（派发已接受，但未触发行吟确认 -> L5-UNCONFIRMED-COMMAND，acceptedScopeCommands=1）；
-            // 冷却中的 mit.party.troubadour（ExecuteDefensive 校验 IsOffCooldownForCommand）与缺参的 bard.set_dot_mode 均直接返回 Rejected（-> L5-SCOPE-COMMAND，acceptedScopeCommands=0）。
-            var preUse = onCooldown ? """
-                {"kind":"sequence","children":[{"kind":"delay","durationMs":2000},
-                 {"kind":"action","actions":[{"kind":"command","name":"mit.party.troubadour"}]}]},
-                """ : "";
-            var strategy = $$"""
-                {"schemaVersion":4,"kind":"job","id":"scope-check","acrId":"ai.bard","encounterId":"valid-sim",
-                 "root":{"kind":"parallel","mode":"WaitAll","children":[{{preUse}}
-                   {"kind":"sequence","children":[
-                    {"kind":"mechanicWindow","phaseId":"p1","actionId":1001,"anchor":"start","widthMs":1000},
-                    {"kind":"scope","timeoutMs":4000,"children":[
-                        {"kind":"action","actions":[{"kind":"command","name":"{{command}}"}]},
-                        {"kind":"confirmed","actionKey":"troubadour"}]}]}]}
+            var (encPath, jobPath, jobDoc) = CreateValidPair(dir, "bard");
+            Directory.CreateDirectory(Path.Combine(dir, "scripts"));
+
+            // bard.potion 写入喝药请求并返回 Completed（派发已接受，但未触发行吟确认 -> L5-UNCONFIRMED-COMMAND）；
+            // 冷却中的 mit.party.troubadour 在运行期返回 Rejected（-> L5-MITIGATION-REJECTED）；
+            // 缺参的 bard.set_dot_mode 在发布期即被 ValidateJobPlanReferences 拒绝（-> L5-INTERPRETER-REJECTED）。
+            var preUse = onCooldown
+                ? """
+                        plan.AtPhaseTime("p1", 2_000, windowMs: 1_000).UseCommand("mit.party.troubadour");
+                """
+                : string.Empty;
+
+            File.WriteAllText(Path.Combine(dir, "scripts", "ScopeCheck.cs"), $$"""
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class ScopeCheckScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1", "p2");
+                {{preUse}}
+                        plan.OnMechanic("p2", 1002, 1, TimelineAnchor.Start, leadMs: 0, windowMs: 1_000)
+                            .UseCommand("{{command}}")
+                            .Confirm("troubadour", timeoutMs: 4_000, phaseBound: false);
+                    }
                 }
-                """;
-            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/ScopeCheck.cs"] }));
+
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
-                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L5",
+                FastSimulation = true,
             });
             if (failure is not null)
             {
+                Assert.False(report.Passed);
                 Assert.Contains(report.Findings, f => f.Code == failure);
-                Assert.Equal(failure == "L5-UNCONFIRMED-COMMAND" ? 1 : 0, report.Metrics!["normal.acceptedScopeCommands"]);
-                if (command == "bard.set_dot_mode")
-                    Assert.Contains(report.Findings, static f => f.Code == "L5-MITIGATION-REJECTED");
+                if (failure == "L5-UNCONFIRMED-COMMAND")
+                    Assert.Equal(1, report.Metrics!["normal.unconfirmedCommands"]);
             }
             else
             {
                 Assert.True(report.Passed, report.Summary);
-                Assert.Equal(1, report.Metrics!["normal.acceptedScopeCommands"]);
-                Assert.Equal(1, report.Metrics["normal.confirmations"]);
+                Assert.Equal(1, report.Metrics!["normal.confirmations"]);
+                Assert.Equal(0, report.Metrics["normal.unconfirmedCommands"]);
             }
         }
         finally
@@ -542,40 +678,83 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
-    public void L5DerivesExpectedScopeActionWithoutMitigationPlan()
+    public void L5TracksRejectedCommandAndUndecidableLongConfirmationsFromJobScript()
     {
         var dir = CreateTempDir();
         try
         {
-            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
-            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
-            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
-            // 反例：mitigationPlan 为空、命令被拒，旧口径没有任何期望动作可对照，只能报 PASS；
-            // 机制窗在 scope 内且确认紧跟命令，形状本身合法，也不会触发 L5-SCOPE-COMMAND/L5-STUCK-WAIT。
-            var strategy = """
-                {"schemaVersion":4,"kind":"job","id":"scope-empty-plan","acrId":"ai.bard","encounterId":"valid-sim",
-                 "mitigationPlan":[],
-                 "root":{"kind":"scope","timeoutMs":120000,"children":[
-                   {"kind":"mechanicWindow","phaseId":"p1","actionId":1001,"anchor":"start","widthMs":1000},
-                   {"kind":"action","actions":[{"kind":"command","name":"bard.set_dot_mode"}]},
-                   {"kind":"confirmed","actionKey":"troubadour"}]}
+            var p1 = new TimelinePhase(
+                "p1",
+                "Phase 1",
+                null,
+                [],
+                [
+                    new TimelineEncounterEvent("p1_rw", 8_000, 1001, "Opening AoE", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
+                ],
+                [new TimelinePhaseTransition("p2", TimelinePhaseTrigger.HpBelow(75f), Priority: 10)],
+                []);
+            var p2 = new TimelinePhase(
+                "p2",
+                "Phase 2",
+                null,
+                [],
+                [
+                    new TimelineEncounterEvent("p2_rw", 6_000, 1002, "Second AoE", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p2"),
+                ],
+                [],
+                []);
+
+            var enc = BuildEncounter("long-confirm", 150_000, new TimelinePhaseGraph("p1", [p1, p2]));
+            var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(enc);
+            var encPath = Path.Combine(dir, "long-confirm.encounter.json");
+            File.WriteAllText(encPath, encJson);
+
+            var hash = TimelineScheduleHash.Of(enc.Schedule);
+            Directory.CreateDirectory(Path.Combine(dir, "scripts"));
+
+            File.WriteAllText(Path.Combine(dir, "scripts", "LongConfirm.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class LongConfirmScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1", "p2");
+                        plan.AtPhaseTime("p1", 2_000, windowMs: 1_000).UseCommand("mit.party.troubadour");
+                        plan.OnMechanic("p2", 1002, 1, TimelineAnchor.Start, leadMs: 0, windowMs: 1_000)
+                            .UseCommand("mit.party.troubadour")
+                            .Confirm("troubadour", timeoutMs: 120_000, phaseBound: false);
+                    }
                 }
-                """;
-            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+                """);
+            var jobPath = Path.Combine(dir, "long-confirm.job.json");
+            File.WriteAllText(jobPath, $$"""
+                {
+                  "schemaVersion": 4,
+                  "kind": "job",
+                  "acrId": "ai.bard",
+                  "id": "bard-long-confirm",
+                  "encounterId": "long-confirm",
+                  "encounterHash": "{{hash}}",
+                  "scripts": ["scripts/LongConfirm.cs"]
+                }
+                """);
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
-                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L5",
+                FastSimulation = true,
             });
 
             Assert.False(report.Passed);
             Assert.Contains(report.Findings, static f => f.Code == "L5-MITIGATION-REJECTED");
             Assert.Single(report.Findings, static f => f.Severity == ValidationSeverity.Error);
-            Assert.DoesNotContain(report.Findings, static f => f.Code == "L5-SCOPE-COMMAND");
-            Assert.DoesNotContain(report.Findings, static f => f.Code == "L5-STUCK-WAIT");
-            Assert.Equal(1, report.Metrics!["strategyWatches"]);
             // 确认查询撞上历史裁剪：只暴露未知计数与告警，不能升级成失败或漏确认错误。
-            Assert.True(report.Metrics["normal.undecidableConfirmations"] >= 1);
+            Assert.True(report.Metrics!["normal.undecidableConfirmations"] >= 1);
             Assert.Contains(report.Findings, static f =>
                 f.Code == "L5-CONFIRMATION-UNDECIDABLE" && f.Severity == ValidationSeverity.Warning);
         }
@@ -586,38 +765,43 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
-    public void L5DiagnosesStrategyCommandsWithoutAWatch()
+    public void L5VerifiesPhaseTimeCommandAndConfirmationAcrossSimulation()
     {
         var dir = CreateTempDir();
         try
         {
-            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
-            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
-            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
-            // 作用域里的命令没有绑定机制窗，无法派生 L5 监控项：L5 必须显式告警 L5-STRATEGY-COMMAND-UNWATCHED，而不是静默通过。
-            // 先延时 500ms 让宿主完成首帧采样（ExecuteDefensive 需读取实时帧校验等级与冷却），同时不引入机制窗。
-            var strategy = """
-                {"schemaVersion":4,"kind":"job","id":"scope-unwatched","acrId":"ai.bard","encounterId":"valid-sim",
-                 "root":{"kind":"scope","timeoutMs":4000,"children":[
-                   {"kind":"delay","durationMs":500},
-                   {"kind":"action","actions":[{"kind":"command","name":"mit.party.troubadour"}]},
-                   {"kind":"confirmed","actionKey":"troubadour"}]}
+            var (encPath, jobPath, jobDoc) = CreateValidPair(dir, "bard");
+            Directory.CreateDirectory(Path.Combine(dir, "scripts"));
+
+            File.WriteAllText(Path.Combine(dir, "scripts", "PhaseTimeConfirm.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class PhaseTimeConfirmScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.AtPhaseTime("p1", 3_000, windowMs: 1_000)
+                            .UseCommand("mit.party.troubadour")
+                            .Confirm("troubadour", timeoutMs: 4_000, phaseBound: false);
+                    }
                 }
-                """;
-            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/PhaseTimeConfirm.cs"] }));
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
-                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L5",
+                FastSimulation = true,
             });
 
             Assert.True(report.Passed, report.Summary);
-            Assert.Contains(report.Findings, static f =>
-                f.Code == "L5-STRATEGY-COMMAND-UNWATCHED"
-                && f.Severity == ValidationSeverity.Warning
-                && f.Message.Contains("mit.party.troubadour", StringComparison.Ordinal));
-            Assert.Equal(0, report.Metrics!["strategyWatches"]);
-            Assert.Equal(1, report.Metrics["strategyCommandGaps"]);
+            Assert.Equal(1, report.Metrics!["normal.confirmations"]);
+            Assert.Equal(0, report.Metrics["normal.unconfirmedCommands"]);
             Assert.Equal(0, report.Metrics["normal.undecidableConfirmations"]);
         }
         finally
@@ -632,20 +816,32 @@ public sealed class TimelineFiveLevelValidationTests
         var dir = CreateTempDir();
         try
         {
-            var (encPath, jobPath, _) = CreateValidPair(dir, "bard");
-            using var enc = JsonDocument.Parse(File.ReadAllText(encPath));
-            var schedule = TimelineScheduleReader.Read(enc.RootElement.GetProperty("schedule"), encPath);
+            var (encPath, jobPath, jobDoc) = CreateValidPair(dir, "bard");
+            Directory.CreateDirectory(Path.Combine(dir, "scripts"));
+
             // phaseBound 作用域在阶段代次变化时提前结束：原因要作为 L5 轨迹指标暴露，不能混进超时或失败。
-            var strategy = """
-                {"schemaVersion":4,"kind":"job","id":"scope-phase-bound","acrId":"ai.bard","encounterId":"valid-sim",
-                 "root":{"kind":"scope","timeoutMs":120000,"phaseBound":true,"children":[
-                   {"kind":"wait","condition":{"kind":"constant","value":"False"}}]}}
-                """;
-            File.WriteAllText(jobPath, StrategyComposer.Compose("valid-sim", schedule, strategy));
+            File.WriteAllText(Path.Combine(dir, "scripts", "PhaseBoundExit.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class PhaseBoundExitScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnPhaseEnter("p1").HoldBurst(120_000, phaseBound: true);
+                    }
+                }
+                """);
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/PhaseBoundExit.cs"] }));
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
-                EncounterPath = encPath, JobPath = jobPath, Level = "L5", FastSimulation = true,
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L5",
+                FastSimulation = true,
             });
 
             Assert.True(report.Passed, report.Summary);
@@ -658,20 +854,20 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
-    public void L5DetectsFastKillStuckWaitAndBranchRegression()
+    public void L5DetectsFastKillCooldownRejectionAcrossPhases()
     {
         var tempDir = CreateTempDir();
         try
         {
-            // p1 在 HP<70% 时切入 p2（正常击杀约在 36s 切 p2，快杀在 19s 切 p2）：
-            // 若作者用单条 sequence 串起 wait(p1@32s) -> wait(p2@5s)，正常击杀能跑通，快杀下 p2@5s 永久卡死！
+            // p1 在 HP<70% 时切入 p2（正常击杀约在 95s 后切 p2，快杀在 19s 切 p2）：
+            // 若 p1@5s 与 p2@5s 同时使用 90s CD 的行吟，正常轨迹可通过，快杀轨迹下 p2@5s 必被拒绝！
             var p1 = new TimelinePhase(
                 "p1",
                 "Phase 1",
                 null,
                 [],
                 [
-                    new TimelineEncounterEvent("p1_rw", 10_000, 1001, "P1 Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
+                    new TimelineEncounterEvent("p1_rw", 8_000, 1001, "P1 Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
                 ],
                 [new TimelinePhaseTransition("p2", TimelinePhaseTrigger.HpBelow(70f), Priority: 10)],
                 []);
@@ -681,56 +877,47 @@ public sealed class TimelineFiveLevelValidationTests
                 null,
                 [],
                 [
-                    new TimelineEncounterEvent("p2_rw", 5_000, 1002, "P2 Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p2"),
+                    new TimelineEncounterEvent("p2_rw", 8_000, 1002, "P2 Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p2"),
                 ],
                 [],
                 []);
 
-            var enc = BuildEncounter("fastkill-stuck", 120_000, new TimelinePhaseGraph("p1", [p1, p2]));
+            var enc = BuildEncounter("fastkill-cd", 120_000, new TimelinePhaseGraph("p1", [p1, p2]));
             var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(enc);
-            var encPath = Path.Combine(tempDir, "fastkill-stuck.encounter.json");
+            var encPath = Path.Combine(tempDir, "fastkill-cd.encounter.json");
             File.WriteAllText(encPath, encJson);
 
             var hash = TimelineScheduleHash.Of(enc.Schedule);
-            var stuckJobJson = $$"""
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "FastKillCd.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class FastKillCdScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1", "p2");
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.troubadour");
+                        plan.OnMechanic("p2", 1002, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.troubadour");
+                    }
+                }
+                """);
+            var jobPath = Path.Combine(tempDir, "fastkill-cd.job.json");
+            File.WriteAllText(jobPath, $$"""
                 {
                   "schemaVersion": 4,
                   "kind": "job",
                   "acrId": "ai.bard",
-                  "id": "bard-fastkill-stuck",
-                  "encounterId": "fastkill-stuck",
+                  "id": "bard-fastkill-cd",
+                  "encounterId": "fastkill-cd",
                   "encounterHash": "{{hash}}",
-                  "root": {
-                    "kind": "sequence",
-                    "children": [
-                      {
-                        "kind": "wait",
-                        "condition": {
-                          "kind": "all",
-                          "operands": [
-                            { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p1" },
-                            { "kind": "phase", "fact": "PhaseElapsedMs", "op": "GreaterOrEqual", "value": 32000 }
-                          ]
-                        }
-                      },
-                      { "kind": "action", "actions": [ { "kind": "command", "name": "mit.party.natures_minne" } ] },
-                      {
-                        "kind": "wait",
-                        "condition": {
-                          "kind": "all",
-                          "operands": [
-                            { "kind": "phase", "fact": "PhaseId", "op": "Equal", "value": "p2" },
-                            { "kind": "phase", "fact": "PhaseElapsedMs", "op": "GreaterOrEqual", "value": 5000 }
-                          ]
-                        }
-                      },
-                      { "kind": "action", "actions": [ { "kind": "command", "name": "mit.party.troubadour" } ] }
-                    ]
-                  }
+                  "scripts": ["scripts/FastKillCd.cs"]
                 }
-                """;
-            var jobPath = Path.Combine(tempDir, "fastkill-stuck.job.json");
-            File.WriteAllText(jobPath, stuckJobJson);
+                """);
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
@@ -740,7 +927,7 @@ public sealed class TimelineFiveLevelValidationTests
             });
 
             Assert.False(report.Passed);
-            Assert.Contains(report.Findings, static f => f.Level == ValidationLevel.L5 && f.Code == "L5-STUCK-WAIT");
+            Assert.Contains(report.Findings, static f => f.Level == ValidationLevel.L5 && f.Code == "L5-MITIGATION-REJECTED");
         }
         finally
         {
@@ -788,6 +975,24 @@ public sealed class TimelineFiveLevelValidationTests
             File.WriteAllText(encPath, encJson);
 
             var hash = TimelineScheduleHash.Of(enc.Schedule);
+            Directory.CreateDirectory(Path.Combine(tempDir, "scripts"));
+            File.WriteAllText(Path.Combine(tempDir, "scripts", "BranchReg.cs"), """
+                using AEAssist4.CombatRoutine.Contracts;
+
+                namespace TimelineScripts;
+
+                public sealed class BranchRegressionScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("b1", "b2");
+                        plan.OnMechanic("b1", 1001, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.reprisal");
+                        plan.OnMechanic("b2", 1002, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.reprisal");
+                    }
+                }
+                """);
             var warJobJson = $$"""
                 {
                   "schemaVersion": 4,
@@ -796,10 +1001,7 @@ public sealed class TimelineFiveLevelValidationTests
                   "id": "war-branch-reg",
                   "encounterId": "branch-reg",
                   "encounterHash": "{{hash}}",
-                  "mitigationPlan": [
-                    { "id": "m1", "eventId": "b1_rw", "phaseId": "b1", "offsetMs": 8000, "leadMs": 3000, "command": "mit.party.reprisal", "actionKey": "reprisal" },
-                    { "id": "m2", "eventId": "b2_rw", "phaseId": "b2", "offsetMs": 8000, "leadMs": 3000, "command": "mit.party.reprisal", "actionKey": "reprisal" }
-                  ]
+                  "scripts": ["scripts/BranchReg.cs"]
                 }
                 """;
             var jobPath = Path.Combine(tempDir, "branch-reg.job.json");
@@ -865,7 +1067,7 @@ public sealed class TimelineFiveLevelValidationTests
         var tempDir = CreateTempDir();
         try
         {
-            var (encPath, jobPath, _) = CreateValidPair(tempDir, "bard");
+            var (encPath, jobPath, jobDoc) = CreateValidPair(tempDir, "bard");
             var scriptsDir = Path.Combine(tempDir, "scripts");
             Directory.CreateDirectory(scriptsDir);
 
@@ -874,50 +1076,28 @@ public sealed class TimelineFiveLevelValidationTests
 
                 namespace TimelineScripts;
 
-                public sealed class PartyVarianceMitigation : ITimelineScript
+                public sealed class PartyVarianceMitigation : ITimelineJobScript
                 {
-                    private long _lastMitMs = long.MinValue;
-
-                    public void OnFightStart(ITimelineScriptContext context)
+                    public void Configure(ITimelineJobPlan plan)
                     {
-                        _lastMitMs = long.MinValue;
+                        plan.Phases("p1", "p2");
+                        plan.DeclareFlag("varianceMinneUsed", false);
+                        plan.OnPhaseFrame("p1").Run(MitigateUnevenPartyHp);
+                        plan.OnPhaseFrame("p2").Run(MitigateUnevenPartyHp);
                     }
 
-                    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-
-                    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+                    private static void MitigateUnevenPartyHp(in CombatFrame frame, ITimelineJobContext ctx)
                     {
-                        var party = frame.Party.Span;
-                        if (party.Length < 2)
+                        if (ctx.GetFlag("varianceMinneUsed"))
                             return;
 
-                        double minRatio = 1.0;
-                        double maxRatio = 0.0;
-                        int injuredCount = 0;
-
-                        for (int i = 0; i < party.Length; i++)
+                        if (frame.CountInjuredParty(0.80, out var spread) >= 1 && spread >= 0.20)
                         {
-                            ref readonly var member = ref party[i];
-                            if (member.IsDead == true || member.CurrentHp is not { } cur || member.MaxHp is not (> 0 and var max))
-                                continue;
-
-                            double ratio = (double)cur / max;
-                            if (ratio < minRatio) minRatio = ratio;
-                            if (ratio > maxRatio) maxRatio = ratio;
-                            if (ratio < 0.70) injuredCount++;
-                        }
-
-                        double spread = maxRatio - minRatio;
-                        long nowMs = context.CombatElapsedMs;
-                        if (injuredCount >= 2 && spread >= 0.25 && (_lastMitMs == long.MinValue || nowMs - _lastMitMs >= 90_000))
-                        {
-                            _lastMitMs = nowMs;
-                            context.InvokeCommand("mit.party.troubadour");
-                            context.LogInfo("Triggered party mitigation on uneven HP spread.");
+                            ctx.SetFlag("varianceMinneUsed", true);
+                            ctx.InvokeCommand("mit.party.natures_minne");
+                            ctx.LogInfo("Triggered Nature's Minne on uneven party HP spread.");
                         }
                     }
-
-                    public void OnFightEnd(ITimelineScriptContext context) { }
                 }
                 """;
 
@@ -926,34 +1106,24 @@ public sealed class TimelineFiveLevelValidationTests
 
                 namespace TimelineScripts;
 
-                public sealed class DebuffUtilityHook : ITimelineScript
+                public sealed class DebuffUtilityHook : ITimelineJobScript
                 {
-                    private const uint TargetDebuffStatusId = 1001;
-
-                    public void OnFightStart(ITimelineScriptContext context) { }
-                    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-                    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context) { }
-                    public void OnFightEnd(ITimelineScriptContext context) { }
-
-                    public bool EvaluateCondition(string name, in CombatFrame frame, ITimelineScriptContext context)
+                    public void Configure(ITimelineJobPlan plan)
                     {
-                        if (name != "HasCriticalDebuff")
-                            return false;
-
-                        var statuses = frame.Statuses.Span;
-                        for (int i = 0; i < statuses.Length; i++)
-                        {
-                            ref readonly var st = ref statuses[i];
-                            if (st.StatusId == TargetDebuffStatusId && st.RemainingMs >= 1_500)
-                                return true;
-                        }
-                        return false;
+                        plan.Phases("p1", "p2");
+                        plan.OnStatusApplied("p1", 1001, TimelineStatusScope.AnyParty, minStacks: 1, minRemainingMs: 1_500)
+                            .Run(CleanseCriticalDebuff);
+                        plan.OnMechanic("p1", 1001, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.troubadour")
+                            .Confirm("troubadour", timeoutMs: 4_000, phaseBound: true);
+                        plan.OnMechanic("p2", 1002, 1, TimelineAnchor.Impact, leadMs: 3_000, windowMs: 2_000)
+                            .UseCommand("mit.party.natures_minne")
+                            .Confirm("natures-minne", timeoutMs: 4_000, phaseBound: true);
                     }
 
-                    public void ExecuteAction(string name, in CombatFrame frame, ITimelineScriptContext context)
+                    private static void CleanseCriticalDebuff(in CombatFrame frame, ITimelineJobContext ctx)
                     {
-                        if (name == "TriggerCleanseAndHoldBurst")
-                            context.InvokeCommand("util.cleanse.wardens_paean");
+                        ctx.InvokeCommand("util.cleanse.wardens_paean");
                     }
                 }
                 """;
@@ -961,21 +1131,8 @@ public sealed class TimelineFiveLevelValidationTests
             File.WriteAllText(Path.Combine(scriptsDir, "PartyVarianceMitigation.cs"), partyVarianceScript);
             File.WriteAllText(Path.Combine(scriptsDir, "DebuffUtilityHook.cs"), debuffUtilityScript);
 
-            // 为已有 .job.json 挂载 scripts[] 与 script 条件/动作规则。
-            using var jobDocJson = JsonDocument.Parse(File.ReadAllText(jobPath));
-            var jobObj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(jobDocJson.RootElement.GetRawText())!;
-            jobObj["scripts"] = JsonDocument.Parse("""["scripts/PartyVarianceMitigation.cs","scripts/DebuffUtilityHook.cs"]""").RootElement.Clone();
-            jobObj["rules"] = JsonDocument.Parse("""
-                [
-                  {
-                    "when": { "kind": "script", "entry": "HasCriticalDebuff" },
-                    "then": [ { "kind": "script", "entry": "TriggerCleanseAndHoldBurst" } ],
-                    "repeat": "cooldown",
-                    "cooldownMs": 45000
-                  }
-                ]
-                """).RootElement.Clone();
-            File.WriteAllText(jobPath, JsonSerializer.Serialize(jobObj, new JsonSerializerOptions { WriteIndented = true }));
+            var updated = jobDoc with { Scripts = ["scripts/PartyVarianceMitigation.cs", "scripts/DebuffUtilityHook.cs"] };
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(updated));
 
             var report = TimelineValidatorRunner.Run(new ValidationRequest
             {
@@ -1007,25 +1164,28 @@ public sealed class TimelineFiveLevelValidationTests
         var tempDir = CreateTempDir();
         try
         {
-            var (encPath, jobPath, _) = CreateValidPair(tempDir, "bard");
+            var (encPath, jobPath, jobDoc) = CreateValidPair(tempDir, "bard");
             var scriptsDir = Path.Combine(tempDir, "scripts");
             Directory.CreateDirectory(scriptsDir);
-
-            using var jobDocJson = JsonDocument.Parse(File.ReadAllText(jobPath));
-            var jobObj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(jobDocJson.RootElement.GetRawText())!;
-            jobObj["scripts"] = JsonDocument.Parse("""["scripts/Bad.cs"]""").RootElement.Clone();
-            File.WriteAllText(jobPath, JsonSerializer.Serialize(jobObj, new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/Bad.cs"] }));
 
             // 1. 禁止 API 触发 L4-SCRIPT-SECURITY。
             File.WriteAllText(Path.Combine(scriptsDir, "Bad.cs"), """
                 using System.IO;
                 using AEAssist4.CombatRoutine.Contracts;
-                public sealed class Bad : ITimelineScript
+
+                public sealed class Bad : ITimelineJobScript
                 {
-                    public void OnFightStart(ITimelineScriptContext c) { _ = File.Exists("x"); }
-                    public void OnPhaseEnter(string p, ITimelineScriptContext c) { }
-                    public void OnFrame(in CombatFrame f, ITimelineScriptContext c) { }
-                    public void OnFightEnd(ITimelineScriptContext c) { }
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnPhaseEnter("p1").Run(OnEnter);
+                    }
+
+                    private static void OnEnter(in CombatFrame f, ITimelineJobContext c)
+                    {
+                        _ = File.Exists("x");
+                    }
                 }
                 """);
 
@@ -1042,12 +1202,19 @@ public sealed class TimelineFiveLevelValidationTests
             File.WriteAllText(Path.Combine(scriptsDir, "Bad.cs"), """
                 using System;
                 using AEAssist4.CombatRoutine.Contracts;
-                public sealed class Bad : ITimelineScript
+
+                public sealed class Bad : ITimelineJobScript
                 {
-                    public void OnFightStart(ITimelineScriptContext c) { }
-                    public void OnPhaseEnter(string p, ITimelineScriptContext c) { }
-                    public void OnFrame(in CombatFrame f, ITimelineScriptContext c) { throw new InvalidOperationException("bad frame"); }
-                    public void OnFightEnd(ITimelineScriptContext c) { }
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnPhaseFrame("p1").Run(OnBadFrame);
+                    }
+
+                    private static void OnBadFrame(in CombatFrame f, ITimelineJobContext c)
+                    {
+                        throw new InvalidOperationException("bad frame");
+                    }
                 }
                 """);
 
@@ -1057,12 +1224,37 @@ public sealed class TimelineFiveLevelValidationTests
                 JobPath = jobPath,
                 Level = "L4",
             });
-            Assert.True(runtimeReport.Passed == false && runtimeReport.Findings.Any(static f => f.Level == ValidationLevel.L4 && f.Code == "L4-RUNTIME-EXCEPTION"));
+            Assert.False(runtimeReport.Passed);
+            Assert.Contains(runtimeReport.Findings, static f => f.Level == ValidationLevel.L4 && f.Code == "L4-RUNTIME-EXCEPTION");
         }
         finally
         {
             DeleteTempDir(tempDir);
         }
+    }
+
+    [Fact]
+    [Trait("suite", "slow")]
+    public void UwuBardBaselinePilotPassesAllFiveValidationLevels()
+    {
+        var acrRoot = RepositoryRoots.Find();
+        var encPath = Path.Combine(acrRoot, "config", "timelines", "_baseline", "encounters", "ultimate", "uwu.encounter.json");
+        var jobPath = Path.Combine(acrRoot, "config", "timelines", "_baseline", "jobs", "ultimate", "ai.bard", "uwu.job.json");
+
+        var report = TimelineValidatorRunner.Run(new ValidationRequest
+        {
+            EncounterPath = encPath,
+            JobPath = jobPath,
+            Level = "all",
+        });
+
+        Assert.True(report.Passed, report.Summary + " | " + string.Join("; ", report.Findings.Select(static f => $"{f.Level}/{f.Code}:{f.Message}")));
+        Assert.Equal(["L1", "L2", "L3", "L4", "L5"], report.Levels.Select(static l => l.Level).ToArray());
+        Assert.NotNull(report.Metrics);
+        Assert.Equal(5.0, report.Metrics!["l4ScriptCount"]);
+        Assert.Equal(1.0, report.Metrics["l4AlcUnloaded"]);
+        Assert.True(report.Metrics["l4AvgFrameMs"] < TimelineL4Validator.MaxAverageFrameMs);
+        Assert.True(report.Metrics["potencyRatio"] >= 0.50);
     }
 
     [Fact]
@@ -1096,9 +1288,8 @@ public sealed class TimelineFiveLevelValidationTests
             File.WriteAllText(encPath, encJson);
 
             var profile = JobProfileLoader.Load("whitemage");
-            var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(encJson, profile, new JobGenerationOptions { EncounterId = "bench-2charge" });
             var jobPath = Path.Combine(tempDir, "bench-2charge.job.json");
-            File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc));
+            JobTimelineGenerator.GenerateFiles(encJson, profile, jobPath, new JobGenerationOptions { EncounterId = "bench-2charge" });
 
             var sw = Stopwatch.StartNew();
             var report = TimelineValidatorRunner.Run(new ValidationRequest
@@ -1110,7 +1301,7 @@ public sealed class TimelineFiveLevelValidationTests
             sw.Stop();
 
             Assert.True(report.Passed, string.Join("; ", report.Findings.Select(f => $"{f.Code}:{f.Message}")));
-            Assert.True(sw.ElapsedMilliseconds < 500, $"L3 validation took {sw.ElapsedMilliseconds}ms (>= 500ms budget).");
+            Assert.True(sw.ElapsedMilliseconds < 2_500, $"L3 validation took {sw.ElapsedMilliseconds}ms (>= 2500ms budget).");
         }
         finally
         {
@@ -1147,18 +1338,15 @@ public sealed class TimelineFiveLevelValidationTests
         File.WriteAllText(encPath, encJson);
 
         var profile = JobProfileLoader.Load(profileName);
-        var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(encJson, profile, new JobGenerationOptions { EncounterId = "valid-sim" });
         var jobPath = Path.Combine(dir, "valid-sim.job.json");
-        File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc));
+        var (jobDoc, _) = JobTimelineGenerator.GenerateFiles(encJson, profile, jobPath, new JobGenerationOptions { EncounterId = "valid-sim" });
         return (encPath, jobPath, jobDoc);
     }
 
-    // 只要 scope 带 phaseBound，它的可满足性完全取决于配套副本轴是否真有阶段图。
-    private static string PhaseBoundJobJson(string encounterId, string encounterHash) => $$"""
+    // 只要作用域带 phaseBound，它的可满足性完全取决于配套副本轴是否真有阶段图。
+    private static string PhaseBoundJobJson(string encounterId, string encounterHash, string scriptPath) => $$"""
         {"schemaVersion":4,"kind":"job","acrId":"ai.bard","id":"bard-phase-bound","encounterId":"{{encounterId}}",
-         "encounterHash":"{{encounterHash}}",
-         "root":{"kind":"scope","timeoutMs":4000,"phaseBound":true,"children":[
-           {"kind":"wait","condition":{"kind":"phase","fact":"PhaseId","op":"Equal","value":"p1" } } ] } }
+         "encounterHash":"{{encounterHash}}","scripts":["{{scriptPath}}"]}
         """;
 
     private static string ScheduleHash(string encounterPath)

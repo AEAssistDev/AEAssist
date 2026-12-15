@@ -1,0 +1,470 @@
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Di;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Services;
+using AEAssist4.Simulation;
+using AEAssist4.Simulator.Mocks;
+using Dalamud.Game.ClientState.Objects.Enums;
+using Dalamud.Game.ClientState.Objects.SubKinds;
+using Dalamud.Game.ClientState.Objects.Types;
+using Dalamud.Plugin.Services;
+using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.Character;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using NativeCharacter = FFXIVClientStructs.FFXIV.Client.Game.Character.Character;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+// 验证原生战斗事件采集器（环形缓冲窥视/提交/溢出）、ActorControl/NpcYell/TimelineSync 解码与快照源边沿差分。
+public sealed unsafe class CombatEventCaptureTests
+{
+    [Fact]
+    public void RingBufferPeekCommitPreservesEventsAcrossSkippedFramesAndFlagsOverflow()
+    {
+        var capture = CreateCapture(out var clock);
+        clock.ElapsedMs = 100;
+        capture.Enqueue(CombatEventKind.Headmarker, 10, 139, 100, targetObjectId: 1);
+        capture.Enqueue(CombatEventKind.Tether, 10, 84, 105, targetObjectId: 2);
+        capture.Enqueue(CombatEventKind.MapEffect, 0, 0x00020001u, 110, auxiliaryValue: 12);
+
+        Span<CombatEvent> buffer = new CombatEvent[16];
+        var count = capture.CopyPendingEvents(buffer, out var overflowed);
+        Assert.Equal(3, count);
+        Assert.False(overflowed);
+        Assert.Equal(MemApiCombatEventCapture.CaptureSourceOrdinal, buffer[0].SourceOrdinal);
+        Assert.Equal(1UL, buffer[0].SourceSequence);
+        Assert.Equal(2UL, buffer[1].SourceSequence);
+        Assert.Equal(3UL, buffer[2].SourceSequence);
+
+        // 模拟跳帧（未调用 AdvancePublished）：追加新事件后，前 3 条必须依然保留。
+        capture.Enqueue(CombatEventKind.NpcYell, 10, 501, 120);
+        count = capture.CopyPendingEvents(buffer, out overflowed);
+        Assert.Equal(4, count);
+        Assert.False(overflowed);
+
+        // 部分提交（例如目标缓冲只能容纳 2 条）：只推进前 2 条，其余保留到下一帧。
+        capture.AdvancePublished(2);
+        count = capture.CopyPendingEvents(buffer, out overflowed);
+        Assert.Equal(2, count);
+        Assert.Equal(3UL, buffer[0].SourceSequence);
+        Assert.Equal(4UL, buffer[1].SourceSequence);
+
+        capture.AdvancePublished(2);
+        count = capture.CopyPendingEvents(buffer, out overflowed);
+        Assert.Equal(0, count);
+
+        // 环形缓冲溢出（容量 512，写入 515 条）：丢弃最旧 3 条并标记 overflowed。
+        for (var i = 0; i < MemApiCombatEventCapture.RingCapacity + 3; i++)
+            capture.Enqueue(CombatEventKind.PlayActionTimeline, 20, (uint)(100 + i), 200 + i);
+
+        var large = new CombatEvent[MemApiCombatEventCapture.RingCapacity];
+        count = capture.CopyPendingEvents(large, out overflowed);
+        Assert.Equal(MemApiCombatEventCapture.RingCapacity, count);
+        Assert.True(overflowed);
+        // 序号从前面已用 4 条继续递增：总计写入 4 + 515 = 519，保留最后 512 条即 8..519。
+        Assert.Equal(8UL, large[0].SourceSequence);
+        Assert.Equal(519UL, large[^1].SourceSequence);
+
+        capture.AdvancePublished(count);
+        Assert.Equal(0, capture.CopyPendingEvents(large, out overflowed));
+        Assert.False(overflowed);
+    }
+
+    [Fact]
+    public void SnapshotSourceCopyEventsRetainsAcrossFrameSkipReportsOverflowAndSortsDeterministically()
+    {
+        var capture = CreateCapture(out var clock);
+        clock.ElapsedMs = 100;
+        var nextRead = new ActionSequenceRead(true, true, 10, 777);
+        var source = CreateSnapshotSource(clock, localPlayer: Player(1), capture: capture, readActionSequence: () => nextRead);
+
+        // 帧 1：同时出现动作序列（序号位 1）、采集事件（序号位 2）。
+        capture.Enqueue(CombatEventKind.Headmarker, 50, 139, 100, targetObjectId: 1);
+        capture.Enqueue(CombatEventKind.DirectorUpdate, 50, 0x40000001u, 90, auxiliaryValue: 2);
+
+        Span<CombatEvent> batch = new CombatEvent[16];
+        var count = source.CopyEvents(0, 100, batch, out var loss);
+        Assert.Equal(3, count);
+        Assert.Equal(EventLossKind.Complete, loss.Kind);
+        // 排序：(ObservedAtMs, SourceOrdinal, SourceSequence)
+        Assert.Equal(CombatEventKind.DirectorUpdate, batch[0].Kind);
+        Assert.Equal(90, batch[0].ObservedAtMs);
+        Assert.Equal(CombatEventKind.RequestAccepted, batch[1].Kind);
+        Assert.Equal((ushort)1, batch[1].SourceOrdinal);
+        Assert.Equal(CombatEventKind.Headmarker, batch[2].Kind);
+        Assert.Equal((ushort)2, batch[2].SourceOrdinal);
+
+        // 模拟跳帧（未调 OnPublished）：再次 CopyEvents 不丢事件且保留已观测到的动作序列与采集事件。
+        nextRead = new ActionSequenceRead(true, false, 10, 0);
+        var skippedCount = source.CopyEvents(100, 116, batch, out loss);
+        Assert.Equal(3, skippedCount);
+
+        // 真正发布后，游标提交，再次 CopyEvents 为空。
+        source.OnPublished();
+        var afterPublish = source.CopyEvents(100, 116, batch, out loss);
+        Assert.Equal(0, afterPublish);
+        Assert.Equal(EventLossKind.Complete, loss.Kind);
+
+        // 环形缓冲溢出传播到 EventLoss.Partial("RingBufferOverflow")。
+        for (var i = 0; i < MemApiCombatEventCapture.RingCapacity + 2; i++)
+            capture.Enqueue(CombatEventKind.MapEffect, 0, (uint)i, 200 + i, auxiliaryValue: 1);
+
+        var truncatedDest = new CombatEvent[32];
+        count = source.CopyEvents(116, 800, truncatedDest, out loss);
+        Assert.Equal(32, count);
+        Assert.Equal(EventLossKind.Partial, loss.Kind);
+        Assert.Equal("RingBufferOverflow", loss.Reason);
+
+        source.OnPublished();
+        // 剩余事件仍在，但目标缓冲小于剩余数时报 DestinationTruncated。
+        count = source.CopyEvents(800, 816, truncatedDest, out loss);
+        Assert.Equal(32, count);
+        Assert.Equal(EventLossKind.Partial, loss.Kind);
+        Assert.Equal("DestinationTruncated", loss.Reason);
+    }
+
+    [Fact]
+    public void SnapshotSourceDiffsEnemyCastStartFinishCancelAndSuppressesDuplicateCancel()
+    {
+        var clock = new FakeClock { ElapsedMs = 1000 };
+        var capture = CreateCapture(out _);
+        var castVtable = new NativeCharacter.CharacterVirtualTable { GetCastInfo = &PresentCastInfo };
+        var bossNative = new CharacterWithCast
+        {
+            Character = new() { VirtualTable = &castVtable },
+            Cast = new()
+            {
+                IsCasting = true,
+                ActionId = 3001,
+                TargetId = new() { Id = 1UL },
+                CurrentCastTime = 0.0f,
+                TotalCastTime = 2.0f
+            }
+        };
+        var player = Player(1);
+        var boss = BattleNpc(20, 9999, StatusFlags.Hostile | StatusFlags.InCombat, (nint)(&bossNative));
+        var entitiesBuffer = new EntitySnapshot[8];
+        var eventsBuffer = new CombatEvent[16];
+
+        var source = CreateSnapshotSource(clock, [player, boss], localPlayer: player, attackableId: 20, capture: capture);
+
+        // 1) 起读：CastStarted (SourceOrdinal = 3)
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out _));
+        var eventCount = source.CopyEvents(984, 1000, eventsBuffer, out var loss);
+        Assert.Equal(1, eventCount);
+        Assert.Equal(EventLossKind.Complete, loss.Kind);
+        Assert.Equal(CombatEventKind.CastStarted, eventsBuffer[0].Kind);
+        Assert.Equal(20UL, eventsBuffer[0].ActorObjectId);
+        Assert.Equal(3001u, eventsBuffer[0].ActionId);
+        Assert.Equal(1UL, eventsBuffer[0].TargetObjectId);
+        Assert.Equal((ushort)3, eventsBuffer[0].SourceOrdinal);
+        source.OnPublished();
+
+        // 2) 读条剩余 <= 500ms（1.9s / 2.0s + 0.3s 补偿 = 400ms <= 500ms）不重复发事件
+        clock.ElapsedMs = 1900;
+        bossNative.Cast.CurrentCastTime = 1.9f;
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out _));
+        Assert.Equal(0, source.CopyEvents(1000, 1900, eventsBuffer, out _));
+        source.OnPublished();
+
+        // 3) 读条消失且此前剩余 <= 500ms -> CastFinished
+        clock.ElapsedMs = 2000;
+        bossNative.Cast.IsCasting = false;
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out _));
+        eventCount = source.CopyEvents(1900, 2000, eventsBuffer, out _);
+        Assert.Equal(1, eventCount);
+        Assert.Equal(CombatEventKind.CastFinished, eventsBuffer[0].Kind);
+        Assert.Equal(20UL, eventsBuffer[0].ActorObjectId);
+        Assert.Equal(3001u, eventsBuffer[0].ActionId);
+        source.OnPublished();
+
+        // 4) 第二次读条在剩余 > 500ms 时突然消失且未收到 ActorControl(15) -> CastCancelled
+        clock.ElapsedMs = 3000;
+        bossNative.Cast = new() { IsCasting = true, ActionId = 3002, CurrentCastTime = 0.0f, TotalCastTime = 3.0f };
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out _));
+        Assert.Equal(1, source.CopyEvents(2000, 3000, eventsBuffer, out _));
+        Assert.Equal(CombatEventKind.CastStarted, eventsBuffer[0].Kind);
+        source.OnPublished();
+
+        clock.ElapsedMs = 3500;
+        bossNative.Cast.IsCasting = false;
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out _));
+        eventCount = source.CopyEvents(3000, 3500, eventsBuffer, out _);
+        Assert.Equal(1, eventCount);
+        Assert.Equal(CombatEventKind.CastCancelled, eventsBuffer[0].Kind);
+        Assert.Equal(3002u, eventsBuffer[0].ActionId);
+        source.OnPublished();
+
+        // 5) 第三次读条在剩余 > 500ms 时收到 ActorControl(15) 取消，再消失 -> 只保留 capture 的 CastCancelled，不重复发出
+        clock.ElapsedMs = 4000;
+        bossNative.Cast = new() { IsCasting = true, ActionId = 3003, CurrentCastTime = 0.0f, TotalCastTime = 3.0f };
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out _));
+        Assert.Equal(1, source.CopyEvents(3500, 4000, eventsBuffer, out _));
+        source.OnPublished();
+
+        clock.ElapsedMs = 4100;
+        capture.Enqueue(CombatEventKind.CastCancelled, 20, 3003, 4050);
+        // 按 CombatFramePublisher 顺序先 CopyEvents 再 TryCopyEntities
+        eventCount = source.CopyEvents(4000, 4100, eventsBuffer, out _);
+        Assert.Equal(1, eventCount);
+        Assert.Equal(CombatEventKind.CastCancelled, eventsBuffer[0].Kind);
+        Assert.Equal((ushort)2, eventsBuffer[0].SourceOrdinal);
+        bossNative.Cast.IsCasting = false;
+        Assert.True(source.TryCopyEntities(entitiesBuffer, out _));
+        source.OnPublished();
+
+        clock.ElapsedMs = 4116;
+        Assert.Equal(0, source.CopyEvents(4100, 4116, eventsBuffer, out _));
+    }
+
+    [Fact]
+    public void SnapshotSourceDiffsStatusAddedStackIncreasedAndRemoved()
+    {
+        var clock = new FakeClock { ElapsedMs = 100 };
+        var statusVtable = new NativeCharacter.CharacterVirtualTable { GetStatusManager = &PresentStatusManager };
+        var bossNative = new CharacterWithStatuses { Character = new() { VirtualTable = &statusVtable } };
+        bossNative.Statuses.Status[0] = new()
+        {
+            StatusId = 2001,
+            Param = 1,
+            RemainingTime = 15f,
+            SourceObject = new() { Id = 0x100000007UL }
+        };
+        var boss = BattleNpc(20, 9999, StatusFlags.Hostile, (nint)(&bossNative));
+        var source = CreateSnapshotSource(clock, [boss], attackableId: 20);
+        var statusesBuffer = new StatusSnapshot[8];
+        var eventsBuffer = new CombatEvent[8];
+
+        // 1) 状态初次出现 -> StatusApplied (AuxiliaryValue = 1)
+        Assert.True(source.TryCopyStatuses(statusesBuffer, out var statusCount));
+        Assert.Equal(1, statusCount);
+        var eventCount = source.CopyEvents(0, 100, eventsBuffer, out _);
+        Assert.Equal(1, eventCount);
+        Assert.Equal(CombatEventKind.StatusApplied, eventsBuffer[0].Kind);
+        Assert.Equal(7UL, eventsBuffer[0].ActorObjectId);
+        Assert.Equal(2001u, eventsBuffer[0].ActionId);
+        Assert.Equal(20UL, eventsBuffer[0].TargetObjectId);
+        Assert.Equal(1u, eventsBuffer[0].AuxiliaryValue);
+        source.OnPublished();
+
+        // 2) 层数未变 -> 无事件
+        clock.ElapsedMs = 150;
+        Assert.True(source.TryCopyStatuses(statusesBuffer, out _));
+        Assert.Equal(0, source.CopyEvents(100, 150, eventsBuffer, out _));
+        source.OnPublished();
+
+        // 3) 层数从 1 增至 3 -> StatusApplied (AuxiliaryValue = 3)
+        clock.ElapsedMs = 200;
+        bossNative.Statuses.Status[0].Param = 3;
+        Assert.True(source.TryCopyStatuses(statusesBuffer, out _));
+        eventCount = source.CopyEvents(150, 200, eventsBuffer, out _);
+        Assert.Equal(1, eventCount);
+        Assert.Equal(CombatEventKind.StatusApplied, eventsBuffer[0].Kind);
+        Assert.Equal(3u, eventsBuffer[0].AuxiliaryValue);
+        source.OnPublished();
+
+        // 4) 状态移除 -> StatusRemoved
+        clock.ElapsedMs = 250;
+        bossNative.Statuses.Status[0] = default;
+        Assert.True(source.TryCopyStatuses(statusesBuffer, out statusCount));
+        Assert.Equal(0, statusCount);
+        eventCount = source.CopyEvents(200, 250, eventsBuffer, out _);
+        Assert.Equal(1, eventCount);
+        Assert.Equal(CombatEventKind.StatusRemoved, eventsBuffer[0].Kind);
+        Assert.Equal(7UL, eventsBuffer[0].ActorObjectId);
+        Assert.Equal(2001u, eventsBuffer[0].ActionId);
+        Assert.Equal(20UL, eventsBuffer[0].TargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(15u, 0u, 0u, 3210u, CombatEventKind.CastCancelled, 3210u, null, 0u)]
+    [InlineData(34u, 139u, 77u, 0u, CombatEventKind.Headmarker, 139u, 77UL, 0u)]
+    [InlineData(34u, 140u, 0xE0000000u, 0u, CombatEventKind.Headmarker, 140u, 20UL, 0u)]
+    [InlineData(35u, 0u, 84u, 99u, CombatEventKind.Tether, 84u, 99UL, 0u)]
+    [InlineData(35u, 0u, 85u, 0xE0000000u, CombatEventKind.Tether, 85u, null, 0u)]
+    [InlineData(47u, 0u, 84u, 0u, CombatEventKind.TetherBroken, 84u, null, 0u)]
+    [InlineData(109u, 0x800375A1u, 0x40000001u, 55u, CombatEventKind.DirectorUpdate, 0x40000001u, null, 55u)]
+    [InlineData(407u, 0x10000123u, 0u, 0u, CombatEventKind.PlayActionTimeline, 0x0123u, null, 0u)]
+    [InlineData(409u, 0x10000004u, 0u, 0u, CombatEventKind.EventObjectState, 4u, null, 0u)]
+    [InlineData(410u, 0x0003u, 0x0007u, 0u, CombatEventKind.EventObjectAnimation, 0x00030007u, null, 0u)]
+    public void TryDecodeActorControlMapsAllSupportedCategories(
+        uint category,
+        uint p1,
+        uint p2,
+        uint p3,
+        CombatEventKind expectedKind,
+        uint expectedActionId,
+        ulong? expectedTarget,
+        uint expectedAux)
+    {
+        Assert.True(MemApiCombatEventCapture.TryDecodeActorControl(
+            actorId: 20, category, p1, p2, p3,
+            out var kind, out var actionId, out var target, out var aux));
+        Assert.Equal(expectedKind, kind);
+        Assert.Equal(expectedActionId, actionId);
+        Assert.Equal(expectedTarget, target);
+        Assert.Equal(expectedAux, aux);
+    }
+
+    [Fact]
+    public void DecodersHandleNpcYellTimelineSyncMapEffectAndMultiMapEffectAndSimulatorMocks()
+    {
+        Assert.False(MemApiCombatEventCapture.TryDecodeActorControl(20, 9999, 1, 2, 3, out _, out _, out _, out _));
+
+        // NpcYell: SourceID at +0 (ulong), Message at +0xC (ushort)
+        Span<byte> yellPacket = stackalloc byte[0x10];
+        BinaryPrimitives.WriteUInt64LittleEndian(yellPacket, 0x40001234UL);
+        BinaryPrimitives.WriteUInt16LittleEndian(yellPacket[0x0C..], 7788);
+        fixed (byte* yellPtr = yellPacket)
+        {
+            Assert.True(MemApiCombatEventCapture.TryDecodeNpcYell((nint)yellPtr, out var sourceId, out var message));
+            Assert.Equal(0x40001234UL, sourceId);
+            Assert.Equal((ushort)7788, message);
+        }
+
+        // PlayActionTimelineSync: loop 0..9, stop at 0xE0000000
+        var sync = new MemApiCombatEventCapture.PlayActionTimelineSyncPacket();
+        sync.ObjectIds[0] = 101;
+        sync.ActionTimelines[0] = 456;
+        sync.ObjectIds[1] = 102;
+        sync.ActionTimelines[1] = 789;
+        sync.ObjectIds[2] = 0xE0000000UL;
+        sync.ObjectIds[3] = 103;
+        sync.ActionTimelines[3] = 999;
+
+        Span<(ulong ActorId, ushort TimelineId)> decodedSync = stackalloc (ulong, ushort)[10];
+        var syncCount = MemApiCombatEventCapture.TryDecodePlayActionTimelineSync((nint)(&sync), decodedSync);
+        Assert.Equal(2, syncCount);
+        Assert.Equal((101UL, (ushort)456), decodedSync[0]);
+        Assert.Equal((102UL, (ushort)789), decodedSync[1]);
+
+        // MapEffect
+        MemApiCombatEventCapture.DecodeMapEffect(12, 0x0001, 0x0002, out var mapActionId, out var mapAux);
+        Assert.Equal(0x00020001u, mapActionId);
+        Assert.Equal(12u, mapAux);
+
+        // MultiMapEffect (capacity 4)
+        Span<byte> multiPkt = stackalloc byte[4 + 4 * 5];
+        multiPkt[0] = 2;
+        BinaryPrimitives.WriteUInt32LittleEndian(multiPkt[4..], 0x00020001u);
+        BinaryPrimitives.WriteUInt32LittleEndian(multiPkt[8..], 0x00080004u);
+        multiPkt[20] = 5;
+        multiPkt[21] = 9;
+        Span<(byte Index, uint State)> multiEntries = stackalloc (byte, uint)[4];
+        fixed (byte* multiPtr = multiPkt)
+        {
+            var multiCount = MemApiCombatEventCapture.TryDecodeMultiMapEffect(multiPtr, 4, multiEntries);
+            Assert.Equal(2, multiCount);
+            Assert.Equal(((byte)5, 0x00020001u), multiEntries[0]);
+            Assert.Equal(((byte)9, 0x00080004u), multiEntries[1]);
+        }
+
+        // SimulatorEnvironment 注册 MockMemApiCombatEventCapture
+        Assert.Contains(SimulatorEnvironment.Ledger, entry =>
+            entry.Service == typeof(IMemApiCombatEventCapture)
+            && entry.Verdict == AdapterVerdict.SubstitutedForSimulator);
+        var world = new SimulatedCombatWorld();
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        ServiceRegistrar.Register(services);
+        SimulatorEnvironment.Apply(services, world);
+        using var provider = services.BuildServiceProvider();
+        var resolved = provider.GetRequiredService<IMemApiCombatEventCapture>();
+        resolved.Start();
+        Assert.Equal(0, resolved.CopyPendingEvents(Span<CombatEvent>.Empty, out var ov));
+        Assert.False(ov);
+        resolved.Stop();
+    }
+
+    private static MemApiCombatEventCapture CreateCapture(out FakeClock clock)
+    {
+        clock = new FakeClock();
+        var interop = DispatchProxyStub.Create<IGameInteropProvider>((_, _) => throw new NotSupportedException());
+        var objects = DispatchProxyStub.Create<IObjectTable>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        return new MemApiCombatEventCapture(interop, objects, clock);
+    }
+
+    private static MemApiCombatFrameSnapshotSource CreateSnapshotSource(
+        FakeClock clock,
+        IGameObject[]? objects = null,
+        IPlayerCharacter? localPlayer = null,
+        uint? attackableId = null,
+        IMemApiCombatEventCapture? capture = null,
+        Func<ActionSequenceRead>? readActionSequence = null)
+    {
+        objects ??= [];
+        var table = DispatchProxyStub.Create<IObjectTable>((method, args) => method.Name switch
+        {
+            "GetEnumerator" => ((IEnumerable<IGameObject>)objects).GetEnumerator(),
+            "get_LocalPlayer" => localPlayer,
+            "SearchByEntityId" => objects.FirstOrDefault(obj => obj.EntityId == (uint)args![0]!),
+            "SearchById" => objects.FirstOrDefault(obj => obj.GameObjectId == (ulong)args![0]!),
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+        var party = DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var combat = DispatchProxyStub.Create<IMemApiCombat>((_, _) => false);
+        var target = DispatchProxyStub.Create<IMemApiTarget>((method, args) => method.Name == nameof(IMemApiTarget.CanAttackBattleNpc)
+            ? args?[0] is IGameObject actor && actor.EntityId == attackableId : DispatchProxyStub.Default(method.ReturnType));
+        var data = DispatchProxyStub.Create<IMemApiData>((_, _) => (bool?)null);
+        IMemApiAction? actions = readActionSequence is not null
+            ? DispatchProxyStub.Create<IMemApiAction>((method, _) => method.Name == nameof(IMemApiAction.ReadActionSequence)
+                ? readActionSequence() : DispatchProxyStub.Default(method.ReturnType))
+            : null;
+
+        return new MemApiCombatFrameSnapshotSource(
+            clientState: null!, playerState: null!, objectTable: table, partyList: party, targetManager: null!,
+            condition: null!, jobGauges: null!, countdown: null!, duty: null!, actions: actions!, combat: combat,
+            target: target, potions: null!, clock: clock, data: data, eventCapture: capture);
+    }
+
+    private static IPlayerCharacter Player(uint id) =>
+        DispatchProxyStub.Create<IPlayerCharacter>((method, _) => method.Name switch
+        {
+            "get_EntityId" => id,
+            "get_GameObjectId" => (ulong)id,
+            "get_ObjectKind" => ObjectKind.Pc,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+
+    private static IBattleNpc BattleNpc(uint id, uint dataId, StatusFlags flags, nint address) =>
+        DispatchProxyStub.Create<IBattleNpc>((method, _) => method.Name switch
+        {
+            "get_Address" => address,
+            "get_EntityId" => id,
+            "get_GameObjectId" => (ulong)id,
+            "get_BaseId" => dataId,
+            "get_ObjectKind" => ObjectKind.BattleNpc,
+            "get_IsTargetable" => true,
+            "get_CurrentHp" => 10_000u,
+            "get_MaxHp" => 10_000u,
+            "get_StatusFlags" => flags,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
+
+    [UnmanagedCallersOnly]
+    private static unsafe CastInfo* PresentCastInfo(NativeCharacter* character) => &((CharacterWithCast*)character)->Cast;
+
+    [UnmanagedCallersOnly]
+    private static unsafe StatusManager* PresentStatusManager(NativeCharacter* character) => &((CharacterWithStatuses*)character)->Statuses;
+
+    private struct CharacterWithCast
+    {
+        public NativeCharacter Character;
+        public CastInfo Cast;
+    }
+
+    private struct CharacterWithStatuses
+    {
+        public NativeCharacter Character;
+        public StatusManager Statuses;
+    }
+
+    private sealed class FakeClock : IClock
+    {
+        public long ElapsedMs { get; set; }
+        public long ElapsedMicroseconds => ElapsedMs * 1_000L;
+    }
+}

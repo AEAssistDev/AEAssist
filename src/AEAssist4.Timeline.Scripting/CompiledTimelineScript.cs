@@ -9,13 +9,14 @@ namespace AEAssist4.Timeline.Scripting;
 public sealed class CompiledTimelineScript : IDisposable
 {
     private TimelineScriptLoadContext? _alc;
-    private ITimelineScript[] _scripts;
+    private ITimelineJobScript[] _scripts;
     private bool _disposed;
 
     internal CompiledTimelineScript(
         TimelineScriptLoadContext alc,
-        ITimelineScript[] scripts,
+        ITimelineJobScript[] scripts,
         TimelineScriptMetadata metadata,
+        TimelineScriptStaticMetadata staticMetadata,
         IReadOnlyList<TimelineScriptDiagnostic> warnings,
         string cacheDllPath,
         bool fromCache)
@@ -23,6 +24,7 @@ public sealed class CompiledTimelineScript : IDisposable
         _alc = alc;
         _scripts = scripts;
         Metadata = metadata;
+        StaticMetadata = staticMetadata;
         Warnings = warnings;
         CacheDllPath = cacheDllPath;
         FromCache = fromCache;
@@ -30,6 +32,9 @@ public sealed class CompiledTimelineScript : IDisposable
 
     /// <summary>脚本元信息（源码哈希、路径与导出类名）。</summary>
     public TimelineScriptMetadata Metadata { get; }
+
+    /// <summary>确定性静态形状与副作用分析元数据（冷编译与缓存命中一致）。</summary>
+    public TimelineScriptStaticMetadata StaticMetadata { get; }
 
     /// <summary>编译期警告列表（无警告时为空）。</summary>
     public IReadOnlyList<TimelineScriptDiagnostic> Warnings { get; }
@@ -41,7 +46,7 @@ public sealed class CompiledTimelineScript : IDisposable
     public bool FromCache { get; }
 
     /// <summary>已实例化的脚本对象列表（释放后为空）。</summary>
-    public IReadOnlyList<ITimelineScript> Scripts => _scripts;
+    public IReadOnlyList<ITimelineJobScript> Scripts => _scripts;
 
     /// <summary>创建指向底层 <see cref="TimelineScriptLoadContext"/> 的弱引用，供卸载回归验证使用。</summary>
     public WeakReference CreateLoadContextWeakReference() => new(_alc);

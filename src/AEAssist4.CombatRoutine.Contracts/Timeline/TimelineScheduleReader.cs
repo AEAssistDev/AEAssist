@@ -375,7 +375,7 @@ public static class TimelineScheduleReader
             if (entry.ValueKind != JsonValueKind.Object)
                 throw new FormatException($"Timeline schedule {origin} has a non-object phase entry.");
             EnsureOnlyProperties(entry, origin,
-                "id", "name", "entryTrigger", "windows", "events", "transitions", "syncPoints", "reentrant");
+                "id", "name", "entryTrigger", "windows", "events", "transitions", "syncPoints", "reentrant", "expectedDurationMs");
 
             var id = RequiredString(entry, "id", origin);
             if (!seenPhaseIds.Add(id))
@@ -391,10 +391,16 @@ public static class TimelineScheduleReader
             var transitions = ReadPhaseTransitions(entry, origin, id);
             var syncPoints = ReadPhaseSyncPoints(entry, origin, id);
             var reentrant = OptionalBool(entry, "reentrant", origin) ?? false;
+            var expectedDurationMs = OptionalLong(entry, "expectedDurationMs", origin);
+            if (expectedDurationMs is <= 0)
+                throw new FormatException($"Timeline schedule {origin} phase '{id}' expectedDurationMs must be positive.");
 
             try
             {
-                phases.Add(new TimelinePhase(id, name, entryTrigger, windows, events, transitions, syncPoints, reentrant));
+                phases.Add(new TimelinePhase(id, name, entryTrigger, windows, events, transitions, syncPoints, reentrant)
+                {
+                    ExpectedDurationMs = expectedDurationMs,
+                });
             }
             catch (Exception exception) when (exception is ArgumentException or InvalidOperationException)
             {
@@ -536,12 +542,13 @@ public static class TimelineScheduleReader
                 }
 
             case "ability-cast" or "AbilityCast" or "abilityCast":
-                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId", "occurrence");
+                EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId", "occurrence", "stage");
                 return TimelinePhaseTrigger.AbilityCast(
                     RequiredUInt(trigger, "actionId", origin),
                     OptionalUInt(trigger, "entityDataId", origin),
                     OptionalUInt(trigger, "bnpcNameId", origin),
-                    ReadOccurrence(trigger, origin, phaseId));
+                    ReadOccurrence(trigger, origin, phaseId),
+                    ReadCastStage(trigger, origin, phaseId));
 
             case "action-effect" or "ActionEffect" or "actionEffect":
                 EnsureOnlyProperties(trigger, origin, "kind", "actionId", "entityDataId", "bnpcNameId", "occurrence");
@@ -559,6 +566,17 @@ public static class TimelineScheduleReader
                     throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' actor-spawn requires nameId or entityDataId.");
                 return TimelinePhaseTrigger.ActorSpawn(nameId, entityDataId);
 
+            case "actor-despawn" or "ActorDespawn" or "actorDespawn":
+                EnsureOnlyProperties(trigger, origin, "kind", "nameId", "entityDataId", "allCleared");
+                var despawnNameId = OptionalUIntAllowZero(trigger, "nameId", origin) ?? 0u;
+                var despawnEntityDataId = OptionalUInt(trigger, "entityDataId", origin);
+                if (despawnNameId == 0 && despawnEntityDataId is null)
+                    throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' actor-despawn requires nameId or entityDataId.");
+                return TimelinePhaseTrigger.ActorDespawn(
+                    despawnNameId,
+                    despawnEntityDataId,
+                    OptionalBool(trigger, "allCleared", origin) ?? false);
+
             case "targetable-changed" or "TargetableChanged" or "targetableChanged":
                 EnsureOnlyProperties(trigger, origin, "kind", "targetable", "entityDataId", "bnpcNameId");
                 return TimelinePhaseTrigger.TargetableChanged(
@@ -567,8 +585,61 @@ public static class TimelineScheduleReader
                     OptionalUInt(trigger, "bnpcNameId", origin));
 
             case "voice-line" or "VoiceLine" or "voiceLine":
-                EnsureOnlyProperties(trigger, origin, "kind", "text");
-                return TimelinePhaseTrigger.VoiceLine(RequiredString(trigger, "text", origin));
+                EnsureOnlyProperties(trigger, origin, "kind", "text", "yellId");
+                var voiceText = OptionalString(trigger, "text", origin);
+                var yellId = OptionalUInt(trigger, "yellId", origin);
+                if (voiceText is null && yellId is null)
+                    throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' voice-line requires 'text' or 'yellId'.");
+                return TimelinePhaseTrigger.VoiceLine(voiceText, yellId);
+
+            case "status-changed" or "StatusChanged" or "statusChanged":
+                EnsureOnlyProperties(trigger, origin, "kind", "statusId", "gained", "minStacks", "entityDataId", "bnpcNameId", "occurrence");
+                return TimelinePhaseTrigger.StatusChanged(
+                    RequiredUInt(trigger, "statusId", origin),
+                    OptionalBool(trigger, "gained", origin) ?? true,
+                    OptionalUInt(trigger, "minStacks", origin),
+                    OptionalUInt(trigger, "entityDataId", origin),
+                    OptionalUInt(trigger, "bnpcNameId", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
+
+            case "headmarker" or "Headmarker":
+                EnsureOnlyProperties(trigger, origin, "kind", "iconId", "entityDataId", "bnpcNameId", "occurrence");
+                return TimelinePhaseTrigger.Headmarker(
+                    RequiredUInt(trigger, "iconId", origin),
+                    OptionalUInt(trigger, "entityDataId", origin),
+                    OptionalUInt(trigger, "bnpcNameId", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
+
+            case "tether" or "Tether":
+                EnsureOnlyProperties(trigger, origin, "kind", "tetherId", "active", "entityDataId", "bnpcNameId", "occurrence");
+                return TimelinePhaseTrigger.Tether(
+                    RequiredUInt(trigger, "tetherId", origin),
+                    OptionalBool(trigger, "active", origin) ?? true,
+                    OptionalUInt(trigger, "entityDataId", origin),
+                    OptionalUInt(trigger, "bnpcNameId", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
+
+            case "map-effect" or "MapEffect" or "mapEffect":
+                EnsureOnlyProperties(trigger, origin, "kind", "index", "state", "occurrence");
+                return TimelinePhaseTrigger.MapEffect(
+                    RequiredByte(trigger, "index", origin),
+                    RequiredUIntAllowZero(trigger, "state", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
+
+            case "director-update" or "DirectorUpdate" or "directorUpdate":
+                EnsureOnlyProperties(trigger, origin, "kind", "updateId", "param1", "occurrence");
+                return TimelinePhaseTrigger.DirectorUpdate(
+                    RequiredUInt(trigger, "updateId", origin),
+                    OptionalUIntAllowZero(trigger, "param1", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
+
+            case "action-timeline" or "ActionTimeline" or "actionTimeline":
+                EnsureOnlyProperties(trigger, origin, "kind", "timelineId", "entityDataId", "bnpcNameId", "occurrence");
+                return TimelinePhaseTrigger.ActionTimeline(
+                    RequiredUShort(trigger, "timelineId", origin),
+                    OptionalUInt(trigger, "entityDataId", origin),
+                    OptionalUInt(trigger, "bnpcNameId", origin),
+                    ReadOccurrence(trigger, origin, phaseId));
 
             case "variable" or "Variable":
                 EnsureOnlyProperties(trigger, origin, "kind", "variableName", "variableValue");
@@ -851,6 +922,44 @@ public static class TimelineScheduleReader
             throw new FormatException(
                 $"Timeline schedule {origin} phase '{phaseId}' occurrence must be an integer in [1, {TimelinePhaseTrigger.MaxOccurrence}].");
         return occurrence;
+    }
+
+    private static TimelineCastStage ReadCastStage(JsonElement element, string origin, string phaseId)
+    {
+        if (!element.TryGetProperty("stage", out var value) || value.ValueKind == JsonValueKind.Null)
+            return TimelineCastStage.Start;
+        if (value.ValueKind != JsonValueKind.String)
+            throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' ability-cast stage must be 'start' or 'finish'.");
+        return value.GetString() switch
+        {
+            "start" or "Start" => TimelineCastStage.Start,
+            "finish" or "Finish" => TimelineCastStage.Finish,
+            _ => throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' ability-cast stage must be 'start' or 'finish'."),
+        };
+    }
+
+    private static byte RequiredByte(JsonElement element, string name, string origin)
+    {
+        var value = RequiredProperty(element, name, origin);
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetByte(out var result))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a byte (0..255).");
+        return result;
+    }
+
+    private static uint RequiredUIntAllowZero(JsonElement element, string name, string origin)
+    {
+        var value = RequiredProperty(element, name, origin);
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt32(out var result))
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a non-negative 32-bit integer.");
+        return result;
+    }
+
+    private static ushort RequiredUShort(JsonElement element, string name, string origin)
+    {
+        var value = RequiredProperty(element, name, origin);
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetUInt16(out var result) || result == 0)
+            throw new FormatException($"Timeline schedule {origin} field '{name}' must be a positive 16-bit integer.");
+        return result;
     }
 
     private static uint? OptionalUIntAllowZero(JsonElement element, string name, string origin)

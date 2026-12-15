@@ -3,13 +3,13 @@
   "encounterId": "uwu",
   "title": "究极神兵绝境战",
   "author": "aeassist4-encounter-timeline skill (AI 分析 FFLogs + 人工白轴核对)",
-  "notes": "三蛮神低血量与不可选中边沿联合确认退场；1%（火神 3%）是日志采样保护条件，不是机制血线。丢失边沿时下一段读条可直接恢复。实体 DataId 参照 BossMod UWU OID 0x2212/0x221A/0x2217，不能用作名称 ID。二运延长时等待实际乱击，不推定 50% 必然切段。",
+  "notes": "三蛮神低血量与不可选中边沿联合确认退场；1%（火神 3%）是日志采样保护条件，不是机制血线。丢失边沿时下一段读条可直接恢复。实体 DataId 参照 BossMod UWU OID 0x2212/0x221A/0x2217/0x221E，不能用作名称 ID。P4 使用 windowGameIds=[8732,8734] 提取拉哈布雷亚与究极神兵之间的转场停手窗（8733 魔导浮游炮在 FFLogs 无 targetabilityupdate 边沿）。P8 终末三蛮神乱序池（pool: roulette, optional: true）以 11475/11476/11477 切入，11148 效果切入 P9 狂暴（optional: true）。",
   "phases": [
     {
       "id": "p1",
       "windowGameId": 8722,
       "name": "P1 风神 迦楼罗",
-      "rationale": "开场到迦楼罗退场。螺旋气流（11091）、下行突风（11088）、寒风之啸（11092）、烈风刃（11080）、大气爆发（11093）都在本段；另有落羽（11085 飞翎雨）、气旋/大龙卷风、超级气旋等召唤物机制，减伤要跟着这些走。",
+      "rationale": "开场到迦楼罗退场。螺旋气流（11091）、下行突风（11088）、寒风之歌（11074/11083）、寒风之啸（11092）、烈风刃（11080）、大气爆发（11093）属本段。",
       "transitions": [
         { "to": "wind-end", "priority": 3, "trigger": { "kind": "all", "children": [
           { "kind": "hp-below", "entityDataId": 8722, "hpPercent": 1 },
@@ -20,7 +20,9 @@
       ]
     },
     {
-      "id": "wind-end", "name": "风神退场", "windowGameId": 8722,
+      "id": "wind-end",
+      "name": "风神退场",
+      "windowGameId": 8722,
       "rationale": "风神终末退场后不再等待尾段读条，深红旋风独立确认火神。",
       "start": { "actionId": 11103, "retirementGameId": 8722 },
       "transitions": [
@@ -32,7 +34,7 @@
       "id": "p2",
       "windowGameId": 8730,
       "name": "P2 火神 伊弗利特",
-      "rationale": "以深红旋风（Crimson Cyclone，11103，伊弗利特登场冲锋）开段。地狱之火炎（11102，段内约 7s/70s 两次）、灼热咆哮（11099）、光辉炎柱（11105）、烈焰焚烧（11094）、火狱之炎（11096）、地热喷发（11098）属本段；灼热咆哮的持续跳伤是坦克与治疗的主要压力点。",
+      "rationale": "以深红旋风（11103）开段。地狱之火炎（11102）、火神爆裂（11095 击退）、烈焰焚烧（11094 换坦死刑）、火狱之炎（11096）属本段。",
       "start": { "actionId": 11103, "occurrence": 1 },
       "transitions": [
         { "to": "fire-end", "priority": 3, "trigger": { "kind": "all", "children": [
@@ -44,7 +46,9 @@
       ]
     },
     {
-      "id": "fire-end", "name": "火神退场", "windowGameId": 8730,
+      "id": "fire-end",
+      "name": "火神退场",
+      "windowGameId": 8730,
       "rationale": "火神退场样本最后一次血量观测可达 1.80%，正常中途消失仍高于 28%；只在同一实例的不可选中边沿确认。",
       "start": { "actionId": 11517, "retirementGameId": 8730 },
       "transitions": [
@@ -56,8 +60,9 @@
       "id": "p3",
       "windowGameId": 8727,
       "name": "P3 土神 泰坦",
-      "rationale": "以大地粉碎（Geocrush，11517，泰坦登场）开段。大地之怒（11152）、碎岩（11106）、山崩（11107）、大怒震（11111，段内约 38s）、地裂（11119/11120）、怒震（11288，持续每秒跳伤）、花岗岩牢狱（11115）属本段；泰坦死后进入 LB 转场。",
+      "rationale": "以大地粉碎（11517）开段。大地之怒（11152）、碎岩（11106）、山崩（11107）、大怒震（11111 全屏，keepActions 保留）、怒震（11288 多段）属本段。",
       "start": { "actionId": 11517, "occurrence": 1 },
+      "keepActions": [11111],
       "transitions": [
         { "to": "earth-end", "priority": 3, "trigger": { "kind": "all", "children": [
           { "kind": "hp-below", "entityDataId": 8727, "hpPercent": 1 },
@@ -67,8 +72,10 @@
       ]
     },
     {
-      "id": "earth-end", "name": "泰坦退场与追踪爆炸", "windowGameId": 8727,
-      "rationale": "泰坦已确认退场后，雾散爆发约 +12.119s；只在此固定转场允许 +12.4s 恢复，不能从泰坦开场倒推。",
+      "id": "earth-end",
+      "name": "泰坦退场与追踪爆炸",
+      "windowGameId": 8727,
+      "rationale": "泰坦确认退场后，雾散爆发约 +12.119s；只在此固定转场允许 +12.4s 恢复。",
       "start": { "actionId": 11122, "retirementGameId": 8727 },
       "transitions": [
         { "to": "p4", "trigger": { "kind": "ability-cast", "actionId": 11122 }, "priority": 2 },
@@ -77,15 +84,13 @@
     },
     {
       "id": "p4",
+      "windowGameIds": [8732, 8734],
       "name": "P4 转场（LB3）",
-      "rationale": "雾散爆发（11122）是可见读条；此前的追踪爆炸（11509）是瞬发，仅作转场内事件。冥暗与究极落在本段。",
+      "rationale": "雾散爆发（11122）后拉哈布雷亚转场与约 49.8s 停手窗，毒雾（11123，keepActions 保留）与究极（11147）落在本段。",
       "start": { "actionId": 11122, "occurrence": 1 },
+      "keepActions": [11123],
       "transitions": [
-        {
-          "to": "p5",
-          "trigger": { "kind": "ability-cast", "actionId": 11143, "occurrence": 1 },
-          "priority": 0
-        },
+        { "to": "p5", "trigger": { "kind": "ability-cast", "actionId": 11143, "occurrence": 1 }, "priority": 0 },
         { "to": "p5", "trigger": { "kind": "ability-cast", "actionId": 11131 }, "entryOffsetMs": 9376 }
       ]
     },
@@ -93,14 +98,10 @@
       "id": "p5",
       "windowGameId": 8734,
       "name": "P5 一运",
-      "rationale": "以魔导核爆（11143）开段。追击之究极幻想（11126）、吸附式以太炸弹（11129）与引爆吸附式炸弹（11130）、追踪射线（11131）、青磷放射（11132）属本段；三柱神幻影的家长会机制（11475/11476/11477）也会在此之前出现。",
+      "rationale": "以魔导核爆（11143）开段，追击之究极幻想直到爆击之究极幻想（11596）。",
       "start": { "actionId": 11143, "occurrence": 1 },
       "transitions": [
-        {
-          "to": "p6",
-          "trigger": { "kind": "ability-cast", "actionId": 11596, "occurrence": 1 },
-          "priority": 0
-        },
+        { "to": "p6", "trigger": { "kind": "ability-cast", "actionId": 11596, "occurrence": 1 }, "priority": 0 },
         { "to": "p6", "trigger": { "kind": "ability-cast", "actionId": 11108 }, "entryOffsetMs": 11819 }
       ]
     },
@@ -108,14 +109,10 @@
       "id": "p6",
       "windowGameId": 8734,
       "name": "P6 二运",
-      "rationale": "以爆击之究极幻想（11596）开段：第二次运的固定序列，含魔导核爆（11143）与大地之重 / 台风眼等幻影机制，直到乱击之究极幻想。",
+      "rationale": "以爆击之究极幻想（11596）开段，直到乱击之究极幻想（11597）。",
       "start": { "actionId": 11596, "occurrence": 1 },
       "transitions": [
-        {
-          "to": "p7",
-          "trigger": { "kind": "ability-cast", "actionId": 11597, "occurrence": 1 },
-          "priority": 0
-        },
+        { "to": "p7", "trigger": { "kind": "ability-cast", "actionId": 11597, "occurrence": 1 }, "priority": 0 },
         { "to": "p7", "trigger": { "kind": "ability-cast", "actionId": 11097 }, "entryOffsetMs": 11830 }
       ]
     },
@@ -123,8 +120,65 @@
       "id": "p7",
       "windowGameId": 8734,
       "name": "P7 三运",
-      "rationale": "以乱击之究极幻想（11597）开段：以太波动（11144）强制击退、转阶段究极（11147）、三柱神家长会（11475 风 / 11476 火 / 11477 土，各自接大气爆发 11093、觉醒地狱之火炎 11102、大地之怒 11152）、以太炸弹（11145）与引爆吸附式炸弹（11130）直到战斗结束。",
-      "start": { "actionId": 11597, "occurrence": 1 }
+      "rationale": "以乱击之究极幻想（11597）开段，经以太波动（11144 击退）与以太炸弹（11145），直到三蛮神乱序轮盘。",
+      "start": { "actionId": 11597, "occurrence": 1 },
+      "transitions": [
+        { "to": "p8-wind", "trigger": { "kind": "ability-cast", "actionId": 11475 } },
+        { "to": "p8-fire", "trigger": { "kind": "ability-cast", "actionId": 11476 } },
+        { "to": "p8-earth", "trigger": { "kind": "ability-cast", "actionId": 11477 } }
+      ]
+    },
+    {
+      "id": "p8-wind",
+      "pool": "roulette",
+      "optional": true,
+      "windowGameId": 8734,
+      "name": "P8 轮盘·风神",
+      "rationale": "三蛮神乱序池的风神段：11475 起手，大气爆发（11093）收尾。",
+      "start": { "actionId": 11475, "occurrence": 2 },
+      "transitions": [
+        { "to": "p8-fire", "trigger": { "kind": "ability-cast", "actionId": 11476 } },
+        { "to": "p8-earth", "trigger": { "kind": "ability-cast", "actionId": 11477 } },
+        { "to": "p9-enrage", "trigger": { "kind": "action-effect", "actionId": 11148 } }
+      ]
+    },
+    {
+      "id": "p8-fire",
+      "pool": "roulette",
+      "optional": true,
+      "windowGameId": 8734,
+      "name": "P8 轮盘·火神",
+      "rationale": "三蛮神乱序池的火神段：11476 起手，地狱之火炎（11102）收尾。",
+      "start": { "actionId": 11476, "occurrence": 2 },
+      "transitions": [
+        { "to": "p8-earth", "trigger": { "kind": "ability-cast", "actionId": 11477 } },
+        { "to": "p8-wind", "trigger": { "kind": "ability-cast", "actionId": 11475 } },
+        { "to": "p9-enrage", "trigger": { "kind": "action-effect", "actionId": 11148 } }
+      ]
+    },
+    {
+      "id": "p8-earth",
+      "pool": "roulette",
+      "optional": true,
+      "windowGameId": 8734,
+      "name": "P8 轮盘·土神",
+      "rationale": "三蛮神乱序池的土神段：11477 起手，大地之怒（11152）收尾。",
+      "start": { "actionId": 11477, "occurrence": 2 },
+      "transitions": [
+        { "to": "p9-enrage", "trigger": { "kind": "action-effect", "actionId": 11148 } },
+        { "to": "p8-wind", "trigger": { "kind": "ability-cast", "actionId": 11475 } },
+        { "to": "p8-fire", "trigger": { "kind": "ability-cast", "actionId": 11476 } }
+      ]
+    },
+    {
+      "id": "p9-enrage",
+      "optional": true,
+      "windowGameId": 8734,
+      "name": "P9 狂暴",
+      "rationale": "11148 狂暴序列开始至 11154 逐人点名致死。",
+      "start": { "actionId": 11148, "occurrence": 1, "eventKind": "effect" },
+      "keepActions": [11148, 11154],
+      "transitions": []
     }
   ]
 }

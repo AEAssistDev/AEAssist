@@ -1,15 +1,16 @@
-using System.Text.Json;
+using System.Globalization;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Job;
 
 namespace AEAssist4.Timeline.Validator.Validation;
 
 /// <summary>
 /// L3 校验器（ACR 能力绑定与静态 CD 推演）：
-/// 1. 对照 <see cref="AcrCapabilityManifest"/> 校验全部 <c>mutationKey</c>、<c>command</c>、<c>hotkeyKey</c>、
-///    <c>actionKey</c>、<c>fact</c> 与 <c>jobGauge</c> 字段；
-/// 2. 在 <see cref="TimelinePhaseGraph"/> 全路径最短时间下校验所有减伤与爆发药的 CD 可达性（含乱序池双向与互斥组）；
+/// 1. 对照 <see cref="AcrCapabilityManifest"/> 与 <see cref="CommandSpec"/> 校验全部监听链直连及
+///    <c>Run</c>/<c>Poll</c> 传递副作用中的命令/参数规格、设置变更键、热键键、确认动作键与命名事实；
+/// 2. 在 <see cref="TimelinePhaseGraph"/> 全路径最短时间下校验所有减伤与爆发药的 CD 可达性（含乱序池双向、多充能与互斥组）；
 /// 3. 检查机制种类（<c>effectiveAgainst</c>）与伤害属性（<c>damageType</c>）错配；
 /// 4. 告警与不可选中/免疫停手窗严重重叠的爆发窗口。
 /// </summary>
@@ -74,16 +75,25 @@ public static class TimelineL3Validator
             ["mit.self.bulwark"] = (90_000, 10_000, "self", ["TankBuster"], ["Physical"], null, null, 1),
         };
 
+    /// <summary>查询给定命令的已知冷却时间（毫秒）。</summary>
+    internal static long? ResolveCooldownMs(string command, JobProfileDocument? profile)
+        => ResolveMitigationMetadata(command, profile)?.CooldownMs;
+
+    /// <summary>查询给定命令的共享复唱组标识（用于生成器避开同复唱组技能叠加）。</summary>
+    internal static string? ResolveRecastGroup(string command)
+        => BuiltInMitigations.TryGetValue(command, out var b) ? b.RecastGroup : null;
+
     /// <summary>执行 L3 能力绑定与静态 CD 推演校验。</summary>
     public static List<ValidationFinding> Validate(
         ParsedValidationContext context,
         TimelinePublication? publication,
         AcrCapabilityManifest? manifest,
         JobProfileDocument? explicitProfile,
-        string? jobOrigin)
+        string? jobOrigin,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null)
     {
         var findings = new List<ValidationFinding>();
-        if (context.JobRoot is not { } jobRoot || string.IsNullOrWhiteSpace(context.AcrId))
+        if (context.JobRoot is null || string.IsNullOrWhiteSpace(context.AcrId))
             return findings;
 
         var origin = jobOrigin ?? "<job>";
@@ -110,46 +120,52 @@ public static class TimelineL3Validator
                 origin));
         }
 
-        // 若未传入 lower 结果，则现场下沉一次用于静态节点遍历。
-        if (publication is null)
+        CompiledTimelineScript? standaloneCompiled = null;
+        string? standaloneCacheDir = null;
+        var effectiveContext = context;
+        try
         {
-            try
+            if (!context.ScriptCompileAttempted && context.ResolvedScriptSources.Count > 0)
             {
-                publication = TimelineJobLowering.Lower(jobRoot, context.Schedule, PackageSessionKey.Create(acrId), origin);
+                standaloneCacheDir = Path.Combine(Path.GetTempPath(), "ae-l3-cache-" + Guid.NewGuid().ToString("N"));
+                effectiveContext = TimelineValidatorRunner.CompileAndExtractContext(context, standaloneCacheDir, compiledOverride: null);
+                standaloneCompiled = effectiveContext.CompiledScript;
             }
-            catch (FormatException ex)
-            {
-                findings.Add(new ValidationFinding(
-                    ValidationLevel.L3,
-                    ValidationSeverity.Error,
-                    "L3-LOWERING-FAILED",
-                    ex.Message,
-                    origin));
+
+            var jobPlan = publication?.JobPlan ?? effectiveContext.JobPlan;
+            if (jobPlan is null)
                 return findings;
+
+            // 1. 能力清单与命令参数规格引用校验（直接监听 + 回调传递副作用）。
+            ValidateCapabilityBindings(jobPlan, manifest, commandSpecs, findings);
+
+            // 2. 减伤与爆发药 CD 可达性、互斥组、机制种类/伤害属性匹配及爆发停手重叠检查。
+            var profile = explicitProfile ?? TryLoadDefaultProfile(acrId);
+            var schedule = publication?.Schedule ?? effectiveContext.Schedule;
+            if (schedule is not null)
+            {
+                ValidateMitigationPlan(jobPlan, schedule, profile, findings);
+                ValidatePotionCooldowns(jobPlan, schedule, profile, findings);
+                ValidateBurstDowntimeOverlap(jobPlan, schedule, findings);
+            }
+
+            return findings;
+        }
+        finally
+        {
+            standaloneCompiled?.Dispose();
+            if (standaloneCacheDir is not null && Directory.Exists(standaloneCacheDir))
+            {
+                try { Directory.Delete(standaloneCacheDir, recursive: true); }
+                catch { }
             }
         }
-
-        // 1. 能力清单引用校验。
-        ValidateCapabilityBindings(publication.Root, jobRoot, manifest, origin, findings);
-
-        // 2. 减伤与爆发药 CD 可达性、互斥组、机制种类与伤害属性匹配校验。
-        var profile = explicitProfile ?? TryLoadDefaultProfile(acrId);
-        var schedule = publication.Schedule ?? context.Schedule;
-        if (schedule is not null)
-        {
-            ValidateMitigationPlan(jobRoot, publication.Root, schedule, profile, origin, findings);
-            ValidatePotionCooldowns(jobRoot, publication.Root, schedule, profile, origin, findings);
-            ValidateBurstDowntimeOverlap(jobRoot, schedule, origin, findings);
-        }
-
-        return findings;
     }
 
     private static void ValidateCapabilityBindings(
-        TimelineNode rootNode,
-        JsonElement jobRoot,
+        TimelineCompiledJobPlan plan,
         AcrCapabilityManifest manifest,
-        string origin,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs,
         List<ValidationFinding> findings)
     {
         var mutationKeys = new HashSet<string>(manifest.MutationKeys, StringComparer.Ordinal);
@@ -157,206 +173,394 @@ public static class TimelineL3Validator
         var hotkeyKeys = new HashSet<string>(manifest.HotkeyKeys, StringComparer.Ordinal);
         var actionKeys = new HashSet<string>(manifest.ActionKeys, StringComparer.Ordinal);
         var factNames = new HashSet<string>(manifest.FactNames, StringComparer.Ordinal);
-        var gaugeFields = new HashSet<string>(manifest.JobGaugeFields, StringComparer.Ordinal);
 
-        WalkNode(rootNode, origin, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, gaugeFields, findings);
-
-        if (jobRoot.TryGetProperty("mitigationPlan", out var mitEl) && mitEl.ValueKind == JsonValueKind.Array)
+        foreach (var watch in plan.Watches)
         {
-            var idx = 0;
-            foreach (var entry in mitEl.EnumerateArray())
+            var watchLoc = FormatLocation(watch.SourceSpan);
+
+            switch (watch.ActionKind)
             {
-                if (entry.TryGetProperty("actionKey", out var akEl) && akEl.ValueKind == JsonValueKind.String)
+                case TimelineWatchActionKind.Command:
                 {
-                    var actionKey = akEl.GetString()!;
-                    if (!actionKeys.Contains(actionKey))
+                    var cmdName = watch.CommandName ?? string.Empty;
+                    if (!commandNames.Contains(cmdName))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-UNKNOWN-COMMAND",
+                            $"Timeline watch references undeclared command '{cmdName}'.",
+                            watchLoc));
+                    }
+                    else if (commandSpecs is not null && commandSpecs.TryGetValue(cmdName, out var spec))
+                    {
+                        ValidateDirectCommandArgs(cmdName, spec, watch.CommandArgs, watchLoc, findings);
+                    }
+
+                    if (watch.ConfirmActionKey is { } confirmKey && !actionKeys.Contains(confirmKey))
                     {
                         findings.Add(new ValidationFinding(
                             ValidationLevel.L3,
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-ACTION",
-                            $"mitigationPlan[{idx}] references undeclared actionKey '{actionKey}' for '{manifest.AcrId}'.",
-                            $"{origin}#mitigationPlan[{idx}]"));
+                            $"Timeline confirmation references undeclared actionKey '{confirmKey}'.",
+                            watchLoc));
+                    }
+                    break;
+                }
+
+                case TimelineWatchActionKind.Mutation:
+                {
+                    var mutKey = watch.MutationKey ?? string.Empty;
+                    if (!mutationKeys.Contains(mutKey))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-UNKNOWN-MUTATION",
+                            $"Timeline watch references undeclared mutationKey '{mutKey}'.",
+                            watchLoc));
+                    }
+                    break;
+                }
+
+                case TimelineWatchActionKind.Hotkey:
+                {
+                    var hkKey = watch.HotkeyKey ?? string.Empty;
+                    if (!hotkeyKeys.Contains(hkKey))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-UNKNOWN-HOTKEY",
+                            $"Timeline watch references undeclared hotkeyKey '{hkKey}'.",
+                            watchLoc));
+                    }
+                    break;
+                }
+            }
+
+            if (watch.HandlerEffects is { } effects)
+            {
+                var handlerLoc = FormatLocation(watch.HandlerMethodSpan ?? watch.SourceSpan);
+
+                foreach (var cmd in effects.Commands)
+                {
+                    if (!commandNames.Contains(cmd.CommandName))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-UNKNOWN-COMMAND",
+                            $"Timeline handler references undeclared command '{cmd.CommandName}'.",
+                            handlerLoc));
+                    }
+                    else if (commandSpecs is not null && commandSpecs.TryGetValue(cmd.CommandName, out var spec))
+                    {
+                        ValidateExtractedCommandArgs(cmd.CommandName, spec, cmd.Args, handlerLoc, findings);
                     }
                 }
-                idx++;
+
+                foreach (var mutKey in effects.Mutations)
+                {
+                    if (!mutationKeys.Contains(mutKey))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-UNKNOWN-MUTATION",
+                            $"Timeline handler references undeclared mutationKey '{mutKey}'.",
+                            handlerLoc));
+                    }
+                }
+
+                foreach (var hkKey in effects.Hotkeys)
+                {
+                    if (!hotkeyKeys.Contains(hkKey))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-UNKNOWN-HOTKEY",
+                            $"Timeline handler references undeclared hotkeyKey '{hkKey}'.",
+                            handlerLoc));
+                    }
+                }
+
+                foreach (var factName in effects.FactsRead)
+                {
+                    if (!factNames.Contains(factName))
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L3,
+                            ValidationSeverity.Error,
+                            "L3-UNKNOWN-FACT",
+                            $"Timeline handler references undeclared rotation fact '{factName}'.",
+                            handlerLoc));
+                    }
+                }
             }
         }
     }
 
-    private static void WalkNode(
-        TimelineNode node,
-        string origin,
-        HashSet<string> mutationKeys,
-        HashSet<string> commandNames,
-        HashSet<string> hotkeyKeys,
-        HashSet<string> actionKeys,
-        HashSet<string> factNames,
-        HashSet<string> gaugeFields,
+    private static void ValidateDirectCommandArgs(
+        string commandName,
+        CommandSpec spec,
+        IReadOnlyList<TimelineCommandArg> args,
+        string location,
         List<ValidationFinding> findings)
     {
-        switch (node)
+        var parameters = spec.Parameters;
+        if (parameters is null || parameters.Count == 0)
         {
-            case TimelineActionNode actionNode:
-                foreach (var act in actionNode.Actions)
+            if (args.Count > 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline command '{commandName}' does not accept arguments (got '{args[0].Name}').",
+                    location));
+            }
+            return;
+        }
+
+        var seen = new HashSet<string>(args.Count, StringComparer.Ordinal);
+        foreach (var arg in args)
+        {
+            if (!seen.Add(arg.Name))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline command '{commandName}' specifies duplicate argument '{arg.Name}'.",
+                    location));
+                continue;
+            }
+
+            var param = FindParameter(parameters, arg.Name);
+            if (param is null)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline command '{commandName}' references undeclared argument '{arg.Name}'.",
+                    location));
+                continue;
+            }
+
+            if (arg.Value.Kind != param.Kind)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline command '{commandName}' argument '{arg.Name}' expected {param.Kind} but got {arg.Value.Kind}.",
+                    location));
+                continue;
+            }
+
+            if (param.AllowedValues is { Count: > 0 } allowed && arg.Value.Kind == TimelineValueKind.Utf8String)
+            {
+                var text = arg.Value.Utf8String;
+                if (text is null || !allowed.Contains(text, StringComparer.Ordinal))
                 {
-                    switch (act)
-                    {
-                        case SettingMutationAction mut when !mutationKeys.Contains(mut.MutationKey):
-                            findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-MUTATION",
-                                $"Timeline references undeclared mutationKey '{mut.MutationKey}'.", origin));
-                            break;
-                        case NamedCommandInvocationAction cmd when !commandNames.Contains(cmd.Name):
-                            findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-COMMAND",
-                                $"Timeline references undeclared command '{cmd.Name}'.", origin));
-                            break;
-                        case HotkeyInvocationAction hk when !hotkeyKeys.Contains(hk.HotkeyKey):
-                            findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-HOTKEY",
-                                $"Timeline references undeclared hotkeyKey '{hk.HotkeyKey}'.", origin));
-                            break;
-                    }
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L3,
+                        ValidationSeverity.Error,
+                        "L3-INVALID-COMMAND-ARGS",
+                        $"Timeline command '{commandName}' argument '{arg.Name}' value '{text}' is not in AllowedValues.",
+                        location));
                 }
-                break;
+            }
+        }
 
-            case TimelineWaitNode waitNode:
-                WalkCondition(waitNode.Condition, origin, actionKeys, factNames, gaugeFields, findings);
-                break;
-
-            case TimelineConfirmedNode confirmed when !actionKeys.Contains(confirmed.ActionKey.Value):
-                findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-ACTION",
-                    $"Timeline confirmation references undeclared actionKey '{confirmed.ActionKey.Value}'.", origin));
-                break;
-
-            case TimelineScopeNode scope:
-                foreach (var child in scope.Children)
-                    WalkNode(child, origin, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, gaugeFields, findings);
-                break;
-
-            case TimelineSequenceNode seq:
-                foreach (var c in seq.Children)
-                    WalkNode(c, origin, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, gaugeFields, findings);
-                break;
-
-            case TimelineParallelNode par:
-                foreach (var c in par.Children)
-                    WalkNode(c, origin, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, gaugeFields, findings);
-                break;
-
-            case TimelineLoopNode loop:
-                foreach (var c in loop.Children)
-                    WalkNode(c, origin, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, gaugeFields, findings);
-                break;
+        foreach (var p in parameters)
+        {
+            if (p.Required && !seen.Contains(p.Name))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline command '{commandName}' is missing required parameter '{p.Name}'.",
+                    location));
+            }
         }
     }
 
-    private static void WalkCondition(
-        TimelineCondition condition,
-        string origin,
-        HashSet<string> actionKeys,
-        HashSet<string> factNames,
-        HashSet<string> gaugeFields,
+    private static void ValidateExtractedCommandArgs(
+        string commandName,
+        CommandSpec spec,
+        IReadOnlyList<ExtractedCommandArg> args,
+        string location,
         List<ValidationFinding> findings)
     {
-        switch (condition)
+        var parameters = spec.Parameters;
+        if (parameters is null || parameters.Count == 0)
         {
-            case TimelineActionCondition act when !actionKeys.Contains(act.ActionKey.Value):
-                findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-ACTION",
-                    $"Timeline condition references undeclared actionKey '{act.ActionKey.Value}'.", origin));
-                break;
-
-            case TimelineFactCondition fact when !factNames.Contains(fact.Name):
-                findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-FACT",
-                    $"Timeline condition references undeclared fact '{fact.Name}'.", origin));
-                break;
-
-            case TimelineJobGaugeCondition gauge when !gaugeFields.Contains(gauge.Field):
-                findings.Add(new ValidationFinding(ValidationLevel.L3, ValidationSeverity.Error, "L3-UNKNOWN-GAUGE-FIELD",
-                    $"Timeline condition references undeclared jobGauge field '{gauge.Field}'.", origin));
-                break;
-
-            case TimelineNotCondition not:
-                WalkCondition(not.Operand, origin, actionKeys, factNames, gaugeFields, findings);
-                break;
-
-            case TimelineAllCondition all:
-                foreach (var op in all.Operands)
-                    WalkCondition(op, origin, actionKeys, factNames, gaugeFields, findings);
-                break;
-
-            case TimelineAnyCondition any:
-                foreach (var op in any.Operands)
-                    WalkCondition(op, origin, actionKeys, factNames, gaugeFields, findings);
-                break;
+            if (args.Count > 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline handler command '{commandName}' does not accept arguments (got '{args[0].Name}').",
+                    location));
+            }
+            return;
         }
+
+        var seen = new HashSet<string>(args.Count, StringComparer.Ordinal);
+        foreach (var arg in args)
+        {
+            seen.Add(arg.Name);
+            var param = FindParameter(parameters, arg.Name);
+            if (param is null)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline handler command '{commandName}' references undeclared argument '{arg.Name}'.",
+                    location));
+                continue;
+            }
+
+            if (arg.Kind is { } kind && kind != param.Kind)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline handler command '{commandName}' argument '{arg.Name}' expected {param.Kind} but got {kind}.",
+                    location));
+            }
+
+            if (param.AllowedValues is { Count: > 0 } allowed
+                && param.Kind == TimelineValueKind.Utf8String
+                && arg.ConstantValueDisplay is { } text
+                && !allowed.Contains(text, StringComparer.Ordinal))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline handler command '{commandName}' argument '{arg.Name}' value '{text}' is not in AllowedValues.",
+                    location));
+            }
+        }
+
+        foreach (var p in parameters)
+        {
+            if (p.Required && !seen.Contains(p.Name))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L3,
+                    ValidationSeverity.Error,
+                    "L3-INVALID-COMMAND-ARGS",
+                    $"Timeline handler command '{commandName}' is missing required parameter '{p.Name}'.",
+                    location));
+            }
+        }
+    }
+
+    private static CommandParameterSpec? FindParameter(IReadOnlyList<CommandParameterSpec> parameters, string name)
+    {
+        for (var i = 0; i < parameters.Count; i++)
+        {
+            if (string.Equals(parameters[i].Name, name, StringComparison.Ordinal))
+                return parameters[i];
+        }
+        return null;
     }
 
     private static void ValidateMitigationPlan(
-        JsonElement jobRoot,
-        TimelineNode rootNode,
+        TimelineCompiledJobPlan plan,
         TimelineSchedule schedule,
         JobProfileDocument? profile,
-        string origin,
         List<ValidationFinding> findings)
     {
         var eventLookup = BuildEventLookup(schedule);
         var navigator = JobTimelineGenerator.PhaseGraphNavigator.Build(schedule);
         var entries = new List<ResolvedMitigationUse>();
-        var loweredPlanMultiset = new Dictionary<(string PhaseKey, long OffsetMs, string Command), int>(
-            EqualityComparer<(string PhaseKey, long OffsetMs, string Command)>.Create(
-                static (a, b) => a.OffsetMs == b.OffsetMs
-                    && string.Equals(a.PhaseKey, b.PhaseKey, StringComparison.Ordinal)
-                    && string.Equals(a.Command, b.Command, StringComparison.OrdinalIgnoreCase),
-                static x => HashCode.Combine(x.PhaseKey, x.OffsetMs, StringComparer.OrdinalIgnoreCase.GetHashCode(x.Command))));
 
-        if (jobRoot.TryGetProperty("mitigationPlan", out var mitEl) && mitEl.ValueKind == JsonValueKind.Array)
+        foreach (var watch in plan.Watches)
         {
-            var idx = 0;
-            foreach (var item in mitEl.EnumerateArray())
+            if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime))
+                continue;
+
+            string? phaseId;
+            long triggerOffsetMs;
+            string eventId;
+            TimelineEncounterEvent? matchedEvent = null;
+
+            if (watch.Kind == TimelineWatchKind.Mechanic)
             {
-                var eventId = item.GetProperty("eventId").GetString()!;
-                if (!eventLookup.TryGetValue(eventId, out var resolved))
-                {
-                    findings.Add(new ValidationFinding(
-                        ValidationLevel.L3,
-                        ValidationSeverity.Error,
-                        "L3-UNKNOWN-EVENT",
-                        $"mitigationPlan[{idx}] references unknown eventId '{eventId}'.",
-                        $"{origin}#mitigationPlan[{idx}]"));
-                    idx++;
+                if (watch.TriggerOffsetMs is not { } trig)
                     continue;
+
+                eventId = watch.ResolvedEventId ?? watch.RequestedEventId ?? $"watch#{watch.Index}";
+                phaseId = NormalizePhaseForNavigator(watch.ResolvedPhaseId ?? watch.PhaseId, schedule);
+                triggerOffsetMs = trig;
+                if (watch.ResolvedEventId is { } resId && eventLookup.TryGetValue(resId, out var pair))
+                    matchedEvent = pair.Event;
+            }
+            else
+            {
+                phaseId = NormalizePhaseForNavigator(watch.PhaseId, schedule);
+                triggerOffsetMs = watch.OffsetMs;
+                matchedEvent = TryMatchWindowEvent(eventLookup, phaseId, triggerOffsetMs, triggerOffsetMs + watch.WindowMs);
+                eventId = matchedEvent?.Id ?? $"phaseTime@{triggerOffsetMs}ms";
+            }
+
+            if (watch.ActionKind is TimelineWatchActionKind.Command or TimelineWatchActionKind.Mutation or TimelineWatchActionKind.Hotkey)
+            {
+                var cmd = watch.ActionKind switch
+                {
+                    TimelineWatchActionKind.Command => watch.CommandName,
+                    TimelineWatchActionKind.Mutation => watch.MutationKey,
+                    TimelineWatchActionKind.Hotkey => watch.HotkeyKey,
+                    _ => null,
+                };
+                if (!string.IsNullOrWhiteSpace(cmd))
+                {
+                    var meta = ResolveMitigationMetadata(cmd!, profile);
+                    var loc = FormatLocation(watch.SourceSpan);
+                    if (matchedEvent is not null)
+                        ValidateMitigationAgainstEvent(cmd!, meta, matchedEvent, eventId, loc, isConditional: false, findings);
+                    if (meta is not null)
+                        entries.Add(new ResolvedMitigationUse(entries.Count, eventId, phaseId, triggerOffsetMs, cmd!, meta, loc, IsConditional: false));
                 }
+            }
+            else if (watch.ActionKind is TimelineWatchActionKind.Run or TimelineWatchActionKind.Poll
+                     && watch.HandlerEffects is { Commands.Count: > 0 } fx)
+            {
+                var loc = FormatLocation(watch.HandlerMethodSpan ?? watch.SourceSpan);
+                foreach (var extractedCmd in fx.Commands)
+                {
+                    var meta = ResolveMitigationMetadata(extractedCmd.CommandName, profile);
+                    if (meta is null)
+                        continue;
 
-                var leadMs = item.TryGetProperty("leadMs", out var leadEl) && leadEl.ValueKind != JsonValueKind.Null
-                    ? leadEl.GetInt64()
-                    : 0L;
-                var offsetMs = item.TryGetProperty("offsetMs", out var offEl) && offEl.ValueKind != JsonValueKind.Null
-                    ? offEl.GetInt64()
-                    : resolved.Event.OffsetMs;
-                var triggerOffsetMs = Math.Max(0L, offsetMs - leadMs);
-                var phaseId = item.TryGetProperty("phaseId", out var phaseEl) && phaseEl.ValueKind != JsonValueKind.Null
-                    ? phaseEl.GetString()
-                    : resolved.PhaseId;
+                    if (matchedEvent is not null)
+                        ValidateMitigationAgainstEvent(extractedCmd.CommandName, meta, matchedEvent, eventId, loc, isConditional: true, findings);
 
-                var command = item.TryGetProperty("command", out var cmdEl) && cmdEl.ValueKind == JsonValueKind.String
-                    ? cmdEl.GetString()!
-                    : item.TryGetProperty("setting", out var setEl) && setEl.ValueKind == JsonValueKind.String
-                        ? setEl.GetString()!
-                        : item.TryGetProperty("hotkey", out var hkEl) && hkEl.ValueKind == JsonValueKind.String
-                            ? hkEl.GetString()!
-                            : string.Empty;
-
-                var meta = ResolveMitigationMetadata(command, profile);
-                var entryOrigin = $"{origin}#mitigationPlan[{idx}]";
-                ValidateMitigationAgainstEvent(command, meta, resolved.Event, eventId, entryOrigin, findings);
-
-                entries.Add(new ResolvedMitigationUse(entries.Count, eventId, phaseId, triggerOffsetMs, command, meta, entryOrigin));
-                var multisetKey = (phaseId ?? string.Empty, triggerOffsetMs, command);
-                loweredPlanMultiset[multisetKey] = loweredPlanMultiset.GetValueOrDefault(multisetKey) + 1;
-                idx++;
+                    entries.Add(new ResolvedMitigationUse(
+                        entries.Count,
+                        eventId,
+                        phaseId,
+                        triggerOffsetMs,
+                        extractedCmd.CommandName,
+                        meta,
+                        loc,
+                        IsConditional: true));
+                }
             }
         }
 
-        CollectRootMitigationUses(rootNode, eventLookup, profile, origin, loweredPlanMultiset, entries, findings);
         if (entries.Count == 0)
             return;
 
@@ -428,9 +632,12 @@ public static class TimelineL3Validator
                         if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
                             && gapMs < cooldownMs)
                         {
+                            var severity = (a.IsConditional || b.IsConditional)
+                                ? ValidationSeverity.Warning
+                                : ValidationSeverity.Error;
                             findings.Add(new ValidationFinding(
                                 ValidationLevel.L3,
-                                ValidationSeverity.Error,
+                                severity,
                                 "L3-CD-CONFLICT",
                                 $"Cooldown conflict for '{b.Command}': min elapsed from '{a.PhaseId ?? "global"}@{a.TriggerOffsetMs}ms' ({a.EventId}) to '{b.PhaseId ?? "global"}@{b.TriggerOffsetMs}ms' ({b.EventId}) is {gapMs}ms < cooldown {cooldownMs}ms.",
                                 b.SourceOrigin));
@@ -487,9 +694,12 @@ public static class TimelineL3Validator
                 {
                     if (reportedTargets.Add(end.Index))
                     {
+                        var severity = (start.IsConditional || end.IsConditional)
+                            ? ValidationSeverity.Warning
+                            : ValidationSeverity.Error;
                         findings.Add(new ValidationFinding(
                             ValidationLevel.L3,
-                            ValidationSeverity.Error,
+                            severity,
                             "L3-CD-CONFLICT",
                             $"Cooldown conflict for {charges}-charge '{end.Command}': {steps + 1} uses between '{start.PhaseId ?? "global"}@{start.TriggerOffsetMs}ms' ({start.EventId}) and '{end.PhaseId ?? "global"}@{end.TriggerOffsetMs}ms' ({end.EventId}) span {effectiveGap}ms < required {requiredMs}ms.",
                             end.SourceOrigin));
@@ -532,10 +742,13 @@ public static class TimelineL3Validator
         TimelineEncounterEvent encounterEvent,
         string eventId,
         string entryOrigin,
+        bool isConditional,
         List<ValidationFinding> findings)
     {
         if (meta is null)
             return;
+
+        var severity = isConditional ? ValidationSeverity.Warning : ValidationSeverity.Error;
 
         if (meta.EffectiveDamageTypes.Count > 0 && encounterEvent.DamageType != TimelineDamageType.Unknown)
         {
@@ -544,7 +757,7 @@ public static class TimelineL3Validator
             {
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L3,
-                    ValidationSeverity.Error,
+                    severity,
                     "L3-DAMAGE-TYPE-MISMATCH",
                     $"Mitigation '{command}' (effectiveDamageTypes=[{string.Join(",", meta.EffectiveDamageTypes)}]) does not mitigate {encounterEvent.DamageType} event '{eventId}'.",
                     entryOrigin));
@@ -558,7 +771,7 @@ public static class TimelineL3Validator
             {
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L3,
-                    ValidationSeverity.Error,
+                    severity,
                     "L3-EFFECTIVE-AGAINST-MISMATCH",
                     $"Mitigation '{command}' (effectiveAgainst=[{string.Join(",", meta.EffectiveAgainst)}]) is mismatched for {encounterEvent.Kind}/{encounterEvent.DamageType} event '{eventId}'.",
                     entryOrigin));
@@ -566,207 +779,52 @@ public static class TimelineL3Validator
         }
     }
 
-    private static void CollectRootMitigationUses(
-        TimelineNode rootNode,
-        Dictionary<string, (TimelineEncounterEvent Event, string? PhaseId)> eventLookup,
-        JobProfileDocument? profile,
-        string origin,
-        Dictionary<(string PhaseKey, long OffsetMs, string Command), int> loweredPlanMultiset,
-        List<ResolvedMitigationUse> entries,
-        List<ValidationFinding> findings)
-    {
-        void Walk(TimelineNode node, string? currentPhaseId, long? currentStartMs, long? currentEndMs)
-        {
-            switch (node)
-            {
-                case TimelineScopeNode scope:
-                    WalkOrdered(scope.Children, currentPhaseId, currentStartMs, currentEndMs);
-                    break;
-
-                case TimelineSequenceNode seq:
-                    WalkOrdered(seq.Children, currentPhaseId, currentStartMs, currentEndMs);
-                    break;
-
-                case TimelineLoopNode loop:
-                    WalkOrdered(loop.Children, currentPhaseId, currentStartMs, currentEndMs);
-                    break;
-
-                case TimelineParallelNode par:
-                    foreach (var child in par.Children)
-                        Walk(child, currentPhaseId, currentStartMs, currentEndMs);
-                    break;
-
-                case TimelineActionNode act:
-                    RecordActionMitigations(act, currentPhaseId, currentStartMs, currentEndMs);
-                    break;
-            }
-        }
-
-        void WalkOrdered(IReadOnlyList<TimelineNode> children, string? inheritedPhaseId, long? inheritedStartMs, long? inheritedEndMs)
-        {
-            var phase = inheritedPhaseId;
-            var start = inheritedStartMs;
-            var end = inheritedEndMs;
-            foreach (var child in children)
-            {
-                if (child is TimelineWaitNode wait)
-                {
-                    var extracted = TryExtractPhaseAndWindow(wait.Condition);
-                    if (extracted.PhaseId is not null)
-                    {
-                        if (!string.Equals(phase, extracted.PhaseId, StringComparison.Ordinal))
-                        {
-                            start = 0;
-                            end = 0;
-                        }
-                        phase = extracted.PhaseId;
-                    }
-                    if (extracted.StartMs is not null)
-                    {
-                        start = extracted.StartMs;
-                        end = extracted.EndMs;
-                    }
-                }
-                else if (child is TimelineActionNode act)
-                {
-                    RecordActionMitigations(act, phase, start, end);
-                }
-                else
-                {
-                    Walk(child, phase, start, end);
-                }
-            }
-        }
-
-        void RecordActionMitigations(TimelineActionNode act, string? phaseId, long? startMs, long? endMs)
-        {
-            if (startMs is not { } triggerOffsetMs)
-                return;
-
-            foreach (var trigger in act.Actions)
-            {
-                if (trigger is not NamedCommandInvocationAction cmd)
-                    continue;
-
-                var meta = ResolveMitigationMetadata(cmd.Name, profile);
-                if (meta is null && !cmd.Name.StartsWith("mit.", StringComparison.OrdinalIgnoreCase))
-                    continue;
-
-                var multisetKey = (phaseId ?? string.Empty, triggerOffsetMs, cmd.Name);
-                if (loweredPlanMultiset.TryGetValue(multisetKey, out var remaining) && remaining > 0)
-                {
-                    loweredPlanMultiset[multisetKey] = remaining - 1;
-                    continue;
-                }
-
-                var matchedEvent = TryMatchRootWindowEvent(eventLookup, phaseId, triggerOffsetMs, endMs);
-                var eventLabel = matchedEvent?.Id ?? $"root@{triggerOffsetMs}ms";
-                var entryOrigin = $"{origin}#root";
-                if (matchedEvent is not null)
-                    ValidateMitigationAgainstEvent(cmd.Name, meta, matchedEvent, matchedEvent.Id, entryOrigin, findings);
-
-                entries.Add(new ResolvedMitigationUse(entries.Count, eventLabel, phaseId, triggerOffsetMs, cmd.Name, meta, entryOrigin));
-            }
-        }
-
-        Walk(rootNode, null, null, null);
-    }
-
-    private static TimelineEncounterEvent? TryMatchRootWindowEvent(
-        Dictionary<string, (TimelineEncounterEvent Event, string? PhaseId)> eventLookup,
-        string? phaseId,
-        long startMs,
-        long? endMs)
-    {
-        if (endMs is not { } winEnd || winEnd <= startMs)
-            return null;
-
-        TimelineEncounterEvent? fallback = null;
-        foreach (var (ev, evPhaseId) in eventLookup.Values)
-        {
-            if (!string.Equals(evPhaseId, phaseId, StringComparison.Ordinal))
-                continue;
-
-            if (ev.OffsetMs >= startMs && ev.OffsetMs < winEnd)
-                return ev;
-
-            if (fallback is null && ev.ImpactAtMs >= startMs && ev.OffsetMs <= winEnd)
-                fallback = ev;
-        }
-
-        return fallback;
-    }
-
-    private static (string? PhaseId, long? StartMs, long? EndMs) TryExtractPhaseAndWindow(TimelineCondition condition)
-    {
-        switch (condition)
-        {
-            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseId && phase.Operator == TimelineCompareOperator.Equal:
-                return (phase.PhaseId, null, null);
-            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseElapsedMs && phase.Operator is TimelineCompareOperator.GreaterOrEqual or TimelineCompareOperator.Greater:
-                return (null, phase.Value, null);
-            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseElapsedMs && phase.Operator is TimelineCompareOperator.Less or TimelineCompareOperator.LessOrEqual:
-                return (null, null, phase.Value);
-            case TimelineEncounterCondition enc when enc.Fact == TimelineEncounterFact.CombatElapsedMs && enc.Operator is TimelineCompareOperator.GreaterOrEqual or TimelineCompareOperator.Greater:
-                return (null, enc.Value, null);
-            case TimelineEncounterCondition enc when enc.Fact == TimelineEncounterFact.CombatElapsedMs && enc.Operator is TimelineCompareOperator.Less or TimelineCompareOperator.LessOrEqual:
-                return (null, null, enc.Value);
-            case TimelineAllCondition all:
-                string? p = null;
-                long? s = null;
-                long? e = null;
-                foreach (var op in all.Operands)
-                {
-                    var sub = TryExtractPhaseAndWindow(op);
-                    p ??= sub.PhaseId;
-                    if (sub.StartMs is { } subS)
-                        s = s is null ? subS : Math.Max(s.Value, subS);
-                    if (sub.EndMs is { } subE)
-                        e = e is null ? subE : Math.Min(e.Value, subE);
-                }
-                return (p, s, e);
-            default:
-                return (null, null, null);
-        }
-    }
-
     private static void ValidatePotionCooldowns(
-        JsonElement jobRoot,
-        TimelineNode rootNode,
+        TimelineCompiledJobPlan plan,
         TimelineSchedule schedule,
         JobProfileDocument? profile,
-        string origin,
         List<ValidationFinding> findings)
     {
         var potionCdMs = profile?.BurstProfile.PotionCooldownMs ?? DefaultPotionCooldownMs;
-        var potionUses = new List<(string? PhaseId, long OffsetMs, string Source)>();
+        var potionUses = new List<(string? PhaseId, long OffsetMs, string Source, bool IsConditional)>();
 
-        if (jobRoot.TryGetProperty("burstPlan", out var burstEl))
+        foreach (var watch in plan.Watches)
         {
-            var windowsEl = burstEl.ValueKind == JsonValueKind.Object && burstEl.TryGetProperty("windows", out var w)
-                ? w
-                : burstEl;
-            if (windowsEl.ValueKind == JsonValueKind.Array)
+            if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime))
+                continue;
+
+            var phaseId = NormalizePhaseForNavigator(watch.ResolvedPhaseId ?? watch.PhaseId, schedule);
+            var offsetMs = watch.Kind == TimelineWatchKind.Mechanic
+                ? (watch.TriggerOffsetMs ?? -1L)
+                : watch.OffsetMs;
+            if (offsetMs < 0)
+                continue;
+
+            var directKey = watch.ActionKind switch
             {
-                var idx = 0;
-                foreach (var win in windowsEl.EnumerateArray())
-                {
-                    if (win.TryGetProperty("action", out var actEl)
-                        && actEl.ValueKind == JsonValueKind.String
-                        && string.Equals(actEl.GetString(), "potion", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var phaseId = win.TryGetProperty("phaseId", out var pEl) && pEl.ValueKind == JsonValueKind.String ? pEl.GetString() : null;
-                        var offsetMs = win.TryGetProperty("offsetMs", out var oEl) && oEl.ValueKind == JsonValueKind.Number
-                            ? oEl.GetInt64()
-                            : win.GetProperty("startMs").GetInt64();
-                        potionUses.Add((phaseId, offsetMs, $"burstPlan[{idx}]"));
-                    }
-                    idx++;
-                }
+                TimelineWatchActionKind.Command => watch.CommandName,
+                TimelineWatchActionKind.Mutation => watch.MutationKey,
+                TimelineWatchActionKind.Hotkey => watch.HotkeyKey,
+                _ => null,
+            };
+
+            if (!string.IsNullOrWhiteSpace(directKey) && directKey!.Contains("potion", StringComparison.OrdinalIgnoreCase))
+            {
+                potionUses.Add((phaseId, offsetMs, FormatLocation(watch.SourceSpan), IsConditional: false));
+                continue;
+            }
+
+            if (watch.HandlerEffects is { } fx)
+            {
+                var hasHandlerPotion = fx.Commands.Any(static c => c.CommandName.Contains("potion", StringComparison.OrdinalIgnoreCase))
+                    || fx.Mutations.Any(static m => m.Contains("potion", StringComparison.OrdinalIgnoreCase))
+                    || fx.Hotkeys.Any(static h => h.Contains("potion", StringComparison.OrdinalIgnoreCase));
+
+                if (hasHandlerPotion)
+                    potionUses.Add((phaseId, offsetMs, FormatLocation(watch.HandlerMethodSpan ?? watch.SourceSpan), IsConditional: true));
             }
         }
 
-        CollectPotionNodeUses(rootNode, currentPhaseId: null, currentOffsetMs: null, potionUses);
         if (potionUses.Count <= 1)
             return;
 
@@ -777,138 +835,56 @@ public static class TimelineL3Validator
             {
                 if (i == j)
                     continue;
+
                 var a = potionUses[i];
                 var b = potionUses[j];
                 if (navigator.TryMinElapsedMs(a.PhaseId, a.OffsetMs, b.PhaseId, b.OffsetMs, out var gapMs)
                     && gapMs < potionCdMs)
                 {
+                    var severity = (a.IsConditional || b.IsConditional)
+                        ? ValidationSeverity.Warning
+                        : ValidationSeverity.Error;
                     findings.Add(new ValidationFinding(
                         ValidationLevel.L3,
-                        ValidationSeverity.Error,
+                        severity,
                         "L3-POTION-CD-CONFLICT",
                         $"Potion cooldown conflict between {a.Source} and {b.Source}: min elapsed {gapMs}ms < {potionCdMs}ms.",
-                        origin));
+                        b.Source));
                 }
             }
-        }
-    }
-
-    private static void CollectPotionNodeUses(
-        TimelineNode node,
-        string? currentPhaseId,
-        long? currentOffsetMs,
-        List<(string? PhaseId, long OffsetMs, string Source)> uses)
-    {
-        switch (node)
-        {
-            case TimelineScopeNode scope:
-                CollectPotionNodeUses(new TimelineSequenceNode(scope.Children), currentPhaseId, currentOffsetMs, uses);
-                break;
-
-            case TimelineSequenceNode seq:
-                var phase = currentPhaseId;
-                var offset = currentOffsetMs;
-                foreach (var child in seq.Children)
-                {
-                    if (child is TimelineWaitNode wait)
-                    {
-                        var extracted = TryExtractPhaseAndOffset(wait.Condition);
-                        if (extracted.PhaseId is not null) phase = extracted.PhaseId;
-                        if (extracted.OffsetMs is not null) offset = extracted.OffsetMs;
-                    }
-                    else if (child is TimelineActionNode act)
-                    {
-                        foreach (var item in act.Actions)
-                        {
-                            var isPotion = item switch
-                            {
-                                NamedCommandInvocationAction cmd => cmd.Name.Contains("potion", StringComparison.OrdinalIgnoreCase),
-                                HotkeyInvocationAction hk => hk.HotkeyKey.Contains("potion", StringComparison.OrdinalIgnoreCase),
-                                SettingMutationAction mut => mut.MutationKey.Contains("potion", StringComparison.OrdinalIgnoreCase),
-                                _ => false,
-                            };
-                            if (isPotion && offset is { } off)
-                                uses.Add((phase, off, "node"));
-                        }
-                    }
-                    else
-                    {
-                        CollectPotionNodeUses(child, phase, offset, uses);
-                    }
-                }
-                break;
-
-            case TimelineParallelNode par:
-                foreach (var child in par.Children)
-                    CollectPotionNodeUses(child, currentPhaseId, currentOffsetMs, uses);
-                break;
-
-            case TimelineLoopNode loop:
-                foreach (var child in loop.Children)
-                    CollectPotionNodeUses(child, currentPhaseId, currentOffsetMs, uses);
-                break;
-        }
-    }
-
-    private static (string? PhaseId, long? OffsetMs) TryExtractPhaseAndOffset(TimelineCondition condition)
-    {
-        switch (condition)
-        {
-            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseId && phase.Operator == TimelineCompareOperator.Equal:
-                return (phase.PhaseId, null);
-            case TimelinePhaseCondition phase when phase.Fact == TimelinePhaseFact.PhaseElapsedMs && phase.Operator is TimelineCompareOperator.GreaterOrEqual or TimelineCompareOperator.Greater:
-                return (null, phase.Value);
-            case TimelineEncounterCondition enc when enc.Fact == TimelineEncounterFact.CombatElapsedMs && enc.Operator is TimelineCompareOperator.GreaterOrEqual or TimelineCompareOperator.Greater:
-                return (null, enc.Value);
-            case TimelineAllCondition all:
-                string? p = null;
-                long? o = null;
-                foreach (var op in all.Operands)
-                {
-                    var sub = TryExtractPhaseAndOffset(op);
-                    p ??= sub.PhaseId;
-                    o ??= sub.OffsetMs;
-                }
-                return (p, o);
-            default:
-                return (null, null);
         }
     }
 
     private static void ValidateBurstDowntimeOverlap(
-        JsonElement jobRoot,
+        TimelineCompiledJobPlan plan,
         TimelineSchedule schedule,
-        string origin,
         List<ValidationFinding> findings)
     {
-        if (!jobRoot.TryGetProperty("burstPlan", out var burstPlanEl))
+        if (plan.PhaseBurstWindows.Count == 0)
             return;
 
-        var windowsEl = burstPlanEl.ValueKind == JsonValueKind.Object && burstPlanEl.TryGetProperty("windows", out var w)
-            ? w
-            : burstPlanEl;
-        if (windowsEl.ValueKind != JsonValueKind.Array)
-            return;
-
-        // 与爆发规划共用同一条典型路径。按最少边数搜索会把漏读条的恢复边当成常规路径，跳过退场窗口。
         var downtime = JobTimelineGenerator.TypicalDowntime(schedule);
         if (downtime.Count == 0)
             return;
 
-        var idx = 0;
-        foreach (var entry in windowsEl.EnumerateArray())
+        Dictionary<string, long>? phaseStarts = null;
+        if (schedule.PhaseGraph is { } graph)
+            phaseStarts = JobTimelineGenerator.ComputeNominalPhaseStarts(graph, schedule.LengthMs);
+
+        foreach (var bw in plan.PhaseBurstWindows)
         {
-            var mode = entry.TryGetProperty("mode", out var modeEl) && modeEl.ValueKind == JsonValueKind.String
-                ? modeEl.GetString()
-                : "allowed";
-            if (!string.Equals(mode, "allowed", StringComparison.OrdinalIgnoreCase))
-            {
-                idx++;
+            if (bw.Mode != TimelineBurstMode.Allowed || bw.StartMs < 0 || bw.EndMs <= bw.StartMs)
                 continue;
+
+            long baseStart = 0;
+            if (phaseStarts is not null && bw.PhaseId != "*")
+            {
+                if (!phaseStarts.TryGetValue(bw.PhaseId, out baseStart))
+                    continue;
             }
 
-            var startMs = entry.GetProperty("startMs").GetInt64();
-            var endMs = entry.GetProperty("endMs").GetInt64();
+            var startMs = baseStart + bw.StartMs;
+            var endMs = baseStart + bw.EndMs;
             var duration = endMs - startMs;
             var overlapMs = 0L;
             foreach (var d in downtime)
@@ -925,13 +901,46 @@ public static class TimelineL3Validator
                     ValidationLevel.L3,
                     ValidationSeverity.Warning,
                     "L3-BURST-DOWNTIME-OVERLAP",
-                    $"Allowed burst window [{startMs},{endMs}) overlaps {overlapMs}ms with untargetable/invulnerable downtime.",
-                    $"{origin}#burstPlan[{idx}]"));
+                    $"Allowed burst window [{startMs},{endMs}) in phase '{bw.PhaseId}' overlaps {overlapMs}ms with untargetable/invulnerable downtime.",
+                    FormatLocation(bw.SourceSpan)));
             }
-
-            idx++;
         }
     }
+
+    private static TimelineEncounterEvent? TryMatchWindowEvent(
+        Dictionary<string, (TimelineEncounterEvent Event, string? PhaseId)> eventLookup,
+        string? phaseId,
+        long startMs,
+        long endMs)
+    {
+        if (endMs <= startMs)
+            return null;
+
+        TimelineEncounterEvent? fallback = null;
+        foreach (var (ev, evPhaseId) in eventLookup.Values)
+        {
+            if (!string.Equals(evPhaseId, phaseId, StringComparison.Ordinal))
+                continue;
+
+            if (ev.OffsetMs >= startMs && ev.OffsetMs < endMs)
+                return ev;
+
+            if (fallback is null && ev.ImpactAtMs >= startMs && ev.OffsetMs <= endMs)
+                fallback = ev;
+        }
+
+        return fallback;
+    }
+
+    private static string? NormalizePhaseForNavigator(string? phaseId, TimelineSchedule schedule)
+    {
+        if (schedule.PhaseGraph is null)
+            return null;
+        return string.IsNullOrWhiteSpace(phaseId) || phaseId == "*" ? null : phaseId;
+    }
+
+    private static string FormatLocation(TimelineSourceSpan span)
+        => string.Create(CultureInfo.InvariantCulture, $"{span.RelativePath}:{Math.Max(1, span.StartLine)}");
 
     private static MitigationSkillMeta? ResolveMitigationMetadata(string command, JobProfileDocument? profile)
     {
@@ -1036,5 +1045,6 @@ public static class TimelineL3Validator
         long TriggerOffsetMs,
         string Command,
         MitigationSkillMeta? Meta,
-        string SourceOrigin);
+        string SourceOrigin,
+        bool IsConditional);
 }

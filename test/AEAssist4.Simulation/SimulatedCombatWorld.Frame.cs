@@ -298,7 +298,33 @@ public sealed partial class SimulatedCombatWorld
         new(entry.Key, Availability.Unavailable, entry.CanonicalId, null, null, null, null, null, null,
             null, null, null, null, null, null, (ActionTargetCompatibility)entry.TargetCompatibility);
 
-    // 与真实适配器同一套形状：动作序号推进 = 这个窗口用掉了一个动作。
+    internal void EmitFrameEvent(
+        CombatEventKind kind,
+        ulong actorObjectId,
+        uint actionId,
+        ulong? targetObjectId = null,
+        uint auxiliaryValue = 0)
+    {
+        if (_pendingFrameEventCount >= _pendingFrameEvents.Length)
+        {
+            if (_pendingFrameEvents.Length >= EventCapacity)
+                return;
+            Array.Resize(ref _pendingFrameEvents, Math.Min(_pendingFrameEvents.Length * 2, EventCapacity));
+        }
+
+        _pendingFrameEvents[_pendingFrameEventCount++] = new CombatEvent(
+            kind,
+            actorObjectId,
+            actionId,
+            _clock.ElapsedMs,
+            WorldCombatEventOrdinal,
+            ++_worldCombatEventSequence,
+            targetObjectId,
+            ErrorCode.None,
+            auxiliaryValue);
+    }
+
+    // 与真实适配器同一套形状：动作序号推进 = 这个窗口用掉了一个动作，同时附带 NPC 读条/效果/状态变化事件。
     // SourceLoss 场景整帧来源不可用，事件批也照实报 Unavailable，不填乐观默认值。
     public int CopyEvents(long startExclusiveMs, long endInclusiveMs, Span<CombatEvent> destination, out EventLoss loss)
     {
@@ -310,18 +336,41 @@ public sealed partial class SimulatedCombatWorld
 
         var read = ReadActionSequence();
         if (read.Advanced && read.ActionId != 0)
-            _pendingAction = new CombatEvent(CombatEventKind.RequestAccepted, _player.ObjectId, read.ActionId, endInclusiveMs, ActionSequenceEventOrdinal, read.Sequence);
+            _pendingAction = new CombatEvent(CombatEventKind.RequestAccepted, _player.ObjectId, read.ActionId, endInclusiveMs, ActionSequenceEventOrdinal, ++_worldCombatEventSequence);
 
-        loss = new(EventLossKind.Complete, null);
-        if (_pendingAction is not { } pending || destination.IsEmpty)
-            return 0;
+        var written = 0;
+        var truncated = false;
+        if (_pendingAction is { } pending)
+        {
+            if (written < destination.Length)
+                destination[written++] = pending;
+            else
+                truncated = true;
+        }
 
-        destination[0] = pending;
-        return 1;
+        for (var index = 0; index < _pendingFrameEventCount; index++)
+        {
+            if (written < destination.Length)
+                destination[written++] = _pendingFrameEvents[index];
+            else
+            {
+                truncated = true;
+                break;
+            }
+        }
+
+        loss = truncated
+            ? new(EventLossKind.Partial, "event buffer capacity exceeded")
+            : new(EventLossKind.Complete, null);
+        return written;
     }
 
     // 与真实适配器同形状：帧确实发布出去才清待投递事件，跳帧时下帧重发。
     // CopyEvents 在"本帧要不要跳帧"之前就会被调用，这里若在读取时就消费掉事件，一次来源抖动就永久丢一次确认。
-    public void OnPublished() => _pendingAction = null;
+    public void OnPublished()
+    {
+        _pendingAction = null;
+        _pendingFrameEventCount = 0;
+    }
 }
 

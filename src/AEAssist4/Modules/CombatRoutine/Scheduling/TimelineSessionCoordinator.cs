@@ -79,6 +79,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
     public int CandidateCount => _timelineCandidates.Count;
     public string? ActiveTimelineName => _activeTimelineName;
     public bool HoldsBurst => _timelineHoldsBurst || _scopeHoldsBurst;
+    internal TimelineSchedule? CurrentSchedule => _activeTimeline?.Schedule;
+    internal TimelinePhaseState CurrentPhaseState => _lastObservedPhaseState;
 
     public string EffectiveTimelinesDirectory =>
         _explicitTimelinesDirectory
@@ -152,7 +154,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
             _timelineOwner = active.SessionKey;
             _appliedTimelineOverride = _timelineOverride;
             _activeTimeline = ResolveActiveTimeline(active, frame.Header.TerritoryId, out var pendingScriptMount);
-            // Publish 拒绝或无有效时间轴时，清空解释器上一份节点树，避免跨轴残留状态。
+            // Publish 拒绝或无有效时间轴时，清空解释器上一份计划，避免跨轴残留状态。
             if (_activeTimeline is null)
             {
                 timeline.Clear();
@@ -188,7 +190,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         if (_activeTimeline is null)
             return;
 
-        // 树按帧携带的遭遇事实自己判断"战斗相关"，宿主不必每帧再喂身份四元组。
+        // 解释器按帧携带的遭遇事实自己判断"战斗相关"，宿主不必每帧再喂身份四元组。
         // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
         var run = timeline.RunGeneration;
         var scriptHost = _scriptHost;
@@ -237,22 +239,19 @@ public sealed class TimelineSessionCoordinator : IDisposable
 
             if (action is NamedCommandInvocationAction command)
             {
-                dispatcher.Dispatch(new Binding(BindingKind.Command, command.Name), active.SessionKey);
+                dispatcher.Dispatch(
+                    new Binding(BindingKind.Command, command.Name),
+                    active.SessionKey,
+                    invokerKey: null,
+                    arguments: command.Arguments);
                 _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "command", command.Name);
-                continue;
-            }
-
-            if (action is ScriptInvocationAction scriptAction && scriptHost is not null)
-            {
-                scriptHost.ExecuteAction(scriptAction.Entry, in frame);
-                _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "script", scriptAction.Entry);
             }
         }
 
         if (scriptHost is not null)
         {
             scriptHost.EndFrame();
-            DrainScriptOutputs(scriptHost, timeline, active, dispatcher, combatElapsedMs, phaseId);
+            DrainScriptOutputs(scriptHost, active, dispatcher, combatElapsedMs, phaseId);
             if (scriptHost.IsTripped && !_scriptTripRecorded)
             {
                 _recapTracker.RecordScriptTripped(combatElapsedMs, phaseId, scriptHost.TripReason ?? "script-tripped");
@@ -353,20 +352,11 @@ public sealed class TimelineSessionCoordinator : IDisposable
 
     private void DrainScriptOutputs(
         TimelineScriptHost scriptHost,
-        TimelineInterpreter timeline,
         LoadedRotation active,
         IBindingDispatcher dispatcher,
         long combatElapsedMs,
         string? phaseId)
     {
-        var pendingVars = scriptHost.PendingVariables;
-        for (var i = 0; i < pendingVars.Count; i++)
-        {
-            var (name, value) = pendingVars[i];
-            if (!timeline.QueueVariableMutation(name, value))
-                CoreLogger.Warning($"Timeline script attempted to write incompatible or undeclared variable '{name}'.");
-        }
-
         var pendingMutations = scriptHost.PendingMutations;
         for (var i = 0; i < pendingMutations.Count; i++)
         {
@@ -418,10 +408,20 @@ public sealed class TimelineSessionCoordinator : IDisposable
         // 没有 plan 名的白名单：外部数据不得命名 plan，时间轴影响 plan 激活只能靠写偏好（mutation）。
         var commandNames = rotation.Rotation.NamedCommands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var hotkeyKeys = rotation.Ui.Definition.Hotkeys.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
-        // action 条件引用的是 catalog 键，也得进白名单——不校验的话，写错只会静默永不触发。
+        // action 确认键引用的是 catalog 键，也得进白名单——不校验的话，写错只会静默永不确认。
         var actionKeys = rotation.Rotation.ActionCatalog.Entries.Select(entry => entry.Key.Value).ToHashSet(StringComparer.Ordinal);
-        // 命名事实名也进白名单：时间轴条件里写错事实名要当场拒，不能等到运行期静默永不通过。
+        // 命名事实名也进白名单：脚本中写错事实名要当场拒，不能等到运行期静默永不通过。
         var factNames = rotation.Rotation.FactDeclarations.Select(fact => fact.Name).ToHashSet(StringComparer.Ordinal);
+
+        Dictionary<string, CommandSpec>? commandSpecs = null;
+        foreach (var cmd in rotation.Rotation.NamedCommands)
+        {
+            if (cmd.Spec is { } spec)
+            {
+                commandSpecs ??= new Dictionary<string, CommandSpec>(StringComparer.Ordinal);
+                commandSpecs[cmd.Name] = spec;
+            }
+        }
 
         _timelineCandidates = _timelineLoader.FindCandidatesInTimelinesRoot(EffectiveTimelinesDirectory, territoryId, rotation.Identity.RotationId.Value);
         _timelineCandidateNames = _timelineCandidates.Select(candidate => candidate.Name).ToArray();
@@ -436,8 +436,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
         }
 
         var result = _allowAsyncScriptCompilation
-            ? _timelineLoader.LoadWithoutScriptCompilation(candidate.FilePath, rotation.SessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames)
-            : _timelineLoader.Load(candidate.FilePath, rotation.SessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames);
+            ? _timelineLoader.LoadWithoutScriptCompilation(candidate.FilePath, rotation.SessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, commandSpecs)
+            : _timelineLoader.Load(candidate.FilePath, rotation.SessionKey, mutationKeys, commandNames, hotkeyKeys, actionKeys, factNames, commandSpecs);
 
         _activeTimelineFilePath = result.FilePath ?? candidate.FilePath;
         _lastTimelineOutcome = result.Outcome;
@@ -445,20 +445,6 @@ public sealed class TimelineSessionCoordinator : IDisposable
         {
             _activeTimelineName = candidate.Name;
             _lastTimelineDiagnostic = null;
-
-            var declaredVars = new HashSet<string>(StringComparer.Ordinal);
-            for (var i = 0; i < external.Variables.Length; i++)
-                declaredVars.Add(external.Variables[i].Name);
-
-            Dictionary<string, CommandSpec>? commandSpecs = null;
-            foreach (var cmd in rotation.Rotation.NamedCommands)
-            {
-                if (cmd.Spec is { } spec)
-                {
-                    commandSpecs ??= new Dictionary<string, CommandSpec>(StringComparer.Ordinal);
-                    commandSpecs[cmd.Name] = spec;
-                }
-            }
 
             if (result.PendingScriptCompile is { } pendingRequest)
             {
@@ -468,17 +454,19 @@ public sealed class TimelineSessionCoordinator : IDisposable
                     candidate.Name,
                     pendingRequest,
                     external.Schedule,
-                    declaredVars,
+                    external.ScriptPaths,
                     mutationKeys,
                     commandNames,
                     hotkeyKeys,
+                    actionKeys,
+                    factNames,
                     commandSpecs);
             }
             else if (result.CompiledScript is not null || result.ScriptInitFailureReason is not null)
             {
                 _scriptHost = CreateScriptHost(
                     external.Schedule,
-                    declaredVars,
+                    external.JobPlan,
                     mutationKeys,
                     commandNames,
                     hotkeyKeys,
@@ -519,41 +507,121 @@ public sealed class TimelineSessionCoordinator : IDisposable
             return;
         }
 
-        if (outcome.CompiledScript is not null || outcome.ScriptInitFailureReason is not null)
+        if (outcome.FailureOutcome != EncounterTimelineLoadOutcome.None)
+        {
+            FailAsyncMount(mount, timeline, outcome.FailureOutcome, outcome.FailureDiagnostic);
+            return;
+        }
+
+        if (outcome.ScriptInitFailureReason is not null)
         {
             DisposeTimelineScriptHostOnly();
             _scriptHost = CreateScriptHost(
                 mount.Schedule,
-                mount.DeclaredVariables,
+                jobPlan: null,
                 mount.MutationKeys,
                 mount.CommandNames,
                 mount.HotkeyKeys,
                 mount.CommandSpecs,
-                outcome.CompiledScript,
-                outcome.ScriptInitFailureReason);
+                compiledScript: null,
+                initFailureReason: outcome.ScriptInitFailureReason);
             return;
         }
 
-        if (outcome.FailureOutcome != EncounterTimelineLoadOutcome.None)
+        if (outcome.CompiledScript is { } compiledScript)
         {
-            CoreLogger.Warning($"Timeline '{mount.CandidateName}' failed to load ({outcome.FailureOutcome}): {outcome.FailureDiagnostic} [{mount.Request.TimelineFilePath}]");
+            var extraction = TimelineScriptPlanExtractor.Extract(compiledScript, mount.Schedule);
+            EncounterTimelineLoader.EmitPlanWarnings(extraction.Diagnostics);
+            if (!extraction.Success || extraction.Plan is null)
+            {
+                compiledScript.Dispose();
+                FailAsyncMount(
+                    mount,
+                    timeline,
+                    EncounterTimelineLoadOutcome.InvalidJson,
+                    EncounterTimelineLoader.FormatPlanDiagnostics(extraction.Diagnostics));
+                return;
+            }
+
+            if (!EncounterTimelineLoader.ValidateJobPlanReferences(
+                    extraction.Plan,
+                    mount.MutationKeys,
+                    mount.CommandNames,
+                    mount.CommandSpecs,
+                    mount.HotkeyKeys,
+                    mount.ActionKeys,
+                    mount.FactNames,
+                    out var refDiagnostic))
+            {
+                compiledScript.Dispose();
+                FailAsyncMount(mount, timeline, EncounterTimelineLoadOutcome.InvalidReference, refDiagnostic);
+                return;
+            }
+
+            var updatedSchedule = mount.Schedule is not null && extraction.Plan.ProjectedBurstWindows.Count > 0
+                ? mount.Schedule.WithBurstWindows(extraction.Plan.ProjectedBurstWindows)
+                : mount.Schedule;
+
+            var updatedPublication = new TimelinePublication(
+                mount.SessionKey,
+                updatedSchedule,
+                mount.ScriptPaths,
+                extraction.Plan,
+                compiledScript);
+
+            var rejection = timeline.Publish(updatedPublication, mount.SessionKey);
+            if (rejection != TimelineRejectionReason.None)
+            {
+                compiledScript.Dispose();
+                FailAsyncMount(
+                    mount,
+                    timeline,
+                    EncounterTimelineLoadOutcome.InvalidReference,
+                    $"Runtime rejected timeline: {rejection}");
+                return;
+            }
+
+            _activeTimeline = updatedPublication;
+            _timelineSnapshot?.Set(updatedSchedule);
+            _lastObservedRunGeneration = timeline.RunGeneration;
+            _lastObservedPhaseState = timeline.PhaseState;
+
             DisposeTimelineScriptHostOnly();
-            _timelineHoldsBurst = false;
-            _scopeHoldsBurst = false;
-            _activeTimeline = null;
-            _activeTimelineName = null;
-            _lastTimelineOutcome = outcome.FailureOutcome;
-            _lastTimelineDiagnostic = outcome.FailureDiagnostic;
-            _lastObservedPhaseState = default;
-            _lastTrackedPhaseId = null;
-            timeline.Clear();
-            _timelineSnapshot?.Set(null);
+            _scriptHost = CreateScriptHost(
+                updatedSchedule,
+                extraction.Plan,
+                mount.MutationKeys,
+                mount.CommandNames,
+                mount.HotkeyKeys,
+                mount.CommandSpecs,
+                compiledScript,
+                initFailureReason: null);
         }
+    }
+
+    private void FailAsyncMount(
+        PendingScriptMount mount,
+        TimelineInterpreter timeline,
+        EncounterTimelineLoadOutcome failureOutcome,
+        string failureDiagnostic)
+    {
+        CoreLogger.Warning($"Timeline '{mount.CandidateName}' failed to load ({failureOutcome}): {failureDiagnostic} [{mount.Request.TimelineFilePath}]");
+        DisposeTimelineScriptHostOnly();
+        _timelineHoldsBurst = false;
+        _scopeHoldsBurst = false;
+        _activeTimeline = null;
+        _activeTimelineName = null;
+        _lastTimelineOutcome = failureOutcome;
+        _lastTimelineDiagnostic = failureDiagnostic;
+        _lastObservedPhaseState = default;
+        _lastTrackedPhaseId = null;
+        timeline.Clear();
+        _timelineSnapshot?.Set(null);
     }
 
     private static TimelineScriptHost CreateScriptHost(
         TimelineSchedule? schedule,
-        HashSet<string> declaredVariables,
+        TimelineCompiledJobPlan? jobPlan,
         HashSet<string> mutationKeys,
         HashSet<string> commandNames,
         HashSet<string> hotkeyKeys,
@@ -561,11 +629,10 @@ public sealed class TimelineSessionCoordinator : IDisposable
         CompiledTimelineScript? compiledScript,
         string? initFailureReason)
         => compiledScript is not null
-            ? new TimelineScriptHost(compiledScript, schedule, declaredVariables, mutationKeys, commandNames, hotkeyKeys, commandSpecs: commandSpecs)
+            ? new TimelineScriptHost(compiledScript, jobPlan, schedule, mutationKeys, commandNames, hotkeyKeys, commandSpecs: commandSpecs)
             : TimelineScriptHost.CreateTripped(
                 initFailureReason ?? "script initialization failed",
                 schedule,
-                declaredVariables,
                 mutationKeys,
                 commandNames,
                 hotkeyKeys,
@@ -607,10 +674,12 @@ public sealed class TimelineSessionCoordinator : IDisposable
         string CandidateName,
         TimelineScriptCompileRequest Request,
         TimelineSchedule? Schedule,
-        HashSet<string> DeclaredVariables,
+        string[]? ScriptPaths,
         HashSet<string> MutationKeys,
         HashSet<string> CommandNames,
         HashSet<string> HotkeyKeys,
+        HashSet<string> ActionKeys,
+        HashSet<string> FactNames,
         Dictionary<string, CommandSpec>? CommandSpecs);
 
     // 后台执行冷 Roslyn 编译并通过 FrameworkDispatcher 切回框架线程挂载，同时按代次取消并丢弃过期产物。

@@ -46,6 +46,8 @@
 
   <div class="header-right">
     <button id="btnUndo" class="icon-btn" type="button" disabled title="Ctrl+Z">↶</button>
+    <button id="btnReparseTop" type="button" data-i18n="btn.reparseTop" title="Ctrl+Enter">重新解析</button>
+    <button id="btnReloadTop" type="button" data-i18n="btn.reloadTop">重载脚本</button>
     <div class="btn-group-help">
       <button id="btnValidate" type="button" data-i18n="btn.validateFast">快速校验 (L1–L5)</button>
       <button type="button" class="help-q" data-help="validate">?</button>
@@ -72,6 +74,7 @@
         <div class="shortcut-list">
           <span class="kbd">Ctrl+Z</span><span data-i18n="help.undo">撤销上一步</span>
           <span class="kbd">Ctrl+S</span><span data-i18n="help.save">保存到原文件</span>
+          <span class="kbd">Ctrl+Enter</span><span data-i18n="help.reparse">重新解析 C# 脚本</span>
           <span class="kbd">← / →</span><span data-i18n="help.nudge">微调选中节点 ±0.1s (Shift ±1s)</span>
           <span class="kbd">Del</span><span data-i18n="help.del">删除选中节点</span>
           <span class="kbd">DblClick</span><span data-i18n="help.dbl">在轨道空白处直接新增</span>
@@ -182,9 +185,18 @@
             <select id="scriptSelect"></select>
             <button id="btnAddScript" class="xs" type="button" data-i18n="btn.addScript">+ 新增脚本</button>
             <button id="btnRemoveScript" class="xs danger-ghost" type="button" data-i18n="btn.delScript">移除</button>
+            <button id="btnReparseScripts" class="xs primary" type="button" data-i18n="btn.reparse" title="Ctrl+Enter">重新解析脚本 (Ctrl+Enter)</button>
+            <button id="btnReloadScripts" class="xs" type="button" data-i18n="btn.reloadParse">从磁盘重载并解析</button>
             <span style="font-size:11px;color:var(--muted);" data-i18n="script.hint">校验与保存时会同步编译提交</span>
           </div>
-          <textarea id="scriptEditor" class="code-editor" spellcheck="false"></textarea>
+          <div id="parseDiagStrip" class="parse-diag-strip" style="display:none;"></div>
+          <div class="code-editor-shell" id="scriptEditorShell">
+            <div class="code-gutter" id="scriptGutter" aria-hidden="true"></div>
+            <div class="code-stage">
+              <div class="code-backdrop" id="scriptBackdrop" aria-hidden="true"></div>
+              <textarea id="scriptEditor" class="code-editor" spellcheck="false"></textarea>
+            </div>
+          </div>
         </div>
       </div>
     </section>

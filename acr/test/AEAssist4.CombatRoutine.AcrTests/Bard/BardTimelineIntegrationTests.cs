@@ -213,7 +213,7 @@ public sealed class BardTimelineIntegrationTests
         string? scriptsDir = null;
         try
         {
-            // 构建受控 C# ITimelineScript + v4 .encounter/.job.json，验证宿主编译、装载并实时控制 BardAI。
+            // 构建受控 C# ITimelineJobScript + v4 .encounter/.job.json，验证宿主编译、装载并实时控制 BardAI。
             encountersDir = Path.Combine(App.TimelinesDirectory, "encounters", "default");
             jobDir = Path.Combine(App.TimelinesDirectory, "jobs", "default", "ai.bard");
             scriptsDir = Path.Combine(jobDir, "scripts");
@@ -225,29 +225,15 @@ public sealed class BardTimelineIntegrationTests
 
                 namespace TimelineScripts;
 
-                public sealed class BardTestHook : ITimelineScript
+                public sealed class BardTestHook : ITimelineJobScript
                 {
-                    private bool _troubadourIssued;
-
-                    public void OnFightStart(ITimelineScriptContext context)
+                    public void Configure(ITimelineJobPlan plan)
                     {
-                        context.SetBurstHold(true);
-                        context.ApplyMutation("dots.off");
+                        plan.Phases("p1");
+                        plan.OnPhaseEnter("p1").ApplyMutation("dots.off");
+                        plan.OnPhaseEnter("p1").HoldBurst(maxDurationMs: 15_000, phaseBound: true);
+                        plan.AtPhaseTime("p1", 1_500, windowMs: 2_000).UseCommand("mit.party.troubadour");
                     }
-
-                    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-
-                    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
-                    {
-                        context.SetBurstHold(true);
-                        if (!_troubadourIssued && context.CombatElapsedMs >= 1_500)
-                        {
-                            _troubadourIssued = true;
-                            context.InvokeCommand("mit.party.troubadour");
-                        }
-                    }
-
-                    public void OnFightEnd(ITimelineScriptContext context) { }
                 }
                 """;
 
@@ -265,18 +251,20 @@ public sealed class BardTimelineIntegrationTests
             var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(encResult);
             File.WriteAllText(Path.Combine(encountersDir, "bard-script-e2e.encounter.json"), encJson);
 
-            var profile = JobProfileLoader.Load("bard");
-            var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(
-                encJson,
-                profile,
-                new JobGenerationOptions { EncounterId = "bard-script-e2e" });
-            var jobJsonText = JobTimelineSerializer.Serialize(jobDoc);
-            using var jobDocJson = JsonDocument.Parse(jobJsonText);
-            var jobObj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(jobDocJson.RootElement.GetRawText())!;
-            jobObj["scripts"] = JsonDocument.Parse("""["scripts/BardTestHook.cs"]""").RootElement.Clone();
+            var jobDoc = new JobTimelineDocument
+            {
+                SchemaVersion = 4,
+                Kind = "job",
+                AcrId = "ai.bard",
+                Id = "bard-script-e2e-bard",
+                Title = "Bard Script E2E",
+                EncounterId = "bard-script-e2e",
+                EncounterHash = TimelineScheduleHash.Of(encSchedule),
+                Scripts = ["scripts/BardTestHook.cs"],
+            };
             File.WriteAllText(
                 Path.Combine(jobDir, "bard-script-e2e.job.json"),
-                JsonSerializer.Serialize(jobObj, new JsonSerializerOptions { WriteIndented = true }));
+                JobTimelineSerializer.Serialize(jobDoc));
 
             var config = App.Resolve<Configuration>();
             config.Probe.Enabled = false;
@@ -377,12 +365,18 @@ public sealed class BardTimelineIntegrationTests
 
                 namespace TimelineScripts;
 
-                public sealed class BardParamAndFactsHook : ITimelineScript
+                public sealed class BardParamAndFactsHook : ITimelineJobScript
                 {
-                    private bool _configured;
-                    private bool _cutIssued;
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.DeclareFlag("facts_verified", false);
+                        plan.DeclareFlag("cut_issued", false);
+                        plan.OnPhaseEnter("p1").Run(ConfigureOverrides);
+                        plan.OnPhaseFrame("p1").Run(VerifyFactsAndCutSong);
+                    }
 
-                    public void OnFightStart(ITimelineScriptContext context)
+                    private static void ConfigureOverrides(in CombatFrame frame, ITimelineJobContext context)
                     {
                         context.InvokeCommand("bard.suppress_burst", "seconds", TimelineValue.FromInt64(15));
                         context.InvokeCommand("bard.suppress_dot", "seconds", TimelineValue.FromInt64(15));
@@ -390,37 +384,32 @@ public sealed class BardTimelineIntegrationTests
                         context.InvokeCommand("bard.hold_apex", "hold", TimelineValue.FromBool(true));
                     }
 
-                    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-
-                    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+                    private static void VerifyFactsAndCutSong(in CombatFrame frame, ITimelineJobContext context)
                     {
-                        if (context.TryGetFact("bard.active_song", out var songFact)
+                        if (!context.GetFlag("facts_verified")
+                            && context.TryGetFact("bard.active_song", out var songFact)
                             && context.TryGetFact("bard.song_remaining_ms", out var remFact)
                             && context.TryGetFact("bard.soul_voice", out var svFact)
                             && context.TryGetFact("bard.repertoire", out var repFact)
                             && context.TryGetFact("bard.in_burst", out var burstFact))
                         {
-                            if (!_configured
-                                && songFact.Kind == TimelineValueKind.Utf8String
+                            if (songFact.Kind == TimelineValueKind.Utf8String
                                 && songFact.Utf8String == "wm"
                                 && remFact.Int64 > 0
                                 && svFact.Int64 == 90
                                 && repFact.Int64 == 1
                                 && !burstFact.Bool)
                             {
-                                _configured = true;
-                                context.SetVariable("facts_verified", TimelineValue.FromBool(true));
+                                context.SetFlag("facts_verified", true);
                             }
                         }
 
-                        if (!_cutIssued && context.CombatElapsedMs >= 400)
+                        if (!context.GetFlag("cut_issued") && context.CombatElapsedMs >= 400)
                         {
-                            _cutIssued = true;
+                            context.SetFlag("cut_issued", true);
                             context.InvokeCommand("bard.cut_song", "target", TimelineValue.FromUtf8String("mb"));
                         }
                     }
-
-                    public void OnFightEnd(ITimelineScriptContext context) { }
                 }
                 """;
 
@@ -438,19 +427,20 @@ public sealed class BardTimelineIntegrationTests
             var encJson = MultiLogPhaseAnalyzer.SerializeEncounterJson(encResult);
             File.WriteAllText(Path.Combine(encountersDir, "bard-param-e2e.encounter.json"), encJson);
 
-            var profile = JobProfileLoader.Load("bard");
-            var jobDoc = JobTimelineGenerator.GenerateFromEncounterJson(
-                encJson,
-                profile,
-                new JobGenerationOptions { EncounterId = "bard-param-e2e" });
-            var jobJsonText = JobTimelineSerializer.Serialize(jobDoc);
-            using var jobDocJson = JsonDocument.Parse(jobJsonText);
-            var jobObj = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(jobDocJson.RootElement.GetRawText())!;
-            jobObj["scripts"] = JsonDocument.Parse("""["scripts/BardParamAndFactsHook.cs"]""").RootElement.Clone();
-            jobObj["variables"] = JsonDocument.Parse("""[{"name":"facts_verified","kind":"Bool","default":false}]""").RootElement.Clone();
+            var jobDoc = new JobTimelineDocument
+            {
+                SchemaVersion = 4,
+                Kind = "job",
+                AcrId = "ai.bard",
+                Id = "bard-param-e2e-bard",
+                Title = "Bard Param E2E",
+                EncounterId = "bard-param-e2e",
+                EncounterHash = TimelineScheduleHash.Of(encSchedule),
+                Scripts = ["scripts/BardParamAndFactsHook.cs"],
+            };
             File.WriteAllText(
                 Path.Combine(jobDir, "bard-param-e2e.job.json"),
-                JsonSerializer.Serialize(jobObj, new JsonSerializerOptions { WriteIndented = true }));
+                JobTimelineSerializer.Serialize(jobDoc));
 
             var config = App.Resolve<Configuration>();
             config.Probe.Enabled = false;

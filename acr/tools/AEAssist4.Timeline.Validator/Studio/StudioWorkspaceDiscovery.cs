@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
+using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Scripting;
 using AEAssist4.Timeline.Validator.Generation.Job;
 using AEAssist4.Timeline.Validator.Validation;
 
@@ -82,6 +84,15 @@ internal sealed class StudioWorkspaceDiscovery
             }
         }
 
+        JobPlanProjection? projection = null;
+        IReadOnlyList<ParseJobDiagnosticProjection>? parseDiagnostics = null;
+        if (encState is not null && jobState is not null)
+        {
+            var parsed = ParseJobDraft(encState.Json, encState.Path, jobState.Json, jobState.Path, scriptOverrides: null);
+            projection = parsed.Projection;
+            parseDiagnostics = parsed.Diagnostics;
+        }
+
         return new StudioStateResponse
         {
             Ok = true,
@@ -91,9 +102,163 @@ internal sealed class StudioWorkspaceDiscovery
             Encounter = encState,
             Job = jobState,
             Scripts = scripts,
+            Projection = projection,
+            ParseDiagnostics = parseDiagnostics,
             JobProfiles = _jobProfiles,
             Capabilities = _capabilities,
         };
+    }
+
+    /// <summary>编译并提取职业脚本计划，生成只读 <see cref="JobPlanProjection"/> 与诊断列表。</summary>
+    public (bool Ok, JobPlanProjection? Projection, IReadOnlyList<ParseJobDiagnosticProjection> Diagnostics) ParseJobDraft(
+        string? encounterJson,
+        string? encounterPath,
+        string? jobJson,
+        string? jobPath,
+        IReadOnlyList<(string RelativePath, string Content)>? scriptOverrides)
+    {
+        if (string.IsNullOrWhiteSpace(jobJson))
+            return (false, null, []);
+
+        string? cacheDir = null;
+        CompiledTimelineScript? compiled = null;
+        try
+        {
+            JobProfileDocument? profile = null;
+            var profilePath = TryMatchProfilePathForJobJson(jobJson);
+            if (!string.IsNullOrWhiteSpace(profilePath) && File.Exists(profilePath))
+            {
+                try
+                {
+                    profile = JobProfileLoader.Load(profilePath);
+                }
+                catch
+                {
+                }
+            }
+
+            var findings = new List<ValidationFinding>();
+            var (l1Findings, context) = TimelineL1Validator.Validate(
+                encounterJson,
+                encounterPath,
+                jobJson,
+                jobPath,
+                scriptOverrides);
+            findings.AddRange(l1Findings);
+
+            if (context.JobRoot is not null && context.ResolvedScriptSources.Count > 0)
+            {
+                cacheDir = Path.Combine(Path.GetTempPath(), "ae-studio-parse-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(cacheDir);
+                var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(
+                    context.ResolvedScriptSources,
+                    cacheDir,
+                    bypassCache: true);
+
+                if (compileResult.Success && compileResult.Compiled is not null)
+                {
+                    compiled = compileResult.Compiled;
+                    var extraction = TimelineScriptPlanExtractor.Extract(compiled, context.Schedule);
+                    context = context with
+                    {
+                        CompiledScript = compiled,
+                        JobPlan = extraction.Plan,
+                        ScriptCompileDiagnostics = compileResult.Diagnostics,
+                        PlanExtractionDiagnostics = extraction.Diagnostics,
+                        ScriptCompileAttempted = true,
+                        ScriptCompileSucceeded = true,
+                        SharedScriptCacheDir = cacheDir,
+                    };
+                }
+                else
+                {
+                    compileResult.Compiled?.Dispose();
+                    context = context with
+                    {
+                        CompiledScript = null,
+                        JobPlan = null,
+                        ScriptCompileDiagnostics = compileResult.Diagnostics,
+                        PlanExtractionDiagnostics = [],
+                        ScriptCompileAttempted = true,
+                        ScriptCompileSucceeded = false,
+                        SharedScriptCacheDir = cacheDir,
+                    };
+                }
+            }
+
+            TimelinePublication? publication = null;
+            if (context.Schedule is not null || context.JobRoot is not null)
+            {
+                var (l2Findings, lowered) = TimelineL2Validator.Validate(context, jobPath);
+                publication = lowered;
+                findings.AddRange(l2Findings);
+            }
+
+            AcrCapabilityManifest? manifest = null;
+            IReadOnlyDictionary<string, CommandSpec>? commandSpecs = null;
+            if (!string.IsNullOrWhiteSpace(context.AcrId))
+            {
+                (manifest, commandSpecs) = TimelineValidatorRunner.ResolveCapabilitiesAndSpecs(
+                    context.AcrId!,
+                    CapabilitiesDir,
+                    AcrDir);
+                manifest ??= _capabilities.FirstOrDefault(
+                    m => string.Equals(m.AcrId, context.AcrId, StringComparison.Ordinal));
+
+                var hasCapabilities = manifest is not null
+                    || !string.IsNullOrWhiteSpace(CapabilitiesDir)
+                    || !string.IsNullOrWhiteSpace(AcrDir);
+                if (hasCapabilities)
+                {
+                    var l3Findings = TimelineL3Validator.Validate(
+                        context,
+                        publication,
+                        manifest,
+                        profile,
+                        jobPath,
+                        commandSpecs);
+                    findings.AddRange(l3Findings);
+                }
+            }
+
+            var diagnostics = findings
+                .Select(static f => new ParseJobDiagnosticProjection(
+                    f.Level.ToString(),
+                    f.Severity.ToString().ToLowerInvariant(),
+                    f.Code,
+                    f.Message,
+                    f.Location))
+                .ToArray();
+
+            JobPlanProjection? projection = null;
+            if (context.JobPlan is { } jobPlan)
+            {
+                var declaredHash = context.JobRoot is { } jr
+                    && jr.TryGetProperty("encounterHash", out var hEl)
+                    && hEl.ValueKind == JsonValueKind.String
+                    ? hEl.GetString()
+                    : null;
+
+                projection = JobPlanProjector.Project(
+                    context.Schedule,
+                    jobPlan,
+                    manifest,
+                    profile,
+                    compiled,
+                    context.EncounterId,
+                    context.Schedule is not null ? TimelineScheduleHash.Of(context.Schedule) : declaredHash,
+                    context.AcrId);
+            }
+
+            var ok = !findings.Any(static f => f.Severity == ValidationSeverity.Error) && projection is not null;
+            return (ok, projection, diagnostics);
+        }
+        finally
+        {
+            compiled?.Dispose();
+            if (cacheDir is not null)
+                StudioPathGuard.DeleteDirectoryQuietly(cacheDir);
+        }
     }
 
     /// <summary>根据职业轴 JSON 中的 <c>acrId</c> 匹配对应职业档案路径。</summary>
@@ -121,47 +286,53 @@ internal sealed class StudioWorkspaceDiscovery
         }
     }
 
-    /// <summary>按同 <c>encounterId</c> 尝试为指定职业轴自动配对副本时间轴。</summary>
+    /// <summary>按同 <c>encounterId</c>（并回退同 <c>territoryId</c> 与文件名）尝试为指定职业轴自动配对副本时间轴。</summary>
     public string? TryAutoPairEncounter(string jobPath)
     {
         string? encounterId = null;
+        uint? jobTerritoryId = null;
         try
         {
             using var doc = JsonDocument.Parse(File.ReadAllText(jobPath));
-            if (doc.RootElement.TryGetProperty("encounterId", out var encEl) && encEl.ValueKind == JsonValueKind.String)
+            var root = doc.RootElement;
+            if (root.TryGetProperty("encounterId", out var encEl) && encEl.ValueKind == JsonValueKind.String)
                 encounterId = encEl.GetString();
+            if (root.TryGetProperty("territoryId", out var tidEl) && tidEl.ValueKind == JsonValueKind.Number && tidEl.TryGetUInt32(out var tid))
+                jobTerritoryId = tid;
         }
         catch
         {
             return null;
         }
 
+        var jobStem = StripCompoundExtension(jobPath, ".job");
+        jobTerritoryId ??= TryParseAncestorTerritoryId(jobPath);
         if (string.IsNullOrWhiteSpace(encounterId))
+            encounterId = jobStem;
+        if (string.IsNullOrWhiteSpace(encounterId) && (jobTerritoryId is null || jobTerritoryId == 0))
             return null;
 
         var searchDirs = new List<string>();
         searchDirs.AddRange(RepoRoots("encounters"));
 
-        var jobDir = Path.GetDirectoryName(Path.GetFullPath(jobPath));
-        if (!string.IsNullOrEmpty(jobDir))
+        var cursor = Path.GetDirectoryName(Path.GetFullPath(jobPath));
+        if (!string.IsNullOrEmpty(cursor))
         {
-            searchDirs.Add(jobDir);
-            var parent1 = Path.GetDirectoryName(jobDir);
-            if (!string.IsNullOrEmpty(parent1))
+            searchDirs.Add(cursor);
+            for (var depth = 0; depth < 4; depth++)
             {
-                var siblingEnc1 = Path.Combine(parent1, "encounters");
-                if (Directory.Exists(siblingEnc1))
-                    searchDirs.Add(siblingEnc1);
-
-                var parent2 = Path.GetDirectoryName(parent1);
-                if (!string.IsNullOrEmpty(parent2))
-                {
-                    var siblingEnc2 = Path.Combine(parent2, "encounters");
-                    if (Directory.Exists(siblingEnc2))
-                        searchDirs.Add(siblingEnc2);
-                }
+                var parent = Path.GetDirectoryName(cursor);
+                if (string.IsNullOrEmpty(parent))
+                    break;
+                var siblingEnc = Path.Combine(parent, "encounters");
+                if (Directory.Exists(siblingEnc))
+                    searchDirs.Add(siblingEnc);
+                cursor = parent;
             }
         }
+
+        string? territorySlugFallback = null;
+        string? territoryOnlyFallback = null;
 
         foreach (var dir in searchDirs.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -183,12 +354,37 @@ internal sealed class StudioWorkspaceDiscovery
                         && string.Equals(kEl.GetString(), "job", StringComparison.OrdinalIgnoreCase))
                         continue;
 
+                    var fileStem = StripCompoundExtension(file, ".encounter");
                     var candidateId = root.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String
                         ? idEl.GetString()
-                        : StripCompoundExtension(file, ".encounter");
+                        : fileStem;
 
-                    if (string.Equals(candidateId, encounterId, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrWhiteSpace(encounterId)
+                        && (string.Equals(candidateId, encounterId, StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(fileStem, encounterId, StringComparison.OrdinalIgnoreCase)))
+                    {
                         return Path.GetFullPath(file);
+                    }
+
+                    if (jobTerritoryId is > 0)
+                    {
+                        uint? candTid = root.TryGetProperty("territoryId", out var cTidEl) && cTidEl.ValueKind == JsonValueKind.Number && cTidEl.TryGetUInt32(out var parsedTid)
+                            ? parsedTid
+                            : TryParseParentTerritoryId(file);
+                        if (candTid == jobTerritoryId)
+                        {
+                            if (!string.IsNullOrWhiteSpace(jobStem)
+                                && (string.Equals(fileStem, jobStem, StringComparison.OrdinalIgnoreCase)
+                                    || string.Equals(candidateId, jobStem, StringComparison.OrdinalIgnoreCase)))
+                            {
+                                territorySlugFallback ??= Path.GetFullPath(file);
+                            }
+                            else
+                            {
+                                territoryOnlyFallback ??= Path.GetFullPath(file);
+                            }
+                        }
+                    }
                 }
                 catch
                 {
@@ -196,7 +392,7 @@ internal sealed class StudioWorkspaceDiscovery
             }
         }
 
-        return null;
+        return territorySlugFallback ?? territoryOnlyFallback;
     }
 
     /// <summary>判断副本时间轴与职业时间轴是否指向同一 <c>encounterId</c>。</summary>
@@ -345,6 +541,8 @@ internal sealed class StudioWorkspaceDiscovery
                 acrId = acrEl.GetString();
             if (root.TryGetProperty("encounterId", out var encEl) && encEl.ValueKind == JsonValueKind.String)
                 encounterId = encEl.GetString();
+            if (root.TryGetProperty("territoryId", out var tidEl) && tidEl.ValueKind == JsonValueKind.Number && tidEl.TryGetUInt32(out var tid))
+                territoryId = tid;
             if (root.TryGetProperty("title", out var titleEl) && titleEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(titleEl.GetString()))
                 name = titleEl.GetString()!;
             else if (acrId is not null && encounterId is not null)
@@ -461,7 +659,7 @@ internal sealed class StudioWorkspaceDiscovery
         }
     }
 
-    private static (string? AcrId, string? EncounterId, List<string> ScriptPaths) TryInspectJob(string json)
+    internal static (string? AcrId, string? EncounterId, List<string> ScriptPaths) TryInspectJob(string json)
     {
         var scripts = new List<string>();
         try
@@ -574,9 +772,15 @@ internal sealed class StudioWorkspaceDiscovery
 
     private static uint? TryParseAncestorTerritoryId(string filePath)
     {
-        var acrDir = Path.GetDirectoryName(filePath);
-        var territoryDir = acrDir is null ? null : Path.GetFileName(Path.GetDirectoryName(acrDir) ?? string.Empty);
-        return uint.TryParse(territoryDir, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tid) ? tid : null;
+        var dir = Path.GetDirectoryName(filePath);
+        for (var i = 0; i < 2 && !string.IsNullOrEmpty(dir); i++)
+        {
+            var seg = Path.GetFileName(dir);
+            if (uint.TryParse(seg, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tid))
+                return tid;
+            dir = Path.GetDirectoryName(dir);
+        }
+        return null;
     }
 
     private static string StripCompoundExtension(string filePath, string suffix)

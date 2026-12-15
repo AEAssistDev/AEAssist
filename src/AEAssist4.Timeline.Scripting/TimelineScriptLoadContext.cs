@@ -8,7 +8,7 @@ namespace AEAssist4.Timeline.Scripting;
 /// <summary>
 /// 可回收的时间轴脚本隔离加载上下文：
 /// 仅共享宿主当前已加载的 <c>AEAssist4.CombatRoutine.Contracts</c> 与 <c>AEAssist4.Jobs</c>，
-/// 保证跨 ALC 的 <see cref="ITimelineScript"/> 接口类型身份一致；其余运行时程序集交回默认上下文，卸载时可被 GC 完整回收。
+/// 保证跨 ALC 的 <see cref="ITimelineJobScript"/> 接口类型身份一致；其余运行时程序集交回默认上下文，卸载时可被 GC 完整回收。
 /// </summary>
 public sealed class TimelineScriptLoadContext : AssemblyLoadContext
 {
@@ -22,7 +22,7 @@ public sealed class TimelineScriptLoadContext : AssemblyLoadContext
     protected override Assembly? Load(AssemblyName assemblyName)
     {
         if (string.Equals(assemblyName.Name, "AEAssist4.CombatRoutine.Contracts", StringComparison.Ordinal))
-            return typeof(ITimelineScript).Assembly;
+            return typeof(ITimelineJobScript).Assembly;
 
         if (string.Equals(assemblyName.Name, "AEAssist4.Jobs", StringComparison.Ordinal))
             return typeof(IJobDefinition).Assembly;

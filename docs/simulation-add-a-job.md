@@ -42,7 +42,7 @@ src/AEAssist4.Jobs/<Job>/
 - `TryReadGauge(IJobGaugeSource, out JobGaugePayload)`：从宿主原始量谱构造本职业 `JobGaugePayload`。
 - `GaugeBounds`：按官方技能表声明 `JobGaugeBound(FieldId, Field, Max)` 供钳位诊断使用。
 - `CreateProbeTracker()`：返回本职业 `IJobProbeTracker`（每个探针独立实例）；使用 `JobProbeLines` 拼装行首与通用字段，不自造分隔符；`gauge` 行若已由 tracker 输出则宿主不重复补打。
-- `TryReadTimelineField`：按不透明字段名回答时间轴 `jobGauge` 条件。
+- `TryReadTimelineField`：按字段名从量谱载荷读取整数值（供钳位诊断回退与职业契约测试使用）。
 - `StatsDebugFields`：暴露调试面板 `stats` section 附加字段。
 - `TankStance`：坦克职业返回 `(ActionId, StatusId)` 供框架统一自动盾姿使用，非坦克保持默认 `null`。
 
@@ -63,7 +63,7 @@ src/AEAssist4.Jobs/<Job>/
 | 覆盖面 | 建议位置 |
 |---|---|
 | 世界动作/威力/量谱结算与多世界隔离 | `acr/test/AEAssist4.CombatRoutine.AcrTests/World/` |
-| 探针行与时间轴 `jobGauge` 字段 | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
+| 探针行与 `TryReadTimelineField` 字段读取 | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
 | 真机量谱映射 | `test/AEAssist4.CombatRoutine.Tests/Contracts/JobGaugeMappingTests.cs` |
 | 事实哈希一致性 | `acr/test/AEAssist4.CombatRoutine.AcrTests/` |
 

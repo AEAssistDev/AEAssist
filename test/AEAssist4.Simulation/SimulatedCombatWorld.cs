@@ -38,8 +38,11 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     /// 不纳入技能规格与 <c>MechanicsProfileHash</c>，公开供离线模型与测试对齐。
     /// </summary>
     public const long StatusLandDelayMs = 300;
-    // 事件来源的序号在帧里的固定位次；模拟器只有一个事件来源。
+    // 事件来源的序号在帧里的固定位次；1=玩家动作序号，2=世界战斗事件（NPC 读条/效果/状态变化）。
     private const ushort ActionSequenceEventOrdinal = 1;
+    private const ushort WorldCombatEventOrdinal = 2;
+    private const int PendingFrameEventCapacity = 256;
+    private const int MaxNpcCasts = 32;
 
     private readonly VirtualClock _clock = new();
     private readonly SimEntity[] _entities = new SimEntity[EntityCapacity];
@@ -141,6 +144,12 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private bool _sequenceInitialized;
     private ushort _observedSequence;
     private CombatEvent? _pendingAction;
+    private CombatEvent[] _pendingFrameEvents = new CombatEvent[PendingFrameEventCapacity];
+    private int _pendingFrameEventCount;
+    private ulong _worldCombatEventSequence;
+    private readonly NpcCastRuntime[] _npcCasts = new NpcCastRuntime[MaxNpcCasts];
+    private int _npcCastCount;
+    private int _npcCastGeneration;
     // 这一场的运气脚本（鹰眼 / 诗心）。null = 没声明 → 世界按内置确定性节拍跑。
     // 它是声明输入，不属于量谱状态：`Setup.cs` 的 `DeclareProcScript` 是唯一写入口，`Reset` 清掉。
     private SimulatedProcScript? _procScript;
@@ -164,6 +173,16 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
         InDeepDungeon = false,
         IsBetweenAreas = false
     };
+
+    private struct NpcCastRuntime
+    {
+        public ulong ActorObjectId;
+        public uint ActionId;
+        public ulong? TargetObjectId;
+        public long RemainingMs;
+        public int Generation;
+        public bool EmitActionEffect;
+    }
 }
 
 // 世界里的一个实体：帧里那份快照 + 一个显示名。

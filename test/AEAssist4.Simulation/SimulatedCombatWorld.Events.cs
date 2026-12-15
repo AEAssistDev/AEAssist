@@ -162,6 +162,13 @@ public sealed partial class SimulatedCombatWorld
         _lastBatchSize = batch;
         if (_events.TryPeek(out var leftover) && leftover.TimeMs <= now)
             throw new InvalidOperationException($"同一时刻的事件批处理没有收敛：{leftover.Kind} @ {leftover.TimeMs}");
+        if (_schedule.Timeline.PhaseGraph is { } graph && _phaseIndex >= 0)
+        {
+            AdvancePhaseGraph(graph, now);
+            var window = _schedule.WindowAt(now) | ActivePhaseGlobalWindowAt(now);
+            if (window != _window)
+                ApplyWindow(window);
+        }
         return true;
     }
 
@@ -186,6 +193,9 @@ public sealed partial class SimulatedCombatWorld
                 break;
             case WorldEventKind.CastComplete:
                 HandleCastComplete(value);
+                break;
+            case WorldEventKind.NpcCastComplete:
+                HandleNpcCastComplete(value);
                 break;
             case WorldEventKind.StatusLand:
                 HandleStatusLand(value);
@@ -411,11 +421,237 @@ public sealed partial class SimulatedCombatWorld
 
     private void RemoveStatusAt(int index)
     {
-        if (_statuses[index].TargetObjectId == _player.ObjectId)
-            _gaugeModel?.OnPlayerStatusRemoved(_statuses[index].StatusId, EffectivePlayerLevel);
+        var removed = _statuses[index];
+        if (removed.TargetObjectId == _player.ObjectId)
+            _gaugeModel?.OnPlayerStatusRemoved(removed.StatusId, EffectivePlayerLevel);
+        if (removed.SourceObjectId != _player.ObjectId || removed.TargetObjectId != _player.ObjectId)
+        {
+            EmitFrameEvent(
+                CombatEventKind.StatusRemoved,
+                removed.SourceObjectId ?? 0UL,
+                removed.StatusId,
+                removed.TargetObjectId,
+                removed.Stacks is > 0 ? removed.Stacks.Value : 1u);
+        }
         var count = _statusCount;
         _statusCount = RemoveAtAndCompact(_statuses, count, index);
         RemoveAtAndCompact(_statusRuntimes, count, index);
+    }
+
+    /// <summary>触发 NPC 开始读条，向帧事件流写入 <see cref="CombatEventKind.CastStarted"/>，并在到期后自动结算完成与效果。</summary>
+    public void StartNpcCast(ulong actorObjectId, uint actionId, long castMs, ulong? targetObjectId = null, bool emitActionEffect = true)
+    {
+        if (actorObjectId == 0 || actorObjectId == _player.ObjectId || actionId == 0)
+            throw new ArgumentException("StartNpcCast requires a non-player NPC ObjectId and non-zero actionId.");
+
+        var entityIndex = IndexOfEntity(actorObjectId);
+        if (entityIndex < 0)
+            throw new InvalidOperationException($"NPC entity {actorObjectId} not found.");
+
+        CancelNpcCastInternal(actorObjectId, emitEvent: true);
+
+        var snapshot = _entities[entityIndex].Snapshot;
+        if (castMs <= 0)
+        {
+            EmitFrameEvent(CombatEventKind.CastStarted, actorObjectId, actionId, targetObjectId);
+            EmitFrameEvent(CombatEventKind.CastFinished, actorObjectId, actionId, targetObjectId);
+            if (emitActionEffect)
+                EmitFrameEvent(CombatEventKind.ActionEffect, actorObjectId, actionId, targetObjectId);
+            return;
+        }
+
+        _entities[entityIndex] = _entities[entityIndex] with
+        {
+            Snapshot = snapshot with
+            {
+                IsCasting = true,
+                CastActionId = actionId,
+                CastRemainingMs = castMs,
+                CastTargetObjectId = targetObjectId
+            }
+        };
+
+        var generation = ++_npcCastGeneration;
+        if (_npcCastCount >= _npcCasts.Length)
+            throw new InvalidOperationException("NPC cast table is full.");
+        _npcCasts[_npcCastCount++] = new NpcCastRuntime
+        {
+            ActorObjectId = actorObjectId,
+            ActionId = actionId,
+            TargetObjectId = targetObjectId,
+            RemainingMs = castMs,
+            Generation = generation,
+            EmitActionEffect = emitActionEffect
+        };
+
+        EmitFrameEvent(CombatEventKind.CastStarted, actorObjectId, actionId, targetObjectId);
+        Enqueue(WorldEventKind.NpcCastComplete, _clock.ElapsedMs + castMs, generation);
+    }
+
+    /// <summary>取消 NPC 正在进行的读条并写入 <see cref="CombatEventKind.CastCancelled"/>。</summary>
+    public bool CancelNpcCast(ulong actorObjectId) => CancelNpcCastInternal(actorObjectId, emitEvent: true);
+
+    /// <summary>直接向帧事件流写入一条 NPC 技能效果事件（<see cref="CombatEventKind.ActionEffect"/>）。</summary>
+    public void EmitNpcActionEffect(ulong actorObjectId, uint actionId, ulong? targetObjectId = null, uint auxiliaryValue = 0)
+        => EmitFrameEvent(CombatEventKind.ActionEffect, actorObjectId, actionId, targetObjectId, auxiliaryValue);
+
+    /// <summary>为指定目标施加或刷新 NPC 状态，同步写入 <see cref="CombatEventKind.StatusApplied"/> 并按需排入到期事件。</summary>
+    public void ApplyNpcStatus(ulong targetObjectId, uint statusId, ulong? sourceObjectId = null, long? durationMs = null, byte? stacks = null)
+    {
+        if (statusId == 0)
+            throw new ArgumentOutOfRangeException(nameof(statusId), statusId, "StatusId must be non-zero.");
+
+        var instanceId = ++_nextStatusInstance;
+        var index = IndexOfStatus(_statuses, _statusCount, targetObjectId, statusId);
+        var expiresAtMs = durationMs is { } d ? _clock.ElapsedMs + Math.Max(0, d) : -1;
+        var auxStacks = stacks is > 0 ? (uint)stacks.Value : 1u;
+
+        if (index >= 0)
+        {
+            _statuses[index] = _statuses[index] with
+            {
+                SourceObjectId = sourceObjectId,
+                RemainingMs = durationMs,
+                Stacks = stacks
+            };
+            _statusRuntimes[index] = StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId };
+            RecordStatusChange(DiagnosticStatusChange.Refreshed, statusId, targetObjectId, durationMs);
+            EmitFrameEvent(CombatEventKind.StatusApplied, sourceObjectId ?? 0UL, statusId, targetObjectId, auxStacks);
+            ScheduleStatusEvents(index);
+            return;
+        }
+
+        if (_statusCount >= _statuses.Length)
+            return;
+        _statusRuntimes[_statusCount] = StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId };
+        _statuses[_statusCount++] = new StatusSnapshot(targetObjectId, statusId, sourceObjectId, durationMs, stacks);
+        RecordStatusChange(DiagnosticStatusChange.Applied, statusId, targetObjectId, durationMs);
+        EmitFrameEvent(CombatEventKind.StatusApplied, sourceObjectId ?? 0UL, statusId, targetObjectId, auxStacks);
+        ScheduleStatusEvents(_statusCount - 1);
+    }
+
+    /// <summary>移除指定目标上的状态并写入 <see cref="CombatEventKind.StatusRemoved"/>。</summary>
+    public bool RemoveNpcStatus(ulong targetObjectId, uint statusId)
+    {
+        var index = IndexOfStatus(_statuses, _statusCount, targetObjectId, statusId);
+        if (index < 0)
+            return false;
+        var removed = _statuses[index];
+        RecordStatusChange(DiagnosticStatusChange.Removed, removed.StatusId, removed.TargetObjectId, remainingMs: null);
+        if (removed.SourceObjectId == _player.ObjectId && removed.TargetObjectId == _player.ObjectId)
+        {
+            EmitFrameEvent(
+                CombatEventKind.StatusRemoved,
+                removed.SourceObjectId ?? 0UL,
+                removed.StatusId,
+                removed.TargetObjectId,
+                removed.Stacks is > 0 ? removed.Stacks.Value : 1u);
+        }
+        RemoveStatusAt(index);
+        return true;
+    }
+
+    private void AdvanceNpcCasts(long deltaMs)
+    {
+        for (var index = _npcCastCount - 1; index >= 0; index--)
+        {
+            ref var cast = ref _npcCasts[index];
+            var entityIndex = IndexOfEntity(cast.ActorObjectId);
+            if (entityIndex < 0 || _entities[entityIndex].Snapshot.IsDead == true)
+            {
+                EmitFrameEvent(CombatEventKind.CastCancelled, cast.ActorObjectId, cast.ActionId, cast.TargetObjectId);
+                if (entityIndex >= 0)
+                    ClearEntityCastState(entityIndex);
+                _npcCastCount = RemoveAtAndCompact(_npcCasts, _npcCastCount, index);
+                continue;
+            }
+
+            cast.RemainingMs = Math.Max(0, cast.RemainingMs - deltaMs);
+            var snapshot = _entities[entityIndex].Snapshot;
+            _entities[entityIndex] = _entities[entityIndex] with
+            {
+                Snapshot = snapshot with { CastRemainingMs = cast.RemainingMs }
+            };
+        }
+    }
+
+    private void HandleNpcCastComplete(in WorldEvent value)
+    {
+        var generation = value.SourceOrdinal;
+        var found = -1;
+        for (var index = 0; index < _npcCastCount; index++)
+        {
+            if (_npcCasts[index].Generation == generation)
+            {
+                found = index;
+                break;
+            }
+        }
+        if (found < 0)
+            return;
+
+        var cast = _npcCasts[found];
+        _npcCastCount = RemoveAtAndCompact(_npcCasts, _npcCastCount, found);
+
+        var entityIndex = IndexOfEntity(cast.ActorObjectId);
+        if (entityIndex < 0 || _entities[entityIndex].Snapshot.IsDead == true)
+        {
+            EmitFrameEvent(CombatEventKind.CastCancelled, cast.ActorObjectId, cast.ActionId, cast.TargetObjectId);
+            if (entityIndex >= 0)
+                ClearEntityCastState(entityIndex);
+            return;
+        }
+
+        ClearEntityCastState(entityIndex);
+        EmitFrameEvent(CombatEventKind.CastFinished, cast.ActorObjectId, cast.ActionId, cast.TargetObjectId);
+        if (cast.EmitActionEffect)
+            EmitFrameEvent(CombatEventKind.ActionEffect, cast.ActorObjectId, cast.ActionId, cast.TargetObjectId);
+    }
+
+    private bool CancelNpcCastInternal(ulong actorObjectId, bool emitEvent)
+    {
+        var cancelled = false;
+        for (var index = _npcCastCount - 1; index >= 0; index--)
+        {
+            if (_npcCasts[index].ActorObjectId != actorObjectId)
+                continue;
+            var cast = _npcCasts[index];
+            _npcCastCount = RemoveAtAndCompact(_npcCasts, _npcCastCount, index);
+            if (emitEvent)
+                EmitFrameEvent(CombatEventKind.CastCancelled, cast.ActorObjectId, cast.ActionId, cast.TargetObjectId);
+            cancelled = true;
+        }
+
+        var entityIndex = IndexOfEntity(actorObjectId);
+        if (entityIndex >= 0 && _entities[entityIndex].Snapshot.IsCasting == true)
+            ClearEntityCastState(entityIndex);
+
+        return cancelled;
+    }
+
+    private void ClearEntityCastState(int entityIndex)
+    {
+        var snapshot = _entities[entityIndex].Snapshot;
+        _entities[entityIndex] = _entities[entityIndex] with
+        {
+            Snapshot = snapshot with
+            {
+                IsCasting = false,
+                CastActionId = null,
+                CastRemainingMs = null,
+                CastTargetObjectId = null
+            }
+        };
+    }
+
+    private int IndexOfEntity(ulong objectId)
+    {
+        for (var index = 0; index < _entityCount; index++)
+        {
+            if (_entities[index].Snapshot.ObjectId == objectId)
+                return index;
+        }
+        return -1;
     }
 
     private void HandleDotTick(in WorldEvent value)

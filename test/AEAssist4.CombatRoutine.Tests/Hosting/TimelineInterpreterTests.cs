@@ -1,683 +1,642 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Scripting;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 时间轴树解释器的行为回归网：顺序推进、等待与边沿、并行两种完成策略、循环与防自旋、
-// 帧时钟延迟、暂停不重放、变量读写、发布拒绝与 run 生命周期。
+/// <summary>
+/// 阶段感知时间轴执行引擎回归网：
+/// 覆盖 <c>OnMechanic</c> 半开窗口与不补放、<c>OnPhaseEnter</c>/<c>AtPhaseTime</c>/<c>OnPhaseFrame</c>、
+/// <c>OnStatusApplied</c> 四作用域隔离与边沿重臂、<c>OnBossCast</c>/<c>OnCombatEvent</c> 计数、
+/// <c>DeclareFlag</c>/<c>DeclareInt</c> 与 <see cref="RotationFactStore"/> 隔离、静态爆发窗、暂停不补放、
+/// 原子发布与稳态零堆分配。
+/// </summary>
 public sealed class TimelineInterpreterTests
 {
-    // 逐帧复用一个夹具：run 状态要跨帧才看得出来，每帧新建会把状态丢掉。
     private readonly HeadlessCombatHarness _harness = new();
 
     [Fact]
-    public void SequenceRunsConsecutiveActionsInTheSameFrame()
+    public void OnMechanicResolvesAllThreeOverloadsAndUsesHalfOpenWindowWithoutLateReplay()
     {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace MechScripts;
+
+            public sealed class MechanicWindowScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    // 10_000 - 2_000 = 8_000, window = [8_000, 10_000)
+                    plan.OnMechanic("rw-1", TimelineAnchor.Start, leadMs: 2000, windowMs: 2000).UseCommand("cmd.rw");
+                    // impact = 15_000 + 3_000 = 18_000, lead = 1_000 -> 17_000, window = [17_000, 18_000)
+                    plan.OnMechanic("p1", "tb-1", TimelineAnchor.Impact, leadMs: 1000, windowMs: 1000).UseCommand("cmd.tb");
+                    // 2nd occurrence of 20002 at 30_000 -> [28_000, 29_000)
+                    plan.OnMechanic("p1", 20002u, occurrence: 2, TimelineAnchor.Start, leadMs: 2000, windowMs: 1000).UseCommand("cmd.aoe2");
+                }
+            }
+            """;
+
+        var schedule = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [],
+            new TimelinePhaseGraph("p1",
             [
-                Action(new NamedCommandInvocationAction("first")),
-                Action(new NamedCommandInvocationAction("second"))
-            ]));
-
-        Assert.Equal(["first", "second"], Names(Frame(timeline)));
-        Assert.Empty(Frame(timeline));
-    }
-
-    [Fact]
-    public void WaitBlocksTheRestOfTheSequenceUntilTheConditionHolds()
-    {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(Territory(2)),
-                Action(new NamedCommandInvocationAction("after"))
-            ]));
-
-        Assert.Empty(Frame(timeline));
-        Assert.Empty(Frame(timeline));
-        Assert.Equal(["after"], Names(Frame(timeline, territoryId: 2)));
-    }
-
-    [Fact]
-    public void WaitIsLevelTriggeredSoALoopFiresOncePerFrameWhileTrue()
-    {
-        // 无限循环 + 恒真等待 = WhileTrue 语义：条件成立期间每帧恰好派发一次。
-        var timeline = Loaded(
-            new TimelineLoopNode(0,
-            [
-                new TimelineWaitNode(new TimelineConstantCondition(TimelineTruth.True)),
-                Action(new NamedCommandInvocationAction("tick"))
-            ]));
-
-        Assert.Equal(["tick"], Names(Frame(timeline)));
-        Assert.Equal(["tick"], Names(Frame(timeline)));
-    }
-
-    [Fact]
-    public void RiseEdgeNeedsTheConditionToHaveBeenFalseFirst()
-    {
-        // "先见假、再见真"：上升沿要的是一次真变化，起手就为真时不该触发。
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(new TimelineNotCondition(Territory(2))),
-                new TimelineWaitNode(Territory(2)),
-                Action(new NamedCommandInvocationAction("rose"))
-            ]));
-
-        // 起手条件就为真：必须先见到它为假。
-        Assert.Empty(Frame(timeline, territoryId: 2));
-        Assert.Empty(Frame(timeline));
-        Assert.Equal(["rose"], Names(Frame(timeline, territoryId: 2)));
-    }
-
-    [Fact]
-    public void ParallelWaitAllCompletesOnlyAfterEveryBranch()
-    {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineParallelNode(TimelineParallelMode.WaitAll,
+                new TimelinePhase("p1", "Phase 1", null, [],
                 [
-                    new TimelineSequenceNode(
-                    [
-                        new TimelineWaitNode(Territory(2)),
-                        Action(new NamedCommandInvocationAction("left"))
-                    ]),
-                    Action(new NamedCommandInvocationAction("right"))
-                ]),
-                Action(new NamedCommandInvocationAction("after"))
+                    new TimelineEncounterEvent("rw-1", 10_000, 20001, "Raidwide", 3000, 3000, TimelineEncounterEventKind.Raidwide, TimelineDamageType.Magical, TimelineEventSeverity.High, "p1"),
+                    new TimelineEncounterEvent("tb-1", 15_000, 20002, "Buster 1", 3000, 3000, TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p1"),
+                    new TimelineEncounterEvent("aoe-2", 30_000, 20002, "Buster 2", 3000, 3000, TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High, "p1"),
+                ], [], []),
             ]));
 
-        // 右分支同帧完成、左分支还在等 → 整体没完成，"after" 不该出现。
-        Assert.Equal(["right"], Names(Frame(timeline)));
-        Assert.Equal(["left", "after"], Names(Frame(timeline, territoryId: 2)));
+        using var compiled = CompileScript(source, out var plan, schedule);
+        var interpreter = Publish(compiled, plan, schedule);
+
+        // 7_999ms: rw-1 尚未到窗口
+        Assert.Empty(Names(TickAt(interpreter, 1000)));
+        Assert.Empty(Names(TickAt(interpreter, 8999)));
+
+        // 8_000ms (now=9000): rw-1 命中并仅触发一次
+        Assert.Equal(["cmd.rw"], Names(TickAt(interpreter, 9000)));
+        Assert.Empty(Names(TickAt(interpreter, 9500)));
+
+        // 直接跳过 tb-1 窗口 [17_000, 18_000) 到 19_000ms (now=20_000): 绝不迟到补放
+        Assert.Empty(Names(TickAt(interpreter, 20_000)));
+
+        // 28_000ms (now=29_000): aoe-2 第 2 次出现命中
+        Assert.Equal(["cmd.aoe2"], Names(TickAt(interpreter, 29_000)));
+        Assert.Empty(Names(TickAt(interpreter, 29_500)));
     }
 
     [Fact]
-    public void ParallelFirstWinsDropsTheLosingBranch()
+    public void PhaseEnterPhaseTimeAndPhaseFrameRespectVisitAndPollSemantics()
     {
-        var timeline = Loaded(
-            new TimelineParallelNode(TimelineParallelMode.FirstWins,
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace PhaseFlowScripts;
+
+            public sealed class PhaseFlowScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1", "p2");
+                    plan.DeclareInt("pollCalls", 0);
+                    plan.OnPhaseEnter("p1").UseCommand("enter.p1");
+                    plan.OnPhaseEnter("p2").UseCommand("enter.p2");
+                    plan.AtPhaseTime("p1", 500, windowMs: 500).Poll(PollUntilReady);
+                    plan.OnPhaseFrame("p2").UseCommand("frame.p2");
+                }
+
+                private static bool PollUntilReady(in CombatFrame frame, ITimelineJobContext context)
+                {
+                    var calls = context.GetInt("pollCalls") + 1;
+                    context.SetInt("pollCalls", calls);
+                    if (calls < 2)
+                        return false;
+                    context.InvokeCommand("poll.done");
+                    return true;
+                }
+            }
+            """;
+
+        var schedule = new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [],
+            new TimelinePhaseGraph("p1",
             [
-                new TimelineSequenceNode(
-                [
-                    new TimelineWaitNode(Territory(2)),
-                    Action(new NamedCommandInvocationAction("slow"))
-                ]),
-                new TimelineSequenceNode(
-                [
-                    new TimelineDelayNode(0),
-                    Action(new NamedCommandInvocationAction("fast"))
-                ])
+                new TimelinePhase("p1", "P1", null, [], [], [new("p2", TimelinePhaseTrigger.Time(1200))], []),
+                new TimelinePhase("p2", "P2", null, [], [], [new("p1", TimelinePhaseTrigger.Time(300))], [], reentrant: true),
             ]));
 
-        Assert.Equal(["fast"], Names(Frame(timeline)));
-        // 赢家已定，慢分支作废：它的条件之后再成立也不派发。
-        Assert.Empty(Frame(timeline, territoryId: 2));
+        using var compiled = CompileScript(source, out var plan, schedule);
+        using var host = CreateHost(compiled, plan, schedule, "enter.p1", "enter.p2", "poll.done", "frame.p2");
+        var interpreter = Publish(compiled, plan, schedule);
+
+        // 倒计时期间不触发任何阶段动作
+        Assert.Empty(TickCountdown(interpreter, 500, 3000, host));
+
+        // 进战进入 p1 (elapsed=0)
+        Assert.Equal(["enter.p1"], TickWithHost(interpreter, 1000, host));
+        Assert.Empty(TickWithHost(interpreter, 1499, host));
+
+        // 500ms: 首次轮询返回 false
+        Assert.Empty(TickWithHost(interpreter, 1500, host));
+        Assert.Equal(1L, interpreter.Variables["pollCalls"].Int64);
+
+        // 600ms: 第二次轮询返回 true 并触发 poll.done
+        Assert.Equal(["poll.done"], TickWithHost(interpreter, 1600, host));
+        Assert.Equal(2L, interpreter.Variables["pollCalls"].Int64);
+
+        // 已完成本次访问的 Poll，不再重复调用
+        Assert.Empty(TickWithHost(interpreter, 1700, host));
+        Assert.Equal(2L, interpreter.Variables["pollCalls"].Int64);
+
+        // 1200ms (now=2200): 转入 p2，触发 OnPhaseEnter("p2") 与 OnPhaseFrame("p2")
+        Assert.Equal(["enter.p2", "frame.p2"], TickWithHost(interpreter, 2200, host));
+        Assert.Equal(["frame.p2"], TickWithHost(interpreter, 2300, host));
+
+        // 300ms in p2 (now=2500): 重入 p1，enter.p1 再次触发
+        Assert.Equal(["enter.p1"], TickWithHost(interpreter, 2500, host));
     }
 
     [Fact]
-    public void DelayWaitsOnTheFrameClock()
+    public void OnStatusAppliedIsolatesScopesThresholdsAndRearmsOnEdge()
     {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineDelayNode(1_000),
-                Action(new NamedCommandInvocationAction("delayed"))
-            ]));
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
 
-        Assert.Empty(Frame(timeline, nowMs: 100));
-        Assert.Empty(Frame(timeline, nowMs: 1_099));
-        Assert.Equal(["delayed"], Names(Frame(timeline, nowMs: 1_100)));
+            namespace StatusScripts;
+
+            public sealed class StatusScopeScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("global");
+                    plan.OnStatusApplied("global", 101u, TimelineStatusScope.Player, minStacks: 2, minRemainingMs: 3000).UseCommand("cmd.player");
+                    plan.OnStatusApplied("global", 102u, TimelineStatusScope.CurrentTarget).UseCommand("cmd.target");
+                    plan.OnStatusApplied("global", 103u, TimelineStatusScope.Boss).UseCommand("cmd.boss");
+                    plan.OnStatusApplied("global", 104u, TimelineStatusScope.AnyParty).UseCommand("cmd.party");
+                }
+            }
+            """;
+
+        using var compiled = CompileScript(source, out var plan);
+        var interpreter = Publish(compiled, plan);
+
+        _harness.Entities.Clear();
+        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
+        _harness.Entities.Add(new EntitySnapshot(20, 200, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = false });
+        _harness.Party.Clear();
+        _harness.Party.Add(new PartyMemberSnapshot(2, 2, JobId.WhiteMage, 100, 100, 100, 1000, 1000, false));
+        _harness.CurrentTarget = new CurrentTargetSnapshot(20);
+
+        // 非玩家身上的 101、非 Boss 身上的 103、层数/剩余时间不足的 101 均不得误触发
+        _harness.Statuses.Clear();
+        _harness.Statuses.Add(new StatusSnapshot(20, 101u, 1, 5000, Stacks: 3));
+        _harness.Statuses.Add(new StatusSnapshot(1, 101u, 1, 2000, Stacks: 2));
+        _harness.Statuses.Add(new StatusSnapshot(20, 103u, 1, 5000, Stacks: 1));
+        Assert.Empty(Names(TickAt(interpreter, 1000)));
+
+        // 四个作用域同时精确满足条件 -> 全部触发一次
+        _harness.Statuses.Clear();
+        _harness.Statuses.Add(new StatusSnapshot(1, 101u, 1, 4000, Stacks: 2));
+        _harness.Statuses.Add(new StatusSnapshot(20, 102u, 1, 4000, Stacks: 1));
+        _harness.Statuses.Add(new StatusSnapshot(10, 103u, 1, 4000, Stacks: 1));
+        _harness.Statuses.Add(new StatusSnapshot(2, 104u, 1, 4000, Stacks: 1));
+        Assert.Equal(["cmd.player", "cmd.target", "cmd.boss", "cmd.party"], Names(TickAt(interpreter, 1100)));
+
+        // 持续存在 -> 上升沿不再重复触发
+        Assert.Empty(Names(TickAt(interpreter, 1200)));
+
+        // 玩家 101 消失后再重新获得 -> 重新触发 cmd.player
+        _harness.Statuses.RemoveAt(0);
+        Assert.Empty(Names(TickAt(interpreter, 1300)));
+        _harness.Statuses.Add(new StatusSnapshot(1, 101u, 1, 5000, Stacks: 2));
+        Assert.Equal(["cmd.player"], Names(TickAt(interpreter, 1400)));
     }
 
     [Fact]
-    public void AFiniteLoopBurnsNoFrameWhenItsDelayHasAlreadyElapsed()
+    public void OnBossCastAndOnCombatEventRespectStagesOccurrencesAndActorFilter()
     {
-        // 一个 delay(0) 的三轮循环在同一帧里跑完：delay 的判定是"进入该节点之后经过指定毫秒"，
-        // 0 毫秒在第一轮就已经满足，第 2、3 轮没有理由再各等一帧。
-        var timeline = Loaded(
-            new TimelineLoopNode(3,
-            [
-                new TimelineDelayNode(0),
-                Action(new NamedCommandInvocationAction("round"))
-            ]));
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
 
-        // 同一帧内派发三次且在同一次 Tick 完成，不被同帧前一次触发的标记挡下。
-        Assert.Equal(["round", "round", "round"], Names(Frame(timeline)));
+            namespace CastEventScripts;
 
-        // 三轮已经走完：下一帧什么都不再派发。这条是"一帧跑完"的另一半——只看第一帧的
-        // 三个动作，分不出"三轮都在这一帧"与"这一帧一轮、后面还有两轮没跑"。
-        Assert.Empty(Frame(timeline));
+            public sealed class CastAndEventScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    plan.OnBossCast("p1", 5001u, TimelineCastStage.Start, occurrence: 2).UseCommand("cast.start.2");
+                    plan.OnBossCast("p1", 5001u, TimelineCastStage.Finish, occurrence: 0).UseCommand("cast.finish.all");
+                    plan.OnCombatEvent("p1", CombatEventKind.MapEffect, actionId: 0x00020001u, occurrence: 1).UseCommand("map.once");
+                    plan.OnCombatEvent("p1", CombatEventKind.Headmarker, actionId: 139u, actorDataId: 100u, occurrence: 0).UseCommand("hm.boss");
+                }
+            }
+            """;
+
+        var schedule = new TimelineSchedule(
+            60_000, [], [], [], [], [],
+            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "P1", null, [], [], [], [])]));
+
+        using var compiled = CompileScript(source, out var plan, schedule);
+        var interpreter = Publish(compiled, plan, schedule);
+
+        _harness.Entities.Clear();
+        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, true, 5001u, 2000, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
+        _harness.Entities.Add(new EntitySnapshot(20, 200, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, true, 5001u, 2000, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = false });
+
+        // Frame 1: Boss 第 1 次开始读条（小怪读条必须被忽略），MapEffect 命中
+        _harness.Events.Clear();
+        _harness.Events.Add(new CombatEvent(CombatEventKind.MapEffect, 0, 0x00020001u, 1000, 1, 1));
+        _harness.Events.Add(new CombatEvent(CombatEventKind.Headmarker, 20, 139u, 1000, 1, 2)); // actorDataId=200 不匹配 100
+        Assert.Equal(["map.once"], Names(TickAt(interpreter, 1000)));
+
+        // Frame 2: Boss 仍在读条 5001 -> 不会重复计为第 2 次；重复 MapEffect 也不再触发 occurrence=1
+        _harness.Events.Clear();
+        _harness.Events.Add(new CombatEvent(CombatEventKind.MapEffect, 0, 0x00020001u, 1100, 1, 3));
+        Assert.Empty(Names(TickAt(interpreter, 1100)));
+
+        // Frame 3: CastFinished + Headmarker on Boss(10)
+        _harness.Entities[0] = _harness.Entities[0] with { IsCasting = false, CastActionId = null };
+        _harness.Events.Clear();
+        _harness.Events.Add(new CombatEvent(CombatEventKind.CastFinished, 10, 5001u, 1200, 1, 4));
+        _harness.Events.Add(new CombatEvent(CombatEventKind.Headmarker, 10, 139u, 1200, 1, 5));
+        Assert.Equal(["cast.finish.all", "hm.boss"], Names(TickAt(interpreter, 1200)));
+
+        // Frame 4: Boss 第 2 次开始读条 5001 -> 命中 occurrence=2
+        _harness.Entities[0] = _harness.Entities[0] with { IsCasting = true, CastActionId = 5001u };
+        _harness.Events.Clear();
+        Assert.Equal(["cast.start.2"], Names(TickAt(interpreter, 1300)));
     }
 
     [Fact]
-    public void EveryRoundOfAFiniteLoopWaitsItsOwnDelay()
+    public void FlagsIntsBurstWindowsAndFactsSyncAndResetAcrossRuns()
     {
-        // delay 每轮独立按指定毫秒阻塞；前一轮到点当帧翻进下一轮，下一轮从该帧时刻起算。
-        var timeline = Loaded(
-            new TimelineLoopNode(3,
-            [
-                new TimelineDelayNode(50),
-                Action(new NamedCommandInvocationAction("round"))
-            ]));
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
 
-        Assert.Empty(Frame(timeline, nowMs: 100));                     // 第 1 轮：进入 delay，截止 150
-        Assert.Equal(["round"], Names(Frame(timeline, nowMs: 150)));    // 第 1 轮到点，同帧翻进第 2 轮
-        Assert.Empty(Frame(timeline, nowMs: 199));                     // 第 2 轮：截止 200，还差 1ms
-        Assert.Equal(["round"], Names(Frame(timeline, nowMs: 200)));    // 第 2 轮到点，同帧翻进第 3 轮
-        Assert.Empty(Frame(timeline, nowMs: 249));                     // 第 3 轮：截止 250
-        Assert.Equal(["round"], Names(Frame(timeline, nowMs: 250)));    // 第 3 轮到点
-        Assert.Empty(Frame(timeline, nowMs: 400));                     // 三轮走完
-    }
+            namespace StateScripts;
 
-    [Fact]
-    public void AnInfiniteDelayLoopNeverReentersItsDelayWithinOneFrame()
-    {
-        // 重入守卫：翻轮放行仅限有限循环；无限循环 `loop(0)[delay 0]` 每帧只跑一轮（并受 `TimelineLimits.MaxStepsPerFrame` 兜底防自旋）。
-        var timeline = Loaded(
-            new TimelineLoopNode(0,
-            [
-                new TimelineDelayNode(0),
-                Action(new NamedCommandInvocationAction("tick"))
-            ]));
+            public sealed class StateAndBurstScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    plan.DeclareFlag("rouletteUsed", defaultValue: false);
+                    plan.DeclareInt("step", defaultValue: 7);
+                    plan.HoldBurstWindow("p1", 1000, 2000);
+                    plan.AllowBurstWindow("p1", 1500, 2500);
+                    plan.OnPhaseEnter("p1").Run(OnEnter);
+                    plan.OnPhaseFrame("p1").Run(OnFrame);
+                }
 
-        var frames = 10;
-        for (var frame = 0; frame < frames; frame++)
-            Assert.Equal(["tick"], Names(Frame(timeline)));   // 每一帧恰好一轮
-    }
+                private static void OnEnter(in CombatFrame frame, ITimelineJobContext context)
+                {
+                    if (context.GetFlag("rouletteUsed"))
+                        return;
+                    context.SetFlag("rouletteUsed", true);
+                    context.SetInt("step", context.GetInt("step") + 1);
+                    context.InvokeCommand("armed.once");
+                }
 
-    [Fact]
-    public void ALoopWithoutWaitsDefersDispatchInsteadOfOverflowingTheBuffer()
-    {
-        // 无让步点的有限循环同帧入队所有轮次，超出队列容量时顺延至下一帧而不越界或丢弃。
-        var timeline = Loaded(new TimelineLoopNode(300, [Action(new NamedCommandInvocationAction("tick"))]));
+                private static void OnFrame(in CombatFrame frame, ITimelineJobContext context)
+                {
+                    if (context.TryGetFact("burst.ready", out var val) && val.Bool)
+                        context.InvokeCommand("fact.armed");
+                }
+            }
+            """;
 
-        var dispatched = 0;
-        for (var frame = 0; frame < 5 && dispatched < 300; frame++)
-            dispatched += Frame(timeline).Count;
-        Assert.Equal(300, dispatched);
+        var schedule = new TimelineSchedule(
+            60_000, [], [], [], [], [],
+            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "P1", null, [], [], [], [])]));
+
+        using var compiled = CompileScript(source, out var plan, schedule);
+        using var host = CreateHost(compiled, plan, schedule, "armed.once", "fact.armed");
+        var interpreter = Publish(compiled, plan, schedule);
+        var facts = new RotationFactStore([new RotationFactDeclaration("burst.ready", RotationFactKind.Bool)], interpreter);
+
+        // 第 1 帧 (elapsed=0): OnEnter 设置 Flag=true、Int=8 并同帧立即生效，fact 尚未写入 -> 仅派发 armed.once
+        Assert.Equal(["armed.once"], TickWithHost(interpreter, 1000, host, facts));
+        Assert.True(interpreter.Variables["rouletteUsed"].Bool);
+        Assert.Equal(8L, interpreter.Variables["step"].Int64);
+        Assert.True(facts.TryGet("rouletteUsed", out var mirrorFlag) && mirrorFlag.Bool);
+        Assert.True(facts.TryGet("step", out var mirrorInt) && mirrorInt.Integer == 8L);
+        Assert.False(interpreter.ScopeHoldsBurst);
+
+        // 写入 fact 后下一帧读到；elapsed=1000..1499 命中 HoldBurstWindow
+        facts.SetFact("burst.ready", SettingValue.FromBool(true));
+        Assert.Equal(["fact.armed"], TickWithHost(interpreter, 2000, host, facts));
+        Assert.True(interpreter.ScopeHoldsBurst);
+
+        // elapsed=1500 落入后声明的 AllowBurstWindow [1500, 2500) -> 解除静态 hold
+        Assert.Equal(["fact.armed"], TickWithHost(interpreter, 2500, host, facts));
+        Assert.False(interpreter.ScopeHoldsBurst);
+
+        // 暂停状态下脱战仍须立即复位 run，使 Flag/Int 与 Fact 全部回到默认值/Unknown
+        interpreter.SetPaused(true);
+        Assert.Empty(TickWithHost(interpreter, 2600, host, facts, inCombat: false));
+        interpreter.SetPaused(false);
+
+        Assert.False(interpreter.Variables["rouletteUsed"].Bool);
+        Assert.Equal(7L, interpreter.Variables["step"].Int64);
+        Assert.False(facts.TryGetFact("burst.ready", out _));
+
+        // 下一场重新进战：armed.once 再次触发，而旧 fact 不复存在
+        Assert.Equal(["armed.once"], TickWithHost(interpreter, 3000, host, facts));
     }
 
     [Fact]
     public void PauseSuppressesDispatchAndDoesNotReplayAfterResume()
     {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(new TimelineEventCondition((byte)CombatEventKind.ActionEffect, 42)),
-                Action(new NamedCommandInvocationAction("reacted"))
-            ]));
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
 
-        timeline.SetPaused(true);
-        Assert.Empty(Frame(timeline, events: [new(CombatEventKind.ActionEffect, 7, 42, 10, 1, 1)]));
+            namespace PauseScripts;
 
-        timeline.SetPaused(false);
-        // 暂停期间错过的那条事件不该在恢复后补做。
-        Assert.Empty(Frame(timeline));
-        Assert.Equal(["reacted"], Names(Frame(timeline, events: [new(CombatEventKind.ActionEffect, 7, 42, 20, 1, 2)])));
+            public sealed class PauseScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("global");
+                    plan.OnCombatEvent("global", CombatEventKind.ActionEffect, actionId: 42u).UseCommand("reacted");
+                }
+            }
+            """;
+
+        using var compiled = CompileScript(source, out var plan);
+        var interpreter = Publish(compiled, plan);
+
+        interpreter.SetPaused(true);
+        _harness.Events.Clear();
+        _harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 7, 42u, 10, 1, 1));
+        Assert.Empty(Names(TickAt(interpreter, 1000)));
+
+        interpreter.SetPaused(false);
+        _harness.Events.Clear();
+        Assert.Empty(Names(TickAt(interpreter, 1100)));
+
+        _harness.Events.Add(new CombatEvent(CombatEventKind.ActionEffect, 7, 42u, 20, 1, 2));
+        Assert.Equal(["reacted"], Names(TickAt(interpreter, 1200)));
     }
 
     [Fact]
-    public void VariablesAreWrittenByActionsAndReadByConditions()
+    public void PublishRejectsStaleOwnerOverCapacityAndMissingPhaseGraphForPhaseBound()
     {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                Action(new TimelineVariableMutationAction("ready", TimelineValue.FromBool(true))),
-                new TimelineWaitNode(new TimelineVariableCondition("ready", TimelineCompareOperator.Equal, TimelineValue.FromBool(true))),
-                Action(new NamedCommandInvocationAction("used"))
-            ]),
-            new TimelineVariableDefinition("ready", TimelineValueKind.Bool, TimelineValue.FromBool(false)));
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
 
-        // 变量写入下一帧才落地：第一帧只走到"写变量"那一步，变量表还是默认值。
-        Assert.Empty(Frame(timeline));
-        Assert.False(timeline.Variables["ready"].Bool);
-        Assert.Equal(["used"], Names(Frame(timeline)));
-        Assert.True(timeline.Variables["ready"].Bool);
+            namespace ValidationScripts;
+
+            public sealed class TwoWatchScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("*");
+                    plan.OnPhaseFrame("*").UseCommand("good");
+                    plan.OnPhaseEnter("*").UseCommand("extra");
+                }
+            }
+            """;
+
+        using var compiled = CompileScript(source, out var plan);
+        var owner = PackageSessionKey.Create("owner");
+        var interpreter = new TimelineInterpreter();
+
+        Assert.Equal(
+            TimelineRejectionReason.StaleOwner,
+            interpreter.Publish(new TimelinePublication(owner, null, ["S.cs"], plan, compiled), PackageSessionKey.Create("other")));
+
+        var tinyWatch = new TimelineInterpreter(watchCapacity: 1);
+        Assert.Equal(
+            TimelineRejectionReason.CapacityExceeded,
+            tinyWatch.Publish(new TimelinePublication(owner, null, ["S.cs"], plan, compiled), owner));
+
+        // 合法发布先落地
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, null, ["S.cs"], plan, compiled), owner));
+        Assert.Contains("good", Names(TickAt(interpreter, 1000)));
+
+        // 无 phaseGraph 的发布若含 phaseBound: true -> 原子拒绝并保留上一份有效计划
+        const string badBoundSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+
+            namespace ValidationScripts;
+
+            public sealed class BadBoundScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("*");
+                    plan.OnPhaseEnter("*").HoldBurst(500, phaseBound: true);
+                }
+            }
+            """;
+        using var badCompiled = CompileScript(badBoundSource, out var badPlan);
+        Assert.Equal(
+            TimelineRejectionReason.InvalidValue,
+            interpreter.Publish(new TimelinePublication(owner, null, ["Bad.cs"], badPlan, badCompiled), owner));
+
+        Assert.Contains("good", Names(TickAt(interpreter, 1100)));
     }
 
     [Fact]
-    public void UndeclaredVariableReadsAsUnknownAndNeverSatisfiesWait()
+    public void SteadyStateTickWithActiveScriptAndWatchesAllocatesZeroBytes()
     {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(new TimelineVariableCondition("missing", TimelineCompareOperator.Equal, TimelineValue.FromBool(false))),
-                Action(new NamedCommandInvocationAction("never"))
-            ]));
+        const string source = """
+            using AEAssist4.CombatRoutine.Contracts;
 
-        Assert.Empty(Frame(timeline));
-        Assert.Empty(Frame(timeline));
-    }
+            namespace PerfScripts;
 
-    [Fact]
-    public void ConditionsReadRotationFactsAndUnwrittenFactsAreUnknown()
-    {
-        var facts = new StubFacts();
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(new TimelineFactCondition("burst.ready", TimelineCompareOperator.Equal, TimelineValue.FromBool(true))),
-                Action(new NamedCommandInvocationAction("armed"))
-            ]));
+            public sealed class ZeroAllocWatchScript : ITimelineJobScript
+            {
+                public void Configure(ITimelineJobPlan plan)
+                {
+                    plan.Phases("p1");
+                    plan.DeclareFlag("seen", false);
+                    plan.DeclareInt("ticks", 0);
+                    plan.HoldBurstWindow("p1", 5000, 10000);
+                    plan.OnPhaseEnter("p1").Run(OnEnter);
+                    plan.OnStatusApplied("p1", 555u, TimelineStatusScope.Boss).Run(OnBossDebuff);
+                    plan.OnBossCast("p1", 9001u, TimelineCastStage.Start).Run(OnCast);
+                    plan.OnPhaseFrame("p1").Run(OnFrame);
+                }
 
-        // 作者还没写过这条事实 -> Unknown，不是 False，所以等待不通过。
-        Assert.Empty(Frame(timeline, facts: facts));
-        facts.Values["burst.ready"] = TimelineValue.FromBool(true);
-        Assert.Equal(["armed"], Names(Frame(timeline, facts: facts)));
-    }
+                private static void OnEnter(in CombatFrame frame, ITimelineJobContext ctx) => ctx.SetFlag("seen", true);
+                private static void OnBossDebuff(in CombatFrame frame, ITimelineJobContext ctx) => ctx.SetFlag("seen", true);
+                private static void OnCast(in CombatFrame frame, ITimelineJobContext ctx) => ctx.SetFlag("seen", true);
+                private static void OnFrame(in CombatFrame frame, ITimelineJobContext ctx)
+                {
+                    if (frame.HasBossStatus(555u) && frame.HasTargetableEnemy(100u))
+                        ctx.SetInt("ticks", ctx.GetInt("ticks") + 1);
+                }
+            }
+            """;
 
-    // ───────────── 命名事实的作用域为单次 run，而非单次包加载 ─────────────
-    //
-    // `RotationFactStore` 单次包加载只建一次（见 `RotationManager`），但命名事实必须在脱战/换会话/重新发布时复位，
-    // 新战斗首帧对未上报事实必须返回 Unknown（而非保留上一场的 true）。
+        var schedule = new TimelineSchedule(
+            60_000, [], [], [], [], [],
+            new TimelinePhaseGraph("p1", [new TimelinePhase("p1", "P1", null, [], [], [], [])]));
 
-    [Fact]
-    public void FactsDoNotSurviveIntoTheNextRun()
-    {
-        var (timeline, facts) = LoadedWithFacts(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(FactEquals("burst.ready", true)),
-                Action(new NamedCommandInvocationAction("armed"))
-            ]),
-            new RotationFactDeclaration("burst.ready", RotationFactKind.Bool));
+        using var compiled = CompileScript(source, out var plan, schedule);
+        using var host = CreateHost(compiled, plan, schedule);
+        var interpreter = Publish(compiled, plan, schedule);
 
-        // 第一场：ACR 在 OnUpdate 里报 true，而 OnUpdate 跑在时间轴之后，所以时间轴下一帧才读到它。
-        Assert.Empty(Frame(timeline, facts: facts));
-        facts.SetFact("burst.ready", SettingValue.FromBool(true));
-        Assert.Equal(["armed"], Names(Frame(timeline, facts: facts)));
-
-        // 脱战 = 这一场结束（wipe 走的也是这条：死了就离开战斗上下文）。
-        Assert.Empty(Frame(timeline, inCombat: false));
-
-        // 第二场第一帧：这一场 ACR 还没报过 → Unknown，不是上一场留下的那份 true。
-        Assert.Empty(Frame(timeline, facts: facts));
-    }
-
-    [Fact]
-    public void AWipeEndsTheRunEvenWhileTheTimelineIsPausedSoFactsDoNotSurvive()
-    {
-        // wipe 时玩家死亡会暂停时间轴（见 `CombatRoutineService`），但帧仍逐帧 Tick，复位判据优先于暂停使事实作废。
-        var (timeline, facts) = LoadedWithFacts(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(FactEquals("burst.ready", true)),
-                Action(new NamedCommandInvocationAction("armed"))
-            ]),
-            new RotationFactDeclaration("burst.ready", RotationFactKind.Bool));
-
-        facts.SetFact("burst.ready", SettingValue.FromBool(true));
-        Assert.Equal(["armed"], Names(Frame(timeline, facts: facts)));
-
-        timeline.SetPaused(true);
-        Assert.Empty(Frame(timeline, inCombat: false));
-        timeline.SetPaused(false);
-
-        Assert.Empty(Frame(timeline, facts: facts));
-    }
-
-    [Fact]
-    public void FactsDoNotSurviveARuntimeSessionChange()
-    {
-        // 换运行时会话（换号 / 宿主重启）同样结束这一场：`RuntimeSessionId` 是登录会话身份，
-        // 换它必须让上一场的 run 状态（含事实）一起作废。
-        var (timeline, facts) = LoadedWithFacts(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(FactEquals("burst.ready", true)),
-                Action(new NamedCommandInvocationAction("armed"))
-            ]),
-            new RotationFactDeclaration("burst.ready", RotationFactKind.Bool));
-
-        facts.SetFact("burst.ready", SettingValue.FromBool(true));
-        Assert.Equal(["armed"], Names(Frame(timeline, facts: facts)));
-
-        _harness.RuntimeSessionId++;
-        Assert.Empty(Frame(timeline, facts: facts));
-    }
-
-    [Fact]
-    public void AFactSetToFalseIsKnownFalseInItsRunAndUnknownInTheNext()
-    {
-        var (timeline, facts) = LoadedWithFacts(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(FactEquals("gate.open", false)),
-                Action(new NamedCommandInvocationAction("known-false"))
-            ]),
-            new RotationFactDeclaration("gate.open", RotationFactKind.Bool));
-
-        // 尚未上报时为 Unknown（对 false 与 true 比较均不成立）。
-        Assert.Empty(Frame(timeline, facts: facts));
-
-        // 显式上报 false 后为已知假，`Equal false` 成立、`Equal true` 为假。
-        facts.SetFact("gate.open", SettingValue.FromBool(false));
-        Assert.True(facts.TryGetFact("gate.open", out var stored));
-        Assert.False(stored.Bool);
-        Assert.Equal(TimelineTruth.False, EvaluateOnAFrame(FactEquals("gate.open", true), facts: facts));
-        Assert.Equal(["known-false"], Names(Frame(timeline, facts: facts)));
-
-        Assert.Empty(Frame(timeline, inCombat: false));   // 这一场结束（脱战）
-
-        // run 复位后回到 Unknown（"没有值"而非 false），`Equal false` 也不再成立。
-        Assert.False(facts.TryGetFact("gate.open", out _));
-        Assert.False(facts.TryGet("gate.open", out _));   // ACR 读回自己报过的事实走同一条判定
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(FactEquals("gate.open", false), facts: facts));
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(FactEquals("gate.open", true), facts: facts));
-        Assert.Empty(Frame(timeline, facts: facts));      // 新的一场：wait 重新等条件成立
-
-        // 新的一场里再报一次 false：它重新是已知假。
-        facts.SetFact("gate.open", SettingValue.FromBool(false));
-        Assert.Equal(["known-false"], Names(Frame(timeline, facts: facts)));
-    }
-
-    [Fact]
-    public void TextRotationFactSupportsStringComparisonInTimelineConditionsAndInvalidatesAcrossRuns()
-    {
-        var (timeline, facts) = LoadedWithFacts(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(new TimelineFactCondition(
-                    "bard.active_song",
-                    TimelineCompareOperator.Equal,
-                    TimelineValue.FromUtf8String("wm"))),
-                Action(new NamedCommandInvocationAction("wm-matched"))
-            ]),
-            new RotationFactDeclaration("bard.active_song", RotationFactKind.Text));
-
-        Assert.Empty(Frame(timeline, facts: facts));
-
-        facts.SetFact("bard.active_song", SettingValue.FromText("mb"));
-        Assert.Empty(Frame(timeline, facts: facts));
-
-        facts.SetFact("bard.active_song", SettingValue.FromText("wm"));
-        Assert.True(facts.TryGetFact("bard.active_song", out var stored));
-        Assert.Equal(TimelineValueKind.Utf8String, stored.Kind);
-        Assert.Equal("wm", stored.Utf8String);
-        Assert.Equal(["wm-matched"], Names(Frame(timeline, facts: facts)));
-
-        Assert.Empty(Frame(timeline, inCombat: false));
-        Assert.False(facts.TryGetFact("bard.active_song", out _));
-    }
-
-    // ───────────── target 事实边界：空集合为 0，分区缺失由发布器整帧跳过 ─────────────
-    //
-    // `CombatFrame` 无分区可用性标记，`CombatFramePublisher` 仅在全部分区拷贝成功时发布帧；
-    // 因此帧上空集合表示确实为空，来源未报告分区则整帧不发布且不 Tick 时间轴。
-
-    [Fact]
-    public void AReportedEmptyPartitionSatisfiesAWaitOnZero()
-    {
-        // 方向一：报告为空集合 ⇒ 求值为 0（正常无敌对路径，wait 通过）。
         _harness.Entities.Clear();
-        _harness.Party.Clear();
+        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
+        _harness.Statuses.Clear();
+        _harness.Statuses.Add(new StatusSnapshot(10, 555u, 1, 5000, 1));
 
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(Target(TimelineTargetFact.HostileCount, 0)),
-                new TimelineWaitNode(Target(TimelineTargetFact.PartyCount, 0)),
-                new TimelineWaitNode(Target(TimelineTargetFact.EntityExists, 0, objectId: 7)),
-                Action(new NamedCommandInvocationAction("empty-is-a-fact"))
-            ]));
-
-        Assert.Equal(["empty-is-a-fact"], Names(Frame(timeline)));
-    }
-
-    [Fact]
-    public void AnUnreportedPartitionPublishesNoFrameSoAWaitOnZeroNeverPasses()
-    {
-        // 方向二：来源未报告分区 ⇒ 整帧不发布，时间轴不 Tick。
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(Target(TimelineTargetFact.HostileCount, 0)),
-                Action(new NamedCommandInvocationAction("never"))
-            ]));
-        var publisher = new CombatFramePublisher(new UnreportedEntityPartitionSource(), new TargetMemory());
-
-        for (var frame = 0; frame < 3; frame++)
+        for (var i = 0; i < 64; i++)
         {
-            var ticks = 0;
-            Assert.False(publisher.TryPublish(value => { ticks++; timeline.Tick(value); }));
-            Assert.Equal(0, ticks);
+            _harness.NowMs += 16;
+            Assert.True(_harness.Publish(frame =>
+            {
+                interpreter.Tick(in frame, null, host);
+                _ = interpreter.DrainDispatched();
+                host.ClearBufferedOutputs();
+            }));
         }
 
-        Assert.Equal(3, publisher.Diagnostics.SkippedSourceFault);
-        Assert.True(timeline.DrainDispatched().IsEmpty);
-    }
+        var minAllocated = long.MaxValue;
+        for (var round = 0; round < 5; round++)
+        {
+            long allocated = 0;
+            Assert.True(_harness.Publish(frame =>
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                for (var i = 0; i < 100; i++)
+                {
+                    interpreter.Tick(in frame, null, host);
+                    _ = interpreter.DrainDispatched();
+                    host.ClearBufferedOutputs();
+                }
+                allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            }));
+            minAllocated = Math.Min(minAllocated, allocated);
+        }
 
-    // 默认夹具有诗人量谱。无分区与字段值为零必须区分。
-    [Theory]
-    [InlineData("SoulVoice")]
-    [InlineData("Repertoire")]
-    public void BuiltInGaugeZeroDiffersFromMissingGauge(string field)
-    {
-        var condition = new TimelineJobGaugeCondition(field, TimelineCompareOperator.Equal, 0);
-        Assert.Equal(TimelineTruth.True, EvaluateOnAFrame(condition));
-        _harness.Gauge = null;
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(condition));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("NoSuchField")]
-    public void AnUnknownGaugeFieldIsNotZero(string field) =>
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
-            new TimelineJobGaugeCondition(field, TimelineCompareOperator.Equal, 0)));
-
-    [Fact]
-    public void AnUndefinedIntegerCompareOperatorIsUnknownNotFalse() =>
-        Assert.Equal(TimelineTruth.Unknown, EvaluateOnAFrame(
-            new TimelineCompareCondition(TimelineFactKind.PlayerCurrentHp, (TimelineCompareOperator)200, 100)));
-
-    [Fact]
-    public void LeavingCombatResetsTheRunSoTheNextPullStartsFromTheRoot()
-    {
-        var timeline = Loaded(
-            new TimelineSequenceNode(
-            [
-                new TimelineWaitNode(new TimelineEncounterCondition(TimelineEncounterFact.InCombat, TimelineCompareOperator.Equal, 1)),
-                Action(new NamedCommandInvocationAction("pull"))
-            ]));
-
-        Assert.Equal(["pull"], Names(Frame(timeline)));
-        Assert.Empty(Frame(timeline));
-
-        Assert.Empty(Frame(timeline, inCombat: false));
-        Assert.Equal(["pull"], Names(Frame(timeline)));
+        Assert.Equal(0, minAllocated);
+        Assert.True(interpreter.Variables["ticks"].Int64 > 0);
     }
 
     [Fact]
-    public void NothingRunsBeforeCombatStarts()
+    public void TimelineFrameQueryExtensionsWorkZeroAllocationOnCombatFrame()
     {
-        var timeline = Loaded(Action(new NamedCommandInvocationAction("early")));
+        _harness.Entities.Clear();
+        _harness.Entities.Add(new EntitySnapshot(10, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = true });
+        _harness.Entities.Add(new EntitySnapshot(20, 200, CombatEntityCategory.Hostile, Vector3.Zero, 1f, 0f, false, false, null, null, true, true, false, true, 1000, 1000, 0, 0, null) { IsBoss = false });
+        _harness.Party.Clear();
+        _harness.Party.Add(new PartyMemberSnapshot(1, 1, JobId.Bard, 100, 500, 1000, 10_000, 10_000, false));
+        _harness.Party.Add(new PartyMemberSnapshot(2, 2, JobId.WhiteMage, 100, 900, 1000, 10_000, 10_000, false));
+        _harness.Statuses.Clear();
+        _harness.Statuses.Add(new StatusSnapshot(1, 11u, 1, 5000, 1));
+        _harness.Statuses.Add(new StatusSnapshot(2, 22u, 1, 1500, 1));
+        _harness.Statuses.Add(new StatusSnapshot(10, 33u, 1, 4000, 1));
 
-        Assert.Empty(Frame(timeline, inCombat: false));
-        Assert.Equal(["early"], Names(Frame(timeline)));
+        Assert.True(_harness.Publish(frame =>
+        {
+            Assert.True(frame.HasPlayerStatus(11u, 3000));
+            Assert.False(frame.HasPlayerStatus(11u, 6000));
+            Assert.True(frame.HasPartyStatus(22u, 1000));
+            Assert.True(frame.HasBossStatus(33u, 3000));
+            Assert.True(frame.HasTargetableEnemy(200u));
+            Assert.False(frame.HasTargetableEnemy(999u));
+            Assert.Equal(1, frame.CountInjuredParty(0.75, out var spread));
+            Assert.Equal(0.4, spread, 3);
+        }));
     }
 
-    [Fact]
-    public void PublishRejectsStaleOwnerAndOverCapacity()
+    private static CompiledTimelineScript CompileScript(string source, out TimelineCompiledJobPlan plan, TimelineSchedule? schedule = null)
     {
-        var owner = PackageSessionKey.Create("timeline");
+        using var temp = new TemporaryDirectory();
+        var path = Path.Combine(temp.Path, "Script.cs");
+        File.WriteAllText(path, source);
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("Script.cs", path, source)],
+            Path.Combine(temp.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
+        var extraction = TimelineScriptPlanExtractor.Extract(compile.Compiled!, schedule);
+        Assert.True(extraction.Success, string.Join(" | ", extraction.Diagnostics));
+        plan = extraction.Plan!;
+        return compile.Compiled!;
+    }
+
+    private static TimelineScriptHost CreateHost(
+        CompiledTimelineScript compiled,
+        TimelineCompiledJobPlan plan,
+        TimelineSchedule? schedule = null,
+        params string[] commandNames)
+        => new(
+            compiled,
+            plan,
+            schedule,
+            mutationKeys: new HashSet<string>(StringComparer.Ordinal),
+            commandNames: new HashSet<string>(commandNames, StringComparer.Ordinal),
+            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal));
+
+    private static TimelineInterpreter Publish(CompiledTimelineScript compiled, TimelineCompiledJobPlan plan, TimelineSchedule? schedule = null)
+    {
+        var owner = PackageSessionKey.Create("test");
         var interpreter = new TimelineInterpreter();
-        var publication = new TimelinePublication(owner, Action(new NamedCommandInvocationAction("x")), []);
-
-        Assert.Equal(TimelineRejectionReason.StaleOwner, interpreter.Publish(publication, PackageSessionKey.Create("other")));
-
-        var tiny = new TimelineInterpreter(nodeCapacity: 1);
-        var twoSteps = new TimelinePublication(owner, new TimelineSequenceNode([Action(new NamedCommandInvocationAction("a")), Action(new NamedCommandInvocationAction("b"))]), []);
-        Assert.Equal(TimelineRejectionReason.CapacityExceeded, tiny.Publish(twoSteps, owner));
-    }
-
-    [Fact]
-    public void ARejectedPublishLeavesThePreviousTimelineIntact()
-    {
-        // "整次拒绝、不留半成品"在树模型里是结构性的：编译全部通过之后才覆盖节点树与状态。
-        var owner = PackageSessionKey.Create("timeline");
-        var interpreter = new TimelineInterpreter();
-        // 每帧都会派发一次的形状，这样"换没换掉"一眼能看出来。
-        var good = new TimelinePublication(owner,
-            new TimelineLoopNode(0, [new TimelineWaitNode(new TimelineConstantCondition(TimelineTruth.True)), Action(new NamedCommandInvocationAction("good"))]), []);
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(good, owner));
-        Assert.Equal(["good"], Names(Frame(interpreter)));
-
-        Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(new TimelinePublication(owner, new TimelineSequenceNode([]), []), owner));
-
-        // 坏发布被拒之后，跑的还是上一份。
-        Assert.Equal(["good"], Names(Frame(interpreter)));
-    }
-
-    [Fact]
-    public void PublishRejectsWritingAnUndeclaredVariableName()
-    {
-        // 手搓的发布（绕过了加载器）写一个没声明过的变量名必须当场拒：那张变量表经
-        // RotationFactStore.TryGet 是对 ACR 可读的，放进去等于凭空给 ACR 造一个变量。
-        var owner = PackageSessionKey.Create("timeline");
-        var interpreter = new TimelineInterpreter();
-
-        Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(
-            new TimelinePublication(owner, Action(new TimelineVariableMutationAction("undeclared", TimelineValue.FromBool(true))), []), owner));
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(
-            new TimelinePublication(owner, Action(new TimelineVariableMutationAction("declared", TimelineValue.FromBool(true))),
-                [new("declared", TimelineValueKind.Bool, TimelineValue.FromBool(false))]), owner));
-    }
-
-    [Fact]
-    public void CapacityOverflowIsReportedAsCapacityExceededNotInvalidValue()
-    {
-        // 规模超限走的是编译期早停（顶到上限就不再把树摊平），但拒绝原因仍要和"形状非法"分开。
-        var owner = PackageSessionKey.Create("timeline");
-
-        var tooManyActions = new TimelineInterpreter(actionCapacity: 1);
-        Assert.Equal(TimelineRejectionReason.CapacityExceeded, tooManyActions.Publish(
-            new TimelinePublication(owner, new TimelineActionNode([new NamedCommandInvocationAction("a"), new NamedCommandInvocationAction("b")]), []), owner));
-
-        var tooManyNodes = new TimelineInterpreter(nodeCapacity: 2);
-        Assert.Equal(TimelineRejectionReason.CapacityExceeded, tooManyNodes.Publish(
-            new TimelinePublication(owner, new TimelineSequenceNode([Action(new NamedCommandInvocationAction("a")), Action(new NamedCommandInvocationAction("b"))]), []), owner));
-    }
-
-    [Fact]
-    public void PublishRejectsStructuralNonsense()
-    {
-        var owner = PackageSessionKey.Create("timeline");
-        var interpreter = new TimelineInterpreter();
-
-        AssertRejected(interpreter, owner, new TimelineLoopNode(0, [Action(new NamedCommandInvocationAction("spin"))]));   // 无限循环没有让步点
-        AssertRejected(interpreter, owner, new TimelineSequenceNode([]));                                                    // 空子节点
-        AssertRejected(interpreter, owner, new TimelineLoopNode(-1, [Action(new NamedCommandInvocationAction("x"))]));       // 负次数
-        AssertRejected(interpreter, owner, new TimelineDelayNode(-1));                                                       // 负延迟
-        AssertRejected(interpreter, owner, new TimelineActionNode([]));                                                      // 没有动作
-    }
-
-    [Fact]
-    public void PublishRejectsVariableKindMismatchAndDuplicates()
-    {
-        var owner = PackageSessionKey.Create("timeline");
-        var interpreter = new TimelineInterpreter();
-        var root = Action(new NamedCommandInvocationAction("x"));
-
-        Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(
-            new TimelinePublication(owner, root, [new("count", TimelineValueKind.Int64, TimelineValue.FromBool(true))]), owner));
-        Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(
-            new TimelinePublication(owner, root,
-            [
-                new("dup", TimelineValueKind.Bool, TimelineValue.FromBool(false)),
-                new("dup", TimelineValueKind.Bool, TimelineValue.FromBool(true))
-            ]), owner));
-    }
-
-    // ─────────────────────────── 夹具 ───────────────────────────
-
-    private static void AssertRejected(TimelineInterpreter interpreter, PackageSessionKey owner, TimelineNode root) =>
-        Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(new TimelinePublication(owner, root, []), owner));
-
-    private static TimelineActionNode Action(TimelineTriggerAction action) => new([action]);
-
-    // 用 TerritoryId 当那个"可随手开关"的条件：它和"这一帧算不算战斗相关"没有耦合，
-    // 而 InCombat 两者都占——拿它当条件会让"让条件成立"顺手把整个 run 复位掉。
-    private static TimelineCondition Territory(uint territoryId) =>
-        new TimelineEncounterCondition(TimelineEncounterFact.TerritoryId, TimelineCompareOperator.Equal, territoryId);
-
-    private static string[] Names(IReadOnlyList<TimelineTriggerAction> actions) =>
-        actions.OfType<NamedCommandInvocationAction>().Select(action => action.Name).ToArray();
-
-    // target 条件：这一族测试问的都是"等于多少"，运算符固定写 Equal 免得淹没重点。
-    private static TimelineCondition Target(TimelineTargetFact fact, long value, ulong objectId = 0) =>
-        new TimelineTargetCondition(fact, TimelineCompareOperator.Equal, value, objectId);
-
-    // 命名事实条件同理：只问等于真还是等于假。
-    private static TimelineCondition FactEquals(string name, bool value) =>
-        new TimelineFactCondition(name, TimelineCompareOperator.Equal, TimelineValue.FromBool(value));
-
-    // 解释器与 `RotationFactStore` 成对创建：可见性挂在解释器当前 run 的 generation 上（同 `RotationManager` 接线）。
-    private static (TimelineInterpreter Interpreter, RotationFactStore Facts) LoadedWithFacts(
-        TimelineNode root,
-        params RotationFactDeclaration[] declarations)
-    {
-        var owner = PackageSessionKey.Create("timeline-facts");
-        var interpreter = new TimelineInterpreter();
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, root, []), owner));
-        return (interpreter, new RotationFactStore(declarations, interpreter));
-    }
-
-    // 在真帧上直接求值（不经解释器）：`Evaluate` 是公开纯函数，而"枚举里没有的成员"这种条件会被
-    // `Validate` 的 `Enum.IsDefined` 整条拒掉，只有直接调它才造得出来。
-    private TimelineTruth EvaluateOnAFrame(TimelineCondition condition, IReadOnlyDictionary<string, TimelineValue>? variables = null, ITimelineFactSource? facts = null)
-    {
-        var truth = TimelineTruth.False;
-        Assert.True(_harness.Publish(frame => truth = TimelineConditionEvaluator.Evaluate(condition, frame, variables, facts)));
-        return truth;
-    }
-
-    // 只把"实体分区没报告"这一件事做出来的来源：玩家照常可读（玩家缺失会走另一条跳帧路径，
-    // 那是另一回事），实体分区的 `TryCopyEntities` 明确报 false。
-    private sealed class UnreportedEntityPartitionSource : ICombatFrameSnapshotSource
-    {
-        public long MonotonicTimeMs => 100;
-        public CombatFrameHeader ReadHeader(long sampledAtMs) => new(sampledAtMs, 1, 1);
-        public PlayerSnapshot? ReadPlayer() => new(1, JobId.Bard, 100, default, 0, 100, 100, 10_000, 10_000, IsDead: false, InCombat: true);
-        public bool TryCopyEntities(Span<EntitySnapshot> destination, out int count) { count = 0; return false; }
-        public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count) { count = 0; return true; }
-        public bool TryCopyStatuses(Span<StatusSnapshot> destination, out int count) { count = 0; return true; }
-        public int CopyEvents(long startExclusiveMs, long endInclusiveMs, Span<CombatEvent> destination, out EventLoss loss) { loss = new(EventLossKind.Complete, null); return 0; }
-    }
-
-    private TimelineInterpreter Loaded(TimelineNode root, params TimelineVariableDefinition[] variables)
-    {
-        var owner = PackageSessionKey.Create("timeline");
-        var interpreter = new TimelineInterpreter();
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, root, variables), owner));
+        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new TimelinePublication(owner, schedule, ["Script.cs"], plan, compiled), owner));
         return interpreter;
     }
 
-    // 一帧：摆好这一帧的事实，推进解释器，取走派发的动作。
-    private sealed class StubFacts : ITimelineFactSource
-    {
-        public Dictionary<string, TimelineValue> Values { get; } = new(StringComparer.Ordinal);
-        public bool TryGetFact(string name, out TimelineValue value) => Values.TryGetValue(name, out value);
-    }
-
-    private IReadOnlyList<TimelineTriggerAction> Frame(TimelineInterpreter interpreter, bool inCombat = true, long nowMs = 100, uint territoryId = 1, IReadOnlyList<CombatEvent>? events = null, ITimelineFactSource? facts = null)
+    private IReadOnlyList<TimelineTriggerAction> TickAt(TimelineInterpreter interpreter, long nowMs, bool inCombat = true, ITimelineFactSource? facts = null)
     {
         _harness.NowMs = nowMs;
-        _harness.Encounter = new EncounterSnapshot(inCombat, 10_000, null, territoryId, 1, DutyState.InProgress, 1, false, true, false, 100);
-        _harness.Events.Clear();
-        if (events is not null)
-            _harness.Events.AddRange(events);
-
+        _harness.Encounter = new EncounterSnapshot(inCombat, Math.Max(0, nowMs - 1000), null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
         IReadOnlyList<TimelineTriggerAction> dispatched = [];
         Assert.True(_harness.Publish(frame =>
         {
-            interpreter.Tick(frame, facts);
+            interpreter.Tick(in frame, facts);
             dispatched = interpreter.DrainDispatched().ToArray();
         }));
         return dispatched;
     }
+
+    private string[] TickWithHost(
+        TimelineInterpreter interpreter,
+        long nowMs,
+        TimelineScriptHost host,
+        ITimelineFactSource? facts = null,
+        bool inCombat = true)
+    {
+        _harness.NowMs = nowMs;
+        _harness.Encounter = new EncounterSnapshot(inCombat, Math.Max(0, nowMs - 1000), null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+        var list = new List<string>();
+        Assert.True(_harness.Publish(frame =>
+        {
+            interpreter.Tick(in frame, facts, host);
+            foreach (var a in interpreter.DrainDispatched())
+            {
+                if (a is NamedCommandInvocationAction cmd)
+                    list.Add(cmd.Name);
+            }
+            for (var i = 0; i < host.PendingCommands.Count; i++)
+                list.Add(host.PendingCommands[i]);
+            host.ClearBufferedOutputs();
+        }));
+        return list.ToArray();
+    }
+
+    private string[] TickCountdown(TimelineInterpreter interpreter, long nowMs, long remainingMs, TimelineScriptHost? host = null)
+    {
+        _harness.NowMs = nowMs;
+        _harness.Encounter = new EncounterSnapshot(false, null, remainingMs, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
+        var list = new List<string>();
+        Assert.True(_harness.Publish(frame =>
+        {
+            interpreter.Tick(in frame, null, host);
+            foreach (var a in interpreter.DrainDispatched())
+            {
+                if (a is NamedCommandInvocationAction cmd)
+                    list.Add(cmd.Name);
+            }
+            if (host is not null)
+            {
+                for (var i = 0; i < host.PendingCommands.Count; i++)
+                    list.Add(host.PendingCommands[i]);
+                host.ClearBufferedOutputs();
+            }
+        }));
+        return list.ToArray();
+    }
+
+    private static string[] Names(IReadOnlyList<TimelineTriggerAction> actions)
+        => actions.OfType<NamedCommandInvocationAction>().Select(static a => a.Name).ToArray();
 }

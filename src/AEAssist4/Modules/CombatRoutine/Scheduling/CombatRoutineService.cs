@@ -41,6 +41,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly IMemApiManualActions? _manualActions;
     private readonly Func<ManualActionPress, bool> _captureManualAction;
     private readonly CombatFrameHandler<(TimelineInterpreter Timeline, IBindingDispatcher Dispatcher)> _runFrameHandler;
+    private readonly CombatTimelineService? _timelineSnapshot;
     private readonly TimelineSessionCoordinator? _timelineCoordinator;
     private readonly TargetOutlineController? _targetOutlineController;
     private readonly IMemApiAura _auras;
@@ -122,17 +123,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (onlineData is not null && damageVfx is not null)
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _observeLineOfSightBlocked = _rejections.Observe;
-        _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
-            frameworkActionDecision: new(configuration.CombatRoutine, actions, data),
-            tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
-            actions: actions, dutyActions: _dutyActions,
-            timelineEvents: timelineSnapshot is null ? null : () => timelineSnapshot.Current?.Events,
-            onLineOfSightBlocked: _observeLineOfSightBlocked);
-        _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
-        _runFrameHandler = RunFrameFromPublisher;
-        _aoeRecorder = aoeRecorder;
-        _onlineData = onlineData;
-        _targetSelector = targetSelector;
+        _timelineSnapshot = timelineSnapshot;
         _timelineCoordinator = timelineCoordinator ?? new TimelineSessionCoordinator(
             timelineLoader,
             pluginInterface,
@@ -140,6 +131,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             frameworkDispatcher,
             clock,
             pathLayout);
+        _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
+            frameworkActionDecision: new(configuration.CombatRoutine, actions, data),
+            tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
+            actions: actions, dutyActions: _dutyActions,
+            timelineEvents: timelineSnapshot is null ? null : () => timelineSnapshot.Current?.Events,
+            onLineOfSightBlocked: _observeLineOfSightBlocked,
+            timelineContext: ReadTimelineMitigationContext);
+        _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
+        _runFrameHandler = RunFrameFromPublisher;
+        _aoeRecorder = aoeRecorder;
+        _onlineData = onlineData;
+        _targetSelector = targetSelector;
         _targetOutlineController = targetOutlineController ?? new TargetOutlineController(targetOutline);
         _probe = probe;
         _frames = new CombatFramePublisher(source, new TargetMemory(), rejections: _rejections);
@@ -472,6 +475,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             }
         }
 
+        if (executionEnabled && !IsPaused && !IsStopped && state.KnockbackAtMs is null
+            && ComputeTimelineKnockbackAtMs(in frame) is { } timelineKnockbackAtMs)
+        {
+            state = state with { KnockbackAtMs = timelineKnockbackAtMs };
+        }
+
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
         if (finalBurstDisabled != frame.BurstDisabled)
             frame = frame with { BurstDisabled = finalBurstDisabled };
@@ -782,6 +791,82 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             // 副本规则或目标适配器故障不应中断本帧的循环与动作结算。
             if (_targetSelectorFaultGate.ShouldLog(frame.Header.SampledAtMs, 5_000))
                 CoreLogger.Warning($"Target selector failed: {exception}");
+        }
+    }
+
+    private (TimelineSchedule? Schedule, TimelinePhaseState PhaseState) ReadTimelineMitigationContext()
+    {
+        if (_timelineSnapshot?.Current is { } snapshotSchedule)
+            return (snapshotSchedule, _timelineSnapshot.PhaseState);
+        if (_timelineCoordinator is not null)
+            return (_timelineCoordinator.CurrentSchedule, _timelineCoordinator.CurrentPhaseState);
+        return default;
+    }
+
+    private long? ComputeTimelineKnockbackAtMs(in CombatFrame frame)
+    {
+        var (schedule, phaseState) = ReadTimelineMitigationContext();
+        if (schedule is null)
+            return null;
+
+        var now = frame.Header.SampledAtMs;
+        var maxLeadMs = BossModRebornIpc.KnockbackLeadMs + 1_000L;
+        long? earliest = null;
+
+        if (phaseState.PhaseId is { } phaseId)
+        {
+            if (schedule.PhaseGraph is { } graph)
+            {
+                var phases = graph.Phases;
+                for (var p = 0; p < phases.Count; p++)
+                {
+                    if (!string.Equals(phases[p].Id, phaseId, StringComparison.Ordinal))
+                        continue;
+                    ConsiderKnockbackEvents(phases[p].Events, requirePhaseId: null, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
+                    break;
+                }
+            }
+
+            ConsiderKnockbackEvents(schedule.Events, requirePhaseId: phaseId, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
+        }
+
+        if (frame.Encounter is { InCombat: true, CombatElapsedMs: { } combatElapsedMs })
+            ConsiderKnockbackEvents(schedule.Events, requirePhaseId: null, combatElapsedMs, now, maxLeadMs, ref earliest, onlyGlobal: true);
+
+        return earliest;
+    }
+
+    private static void ConsiderKnockbackEvents(
+        IReadOnlyList<TimelineEncounterEvent> events,
+        string? requirePhaseId,
+        long elapsedMs,
+        long now,
+        long maxLeadMs,
+        ref long? earliest,
+        bool onlyGlobal = false)
+    {
+        for (var index = 0; index < events.Count; index++)
+        {
+            var ev = events[index];
+            if (ev.Kind != TimelineEncounterEventKind.Knockback)
+                continue;
+            if (onlyGlobal)
+            {
+                if (ev.PhaseId is not null)
+                    continue;
+            }
+            else if (requirePhaseId is not null && !string.Equals(ev.PhaseId, requirePhaseId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var remaining = ev.ImpactAtMs - elapsedMs;
+            if (remaining <= 0 || remaining > maxLeadMs)
+                continue;
+
+            var candidate = now + remaining;
+            if (earliest is null || candidate < earliest.Value)
+                earliest = candidate;
         }
     }
 

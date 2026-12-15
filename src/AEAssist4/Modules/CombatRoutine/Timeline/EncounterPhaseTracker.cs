@@ -11,11 +11,14 @@ namespace AEAssist4.CombatRoutine;
 [Service]
 public sealed class EncounterPhaseTracker
 {
-    // 可选中边沿与施法、登场使用相同的实体容量；不能按敌对列表的槽数截断。
-    private const int MaxKnownActors = 256;
+    // 实体缓存初始容量；容器按需自动扩容，避免固定 256 上限截断大场次或机制演员。
+    private const int InitialEntityCacheCapacity = 1024;
+    private const int MaxVoiceLines = 64;
 
     private TimelinePhaseGraph? _graph;
     private CompiledPhase[] _phases = [];
+    private bool[] _visitedPhases = [];
+    private Dictionary<string, int> _doneVariablePhaseIndex = new(StringComparer.Ordinal);
     private int _initialPhaseIndex = -1;
     private int _phaseIndex = -1;
     private long _phaseStartMs;
@@ -26,13 +29,14 @@ public sealed class EncounterPhaseTracker
 
     private bool[] _syncFired = [];
 
-    private readonly (ulong Actor, uint Action)[] _activeCasts = new (ulong, uint)[MaxKnownActors];
-    private int _activeCastCount;
-
-    private readonly ulong[] _knownActors = new ulong[MaxKnownActors];
-    private int _knownActorCount;
-    private readonly TargetabilityEntry[] _targetability = new TargetabilityEntry[MaxKnownActors];
-    private int _targetabilityCount;
+    private readonly HashSet<(ulong Actor, uint Action)> _activeCasts = new(InitialEntityCacheCapacity);
+    private readonly HashSet<ulong> _knownActors = new(InitialEntityCacheCapacity);
+    private readonly Dictionary<ulong, bool> _targetability = new(InitialEntityCacheCapacity);
+    private readonly Dictionary<ulong, (uint DataId, uint? BattleNpcNameId)> _phaseSeenActors = new(InitialEntityCacheCapacity);
+    private Dictionary<(ulong TargetObjectId, uint StatusId), uint> _prevStatuses = new(InitialEntityCacheCapacity);
+    private Dictionary<(ulong TargetObjectId, uint StatusId), uint> _currStatuses = new(InitialEntityCacheCapacity);
+    private readonly HashSet<ulong> _statusDiffDedup = new(64);
+    private readonly List<string> _voiceLines = new(8);
 
     /// <summary>当前阶段状态快照。</summary>
     public TimelinePhaseState CurrentState { get; private set; }
@@ -44,6 +48,8 @@ public sealed class EncounterPhaseTracker
         if (graph is null || graph.Phases.Count == 0)
         {
             _phases = [];
+            _visitedPhases = [];
+            _doneVariablePhaseIndex.Clear();
             _initialPhaseIndex = -1;
             _syncFired = [];
             Reset();
@@ -52,8 +58,13 @@ public sealed class EncounterPhaseTracker
 
         var count = graph.Phases.Count;
         var indexById = new Dictionary<string, int>(count, StringComparer.Ordinal);
+        var doneMap = new Dictionary<string, int>(count, StringComparer.Ordinal);
         for (var index = 0; index < count; index++)
-            indexById[graph.Phases[index].Id] = index;
+        {
+            var id = graph.Phases[index].Id;
+            indexById[id] = index;
+            doneMap["done_" + id] = index;
+        }
 
         _initialPhaseIndex = indexById[graph.InitialPhaseId];
         var compiled = new CompiledPhase[count];
@@ -102,7 +113,7 @@ public sealed class EncounterPhaseTracker
 
             void Register(TimelinePhaseTrigger trigger)
             {
-                if (trigger.Occurrence > 1)
+                if (IsCountedKind(trigger.Kind) && trigger.Occurrence > 1)
                     counted.TryAdd(trigger, 0);
                 foreach (var child in trigger.Children)
                     Register(child);
@@ -110,8 +121,17 @@ public sealed class EncounterPhaseTracker
         }
 
         _phases = compiled;
+        _visitedPhases = new bool[count];
+        _doneVariablePhaseIndex = doneMap;
         _syncFired = maxSyncPoints > 0 ? new bool[maxSyncPoints] : [];
         Reset();
+    }
+
+    /// <summary>向阶段状态机投递一条当前帧的台词文本线索（由聊天/字幕监听或测试注入）。</summary>
+    public void NotifyVoiceLine(string text)
+    {
+        if (!string.IsNullOrWhiteSpace(text) && _voiceLines.Count < MaxVoiceLines)
+            _voiceLines.Add(text);
     }
 
     /// <summary>复位状态机回到初始阶段（脱战或运行时会话切换时调用）。</summary>
@@ -125,11 +145,18 @@ public sealed class EncounterPhaseTracker
         _lastRuntimeSessionId = 0;
         if (_syncFired.Length > 0)
             Array.Clear(_syncFired);
-        _activeCastCount = 0;
+        if (_visitedPhases.Length > 0)
+            Array.Clear(_visitedPhases);
+        _activeCasts.Clear();
         if (_phaseIndex >= 0)
             _phases[_phaseIndex].ClearCounts();
-        _knownActorCount = 0;
-        _targetabilityCount = 0;
+        _knownActors.Clear();
+        _targetability.Clear();
+        _phaseSeenActors.Clear();
+        _prevStatuses.Clear();
+        _currStatuses.Clear();
+        _statusDiffDedup.Clear();
+        _voiceLines.Clear();
         CurrentState = _phaseIndex >= 0 && _phaseIndex < _phases.Length
             ? new TimelinePhaseState(_phases[_phaseIndex].Id, 0, 0)
             : default;
@@ -143,6 +170,7 @@ public sealed class EncounterPhaseTracker
     {
         if (_graph is null || _phases.Length == 0 || _initialPhaseIndex < 0)
         {
+            _voiceLines.Clear();
             CurrentState = default;
             return default;
         }
@@ -151,6 +179,8 @@ public sealed class EncounterPhaseTracker
         {
             if (_running || CurrentState.PhaseId is null)
                 Reset();
+            else
+                _voiceLines.Clear();
             return CurrentState;
         }
 
@@ -167,9 +197,13 @@ public sealed class EncounterPhaseTracker
             _phaseStartMs = nowMs;
             _clockOffsetMs = 0;
             _transitionCount = 0;
+            if ((uint)_phaseIndex < (uint)_visitedPhases.Length)
+                _visitedPhases[_phaseIndex] = true;
             if (_syncFired.Length > 0)
                 Array.Clear(_syncFired);
         }
+
+        PopulateCurrentStatuses(in frame);
 
         var rawElapsed = Math.Max(0L, (nowMs - _phaseStartMs) + _clockOffsetMs);
 
@@ -177,7 +211,7 @@ public sealed class EncounterPhaseTracker
         ref readonly var currentPhase = ref _phases[_phaseIndex];
         // 不受组合条件短路或同步窗开闭影响，每个计数条件每帧只观测一次。
         foreach (var trigger in currentPhase.Counted)
-            currentPhase.Counts[trigger] += ObserveActions(trigger, in frame);
+            currentPhase.Counts[trigger] += ObserveCountedTrigger(trigger, in frame);
         var transitions = currentPhase.Transitions;
         for (var index = 0; index < transitions.Length; index++)
         {
@@ -191,9 +225,12 @@ public sealed class EncounterPhaseTracker
                 _phaseStartMs = nowMs;
                 _clockOffsetMs = transitions[index].EntryOffsetMs;
                 _transitionCount++;
+                if ((uint)targetIndex < (uint)_visitedPhases.Length)
+                    _visitedPhases[targetIndex] = true;
                 if (_syncFired.Length > 0)
                     Array.Clear(_syncFired);
                 _phases[targetIndex].ClearCounts();
+                _phaseSeenActors.Clear();
                 rawElapsed = _clockOffsetMs;
                 break;
             }
@@ -259,9 +296,15 @@ public sealed class EncounterPhaseTracker
 
             case TimelinePhaseTriggerKind.AbilityCast:
             case TimelinePhaseTriggerKind.ActionEffect:
+            case TimelinePhaseTriggerKind.StatusChanged:
+            case TimelinePhaseTriggerKind.Headmarker:
+            case TimelinePhaseTriggerKind.Tether:
+            case TimelinePhaseTriggerKind.MapEffect:
+            case TimelinePhaseTriggerKind.DirectorUpdate:
+            case TimelinePhaseTriggerKind.ActionTimeline:
                 return trigger.Occurrence > 1
                     ? _phases[_phaseIndex].Counts[trigger] >= trigger.Occurrence
-                    : ObserveActions(trigger, in frame) > 0;
+                    : ObserveCountedTrigger(trigger, in frame) > 0;
 
             case TimelinePhaseTriggerKind.ActorSpawn:
             {
@@ -273,11 +316,14 @@ public sealed class EncounterPhaseTracker
                         continue;
                     if (trigger.EntityDataId is { } dataId && entity.DataId != dataId)
                         continue;
-                    if (!ContainsKnownActor(entity.ObjectId))
+                    if (!_knownActors.Contains(entity.ObjectId))
                         return true;
                 }
                 return false;
             }
+
+            case TimelinePhaseTriggerKind.ActorDespawn:
+                return EvaluateActorDespawn(trigger, in frame);
 
             case TimelinePhaseTriggerKind.TargetableChanged:
             {
@@ -289,10 +335,31 @@ public sealed class EncounterPhaseTracker
                         continue;
                     if (entity.IsTargetable is not { } currentTargetable)
                         continue;
-                    if (TryGetPreviousTargetable(entity.ObjectId, out var prevTargetable)
+                    if (_targetability.TryGetValue(entity.ObjectId, out var prevTargetable)
                         && prevTargetable != currentTargetable
                         && currentTargetable == trigger.Targetable)
                         return true;
+                }
+                return false;
+            }
+
+            case TimelinePhaseTriggerKind.VoiceLine:
+            {
+                if (trigger.YellId is { } yellId)
+                {
+                    foreach (ref readonly var ev in frame.Events.Events.Span)
+                    {
+                        if (ev.Kind == CombatEventKind.NpcYell && ev.ActionId == yellId)
+                            return true;
+                    }
+                }
+                if (trigger.Text is { } text)
+                {
+                    for (var index = 0; index < _voiceLines.Count; index++)
+                    {
+                        if (_voiceLines[index].Contains(text, StringComparison.OrdinalIgnoreCase))
+                            return true;
+                    }
                 }
                 return false;
             }
@@ -327,10 +394,51 @@ public sealed class EncounterPhaseTracker
                 return true;
             }
 
-            case TimelinePhaseTriggerKind.VoiceLine:
             default:
                 return false;
         }
+    }
+
+    private bool EvaluateActorDespawn(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        if (!trigger.AllCleared)
+        {
+            foreach (var (objectId, info) in _phaseSeenActors)
+            {
+                if (trigger.NameId != 0 && info.BattleNpcNameId != trigger.NameId)
+                    continue;
+                if (trigger.EntityDataId is { } dataId && info.DataId != dataId)
+                    continue;
+                if (!FrameQuery.TryFindEntity(frame, objectId, out var current) || current.IsDead == true)
+                    return true;
+            }
+            return false;
+        }
+
+        var seenAny = false;
+        foreach (var (_, info) in _phaseSeenActors)
+        {
+            if (trigger.NameId != 0 && info.BattleNpcNameId != trigger.NameId)
+                continue;
+            if (trigger.EntityDataId is { } dataId && info.DataId != dataId)
+                continue;
+            seenAny = true;
+            break;
+        }
+        if (!seenAny)
+            return false;
+
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.IsDead == true)
+                continue;
+            if (trigger.NameId != 0 && entity.BattleNpcNameId != trigger.NameId)
+                continue;
+            if (trigger.EntityDataId is { } dataId && entity.DataId != dataId)
+                continue;
+            return false;
+        }
+        return true;
     }
 
     private bool TryMatchRetirement(TimelinePhaseTrigger hp, TimelinePhaseTrigger edge, in CombatFrame frame, out bool retired)
@@ -346,7 +454,7 @@ public sealed class EncounterPhaseTracker
         {
             if (entity.IsTargetable == false && MatchesEntityFilter(in entity, hp.EntityDataId, hp.BnpcNameId, false)
                 && entity.MaxHp is > 0 and var max && entity.CurrentHp is { } current && current * 100.0 / max < hp.HpPercent
-                && TryGetPreviousTargetable(entity.ObjectId, out var previous) && previous)
+                && _targetability.TryGetValue(entity.ObjectId, out var previous) && previous)
             {
                 retired = true;
                 break;
@@ -355,28 +463,36 @@ public sealed class EncounterPhaseTracker
         return true;
     }
 
-    private static bool MatchVariable(
+    private bool MatchVariable(
         IReadOnlyDictionary<string, TimelineValue>? variables,
         string? name,
         string? expectedText)
     {
-        if (variables is null || string.IsNullOrEmpty(name) || !variables.TryGetValue(name, out var value))
+        if (string.IsNullOrEmpty(name))
             return false;
 
-        return value.Kind switch
+        if (variables is not null && variables.TryGetValue(name, out var value))
         {
-            TimelineValueKind.Utf8String => string.Equals(value.Utf8String, expectedText, StringComparison.Ordinal),
-            TimelineValueKind.Bool => expectedText is not null
-                && bool.TryParse(expectedText, out var expectedBool)
-                && value.Bool == expectedBool,
-            TimelineValueKind.Int64 or TimelineValueKind.DurationMs => expectedText is not null
-                && long.TryParse(expectedText, CultureInfo.InvariantCulture, out var expectedInt)
-                && value.Int64 == expectedInt,
-            TimelineValueKind.FiniteDouble => expectedText is not null
-                && double.TryParse(expectedText, CultureInfo.InvariantCulture, out var expectedDouble)
-                && value.FiniteDouble == expectedDouble,
-            _ => false,
-        };
+            return value.Kind switch
+            {
+                TimelineValueKind.Utf8String => string.Equals(value.Utf8String, expectedText, StringComparison.Ordinal),
+                TimelineValueKind.Bool => expectedText is not null
+                    && bool.TryParse(expectedText, out var expectedBool)
+                    && value.Bool == expectedBool,
+                TimelineValueKind.Int64 or TimelineValueKind.DurationMs => expectedText is not null
+                    && long.TryParse(expectedText, CultureInfo.InvariantCulture, out var expectedInt)
+                    && value.Int64 == expectedInt,
+                TimelineValueKind.FiniteDouble => expectedText is not null
+                    && double.TryParse(expectedText, CultureInfo.InvariantCulture, out var expectedDouble)
+                    && value.FiniteDouble == expectedDouble,
+                _ => false,
+            };
+        }
+
+        return string.Equals(expectedText, "true", StringComparison.Ordinal)
+            && _doneVariablePhaseIndex.TryGetValue(name, out var visitedIndex)
+            && (uint)visitedIndex < (uint)_visitedPhases.Length
+            && _visitedPhases[visitedIndex];
     }
 
     private static bool MatchesActorFilter(
@@ -394,30 +510,238 @@ public sealed class EncounterPhaseTracker
         return MatchesEntityFilter(in entity, entityDataId, bnpcNameId, defaultBossOnly: false);
     }
 
-    private int ObserveActions(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    private static bool MatchesEventEntityFilter(
+        in CombatFrame frame,
+        in CombatEvent ev,
+        uint? entityDataId,
+        uint? bnpcNameId)
     {
-        var kind = trigger.Kind == TimelinePhaseTriggerKind.AbilityCast ? CombatEventKind.CastStarted : CombatEventKind.ActionEffect;
+        if (entityDataId is null && bnpcNameId is null)
+            return true;
+
+        if (MatchesActorFilter(in frame, ev.ActorObjectId, entityDataId, bnpcNameId))
+            return true;
+
+        return ev.TargetObjectId is { } targetId
+            && MatchesActorFilter(in frame, targetId, entityDataId, bnpcNameId);
+    }
+
+    private bool MatchesStatusTargetFilter(
+        in CombatFrame frame,
+        ulong targetObjectId,
+        uint? entityDataId,
+        uint? bnpcNameId)
+    {
+        if (entityDataId is null && bnpcNameId is null)
+            return true;
+
+        if (FrameQuery.TryFindEntity(frame, targetObjectId, out var entity))
+            return MatchesEntityFilter(in entity, entityDataId, bnpcNameId, defaultBossOnly: false);
+
+        if (_phaseSeenActors.TryGetValue(targetObjectId, out var seen))
+        {
+            if (entityDataId is { } dataId && seen.DataId != dataId)
+                return false;
+            if (bnpcNameId is { } nameId && seen.BattleNpcNameId != nameId)
+                return false;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsCountedKind(TimelinePhaseTriggerKind kind) => kind is
+        TimelinePhaseTriggerKind.AbilityCast
+        or TimelinePhaseTriggerKind.ActionEffect
+        or TimelinePhaseTriggerKind.StatusChanged
+        or TimelinePhaseTriggerKind.Headmarker
+        or TimelinePhaseTriggerKind.Tether
+        or TimelinePhaseTriggerKind.MapEffect
+        or TimelinePhaseTriggerKind.DirectorUpdate
+        or TimelinePhaseTriggerKind.ActionTimeline;
+
+    private int ObserveCountedTrigger(TimelinePhaseTrigger trigger, in CombatFrame frame) => trigger.Kind switch
+    {
+        TimelinePhaseTriggerKind.AbilityCast => ObserveAbilityCast(trigger, in frame),
+        TimelinePhaseTriggerKind.ActionEffect => ObserveActionEffect(trigger, in frame),
+        TimelinePhaseTriggerKind.StatusChanged => ObserveStatusChanged(trigger, in frame),
+        TimelinePhaseTriggerKind.Headmarker => ObserveHeadmarker(trigger, in frame),
+        TimelinePhaseTriggerKind.Tether => ObserveTether(trigger, in frame),
+        TimelinePhaseTriggerKind.MapEffect => ObserveMapEffect(trigger, in frame),
+        TimelinePhaseTriggerKind.DirectorUpdate => ObserveDirectorUpdate(trigger, in frame),
+        TimelinePhaseTriggerKind.ActionTimeline => ObserveActionTimeline(trigger, in frame),
+        _ => 0,
+    };
+
+    private int ObserveAbilityCast(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        if (trigger.CastStage == TimelineCastStage.Finish)
+        {
+            var finished = 0;
+            foreach (ref readonly var ev in frame.Events.Events.Span)
+            {
+                if (ev.Kind == CombatEventKind.CastFinished && ev.ActionId == trigger.ActionId
+                    && MatchesActorFilter(in frame, ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    finished++;
+            }
+            return finished;
+        }
+
         var observed = 0;
         foreach (ref readonly var ev in frame.Events.Events.Span)
-            if (ev.Kind == kind && ev.ActionId == trigger.ActionId
+        {
+            if (ev.Kind == CombatEventKind.CastStarted && ev.ActionId == trigger.ActionId
                 && MatchesActorFilter(in frame, ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
                 observed++;
-        if (kind != CombatEventKind.CastStarted)
-            return observed;
+        }
 
         foreach (ref readonly var entity in frame.Entities.Span)
         {
             if (entity.IsCasting != true || entity.CastActionId != trigger.ActionId
                 || !MatchesEntityFilter(in entity, trigger.EntityDataId, trigger.BnpcNameId, false))
                 continue;
-            var seen = false;
-            for (var i = 0; i < _activeCastCount; i++)
-                if (_activeCasts[i] == (entity.ObjectId, trigger.ActionId))
-                    seen = true;
+            if (_activeCasts.Contains((entity.ObjectId, trigger.ActionId)))
+                continue;
+            var seenInEvents = false;
             foreach (ref readonly var ev in frame.Events.Events.Span)
-                if (ev.Kind == kind && ev.ActorObjectId == entity.ObjectId && ev.ActionId == trigger.ActionId)
-                    seen = true;
-            if (!seen)
+            {
+                if (ev.Kind == CombatEventKind.CastStarted && ev.ActorObjectId == entity.ObjectId && ev.ActionId == trigger.ActionId)
+                {
+                    seenInEvents = true;
+                    break;
+                }
+            }
+            if (!seenInEvents)
+                observed++;
+        }
+        return observed;
+    }
+
+    private static int ObserveActionEffect(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        var observed = 0;
+        foreach (ref readonly var ev in frame.Events.Events.Span)
+        {
+            if (ev.Kind == CombatEventKind.ActionEffect && ev.ActionId == trigger.ActionId
+                && MatchesActorFilter(in frame, ev.ActorObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+        return observed;
+    }
+
+    private int ObserveStatusChanged(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        _statusDiffDedup.Clear();
+        var expectedEventKind = trigger.StatusGained ? CombatEventKind.StatusApplied : CombatEventKind.StatusRemoved;
+        var observed = 0;
+
+        foreach (ref readonly var ev in frame.Events.Events.Span)
+        {
+            if (ev.Kind != expectedEventKind || ev.ActionId != trigger.StatusId)
+                continue;
+            if (trigger.MinStacks is { } minEventStacks && ev.AuxiliaryValue < minEventStacks)
+                continue;
+            if (!MatchesEventEntityFilter(in frame, in ev, trigger.EntityDataId, trigger.BnpcNameId))
+                continue;
+            _statusDiffDedup.Add(ev.TargetObjectId ?? ev.ActorObjectId);
+            observed++;
+        }
+
+        if (trigger.StatusGained)
+        {
+            foreach (ref readonly var status in frame.Statuses.Span)
+            {
+                if (status.StatusId != trigger.StatusId)
+                    continue;
+                uint stacks = status.Stacks is > 0 ? status.Stacks.Value : 1u;
+                if (trigger.MinStacks is { } minStacks && stacks < minStacks)
+                    continue;
+                if (!MatchesStatusTargetFilter(in frame, status.TargetObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    continue;
+                var hadPrev = _prevStatuses.TryGetValue((status.TargetObjectId, status.StatusId), out var prevStacks);
+                var crossed = !hadPrev || (trigger.MinStacks is { } threshold && prevStacks < threshold && stacks >= threshold);
+                if (!crossed)
+                    continue;
+                if (_statusDiffDedup.Add(status.TargetObjectId))
+                    observed++;
+            }
+        }
+        else
+        {
+            foreach (var (key, prevStacks) in _prevStatuses)
+            {
+                if (key.StatusId != trigger.StatusId)
+                    continue;
+                if (trigger.MinStacks is { } minStacks && prevStacks < minStacks)
+                    continue;
+                if (_currStatuses.ContainsKey(key))
+                    continue;
+                if (!MatchesStatusTargetFilter(in frame, key.TargetObjectId, trigger.EntityDataId, trigger.BnpcNameId))
+                    continue;
+                if (_statusDiffDedup.Add(key.TargetObjectId))
+                    observed++;
+            }
+        }
+
+        return observed;
+    }
+
+    private static int ObserveHeadmarker(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        var observed = 0;
+        foreach (ref readonly var ev in frame.Events.Events.Span)
+        {
+            if (ev.Kind == CombatEventKind.Headmarker && ev.ActionId == trigger.IconId
+                && MatchesEventEntityFilter(in frame, in ev, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+        return observed;
+    }
+
+    private static int ObserveTether(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        var expected = trigger.Active ? CombatEventKind.Tether : CombatEventKind.TetherBroken;
+        var observed = 0;
+        foreach (ref readonly var ev in frame.Events.Events.Span)
+        {
+            if (ev.Kind == expected && ev.ActionId == trigger.TetherId
+                && MatchesEventEntityFilter(in frame, in ev, trigger.EntityDataId, trigger.BnpcNameId))
+                observed++;
+        }
+        return observed;
+    }
+
+    private static int ObserveMapEffect(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        var observed = 0;
+        foreach (ref readonly var ev in frame.Events.Events.Span)
+        {
+            if (ev.Kind == CombatEventKind.MapEffect && ev.ActionId == trigger.MapState && ev.AuxiliaryValue == trigger.MapIndex)
+                observed++;
+        }
+        return observed;
+    }
+
+    private static int ObserveDirectorUpdate(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        var observed = 0;
+        foreach (ref readonly var ev in frame.Events.Events.Span)
+        {
+            if (ev.Kind == CombatEventKind.DirectorUpdate
+                && ev.ActionId == trigger.DirectorUpdateId
+                && (trigger.DirectorParam1 is null || ev.AuxiliaryValue == trigger.DirectorParam1.Value))
+                observed++;
+        }
+        return observed;
+    }
+
+    private static int ObserveActionTimeline(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        var observed = 0;
+        foreach (ref readonly var ev in frame.Events.Events.Span)
+        {
+            if (ev.Kind == CombatEventKind.PlayActionTimeline && ev.ActionId == trigger.ActionTimelineId
+                && MatchesEventEntityFilter(in frame, in ev, trigger.EntityDataId, trigger.BnpcNameId))
                 observed++;
         }
         return observed;
@@ -438,55 +762,40 @@ public sealed class EncounterPhaseTracker
         return true;
     }
 
-    private bool ContainsKnownActor(ulong objectId)
+    private void PopulateCurrentStatuses(in CombatFrame frame)
     {
-        for (var index = 0; index < _knownActorCount; index++)
+        _currStatuses.Clear();
+        foreach (ref readonly var status in frame.Statuses.Span)
         {
-            if (_knownActors[index] == objectId)
-                return true;
+            var key = (status.TargetObjectId, status.StatusId);
+            uint stacks = status.Stacks is > 0 ? status.Stacks.Value : 1u;
+            if (!_currStatuses.TryGetValue(key, out var existing) || stacks > existing)
+                _currStatuses[key] = stacks;
         }
-        return false;
-    }
-
-    private bool TryGetPreviousTargetable(ulong objectId, out bool targetable)
-    {
-        for (var index = 0; index < _targetabilityCount; index++)
-        {
-            if (_targetability[index].ObjectId == objectId)
-            {
-                targetable = _targetability[index].IsTargetable;
-                return true;
-            }
-        }
-        targetable = false;
-        return false;
     }
 
     private void RefreshEntityCaches(in CombatFrame frame)
     {
         var entities = frame.Entities.Span;
 
-        var actorCount = Math.Min(entities.Length, _knownActors.Length);
-        _activeCastCount = 0;
-        for (var index = 0; index < actorCount; index++)
-        {
-            _knownActors[index] = entities[index].ObjectId;
-            if (entities[index].IsCasting == true && entities[index].CastActionId is { } action)
-                _activeCasts[_activeCastCount++] = (entities[index].ObjectId, action);
-        }
-        _knownActorCount = actorCount;
-
-        var targetabilityCount = 0;
-        for (var index = 0; index < entities.Length && targetabilityCount < _targetability.Length; index++)
+        _knownActors.Clear();
+        _activeCasts.Clear();
+        _targetability.Clear();
+        for (var index = 0; index < entities.Length; index++)
         {
             ref readonly var entity = ref entities[index];
+            _knownActors.Add(entity.ObjectId);
+            if (entity.IsCasting == true && entity.CastActionId is { } action)
+                _activeCasts.Add((entity.ObjectId, action));
             if (entity.IsTargetable is { } targetable)
-                _targetability[targetabilityCount++] = new TargetabilityEntry(entity.ObjectId, targetable);
+                _targetability[entity.ObjectId] = targetable;
+            if (entity.IsDead != true)
+                _phaseSeenActors[entity.ObjectId] = (entity.DataId, entity.BattleNpcNameId);
         }
-        _targetabilityCount = targetabilityCount;
-    }
 
-    private readonly record struct TargetabilityEntry(ulong ObjectId, bool IsTargetable);
+        (_prevStatuses, _currStatuses) = (_currStatuses, _prevStatuses);
+        _voiceLines.Clear();
+    }
 
     private readonly record struct CompiledPhase(
         string Id,

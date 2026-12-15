@@ -71,9 +71,11 @@ public static partial class MultiLogPhaseAnalyzer
         var targets = BuildTargets(normalized, lumina, unresolved);
 
         // 4. 跨日志事件对齐与阶段图切分。
+        var hasTelemetry = normalized.Any(static f => f.HasPlayerResponseTelemetry);
+        var filterMode = PlayerResponseEventFilter.ResolveMode(options.EventFilterMode, hasTelemetry);
         var lengthMs = ComputeConsensusLengthMs(normalized);
         var (globalEvents, phaseGraph, globalSegments) = BuildScheduleStructure(
-            normalized, lengthMs, options, evidence, unresolved);
+            normalized, lengthMs, options, filterMode, evidence, unresolved);
 
         // 检查是否存在 Unknown 伤害属性事件。
         CollectUnknownDamageUnresolved(globalEvents, phaseGraph, unresolved);
@@ -119,6 +121,7 @@ public static partial class MultiLogPhaseAnalyzer
         public FflogsEncounterActor? PrimaryBoss { get; init; }
         public List<TimelineInterval> DowntimeWindows { get; init; } = [];
         public bool DowntimeInferredFromPartyGap { get; init; }
+        public bool HasPlayerResponseTelemetry { get; init; }
         public List<NormalizedEvent> Events { get; init; } = [];
         public List<(long OffsetMs, double HpPercent)> HpSamples { get; init; } = [];
     }
@@ -133,7 +136,20 @@ public static partial class MultiLogPhaseAnalyzer
         TimelineDamageType DamageType,
         TimelineEventSeverity Severity,
         double? BossHpPercentBefore,
-        bool CastStarted = false);
+        bool CastStarted = false,
+        int WaveCount = 1,
+        long SpanMs = 0,
+        int DistinctTargetCount = 0,
+        bool HasTankDebuffOrHit = false,
+        double MaxUnmitigatedRatio = 0.0,
+        bool IsBleedMetadata = false,
+        IReadOnlyList<string>? Tags = null,
+        bool HasPartyMitigation = false,
+        bool HasTankMitigation = false,
+        bool HasAntiKnockback = false,
+        bool HasPrimaryTankSwap = false,
+        bool HasTankStanceCorroboration = false,
+        PlayerResponseTelemetry? PrecomputedTelemetry = null);
 
     private sealed record EventObservation(int FightIndex, FflogsEncounterEvent? Raw, NormalizedEvent Event)
     {

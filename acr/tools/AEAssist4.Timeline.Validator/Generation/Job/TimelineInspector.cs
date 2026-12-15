@@ -1,88 +1,285 @@
 using System.Globalization;
 using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Timeline.Scripting;
+using AEAssist4.Timeline.Validator.Validation;
 
 namespace AEAssist4.Timeline.Validator.Generation.Job;
 
 /// <summary>
-/// 时间轴审阅器：按阶段与分支输出紧凑 Markdown 表格，列示阶段内偏移、参考绝对时间、
-/// Boss 机制（种类/伤害属性/威胁度）、停手窗口、爆发窗口、已排减伤与 CD 余量，以及未覆盖高危告警。
+/// 时间轴审阅器：编译并提取 <see cref="TimelineCompiledJobPlan"/>（来自 <c>.job.json</c> + <c>scripts[]</c>），
+/// 按阶段输出脚本归属、爆发窗口、机制覆盖表（含源码位置 <c>scripts/Foo.cs:Lxx</c>、CD 余量与
+/// 无条件/条件分支标记 <c>⚡ HandlerMethodName</c>）、反应式监听与未覆盖高危告警。
 /// </summary>
 public static class TimelineInspector
 {
-    /// <summary>生成紧凑 Markdown 审阅报告。</summary>
+    /// <summary>生成紧凑 Markdown 审阅报告（支持可选已编译计划或按磁盘路径即时编译）。</summary>
     public static string Inspect(
         TimelineSchedule schedule,
         JobTimelineDocument? job = null,
         JobProfileDocument? profile = null,
-        string? encounterId = null)
+        string? encounterId = null,
+        string? jobFilePath = null,
+        TimelineCompiledJobPlan? compiledPlan = null,
+        AcrCapabilityManifest? manifest = null)
     {
         ArgumentNullException.ThrowIfNull(schedule);
 
+        CompiledTimelineScript? ownedCompiled = null;
+        string? tempCacheDir = null;
+        var compileErrors = new List<string>();
+        var planDiagnostics = new List<TimelinePlanDiagnostic>();
+
+        try
+        {
+            var effectivePlan = compiledPlan;
+            if (effectivePlan is null && job is not null && job.Scripts.Count > 0 && !string.IsNullOrWhiteSpace(jobFilePath))
+            {
+                (ownedCompiled, effectivePlan, tempCacheDir) = TryCompileFromDisk(
+                    schedule,
+                    job,
+                    jobFilePath!,
+                    compileErrors,
+                    planDiagnostics);
+            }
+
+            JobPlanProjection? projection = effectivePlan is not null
+                ? JobPlanProjector.Project(
+                    schedule,
+                    effectivePlan,
+                    manifest,
+                    profile,
+                    ownedCompiled,
+                    encounterId ?? job?.EncounterId,
+                    TimelineScheduleHash.Of(schedule),
+                    job?.AcrId ?? manifest?.AcrId ?? profile?.AcrId)
+                : null;
+
+            return RenderMarkdown(schedule, job, profile, encounterId, projection, compileErrors, planDiagnostics);
+        }
+        finally
+        {
+            ownedCompiled?.Dispose();
+            if (tempCacheDir is not null && Directory.Exists(tempCacheDir))
+            {
+                try { Directory.Delete(tempCacheDir, recursive: true); }
+                catch { }
+            }
+        }
+    }
+
+    private static (CompiledTimelineScript? Compiled, TimelineCompiledJobPlan? Plan, string? TempCacheDir) TryCompileFromDisk(
+        TimelineSchedule schedule,
+        JobTimelineDocument job,
+        string jobFilePath,
+        List<string> compileErrors,
+        List<TimelinePlanDiagnostic> planDiagnostics)
+    {
+        var fullJobDir = Path.GetDirectoryName(Path.GetFullPath(jobFilePath));
+        if (string.IsNullOrEmpty(fullJobDir))
+        {
+            compileErrors.Add($"Cannot resolve directory for job file '{jobFilePath}'.");
+            return (null, null, null);
+        }
+
+        var jobDirWithSep = fullJobDir.EndsWith(Path.DirectorySeparatorChar)
+            ? fullJobDir
+            : fullJobDir + Path.DirectorySeparatorChar;
+
+        var sources = new List<TimelineScriptSource>(job.Scripts.Count);
+        foreach (var raw in job.Scripts)
+        {
+            if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(raw, out var normalized, out var reason))
+            {
+                compileErrors.Add($"Invalid script path '{raw}': {reason}.");
+                continue;
+            }
+
+            var fullPath = Path.GetFullPath(Path.Combine(fullJobDir, normalized));
+            if (!fullPath.StartsWith(jobDirWithSep, StringComparison.OrdinalIgnoreCase) || !File.Exists(fullPath))
+            {
+                compileErrors.Add($"Script file not found: '{normalized}'.");
+                continue;
+            }
+
+            sources.Add(new TimelineScriptSource(normalized, fullPath, File.ReadAllText(fullPath)));
+        }
+
+        if (compileErrors.Count > 0 || sources.Count == 0)
+            return (null, null, null);
+
+        var tempCacheDir = Path.Combine(Path.GetTempPath(), "ae-inspect-" + Guid.NewGuid().ToString("N"));
+        var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(sources, tempCacheDir, bypassCache: true);
+        foreach (var diag in compileResult.Diagnostics)
+        {
+            if (diag.Severity == TimelineScriptDiagnosticSeverity.Error)
+                compileErrors.Add(diag.ToString());
+        }
+
+        if (!compileResult.Success || compileResult.Compiled is null)
+            return (null, null, tempCacheDir);
+
+        var extraction = TimelineScriptPlanExtractor.Extract(compileResult.Compiled, schedule);
+        planDiagnostics.AddRange(extraction.Diagnostics);
+        return (compileResult.Compiled, extraction.Plan, tempCacheDir);
+    }
+
+    private static string RenderMarkdown(
+        TimelineSchedule schedule,
+        JobTimelineDocument? job,
+        JobProfileDocument? profile,
+        string? encounterId,
+        JobPlanProjection? projection,
+        List<string> compileErrors,
+        List<TimelinePlanDiagnostic> planDiagnostics)
+    {
         var sb = new StringBuilder(2048);
         var encName = encounterId ?? job?.EncounterId ?? "encounter";
         var encHash = TimelineScheduleHash.Of(schedule);
         sb.AppendLine(CultureInfo.InvariantCulture, $"# Timeline Inspection: {encName}");
         sb.AppendLine();
         sb.AppendLine(CultureInfo.InvariantCulture, $"- Length: {FormatMs(schedule.LengthMs)} ({schedule.LengthMs}ms) | ScheduleHash: `{encHash}`");
-        if (job is not null)
-            sb.AppendLine(CultureInfo.InvariantCulture, $"- Job: `{job.AcrId}` (`{job.Id}`) | Bursts: {job.BurstPlan.Windows.Count} | Mitigations: {job.MitigationPlan.Count}");
+        if (job is not null || projection is not null)
+        {
+            var acrId = job?.AcrId ?? projection?.AcrId ?? "<none>";
+            var jobId = job?.Id ?? encName;
+            var scriptCount = projection?.Scripts.Count ?? job?.Scripts.Count ?? 0;
+            var burstCount = projection?.BurstWindows.Count ?? 0;
+            var mechCount = projection?.MechanicWatches.Count ?? 0;
+            var reactiveCount = projection?.ReactiveWatches.Count ?? 0;
+            sb.AppendLine(CultureInfo.InvariantCulture,
+                $"- Job: `{acrId}` (`{jobId}`) | Scripts: {scriptCount} | BurstWindows: {burstCount} | MechanicWatches: {mechCount} | ReactiveWatches: {reactiveCount}");
+        }
         sb.AppendLine();
 
-        var cooldownByCommand = profile?.MitigationProfile
-            .ToDictionary(static m => m.Command, static m => m.CooldownMs, StringComparer.Ordinal)
-            ?? new Dictionary<string, long>(StringComparer.Ordinal);
+        if (compileErrors.Count > 0 || planDiagnostics.Any(static d => d.Severity == TimelinePlanDiagnosticSeverity.Error))
+        {
+            sb.AppendLine("## Script Compilation / Plan Errors");
+            sb.AppendLine();
+            foreach (var err in compileErrors)
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- ERR: {err}");
+            foreach (var d in planDiagnostics.Where(static d => d.Severity == TimelinePlanDiagnosticSeverity.Error))
+                sb.AppendLine(CultureInfo.InvariantCulture, $"- ERR [{d.Code}] `{d.FilePath}:L{d.StartLine}`: {d.Message}");
+            sb.AppendLine();
+        }
 
-        var mitByEvent = job?.MitigationPlan
-            .GroupBy(static m => m.EventId, StringComparer.Ordinal)
+        if (projection is { Scripts.Count: > 0 })
+        {
+            sb.AppendLine("## Scripts & Owned Phases");
+            sb.AppendLine();
+            sb.AppendLine("| Script | Class | Owned Phases |");
+            sb.AppendLine("| --- | --- | --- |");
+            foreach (var s in projection.Scripts)
+            {
+                var phases = s.DeclaredPhases.Count > 0 ? string.Join(", ", s.DeclaredPhases.Select(static p => $"`{p}`")) : "-";
+                sb.AppendLine(CultureInfo.InvariantCulture, $"| `{s.RelativePath}` | `{s.ScriptClassName}` | {phases} |");
+            }
+            sb.AppendLine();
+        }
+
+        if (projection is { BurstWindows.Count: > 0 })
+        {
+            sb.AppendLine("## Burst Windows");
+            sb.AppendLine();
+            sb.AppendLine("| Phase | Local Window | Nominal Fight Window | Mode | Source |");
+            sb.AppendLine("| --- | --- | --- | --- | --- |");
+            foreach (var bw in projection.BurstWindows)
+            {
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"| `{bw.PhaseId}` | {FormatMs(bw.StartMs)}..{FormatMs(bw.EndMs)} | {FormatMs(bw.NominalStartMs)}..{FormatMs(bw.NominalEndMs)} | {bw.Mode} | `{bw.SourceSpan.FilePath}:L{bw.SourceSpan.StartLine}` |");
+            }
+            sb.AppendLine();
+        }
+
+        var watchesByEvent = projection?.MechanicWatches
+            .Where(static w => !string.IsNullOrWhiteSpace(w.EventId))
+            .GroupBy(static w => w.EventId!, StringComparer.Ordinal)
             .ToDictionary(static g => g.Key, static g => g.ToList(), StringComparer.Ordinal)
-            ?? new Dictionary<string, List<MitigationPlanEntry>>(StringComparer.Ordinal);
+            ?? new Dictionary<string, List<JobPlanMechanicWatchProjection>>(StringComparer.Ordinal);
 
         var navigator = JobTimelineGenerator.PhaseGraphNavigator.Build(schedule);
         var warnings = new List<string>();
-        var lastUsesByCommand = new Dictionary<string, List<(string PhaseId, long TriggerMs)>>(StringComparer.Ordinal);
+        var lastUsesByCommand = new Dictionary<string, List<(string PhaseId, long TriggerMs, bool IsConditional)>>(StringComparer.Ordinal);
 
         if (schedule.PhaseGraph is not { } graph)
         {
-            RenderSection(
+            RenderPhaseSection(
                 sb,
                 "global",
                 "Global Schedule",
                 refStartMs: 0L,
                 schedule.Events,
                 schedule.Segments.Select(static s => new TimelinePhaseScript(s.StartMs, s.DurationMs, s.Window)).ToList(),
-                job,
-                mitByEvent,
-                cooldownByCommand,
+                projection,
+                profile,
+                watchesByEvent,
                 navigator,
                 lastUsesByCommand,
                 warnings);
         }
         else
         {
-            var refStarts = ComputeReferenceStartTimes(graph, schedule.LengthMs);
+            var refStarts = JobTimelineGenerator.ComputeNominalPhaseStarts(graph, schedule.LengthMs);
             foreach (var phase in graph.Phases)
             {
                 var refStart = refStarts.GetValueOrDefault(phase.Id, 0L);
                 var label = string.IsNullOrWhiteSpace(phase.Name) ? phase.Id : $"{phase.Id} ({phase.Name})";
-                RenderSection(
+                RenderPhaseSection(
                     sb,
                     phase.Id,
                     label,
                     refStart,
                     phase.Events,
                     phase.Windows,
-                    job,
-                    mitByEvent,
-                    cooldownByCommand,
+                    projection,
+                    profile,
+                    watchesByEvent,
                     navigator,
                     lastUsesByCommand,
                     warnings);
             }
         }
 
+        if (projection is { ReactiveWatches.Count: > 0 })
+        {
+            sb.AppendLine("## Reactive Watches");
+            sb.AppendLine();
+            sb.AppendLine("| Phase | Trigger | Action | Source |");
+            sb.AppendLine("| --- | --- | --- | --- |");
+            foreach (var rw in projection.ReactiveWatches)
+            {
+                var actionDesc = FormatReactiveAction(rw);
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"| `{rw.PhaseId}` | `{rw.TriggerSummary}` | {actionDesc} | `{rw.SourceSpan.FilePath}:L{rw.SourceSpan.StartLine}` |");
+            }
+            sb.AppendLine();
+        }
+
+        sb.AppendLine("## Uncovered Critical Mechanics");
+        sb.AppendLine();
+        if (projection is null)
+        {
+            sb.AppendLine("- (No compiled job plan provided.)");
+        }
+        else if (projection.UncoveredEvents.Count == 0)
+        {
+            sb.AppendLine("- None.");
+        }
+        else
+        {
+            foreach (var u in projection.UncoveredEvents)
+            {
+                sb.AppendLine(CultureInfo.InvariantCulture,
+                    $"- `{u.PhaseId}`@{FormatMs(u.OffsetMs)} `{u.EventId}` ({u.Name ?? u.EventId}): {u.Severity} {u.Kind}/{u.DamageType}");
+            }
+        }
+        sb.AppendLine();
+
         sb.AppendLine("## Warnings");
         sb.AppendLine();
+        foreach (var d in planDiagnostics.Where(static d => d.Severity == TimelinePlanDiagnosticSeverity.Warning))
+            warnings.Add($"[{d.Code}] `{d.FilePath}:L{d.StartLine}`: {d.Message}");
+
         if (warnings.Count == 0)
         {
             sb.AppendLine("- None.");
@@ -96,32 +293,32 @@ public static class TimelineInspector
         return sb.ToString();
     }
 
-    private static void RenderSection(
+    private static void RenderPhaseSection(
         StringBuilder sb,
         string phaseId,
         string title,
         long refStartMs,
         IReadOnlyList<TimelineEncounterEvent> events,
         IReadOnlyList<TimelinePhaseScript> windows,
-        JobTimelineDocument? job,
-        Dictionary<string, List<MitigationPlanEntry>> mitByEvent,
-        Dictionary<string, long> cooldownByCommand,
+        JobPlanProjection? projection,
+        JobProfileDocument? profile,
+        Dictionary<string, List<JobPlanMechanicWatchProjection>> watchesByEvent,
         JobTimelineGenerator.PhaseGraphNavigator navigator,
-        Dictionary<string, List<(string PhaseId, long TriggerMs)>> lastUsesByCommand,
+        Dictionary<string, List<(string PhaseId, long TriggerMs, bool IsConditional)>> lastUsesByCommand,
         List<string> warnings)
     {
         sb.AppendLine(CultureInfo.InvariantCulture, $"## Phase `{title}` (ref start: {FormatMs(refStartMs)})");
         sb.AppendLine();
-        sb.AppendLine("| Local Offset | Ref Abs Time | Mechanic | Kind / DamageType / Severity | Downtime | Burst Window | Mitigation (CD Margin) | Warning |");
+        sb.AppendLine("| Local Offset | Ref Abs Time | Mechanic | Kind / DamageType / Severity | Downtime | Burst Window | Coverage / Watch (CD Margin) | Warning |");
         sb.AppendLine("| --- | --- | --- | --- | --- | --- | --- | --- |");
 
         foreach (var ev in events)
         {
             var absMs = refStartMs + ev.OffsetMs;
             var downtimeDesc = FormatDowntimeAt(ev.OffsetMs, windows);
-            var burstDesc = FormatBurstAt(absMs, job);
-            var (mitDesc, rowWarn) = FormatMitigationsAndCheck(
-                ev, phaseId, mitByEvent, cooldownByCommand, navigator, lastUsesByCommand, job is not null);
+            var burstDesc = FormatBurstAt(phaseId, ev.OffsetMs, absMs, projection);
+            var (covDesc, rowWarn) = FormatWatchesAndCheck(
+                ev, phaseId, watchesByEvent, profile, navigator, lastUsesByCommand, projection is not null);
 
             if (!string.IsNullOrEmpty(rowWarn))
                 warnings.Add($"[{phaseId}@{FormatMs(ev.OffsetMs)}] {ev.Name ?? ev.Id}: {rowWarn}");
@@ -131,7 +328,7 @@ public static class TimelineInspector
                 mechName += " [skip]";
 
             sb.AppendLine(CultureInfo.InvariantCulture,
-                $"| {FormatMs(ev.OffsetMs)} | {FormatMs(absMs)} | {mechName} | {ev.Kind} / {ev.DamageType} / {ev.Severity} | {downtimeDesc} | {burstDesc} | {mitDesc} | {(string.IsNullOrEmpty(rowWarn) ? "-" : rowWarn)} |");
+                $"| {FormatMs(ev.OffsetMs)} | {FormatMs(absMs)} | {mechName} | {ev.Kind} / {ev.DamageType} / {ev.Severity} | {downtimeDesc} | {burstDesc} | {covDesc} | {(string.IsNullOrEmpty(rowWarn) ? "-" : rowWarn)} |");
         }
 
         if (events.Count == 0)
@@ -140,69 +337,124 @@ public static class TimelineInspector
         sb.AppendLine();
     }
 
-    private static (string MitDesc, string Warning) FormatMitigationsAndCheck(
+    private static (string CoverageDesc, string Warning) FormatWatchesAndCheck(
         TimelineEncounterEvent ev,
         string phaseId,
-        Dictionary<string, List<MitigationPlanEntry>> mitByEvent,
-        Dictionary<string, long> cooldownByCommand,
+        Dictionary<string, List<JobPlanMechanicWatchProjection>> watchesByEvent,
+        JobProfileDocument? profile,
         JobTimelineGenerator.PhaseGraphNavigator navigator,
-        Dictionary<string, List<(string PhaseId, long TriggerMs)>> lastUsesByCommand,
-        bool hasJob)
+        Dictionary<string, List<(string PhaseId, long TriggerMs, bool IsConditional)>> lastUsesByCommand,
+        bool hasPlan)
     {
-        if (!mitByEvent.TryGetValue(ev.Id, out var entries) || entries.Count == 0)
+        if (!watchesByEvent.TryGetValue(ev.Id, out var watches) || watches.Count == 0)
         {
-            if (hasJob && ev.Severity >= TimelineEventSeverity.High
-                && ev.Kind is TimelineEncounterEventKind.Raidwide or TimelineEncounterEventKind.MultiHit or TimelineEncounterEventKind.Bleed)
-            {
+            if (hasPlan && (ev.Severity >= TimelineEventSeverity.High || ev.Kind == TimelineEncounterEventKind.Knockback))
                 return ("-", $"Uncovered {ev.Severity} {ev.Kind}");
-            }
             return ("-", string.Empty);
         }
 
-        var parts = new List<string>(entries.Count);
+        var parts = new List<string>(watches.Count);
         var rowWarning = string.Empty;
 
-        foreach (var entry in entries)
+        foreach (var w in watches)
         {
-            var triggerMs = Math.Max(0L, (entry.OffsetMs > 0 ? entry.OffsetMs : ev.OffsetMs) - entry.LeadMs);
-            var cdMs = cooldownByCommand.GetValueOrDefault(entry.Command, 0L);
+            var triggerMs = w.TriggerOffsetMs ?? ev.OffsetMs;
+            var sourceTag = $"`{w.SourceSpan.FilePath}:L{w.SourceSpan.StartLine}`";
 
-            var marginText = "ready";
-            if (cdMs > 0 && lastUsesByCommand.TryGetValue(entry.Command, out var prevUses))
+            if (w.IsConditional)
             {
-                long? minMargin = null;
-                foreach (var (prevPhase, prevTrig) in prevUses)
+                var cmdList = w.ExtractedCommands.Count > 0
+                    ? string.Join(", ", w.ExtractedCommands.Select(static c => c.CommandName))
+                    : "-";
+                var cdNotes = new List<string>();
+                foreach (var cmd in w.ExtractedCommands)
                 {
-                    if (navigator.TryMinElapsedMs(prevPhase, prevTrig, phaseId, triggerMs, out var gap))
-                    {
-                        var margin = gap - cdMs;
-                        if (minMargin is null || margin < minMargin)
-                            minMargin = margin;
-                    }
+                    var marginText = EvaluateCooldownMargin(
+                        cmd.CommandName, phaseId, triggerMs, isConditional: true, profile, navigator, lastUsesByCommand, out var warn);
+                    cdNotes.Add($"{cmd.CommandName} ({marginText})");
+                    if (!string.IsNullOrEmpty(warn) && string.IsNullOrEmpty(rowWarning))
+                        rowWarning = warn;
                 }
 
-                if (minMargin is { } m)
-                {
-                    marginText = m >= 0 ? $"+{m / 1000.0:0.#}s" : $"CONFLICT {m / 1000.0:0.#}s";
-                    if (m < 0)
-                        rowWarning = $"CD negative margin ({m}ms) for {entry.Command}";
-                }
+                var branchSummary = cdNotes.Count > 0 ? string.Join(", ", cdNotes) : cmdList;
+                parts.Add($"⚡ `{w.HandlerMethodName ?? "handler"}` [{branchSummary}] @ {sourceTag}");
             }
-
-            if (!lastUsesByCommand.TryGetValue(entry.Command, out var list))
+            else if (!string.IsNullOrWhiteSpace(w.DirectCommand))
             {
-                list = [];
-                lastUsesByCommand[entry.Command] = list;
-            }
-            list.Add((phaseId, triggerMs));
+                var marginText = EvaluateCooldownMargin(
+                    w.DirectCommand!, phaseId, triggerMs, isConditional: false, profile, navigator, lastUsesByCommand, out var warn);
+                if (!string.IsNullOrEmpty(warn) && string.IsNullOrEmpty(rowWarning))
+                    rowWarning = warn;
 
-            var label = entry.ActionKey ?? entry.Command;
-            if (entry.Locked || string.Equals(entry.Origin, "manual", StringComparison.OrdinalIgnoreCase))
-                label += " [locked]";
-            parts.Add($"{label} ({marginText})");
+                var confirmTag = w.ConfirmActionKey is not null ? $" -> confirm `{w.ConfirmActionKey}`" : string.Empty;
+                parts.Add($"`{w.DirectCommand}`{confirmTag} ({marginText}) @ {sourceTag}");
+            }
+            else
+            {
+                parts.Add($"{w.DisplayName} @ {sourceTag}");
+            }
         }
 
-        return (string.Join(", ", parts), rowWarning);
+        return (string.Join("; ", parts), rowWarning);
+    }
+
+    private static string EvaluateCooldownMargin(
+        string command,
+        string phaseId,
+        long triggerMs,
+        bool isConditional,
+        JobProfileDocument? profile,
+        JobTimelineGenerator.PhaseGraphNavigator navigator,
+        Dictionary<string, List<(string PhaseId, long TriggerMs, bool IsConditional)>> lastUsesByCommand,
+        out string warning)
+    {
+        warning = string.Empty;
+        var cdMs = TimelineL3Validator.ResolveCooldownMs(command, profile) ?? 0L;
+        var marginText = "ready";
+
+        if (cdMs > 0 && lastUsesByCommand.TryGetValue(command, out var prevUses))
+        {
+            long? minMargin = null;
+            foreach (var (prevPhase, prevTrig, _) in prevUses)
+            {
+                if (navigator.TryMinElapsedMs(prevPhase, prevTrig, phaseId, triggerMs, out var gap))
+                {
+                    var margin = gap - cdMs;
+                    if (minMargin is null || margin < minMargin)
+                        minMargin = margin;
+                }
+            }
+
+            if (minMargin is { } m)
+            {
+                marginText = m >= 0 ? $"+{m / 1000.0:0.#}s" : $"CONFLICT {m / 1000.0:0.#}s";
+                if (m < 0)
+                    warning = $"{(isConditional ? "[cond] " : string.Empty)}CD negative margin ({m}ms) for {command}";
+            }
+        }
+
+        if (!lastUsesByCommand.TryGetValue(command, out var list))
+        {
+            list = [];
+            lastUsesByCommand[command] = list;
+        }
+        list.Add((phaseId, triggerMs, isConditional));
+
+        return marginText;
+    }
+
+    private static string FormatReactiveAction(JobPlanReactiveWatchProjection rw)
+    {
+        if (rw.IsConditional)
+        {
+            var cmds = rw.ExtractedCommands.Count > 0
+                ? string.Join(", ", rw.ExtractedCommands.Select(static c => $"`{c.CommandName}`"))
+                : "-";
+            return $"⚡ `{rw.HandlerMethodName ?? "handler"}` ({cmds})";
+        }
+        return !string.IsNullOrWhiteSpace(rw.DirectCommand)
+            ? $"`{rw.DirectCommand}`"
+            : $"`{rw.ActionKind}`";
     }
 
     private static string FormatDowntimeAt(long localOffsetMs, IReadOnlyList<TimelinePhaseScript> windows)
@@ -215,59 +467,27 @@ public static class TimelineInspector
         return "-";
     }
 
-    private static string FormatBurstAt(long absMs, JobTimelineDocument? job)
+    private static string FormatBurstAt(string phaseId, long localOffsetMs, long absMs, JobPlanProjection? projection)
     {
-        if (job?.BurstPlan?.Windows is not { Count: > 0 } windows)
+        if (projection is null || projection.BurstWindows.Count == 0)
             return "-";
-        foreach (var w in windows)
-        {
-            if (absMs >= w.StartMs && absMs < w.EndMs)
-                return w.Mode;
-        }
-        return "-";
-    }
 
-    private static Dictionary<string, long> ComputeReferenceStartTimes(TimelinePhaseGraph graph, long lengthMs)
-    {
-        var starts = new Dictionary<string, long>(StringComparer.Ordinal)
+        foreach (var w in projection.BurstWindows)
         {
-            [graph.InitialPhaseId] = 0L,
-        };
-        var byId = graph.Phases.ToDictionary(static p => p.Id, StringComparer.Ordinal);
-        var queue = new Queue<string>();
-        queue.Enqueue(graph.InitialPhaseId);
-
-        while (queue.Count > 0)
-        {
-            var id = queue.Dequeue();
-            if (!byId.TryGetValue(id, out var phase))
-                continue;
-            var currentStart = starts[id];
-            var estDur = EstimateDuration(phase);
-            foreach (var tr in phase.Transitions)
+            if (string.Equals(w.PhaseId, phaseId, StringComparison.Ordinal)
+                && localOffsetMs >= w.StartMs && localOffsetMs < w.EndMs)
             {
-                var nextStart = currentStart + estDur;
-                if (!starts.ContainsKey(tr.TargetPhaseId))
-                {
-                    starts[tr.TargetPhaseId] = Math.Min(lengthMs, nextStart);
-                    queue.Enqueue(tr.TargetPhaseId);
-                }
+                return w.Mode;
             }
         }
 
-        return starts;
-    }
+        foreach (var w in projection.BurstWindows)
+        {
+            if (absMs >= w.NominalStartMs && absMs < w.NominalEndMs)
+                return w.Mode;
+        }
 
-    private static long EstimateDuration(TimelinePhase phase)
-    {
-        var maxEvent = phase.Events.Count > 0 ? phase.Events.Max(static e => e.OffsetMs + Math.Max(1_000L, e.CastMs)) : 0L;
-        var maxWin = phase.Windows.Count > 0 ? phase.Windows.Max(static w => w.OffsetMs + w.DurationMs) : 0L;
-        var maxTime = phase.Transitions
-            .Where(static t => t.Trigger.Kind == TimelinePhaseTriggerKind.Time)
-            .Select(static t => t.Trigger.AtMs)
-            .DefaultIfEmpty(0L)
-            .Max();
-        return Math.Max(1_000L, Math.Max(maxEvent, Math.Max(maxWin, maxTime)));
+        return "-";
     }
 
     private static string FormatMs(long ms)

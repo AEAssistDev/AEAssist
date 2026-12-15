@@ -61,28 +61,122 @@ public static partial class MultiLogPhaseAnalyzer
         var fights = BuildSyntheticFights(analysis);
         var lengthMs = analysis.LengthMs;
         var phaseCount = spec.Phases.Count;
+        var filterMode = PlayerResponseEventFilter.ResolveMode(options.EventFilterMode, analysis.HasPlayerResponseTelemetry);
+        var poolGroups = ValidateAndGroupPools(spec.Phases);
         var anchors = new long[phaseCount][];
+        var anchorPresent = new bool[phaseCount][];
         var ends = new long[phaseCount][];
 
-        // 1. 逐阶段解析每场战斗的锚点。
+        // 1. 逐阶段（或乱序池组）解析每场战斗的锚点。
+        long[]? prevNonPoolAnchor = null;
         for (var p = 0; p < phaseCount; p++)
         {
-            anchors[p] = new long[fights.Count];
-            if (p == 0 && spec.Phases[p].Start is null)
+            if (poolGroups.TryGetValue(p, out var group) && group.Start == p)
+            {
+                var groupMax = new long[fights.Count];
+                if (prevNonPoolAnchor is not null)
+                    Array.Copy(prevNonPoolAnchor, groupMax, fights.Count);
+                for (var q = group.Start; q <= group.End; q++)
+                {
+                    (anchors[q], anchorPresent[q]) = ResolvePhaseAnchors(analysis, spec.Phases[q], fights, prevNonPoolAnchor, unresolved);
+                    for (var i = 0; i < fights.Count; i++)
+                    {
+                        if (anchorPresent[q][i])
+                            groupMax[i] = Math.Max(groupMax[i], anchors[q][i]);
+                    }
+                }
+                prevNonPoolAnchor = groupMax;
+                p = group.End;
                 continue;
-            anchors[p] = ResolvePhaseAnchors(analysis, spec.Phases[p], fights, p > 0 ? anchors[p - 1] : null, unresolved);
-        }
+            }
 
-        // 2. 阶段终点 = 下一阶段锚点，末阶段 = 战斗总长。
-        for (var p = 0; p < phaseCount; p++)
-        {
-            ends[p] = new long[fights.Count];
+            if (p == 0 && spec.Phases[p].Start is null)
+            {
+                anchors[p] = new long[fights.Count];
+                anchorPresent[p] = new bool[fights.Count];
+                Array.Fill(anchorPresent[p], true);
+                prevNonPoolAnchor = anchors[p];
+                continue;
+            }
+
+            (anchors[p], anchorPresent[p]) = ResolvePhaseAnchors(analysis, spec.Phases[p], fights, prevNonPoolAnchor, unresolved);
+            var nextPrev = new long[fights.Count];
             for (var i = 0; i < fights.Count; i++)
-                ends[p][i] = p + 1 < phaseCount ? anchors[p + 1][i] : fights[i].DurationMs;
+                nextPrev[i] = anchorPresent[p][i] ? anchors[p][i] : (prevNonPoolAnchor?[i] ?? 0L);
+            prevNonPoolAnchor = nextPrev;
         }
 
-        // 3. 先逐场切段，再从零计数；慢杀多出的同名技能不得挤掉后续阶段的观测。
-        var localEvents = SplitObservations(analysis, anchors);
+        // 2. 计算阶段终点：乱序池按每场日志各自实际执行顺序排列 [anchor_k, nextAnchor_k)，缺席的可选阶段设为空区间 [DurationMs, DurationMs)。
+        for (var p = 0; p < phaseCount; p++)
+            ends[p] = new long[fights.Count];
+
+        for (var i = 0; i < fights.Count; i++)
+        {
+            long FindNextPresentBound(int fromExclusive)
+            {
+                for (var r = fromExclusive + 1; r < phaseCount; r++)
+                {
+                    if (poolGroups.TryGetValue(r, out var ng))
+                    {
+                        long? minAnchor = null;
+                        for (var q = ng.Start; q <= ng.End; q++)
+                        {
+                            if (anchorPresent[q][i])
+                                minAnchor = minAnchor is null ? anchors[q][i] : Math.Min(minAnchor.Value, anchors[q][i]);
+                        }
+                        if (minAnchor is { } m)
+                            return m;
+                        r = ng.End;
+                        continue;
+                    }
+
+                    if (anchorPresent[r][i])
+                        return anchors[r][i];
+                }
+                return fights[i].DurationMs;
+            }
+
+            for (var p = 0; p < phaseCount; p++)
+            {
+                if (poolGroups.TryGetValue(p, out var group) && group.Start == p)
+                {
+                    var poolExit = FindNextPresentBound(group.End);
+                    var ordered = Enumerable.Range(group.Start, group.End - group.Start + 1)
+                        .Where(q => anchorPresent[q][i])
+                        .OrderBy(q => anchors[q][i])
+                        .ThenBy(static q => q)
+                        .ToArray();
+
+                    for (var q = group.Start; q <= group.End; q++)
+                    {
+                        if (!anchorPresent[q][i])
+                            ends[q][i] = anchors[q][i];
+                    }
+
+                    for (var k = 0; k < ordered.Length; k++)
+                    {
+                        var curr = ordered[k];
+                        ends[curr][i] = k + 1 < ordered.Length
+                            ? Math.Max(anchors[curr][i], anchors[ordered[k + 1]][i])
+                            : Math.Max(anchors[curr][i], poolExit);
+                    }
+                    p = group.End;
+                    continue;
+                }
+
+                if (!anchorPresent[p][i])
+                {
+                    ends[p][i] = anchors[p][i];
+                    continue;
+                }
+
+                var nextBound = FindNextPresentBound(p);
+                ends[p][i] = Math.Max(anchors[p][i], nextBound);
+            }
+        }
+
+        // 3. 先逐场按 [anchor, end) 切段，再从零计数；慢杀多出的同名技能不得挤掉后续阶段的观测。
+        var localEvents = SplitObservations(analysis, anchors, ends, anchorPresent);
 
         // 4. 逐阶段生成事件、同步点、停手窗与转移边。
         var phases = new List<TimelinePhase>(phaseCount);
@@ -93,33 +187,82 @@ public static partial class MultiLogPhaseAnalyzer
         for (var p = 0; p < phaseCount; p++)
         {
             var specPhase = spec.Phases[p];
-            var phaseFights = BuildPhaseFights(fights, anchors[p], ends[p], localEvents[p]);
+            var presentIndices = Enumerable.Range(0, fights.Count)
+                .Where(i => anchorPresent[p][i])
+                .ToList();
+
+            var transitions = ResolveTransitions(specPhase, phaseIds, analysis);
+            if (presentIndices.Count == 0)
+            {
+                phases.Add(new TimelinePhase(
+                    specPhase.Id,
+                    specPhase.Name,
+                    entryTrigger: null,
+                    windows: [],
+                    events: [],
+                    transitions: transitions,
+                    syncPoints: [],
+                    reentrant: specPhase.Reentrant ?? false));
+
+                metrics[$"{specPhase.Id}.events"] = 0;
+                metrics[$"{specPhase.Id}.syncPoints"] = 0;
+                metrics[$"{specPhase.Id}.minDurationMs"] = 0;
+                metrics[$"{specPhase.Id}.maxDurationMs"] = 0;
+                metrics[$"{specPhase.Id}.anchorMedianMs"] = 0;
+                evidence.Add(new EncounterEvidenceEntry(
+                    "phase-boundary",
+                    BuildPhaseClaim(specPhase, 0, p == 0),
+                    [analysis.EncounterId],
+                    new Dictionary<string, double>
+                    {
+                        ["anchorMedianMs"] = 0,
+                        ["eventCount"] = 0,
+                        ["syncPointCount"] = 0,
+                    }));
+                continue;
+            }
+
+            var phaseFights = BuildPhaseFights(fights, anchors[p], ends[p], localEvents[p], presentIndices);
             var phaseEvents = AlignEventsAcrossLogs(phaseFights);
-            var minPresence = Math.Max(1, (int)Math.Ceiling(fights.Count * 0.75));
+            var minPresence = Math.Max(1, (int)Math.Ceiling(presentIndices.Count * 0.75));
             var backbone = phaseEvents.Where(a => a.Observations.Count >= minPresence).ToList();
             var selected = phaseEvents.Where(a => a.Observations.Count >= minPresence || IsTruncatedTail(a, phaseFights)).ToList();
+            var keepActions = specPhase.KeepActions is { Length: > 0 }
+                ? new HashSet<uint>(specPhase.KeepActions)
+                : null;
             var materialized = MaterializePhaseEvents(
                 specPhase.Id,
                 0L,
                 selected,
                 phaseFights,
                 options,
+                filterMode,
                 unresolved,
-                phaseLocal: true);
+                phaseLocal: true,
+                keepActions: keepActions);
+
+            var expectedDurationMs = Math.Max(
+                1L,
+                (long)Math.Round(Median(presentIndices.Select(i => (double)Math.Max(1L, ends[p][i] - anchors[p][i])))));
 
             var syncPoints = BuildSyncPoints(backbone, 0L, options);
+            var presentSet = presentIndices.ToHashSet();
+            var presentIndexMap = new Dictionary<int, int>(presentIndices.Count);
+            for (var idx = 0; idx < presentIndices.Count; idx++)
+                presentIndexMap[presentIndices[idx]] = idx;
+
             var windows = ComposeWindows(
                 analysis.Fights
-                    .SelectMany((fight, index) => PhaseDowntime(fight, specPhase, anchors[p][index], ends[p][index])
-                        .Select(w => (FightIndex: index, Window: w)))
-                    .Where(entry => entry.FightIndex < fights.Count)
-                    .Select(entry => (entry.FightIndex, Window: ClipWindow(entry.Window, anchors[p][entry.FightIndex], ends[p][entry.FightIndex])))
+                    .SelectMany((fight, index) => presentSet.Contains(index)
+                        ? PhaseDowntime(fight, specPhase, anchors[p][index], ends[p][index])
+                            .Select(w => (FightIndex: presentIndexMap[index], Window: w, OrigIndex: index))
+                        : [])
+                    .Select(entry => (entry.FightIndex, Window: ClipWindow(entry.Window, anchors[p][entry.OrigIndex], ends[p][entry.OrigIndex])))
                     .Where(entry => entry.Window is not null)
                     .Select(entry => (entry.FightIndex, Window: entry.Window!.Value)),
-                Math.Max(1_000L, (long)Math.Round(Median(Enumerable.Range(0, fights.Count).Select(i => (double)(ends[p][i] - anchors[p][i]))))),
-                fights.Count);
+                Math.Max(1_000L, expectedDurationMs),
+                presentIndices.Count);
 
-            var transitions = ResolveTransitions(specPhase, phaseIds, analysis);
             phases.Add(new TimelinePhase(
                 specPhase.Id,
                 specPhase.Name,
@@ -128,7 +271,10 @@ public static partial class MultiLogPhaseAnalyzer
                 events: materialized,
                 transitions: transitions,
                 syncPoints: syncPoints,
-                reentrant: specPhase.Reentrant ?? false));
+                reentrant: specPhase.Reentrant ?? false)
+            {
+                ExpectedDurationMs = expectedDurationMs,
+            });
 
             totalEvents += materialized.Count;
             totalSyncPoints += syncPoints.Count;
@@ -136,9 +282,9 @@ public static partial class MultiLogPhaseAnalyzer
             metrics[$"{specPhase.Id}.syncPoints"] = syncPoints.Count;
             metrics[$"{specPhase.Id}.minDurationMs"] = phaseFights.Min(f => f.DurationMs);
             metrics[$"{specPhase.Id}.maxDurationMs"] = phaseFights.Max(f => f.DurationMs);
-            metrics[$"{specPhase.Id}.anchorMedianMs"] = Math.Round(Median(anchors[p].Select(static a => (double)a)));
+            var boundary = Median(presentIndices.Select(i => (double)anchors[p][i]));
+            metrics[$"{specPhase.Id}.anchorMedianMs"] = Math.Round(boundary);
 
-            var boundary = Median(anchors[p].Select(static a => (double)a));
             evidence.Add(new EncounterEvidenceEntry(
                 "phase-boundary",
                 BuildPhaseClaim(specPhase, boundary, p == 0),
@@ -220,7 +366,46 @@ public static partial class MultiLogPhaseAnalyzer
         return fights;
     }
 
-    private static long[] ResolvePhaseAnchors(
+    private static Dictionary<int, (int Start, int End, string PoolName)> ValidateAndGroupPools(
+        IReadOnlyList<EncounterPhaseSpecPhase> phases)
+    {
+        var result = new Dictionary<int, (int Start, int End, string PoolName)>();
+        var seenPools = new HashSet<string>(StringComparer.Ordinal);
+        var i = 0;
+        while (i < phases.Count)
+        {
+            var pool = string.IsNullOrWhiteSpace(phases[i].Pool) ? null : phases[i].Pool!.Trim();
+            if (pool is null)
+            {
+                i++;
+                continue;
+            }
+
+            if (!seenPools.Add(pool))
+                throw new InvalidOperationException($"Pool '{pool}' phases must be declared contiguously in phase spec.");
+
+            var start = i;
+            var end = i;
+            while (end + 1 < phases.Count
+                && string.Equals(phases[end + 1].Pool?.Trim(), pool, StringComparison.Ordinal))
+            {
+                end++;
+            }
+
+            for (var p = start; p <= end; p++)
+            {
+                if (phases[p].Start is null)
+                    throw new InvalidOperationException($"Pool '{pool}' member phase '{phases[p].Id}' requires a 'start' anchor.");
+                result[p] = (start, end, pool);
+            }
+
+            i = end + 1;
+        }
+
+        return result;
+    }
+
+    private static (long[] Anchors, bool[] Present) ResolvePhaseAnchors(
         EncounterAnalysisDocument analysis,
         EncounterPhaseSpecPhase phase,
         List<NormalizedFight> fights,
@@ -229,21 +414,65 @@ public static partial class MultiLogPhaseAnalyzer
     {
         var anchorSpec = phase.Start
             ?? throw new InvalidOperationException($"Phase '{phase.Id}' requires a 'start' anchor.");
-        var anchorEvent = ResolveAnchorEvent(analysis, phase.Id, anchorSpec);
+        var isOptional = phase.Optional || anchorSpec.Optional;
+        var eventKind = string.IsNullOrWhiteSpace(anchorSpec.EventKind)
+            ? "cast"
+            : anchorSpec.EventKind.Trim().ToLowerInvariant();
+
+        if (eventKind == "status")
+            return ResolveStatusPhaseAnchors(analysis, phase, anchorSpec, isOptional, fights, previousAnchors, unresolved);
+
+        if (eventKind is not ("cast" or "effect"))
+        {
+            throw new InvalidOperationException(
+                $"Phase '{phase.Id}' anchor has unsupported eventKind '{anchorSpec.EventKind}' (expected cast|effect|status).");
+        }
+
+        var anchorEvent = TryResolveAnchorEvent(analysis, phase.Id, anchorSpec, isOptional);
+        if (anchorEvent is null)
+        {
+            var skippedAnchors = new long[fights.Count];
+            for (var i = 0; i < fights.Count; i++)
+                skippedAnchors[i] = fights[i].DurationMs;
+            return (skippedAnchors, new bool[fights.Count]);
+        }
+
+        var extraEffectOffset = eventKind == "effect"
+            ? (anchorEvent.ImpactOffsetMs > 0 ? anchorEvent.ImpactOffsetMs : anchorEvent.CastMs)
+            : 0L;
+
         var observed = anchorEvent.OffsetsMs
             .Where(static offset => offset is not null)
-            .Select(static offset => (double)offset!.Value)
+            .Select(offset => (double)(offset!.Value + extraEffectOffset))
             .ToList();
         if (observed.Count == 0)
+        {
+            if (isOptional)
+            {
+                var skippedAnchors = new long[fights.Count];
+                for (var i = 0; i < fights.Count; i++)
+                    skippedAnchors[i] = fights[i].DurationMs;
+                return (skippedAnchors, new bool[fights.Count]);
+            }
             throw new InvalidOperationException($"Phase '{phase.Id}' anchor action {anchorEvent.ActionId} has no observations.");
+        }
         var median = Median(observed);
 
         var result = new long[fights.Count];
+        var present = new bool[fights.Count];
         for (var i = 0; i < fights.Count; i++)
         {
-            var offset = anchorEvent.OffsetsMs[i];
+            var rawOffset = anchorEvent.OffsetsMs[i];
+            long? offset = rawOffset is { } ro ? ro + extraEffectOffset : null;
             if (offset is null)
             {
+                if (isOptional)
+                {
+                    result[i] = fights[i].DurationMs;
+                    present[i] = false;
+                    continue;
+                }
+
                 unresolved.Add(new EncounterUnresolvedEntry(
                     $"missing-anchor-{phase.Id}-{i}",
                     "missing-anchor",
@@ -251,6 +480,7 @@ public static partial class MultiLogPhaseAnalyzer
                     $"Anchor {median:0}ms."));
             }
 
+            present[i] = true;
             var value = offset ?? (long)Math.Round(median);
             if (anchorSpec.RetirementGameId is { } gameId)
                 value = ResolveRetirement(analysis.Fights[i], gameId, offset, previousAnchors?[i] ?? 0);
@@ -267,13 +497,103 @@ public static partial class MultiLogPhaseAnalyzer
             result[i] = Math.Clamp(value, 0L, Math.Max(0L, fights[i].DurationMs - 1_000));
         }
 
-        return result;
+        return (result, present);
     }
 
-    private static EncounterAnalysisEvent ResolveAnchorEvent(
+    private static (long[] Anchors, bool[] Present) ResolveStatusPhaseAnchors(
+        EncounterAnalysisDocument analysis,
+        EncounterPhaseSpecPhase phase,
+        EncounterPhaseAnchor anchorSpec,
+        bool isOptional,
+        List<NormalizedFight> fights,
+        long[]? previousAnchors,
+        List<EncounterUnresolvedEntry> unresolved)
+    {
+        var statusId = anchorSpec.StatusId
+            ?? throw new InvalidOperationException($"Phase '{phase.Id}' status anchor requires 'statusId'.");
+        var occ = Math.Max(1, anchorSpec.Occurrence ?? 1);
+        var perFight = new long?[fights.Count];
+        var observed = new List<double>();
+
+        for (var i = 0; i < fights.Count; i++)
+        {
+            var statuses = analysis.Fights[i].Statuses;
+            if (statuses is null)
+                continue;
+
+            var match = statuses
+                .Where(s => s.Gained
+                    && s.StatusId == statusId
+                    && (anchorSpec.EntityDataId is null || s.EntityDataId == anchorSpec.EntityDataId))
+                .OrderBy(static s => s.OffsetMs)
+                .Skip(occ - 1)
+                .FirstOrDefault();
+            if (match is not null)
+            {
+                perFight[i] = match.OffsetMs;
+                observed.Add(match.OffsetMs);
+            }
+        }
+
+        if (observed.Count == 0)
+        {
+            if (isOptional)
+            {
+                var skippedAnchors = new long[fights.Count];
+                for (var i = 0; i < fights.Count; i++)
+                    skippedAnchors[i] = fights[i].DurationMs;
+                return (skippedAnchors, new bool[fights.Count]);
+            }
+            throw new InvalidOperationException($"Phase '{phase.Id}' anchor statusId {statusId} (occurrence {occ}) was not observed in the analysis fights.");
+        }
+
+        var median = Median(observed);
+        var result = new long[fights.Count];
+        var present = new bool[fights.Count];
+        for (var i = 0; i < fights.Count; i++)
+        {
+            var offset = perFight[i];
+            if (offset is null)
+            {
+                if (isOptional)
+                {
+                    result[i] = fights[i].DurationMs;
+                    present[i] = false;
+                    continue;
+                }
+
+                unresolved.Add(new EncounterUnresolvedEntry(
+                    $"missing-anchor-{phase.Id}-{i}",
+                    "missing-anchor",
+                    $"Phase '{phase.Id}' anchor status {statusId} (occurrence {occ}) is absent in fight #{i}; using the cross-log median.",
+                    $"Anchor {median:0}ms."));
+            }
+
+            present[i] = true;
+            var value = offset ?? (long)Math.Round(median);
+            if (anchorSpec.RetirementGameId is { } gameId)
+                value = ResolveRetirement(analysis.Fights[i], gameId, offset, previousAnchors?[i] ?? 0);
+            if (previousAnchors is not null && value <= previousAnchors[i])
+            {
+                unresolved.Add(new EncounterUnresolvedEntry(
+                    $"anchor-order-{phase.Id}-{i}",
+                    "anchor-order",
+                    $"Phase '{phase.Id}' anchor in fight #{i} ({value}ms) does not advance past the previous phase ({previousAnchors[i]}ms).",
+                    $"Clamped to {previousAnchors[i] + 1_000}ms."));
+                value = previousAnchors[i] + 1_000;
+            }
+
+            result[i] = Math.Clamp(value, 0L, Math.Max(0L, fights[i].DurationMs - 1_000));
+        }
+
+        return (result, present);
+    }
+
+    private static EncounterAnalysisEvent? TryResolveAnchorEvent(
         EncounterAnalysisDocument analysis,
         string phaseId,
-        EncounterPhaseAnchor anchor)
+        EncounterPhaseAnchor anchor,
+        bool isOptional)
     {
         if (anchor.ActionId is { } actionId)
         {
@@ -281,12 +601,14 @@ public static partial class MultiLogPhaseAnalyzer
                 .Where(e => e.ActionId == actionId && (anchor.Occurrence is null || e.Occurrence == anchor.Occurrence))
                 .OrderBy(static e => e.Occurrence)
                 .ToList();
-            return matches.Count > 0
-                ? matches[0]
-                : throw new InvalidOperationException(
-                    $"Phase '{phaseId}' anchor actionId {actionId}"
-                    + (anchor.Occurrence is { } occurrence ? $" occurrence {occurrence}" : string.Empty)
-                    + " was not observed in the analysis events.");
+            if (matches.Count > 0)
+                return matches[0];
+            if (isOptional)
+                return null;
+            throw new InvalidOperationException(
+                $"Phase '{phaseId}' anchor actionId {actionId}"
+                + (anchor.Occurrence is { } occurrence ? $" occurrence {occurrence}" : string.Empty)
+                + " was not observed in the analysis events.");
         }
 
         if (anchor.AtMs is { } atMs)
@@ -330,18 +652,47 @@ public static partial class MultiLogPhaseAnalyzer
         throw new InvalidOperationException($"Phase '{phaseId}' anchor must set 'actionId' or 'atMs'.");
     }
 
-    private static int PhaseIndexForOffset(long[][] anchors, int fightIndex, long offsetMs)
+    private static int PhaseIndexForOffset(long[][] anchors, long[][] ends, bool[][] anchorPresent, int fightIndex, long offsetMs)
     {
-        for (var p = anchors.Length - 1; p > 0; p--)
+        var bestIdx = -1;
+        var bestAnchor = long.MinValue;
+        for (var p = 0; p < anchors.Length; p++)
         {
-            if (offsetMs >= anchors[p][fightIndex])
-                return p;
+            if (!anchorPresent[p][fightIndex])
+                continue;
+            var start = anchors[p][fightIndex];
+            var end = ends[p][fightIndex];
+            if (offsetMs >= start && offsetMs < end && start >= bestAnchor)
+            {
+                bestAnchor = start;
+                bestIdx = p;
+            }
         }
 
-        return 0;
+        if (bestIdx >= 0)
+            return bestIdx;
+
+        // 兜底：战斗末尾超过最后阶段终点（如微超时事件）归入最近已开始的阶段。
+        for (var p = 0; p < anchors.Length; p++)
+        {
+            if (!anchorPresent[p][fightIndex])
+                continue;
+            var start = anchors[p][fightIndex];
+            if (offsetMs >= start && start >= bestAnchor)
+            {
+                bestAnchor = start;
+                bestIdx = p;
+            }
+        }
+
+        return bestIdx >= 0 ? bestIdx : 0;
     }
 
-    private static List<NormalizedEvent>[][] SplitObservations(EncounterAnalysisDocument analysis, long[][] anchors)
+    private static List<NormalizedEvent>[][] SplitObservations(
+        EncounterAnalysisDocument analysis,
+        long[][] anchors,
+        long[][] ends,
+        bool[][] anchorPresent)
     {
         var result = anchors.Select(row => row.Select(_ => new List<NormalizedEvent>()).ToArray()).ToArray();
         foreach (var analysisEvent in analysis.Events)
@@ -350,7 +701,7 @@ public static partial class MultiLogPhaseAnalyzer
             {
                 if (analysisEvent.OffsetsMs[i] is not { } offset)
                     continue;
-                var phase = PhaseIndexForOffset(anchors, i, offset);
+                var phase = PhaseIndexForOffset(anchors, ends, anchorPresent, i, offset);
                 result[phase][i].Add(ToNormalizedEvent(analysisEvent, offset - anchors[phase][i]) with
                 {
                     CastStarted = analysisEvent.CastStarts?[i] == true,
@@ -370,7 +721,23 @@ public static partial class MultiLogPhaseAnalyzer
             ParseEnum<TimelineEncounterEventKind>(source.Kind, source.Name, source.ActionId),
             ParseEnum<TimelineDamageType>(source.DamageType, source.Name, source.ActionId),
             ParseEnum<TimelineEventSeverity>(source.Severity, source.Name, source.ActionId),
-            source.HpBeforePercent);
+            source.HpBeforePercent,
+            WaveCount: Math.Max(1, source.WaveCount),
+            HasTankDebuffOrHit: source.HasTankDebuffOrHit,
+            MaxUnmitigatedRatio: source.MaxUnmitigatedRatio,
+            IsBleedMetadata: source.IsBleedMetadata,
+            Tags: source.Tags,
+            PrecomputedTelemetry: new PlayerResponseTelemetry(
+                source.PlayerHitPresenceRate,
+                source.PartyMitigationRate,
+                source.TankMitigationRate,
+                source.AntiKnockbackRate,
+                source.TankSwapRate,
+                source.MedianPlayerHitCount,
+                source.MaxUnmitigatedRatio,
+                source.AntiKnockbackFightCount,
+                source.HasTankDebuffOrHit,
+                source.TankHitOrDebuffRate));
 
     private static TEnum ParseEnum<TEnum>(string text, string? name, uint actionId)
         where TEnum : struct, Enum =>
@@ -379,10 +746,15 @@ public static partial class MultiLogPhaseAnalyzer
             : throw new InvalidOperationException(
                 $"Analysis event {name ?? actionId.ToString(CultureInfo.InvariantCulture)} ({actionId}) has unsupported {typeof(TEnum).Name} '{text}'.");
 
-    private static List<NormalizedFight> BuildPhaseFights(List<NormalizedFight> fights, long[] anchors, long[] ends, List<NormalizedEvent>[] events)
+    private static List<NormalizedFight> BuildPhaseFights(
+        List<NormalizedFight> fights,
+        long[] anchors,
+        long[] ends,
+        List<NormalizedEvent>[] events,
+        List<int> presentIndices)
     {
-        var result = new List<NormalizedFight>(fights.Count);
-        for (var i = 0; i < fights.Count; i++)
+        var result = new List<NormalizedFight>(presentIndices.Count);
+        foreach (var i in presentIndices)
         {
             var source = fights[i];
             result.Add(new NormalizedFight
@@ -507,22 +879,74 @@ public static partial class MultiLogPhaseAnalyzer
                     spec.EntityDataId,
                     spec.BnpcNameId);
             case "ability-cast":
+            {
+                var castStage = spec.Stage?.Trim().ToLowerInvariant() switch
+                {
+                    null or "" or "start" => TimelineCastStage.Start,
+                    "finish" => TimelineCastStage.Finish,
+                    _ => throw new InvalidOperationException($"Phase '{phaseId}' ability-cast has invalid stage '{spec.Stage}'."),
+                };
                 return TimelinePhaseTrigger.AbilityCast(
                     spec.ActionId ?? throw new InvalidOperationException($"Phase '{phaseId}' has an 'ability-cast' trigger without actionId."),
                     spec.EntityDataId,
                     spec.BnpcNameId,
-                    spec.Occurrence ?? 1);
+                    spec.Occurrence ?? 1,
+                    castStage);
+            }
             case "action-effect":
                 return TimelinePhaseTrigger.ActionEffect(
                     spec.ActionId ?? throw new InvalidOperationException($"Phase '{phaseId}' has an 'action-effect' trigger without actionId."),
                     spec.EntityDataId,
                     spec.BnpcNameId,
                     spec.Occurrence ?? 1);
+            case "actor-spawn":
+                return TimelinePhaseTrigger.ActorSpawn(spec.NameId ?? 0u, spec.EntityDataId);
+            case "actor-despawn":
+                return TimelinePhaseTrigger.ActorDespawn(spec.NameId ?? 0u, spec.EntityDataId, spec.AllCleared ?? false);
             case "targetable-changed":
                 return TimelinePhaseTrigger.TargetableChanged(
                     spec.Targetable ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'targetable-changed' trigger without targetable."),
                     spec.EntityDataId,
                     spec.BnpcNameId);
+            case "voice-line":
+                return TimelinePhaseTrigger.VoiceLine(spec.Text, spec.YellId);
+            case "status-changed":
+                return TimelinePhaseTrigger.StatusChanged(
+                    spec.StatusId ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'status-changed' trigger without statusId."),
+                    spec.Gained ?? true,
+                    spec.MinStacks,
+                    spec.EntityDataId,
+                    spec.BnpcNameId,
+                    spec.Occurrence ?? 1);
+            case "headmarker":
+                return TimelinePhaseTrigger.Headmarker(
+                    spec.IconId ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'headmarker' trigger without iconId."),
+                    spec.EntityDataId,
+                    spec.BnpcNameId,
+                    spec.Occurrence ?? 1);
+            case "tether":
+                return TimelinePhaseTrigger.Tether(
+                    spec.TetherId ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'tether' trigger without tetherId."),
+                    spec.Active ?? true,
+                    spec.EntityDataId,
+                    spec.BnpcNameId,
+                    spec.Occurrence ?? 1);
+            case "map-effect":
+                return TimelinePhaseTrigger.MapEffect(
+                    spec.Index ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'map-effect' trigger without index."),
+                    spec.State ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'map-effect' trigger without state."),
+                    spec.Occurrence ?? 1);
+            case "director-update":
+                return TimelinePhaseTrigger.DirectorUpdate(
+                    spec.UpdateId ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'director-update' trigger without updateId."),
+                    spec.Param1,
+                    spec.Occurrence ?? 1);
+            case "action-timeline":
+                return TimelinePhaseTrigger.ActionTimeline(
+                    spec.TimelineId ?? throw new InvalidOperationException($"Phase '{phaseId}' has an 'action-timeline' trigger without timelineId."),
+                    spec.EntityDataId,
+                    spec.BnpcNameId,
+                    spec.Occurrence ?? 1);
             case "variable":
                 return TimelinePhaseTrigger.Variable(
                     spec.VariableName ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'variable' trigger without variableName."),

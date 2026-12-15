@@ -35,7 +35,7 @@ public static class TimelineScriptMetadataReferences
         ResolveTrustedPlatformWhitelist(references);
 
         references.Add(ResolveContractAssembly(
-            typeof(ITimelineScript).Assembly,
+            typeof(ITimelineJobScript).Assembly,
             "AEAssist4.CombatRoutine.Contracts",
             coreAssemblyDirectory,
             assemblyLocationSelector));

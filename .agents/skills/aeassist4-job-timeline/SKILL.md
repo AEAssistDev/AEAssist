@@ -1,11 +1,16 @@
 ---
 name: aeassist4-job-timeline
-description: Export ACR capability manifests and generate or customize AEAssist4 schema v4 job timelines (.job.json) paired with encounter timelines.
+description: Export ACR capability manifests and generate or customize AEAssist4 schema v4 job timelines (.job.json) and phase-scoped C# scripts (ITimelineJobScript) paired with encounter timelines.
 ---
 
 # AEAssist4 Job Timeline
 
-Use this skill to generate, inspect, or customize a job-specific timeline (`*.job.json`) bound to an encounter timeline (`*.encounter.json`) and a target ACR (`acrId`).
+Use this skill to generate, parse, inspect, or customize a job-specific timeline (`*.job.json` + `scripts/P*.cs` implementing `ITimelineJobScript`) bound to an encounter timeline (`*.encounter.json`) and a target ACR (`acrId`).
+
+## Architecture Overview
+
+In schema v4, `.job.json` is a **minimal manifest** (`schemaVersion: 4`, `kind: "job"`, `acrId`, `id`, `title`, `territoryId?`, `encounterId`, `encounterHash`, `scripts[]`, `evidence?`, `unresolved?`).
+All strategy logic (declared phases, flags/ints, phase-local burst windows, mechanic watches, and reactive watches) lives in phase-scoped C# scripts (`scripts/P*.cs`) implementing `AEAssist4.CombatRoutine.Contracts.ITimelineJobScript`.
 
 ## CLI Resolution
 
@@ -32,7 +37,7 @@ $CapabilitiesDir = @(& $GetCfg "capabilitiesDir") + @(if ($CliDir) { Join-Path $
 
 Never invent command names, command argument names/kinds, mutation keys, hotkey keys, action keys, facts, or gauge fields.
 
-First, scan `<ACRDir>/timeline-api.md` (human/AI-readable reference with minimal `ITimelineScript` template, categorized commands with parameter specs and copy-paste `context.InvokeCommand(...)` snippets, facts for `context.TryGetFact(...)`, gauge fields, mutations, hotkeys, and action keys) and `<ACRDir>/timeline-api.json` located next to `<ACR>.dll` in the target ACR folder (e.g., `Output/Release/ACR/<Name>/timeline-api.md`). If not present yet, generate them or export capability manifests directly from the built ACR folder:
+First, scan `<ACRDir>/timeline-api.md` (which includes the minimal `ITimelineJobScript` template, categorized commands with parameter specs and copy-paste snippets, facts for `context.TryGetFact(...)`, gauge fields, mutations, hotkeys, and action keys) and `<ACRDir>/timeline-api.json` located next to `<ACR>.dll` in the target ACR folder (e.g., `Output/Release/ACR/<Name>/timeline-api.md`). If not present yet, export them from the built ACR folder:
 
 ```powershell
 # Generate timeline-api.md & timeline-api.json into each ACR folder (or --out-dir)
@@ -42,45 +47,61 @@ dotnet $CliDll export-api --acr-dir <ACRDir>
 dotnet $CliDll export-capabilities --acr-dir <ACRDir> --out-dir ./capabilities
 ```
 
-> Note: Pass `--acr-dir <path>` whenever invoking `export-api`, `export-capabilities`, `verify-acr`, or `validate --level=L5` from outside a repository root or a directory that has a sibling `ACR/` folder (for example, when running directly inside `TimelineSkills/cli/`).
+> Note: Pass `--acr-dir <path>` whenever invoking `export-api`, `export-capabilities`, `verify-acr`, or `validate --level=L5` from outside a repository root or a directory that has a sibling `ACR/` folder.
 
-### 2. Generate Initial `.job.json` (or Audit & Compose Strategy)
+### 2. Audit Mechanics & Generate Initial `.job.json` + `scripts/P*.cs`
 
 Use a built-in profile (`astrologian`, `bard`, `blackmage`, `machinist`, `paladin`, `sage`, `samurai`, `scholar`, `warrior`, `whitemage`) or a custom profile JSON path:
 
 ```powershell
+# Audit phase-local mechanic bindings and gaps in the encounter
+dotnet $CliDll audit-mechanics --encounter-file <fight.encounter.json> --out <audit.json>
+
+# Scaffold minimal <fight.job.json> + phase-grouped scripts/P*.cs
 dotnet $CliDll generate-job `
   --encounter-file <fight.encounter.json> `
   --profile bard `
   --out <fight.job.json> `
   [--job-casts <observed-burst-ms.json>]
-
-# Or audit mechanics and expand a mechanicWindow-based strategy tree:
-dotnet $CliDll audit-mechanics --encounter-file <fight.encounter.json> --out <audit.json>
-dotnet $CliDll compose-job --encounter-file <fight.encounter.json> --strategy <strategy.json> --out <fight.job.json>
 ```
 
 - `--job-casts <casts.json>` supplies a JSON array of observed burst cast timestamps (`long[]` ms) to align generated burst windows.
-- `audit-mechanics` exports phase-local mechanic bindings from an encounter; `compose-job` expands `mechanicWindow` (`phaseId`, `actionId`, `occurrence?`, `anchor`: `start|impact`, `offsetMs?`, `widthMs`, `when?`) nodes into bounded `wait` windows, computes `encounterHash` and `evidence.bindings`, and lowers/validates the result.
 
 `generate-job` automatically:
-- Computes `encounterHash` matching `TimelineScheduleHash.Of(schedule)`
-- Schedules `burstPlan.windows` (`allowed` vs `forbidden` hold-resume across downtime when burst count is preserved). Bursts are two-tier: `burstProfile.cycleMs` is the main 120s loop for every job (it aligns with party buffs), and the optional `burstProfile.minorCycleMs` adds one `mini-burst` window (`reason: "minor-cycle"`) between two main bursts for jobs that really do have a 60s mini burst (samurai, paladin, warrior). If a job's bursts are not true 60s loops, raising `minorCycleMs` is wrong — fix the profile instead.
-- Schedules `mitigationPlan` across all phases & branches with shortest-path cooldown reachability and exclusivity-group checks
-- Declares boolean `variables` and `rules` for unordered phase-pool convergence (e.g. `done_<phaseId>`)
+- Copies `territoryId` (when present) and computes `encounterHash` matching `TimelineScheduleHash.Of(schedule)`
+- Emits a minimal `<slug>.job.json` referencing generated `scripts/P*.cs` files
+- Groups phases into logical `scripts/<Prefix>_<SafeName>.cs` `ITimelineJobScript` classes (`plan.Phases(...)`)
+- Emits `AllowBurstWindow` / `HoldBurstWindow` calls across downtime (`burstProfile.cycleMs` 120s loop and optional `minorCycleMs`)
+- Emits `OnMechanic(phaseId, actionId, occurrence, TimelineAnchor.Impact, leadMs: ..., windowMs: 2000).Note(...).UseCommand(...)` watches across all phases and branches with shortest-path cooldown reachability and `RecastGroup` / exclusivity-group checks
 
-### 3. Inspect the Plan
+### 3. Customize C# Scripts (`ITimelineJobScript`)
+
+Edit or author `scripts/*.cs` using `ITimelineJobPlan`:
+- Keep `Configure(ITimelineJobPlan plan)` flat and statically analyzable (top-level method calls only; **no lambdas, anonymous methods, or closures** — use named `private static` method groups for `.Run(Handler)` / `.Poll(Handler)`).
+- Use `OnMechanic(...)` with `TimelineAnchor.Impact` or `TimelineAnchor.Start` for encounter-bound mitigations, and `OnPhaseEnter` / `AtPhaseTime` / `OnStatusApplied` / `OnBossCast` / `OnCombatEvent` / `OnPhaseFrame` for reactive triggers.
+- Use `parse-job` to verify extraction and inspect the `JobPlanProjection` JSON (`burstWindows`, `mechanicWatches`, `reactiveWatches`, `uncoveredEvents`, and `diagnostics`):
+
+```powershell
+dotnet $CliDll parse-job `
+  --encounter <fight.encounter.json> `
+  --job <fight.job.json> `
+  --capabilities $CapabilitiesDir `
+  --out plan-projection.json
+```
+
+### 4. Inspect the Plan
 
 ```powershell
 dotnet $CliDll inspect `
   --encounter-file <fight.encounter.json> `
   --job-file <fight.job.json> `
-  --profile bard
+  --profile bard `
+  --capabilities $CapabilitiesDir
 ```
 
-Review every `Uncovered` high-severity mechanic and CD margin column.
+Review Scripts & Owned Phases, Burst Windows, Mechanic Coverage (with `scripts/Foo.cs:Lxx`, CD margin, unconditional vs `⚡ HandlerMethodName` conditional branches), Reactive Watches, and every `Uncovered` critical mechanic.
 
-### 4. Validate & Deploy Before Use
+### 5. Validate & Deploy Before Use
 
 ```powershell
 dotnet $CliDll validate `
@@ -95,6 +116,5 @@ dotnet $CliDll deploy --encounter <fight.encounter.json> --job <fight.job.json> 
 
 - When `--capabilities` is omitted, `validate` automatically searches `./capabilities`, `<cliDir>/capabilities`, and `<cliDir>/../capabilities` (or exports from `--acr-dir`).
 - `--repo <id>` deploys to `Timelines/<id>/` (custom/author repository ID); `_baseline` is reserved for official baselines and requires `--allow-baseline`.
-- Running `deploy --job <fight.job.json>` without `--encounter` (when the `.job.json` has no `territoryId`) deploys to `<TimelinesDir>/<repo>/jobs/default/<acrId>/<encounterId>.job.json`.
 
-See [references/job-schema-v4.md](references/job-schema-v4.md) for the complete `.job.json` schema v4 reference.
+See [references/job-schema-v4.md](references/job-schema-v4.md) for the `.job.json` schema v4 and `JobPlanProjection` reference.

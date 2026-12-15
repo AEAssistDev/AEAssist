@@ -8,6 +8,7 @@ acr/config/timelines/          # 源码侧（本仓库）
     timeline-repo.json         # 仓库清单（schema v1）
     encounters/<zone>/<slug>.encounter.json
     jobs/<zone>/<acrId>/<slug>.job.json
+    jobs/<zone>/<acrId>/scripts/*.cs
     guides/  reports/  fights.json  fights.tsv
   tools/                       # 再生成与校验脚本（不属于任何仓库）
   README.md                    # 本文件
@@ -57,11 +58,12 @@ Timelines/
 
 ## 官方基线数据
 
-官方数据（13 份副本轴 + 8 份职业攻略 + 13 份可读报告；职业应对轴已清空，待按双轴合成流程重排）的覆盖范围、数据来源、生成流程、校验口径与已知限制见 [`_baseline/README.md`](_baseline/README.md)。再生成与回放脚本见 [`tools/`](tools/README.md)。
+官方数据（13 份副本轴 + 8 份职业攻略 + 13 份可读报告；职业应对轴采用精简 `.job.json` + 阶段化 `scripts/*.cs` `ITimelineJobScript` 架构）的覆盖范围、数据来源、生成流程、校验口径与已知限制见 [`_baseline/README.md`](_baseline/README.md)。再生成与回放脚本见 [`tools/`](tools/README.md)。
 
-校验：
+校验与解析：
 
 ```powershell
 dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L2 --encounter acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json
-dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=L3 --encounter <enc> --job <job> --capabilities Output/Release/TimelineSkills/capabilities
+dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll parse-job --encounter <enc> --job <job> --capabilities Output/Release/TimelineSkills/capabilities
+dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=all --encounter <enc> --job <job> --capabilities Output/Release/TimelineSkills/capabilities
 ```

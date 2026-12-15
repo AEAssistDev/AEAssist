@@ -242,6 +242,104 @@ public sealed class SimulatedCombatWorldTimelineTests
         Assert.Equal(7UL, world.CurrentTargetObjectId);
     }
 
+    [Fact]
+    public void NpcCastsAndStatusesEmitCombatEventsIntoPublishedFrames()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetEntities([Dummy(7, dataId: 100)]);
+
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        CombatEvent[] captured = [];
+
+        world.StartNpcCast(7, 5001, 2_000, targetObjectId: world.Player.ObjectId);
+        Assert.True(publisher.TryPublish(frame => captured = frame.Events.Events.ToArray()));
+        Assert.Contains(captured, e => e.Kind == CombatEventKind.CastStarted && e.ActorObjectId == 7 && e.ActionId == 5001);
+
+        world.Advance(2_000);
+        Assert.True(publisher.TryPublish(frame => captured = frame.Events.Events.ToArray()));
+        Assert.Contains(captured, e => e.Kind == CombatEventKind.CastFinished && e.ActorObjectId == 7 && e.ActionId == 5001);
+        Assert.Contains(captured, e => e.Kind == CombatEventKind.ActionEffect && e.ActorObjectId == 7 && e.ActionId == 5001);
+
+        world.StartNpcCast(7, 5002, 2_000, targetObjectId: world.Player.ObjectId);
+        Assert.True(publisher.TryPublish(frame => _ = frame.Events.Events.Length));
+        Assert.True(world.CancelNpcCast(7));
+        Assert.True(publisher.TryPublish(frame => captured = frame.Events.Events.ToArray()));
+        Assert.Contains(captured, e => e.Kind == CombatEventKind.CastCancelled && e.ActorObjectId == 7 && e.ActionId == 5002);
+
+        world.ApplyNpcStatus(7, 2218, sourceObjectId: 7, durationMs: 3_000, stacks: 2);
+        Assert.True(publisher.TryPublish(frame => captured = frame.Events.Events.ToArray()));
+        Assert.Contains(captured, e => e.Kind == CombatEventKind.StatusApplied && e.ActionId == 2218 && e.TargetObjectId == 7 && e.AuxiliaryValue == 2);
+
+        world.Advance(3_000);
+        Assert.True(publisher.TryPublish(frame => captured = frame.Events.Events.ToArray()));
+        Assert.Contains(captured, e => e.Kind == CombatEventKind.StatusRemoved && e.ActionId == 2218 && e.TargetObjectId == 7);
+    }
+
+    [Fact]
+    public void SimulationPhaseGraphMatchesEncounterPhaseTrackerTriggers()
+    {
+        var graph = new TimelinePhaseGraph("p1",
+        [
+            new("p1", "Phase 1", null, [], [],
+                [new("p2", TimelinePhaseTrigger.ActionEffect(5001, entityDataId: 100, occurrence: 2))], []),
+            new("p2", "Phase 2", null, [], [],
+                [new("p3", TimelinePhaseTrigger.StatusChanged(2218, gained: true, minStacks: 2, entityDataId: 100))], []),
+            new("p3", "Phase 3", null, [], [],
+                [new("p4", TimelinePhaseTrigger.ActorDespawn(entityDataId: 200, allCleared: true))], []),
+            new("p4", "Phase 4", null, [], [],
+                [new("p5", TimelinePhaseTrigger.All([
+                    TimelinePhaseTrigger.HpBelow(10f, entityDataId: 100),
+                    TimelinePhaseTrigger.TargetableChanged(false, entityDataId: 100)]))], []),
+            new("p5", "Phase 5", null, [], [], [], []),
+        ]);
+
+        var world = new SimulatedCombatWorld();
+        var boss = new SimEntity(
+            new EntitySnapshot(7, 100, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null, null, null,
+                true, true, false, true, 10_000, 10_000, null, null, null) { IsBoss = true },
+            "Boss");
+        var add = new SimEntity(
+            new EntitySnapshot(8, 200, CombatEntityCategory.Hostile, Vector3.Zero, 1, 0, null, null, null, null,
+                true, true, false, true, 1_000, 1_000, null, null, null),
+            "Add");
+        world.SetEntities([boss, add]);
+        world.SetSchedule(new FightSchedule(new TimelineSchedule(60_000, [], [], [], [], [], graph)));
+
+        Assert.Equal("p1", world.CurrentPhaseId);
+
+        // ActionEffect x2 via NPC casts -> p1 -> p2.
+        world.StartNpcCast(7, 5001, 500);
+        world.Advance(500);
+        Assert.Equal("p1", world.CurrentPhaseId);
+
+        world.StartNpcCast(7, 5001, 500);
+        world.Advance(500);
+        Assert.Equal("p2", world.CurrentPhaseId);
+
+        // StatusChanged with MinStacks=2 -> p2 -> p3.
+        world.ApplyNpcStatus(7, 2218, sourceObjectId: 7, stacks: 1);
+        world.Advance(100);
+        Assert.Equal("p2", world.CurrentPhaseId);
+
+        world.ApplyNpcStatus(7, 2218, sourceObjectId: 7, stacks: 2);
+        world.Advance(100);
+        Assert.Equal("p3", world.CurrentPhaseId);
+
+        // ActorDespawn (kill add) -> p3 -> p4.
+        Assert.True(world.ApplyDamage(8, 1_000));
+        world.Advance(100);
+        Assert.Equal("p4", world.CurrentPhaseId);
+
+        // All(HpBelow, TargetableChanged) same-instance retirement -> p4 -> p5.
+        Assert.True(world.ApplyDamage(7, 9_500));
+        world.SetEntities([
+            boss with { Snapshot = boss.Snapshot with { CurrentHp = 500, IsTargetable = false } },
+            add with { Snapshot = add.Snapshot with { CurrentHp = 0, IsDead = true, IsTargetable = false } }
+        ]);
+        world.Advance(100);
+        Assert.Equal("p5", world.CurrentPhaseId);
+    }
+
     private static SimulatedCombatWorld WorldWith(TimelineSchedule timeline, params SimulatedActionSpec[] specs)
     {
         var world = new SimulatedCombatWorld();

@@ -88,11 +88,12 @@ public sealed class CombatScheduler
         Func<IReadOnlySet<uint>?>? tankBusterActions = null, DamageMarkerTracker? damageMarkers = null,
         IMemApiAction? actions = null, DutyActionAutomation? dutyActions = null,
         Func<IReadOnlyList<TimelineEncounterEvent>?>? timelineEvents = null,
-        Action<ulong, long>? onLineOfSightBlocked = null)
+        Action<ulong, long>? onLineOfSightBlocked = null,
+        Func<(TimelineSchedule? Schedule, TimelinePhaseState PhaseState)>? timelineContext = null)
         : this(diagnosticsEnabled, actions, onLineOfSightBlocked)
     {
         _settings = settings;
-        _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents);
+        _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents, timelineContext);
         _frameworkActionDecision = frameworkActionDecision;
         _dutyActions = dutyActions;
     }
@@ -956,7 +957,13 @@ public sealed class CombatScheduler
 
         var id = new AttemptId(_epoch, _attempts.NextSequence());
         RecordPendingAnimationLock(id, intent.Lane, frozen.ActualId, frozen.ExpectedCastTimeMs, in state);
-        var boundary = frame.Events.Events.Length > 0 ? frame.Events.Events.Span[^1].SourceSequence : 0;
+        ulong boundary = 0;
+        var frameEvents = frame.Events.Events.Span;
+        for (var i = 0; i < frameEvents.Length; i++)
+        {
+            if (frameEvents[i].SourceSequence > boundary)
+                boundary = frameEvents[i].SourceSequence;
+        }
         // attempt 只保留锁定后的对象 ID；位置目标没有后续事件关联键。
         ulong? targetObjectId = frozen.Target.Value.Kind == ResolvedActionTargetKind.ObjectId
             ? frozen.Target.Value.ObjectId

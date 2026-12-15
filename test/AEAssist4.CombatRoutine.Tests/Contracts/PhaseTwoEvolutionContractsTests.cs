@@ -100,7 +100,7 @@ public sealed class PhaseTwoEvolutionContractsTests
         Assert.Equal(jsonA, jsonB);
 
         // 验证 Markdown 关键段落与可复制 C# 片段。
-        Assert.Contains("## Minimal `ITimelineScript` Template", mdA);
+        Assert.Contains("## Minimal `ITimelineJobScript` Template", mdA);
         Assert.Contains("### Category: `burst`", mdA);
         Assert.Contains("### Category: `mitigation`", mdA);
         Assert.Contains("### Category: `utility`", mdA);

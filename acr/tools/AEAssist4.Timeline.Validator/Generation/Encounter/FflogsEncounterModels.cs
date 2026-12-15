@@ -162,6 +162,12 @@ public sealed record FflogsResourceSnapshot(
 /// <summary>单场完整战斗样本（可直接序列化至 `--cache-dir` 实现零网络确定性复现）。</summary>
 public sealed record FflogsCachedFightBundle
 {
+    /// <summary>当前支持的缓存 schema 版本（v2 起包含玩家防御/换坦/防击退施法流）。</summary>
+    public const int CurrentCacheSchemaVersion = 2;
+
+    [JsonPropertyName("cacheSchemaVersion")]
+    public int CacheSchemaVersion { get; init; }
+
     [JsonPropertyName("reportCode")]
     public string ReportCode { get; init; } = string.Empty;
 

@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidateSet("Debug", "Release")]
     [string]$Configuration = "Release",
@@ -127,62 +127,95 @@ function Invoke-CliBundleSmoke {
     )
 
     $CliDll = Join-Path $CliDir "AEAssist4.Timeline.Validator.dll"
-    $Encounter = Join-Path $RepoRoot "acr\config\timelines\_baseline\encounters\savage\m10s.encounter.json"
-    $Job = Join-Path $RepoRoot "acr\config\timelines\_baseline\jobs\savage\ai.mch\m10s.job.json"
+    $UwuEnc = Join-Path $RepoRoot "acr\config\timelines\_baseline\encounters\ultimate\uwu.encounter.json"
+    $UwuJob = Join-Path $RepoRoot "acr\config\timelines\_baseline\jobs\ultimate\ai.bard\uwu.job.json"
+    $M10sEnc = Join-Path $RepoRoot "acr\config\timelines\_baseline\encounters\savage\m10s.encounter.json"
+    $M10sJob = Join-Path $RepoRoot "acr\config\timelines\_baseline\jobs\savage\ai.mch\m10s.job.json"
 
-    if (-not (Test-Path $Encounter) -or -not (Test-Path $Job)) {
-        Write-Warning "SKIP CLI smoke: baseline encounter/job not found under acr\config\timelines\_baseline."
-        return
-    }
+    $Encounter = $null
+    $Job = $null
+    $TempSmokeDir = $null
 
-    # L1-L5 with --acr-dir: only this path activates the ACR and the L5 simulation, which is what
-    # implicitly pulls Dalamud/FFXIVClientStructs. Without --acr-dir L5 silently skips and a broken
-    # bundle would still pass.
-    & dotnet $CliDll validate --level=all --encounter $Encounter --job $Job --capabilities $CapabilitiesDir --acr-dir $AcrDir
-    if ($LASTEXITCODE -ne 0) {
-        throw "CLI smoke failed: validate L1-L5 exited with $LASTEXITCODE"
-    }
-
-    $AcrPackage = Get-ChildItem -Path $AcrDir -Directory |
-        Where-Object { Test-Path (Join-Path $_.FullName ($_.Name + ".dll")) } |
-        Select-Object -First 1
-    if ($null -ne $AcrPackage) {
-        & dotnet $CliDll verify-acr --acr-dir $AcrDir --acr $AcrPackage.Name --duration-sec 5
+    if ((Test-Path $UwuEnc) -and (Test-Path $UwuJob)) {
+        $Encounter = $UwuEnc
+        $Job = $UwuJob
+    } elseif ((Test-Path $M10sEnc) -and (Test-Path $M10sJob)) {
+        $Encounter = $M10sEnc
+        $Job = $M10sJob
+    } elseif (Test-Path $M10sEnc) {
+        $TempSmokeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("ae4-skills-smoke-" + [System.Guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Force -Path $TempSmokeDir | Out-Null
+        $Encounter = $M10sEnc
+        $Job = Join-Path $TempSmokeDir "m10s.job.json"
+        & dotnet $CliDll generate-job --encounter-file $Encounter --profile bard --out $Job
         if ($LASTEXITCODE -ne 0) {
-            throw "CLI smoke failed: verify-acr $($AcrPackage.Name) exited with $LASTEXITCODE"
+            throw "CLI smoke failed: generate-job exited with $LASTEXITCODE"
         }
     }
 
-    # Studio is the GUI entry users launch from the Loader; if its dependencies are missing the
-    # HTTP listener never comes up.
-    $Port = Get-Random -Minimum 53100 -Maximum 53900
-    $StudioProcess = Start-Process -FilePath "dotnet" `
-        -ArgumentList @("`"$CliDll`"", "studio", "--no-open", "--port", "$Port") `
-        -PassThru -WindowStyle Hidden
     try {
-        $Ready = $false
-        for ($attempt = 0; $attempt -lt 30; $attempt++) {
-            Start-Sleep -Milliseconds 500
-            try {
-                $Response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/" -TimeoutSec 2
-                if ($Response.StatusCode -eq 200) {
-                    $Ready = $true
-                    break
-                }
-            } catch {
-                # The listener is still starting; keep polling until the attempt budget is spent.
+        if ($null -eq $Encounter -or $null -eq $Job) {
+            Write-Warning "SKIP CLI smoke: baseline encounter/job not found under acr\config\timelines\_baseline."
+        } else {
+            & dotnet $CliDll parse-job --encounter $Encounter --job $Job --capabilities $CapabilitiesDir --acr-dir $AcrDir | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                throw "CLI smoke failed: parse-job exited with $LASTEXITCODE"
+            }
+
+            # L1-L5 with --acr-dir: only this path activates the ACR and the L5 simulation, which is what
+            # implicitly pulls Dalamud/FFXIVClientStructs. Without --acr-dir L5 silently skips and a broken
+            # bundle would still pass.
+            & dotnet $CliDll validate --level=all --encounter $Encounter --job $Job --capabilities $CapabilitiesDir --acr-dir $AcrDir
+            if ($LASTEXITCODE -ne 0) {
+                throw "CLI smoke failed: validate L1-L5 exited with $LASTEXITCODE"
             }
         }
-        if (-not $Ready) {
-            throw "CLI smoke failed: studio server did not answer on http://127.0.0.1:$Port/"
+
+        $AcrPackage = Get-ChildItem -Path $AcrDir -Directory |
+            Where-Object { Test-Path (Join-Path $_.FullName ($_.Name + ".dll")) } |
+            Select-Object -First 1
+        if ($null -ne $AcrPackage) {
+            & dotnet $CliDll verify-acr --acr-dir $AcrDir --acr $AcrPackage.Name --duration-sec 5
+            if ($LASTEXITCODE -ne 0) {
+                throw "CLI smoke failed: verify-acr $($AcrPackage.Name) exited with $LASTEXITCODE"
+            }
         }
+
+        # Studio is the GUI entry users launch from the Loader; if its dependencies are missing the
+        # HTTP listener never comes up.
+        $Port = Get-Random -Minimum 53100 -Maximum 53900
+        $StudioProcess = Start-Process -FilePath "dotnet" `
+            -ArgumentList @("`"$CliDll`"", "studio", "--no-open", "--port", "$Port") `
+            -PassThru -WindowStyle Hidden
+        try {
+            $Ready = $false
+            for ($attempt = 0; $attempt -lt 30; $attempt++) {
+                Start-Sleep -Milliseconds 500
+                try {
+                    $Response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/" -TimeoutSec 2
+                    if ($Response.StatusCode -eq 200) {
+                        $Ready = $true
+                        break
+                    }
+                } catch {
+                    # The listener is still starting; keep polling until the attempt budget is spent.
+                }
+            }
+            if (-not $Ready) {
+                throw "CLI smoke failed: studio server did not answer on http://127.0.0.1:$Port/"
+            }
+        } finally {
+            if (-not $StudioProcess.HasExited) {
+                Stop-Process -Id $StudioProcess.Id -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        Write-Host "OK   CLI smoke: parse-job + L1-L5 + verify-acr + studio"
     } finally {
-        if (-not $StudioProcess.HasExited) {
-            Stop-Process -Id $StudioProcess.Id -Force -ErrorAction SilentlyContinue
+        if ($null -ne $TempSmokeDir -and (Test-Path $TempSmokeDir)) {
+            Remove-Item -Recurse -Force $TempSmokeDir -ErrorAction SilentlyContinue
         }
     }
-
-    Write-Host "OK   CLI smoke: L1-L5 + verify-acr + studio"
 }
 
 if (-not $SkipSmoke) {

@@ -280,6 +280,8 @@ public sealed partial class SimulatedCombatWorld
             // 刷新 = 重拍快照（旧面板作废），跳伤害计时也从头起算。
             _statusRuntimes[index] = RuntimeFor(status, snapshot, expiresAtMs, instanceId);
             RecordStatusChange(DiagnosticStatusChange.Refreshed, status.StatusId, targetObjectId, duration);
+            if (targetObjectId != _player.ObjectId)
+                EmitFrameEvent(CombatEventKind.StatusApplied, _player.ObjectId, status.StatusId, targetObjectId, status.Stacks > 0 ? (uint)status.Stacks : 1u);
             ScheduleStatusEvents(index);
             return;
         }
@@ -291,6 +293,8 @@ public sealed partial class SimulatedCombatWorld
         _statuses[_statusCount++] = new StatusSnapshot(targetObjectId, status.StatusId, _player.ObjectId,
             status.DurationMs, status.Stacks) { CanDispel = status.CanDispel };
         RecordStatusChange(DiagnosticStatusChange.Applied, status.StatusId, targetObjectId, status.DurationMs);
+        if (targetObjectId != _player.ObjectId)
+            EmitFrameEvent(CombatEventKind.StatusApplied, _player.ObjectId, status.StatusId, targetObjectId, status.Stacks > 0 ? (uint)status.Stacks : 1u);
         ScheduleStatusEvents(_statusCount - 1);
     }
 
@@ -431,8 +435,14 @@ public sealed partial class SimulatedCombatWorld
             if (_statuses[index].TargetObjectId == playerId)
             {
                 // 死亡清 buff：每一条都在此刻被移除（诊断时间轴只记录，不改下面这条搬运）。
-                RecordStatusChange(DiagnosticStatusChange.Removed, _statuses[index].StatusId,
-                    _statuses[index].TargetObjectId, remainingMs: null);
+                var removed = _statuses[index];
+                RecordStatusChange(DiagnosticStatusChange.Removed, removed.StatusId,
+                    removed.TargetObjectId, remainingMs: null);
+                if (removed.SourceObjectId != playerId)
+                {
+                    EmitFrameEvent(CombatEventKind.StatusRemoved, removed.SourceObjectId ?? 0UL,
+                        removed.StatusId, removed.TargetObjectId, removed.Stacks is > 0 ? removed.Stacks.Value : 1u);
+                }
                 continue;
             }
             if (kept != index)

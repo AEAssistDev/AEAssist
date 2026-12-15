@@ -2,7 +2,7 @@ using AEAssist4.CombatRoutine.Contracts;
 using Xunit;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Windows;
-using AEAssist4.Framework.Services;
+using AEAssist4.Timeline.Scripting;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -119,16 +119,78 @@ public sealed class ProductionAuthoringPhaseEightTests
     }
 
     [Fact]
-    public void TimelineUnknownIsNotFalseAndARejectedPublishKeepsThePreviousTree()
+    public void TimelineUnavailableFrameIsSafeAndRejectedPublishKeepsThePreviousPlan()
     {
-        WithUnavailableFrame(frame => Assert.Equal(TimelineTruth.Unknown, TimelineConditionEvaluator.Evaluate(new TimelineJobGaugeCondition("SoulVoice", TimelineCompareOperator.GreaterOrEqual, 80), frame)));
+        WithUnavailableFrame(frame =>
+        {
+            Assert.Null(frame.JobGauge);
+            Assert.False(frame.HasPlayerStatus(1));
+        });
 
-        var owner = PackageSessionKey.Create("timeline");
-        var interpreter = new TimelineInterpreter();
-        Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new(owner, new TimelineActionNode([new SettingMutationAction("burst.on")]), []), owner));
-        // 坏发布被整次拒绝之后，解释器保留的还是上一份——不留半成品。
-        Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(new(owner, new TimelineSequenceNode([]), []), owner));
-        Assert.True(interpreter.DrainDispatched().IsEmpty);
+        var dir = Path.Combine(Path.GetTempPath(), "ae-p8-tl-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            const string validSource = """
+                using AEAssist4.CombatRoutine.Contracts;
+                namespace TimelineScripts;
+                public sealed class ValidP8Script : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("*");
+                        plan.OnPhaseEnter("*").ApplyMutation("burst.on");
+                    }
+                }
+                """;
+            const string phaseBoundSource = """
+                using AEAssist4.CombatRoutine.Contracts;
+                namespace TimelineScripts;
+                public sealed class BadPhaseBoundScript : ITimelineJobScript
+                {
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("*");
+                        plan.OnPhaseEnter("*").HoldBurst(maxDurationMs: 4000, phaseBound: true);
+                    }
+                }
+                """;
+
+            var okCompile = TimelineScriptCompiler.CompileOrLoadFromCache(
+                [new TimelineScriptSource("ValidP8Script.cs", "ValidP8Script.cs", validSource)],
+                Path.Combine(dir, "c1"),
+                cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(okCompile.Success);
+            var okPlan = TimelineScriptPlanExtractor.Extract(okCompile.Compiled!, encounterSchedule: null).Plan!;
+
+            var badCompile = TimelineScriptCompiler.CompileOrLoadFromCache(
+                [new TimelineScriptSource("BadPhaseBoundScript.cs", "BadPhaseBoundScript.cs", phaseBoundSource)],
+                Path.Combine(dir, "c2"),
+                cancellationToken: TestContext.Current.CancellationToken);
+            Assert.True(badCompile.Success);
+            var badPlan = TimelineScriptPlanExtractor.Extract(badCompile.Compiled!, encounterSchedule: null).Plan!;
+
+            var owner = PackageSessionKey.Create("timeline");
+            var interpreter = new TimelineInterpreter();
+            Assert.Equal(TimelineRejectionReason.None, interpreter.Publish(new(owner, null, ["ValidP8Script.cs"], okPlan, okCompile.Compiled), owner));
+            // 坏发布（无 phaseGraph 却声明 phaseBound: true）被整次拒绝之后，解释器保留的还是上一份——不留半成品。
+            Assert.Equal(TimelineRejectionReason.InvalidValue, interpreter.Publish(new(owner, null, ["BadPhaseBoundScript.cs"], badPlan, badCompile.Compiled), owner));
+
+            WithUnavailableFrame(frame =>
+            {
+                var active = frame with { Encounter = new EncounterSnapshot { InCombat = true } };
+                interpreter.Tick(in active);
+                var dispatched = interpreter.DrainDispatched();
+                Assert.Single(dispatched.ToArray(), static a => a is SettingMutationAction { MutationKey: "burst.on" });
+            });
+            okCompile.Compiled!.Dispose();
+            badCompile.Compiled!.Dispose();
+        }
+        finally
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
     }
 
     private static RotationUi Definition() => new([new("enabled", "enabled", UiControlKind.Toggle, SettingValue.FromBool(true))], [new("songs", "songs", UiControlKind.OrderedUniqueList, SettingValue.FromOrderedUniqueList(["wanderer", "mage", "army"]), [new("wanderer", "wanderer"), new("mage", "mage"), new("army", "army")], Capacity: 3)], [], [new("songs.reverse", "songs", SettingValue.FromOrderedUniqueList(["army", "mage", "wanderer"]))]);

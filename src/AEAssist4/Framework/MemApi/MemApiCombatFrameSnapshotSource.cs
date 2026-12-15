@@ -38,8 +38,16 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     IClock clock,
     IMemApiData data,
     Configuration? configuration = null,
-    IBuddyList? buddyList = null) : ICombatFrameSnapshotSource
+    IBuddyList? buddyList = null,
+    IMemApiCombatEventCapture? eventCapture = null) : ICombatFrameSnapshotSource, IDisposable
 {
+    private const ushort DiffEventOrdinal = 3;
+    private const long CastFinishRemainingThresholdMs = 500;
+    private const long CancelledCastMemoryMs = 5_000;
+    private const int MaxPendingDiffEvents = 512;
+
+    private readonly IMemApiCombatEventCapture? _eventCapture = eventCapture;
+    private bool _eventCaptureStarted;
     private bool _wasLoggedIn;
     private bool _engagedBossThisFrame;
     private bool _dungeonBossActive;
@@ -53,8 +61,37 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private readonly List<IBattleChara> _frameBattleCharas = new(64);
     private readonly Dictionary<ulong, uint> _gameObjectToEntityId = new(256);
     private readonly Dictionary<uint, IBattleChara> _entityIdToBattleChara = new(64);
+    private readonly Dictionary<ulong, TrackedCastState> _previousCasts = new(64);
+    private readonly Dictionary<ulong, TrackedCastState> _currentCasts = new(64);
+    private readonly Dictionary<(ulong ActorId, uint ActionId), long> _recentCancelledCasts = new(16);
+    private readonly Dictionary<StatusTrackKey, uint> _previousStatuses = new(256);
+    private readonly Dictionary<StatusTrackKey, uint> _currentStatuses = new(256);
+    private readonly List<CombatEvent> _pendingDiffEvents = new(64);
+    private readonly CombatEvent[] _captureScratch = new CombatEvent[MemApiCombatEventCapture.RingCapacity];
+    private readonly CombatEvent[] _mergeScratch = new CombatEvent[1 + MemApiCombatEventCapture.RingCapacity + MaxPendingDiffEvents];
+    private readonly List<(ulong ActorId, uint ActionId)> _expiredCancelledKeys = new(16);
+    private ulong _nextDiffSequence = 1;
+    private bool _diffOverflowed;
+    private bool _copiedPendingAction;
+    private int _copiedCaptureCount;
+    private int _copiedDiffCount;
     private bool _battleCharasCaptured;
     private bool _skipHeavyWhenIdle;
+
+    private readonly record struct TrackedCastState(uint ActionId, long RemainingMs, ulong? TargetObjectId);
+
+    private readonly record struct StatusTrackKey(ulong ActorId, uint StatusId, ulong SourceId);
+
+    private static readonly Comparison<CombatEvent> EventComparison = CompareEvents;
+
+    private static int CompareEvents(CombatEvent left, CombatEvent right)
+    {
+        var cmp = left.ObservedAtMs.CompareTo(right.ObservedAtMs);
+        if (cmp != 0)
+            return cmp;
+        cmp = left.SourceOrdinal.CompareTo(right.SourceOrdinal);
+        return cmp != 0 ? cmp : left.SourceSequence.CompareTo(right.SourceSequence);
+    }
 
     internal void SetIdleSampling(bool skipHeavy) => _skipHeavyWhenIdle = skipHeavy;
 
@@ -74,6 +111,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             _runtimeSessionId++;
             _dungeonBossActive = false;
             _userTargetInitialized = false;
+            ResetEdgeTrackingState();
         }
 
         var territoryId = clientState.TerritoryType;
@@ -82,6 +120,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             _territoryId = territoryId;
             _dungeonBossActive = false;
             _userTargetInitialized = false;
+            ResetEdgeTrackingState();
         }
         return new CombatFrameHeader(sampledAtMs, territoryId, _runtimeSessionId);
     }
@@ -116,10 +155,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         ClearFrameCaches();
         if (ShouldSkipHeavySampling())
         {
+            _previousCasts.Clear();
             count = 0;
             return true;
         }
 
+        var nowMs = clock is not null ? clock.ElapsedMs : 0L;
         var localPlayer = objectTable.LocalPlayer;
         var localPlayerId = localPlayer?.EntityId;
         var localPlayerMaxHp = localPlayer?.MaxHp ?? 0;
@@ -149,17 +190,31 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
             count = _frameObjects.Count;
             var copyCount = Math.Min(count, destination.Length);
+            _currentCasts.Clear();
             for (var index = 0; index < copyCount; index++)
             {
                 var obj = _frameObjects[index];
-                destination[index] = ToSnapshot(obj, localPlayerId, localPlayerMaxHp, targetMarkers, activePartyIds, useFrameMap: true);
+                var snapshot = ToSnapshot(obj, localPlayerId, localPlayerMaxHp, targetMarkers, activePartyIds, useFrameMap: true);
+                destination[index] = snapshot;
                 // 暂不可选时攻击探针可能失败，此时也接受战斗 NPC 的原生敌对标志。
-                if (destination[index] is { IsBoss: true, IsDummy: false, InCombat: true, IsDead: false }
+                if (snapshot is { IsBoss: true, IsDummy: false, InCombat: true, IsDead: false }
                     && obj is IBattleChara { ObjectKind: ObjectKind.BattleNpc } npc
-                    && (destination[index].IsHostile == true || (npc.StatusFlags & StatusFlags.Hostile) != 0))
+                    && (snapshot.IsHostile == true || (npc.StatusFlags & StatusFlags.Hostile) != 0))
                     _engagedBossThisFrame = true;
+
+                if (snapshot.Category == CombatEntityCategory.Hostile
+                    && snapshot.ObjectId is > 0 and not 0xE0000000
+                    && snapshot.IsCasting == true
+                    && snapshot.CastActionId is > 0 and var castActionId)
+                {
+                    _currentCasts[snapshot.ObjectId] = new TrackedCastState(
+                        castActionId,
+                        snapshot.CastRemainingMs ?? 0,
+                        snapshot.CastTargetObjectId);
+                }
             }
 
+            DiffEnemyCasts(nowMs);
             _battleCharasCaptured = true;
             return true;
         }
@@ -282,9 +337,12 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             _frameBattleCharas.Clear();
             _entityIdToBattleChara.Clear();
             _battleCharasCaptured = false;
+            _previousStatuses.Clear();
             return true;
         }
 
+        var nowMs = clock is not null ? clock.ElapsedMs : 0L;
+        _currentStatuses.Clear();
         if (_battleCharasCaptured)
         {
             try
@@ -298,6 +356,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                 _entityIdToBattleChara.Clear();
                 _battleCharasCaptured = false;
             }
+            DiffStatuses(nowMs);
             return true;
         }
 
@@ -306,6 +365,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             if (gameObject is IBattleChara character)
                 CopyCharacterStatuses(character, destination, ref count);
         }
+        DiffStatuses(nowMs);
         return true;
     }
 
@@ -318,6 +378,13 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         foreach (ref readonly var status in manager.Status)
         {
             if (status.StatusId == 0) continue;
+            var sourceId = status.SourceObject.ObjectId;
+            var sanitizedSource = sourceId == 0xE0000000 ? 0u : sourceId;
+            var stacks = (byte)Math.Min(status.Param, byte.MaxValue);
+            var trackKey = new StatusTrackKey(actorId, status.StatusId, sanitizedSource);
+            if (!_currentStatuses.TryGetValue(trackKey, out var existingStacks) || stacks > existingStacks)
+                _currentStatuses[trackKey] = stacks;
+
             if (count < destination.Length)
             {
                 // 可驱散是游戏 Status 表的属性，同一 StatusId 的表值不会变，按 id 记一份：
@@ -327,10 +394,9 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                     canDispel = data.GetStatusCanDispel(status.StatusId);
                     _dispellableByStatus[status.StatusId] = canDispel;
                 }
-                var sourceId = status.SourceObject.ObjectId;
                 destination[count] = new StatusSnapshot(actorId, status.StatusId,
                     sourceId == 0 ? null : sourceId, Math.Max(0, (long)(Math.Abs(status.RemainingTime) * 1000)),
-                    (byte)Math.Min(status.Param, byte.MaxValue))
+                    stacks)
                 {
                     CanDispel = canDispel
                 };
@@ -357,42 +423,239 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     // 而不是像没有来源时那样报 Unavailable。
     public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss)
     {
-        var read = actions.ReadActionSequence();
-        if (!read.Available)
+        if (!_eventCaptureStarted && _eventCapture is not null)
         {
-            loss = new(EventLossKind.Unavailable, "ActionManagerUnavailable");
-            return 0;
+            _eventCaptureStarted = true;
+            _eventCapture.Start();
         }
 
-        // 序号推进但反查不出动作 ID 时不产事件，但需限流留痕以区分"游戏未执行"与"执行了但未识别"。
-        // 注意 reason=NoGroupChanged 亦可能源于 ACR 停摆期间玩家手动或原生触发动作。
-        if (read.Advanced && read.ActionId == 0)
+        if (actions is not null)
         {
-            _identityMissCount++;
-            if (_identityMissGate.ShouldLog(0, clock.ElapsedMs, IdentityMissLogPeriodMs, out var suppressed))
-                CoreLogger.Warning($"Action identity miss: sequence={read.Sequence} total={_identityMissCount} suppressed={suppressed} reason=NoGroupChanged");
+            var read = actions.ReadActionSequence();
+            if (!read.Available)
+            {
+                loss = new(EventLossKind.Unavailable, "ActionManagerUnavailable");
+                return 0;
+            }
+
+            // 序号推进但反查不出动作 ID 时不产事件，但需限流留痕以区分"游戏未执行"与"执行了但未识别"。
+            // 注意 reason=NoGroupChanged 亦可能源于 ACR 停摆期间玩家手动或原生触发动作。
+            if (read.Advanced && read.ActionId == 0)
+            {
+                _identityMissCount++;
+                var nowMs = clock is not null ? clock.ElapsedMs : windowEndMs;
+                if (_identityMissGate.ShouldLog(0, nowMs, IdentityMissLogPeriodMs, out var suppressed))
+                    CoreLogger.Warning($"Action identity miss: sequence={read.Sequence} total={_identityMissCount} suppressed={suppressed} reason=NoGroupChanged");
+            }
+
+            if (read.Advanced && read.ActionId != 0 && objectTable?.LocalPlayer is { } player)
+                _pendingAction = new CombatEvent(CombatEventKind.RequestAccepted, player.EntityId, read.ActionId,
+                    windowEndMs, ActionSequenceEventOrdinal, read.Sequence);
         }
 
-        if (read.Advanced && read.ActionId != 0 && objectTable.LocalPlayer is { } player)
-            _pendingAction = new CombatEvent(CombatEventKind.RequestAccepted, player.EntityId, read.ActionId,
-                windowEndMs, ActionSequenceEventOrdinal, read.Sequence);
+        var captureCount = 0;
+        var captureOverflowed = false;
+        if (_eventCapture is not null)
+        {
+            captureCount = _eventCapture.CopyPendingEvents(_captureScratch, out captureOverflowed);
+            for (var i = 0; i < captureCount; i++)
+            {
+                ref readonly var ev = ref _captureScratch[i];
+                if (ev.Kind == CombatEventKind.CastCancelled && ev.ActorObjectId != 0)
+                    _recentCancelledCasts[(ev.ActorObjectId, ev.ActionId)] = ev.ObservedAtMs;
+            }
+        }
 
-        loss = new(EventLossKind.Complete, null);
-        if (_pendingAction is not { } pending || destination.IsEmpty)
-            return 0;
+        var total = 0;
+        if (_pendingAction is { } pendingAction)
+            _mergeScratch[total++] = pendingAction;
+        for (var i = 0; i < captureCount; i++)
+            _mergeScratch[total++] = _captureScratch[i];
+        for (var i = 0; i < _pendingDiffEvents.Count && total < _mergeScratch.Length; i++)
+            _mergeScratch[total++] = _pendingDiffEvents[i];
 
-        // 重发同一条（序号相同）是安全的：ledger 按 (SourceOrdinal, SourceSequence) 去重，
-        // 而且跳帧那一轮没有推进边界，不会误认成新的动作。
-        destination[0] = pending;
-        return 1;
+        if (total > 1)
+            _mergeScratch.AsSpan(0, total).Sort(EventComparison);
+
+        var copied = Math.Min(total, destination.Length);
+        _copiedPendingAction = false;
+        _copiedCaptureCount = 0;
+        _copiedDiffCount = 0;
+        for (var i = 0; i < copied; i++)
+        {
+            var ev = _mergeScratch[i];
+            destination[i] = ev;
+            switch (ev.SourceOrdinal)
+            {
+                case ActionSequenceEventOrdinal:
+                    _copiedPendingAction = true;
+                    break;
+                case MemApiCombatEventCapture.CaptureSourceOrdinal:
+                    _copiedCaptureCount++;
+                    break;
+                case DiffEventOrdinal:
+                    _copiedDiffCount++;
+                    break;
+            }
+        }
+
+        if (captureOverflowed)
+            loss = new(EventLossKind.Partial, "RingBufferOverflow");
+        else if (_diffOverflowed)
+            loss = new(EventLossKind.Partial, "DiffBufferOverflow");
+        else if (total > destination.Length)
+            loss = new(EventLossKind.Partial, "DestinationTruncated");
+        else
+            loss = new(EventLossKind.Complete, null);
+
+        return copied;
     }
 
     // 帧确实发布出去才清：CopyEvents 在本帧被判定跳帧之前就会跑，若那时就消费掉，
     // 一次来源抖动就永久丢掉一次动作确认。
     public void OnPublished()
     {
-        _pendingAction = null;
+        if (_copiedPendingAction)
+            _pendingAction = null;
+        if (_copiedCaptureCount > 0)
+            _eventCapture?.AdvancePublished(_copiedCaptureCount);
+        if (_copiedDiffCount > 0)
+        {
+            var removeCount = Math.Min(_copiedDiffCount, _pendingDiffEvents.Count);
+            _pendingDiffEvents.RemoveRange(0, removeCount);
+            _diffOverflowed = false;
+        }
+        _copiedPendingAction = false;
+        _copiedCaptureCount = 0;
+        _copiedDiffCount = 0;
         ClearFrameCaches();
+    }
+
+    public void Dispose()
+    {
+        if (_eventCaptureStarted)
+        {
+            _eventCaptureStarted = false;
+            _eventCapture?.Stop();
+        }
+        ResetEdgeTrackingState();
+        ClearFrameCaches();
+    }
+
+    private void ResetEdgeTrackingState()
+    {
+        _previousCasts.Clear();
+        _currentCasts.Clear();
+        _recentCancelledCasts.Clear();
+        _previousStatuses.Clear();
+        _currentStatuses.Clear();
+        _pendingDiffEvents.Clear();
+        _diffOverflowed = false;
+        _copiedPendingAction = false;
+        _copiedCaptureCount = 0;
+        _copiedDiffCount = 0;
+    }
+
+    private void DiffEnemyCasts(long nowMs)
+    {
+        PruneExpiredCancelledCasts(nowMs);
+
+        foreach (var (actorId, current) in _currentCasts)
+        {
+            if (!_previousCasts.TryGetValue(actorId, out var prev))
+            {
+                EnqueueDiffEvent(new CombatEvent(
+                    CombatEventKind.CastStarted, actorId, current.ActionId, nowMs,
+                    DiffEventOrdinal, _nextDiffSequence++, current.TargetObjectId));
+            }
+            else if (prev.ActionId != current.ActionId)
+            {
+                EmitDisappearedCast(actorId, prev, nowMs);
+                EnqueueDiffEvent(new CombatEvent(
+                    CombatEventKind.CastStarted, actorId, current.ActionId, nowMs,
+                    DiffEventOrdinal, _nextDiffSequence++, current.TargetObjectId));
+            }
+        }
+
+        foreach (var (actorId, prev) in _previousCasts)
+        {
+            if (!_currentCasts.ContainsKey(actorId))
+                EmitDisappearedCast(actorId, prev, nowMs);
+        }
+
+        _previousCasts.Clear();
+        foreach (var (actorId, current) in _currentCasts)
+            _previousCasts[actorId] = current;
+        _currentCasts.Clear();
+    }
+
+    private void EmitDisappearedCast(ulong actorId, in TrackedCastState prev, long nowMs)
+    {
+        if (_recentCancelledCasts.Remove((actorId, prev.ActionId)))
+            return;
+
+        var kind = prev.RemainingMs <= CastFinishRemainingThresholdMs
+            ? CombatEventKind.CastFinished
+            : CombatEventKind.CastCancelled;
+        EnqueueDiffEvent(new CombatEvent(
+            kind, actorId, prev.ActionId, nowMs,
+            DiffEventOrdinal, _nextDiffSequence++, prev.TargetObjectId));
+    }
+
+    private void PruneExpiredCancelledCasts(long nowMs)
+    {
+        if (_recentCancelledCasts.Count == 0)
+            return;
+
+        _expiredCancelledKeys.Clear();
+        foreach (var (key, observedAtMs) in _recentCancelledCasts)
+        {
+            if (nowMs - observedAtMs > CancelledCastMemoryMs)
+                _expiredCancelledKeys.Add(key);
+        }
+        for (var i = 0; i < _expiredCancelledKeys.Count; i++)
+            _recentCancelledCasts.Remove(_expiredCancelledKeys[i]);
+        _expiredCancelledKeys.Clear();
+    }
+
+    private void DiffStatuses(long nowMs)
+    {
+        foreach (var (key, stacks) in _currentStatuses)
+        {
+            if (!_previousStatuses.TryGetValue(key, out var prevStacks) || stacks > prevStacks)
+            {
+                var actor = key.SourceId != 0 ? key.SourceId : key.ActorId;
+                EnqueueDiffEvent(new CombatEvent(
+                    CombatEventKind.StatusApplied, actor, key.StatusId, nowMs,
+                    DiffEventOrdinal, _nextDiffSequence++, TargetObjectId: key.ActorId, AuxiliaryValue: stacks));
+            }
+        }
+
+        foreach (var (key, _) in _previousStatuses)
+        {
+            if (!_currentStatuses.ContainsKey(key))
+            {
+                var actor = key.SourceId != 0 ? key.SourceId : key.ActorId;
+                EnqueueDiffEvent(new CombatEvent(
+                    CombatEventKind.StatusRemoved, actor, key.StatusId, nowMs,
+                    DiffEventOrdinal, _nextDiffSequence++, TargetObjectId: key.ActorId));
+            }
+        }
+
+        _previousStatuses.Clear();
+        foreach (var (key, stacks) in _currentStatuses)
+            _previousStatuses[key] = stacks;
+        _currentStatuses.Clear();
+    }
+
+    private void EnqueueDiffEvent(in CombatEvent ev)
+    {
+        if (_pendingDiffEvents.Count >= MaxPendingDiffEvents)
+        {
+            _pendingDiffEvents.RemoveAt(0);
+            _diffOverflowed = true;
+        }
+        _pendingDiffEvents.Add(ev);
     }
 
     private void ClearFrameCaches()

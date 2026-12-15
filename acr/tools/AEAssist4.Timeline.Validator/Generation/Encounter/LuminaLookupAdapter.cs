@@ -198,11 +198,17 @@ public sealed class LuminaLookupAdapter
         }
     }
 
-    private static TimelineDamageType ParseDamageType(string? value) => value?.ToLowerInvariant() switch
+    private static TimelineDamageType ParseDamageType(string? value)
     {
-        "physical" => TimelineDamageType.Physical,
-        "magical" => TimelineDamageType.Magical,
-        "darkness" => TimelineDamageType.Darkness,
-        _ => TimelineDamageType.Unknown,
-    };
+        if (string.IsNullOrWhiteSpace(value))
+            return TimelineDamageType.Unknown;
+
+        return value.Trim().ToLowerInvariant() switch
+        {
+            "physical" or "物理" or "斬" or "斩" or "打" or "突" or "射" => TimelineDamageType.Physical,
+            "magical" or "魔法" or "ブレス" or "吐息" => TimelineDamageType.Magical,
+            "darkness" or "特殊" => TimelineDamageType.Darkness,
+            _ => TimelineDamageType.Unknown,
+        };
+    }
 }

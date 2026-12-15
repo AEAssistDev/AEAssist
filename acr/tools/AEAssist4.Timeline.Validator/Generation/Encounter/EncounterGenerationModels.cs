@@ -41,6 +41,9 @@ public sealed record EncounterAnalysisOptions
 
     /// <summary>血量切分阈值收敛标准差上限（百分比）。</summary>
     public double StableHpStdDevPercent { get; init; } = 2.0;
+
+    /// <summary>机制事件蒸馏模式（默认 Auto：v2 缓存或有玩家防御施法时启用 4 信号玩家响应锚定蒸馏）。</summary>
+    public EncounterEventFilterMode EventFilterMode { get; init; } = EncounterEventFilterMode.Auto;
 }
 
 /// <summary>副本轴证据条目。</summary>

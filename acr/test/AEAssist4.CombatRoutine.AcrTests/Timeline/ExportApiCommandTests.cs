@@ -43,7 +43,7 @@ public sealed class ExportApiCommandTests
 
             Assert.Contains("AI Bard", mdFirst);
             Assert.Contains("`ai.bard`", mdFirst);
-            Assert.Contains("## Minimal `ITimelineScript` Template", mdFirst);
+            Assert.Contains("## Minimal `ITimelineJobScript` Template", mdFirst);
             Assert.Contains("mit.party.troubadour", mdFirst);
             Assert.Contains("ActiveSong", mdFirst);
 
@@ -85,49 +85,70 @@ public sealed class ExportApiCommandTests
 
                 namespace TestL4Scripts;
 
-                public sealed class ParamHook : ITimelineScript
+                public sealed class ParamHook : ITimelineJobScript
                 {
-                    public void OnFightStart(ITimelineScriptContext context)
+                    public void Configure(ITimelineJobPlan plan)
+                    {
+                        plan.Phases("p1");
+                        plan.OnPhaseEnter("p1").Run(OnEnterP1);
+                        plan.AtPhaseTime("p1", 500, windowMs: 1_000).Run(OnFiveHundredMs);
+                    }
+
+                    private static void OnEnterP1(in CombatFrame frame, ITimelineJobContext context)
                     {
                         context.InvokeCommand("mit.party.troubadour", "reason", TimelineValue.FromUtf8String("opener"));
                     }
 
-                    public void OnPhaseEnter(string phaseId, ITimelineScriptContext context) { }
-
-                    public void OnFrame(in CombatFrame frame, ITimelineScriptContext context)
+                    private static void OnFiveHundredMs(in CombatFrame frame, ITimelineJobContext context)
                     {
-                        if (frame.Encounter.CombatElapsedMs == 500)
-                        {
-                            context.InvokeCommand(
-                                "SuppressBurst",
-                                ("durationMs", TimelineValue.FromDurationMs(3000)),
-                                ("silent", TimelineValue.FromBool(true)));
-                        }
+                        context.InvokeCommand(
+                            "SuppressBurst",
+                            ("seconds", TimelineValue.FromInt64(3)));
                     }
-
-                    public void OnFightEnd(ITimelineScriptContext context) { }
                 }
                 """);
 
+            var encPath = Path.Combine(tempDir, "m1s.encounter.json");
+            var encJson = """
+                {
+                  "schemaVersion": 4,
+                  "kind": "encounter",
+                  "id": "m1s",
+                  "title": "M1S",
+                  "schedule": {
+                    "lengthMs": 60000,
+                    "segments": [],
+                    "targets": [],
+                    "dotBlacklist": [],
+                    "events": [],
+                    "phaseGraph": { "initialPhaseId": "p1", "phases": [ { "id": "p1" } ] }
+                  }
+                }
+                """;
+            File.WriteAllText(encPath, encJson);
+            using var encDoc = JsonDocument.Parse(encJson);
+            var encHash = TimelineScheduleHash.Of(TimelineScheduleReader.Read(encDoc.RootElement.GetProperty("schedule"), encPath));
+
             var jobPath = Path.Combine(tempDir, "m1s.job.json");
-            var jobJson = """
+            var jobJson = $$"""
                 {
                   "schemaVersion": 4,
                   "kind": "job",
                   "acrId": "ai.bard",
+                  "id": "m1s-bard",
                   "encounterId": "m1s",
-                  "encounterHash": "dummy",
-                  "scripts": [ "ParamHook.cs" ],
-                  "rules": []
+                  "encounterHash": "{{encHash}}",
+                  "scripts": [ "ParamHook.cs" ]
                 }
                 """;
             File.WriteAllText(jobPath, jobJson);
 
-            using var jobDoc = JsonDocument.Parse(jobJson);
-            var ctx = new ParsedValidationContext(null, jobDoc.RootElement, null, "ai.bard", "m1s");
-            var (findings, _) = TimelineL4Validator.Validate(ctx, publication: null, manifest, jobPath);
+            var (l1Findings, ctx) = TimelineL1Validator.Validate(encJson, encPath, jobJson, jobPath);
+            Assert.DoesNotContain(l1Findings, static f => f.Severity == ValidationSeverity.Error);
+            var (findings, metrics) = TimelineL4Validator.Validate(ctx, publication: null, manifest, jobPath);
 
             Assert.DoesNotContain(findings, static f => f.Severity == ValidationSeverity.Error);
+            Assert.Equal(1.0, metrics["l4ScriptCount"]);
         }
         finally
         {
