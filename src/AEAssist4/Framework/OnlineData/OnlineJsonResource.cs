@@ -37,7 +37,8 @@ internal sealed class OnlineJsonResource<T>(Uri source, string cachePath, Func<T
         if (cached.Payload?.Data is not { } data || !isValid(data))
             return;
 
-        EntityTagHeaderValue.TryParse(cached.Payload.ETag, out _etag);
+        // 缓存载荷仍可使用，损坏的标签不能用于条件请求。
+        _etag = EntityTagHeaderValue.TryParse(cached.Payload.ETag, out var tag) ? tag : null;
         Publish(new(data, cached.Payload.DownloadedAtUtc));
     }
 

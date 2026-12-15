@@ -125,7 +125,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return result;
     }
 
-    private ActionCatalogEntry? SelectGcd(ICombatFrame frame, in AttackContext attack,
+    private static ActionCatalogEntry? SelectGcd(ICombatFrame frame, in AttackContext attack,
         in MachinistConeCoverage coverage, ReadOnlySpan<EntitySnapshot> enemies,
         in MachinistStrategyContext strategy, in DungeonPackMetrics pack, bool saveBurst, long? forecastMs = null)
     {

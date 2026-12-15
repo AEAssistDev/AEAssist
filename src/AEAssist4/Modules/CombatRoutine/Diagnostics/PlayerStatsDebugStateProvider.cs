@@ -66,7 +66,7 @@ internal sealed class PlayerStatsDebugStateProvider(IMemApiAction actions, IComb
 
     // 包的 `Read` 返回 object?（byte/float/string/…）。显式分派保住 JSON 类型：
     // 数字仍是数字、字符串仍是字符串，不让反序列化端看到 "4" 这样的字符串。
-    private static JsonNode? ToNode(object? value) => value switch
+    private static JsonValue? ToNode(object? value) => value switch
     {
         null => null,
         string text => JsonValue.Create(text),

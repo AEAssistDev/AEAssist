@@ -606,6 +606,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     {
         var perRow = Math.Clamp(windowLayout.PerRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow);
         var hidden = pane.HiddenSetFor(windowLayout.Hidden);
+        var perColumn = pane.Kind == OverlayPaneKind.Controls;
+        if (perColumn)
+            Array.Clear(_columnWidths, 0, perRow);
 
         var visibleCount = 0;
         var cell = Vector2.Zero;
@@ -615,36 +618,22 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             var key = order[index];
             if (hidden.Contains(key) || !pane.Items.TryGetValue(key, out var counted) || !counted.Renderable)
                 continue;
-            visibleCount++;
-            var measured = MeasureItem(session, counted, layout);
-            if (measured.X > cell.X) cell.X = measured.X;
+            var measured = MeasureItem(counted, layout);
+            if (perColumn)
+            {
+                // 只按可见项排列。单行未排满时，列号就是该项的可见序号。
+                var column = visibleCount % perRow;
+                if (measured.X > _columnWidths[column]) _columnWidths[column] = measured.X;
+            }
+            else if (measured.X > cell.X) cell.X = measured.X;
             if (measured.Y > cell.Y) cell.Y = measured.Y;
+            visibleCount++;
         }
 
         if (visibleCount == 0)
             return;
 
         var (_, columns) = OverlayGrid.Split(visibleCount, perRow);
-
-        // 开关窗格按列取宽：同一列仍然对齐，但短标签的列不必跟着最长的标签一起变宽，整块面板更紧凑。
-        var perColumn = pane.Kind == OverlayPaneKind.Controls && columns <= _columnWidths.Length;
-        if (perColumn)
-        {
-            Array.Clear(_columnWidths, 0, columns);
-            var measuredSlot = 0;
-            for (var index = 0; index < order.Count; index++)
-            {
-                var key = order[index];
-                if (hidden.Contains(key) || !pane.Items.TryGetValue(key, out var measuredItem) || !measuredItem.Renderable)
-                    continue;
-
-                var width = MeasureItem(session, measuredItem, layout).X;
-                var column = measuredSlot % columns;
-                if (width > _columnWidths[column])
-                    _columnWidths[column] = width;
-                measuredSlot++;
-            }
-        }
 
         var singleRowHotkeys = pane.Kind == OverlayPaneKind.Hotkeys && visibleCount <= columns;
         var dividerDrawn = false;
@@ -659,18 +648,19 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             if (slot % columns != 0)
                 ImGui.SameLine();
 
+            var icon = item.IsHotkey ? ResolveIcon(item) : null;
             // 单排热键：图标格和纯文字格之间画一条细分隔线，把技能和宏分成两组。
-            if (singleRowHotkeys && slot > 0 && !dividerDrawn && previousHadIcon && ResolveIcon(item) is null)
+            if (singleRowHotkeys && slot > 0 && !dividerDrawn && previousHadIcon && icon is null)
             {
                 DrawGroupDivider(cell.Y);
                 ImGui.SameLine();
                 dividerDrawn = true;
             }
 
-            previousHadIcon = item.IsHotkey && ResolveIcon(item) is not null;
+            previousHadIcon = icon is not null;
             var size = perColumn ? new Vector2(_columnWidths[slot % columns], cell.Y) : cell;
             using (ImRaii.PushId(item.Key))
-                DrawItem(session, item, size, layout);
+                DrawItem(session, item, size, layout, icon);
             slot++;
         }
 
@@ -692,7 +682,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         ImGui.GetWindowDrawList().AddRectFilled(ImGui.GetItemRectMin(), ImGui.GetItemRectMax(), ImGui.GetColorU32(UiColors.IslandBorder));
     }
 
-    private Vector2 MeasureItem(IRotationUiSession session, OverlayItem item, OverlayLayout layout)
+    private static Vector2 MeasureItem(OverlayItem item, OverlayLayout layout)
     {
         if (item.IsHotkey)
         {
@@ -716,7 +706,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         return new Vector2(size.X + padding.X * 2f, MathF.Max(size.Y + padding.Y * 2f, minH));
     }
 
-    private void DrawItem(IRotationUiSession session, OverlayItem item, Vector2 cell, OverlayLayout layout)
+    private void DrawItem(IRotationUiSession session, OverlayItem item, Vector2 cell, OverlayLayout layout, ImTextureID? icon)
     {
         switch (item.RenderKind)
         {
@@ -725,7 +715,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
                 return;
             case OverlayItemRenderKind.Action:
                 if (item.IsHotkey)
-                    DrawHotkey(session, item, cell, layout.IconSize);
+                    DrawHotkey(session, item, cell, layout.IconSize, icon);
                 else
                     DrawAction(session, item, cell);
                 return;
@@ -773,10 +763,9 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     }
 
     // Popup 1 热键窗格：动态图标尺寸 + CD/充能角标 + 热键角标。
-    private void DrawHotkey(IRotationUiSession session, OverlayItem item, Vector2 cell, float iconSize)
+    private void DrawHotkey(IRotationUiSession session, OverlayItem item, Vector2 cell, float iconSize, ImTextureID? icon)
     {
         var (enabled, chord) = session.ReadHotkey(item.Key);
-        var icon = ResolveIcon(item);
         var label = icon is null ? LocalizeLabel(item.LabelKey) : null;
         var active = IsHotkeyActive(item.Key);
         var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.FormatCompact(chord), enabled, active,

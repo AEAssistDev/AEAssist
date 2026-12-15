@@ -413,7 +413,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         // 1. 战斗中未指定舞伴时优先补上闭式舞姿
         if (autoPartner && level >= ClosedPositionLevel && !HasStatus(frame, ClosedPositionStatus)
-            && Ready(frame, ClosedPosition) && BestPartner(frame) is { } partnerId)
+            && FrameQuery.ActionReadyForExplicitTarget(frame, ClosedPosition.Key) && BestPartner(frame) is { } partnerId)
         {
             return ResolverResult.Execute(
                 IntentBuild.Ogcd(ClosedPosition.Key, target: ActionTarget.ForObjectId(partnerId)).Intent with { AllowIdleOgcd = true });
@@ -465,10 +465,6 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
 
         var techBuffLeft = Remaining(frame, TechnicalFinishStatus);
-        var devilmentLeft = Remaining(frame, DevilmentStatus);
-        var allyRaidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
-        var inBurst = techBuffLeft > 0 || devilmentLeft > 0 || allyRaidBuffLeft > 0;
-
         var rawTechCd = TechnicalCooldown(frame);
         var techCd = EffectiveTechnicalCooldown(rawTechCd, nowMs, fightRemainingMs);
         var techReadySoon = level >= TechnicalStepLevel && !frame.BurstDisabled && !frame.AoeDisabled
@@ -492,6 +488,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return fanDanceReady ? StrikeOgcd(FanDanceIII) : SelfOgcd(Flourish);
 
         // 4. 扇舞·终：高威扇形（15m），超距或原生不可达时跳过并走 25m 扇舞，避免 oGCD 队列饿死。
+        var inBurst = techBuffLeft > 0 || Remaining(frame, DevilmentStatus) > 0
+            || RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true) > 0;
         var fourfoldLeft = Remaining(frame, FourfoldFanDanceStatus);
         if (fourfoldLeft > 0 && !frame.AoeDisabled
             && (inBurst || fightEnding || downtimeImminent || fourfoldLeft <= UrgentProcMs
@@ -539,7 +537,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private ResolverResult PickDanceGcd(ICombatFrame frame, DancerGauge gauge, bool forecast)
+    private static ResolverResult PickDanceGcd(ICombatFrame frame, DancerGauge gauge, bool forecast)
     {
         var isTechnical = HasStatus(frame, TechnicalStepStatus) || gauge.CompletedSteps > StandardStepsRequired;
         if (isTechnical)

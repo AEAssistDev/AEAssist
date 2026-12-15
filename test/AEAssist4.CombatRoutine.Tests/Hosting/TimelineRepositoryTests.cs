@@ -70,6 +70,7 @@ public sealed class TimelineRepositoryTests
         using var temp = new TemporaryDirectory();
         var zip = BuildZip(
             ("MyTimelines-main/timeline-repo.json", Manifest("my-timelines", "1.2.0")),
+            ("archive-info-file-outside.txt", Encoding.UTF8.GetBytes("not part of the repository")),
             ("MyTimelines-main/encounters/arcadion/m9s.encounter.json", Encoding.UTF8.GetBytes("{\"schemaVersion\":4}")),
             ("MyTimelines-main/jobs/arcadion/warrior/m9s.job.json", Encoding.UTF8.GetBytes("{}")));
 
@@ -82,6 +83,7 @@ public sealed class TimelineRepositoryTests
         Assert.Equal("1.2.0", manifest.Version);
         Assert.True(File.Exists(Path.Combine(staged!, "encounters", "arcadion", "m9s.encounter.json")));
         Assert.False(Directory.Exists(Path.Combine(staged!, "MyTimelines-main")));
+        Assert.Equal("timeline-repo.json", Path.GetFileName(Assert.Single(Directory.EnumerateFiles(staged!))));
         Directory.Delete(staged!, recursive: true);
     }
 
@@ -256,7 +258,12 @@ public sealed class TimelineRepositoryTests
         Assert.Empty(config.Sources);
 
         Assert.True(service.AddSource("https://github.com/example/timelines", "Example", out var addError), addError);
-        Assert.True(await service.ProbeSourceAsync("https://github.com/example/timelines", TestContext.Current.CancellationToken));
+        // AddSource 已启动探测，等待它读完清单，避免第二次探测与卸载并发访问文件。
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        while (Assert.Single(service.Snapshot.Sources).State is TimelineRepositoryState.Idle or TimelineRepositoryState.Probing)
+            await Task.Delay(10, timeout.Token);
+        Assert.Equal(TimelineRepositoryState.Ready, Assert.Single(service.Snapshot.Sources).State);
         Assert.True(await service.InstallSourceAsync("https://github.com/example/timelines", TestContext.Current.CancellationToken));
 
         Assert.True(File.Exists(Path.Combine(timelinesRoot, "my-timelines", "encounters", "arcadion", "m9s.encounter.json")));

@@ -48,7 +48,7 @@ internal sealed class RuntimeUpdateService : IDisposable
     private UpdateOperationPhase? _lastProgressPhase;
     private long _activeOperationId;
     private long _cancelledOperationId;
-    private int _completionRaised;
+    private long _completedOperationId;
     private volatile bool _disposed;
     private bool _coreAppliedInSession;
     private UpdateVersionCatalog? _catalog;
@@ -177,7 +177,6 @@ internal sealed class RuntimeUpdateService : IDisposable
             return;
 
         var opId = BeginOperationScope();
-        Interlocked.Exchange(ref _completionRaised, 0);
         PublishImmediateOperation("core", Localization.Get("updater.core.title"));
         _ = RunSerializedAsync(opId, ct => ApplyCoreAsync(opId, version, launchAfter: true, ct));
     }
@@ -245,7 +244,6 @@ internal sealed class RuntimeUpdateService : IDisposable
         }
 
         opId = BeginOperationScope();
-        Interlocked.Exchange(ref _completionRaised, 0);
         if (isReady)
         {
             PublishImmediateOperation(
@@ -303,7 +301,7 @@ internal sealed class RuntimeUpdateService : IDisposable
             var state = _stateStore.Load();
             _installedVersion = ResolveInstalledVersion(state, ResolveLayout()) ?? state.ReleaseVersion;
             _installer.ConfirmCoreLoaded(state, _config.KeepBackupsDays);
-            _installer.CleanupTemporaryFiles(ResolveLayout());
+            UpdateInstaller.CleanupTemporaryFiles(ResolveLayout());
         }
         catch (Exception ex)
         {
@@ -428,7 +426,6 @@ internal sealed class RuntimeUpdateService : IDisposable
     public void ReportCoreLoadFailure(string message)
     {
         Interlocked.Increment(ref _activeOperationId);
-        Interlocked.Exchange(ref _completionRaised, 0);
 
         bool handledInReady;
         lock (_snapshotSync)
@@ -548,7 +545,6 @@ internal sealed class RuntimeUpdateService : IDisposable
             _lastProgressPhase = null;
             _lastProgressTicks = 0;
         }
-        Interlocked.Exchange(ref _completionRaised, 0);
 
         if (clearCache)
             _manifestCache.Clear();
@@ -755,7 +751,7 @@ internal sealed class RuntimeUpdateService : IDisposable
 #else
         var localVersion = ResolveInstalledVersion(_stateStore.Load(), layout);
 #endif
-        Complete(new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.disabled")));
+        Complete(opId, new UpdateOutcome(false, layout.RuntimeRoot, localVersion, Localization.Get("updater.disabled")));
         return Task.CompletedTask;
     }
 
@@ -1604,7 +1600,7 @@ internal sealed class RuntimeUpdateService : IDisposable
         if (_disposed || Volatile.Read(ref _activeOperationId) != opId)
             return;
 
-        Complete(new UpdateOutcome(_coreAppliedInSession, layout.RuntimeRoot, localVersion, Localization.Get("updater.cancelled")));
+        Complete(opId, new UpdateOutcome(_coreAppliedInSession, layout.RuntimeRoot, localVersion, Localization.Get("updater.cancelled")));
     }
 
     private void BeginCoreLaunchOutcome(long opId, string version, bool applied, RuntimeLayoutSnapshot layout)
@@ -1631,8 +1627,7 @@ internal sealed class RuntimeUpdateService : IDisposable
         if (_disposed || Volatile.Read(ref _activeOperationId) != opId)
             return;
 
-        Interlocked.Exchange(ref _completionRaised, 0);
-        Complete(new UpdateOutcome(applied, layout.RuntimeRoot, version, null));
+        Complete(opId, new UpdateOutcome(applied, layout.RuntimeRoot, version, null));
     }
 
     private void MarkPendingCoreLaunchAttempted()
@@ -2234,44 +2229,23 @@ internal sealed class RuntimeUpdateService : IDisposable
             expectedOpId);
     }
 
-    private void Complete(UpdateOutcome outcome)
+    private void Complete(long opId, UpdateOutcome outcome)
     {
-        if (Interlocked.Exchange(ref _completionRaised, 1) == 1)
-            return;
-
-        var snapshot = new UpdateSnapshot
+        _framework.RunOnFrameworkThread(() =>
         {
-            Stage = UpdateStage.Completed,
-            ReleaseVersion = outcome.ReleaseVersion,
-            LoaderVersion = _runningLoaderVersion,
-            StartedUtc = _startedUtc,
-            LogPath = _updateLog.LogPath,
-        };
-
-        try
-        {
-            _framework.RunOnFrameworkThread(() =>
+            lock (_snapshotSync)
             {
-                if (_disposed)
+                // 排队期间可能已经重试或卸载，只有当前操作可以发布一次完成结果。
+                if (_disposed || Volatile.Read(ref _activeOperationId) != opId || _completedOperationId == opId)
                     return;
 
-                lock (_snapshotSync)
-                {
-                    if (_disposed)
-                        return;
+                _completedOperationId = opId;
+                _activeOperation = null;
+                PublishCompleted(outcome.ReleaseVersion);
+            }
 
-                    _activeOperation = null;
-                }
-
-                Publish(snapshot);
-                Completed?.Invoke(outcome);
-            });
-        }
-        catch
-        {
-            Interlocked.Exchange(ref _completionRaised, 0);
-            throw;
-        }
+            Completed?.Invoke(outcome);
+        });
     }
 
     private sealed record CachedManifest(

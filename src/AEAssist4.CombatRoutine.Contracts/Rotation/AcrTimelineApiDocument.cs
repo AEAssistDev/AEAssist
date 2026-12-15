@@ -184,8 +184,8 @@ public sealed record AcrTimelineApiDocument(
                 .Select(static h => new AcrTimelineApiHotkey(h.Key, h.Binding.Kind, h.Binding.Name, h.CombatOnly))
                 .ToArray();
 
-        var actionKeys = DistinctSorted(actions.Select(static a => a.Key.Value));
-        var gaugeFields = jobGaugeFields is null ? [] : DistinctSorted(jobGaugeFields);
+        var actionKeys = AcrCapabilityManifest.DistinctSorted(actions.Select(static a => a.Key.Value));
+        var gaugeFields = AcrCapabilityManifest.DistinctSorted(jobGaugeFields);
 
         return new AcrTimelineApiDocument(
             packageId.Value,
@@ -510,23 +510,6 @@ public sealed record AcrTimelineApiDocument(
         SettingValueKind.CustomOpenerSteps => $"[{value.OpenerSteps?.Count ?? 0} steps]",
         _ => string.Empty,
     };
-
-    private static IReadOnlyList<string> DistinctSorted(IEnumerable<string> items)
-    {
-        var set = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var item in items)
-        {
-            if (!string.IsNullOrWhiteSpace(item))
-                set.Add(item);
-        }
-
-        if (set.Count == 0)
-            return [];
-
-        var result = set.ToArray();
-        Array.Sort(result, StringComparer.Ordinal);
-        return Array.AsReadOnly(result);
-    }
 
     private static string EscapeMarkdownCell(string text)
         => text.Replace("\\", "\\\\", StringComparison.Ordinal)

@@ -444,7 +444,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
-    private ResolverResult CountdownPull(ICombatFrame frame, IResolverContext? context)
+    private static ResolverResult CountdownPull(ICombatFrame frame, IResolverContext? context)
     {
         if (frame.ExecutionWindow.PrePullOpenMs is not (> 0 and { } countdown)
             || !SettingQuery.ReadBoolOrDefault(context, DragoonSettings.CountdownPull, true))

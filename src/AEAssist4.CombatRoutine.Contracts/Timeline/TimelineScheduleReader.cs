@@ -55,7 +55,7 @@ public static class TimelineScheduleReader
             }
         }
 
-        if (segments.Count > 0 && segments[^1].EndMs > lengthMs)
+        if (segments.Length > 0 && segments[^1].EndMs > lengthMs)
             throw new FormatException($"Timeline schedule {origin} declares lengthMs={lengthMs} but a segment ends at {segments[^1].EndMs}ms.");
         ValidateAgainstLength(lengthMs, targets, burstWindows, origin);
         ValidateFocusConcurrency(targets, lengthMs, origin);
@@ -70,14 +70,15 @@ public static class TimelineScheduleReader
         }
     }
 
-    private static IReadOnlyList<TimelineSegment> ReadSegments(JsonElement schedule, string origin)
+    private static TimelineSegment[] ReadSegments(JsonElement schedule, string origin)
     {
         if (!schedule.TryGetProperty("segments", out var element))
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} field 'segments' must be an array.");
 
-        var segments = new List<TimelineSegment>(element.GetArrayLength());
+        var segments = new TimelineSegment[element.GetArrayLength()];
+        var index = 0;
         var previousEnd = 0L;
         foreach (var entry in element.EnumerateArray())
         {
@@ -95,20 +96,21 @@ public static class TimelineScheduleReader
                 throw new FormatException($"Timeline schedule {origin} has overlapping or unsorted segments at {startMs}ms.");
             previousEnd = endMs;
 
-            segments.Add(new TimelineSegment(startMs, endMs, ParseWindow(RequiredString(entry, "window", origin), origin)));
+            segments[index++] = new TimelineSegment(startMs, endMs, ParseWindow(RequiredString(entry, "window", origin), origin));
         }
 
         return segments;
     }
 
-    private static IReadOnlyList<TimelineDotBlacklistEntry> ReadDotBlacklist(JsonElement schedule, string origin)
+    private static TimelineDotBlacklistEntry[] ReadDotBlacklist(JsonElement schedule, string origin)
     {
         if (!schedule.TryGetProperty("dotBlacklist", out var element))
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} field 'dotBlacklist' must be an array.");
 
-        var entries = new List<TimelineDotBlacklistEntry>(element.GetArrayLength());
+        var entries = new TimelineDotBlacklistEntry[element.GetArrayLength()];
+        var index = 0;
         var seen = new HashSet<uint>();
         foreach (var entry in element.EnumerateArray())
         {
@@ -119,20 +121,21 @@ public static class TimelineScheduleReader
             var dataId = RequiredUInt(entry, "dataId", origin);
             if (!seen.Add(dataId))
                 throw new FormatException($"Timeline schedule {origin} lists dotBlacklist dataId {dataId} twice.");
-            entries.Add(new TimelineDotBlacklistEntry(dataId, OptionalString(entry, "name", origin)));
+            entries[index++] = new TimelineDotBlacklistEntry(dataId, OptionalString(entry, "name", origin));
         }
 
         return entries;
     }
 
-    private static IReadOnlyList<TimelineTarget> ReadTargets(JsonElement schedule, string origin)
+    private static TimelineTarget[] ReadTargets(JsonElement schedule, string origin)
     {
         if (!schedule.TryGetProperty("targets", out var element))
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} field 'targets' must be an array.");
 
-        var targets = new List<TimelineTarget>(element.GetArrayLength());
+        var targets = new TimelineTarget[element.GetArrayLength()];
+        var index = 0;
         foreach (var entry in element.EnumerateArray())
         {
             if (entry.ValueKind != JsonValueKind.Object)
@@ -152,14 +155,14 @@ public static class TimelineScheduleReader
                 var target = new TimelineTarget(
                     id, dataId, role, spawnMs, despawnMs, targetable,
                     OptionalUInt(entry, "bnpcNameId", origin), OptionalString(entry, "name", origin));
-                foreach (var interval in target.Targetable)
+                foreach (var interval in targetable)
                 {
                     if (interval.StartMs < target.SpawnMs
                         || (target.DespawnMs is { } despawn && interval.EndMs > despawn))
                         throw new ArgumentException($"targetable interval [{interval.StartMs},{interval.EndMs}) is outside the target lifetime.");
                 }
 
-                targets.Add(target);
+                targets[index++] = target;
             }
             catch (ArgumentException exception)
             {
@@ -170,14 +173,15 @@ public static class TimelineScheduleReader
         return targets;
     }
 
-    private static IReadOnlyList<TimelineInterval> ReadTargetable(JsonElement target, string origin)
+    private static TimelineInterval[] ReadTargetable(JsonElement target, string origin)
     {
         if (!target.TryGetProperty("targetable", out var element))
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} target field 'targetable' must be an array.");
 
-        var intervals = new List<TimelineInterval>(element.GetArrayLength());
+        var intervals = new TimelineInterval[element.GetArrayLength()];
+        var index = 0;
         var previousEnd = 0L;
         foreach (var entry in element.EnumerateArray())
         {
@@ -190,20 +194,21 @@ public static class TimelineScheduleReader
             if (startMs < previousEnd)
                 throw new FormatException($"Timeline schedule {origin} has overlapping or unsorted targetable intervals at {startMs}ms.");
             previousEnd = endMs;
-            intervals.Add(new TimelineInterval(startMs, endMs));
+            intervals[index++] = new TimelineInterval(startMs, endMs);
         }
 
         return intervals;
     }
 
-    private static IReadOnlyList<TimelineBurstWindow> ReadBurstWindows(JsonElement schedule, string origin)
+    private static TimelineBurstWindow[] ReadBurstWindows(JsonElement schedule, string origin)
     {
         if (!schedule.TryGetProperty("burstWindows", out var element))
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} field 'burstWindows' must be an array.");
 
-        var windows = new List<TimelineBurstWindow>(element.GetArrayLength());
+        var windows = new TimelineBurstWindow[element.GetArrayLength()];
+        var index = 0;
         var previousEnd = 0L;
         foreach (var entry in element.EnumerateArray())
         {
@@ -219,13 +224,13 @@ public static class TimelineScheduleReader
                 throw new FormatException($"Timeline schedule {origin} has overlapping or unsorted burst windows at {startMs}ms.");
             previousEnd = endMs;
             var mode = ParseBurstMode(RequiredString(entry, "mode", origin), origin);
-            windows.Add(new TimelineBurstWindow(startMs, endMs, mode));
+            windows[index++] = new TimelineBurstWindow(startMs, endMs, mode);
         }
 
         return windows;
     }
 
-    private static IReadOnlyList<TimelineEncounterEvent> ReadEvents(
+    private static TimelineEncounterEvent[] ReadEvents(
         JsonElement container,
         string origin,
         string? defaultPhaseId,
@@ -236,7 +241,8 @@ public static class TimelineScheduleReader
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} field 'events' must be an array.");
 
-        var events = new List<TimelineEncounterEvent>(element.GetArrayLength());
+        var events = new TimelineEncounterEvent[element.GetArrayLength()];
+        var eventIndex = 0;
         var previousOffset = 0L;
         foreach (var entry in element.EnumerateArray())
         {
@@ -284,12 +290,12 @@ public static class TimelineScheduleReader
 
             try
             {
-                events.Add(new TimelineEncounterEvent(
+                events[eventIndex++] = new TimelineEncounterEvent(
                     id, offsetMs, actionId, name, castMs, impactOffsetMs,
                     kind, damageType, severity, phaseId, skippable, tags)
                 {
                     ActionIds = actionIds,
-                });
+                };
             }
             catch (ArgumentException exception)
             {
@@ -300,14 +306,18 @@ public static class TimelineScheduleReader
         return events;
     }
 
-    private static IReadOnlyList<uint> ReadActionIds(JsonElement entry, string origin, string id, uint actionId)
+    private static uint[] ReadActionIds(JsonElement entry, string origin, string id, uint actionId)
     {
         if (!entry.TryGetProperty("actionIds", out var element) || element.ValueKind == JsonValueKind.Null)
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} event '{id}' field 'actionIds' must be an array.");
 
-        var aliases = new List<uint>(element.GetArrayLength());
+        var length = element.GetArrayLength();
+        if (length == 0)
+            return [];
+        var aliases = new uint[length];
+        var index = 0;
         var seen = new HashSet<uint> { actionId };
         foreach (var item in element.EnumerateArray())
         {
@@ -317,24 +327,26 @@ public static class TimelineScheduleReader
                 throw new FormatException($"Timeline schedule {origin} event '{id}' with actionIds must declare a non-zero actionId.");
             if (!seen.Add(alias))
                 throw new FormatException($"Timeline schedule {origin} event '{id}' declares duplicate actionId variant '{alias}'.");
-            aliases.Add(alias);
+            aliases[index++] = alias;
         }
 
         return aliases;
     }
 
-    private static IReadOnlyList<string> ReadTags(JsonElement entry, string origin)
+    private static string[] ReadTags(JsonElement entry, string origin)
     {
         if (!entry.TryGetProperty("tags", out var element) || element.ValueKind == JsonValueKind.Null)
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} event 'tags' must be an array.");
-        var tags = new List<string>(element.GetArrayLength());
+        var tags = new string[element.GetArrayLength()];
+        var index = 0;
         foreach (var item in element.EnumerateArray())
         {
-            if (item.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.GetString()))
+            var tag = item.ValueKind == JsonValueKind.String ? item.GetString() : null;
+            if (string.IsNullOrWhiteSpace(tag))
                 throw new FormatException($"Timeline schedule {origin} event 'tags' entries must be non-empty strings.");
-            tags.Add(item.GetString()!);
+            tags[index++] = tag;
         }
 
         return tags;
@@ -400,14 +412,15 @@ public static class TimelineScheduleReader
         }
     }
 
-    private static IReadOnlyList<TimelinePhaseScript> ReadPhaseWindows(JsonElement phase, string origin, string phaseId)
+    private static TimelinePhaseScript[] ReadPhaseWindows(JsonElement phase, string origin, string phaseId)
     {
         if (!phase.TryGetProperty("windows", out var element) || element.ValueKind == JsonValueKind.Null)
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' field 'windows' must be an array.");
 
-        var windows = new List<TimelinePhaseScript>(element.GetArrayLength());
+        var windows = new TimelinePhaseScript[element.GetArrayLength()];
+        var index = 0;
         var previousEndByTarget = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var entry in element.EnumerateArray())
         {
@@ -429,20 +442,21 @@ public static class TimelineScheduleReader
                 throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has overlapping or unsorted windows at {offsetMs}ms.");
             previousEndByTarget[key] = offsetMs + durationMs;
 
-            windows.Add(new TimelinePhaseScript(offsetMs, durationMs, window, targetId));
+            windows[index++] = new TimelinePhaseScript(offsetMs, durationMs, window, targetId);
         }
 
         return windows;
     }
 
-    private static IReadOnlyList<TimelinePhaseTransition> ReadPhaseTransitions(JsonElement phase, string origin, string phaseId)
+    private static TimelinePhaseTransition[] ReadPhaseTransitions(JsonElement phase, string origin, string phaseId)
     {
         if (!phase.TryGetProperty("transitions", out var element) || element.ValueKind == JsonValueKind.Null)
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' field 'transitions' must be an array.");
 
-        var transitions = new List<TimelinePhaseTransition>(element.GetArrayLength());
+        var transitions = new TimelinePhaseTransition[element.GetArrayLength()];
+        var index = 0;
         foreach (var entry in element.EnumerateArray())
         {
             if (entry.ValueKind != JsonValueKind.Object)
@@ -455,20 +469,21 @@ public static class TimelineScheduleReader
             var offset = OptionalLong(entry, "entryOffsetMs", origin) ?? 0;
             if (offset is < 0 or > int.MaxValue)
                 throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' has invalid entryOffsetMs.");
-            transitions.Add(new TimelinePhaseTransition(targetPhaseId, trigger, priority) { EntryOffsetMs = offset });
+            transitions[index++] = new TimelinePhaseTransition(targetPhaseId, trigger, priority) { EntryOffsetMs = offset };
         }
 
         return transitions;
     }
 
-    private static IReadOnlyList<TimelinePhaseSyncPoint> ReadPhaseSyncPoints(JsonElement phase, string origin, string phaseId)
+    private static TimelinePhaseSyncPoint[] ReadPhaseSyncPoints(JsonElement phase, string origin, string phaseId)
     {
         if (!phase.TryGetProperty("syncPoints", out var element) || element.ValueKind == JsonValueKind.Null)
             return [];
         if (element.ValueKind != JsonValueKind.Array)
             throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' field 'syncPoints' must be an array.");
 
-        var syncPoints = new List<TimelinePhaseSyncPoint>(element.GetArrayLength());
+        var syncPoints = new TimelinePhaseSyncPoint[element.GetArrayLength()];
+        var index = 0;
         foreach (var entry in element.EnumerateArray())
         {
             if (entry.ValueKind != JsonValueKind.Object)
@@ -482,7 +497,7 @@ public static class TimelineScheduleReader
                 throw new FormatException($"Timeline schedule {origin} phase '{phaseId}' syncPoint offsets/windows must be non-negative.");
 
             var trigger = ReadPhaseTrigger(RequiredProperty(entry, "trigger", origin), origin, phaseId, depth: 0);
-            syncPoints.Add(new TimelinePhaseSyncPoint(expectedOffsetMs, windowBeforeMs, windowAfterMs, trigger));
+            syncPoints[index++] = new TimelinePhaseSyncPoint(expectedOffsetMs, windowBeforeMs, windowAfterMs, trigger);
         }
 
         return syncPoints;
@@ -583,8 +598,8 @@ public static class TimelineScheduleReader
 
     private static void ValidateAgainstLength(
         long lengthMs,
-        IReadOnlyList<TimelineTarget> targets,
-        IReadOnlyList<TimelineBurstWindow> burstWindows,
+        TimelineTarget[] targets,
+        TimelineBurstWindow[] burstWindows,
         string origin)
     {
         foreach (var target in targets)
@@ -605,8 +620,12 @@ public static class TimelineScheduleReader
         }
     }
 
-    private static void ValidateFocusConcurrency(IReadOnlyList<TimelineTarget> targets, long lengthMs, string origin)
+    private static void ValidateFocusConcurrency(TimelineTarget[] targets, long lengthMs, string origin)
     {
+        // 同一目标的区间已验证互不重叠，不足三个目标时不可能超出并发上限。
+        if (targets.Length <= 2)
+            return;
+
         var events = new List<(long TimeMs, int Delta)>();
         foreach (var target in targets)
         {
@@ -703,11 +722,11 @@ public static class TimelineScheduleReader
         _ => throw new FormatException($"Timeline schedule {origin} has unknown severity '{text}'."),
     };
 
-    private static void EnsureOnlyProperties(JsonElement element, string origin, params string[] allowed)
+    private static void EnsureOnlyProperties(JsonElement element, string origin, params ReadOnlySpan<string> allowed)
     {
         foreach (var property in element.EnumerateObject())
         {
-            if (!allowed.Contains(property.Name, StringComparer.Ordinal))
+            if (!allowed.Contains(property.Name))
                 throw new FormatException($"Timeline schedule {origin} has unknown field '{property.Name}'.");
         }
     }
@@ -722,18 +741,20 @@ public static class TimelineScheduleReader
     private static string RequiredString(JsonElement element, string name, string origin)
     {
         var value = RequiredProperty(element, name, origin);
-        if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (string.IsNullOrWhiteSpace(text))
             throw new FormatException($"Timeline schedule {origin} field '{name}' must be a non-empty string.");
-        return value.GetString()!;
+        return text;
     }
 
     private static string? OptionalString(JsonElement element, string name, string origin)
     {
         if (!element.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null)
             return null;
-        if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+        var text = value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        if (string.IsNullOrWhiteSpace(text))
             throw new FormatException($"Timeline schedule {origin} field '{name}' must be a non-empty string or null.");
-        return value.GetString();
+        return text;
     }
 
     private static string? OptionalScalarAsString(JsonElement element, string name, string origin)

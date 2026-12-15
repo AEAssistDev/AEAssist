@@ -70,6 +70,33 @@ public sealed class RuntimeUpdateServiceTests
         Assert.Equal(UpdateStage.Failed, service.Snapshot.Stage);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task QueuedCompletionIsIgnoredAfterRetryOrDispose(bool retry)
+    {
+        using var temp = new TemporaryDirectory();
+        var (plugin, framework, callbacks, log) = CreateHostStubs(temp.Path);
+        using var service = new RuntimeUpdateService(plugin, framework, log, httpHandler: null, overrideAutoUpdate: false);
+        var completions = 0;
+        service.Completed += _ => completions++;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        service.Start();
+        var old = await callbacks.Reader.ReadAsync(timeout.Token);
+        if (retry) service.Retry();
+        else service.Dispose();
+        old();
+        Assert.Equal(0, completions);
+        Assert.NotEqual(UpdateStage.Completed, service.Snapshot.Stage);
+        if (retry)
+        {
+            var current = await callbacks.Reader.ReadAsync(timeout.Token);
+            current();
+            Assert.Equal(1, completions);
+        }
+    }
+
     [Fact]
     public async Task OnlineStartupEntersReadyAndSeparatesCoreFromOptionalModules()
     {
@@ -922,7 +949,7 @@ public sealed class RuntimeUpdateServiceTests
     }
 
     [Fact]
-    public async Task CompleteDispatchFailureResetsCompletionFlagAndRollbackAbortInvokesCallback()
+    public async Task CompleteDispatchFailureAllowsRetryAndRollbackAbortInvokesCallback()
     {
         using var temp = new TemporaryDirectory();
         var server = CreateReleaseServer("1.0.2");
@@ -960,7 +987,7 @@ public sealed class RuntimeUpdateServiceTests
         service.Start();
         await WaitForAsync(service, s => s.Stage == UpdateStage.Ready && !s.IsLoadingManifest);
 
-        // 首次 Complete 投递框架线程抛异常：恢复 Ready 并复位 _completionRaised。
+        // 首次 Complete 投递框架线程抛异常，恢复 Ready 后仍可重试。
         service.UpdateCoreAndLaunch();
         var failedDispatch = await WaitForAsync(
             service,

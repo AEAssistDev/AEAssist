@@ -165,7 +165,7 @@ public sealed class Rotation
         EnsureMutable();
         var resolvers = Array.AsReadOnly(_resolvers.ToArray());
         var plans = Array.AsReadOnly((_plans ?? []).ToArray());
-        var commands = Array.AsReadOnly(_commands.ToArray());
+        var commands = _commands.ToArray();
         // 既有校验：非空 key、唯一 key、每个 plan 有 step 且 callback 非空。
         // resolver/command handler 缺失在注册期由 TryAdd 保证不可能，此处不再重复校验。
         if (resolvers.Count == 0 || InvalidKeys(resolvers.Select(x => x.Key)) || InvalidKeys(plans.Select(x => x.Key))
@@ -183,7 +183,7 @@ public sealed class Rotation
             throw new InvalidOperationException("Invalid standalone panel declaration.");
         var facts = Array.AsReadOnly((_facts ?? []).ToArray());
         _frozen = true;
-        return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, commands, new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts)
+        return new(resolvers, new Dictionary<string, ResolverCallback>(_resolverHandlers, StringComparer.Ordinal), _ui, plans, Array.AsReadOnly(commands), new Dictionary<string, NamedCommandCallback>(_commandHandlers, StringComparer.Ordinal), _onEnter, _onExit, _onUpdate, _events, _dispose, _catalog ?? Contracts.ActionCatalog.Empty, customTabs, facts)
         {
             AoeTargeting = _aoeTargeting,
             Mitigation = _mitigation,
@@ -193,9 +193,9 @@ public sealed class Rotation
         };
     }
 
-    private static void ValidateCommandSpecs(IReadOnlyList<Command> commands)
+    private static void ValidateCommandSpecs(ReadOnlySpan<Command> commands)
     {
-        for (var i = 0; i < commands.Count; i++)
+        for (var i = 0; i < commands.Length; i++)
         {
             if (commands[i].Spec is not { } spec)
                 continue;
@@ -312,7 +312,7 @@ public sealed class Rotation
     /// <summary>从 handler 方法名派生诊断名；编译器生成名回退为 fallback（如 "Gcd#3"）。</summary>
     private static string DeriveDiagnosticName(string? methodName, string fallback) =>
         !string.IsNullOrEmpty(methodName) && !IsCompilerGenerated(methodName) ? methodName : fallback;
-    private static bool IsCompilerGenerated(string name) => name.StartsWith("<", StringComparison.Ordinal) || name.Contains("__", StringComparison.Ordinal);
+    private static bool IsCompilerGenerated(string name) => name.StartsWith('<') || name.Contains("__", StringComparison.Ordinal);
     private void SetOnce<T>(ref T? field, T value, string capability) where T : class { EnsureMutable(); if (field is not null) throw new InvalidOperationException($"{capability} is already configured."); field = value ?? throw new ArgumentNullException(capability); }
     private void EnsureMutable() { if (_frozen) throw new InvalidOperationException("Rotation is frozen."); }
 }

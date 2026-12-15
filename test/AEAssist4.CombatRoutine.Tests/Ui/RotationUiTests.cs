@@ -79,6 +79,32 @@ public sealed class RotationUiTests
     }
 
     [Fact]
+    public async Task CancelledRevisionDoesNotTouchDiskOrBlockTheNextWrite()
+    {
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "state.json");
+        var store = new AtomicJsonStore<TestPayload>(path, 1, new("default"));
+        await using var lifetime = store.ConfigureAwait(true);
+        store.QueueSave(new("cancelled"), 1, new CancellationToken(canceled: true));
+        var state = await store.DrainAsync();
+        Assert.Equal(1, state.LastFailedRevision);
+        Assert.False(File.Exists(path));
+        Assert.False(File.Exists(path + ".tmp"));
+        await store.SaveAsync(new("next"), 2, TestContext.Current.CancellationToken);
+        Assert.False(store.State.HasFailure);
+        Assert.Equal("next", (await store.LoadAsync(TestContext.Current.CancellationToken)).Payload.Value);
+    }
+
+    [Theory]
+    [InlineData(SettingValueKind.OrderedUniqueList)]
+    [InlineData(SettingValueKind.CustomOpenerSteps)]
+    public void StoredListRejectsUnrelatedFieldsWhenItsArrayIsMissing(SettingValueKind kind)
+    {
+        var stored = new RotationUiService.StoredValue(kind, Text: "wrong-field");
+        Assert.False(stored.TryValue(out _));
+    }
+
+    [Fact]
     public async Task AtomicStoreRejectsWritesRacingWithCloseAndRecoversLater()
     {
         using var directory = new TemporaryDirectory();

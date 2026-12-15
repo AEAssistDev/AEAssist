@@ -22,10 +22,20 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     private bool _autoDisplace;
     private bool _reserveCorps;
     private bool _reserveDisplace;
+    private bool _autoHeal;
+    private int _healHpThreshold = (int)RedMageSettings.DefaultHealThreshold;
 
     public void SetActions(bool corps, bool engage, bool displace, bool reserveCorps, bool reserveDisplace) =>
         (_autoCorps, _autoEngage, _autoDisplace, _reserveCorps, _reserveDisplace) =
             (corps, engage, displace, reserveCorps, reserveDisplace);
+
+    /// <summary>更新自动治疗开关与血量阈值（百分比，已由滑块约束在 1–100）。</summary>
+    public void SetHeal(bool heal, double thresholdPercent)
+    {
+        _autoHeal = heal;
+        var valid = double.IsFinite(thresholdPercent) ? thresholdPercent : RedMageSettings.DefaultHealThreshold;
+        _healHpThreshold = (int)Math.Clamp(Math.Round(valid), 1, 100);
+    }
     private bool _countdownPull;
     internal bool CustomOpener { get; set; } = true;
     private bool _firstBlade;
@@ -88,11 +98,62 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null)
     {
+        if (TryHeal(frame, out var heal))
+        {
+            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "rdm-heal", in heal);
+            return heal;
+        }
+
         var result = TrySuggested(frame, ActionKind.Gcd, context, out var suggested)
             ? suggested
             : PickGcd(frame, context: context);
         RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "rdm-gcd", in result);
         return result;
+    }
+
+    /// <summary>
+    /// 战斗中自身或可达队友血量低于阈值时，在非魔元/收尾连击且可站桩或持有瞬发时，对血量最低者施放赤治疗。
+    /// </summary>
+    private bool TryHeal(ICombatFrame frame, out ResolverResult result)
+    {
+        result = ResolverResult.NoDecision;
+        if (!_autoHeal || frame.Encounter.InCombat != true || !frame.ExecutionWindow.CanSubmitGcd
+            || !TryState(frame, out var level, out var gauge)
+            || level < VercureLevel || IsInCombo(in gauge, NormalizedCombo(frame)) || !Ready(frame, Vercure))
+            return false;
+
+        if (frame.Player.IsMoving == true
+            && FrameQuery.Action(frame, Vercure.Key) is not { CastTimeMs: 0 }
+            && Remaining(frame, DualcastStatus) <= 0
+            && Remaining(frame, SwiftcastStatus) <= 0)
+            return false;
+
+        ulong targetId = 0;
+        var lowest = _healHpThreshold;
+        if (frame.Player is { IsDead: false, ObjectId: not 0 } player
+            && FrameQuery.HpPercent(player) is { } selfHp && selfHp < lowest)
+        {
+            lowest = selfHp;
+            targetId = player.ObjectId;
+        }
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (!PartyQuery.IsAllyReachable(frame, member, HealRange)
+                || FrameQuery.HpPercent(member) is not { } hp || hp >= lowest)
+                continue;
+            lowest = hp;
+            targetId = member.ObjectId;
+        }
+
+        if (targetId == 0)
+            return false;
+
+        var target = targetId == frame.Player.ObjectId
+            ? ActionTarget.Self
+            : ActionTarget.ForObjectId(targetId);
+        result = IntentBuild.Gcd(Vercure.Key, target);
+        return true;
     }
 
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context = null)
@@ -221,12 +282,12 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && level >= ZwerchhauLevel && CanReachBlade(second) && CanUse(second))
             return Hit(second);
 
-        if (_countdownPull && nowMs < 10_000 && !dualcast && grandImpactLeft > 0
-            && level >= GrandImpactLevel && CanUse(GrandImpact))
+        var grandImpactReady = grandImpactLeft > 0 && level >= GrandImpactLevel && CanUse(GrandImpact);
+        if (_countdownPull && nowMs < 10_000 && !dualcast && grandImpactReady)
             return Hit(GrandImpact);
 
         // 3. 临期显贵冲击优先抢救，防止过期浪费。
-        if (grandImpactLeft is > 0 and <= UrgentProcMs && level >= GrandImpactLevel && CanUse(GrandImpact))
+        if (grandImpactReady && grandImpactLeft <= UrgentProcMs)
             return Hit(GrandImpact);
 
         // 4. 消耗连续咏唱 / 促进 / 即刻咏唱打出瞬发高威长读条魔法。
@@ -253,6 +314,9 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
         if (shouldEnterMelee)
         {
+            // 多目标的不可选中区间可能没有全局停手标记。若下一剑前所有目标都会离场，优先兑现预备。
+            if (grandImpactReady && NoTargetBeforeProcExpires(nowMs, grandImpactLeft, frame.ExecutionWindow.GcdRemainingMs ?? 0))
+                return Hit(GrandImpact);
             if (aoeMelee && CanReach(frame, EnchantedMoulinet, target, MoulinetRange) && CanUse(EnchantedMoulinet))
                 return Hit(EnchantedMoulinet);
             if (CanReachBlade(first) && CanUse(first))
@@ -260,7 +324,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 6. 显贵冲击（600p 瞬发，不消耗连续咏唱且提供双插能力技窗口）。
-        if (grandImpactLeft > 0 && level >= GrandImpactLevel && CanUse(GrandImpact))
+        if (grandImpactReady)
             return Hit(GrandImpact);
 
         // 7. 移动中或终战最后时刻用魔续斩兜底，避免断 GCD。
@@ -285,6 +349,27 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             return Hit(joltSpell);
 
         return CanReach(frame, Riposte, target, MeleeRange) && CanUse(Riposte) ? Hit(Riposte) : ResolverResult.NoDecision;
+    }
+
+    private bool NoTargetBeforeProcExpires(long nowMs, long remainingMs, long gcdRemainingMs)
+    {
+        if (timelineSource?.Current?.Targets is not { Count: > 0 } targets)
+            return false;
+
+        var nextGcdInMs = gcdRemainingMs + EnchantedMeleeShortRecastMs;
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            if (target.SpawnMs - nowMs >= remainingMs || target.DespawnMs - nowMs <= nextGcdInMs)
+                continue;
+            var intervals = target.Targetable;
+            if (intervals.Count == 0)
+                return false;
+            for (var j = 0; j < intervals.Count; j++)
+                if (intervals[j].StartMs - nowMs < remainingMs && intervals[j].EndMs - nowMs > nextGcdInMs)
+                    return false;
+        }
+        return true;
     }
 
     private static ResolverResult PickPrecombatGcd(
@@ -360,11 +445,8 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         var raidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var inBurst = emboldenLeft > 0 || raidBuffLeft > 0 || fightEnding;
         var swordplay = Stacks(frame, MagickedSwordplayStatus);
-        var combo = frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? NormalizeBlade(comboId) : 0u;
-        var inCombo = gauge.ManaStacks > 0 || combo == Riposte.CanonicalId || combo == EnchantedRiposte.CanonicalId
-            || combo == Zwerchhau.CanonicalId || combo == EnchantedZwerchhau.CanonicalId
-            || combo == EnchantedMoulinet.CanonicalId || combo == EnchantedMoulinetDeux.CanonicalId
-            || combo == Verflare.CanonicalId || combo == Verholy.CanonicalId || combo == Scorch.CanonicalId;
+        var combo = NormalizedCombo(frame);
+        var inCombo = IsInCombo(in gauge, combo);
 
         // 1. 鼓励：避开队友同源鼓励与时间轴禁爆发/停手窗口，开窗即织入以覆盖整轮近战与能力技爆发。
         var waitForBlade = _countdownPull && level >= ManaficationLevel && !_firstBlade && nowMs < 12_000;
@@ -376,10 +458,14 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             && bladeWindow.GcdRemainingMs is { } bladeLeft && bladeLeft <= EnchantedMeleeShortRecastMs / 2
             && bladeLeft >= Math.Max(600L, bladeWindow.WeaveLockBudgetMs ?? 600)
                 + (bladeWindow.EstimatedLatencyMs ?? 0) + (bladeWindow.SafetyMarginMs ?? 0);
-        if ((!doubleWindow || thirdBlade || lateSecond)
+        // 够不到第一剑时，先开鼓励再用魔元化切到远程剑技，避免等不到第二剑。
+        var rangedBurst = doubleWindow && emboldenReady && !inCombo && Ready(frame, Manafication)
+            && !CanReach(frame, EnchantedRiposte, target, MeleeRange)
+            && CanReach(frame, RangedRiposte, target, SpellRange);
+        if ((!doubleWindow || thirdBlade || lateSecond || rangedBurst)
             && !waitForBlade && emboldenReady && !holdDungeonBurst && !waitForAllyEmbolden
             && !timelineBurstHold && !downtimeBurstHold && fightRemainingMs > 8_000)
-            return SelfAbility(Embolden);
+            return SelfAbility(Embolden, allowIdle: true);
 
         // 第二剑只有一个插槽。短 CD 已转好时留到第三剑后双插鼓励、魔元化，避免拖到收尾。
         if (doubleWindow && secondBlade && emboldenReady && !holdDungeonBurst && !waitForAllyEmbolden
@@ -618,6 +704,16 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         return RoutineGuard.TryActiveLevel(frame, JobId.RedMage, MinLevel, MaxLevel, out level)
             && frame.JobGauge?.RedMage is not null;
     }
+
+    private static uint NormalizedCombo(ICombatFrame frame) =>
+        frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId } ? NormalizeBlade(comboId) : 0u;
+
+    private static bool IsInCombo(in RedMageGauge gauge, uint combo) =>
+        gauge.ManaStacks > 0
+        || combo == Riposte.CanonicalId || combo == EnchantedRiposte.CanonicalId
+        || combo == Zwerchhau.CanonicalId || combo == EnchantedZwerchhau.CanonicalId
+        || combo == EnchantedMoulinet.CanonicalId || combo == EnchantedMoulinetDeux.CanonicalId
+        || combo == Verflare.CanonicalId || combo == Verholy.CanonicalId || combo == Scorch.CanonicalId;
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry action, ulong? native = null, bool forecast = false)
     {

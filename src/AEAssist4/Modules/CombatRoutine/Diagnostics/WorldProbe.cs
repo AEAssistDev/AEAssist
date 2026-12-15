@@ -681,11 +681,9 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
         {
             if (string.Equals(channel, "gauge", StringComparison.Ordinal))
                 _owner._trackerEmittedGauge = true;
-            _owner.EmitTrackerLine(channel, line);
+            CoreLogger.Info(line);
         }
     }
-
-    private void EmitTrackerLine(string channel, string line) => CoreLogger.Info(line);
 
     private void AccumulateFrameGap(long now)
     {
@@ -947,7 +945,7 @@ public sealed class WorldProbe : IWorldProbe, IDisposable
         }
     }
 
-    private void Emit(StringBuilder builder) => CoreLogger.Info(builder.ToString());
+    private static void Emit(StringBuilder builder) => CoreLogger.Info(builder.ToString());
 
     private void ReportFault(string where, Exception exception, long nowMs)
     {

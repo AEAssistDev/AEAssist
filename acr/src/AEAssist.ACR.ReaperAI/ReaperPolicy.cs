@@ -133,7 +133,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         return true;
     }
 
-    private ResolverResult PickPull(ICombatFrame frame, IResolverContext? context)
+    private static ResolverResult PickPull(ICombatFrame frame, IResolverContext? context)
     {
         if (frame.Encounter.InCombat == true
             || frame.Encounter.DutyState == DutyState.Complete

@@ -27,13 +27,15 @@ public class MockPluginInterface : IDalamudPluginInterface
         UiBuilder = uiBuilder;
         _configDir = configDirectory ?? Path.Combine(Path.GetTempPath(), "AEAssist4Sim");
         Directory.CreateDirectory(_configDir);
+        // 指定隔离目录时，让宿主也从这里解析 ACR，避免并行测试互相覆盖包文件。
+        AssemblyLocation = new(configDirectory is null ? typeof(CoreEntry).Assembly.Location : Path.Combine(_configDir, "AEAssist4.Loader.dll"));
         _configFile = Path.Combine(_configDir, "config.json");
         _uiLanguage = string.IsNullOrWhiteSpace(uiLanguage) ? "en" : uiLanguage;
     }
 
     public IUiBuilder UiBuilder { get; }
     public IPluginManifest Manifest => _manifest;
-    public FileInfo AssemblyLocation => new(typeof(CoreEntry).Assembly.Location);
+    public FileInfo AssemblyLocation { get; }
     public DirectoryInfo ConfigDirectory => new(_configDir);
     public FileInfo ConfigFile => new(_configFile);
     public DirectoryInfo DalamudAssetDirectory => new(Path.GetTempPath());

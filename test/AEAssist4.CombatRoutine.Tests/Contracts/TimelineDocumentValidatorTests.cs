@@ -606,6 +606,34 @@ public sealed class TimelineDocumentValidatorTests
     }
 
     [Fact]
+    public void FocusLimitUsesOverlappingIntervalsAndKeepsUnknownFieldChecks()
+    {
+        const string json = """
+            {"lengthMs":10000,"targets":[
+              {"id":"a","role":"focus","dataId":1,"spawnMs":0},
+              {"id":"b","role":"focus","dataId":2,"spawnMs":0,"targetable":[[0,5000]]},
+              {"id":"c","role":"focus","dataId":3,"spawnMs":5000}
+            ]}
+            """;
+        using var valid = JsonDocument.Parse(json);
+        var schedule = TimelineScheduleReader.Read(valid.RootElement, "focus");
+        Assert.Equal(["a", "b", "c"], schedule.Targets.Select(target => target.Id));
+        using var overlap = JsonDocument.Parse(json.Replace("[0,5000]", "[0,5001]", StringComparison.Ordinal));
+        Assert.Throws<FormatException>(() => TimelineScheduleReader.Read(overlap.RootElement, "focus"));
+        using var unexpected = JsonDocument.Parse(json.Replace("\"lengthMs\"", "\"LengthMs\":1,\"lengthMs\"", StringComparison.Ordinal));
+        Assert.Throws<FormatException>(() => TimelineScheduleReader.Read(unexpected.RootElement, "focus"));
+    }
+
+    [Fact]
+    public void ScriptPathRejectsEmbeddedNullAndNormalizesRelativePath()
+    {
+        Assert.False(TimelineDocumentValidator.TryValidateRelativeScriptPath("scripts/a\0b.cs", out _, out var reason));
+        Assert.Equal("script path contains invalid characters", reason);
+        Assert.True(TimelineDocumentValidator.TryValidateRelativeScriptPath(@"scripts\./a.cs", out var path, out _));
+        Assert.Equal("scripts/a.cs", path);
+    }
+
+    [Fact]
     public void EncounterActionIdVariantsRoundTripAndRejectInvalidAliases()
     {
         const string valid = """
@@ -618,7 +646,7 @@ public sealed class TimelineDocumentValidatorTests
                   "initialPhaseId": "p1",
                   "phases": [
                     { "id": "p1", "events": [
-                      { "id": "branch", "offsetMs": 1000, "actionId": 10, "actionIds": [11, 12], "kind": "mechanic" }
+                      { "id": "branch", "offsetMs": 1000, "actionId": 10, "actionIds": [11, 12], "kind": "mechanic", "tags": ["left", "right"] }
                     ] }
                   ]
                 }
@@ -631,8 +659,10 @@ public sealed class TimelineDocumentValidatorTests
         var schedule = TimelineScheduleReader.Read(document.RootElement.GetProperty("schedule"), "variants.json");
         var variant = Assert.Single(schedule.PhaseGraph!.Phases[0].Events);
         Assert.Equal(new uint[] { 11, 12 }, variant.ActionIds);
+        Assert.Equal(["left", "right"], variant.Tags);
         Assert.True(variant.MatchesActionId(10));
         Assert.True(variant.MatchesActionId(11));
+        Assert.True(variant.MatchesActionId(12));
         Assert.False(variant.MatchesActionId(13));
 
         var withoutAliases = valid.Replace(", \"actionIds\": [11, 12]", "", StringComparison.Ordinal);

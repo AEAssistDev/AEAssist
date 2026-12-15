@@ -218,7 +218,7 @@ internal static class OverlayLayoutReconcile
             hidden);
     }
 
-    private static OverlayPaneLayout NewPane(OverlayPane declaration, IReadOnlyList<OverlayPaneLayout> placed)
+    private static OverlayPaneLayout NewPane(OverlayPane declaration, List<OverlayPaneLayout> placed)
     {
         // 热键窗格是一条“坞”：声明的每行个数只作下限，8 个以内默认排成一排。已存过布局的窗格不受影响。
         var declaredPerRow = declaration.Kind == OverlayPaneKind.Hotkeys
@@ -226,7 +226,7 @@ internal static class OverlayLayoutReconcile
             : declaration.DefaultPerRow;
         var perRow = Clamp(declaration.Key, "perRow", declaredPerRow, OverlayLayoutLimits.MinPerRow, OverlayLayoutLimits.MaxPerRow);
         var position = placed.Count > 0
-            ? OverlayGrid.BelowPane(placed[placed.Count - 1])
+            ? OverlayGrid.BelowPane(placed[^1])
             : new Vector2(OverlayLayoutLimits.DefaultOriginX, OverlayLayoutLimits.DefaultOriginY);
 
         return new OverlayPaneLayout(

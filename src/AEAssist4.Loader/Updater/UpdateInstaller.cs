@@ -293,7 +293,7 @@ internal sealed class UpdateInstaller
         CleanupBackups(keepBackupsDays, state);
     }
 
-    public void CleanupTemporaryFiles(RuntimeLayoutSnapshot layout)
+    public static void CleanupTemporaryFiles(RuntimeLayoutSnapshot layout)
     {
         foreach (var root in new[]
                  {
@@ -627,7 +627,7 @@ internal sealed class UpdateInstaller
         state.LastUpdatedUtc = UpdateClock.UtcNow;
     }
 
-    private PendingApply CreatePendingApply(
+    private static PendingApply CreatePendingApply(
         UpdatePlan plan,
         UpdateState state,
         LoaderConfig config,

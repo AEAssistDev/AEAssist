@@ -90,9 +90,10 @@ internal sealed partial class RotationPanel
             UiText.Label(App.Loc("combat.state", $"epoch {combatSnapshot.Epoch}")); // 状态：{0}
             UiText.Label(App.Loc("combat.runtime_flags", combatSnapshot.IsEnabled, combatSnapshot.IsPaused, combatSnapshot.IsStopped)); // 运行标记
             UiText.Label(App.Loc("combat.plan_state", combatSnapshot.PlanState)); // 当前计划：{0}
-            UiText.Label(App.Loc("combat.current_action", combatSnapshot.Attempts.LastOrDefault().ActualId)); // 当前动作：{0}
+            var attempts = combatSnapshot.Attempts;
+            UiText.Label(App.Loc("combat.current_action", attempts.Count == 0 ? 0u : attempts[^1].ActualId)); // 当前动作：{0}
             UiText.Label(App.Loc("combat.current_action_detail", combatSnapshot.Window.CanSubmitGcd, combatSnapshot.Window.CanSubmitOgcd)); // 当前动作详情
-            UiText.Label(App.Loc("combat.queue_counts", combatSnapshot.Attempts.Count, combatSnapshot.Window.RemainingWeaveCapacity, combatSnapshot.Window.SubmittedReservations)); // 队列计数
+            UiText.Label(App.Loc("combat.queue_counts", attempts.Count, combatSnapshot.Window.RemainingWeaveCapacity, combatSnapshot.Window.SubmittedReservations)); // 队列计数
 
             UiLayout.Spacer();
             if (ScaledButton.Draw(App.Loc("combat.enqueue_sprint"))) // 测试插入冲刺

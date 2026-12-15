@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace AEAssist4.CombatRoutine.Contracts;
 
 /// <summary>
@@ -62,9 +64,9 @@ public sealed record AcrCapabilityManifest(
         var mutationKeys = DistinctSorted(mutationList);
 
         var commandNames = DistinctSorted(commands.Select(static c => c.Name));
-        var hotkeyKeys = ui is null ? [] : DistinctSorted(ui.Hotkeys.Select(static h => h.Key));
+        var hotkeyKeys = DistinctSorted(ui?.Hotkeys.Select(static h => h.Key));
         var factNames = DistinctSorted(facts.Select(static f => f.Name));
-        var gaugeFields = jobGaugeFields is null ? [] : DistinctSorted(jobGaugeFields);
+        var gaugeFields = DistinctSorted(jobGaugeFields);
 
         return new AcrCapabilityManifest(
             acrId,
@@ -76,8 +78,11 @@ public sealed record AcrCapabilityManifest(
             gaugeFields);
     }
 
-    private static IReadOnlyList<string> DistinctSorted(IEnumerable<string> items)
+    internal static ReadOnlyCollection<string> DistinctSorted(IEnumerable<string>? items)
     {
+        if (items is null)
+            return ReadOnlyCollection<string>.Empty;
+
         var set = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in items)
         {
@@ -86,7 +91,7 @@ public sealed record AcrCapabilityManifest(
         }
 
         if (set.Count == 0)
-            return [];
+            return ReadOnlyCollection<string>.Empty;
 
         var result = set.ToArray();
         Array.Sort(result, StringComparer.Ordinal);

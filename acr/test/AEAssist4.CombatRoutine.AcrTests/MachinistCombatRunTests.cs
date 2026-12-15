@@ -1907,7 +1907,8 @@ public sealed class MachinistCombatRunTests
         if (party is not null)
             world.SetParty(party);
         prepare?.Invoke(world);
-        var host = new MockDalamudHost(world);
+        using var directory = new TemporaryDirectory();
+        var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         using var core = CoreEntry.Initialize(services, overrides =>

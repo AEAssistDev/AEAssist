@@ -61,18 +61,18 @@ public static class TimelineScriptMetadataReferences
         {
             var path = paths[i];
             var fileName = Path.GetFileName(path);
-            if (!BclWhitelistFileNames.Contains(fileName) || !resolvedNames.Add(fileName))
+            if (!BclWhitelistFileNames.Contains(fileName) || resolvedNames.Contains(fileName) || !File.Exists(path))
                 continue;
 
-            if (File.Exists(path))
-                references.Add(MetadataReference.CreateFromFile(path));
+            references.Add(MetadataReference.CreateFromFile(path));
+            resolvedNames.Add(fileName);
         }
 
         if (!resolvedNames.Contains("System.Private.CoreLib.dll") || !resolvedNames.Contains("System.Runtime.dll"))
             throw new InvalidOperationException("Failed to resolve required BCL whitelist metadata references from TRUSTED_PLATFORM_ASSEMBLIES.");
     }
 
-    private static MetadataReference ResolveContractAssembly(
+    private static PortableExecutableReference ResolveContractAssembly(
         Assembly assembly,
         string simpleName,
         string? coreAssemblyDirectory,
