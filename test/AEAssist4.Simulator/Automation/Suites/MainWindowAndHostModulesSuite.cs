@@ -47,6 +47,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
         {
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-combat-status").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-quick-actions").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-query-waymark-peers").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
             var attack = session.Locate(MainWin, UiWidgetRole.PillToggle, idContains: "##proactive-attack");
             var before = session.CombatRoutine.IsProactiveAttackEnabled;
@@ -107,8 +108,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(cr.AutoAntiKnockback == !initialAntiKnockback, "AutoAntiKnockback did not flip after checkbox click");
             antiKnockbackCheckbox.Click();
             Require(cr.AutoAntiKnockback == initialAntiKnockback, "AutoAntiKnockback did not flip back after second click");
-            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_head_graze")).Click();
-            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_interject")).Click();
+            var initialInterrupt = cr.AutoInterrupt;
+            var interruptCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_interrupt"));
+            interruptCheckbox.Click();
+            Require(cr.AutoInterrupt == !initialInterrupt, "AutoInterrupt did not flip after checkbox click");
+            interruptCheckbox.Click();
+            Require(cr.AutoInterrupt == initialInterrupt, "AutoInterrupt did not flip back after second click");
 
             session.CaptureWindow(MainWin, "02_actions_module.png");
         });

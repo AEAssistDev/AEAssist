@@ -53,7 +53,6 @@ public sealed class BardAiRotationEntry
     private bool _autoPotionEnabled = true;
     private bool _autoMitigationEnabled = true;
     private bool _holdApex;
-    private bool _autoInterruptEnabled = true;
     private bool _dungeonSaveBurst = true;
     private long _ironJawsSafetyMs = BardAiSettings.DefaultIronJawsSafetyMs;
     private byte _burstStartGcd = BardAiSettings.DefaultBurstStartGcd;
@@ -237,8 +236,7 @@ public sealed class BardAiRotationEntry
             _dotSettingEnabled,
             _ironJawsSafetyMs,
             _burstStartGcd,
-            _dungeonSaveBurst,
-            _autoInterruptEnabled);
+            _dungeonSaveBurst);
 
     private void SyncSettings(ICallbackContext? context, BardControl control, bool frameBurstDisabled)
     {
@@ -249,7 +247,6 @@ public sealed class BardAiRotationEntry
         _autoPotionEnabled = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.AutoPotion, _autoPotionEnabled);
         _autoMitigationEnabled = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.AutoMitigation, _autoMitigationEnabled);
         _holdApex = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.HoldApex, _holdApex);
-        _autoInterruptEnabled = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.AutoInterrupt, _autoInterruptEnabled);
         _dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, BardAiSettings.DungeonSaveBurst, _dungeonSaveBurst);
 
         if (context.TryGetSetting(BardAiSettings.IronJawsSafety, out var safetyVal) && safetyVal.Kind == SettingValueKind.FiniteDouble)

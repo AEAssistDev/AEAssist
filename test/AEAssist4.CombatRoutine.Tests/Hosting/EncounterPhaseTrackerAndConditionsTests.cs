@@ -570,7 +570,7 @@ public sealed class EncounterPhaseTrackerAndConditionsTests
 
         Assert.Equal("ai.test", manifest.AcrId);
         Assert.Equal(["heavy-shot", "troubadour"], manifest.ActionKeys);
-        Assert.Equal(["burst.off", "burst.on", "custom.mut"], manifest.MutationKeys);
+        Assert.Equal(["burst.off", "burst.on", "custom.mut", "interrupt.off", "interrupt.on"], manifest.MutationKeys);
         Assert.Equal(["mit.party.troubadour", "util.anti_kb"], manifest.CommandNames);
         Assert.Equal(["hotkey.kb"], manifest.HotkeyKeys);
         Assert.Equal(["burst.ready"], manifest.FactNames);

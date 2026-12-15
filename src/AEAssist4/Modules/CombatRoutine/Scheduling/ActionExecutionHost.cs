@@ -53,6 +53,8 @@ public readonly record struct ExecutionHostState(
     internal long? KnockbackAtMs { get; init; }
     // 宿主设置已启用，且热栏请求可以交给当前 ACR。
     internal bool ManualActionsEnabled { get; init; }
+    // 时间轴本轮请求抑制自动打断。
+    internal bool HoldInterrupt { get; init; }
 }
 
 // 目标锁定/验证后的提交单元（错误码 + 实际动作 id + 已解析目标）。

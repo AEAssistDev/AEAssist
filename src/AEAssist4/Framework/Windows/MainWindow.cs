@@ -1,14 +1,11 @@
 using System.Numerics;
-using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Di;
-using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Effects;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
-using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -17,7 +14,7 @@ using Dalamud.Plugin;
 
 namespace AEAssist4.Framework.Windows;
 
-// 主窗口：左侧 NavRailLayout 导航与状态页脚 + 右侧模块内容区。整扇窗口套浮岛主题（PreDraw 推入、PostDraw 释放）。
+// 主窗口：左侧 NavRailLayout 导航与底部设置入口 + 右侧模块内容区。整扇窗口套浮岛主题（PreDraw 推入、PostDraw 释放）。
 [Service]
 internal sealed class MainWindow : Window
 {
@@ -25,9 +22,6 @@ internal sealed class MainWindow : Window
 
     private readonly ModuleManager _moduleManager;
     private readonly IDalamudPluginInterface _pluginInterface;
-    private readonly ICombatRoutineService _combatRoutine;
-    private readonly RotationManager _rotationManager;
-    private readonly IMemApiClient _client;
     private readonly ConfigWindow _configWindow;
     private readonly ReleaseNotesPage _releaseNotes;
     private enum NotesView { Closed, Recent, History }
@@ -77,9 +71,6 @@ internal sealed class MainWindow : Window
     public MainWindow(
         ModuleManager moduleManager,
         IDalamudPluginInterface pluginInterface,
-        ICombatRoutineService combatRoutine,
-        RotationManager rotationManager,
-        IMemApiClient client,
         ConfigWindow configWindow,
         ReleaseNotesPage releaseNotes,
         CoreVersionInfo version)
@@ -87,9 +78,6 @@ internal sealed class MainWindow : Window
     {
         _moduleManager = moduleManager;
         _pluginInterface = pluginInterface;
-        _combatRoutine = combatRoutine;
-        _rotationManager = rotationManager;
-        _client = client;
         _configWindow = configWindow;
         _releaseNotes = releaseNotes;
         // 标题栏只留关闭按钮：卫月的三条杠菜单（固定窗口、鼠标穿透）对主界面没有用，还容易和关闭按钮点混。
@@ -166,54 +154,16 @@ internal sealed class MainWindow : Window
 
     private void DrawRailFooter()
     {
-        var state = SegmentedStateBar.MapState(_combatRoutine.IsEnabled, _combatRoutine.IsPaused, _combatRoutine.IsStopped);
-        // 和状态胶囊同一套说法：状态点 + 文字，不只靠颜色。
-        var stateLabel = state switch
-        {
-            CombatControlState.Running => App.Loc("combat.capsule_running"), // 运行中
-            CombatControlState.Paused => App.Loc("combat.capsule_paused"),   // 已暂停
-            _ => App.Loc("combat.capsule_stopped"),                          // 已停止
-        };
-
-        var jobText = _client.CurrentJob is { } job
-            ? job.ToString()
-            : App.Loc("home.job_none"); // 未登录 / 未知
-        var acrText = _rotationManager.Snapshot.CurrentRotation?.DisplayName
-            ?? App.Loc("combat.none"); // 无
-        var metaText = $"{jobText} · {acrText}";
-
         var scale = ImGuiHelpers.GlobalScale;
         var availW = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
-        var metaSize = ImGui.CalcTextSize(metaText, false, MathF.Max(1f, availW - 12f * scale));
-        var lineH = ImGui.GetTextLineHeight();
         var btnH = ImGui.GetFrameHeight();
         var spacingY = ImGui.GetStyle().ItemSpacing.Y;
-        var gap = 8f * scale;
-        var footerH = spacingY * 5f + lineH + metaSize.Y + gap + btnH;
+        var footerH = spacingY + btnH;
 
         var pushDown = ImGui.GetContentRegionAvail().Y - footerH;
         if (pushDown > 0f)
             UiLayout.Placeholder(new Vector2(0f, pushDown));
 
-        // 状态行：状态点（运行时带呼吸光环）+ 加粗的状态文字。
-        var stateColor = SegmentedStateBar.StateAccentColor(state);
-        var dot = 10f * scale;
-        var inset = 12f * scale;
-        UiLayout.Placeholder(new Vector2(availW, lineH));
-        var rowMin = ImGui.GetItemRectMin();
-        var drawList = ImGui.GetWindowDrawList();
-        UiFx.DrawStatusDot(drawList, new Vector2(rowMin.X + inset + dot * 0.5f, rowMin.Y + lineH * 0.5f), dot * 0.5f, stateColor, ImGui.GetTime(), state == CombatControlState.Running);
-        var textPos = new Vector2(MathF.Floor(rowMin.X + inset + dot + 8f * scale), rowMin.Y);
-        var ink = ImGui.GetColorU32(UiColors.IslandText);
-        drawList.AddText(new Vector2(textPos.X, MathF.Floor(textPos.Y)), ink, stateLabel);
-
-        using (UiColors.Push(ImGuiCol.Text, UiColors.IslandGrip))
-        {
-            ImGui.SetCursorPosX(ImGui.GetCursorPosX() + inset);
-            UiText.Wrapped(metaText);
-        }
-
-        UiLayout.Placeholder(new Vector2(1f, gap));
         var settingsLabel = SettingsOpen
             ? App.Loc("home.action_close_settings") // 关闭宿主设置
             : App.Loc("main.open_settings");        // 宿主设置

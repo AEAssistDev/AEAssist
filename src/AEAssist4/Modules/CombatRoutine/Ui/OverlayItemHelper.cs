@@ -101,8 +101,10 @@ internal static class OverlayItemHelper
                 continue;
 
             var matched = false;
-            if (string.Equals(controlKey, FrameworkCombatToggle.Burst.Key, StringComparison.Ordinal)
-                && FrameworkBurst.IsMutation(hotkey.Binding.Name))
+            if ((string.Equals(controlKey, FrameworkCombatToggle.Burst.Key, StringComparison.Ordinal)
+                    && FrameworkBurst.IsMutation(hotkey.Binding.Name))
+                || (string.Equals(controlKey, FrameworkCombatToggle.AutoInterrupt.Key, StringComparison.Ordinal)
+                    && FrameworkInterrupt.IsMutation(hotkey.Binding.Name)))
             {
                 matched = true;
             }

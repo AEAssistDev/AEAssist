@@ -16,7 +16,6 @@ internal static class DancerOgcdRules
     internal static readonly PriorityRule<DancerOgcdContext>[] Rules =
     [
         new("dnc.ogcd.closed-position", ClosedPositionRule),
-        new("dnc.ogcd.head-graze", HeadGrazeRule),
         new("dnc.ogcd.improvisation-downtime", ImprovisationDowntimeRule),
         new("dnc.ogcd.devilment", DevilmentRule),
         new("dnc.ogcd.flourish", FlourishRule),
@@ -39,15 +38,6 @@ internal static class DancerOgcdRules
         && BestPartner(ctx.Frame) is { } partnerId
             ? ResolverResult.Execute(
                 IntentBuild.Ogcd(ClosedPosition.Key, target: ActionTarget.ForObjectId(partnerId)).Intent with { AllowIdleOgcd = true })
-            : ResolverResult.NoDecision;
-
-    // 2. 自动打断敌对可打断读条（25m 伤头）
-    private static ResolverResult HeadGrazeRule(in DancerOgcdContext ctx) =>
-        ctx.AutoInterrupt
-        && (!ctx.AllowIdle || ctx.Frame.ExecutionWindow.CanSubmitOgcd)
-        && ctx.Level >= HeadGrazeLevel
-        && InterruptQuery.TryInterrupt(ctx.Frame, HeadGraze, AttackRange) is { } interrupt
-            ? interrupt
             : ResolverResult.NoDecision;
 
     // 无可攻击目标时的战斗中停手空窗：自动开启即兴表演

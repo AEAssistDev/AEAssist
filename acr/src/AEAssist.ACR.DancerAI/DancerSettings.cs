@@ -11,7 +11,6 @@ internal static class DancerSettings
     public const string AutoPull = DancerOpener.AutoPull;
     public const string AutoPartner = "auto-partner";
     public const string AutoImprovisation = "auto-improvisation";
-    public const string AutoInterrupt = "auto-interrupt";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string AutoPreDance = "auto-pre-dance";
 
@@ -20,7 +19,6 @@ internal static class DancerSettings
     public const string MutAutoPreDanceOff = "mut.auto_pre_dance.off";
     public const string MutAutoPartnerOn = "mut.auto_partner.on";
     public const string MutAutoImprovisationOn = "mut.auto_improvisation.on";
-    public const string MutAutoInterruptOn = "mut.auto_interrupt.on";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
 
@@ -74,14 +72,6 @@ internal static class DancerSettings
                 descriptionKey: "ai.dnc.auto_improvisation_hint",
                 includeInOverlay: true)
             .AddToggle(
-                AutoInterrupt,
-                "ai.dnc.auto_interrupt", // 自动打断可打断读条（伤头）
-                "ai.dnc.short.auto_interrupt", // 自动打断
-                defaultValue: true,
-                sectionKey: "ai.dnc.section.combat", // 战斗与舞伴
-                descriptionKey: "ai.dnc.auto_interrupt_hint",
-                includeInOverlay: true)
-            .AddToggle(
                 DungeonSaveBurst,
                 "ai.dnc.dungeon_save_burst", // 副本道中保留爆发
                 "ai.dnc.short.dungeon_save_burst", // 道中留爆发
@@ -118,7 +108,6 @@ internal static class DancerSettings
                 "Disable out-of-combat Standard Step prep")
             .AddMutation(MutAutoPartnerOn, AutoPartner, SettingValue.FromBool(true), "Enable automatic Closed Position partner selection")
             .AddMutation(MutAutoImprovisationOn, AutoImprovisation, SettingValue.FromBool(true), "Enable automatic Improvisation weave and finish")
-            .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Head Graze on interruptible casts")
             .AddBoolMutations(
                 MutDungeonSaveBurstOn,
                 MutDungeonSaveBurstOff,
@@ -131,14 +120,12 @@ internal static class DancerSettings
                 MutAutoPreDanceOff,
                 MutAutoPartnerOn,
                 MutAutoImprovisationOn,
-                MutAutoInterruptOn,
                 MutDungeonSaveBurstOff)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPreDanceOn,
                 MutAutoPartnerOn,
                 MutAutoImprovisationOn,
-                MutAutoInterruptOn,
                 MutDungeonSaveBurstOn)
             .AddChangelog(
                 "4.2.0",

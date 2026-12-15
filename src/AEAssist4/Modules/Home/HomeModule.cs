@@ -164,6 +164,9 @@ public class HomeModule : IModule
                     : App.Loc("home.action_open_settings"); // 打开宿主设置
                 if (ScaledButton.Draw($"{settingsLabel}##home-open-settings"))
                     mainWindow.ToggleSettings();
+
+                if (ScaledButton.Draw($"{App.Loc("home.action_query_waymark_peers")}##home-query-waymark-peers")) // 查询同队AE用户
+                    App.Resolve<WaymarkPeerDiscoveryService>().StartQuery();
             },
         }.Draw();
     }

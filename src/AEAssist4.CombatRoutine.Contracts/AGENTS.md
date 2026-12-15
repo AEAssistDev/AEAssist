@@ -7,6 +7,7 @@
 直属 `.cs`：
 - `AuthoringContracts.cs` — `RotationUi`、`UiControl`/`UiControlKind`、`UiOption`、`UiDependency`/`UiDependencyOperator`、`Binding`/`BindingKind`、`NamedSettingMutation`、`NamedSettingPreset`、`RotationChangelogEntry`、`RotationHotkey`、`HotkeyChord`/`HotkeyConsumePolicy`、`OverlayPane`/`OverlayPaneKind`、`SettingValue`/`SettingValueKind`、`SettingsOwner`、`HostPreferenceKey`/`HostPreferenceRead`/`HostPreferenceReadKind`、`CustomOpenerStep`。
 - `FrameworkBurst.cs` — `FrameworkBurst`（`burst.on` / `burst.off`）。
+- `FrameworkInterrupt.cs` — `FrameworkInterrupt`（`interrupt.on` / `interrupt.off`）。
 - `SettingsExt.cs` — `CallbackContextSettingsExtensions`、`SettingAccessException`。
 - `VirtualKeys.cs` — `VirtualKeys`。
 

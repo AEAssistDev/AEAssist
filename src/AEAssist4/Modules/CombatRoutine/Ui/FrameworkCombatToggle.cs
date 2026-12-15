@@ -37,7 +37,15 @@ internal sealed record FrameworkCombatToggle(
         static combat => combat.IsAoeEnabled,
         static (combat, enabled) => combat.IsAoeEnabled = enabled);
 
-    public static IReadOnlyList<FrameworkCombatToggle> All { get; } = [AutoMitigation, Burst, Aoe];
+    public static readonly FrameworkCombatToggle AutoInterrupt = new(
+        KeyPrefix + "auto-interrupt",
+        "actions.auto_interrupt", // 自动打断读条
+        "actions.auto_interrupt_short", // 打断
+        "actions.auto_interrupt_hint", // 自动打断读条说明
+        static combat => combat.IsAutoInterruptEnabled,
+        static (combat, enabled) => combat.IsAutoInterruptEnabled = enabled);
+
+    public static IReadOnlyList<FrameworkCombatToggle> All { get; } = [AutoMitigation, Burst, Aoe, AutoInterrupt];
 
     public string OverlayKey(IReadOnlyList<UiControl> controls, IReadOnlyList<RotationHotkey> hotkeys)
     {

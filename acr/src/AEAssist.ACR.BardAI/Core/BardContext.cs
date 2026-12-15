@@ -21,8 +21,7 @@ public readonly ref struct BardContext
         bool dotSettingEnabled,
         long ironJawsSafetyMs,
         byte burstStartGcd,
-        bool dungeonSaveBurst = true,
-        bool autoInterruptEnabled = true)
+        bool dungeonSaveBurst = true)
     {
         Frame = frame;
         ResolverContext = resolverContext;
@@ -64,7 +63,6 @@ public readonly ref struct BardContext
         AutoPotionEnabled = control.AutoPotionEnabled;
         AutoMitigationEnabled = control.AutoMitigationEnabled;
         HoldApex = control.HoldApex;
-        AutoInterruptEnabled = SettingQuery.ReadBoolOrDefault(resolverContext, BardAiSettings.AutoInterrupt, autoInterruptEnabled);
         DungeonSaveBurst = SettingQuery.ReadBoolOrDefault(resolverContext, BardAiSettings.DungeonSaveBurst, dungeonSaveBurst);
         SaveBurstOnDyingTrash = targets.Pack.IsDungeonTrash && DungeonSaveBurst && targets.Pack.IsDyingPack();
         SkipDotOnLargeTrashPack = targets.Pack.IsDungeonTrash && DungeonSaveBurst && targets.Pack.AliveCombatEnemies >= 4;
@@ -148,7 +146,6 @@ public readonly ref struct BardContext
     public bool AutoPotionEnabled { get; }
     public bool AutoMitigationEnabled { get; }
     public bool HoldApex { get; }
-    public bool AutoInterruptEnabled { get; }
     public bool DungeonSaveBurst { get; }
     public bool SaveBurstOnDyingTrash { get; }
     public bool SkipDotOnLargeTrashPack { get; }

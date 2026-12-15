@@ -17,7 +17,6 @@ internal static class DarkKnightOgcdRules
         new("drk.ogcd.defense-personal", OgcdDefensePersonal),
         new("drk.ogcd.defense-ally", OgcdDefenseAlly),
         new("drk.ogcd.trash-mitigation", OgcdTrashMitigation),
-        new("drk.ogcd.interrupt", OgcdInterrupt),
         new("drk.ogcd.enmity", OgcdEnmity),
         new("drk.ogcd.darkside-urgent", OgcdDarksideUrgent),
         new("drk.ogcd.living-shadow", OgcdLivingShadow),
@@ -43,12 +42,6 @@ internal static class DarkKnightOgcdRules
 
     private static ResolverResult OgcdTrashMitigation(in DarkKnightOgcdContext ctx) =>
         DarkKnightDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
-
-    private static ResolverResult OgcdInterrupt(in DarkKnightOgcdContext ctx) =>
-        SettingQuery.ReadBoolOrDefault(ctx.Context, DarkKnightSettings.AutoInterrupt, true)
-        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
-            ? interrupt
-            : ResolverResult.NoDecision;
 
     private static ResolverResult OgcdEnmity(in DarkKnightOgcdContext ctx) =>
         TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity

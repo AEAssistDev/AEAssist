@@ -190,6 +190,7 @@ public sealed class DebugRpcProjectionTests
         public bool IsAutoMitigationEnabled { get; set; }
         public bool IsBurstEnabled { get; set; } = true;
         public bool IsAoeEnabled { get; set; } = true;
+        public bool IsAutoInterruptEnabled { get; set; } = true;
         public bool IsProactiveAttackEnabled { get; set; }
         public CombatRoutineSnapshot Snapshot { get; } = new(
             7, true, false, false, scheduler.Epoch, null, scheduler.LastWindow, scheduler.Attempts.ToArray(),

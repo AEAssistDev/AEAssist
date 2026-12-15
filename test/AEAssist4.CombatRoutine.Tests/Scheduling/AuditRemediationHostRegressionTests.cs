@@ -305,8 +305,7 @@ public sealed class AuditRemediationHostRegressionTests
         var settings = new CombatRoutineSettings
         {
             IsEnabled = true,
-            AutoHeadGraze = true,
-            AutoInterject = true,
+            AutoInterrupt = true,
             AutoCleanse = true,
             AutoRaise = false
         };
@@ -372,8 +371,7 @@ public sealed class AuditRemediationHostRegressionTests
         {
             IsEnabled = true,
             AutoCleanse = true,
-            AutoHeadGraze = true,
-            AutoInterject = true,
+            AutoInterrupt = true,
             AutoRaise = false
         };
 

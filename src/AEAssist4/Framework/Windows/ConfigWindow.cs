@@ -256,9 +256,6 @@ internal sealed class ConfigWindow
             _configuration.Save(_pluginInterface);
         });
 
-        if (ScaledButton.Draw($"{_localization.Translate("config.waymark_peers_query_now")}##cfg-waymark-query")) // 手动查询一次
-            _waymarkPeers.StartQuery();
-
         if (_waymarkPeers.LastResult is { } last)
         {
             if (last.Peers.Count == 0)

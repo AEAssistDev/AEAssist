@@ -513,7 +513,6 @@ public sealed class BardControlAndDefensiveTests
                 BardAiSettings.AutoPotion,
                 BardAiSettings.AutoMitigation,
                 BardAiSettings.HoldApex,
-                BardAiSettings.AutoInterrupt,
             ],
             controlsPane.ItemKeys);
         Assert.Equal(8, hotkeysPane.ItemKeys.Count);
@@ -588,7 +587,7 @@ public sealed class BardControlAndDefensiveTests
     }
 
     [Fact]
-    public void AutoInterruptWeavesHeadGrazeWhenEnabledAndRespectsToggleBanWardensPaeanAndCommand()
+    public void UtilInterruptCommandFiresHeadGrazeOnInterruptibleTargetAndRejectsNonInterruptible()
     {
         var (world, publisher) = CreateCombatWorld();
         var castingEnemy = new EntitySnapshot(
@@ -613,67 +612,27 @@ public sealed class BardControlAndDefensiveTests
         var control = new BardControl();
         var commands = new BardAiCommands(control, host: null);
 
-        // 1. P-10 默认（context 为 null）：AutoInterrupt 默认开启，打断 25m 内可打断读条。
+        // 自动打断统一归宿主共通技能管理，ACR 自身 oGCD 不再重复发出伤头；但 util.interrupt 命令仍可手动打断。
         var (_, ogcdDefault) = Evaluate(world, publisher, entry, control);
-        Assert.Equal(ResolverOutcome.Execute, ogcdDefault.Outcome);
-        Assert.Equal(BardActions.Of(BardAction.HeadGraze).Key, ogcdDefault.Intent.ActionKey);
-        Assert.Equal(ActionTarget.ForObjectId(TargetId), ogcdDefault.Intent.Target);
+        Assert.NotEqual(BardActions.Of(BardAction.HeadGraze).Key, ogcdDefault.Intent.ActionKey);
 
-        // 2. 显式关闭 auto-interrupt 开关：不再自动插伤头，但 util.interrupt 命令仍可手动打断。
-        var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            [BardAiSettings.AutoInterrupt] = SettingValue.FromBool(false),
-        });
         world.Advance(100);
-        ResolverResult ogcdDisabled = ResolverResult.NoDecision;
         Assert.True(publisher.TryPublish(frame =>
         {
-            ogcdDisabled = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, disabledCtx, control);
             var cmdRes = commands.Interrupt(frame, CommandContext(0f));
             Assert.Equal(NamedCommandOutcome.Execute, cmdRes.Outcome);
             Assert.Equal(BardActions.Of(BardAction.HeadGraze).Key, cmdRes.Intent.ActionKey);
             Assert.Equal(ActionTarget.ForObjectId(TargetId), cmdRes.Intent.Target);
         }));
-        Assert.NotEqual(BardActions.Of(BardAction.HeadGraze).Key, ogcdDisabled.Intent.ActionKey);
 
-        // 3. 禁用列表包含 head-graze 时跳过自动打断（覆盖控制掩码与 ResolverContext 两种注入路径）；有光阴神防御请求时优先执行光阴神。
-        var enabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            [BardAiSettings.AutoInterrupt] = SettingValue.FromBool(true),
-        });
-        control.ApplySettings(
-            burstDisabled: false,
-            dotDisabled: false,
-            bannedMask: BardControl.ParseBannedActions(["head-graze"]));
-        world.Advance(100);
-        ResolverResult ogcdBanned = ResolverResult.NoDecision;
-        Assert.True(publisher.TryPublish(frame =>
-        {
-            ogcdBanned = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, enabledCtx, control);
-        }));
-        Assert.NotEqual(BardActions.Of(BardAction.HeadGraze).Key, ogcdBanned.Intent.ActionKey);
-
-        var bannedCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            [BardAiSettings.AutoInterrupt] = SettingValue.FromBool(true),
-            [BardAiSettings.BannedActions] = SettingValue.FromOrderedUniqueList(["head-graze"]),
-        });
-        control.ApplySettings(burstDisabled: false, dotDisabled: false, bannedMask: 0);
-        world.Advance(100);
-        ResolverResult ogcdBannedByContext = ResolverResult.NoDecision;
-        Assert.True(publisher.TryPublish(frame =>
-        {
-            ogcdBannedByContext = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, bannedCtx, control);
-        }));
-        Assert.NotEqual(BardActions.Of(BardAction.HeadGraze).Key, ogcdBannedByContext.Intent.ActionKey);
-
+        // 有光阴神防御请求时优先执行光阴神。
         control.ApplySettings(burstDisabled: false, dotDisabled: false, bannedMask: 0);
         control.RequestDefensive(BardAction.WardensPaean, 3_000, world.MonotonicTimeMs);
         world.Advance(100);
         ResolverResult ogcdWardens = ResolverResult.NoDecision;
         Assert.True(publisher.TryPublish(frame =>
         {
-            ogcdWardens = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, enabledCtx, control);
+            ogcdWardens = entry.ResolveOgcd(frame with { ExecutionWindow = OpenWindow() }, null, control);
         }));
         Assert.Equal(BardActions.Of(BardAction.WardensPaean).Key, ogcdWardens.Intent.ActionKey);
 
@@ -717,7 +676,6 @@ public sealed class BardControlAndDefensiveTests
         Assert.True(highEndValues[BardAiSettings.AutoPotion].Bool);
         Assert.True(highEndValues[BardAiSettings.AutoMitigation].Bool);
         Assert.False(highEndValues[BardAiSettings.HoldApex].Bool);
-        Assert.True(highEndValues[BardAiSettings.AutoInterrupt].Bool);
         Assert.False(highEndValues[BardAiSettings.DungeonSaveBurst].Bool);
 
         var dungeon = Assert.Single(ui.Presets, p => p.Key == BardAiSettings.PresetDungeon);
@@ -726,7 +684,6 @@ public sealed class BardControlAndDefensiveTests
         Assert.False(dungeonValues[BardAiSettings.AutoPotion].Bool);
         Assert.True(dungeonValues[BardAiSettings.AutoMitigation].Bool);
         Assert.False(dungeonValues[BardAiSettings.HoldApex].Bool);
-        Assert.True(dungeonValues[BardAiSettings.AutoInterrupt].Bool);
         Assert.True(dungeonValues[BardAiSettings.DungeonSaveBurst].Bool);
     }
 

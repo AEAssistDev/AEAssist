@@ -100,6 +100,7 @@ public sealed class DebugRpcCombatSectionsTests
         public bool IsAutoMitigationEnabled { get; set; }
         public bool IsBurstEnabled { get; set; } = true;
         public bool IsAoeEnabled { get; set; } = true;
+        public bool IsAutoInterruptEnabled { get; set; } = true;
         public bool IsProactiveAttackEnabled { get; set; }
         public CombatRoutineSnapshot Snapshot { get; } = snapshot;
         public ActionExecutionResult RequestSprint(string source = "ui-sprint") => default;

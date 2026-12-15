@@ -112,6 +112,8 @@ public sealed class PhaseTwoEvolutionContractsTests
         Assert.Contains("- `SoulVoice`", mdA);
         Assert.Contains("`burst.on`", mdA);
         Assert.Contains("`burst.off`", mdA);
+        Assert.Contains("`interrupt.on`", mdA);
+        Assert.Contains("`interrupt.off`", mdA);
         Assert.Contains("`hk.a`", mdA);
         Assert.Contains("- `alpha-shot`", mdA);
 
@@ -121,7 +123,7 @@ public sealed class PhaseTwoEvolutionContractsTests
         Assert.Equal("demo.brd", parsed.RootElement.GetProperty("rotationId").GetString());
         Assert.Equal(3, parsed.RootElement.GetProperty("commands").GetArrayLength());
         Assert.Equal(2, parsed.RootElement.GetProperty("facts").GetArrayLength());
-        Assert.Equal(4, parsed.RootElement.GetProperty("mutations").GetArrayLength());
+        Assert.Equal(6, parsed.RootElement.GetProperty("mutations").GetArrayLength());
     }
 
     [Fact]

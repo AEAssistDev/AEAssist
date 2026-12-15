@@ -10,7 +10,6 @@ internal static class PaladinSettings
     public const string AutoPull = "auto-pull";
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
-    public const string AutoInterrupt = "auto-interrupt";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HoldInterveneWhileMoving = "hold-intervene-moving";
     public const string AutoClemency = "auto-clemency";
@@ -21,7 +20,6 @@ internal static class PaladinSettings
     public const string MutAutoClemencyOff = "mut.auto_clemency.off";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
-    public const string MutAutoInterruptOn = "mut.auto_interrupt.on";
     public const string MutHoldInterveneMovingOn = "mut.hold_intervene_moving.on";
     public const string MutPotionOff = "mut.potion.off";
 
@@ -62,14 +60,6 @@ internal static class PaladinSettings
                 descriptionKey: "ai.pld.potion_hint",
                 includeInOverlay: true)
             .AddToggle(
-                AutoInterrupt,
-                "ai.pld.auto_interrupt", // 自动打断可打断读条（插言）
-                "ai.pld.short.auto_interrupt", // 自动打断
-                defaultValue: true,
-                sectionKey: "ai.pld.section.combat", // 战斗控制
-                descriptionKey: "ai.pld.auto_interrupt_hint",
-                includeInOverlay: true)
-            .AddToggle(
                 DungeonSaveBurst,
                 "ai.pld.dungeon_save_burst", // 四人本残血波次保留爆发
                 "ai.pld.short.dungeon_save_burst", // 道中留爆发
@@ -108,7 +98,6 @@ internal static class PaladinSettings
                 DungeonSaveBurst,
                 "Save burst on dying dungeon packs",
                 "Spend burst normally without dungeon trash hold")
-            .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Interject on interruptible casts")
             .AddMutation(MutHoldInterveneMovingOn, HoldInterveneWhileMoving, SettingValue.FromBool(true), "Hold Intervene while moving")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(
@@ -116,13 +105,11 @@ internal static class PaladinSettings
                 MutAutoPullOff,
                 MutAutoClemencyOff,
                 MutDungeonSaveBurstOff,
-                MutAutoInterruptOn,
                 MutHoldInterveneMovingOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPullOn,
                 MutDungeonSaveBurstOn,
-                MutAutoInterruptOn,
                 MutPotionOff)
             .AddChangelog(
                 "4.2.0",
