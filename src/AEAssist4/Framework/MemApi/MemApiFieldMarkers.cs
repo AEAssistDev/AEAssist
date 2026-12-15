@@ -38,7 +38,8 @@ internal sealed unsafe class MemApiFieldMarkers : IMemApiFieldMarkers
             return false;
 
         var pos = new Vector3(MmToSafeFloat(xMm), MmToSafeFloat(yMm), MmToSafeFloat(zMm));
-        return controller->PlaceFieldMarker((uint)slotIndex, &pos) != 0;
+        // MarkingController 原生方法返回错误码：0 表示成功，非 0 表示失败原因。
+        return controller->PlaceFieldMarker((uint)slotIndex, &pos) == 0;
     }
 
     public bool Clear(int slotIndex)
@@ -49,7 +50,7 @@ internal sealed unsafe class MemApiFieldMarkers : IMemApiFieldMarkers
         if (!TryGetController(out var controller))
             return false;
 
-        return controller->ClearFieldMarker((uint)slotIndex) != 0;
+        return controller->ClearFieldMarker((uint)slotIndex) == 0;
     }
 
     public bool PlacePreset(ReadOnlySpan<FieldMarkerState> markers)
@@ -84,7 +85,7 @@ internal sealed unsafe class MemApiFieldMarkers : IMemApiFieldMarkers
             }
         }
 
-        return controller->PlacePreset(&placement) != 0;
+        return controller->PlacePreset(&placement) == 0;
     }
 
     // 偏置 0.2mm 确保客户端不论截断还是四舍五入都能还原为同一毫米整数。

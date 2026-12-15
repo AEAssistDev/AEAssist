@@ -5,7 +5,9 @@ namespace AEAssist4.Framework.Services;
 /// </summary>
 public sealed record WaymarkPeerEntry(
     uint EntityId,
-    string DisplayName);
+    string DisplayName,
+    uint JobRowId = 0,
+    string Name = "");
 
 /// <summary>
 /// 一次标点侧信道查询的汇总结果快照（仅包含除自己外检测到的同款队友）。

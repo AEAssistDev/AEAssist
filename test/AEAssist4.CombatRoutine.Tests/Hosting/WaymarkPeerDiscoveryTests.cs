@@ -7,6 +7,8 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -270,8 +272,10 @@ public sealed class WaymarkPeerDiscoveryTests
         Assert.Equal(1, bus.PresetCount);
         Assert.True(bus.Snapshot().SequenceEqual(initialFloor));
 
-        // 发起者本地聊天框输出“已发起”与最终结果；被查询队友本地聊天框完全静默且无 LastResult。
-        Assert.Contains(alpha.Messages, m => m == "There are 2 AE user(s) fighting alongside you in the party.");
+        // 发起者本地聊天框输出“已发起”与最终结果（含职业图标 Payload）；被查询队友本地聊天框完全静默且无 LastResult。
+        var alphaResultSe = Assert.Single(alpha.RawMessages, m => m.Payloads.OfType<IconPayload>().Any());
+        Assert.Equal($"{HostChatFormatter.PrefixGlyphs} There are 2 AE user(s) fighting alongside you in the party:\n-  Beta\n-  Gamma", alphaResultSe.TextValue);
+        Assert.Equal([BitmapFontIcon.Warrior, BitmapFontIcon.WhiteMage], alphaResultSe.Payloads.OfType<IconPayload>().Select(p => p.Icon).ToArray());
         Assert.Empty(beta.Messages);
         Assert.Empty(gamma.Messages);
         Assert.Null(beta.Service.LastResult);
@@ -367,16 +371,27 @@ public sealed class WaymarkPeerDiscoveryTests
         Assert.Equal(2, alpha.Service.LastResult!.Peers.Count);
         Assert.Contains(alpha.Service.LastResult.Peers, p => p.EntityId == 0x10000002u);
         Assert.Contains(alpha.Service.LastResult.Peers, p => p.EntityId == 0x10000003u);
-        Assert.Equal("There are 2 AE user(s) fighting alongside you in the party.", Assert.Single(alpha.Messages));
+        var alphaResultSe = Assert.Single(alpha.RawMessages);
+        Assert.Equal($"{HostChatFormatter.PrefixGlyphs} There are 2 AE user(s) fighting alongside you in the party:\n-  Beta\n-  Gamma", alphaResultSe.TextValue);
+        Assert.Equal([BitmapFontIcon.Warrior, BitmapFontIcon.WhiteMage], alphaResultSe.Payloads.OfType<IconPayload>().Select(p => p.Icon).ToArray());
 
         Assert.NotNull(beta.Service.LastResult);
         Assert.Equal(2, beta.Service.LastResult!.Peers.Count);
         Assert.Contains(beta.Service.LastResult.Peers, p => p.EntityId == 0x10000001u);
         Assert.Contains(beta.Service.LastResult.Peers, p => p.EntityId == 0x10000003u);
-        Assert.Equal("There are 2 AE user(s) fighting alongside you in the party.", Assert.Single(beta.Messages));
+        var betaResultSe = Assert.Single(beta.RawMessages);
+        Assert.Equal($"{HostChatFormatter.PrefixGlyphs} There are 2 AE user(s) fighting alongside you in the party:\n-  Alpha\n-  Gamma", betaResultSe.TextValue);
+        Assert.Equal([BitmapFontIcon.Bard, BitmapFontIcon.WhiteMage], betaResultSe.Payloads.OfType<IconPayload>().Select(p => p.Icon).ToArray());
 
         Assert.Equal("队伍中共有2名AE用户与你一同战斗", alpha.TranslateZh("waymark_peers.result_summary", 2));
         Assert.Equal("队伍中共有0名AE用户与你一同战斗", alpha.TranslateZh("waymark_peers.result_summary", 0));
+        Assert.Equal("队伍中共有1名AE用户与你一同战斗：[Warrior] Beta", alpha.TranslateZh("waymark_peers.result_summary_with_peers", 1, "[Warrior] Beta"));
+        Assert.Equal("队伍中共有2名AE用户与你一同战斗：\n- [Warrior] Beta\n- [WhiteMage] Gamma", alpha.TranslateZh("waymark_peers.result_summary_multiline", 2, "- [Warrior] Beta\n- [WhiteMage] Gamma"));
+
+        var singlePeerSummary = alpha.Service.FormatResultSummary(new WaymarkPeerQueryResult(0, [new WaymarkPeerEntry(0x10000002u, "[Warrior] Beta")]));
+        Assert.Equal("There are 1 AE user(s) fighting alongside you in the party: [Warrior] Beta", singlePeerSummary);
+        var multiPeerSummary = alpha.Service.FormatResultSummary(alpha.Service.LastResult!);
+        Assert.Equal("There are 2 AE user(s) fighting alongside you in the party:\n- [Warrior] Beta\n- [WhiteMage] Gamma", multiPeerSummary);
 
         Assert.Null(gamma.Service.LastResult);
         Assert.Empty(gamma.Messages);
@@ -488,7 +503,64 @@ public sealed class WaymarkPeerDiscoveryTests
 
         Assert.NotNull(alpha.Service.LastResult);
         Assert.Empty(alpha.Service.LastResult!.Peers);
-        Assert.Contains("There are 0 AE user(s) fighting alongside you in the party.", alpha.Messages);
+        Assert.Contains($"{HostChatFormatter.PrefixGlyphs} There are 0 AE user(s) fighting alongside you in the party.", alpha.Messages);
+    }
+
+    [Fact]
+    public void HostChatFormatterAddsColoredBoxedAePrefix()
+    {
+        var formatted = HostChatFormatter.Format("hello");
+
+        Assert.Equal("\uE071\uE075 hello", formatted.TextValue);
+        Assert.True(formatted.Payloads.Count >= 4);
+
+        var startColor = Assert.IsType<UIForegroundPayload>(formatted.Payloads[0]);
+        Assert.True(startColor.IsEnabled);
+        Assert.Equal(HostChatFormatter.PrefixColorKey, startColor.ColorKey);
+
+        var prefixText = Assert.IsType<TextPayload>(formatted.Payloads[1]);
+        Assert.Equal(HostChatFormatter.PrefixGlyphs, prefixText.Text);
+
+        var endColor = Assert.IsType<UIForegroundPayload>(formatted.Payloads[2]);
+        Assert.False(endColor.IsEnabled);
+        Assert.Equal(0, endColor.ColorKey);
+
+        var body = string.Concat(formatted.Payloads.Skip(3).OfType<TextPayload>().Select(p => p.Text));
+        Assert.Equal(" hello", body);
+    }
+
+    [Fact]
+    public void AllJobsMapToDistinctBitmapFontIconsAndRichBodyFallsBackWhenUnknown()
+    {
+        var seen = new HashSet<BitmapFontIcon>();
+        foreach (var job in Enum.GetValues<JobId>())
+        {
+            Assert.True(WaymarkPeerDiscoveryService.TryGetJobBitmapFontIcon((uint)job, out var icon), $"Missing icon mapping for {job}");
+            Assert.NotEqual(BitmapFontIcon.None, icon);
+            Assert.True(seen.Add(icon), $"Duplicate icon {icon} for {job}");
+        }
+
+        Assert.False(WaymarkPeerDiscoveryService.TryGetJobBitmapFontIcon(0, out var unknownIcon));
+        Assert.Equal(BitmapFontIcon.None, unknownIcon);
+
+        var bus = new FakeFieldMarkerBus();
+        var clock = new TestClock(10_000);
+        PartyMemberSnapshot[] roster = [new(1, 0x10000001u, JobId.Bard, 100, 10_000, 10_000, 5_000, 10_000, false)];
+        (ulong Id, string Name, JobId Job)[] names = [(0x10000001u, "Alpha", JobId.Bard)];
+        using var client = CreatePeerClient(bus, clock, 0x10000001u, "Alpha", JobId.Bard, roster, names, new WaymarkPeerDiscoverySettings());
+
+        var singleRich = client.Service.FormatResultChatBody(new WaymarkPeerQueryResult(0, [
+            new WaymarkPeerEntry(0x10000002u, "[Warrior] Beta", (uint)JobId.Warrior, "Beta"),
+        ]));
+        Assert.DoesNotContain("\n", singleRich.TextValue, StringComparison.Ordinal);
+        Assert.Equal("There are 1 AE user(s) fighting alongside you in the party:  Beta", singleRich.TextValue);
+        Assert.Equal(BitmapFontIcon.Warrior, Assert.Single(singleRich.Payloads.OfType<IconPayload>()).Icon);
+
+        var fallbackRich = client.Service.FormatResultChatBody(new WaymarkPeerQueryResult(0, [
+            new WaymarkPeerEntry(0x10000009u, "Unknown player", 0u, string.Empty),
+        ]));
+        Assert.Empty(fallbackRich.Payloads.OfType<IconPayload>());
+        Assert.Equal("There are 1 AE user(s) fighting alongside you in the party: Unknown player", fallbackRich.TextValue);
     }
 
     [Fact]
@@ -633,8 +705,9 @@ public sealed class WaymarkPeerDiscoveryTests
         world.SetEntities(entities);
 
         var messages = new List<string>();
+        var rawMessages = new List<SeString>();
         var errors = new List<string>();
-        var chatGui = CreateRecordingChatGui(messages, errors);
+        var chatGui = CreateRecordingChatGui(messages, errors, rawMessages);
         var host = new MockDalamudHost(world);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
@@ -651,7 +724,7 @@ public sealed class WaymarkPeerDiscoveryTests
         provider.GetRequiredService<ILocalization>().Reload();
 
         var service = provider.GetRequiredService<WaymarkPeerDiscoveryService>();
-        return new PeerClientHarness(provider, world, service, messages, errors);
+        return new PeerClientHarness(provider, world, service, messages, rawMessages, errors);
     }
 
     private static IPartyList CreateNineMemberPartyList()
@@ -676,13 +749,30 @@ public sealed class WaymarkPeerDiscoveryTests
         });
     }
 
-    private static IChatGui CreateRecordingChatGui(List<string> messages, List<string> errors) =>
+    private static IChatGui CreateRecordingChatGui(
+        List<string> messages,
+        List<string> errors,
+        List<SeString>? rawMessages = null) =>
         DispatchProxyStub.Create<IChatGui>((method, args) =>
         {
-            if (method.Name == "Print" && args is { Length: > 0 } && args[0] is string msg)
-                messages.Add(msg);
-            else if (method.Name == "PrintError" && args is { Length: > 0 } && args[0] is string err)
-                errors.Add(err);
+            if (method.Name == "Print" && args is { Length: > 0 } && args[0] is SeString rawSe)
+                rawMessages?.Add(rawSe);
+
+            var text = args is { Length: > 0 }
+                ? args[0] switch
+                {
+                    SeString se => se.TextValue,
+                    string s => s,
+                    _ => null,
+                }
+                : null;
+            if (text is not null)
+            {
+                if (method.Name == "Print")
+                    messages.Add(text);
+                else if (method.Name == "PrintError")
+                    errors.Add(text);
+            }
             return DispatchProxyStub.Default(method.ReturnType);
         });
 
@@ -691,11 +781,13 @@ public sealed class WaymarkPeerDiscoveryTests
         SimulatedCombatWorld world,
         WaymarkPeerDiscoveryService service,
         List<string> messages,
+        List<SeString> rawMessages,
         List<string> errors) : IDisposable
     {
         public SimulatedCombatWorld World { get; } = world;
         public WaymarkPeerDiscoveryService Service { get; } = service;
         public List<string> Messages { get; } = messages;
+        public List<SeString> RawMessages { get; } = rawMessages;
         public List<string> Errors { get; } = errors;
 
         public void Tick() => Service.OnFrameworkUpdate();

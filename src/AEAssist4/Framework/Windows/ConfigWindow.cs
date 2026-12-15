@@ -260,9 +260,28 @@ internal sealed class ConfigWindow
             _waymarkPeers.StartQuery();
 
         if (_waymarkPeers.LastResult is { } last)
-            UiText.Wrapped(_localization.Translate("waymark_peers.result_summary", last.Peers.Count)); // 队伍中共有{0}名AE用户与你一同战斗
+        {
+            if (last.Peers.Count == 0)
+            {
+                UiText.Wrapped(_localization.Translate("waymark_peers.result_summary", 0)); // 队伍中共有{0}名AE用户与你一同战斗
+            }
+            else
+            {
+                UiText.Wrapped(_localization.Translate("waymark_peers.result_summary_header", last.Peers.Count)); // 队伍中共有{0}名AE用户与你一同战斗：
+                for (var i = 0; i < last.Peers.Count; i++)
+                {
+                    var peer = last.Peers[i];
+                    if (TryGetJobIconHandle(peer.JobRowId) is { } handle && !string.IsNullOrWhiteSpace(peer.Name))
+                        UiLayout.Row(() => UiImage.Scaled(handle, IconSize), () => UiText.Label(peer.Name));
+                    else
+                        UiText.Wrapped(peer.DisplayName);
+                }
+            }
+        }
         else
+        {
             UiText.Wrapped(_localization.Translate("config.waymark_peers_no_result")); // 当前副本尚未执行过标点查询
+        }
     }
 
     // 调试接口：一个只读的取数端点，默认关着。
@@ -366,6 +385,18 @@ internal sealed class ConfigWindow
         }
 
         return UiSelect.Selectable(label, picked);
+    }
+
+    // 取职业图标句柄；取不到返回 null（退回文本职业前缀展示）。
+    private ImTextureID? TryGetJobIconHandle(uint jobRowId)
+    {
+        if (jobRowId == 0 || jobRowId > byte.MaxValue)
+            return null;
+
+        var iconId = _icons.GetJobIconIdByJob((byte)jobRowId);
+        if (iconId == 0 || _textures.GetIcon(iconId) is not { } icon)
+            return null;
+        return new ImTextureID(icon.ImGuiHandle);
     }
 
     // 取图标句柄；取不到返回 null（图标是装饰，没有就不画，名称照样显示）。

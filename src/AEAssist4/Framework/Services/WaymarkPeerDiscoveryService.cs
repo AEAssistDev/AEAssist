@@ -5,6 +5,7 @@ using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using Dalamud.Game.Text.SeStringHandling;
 using Dalamud.Plugin.Services;
 
 namespace AEAssist4.Framework.Services;
@@ -63,7 +64,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
     private long _lastRespondAtMs = long.MinValue;
     private byte _nonceCounter;
 
-    private readonly record struct PartyRosterMember(uint EntityId, string Name, uint JobRowId);
+    private readonly record struct PartyRosterMember(uint EntityId, string Name, uint JobRowId, string? JobName);
 
     public WaymarkPeerDiscoveryService(
         IMemApiFieldMarkers fieldMarkers,
@@ -158,7 +159,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         if (!TryValidateEnvironment(out var errorKey))
         {
             if (isManual)
-                _chatGui.PrintError(_localization.Translate(errorKey)); // 环境或状态不满足查询条件
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate(errorKey)); // 环境或状态不满足查询条件
             return false;
         }
 
@@ -168,7 +169,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
             if (isManual)
             {
                 var waitSec = Math.Max(1, (int)Math.Ceiling((QueryCooldownMs - (nowMs - _lastQueryAtMs)) / 1000.0));
-                _chatGui.PrintError(_localization.Translate("waymark_peers.err_cooldown", waitSec)); // 标点查询冷却中
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate("waymark_peers.err_cooldown", waitSec)); // 标点查询冷却中
             }
 
             return false;
@@ -178,7 +179,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         if (!_fieldMarkers.TryReadAll(snapshot))
         {
             if (isManual)
-                _chatGui.PrintError(_localization.Translate("waymark_peers.err_unavailable")); // 场地标点控制器当前不可用
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate("waymark_peers.err_unavailable")); // 场地标点控制器当前不可用
             return false;
         }
 
@@ -193,7 +194,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         {
             if (isManual)
             {
-                _chatGui.PrintError(_localization.Translate(
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate(
                     partyCount < 0 ? "waymark_peers.err_party_too_large" : "waymark_peers.err_unavailable")); // 小队人数超限或不可用
             }
 
@@ -205,7 +206,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         if (localSlot < 0)
         {
             if (isManual)
-                _chatGui.PrintError(_localization.Translate("waymark_peers.err_unavailable")); // 无法定位自身小队槽位
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate("waymark_peers.err_unavailable")); // 无法定位自身小队槽位
             return false;
         }
 
@@ -221,7 +222,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         if (!_fieldMarkers.Place(localSlot, encoded.XMm, encoded.YMm, encoded.ZMm))
         {
             if (isManual)
-                _chatGui.PrintError(_localization.Translate("waymark_peers.err_place_failed")); // 放置公开场地标点失败
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate("waymark_peers.err_place_failed")); // 放置公开场地标点失败
             return false;
         }
 
@@ -233,7 +234,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         BeginSession(nowMs, isInitiator: true, shouldPrint: true, isAutoQuery: !isManual);
 
         if (isManual)
-            _chatGui.Print(_localization.Translate("waymark_peers.started")); // 已发起标点同款查询
+            HostChatFormatter.Print(_chatGui, _localization.Translate("waymark_peers.started")); // 已发起标点同款查询
 
         return true;
     }
@@ -433,9 +434,113 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         _sessionPeers.Add(entry);
     }
 
+    /// <summary>格式化当前副本查询结果汇总（含每位检测到的同队 AE 用户的职业与角色名；多名时换行逐行展示）。</summary>
+    public string FormatResultSummary(WaymarkPeerQueryResult result)
+    {
+        if (result.Peers.Count == 0)
+            return _localization.Translate("waymark_peers.result_summary", 0);
+
+        if (result.Peers.Count == 1)
+            return _localization.Translate("waymark_peers.result_summary_with_peers", 1, result.Peers[0].DisplayName);
+
+        var peerLines = string.Join('\n', result.Peers.Select(static peer => $"- {peer.DisplayName}"));
+        return _localization.Translate("waymark_peers.result_summary_multiline", result.Peers.Count, peerLines);
+    }
+
+    /// <summary>构造带原生职业图标的聊天栏富文本正文。</summary>
+    internal SeString FormatResultChatBody(WaymarkPeerQueryResult result)
+    {
+        var builder = new SeStringBuilder();
+        if (result.Peers.Count == 0)
+        {
+            builder.AddText(_localization.Translate("waymark_peers.result_summary", 0));
+            return builder.Build();
+        }
+
+        if (result.Peers.Count == 1)
+        {
+            builder.AddText(_localization.Translate("waymark_peers.result_summary_inline_prefix", 1));
+            AppendPeerRich(builder, result.Peers[0]);
+            return builder.Build();
+        }
+
+        builder.AddText(_localization.Translate("waymark_peers.result_summary_header", result.Peers.Count));
+        for (var i = 0; i < result.Peers.Count; i++)
+        {
+            builder.AddText("\n- ");
+            AppendPeerRich(builder, result.Peers[i]);
+        }
+
+        return builder.Build();
+    }
+
+    /// <summary>将职业行号映射为聊天栏可用的 <see cref="BitmapFontIcon"/> 职业图标。</summary>
+    internal static bool TryGetJobBitmapFontIcon(uint jobRowId, out BitmapFontIcon icon)
+    {
+        icon = (JobId)jobRowId switch
+        {
+            JobId.Gladiator => BitmapFontIcon.Gladiator,
+            JobId.Pugilist => BitmapFontIcon.Pugilist,
+            JobId.Marauder => BitmapFontIcon.Marauder,
+            JobId.Lancer => BitmapFontIcon.Lancer,
+            JobId.Archer => BitmapFontIcon.Archer,
+            JobId.Conjurer => BitmapFontIcon.Conjurer,
+            JobId.Thaumaturge => BitmapFontIcon.Thaumaturge,
+            JobId.Carpenter => BitmapFontIcon.Carpenter,
+            JobId.Blacksmith => BitmapFontIcon.Blacksmith,
+            JobId.Armorer => BitmapFontIcon.Armorer,
+            JobId.Goldsmith => BitmapFontIcon.Goldsmith,
+            JobId.Leatherworker => BitmapFontIcon.Leatherworker,
+            JobId.Weaver => BitmapFontIcon.Weaver,
+            JobId.Alchemist => BitmapFontIcon.Alchemist,
+            JobId.Culinarian => BitmapFontIcon.Culinarian,
+            JobId.Miner => BitmapFontIcon.Miner,
+            JobId.Botanist => BitmapFontIcon.Botanist,
+            JobId.Fisher => BitmapFontIcon.Fisher,
+            JobId.Paladin => BitmapFontIcon.Paladin,
+            JobId.Monk => BitmapFontIcon.Monk,
+            JobId.Warrior => BitmapFontIcon.Warrior,
+            JobId.Dragoon => BitmapFontIcon.Dragoon,
+            JobId.Bard => BitmapFontIcon.Bard,
+            JobId.WhiteMage => BitmapFontIcon.WhiteMage,
+            JobId.BlackMage => BitmapFontIcon.BlackMage,
+            JobId.Arcanist => BitmapFontIcon.Arcanist,
+            JobId.Summoner => BitmapFontIcon.Summoner,
+            JobId.Scholar => BitmapFontIcon.Scholar,
+            JobId.Rogue => BitmapFontIcon.Rogue,
+            JobId.Ninja => BitmapFontIcon.Ninja,
+            JobId.Machinist => BitmapFontIcon.Machinist,
+            JobId.DarkKnight => BitmapFontIcon.DarkKnight,
+            JobId.Astrologian => BitmapFontIcon.Astrologian,
+            JobId.Samurai => BitmapFontIcon.Samurai,
+            JobId.RedMage => BitmapFontIcon.RedMage,
+            JobId.BlueMage => BitmapFontIcon.BlueMage,
+            JobId.Gunbreaker => BitmapFontIcon.Gunbreaker,
+            JobId.Dancer => BitmapFontIcon.Dancer,
+            JobId.Reaper => BitmapFontIcon.Reaper,
+            JobId.Sage => BitmapFontIcon.Sage,
+            JobId.Viper => BitmapFontIcon.Viper,
+            JobId.Pictomancer => BitmapFontIcon.Pictomancer,
+            JobId.Beastmaster => BitmapFontIcon.Beastmaster,
+            _ => BitmapFontIcon.None,
+        };
+        return icon != BitmapFontIcon.None;
+    }
+
+    private static void AppendPeerRich(SeStringBuilder builder, WaymarkPeerEntry peer)
+    {
+        if (TryGetJobBitmapFontIcon(peer.JobRowId, out var icon) && !string.IsNullOrWhiteSpace(peer.Name))
+        {
+            builder.AddIcon(icon).AddText(" ").AddText(peer.Name);
+            return;
+        }
+
+        builder.AddText(peer.DisplayName);
+    }
+
     private void PrintResultToChat(WaymarkPeerQueryResult result)
     {
-        _chatGui.Print(_localization.Translate("waymark_peers.result_summary", result.Peers.Count)); // 队伍中共有{0}名AE用户与你一同战斗
+        HostChatFormatter.Print(_chatGui, FormatResultChatBody(result)); // 队伍中共有{0}名AE用户与你一同战斗
     }
 
     private bool TryValidateEnvironment(out string errorKey)
@@ -481,7 +586,12 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         {
             if (member is not { EntityId: > 0 and not 0xE0000000 and var id })
                 continue;
-            AddMemberIfMissing(members, id, member.Name.TextValue, member.ClassJob.RowId);
+            AddMemberIfMissing(
+                members,
+                id,
+                member.Name.TextValue,
+                member.ClassJob.RowId,
+                member.ClassJob.ValueNullable?.Name.ToString());
         }
 
         var localId = GetLocalEntityId();
@@ -490,13 +600,19 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
             var local = _objectTable.LocalPlayer;
             var localName = _client.LocalPlayer?.Name ?? local?.Name.TextValue ?? string.Empty;
             var localJob = local?.ClassJob.RowId ?? (uint?)_client.LocalPlayer?.ClassJobId ?? 0u;
-            AddMemberIfMissing(members, localId, localName, localJob);
+            var localJobName = local?.ClassJob.ValueNullable?.Name.ToString();
+            AddMemberIfMissing(members, localId, localName, localJob, localJobName);
         }
 
         return members;
     }
 
-    private static void AddMemberIfMissing(List<PartyRosterMember> members, uint entityId, string name, uint jobRowId)
+    private static void AddMemberIfMissing(
+        List<PartyRosterMember> members,
+        uint entityId,
+        string name,
+        uint jobRowId,
+        string? jobName)
     {
         for (var i = 0; i < members.Count; i++)
         {
@@ -504,7 +620,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
                 return;
         }
 
-        members.Add(new PartyRosterMember(entityId, name, jobRowId));
+        members.Add(new PartyRosterMember(entityId, name, jobRowId, jobName));
     }
 
     private static bool TryBuildShiftedSlots(List<PartyRosterMember> roster, Span<uint> shiftedSlots)
@@ -520,7 +636,7 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
         var entityId = (uint)packet.SlotIndex < IMemApiFieldMarkers.SlotCount ? shiftedSlots[packet.SlotIndex] : 0u;
         var member = FindMember(roster, entityId);
         var displayName = FormatMemberName(member);
-        return new WaymarkPeerEntry(entityId, displayName);
+        return new WaymarkPeerEntry(entityId, displayName, member?.JobRowId ?? 0u, member?.Name ?? string.Empty);
     }
 
     private string FormatMemberName(PartyRosterMember? member)
@@ -529,6 +645,9 @@ internal sealed class WaymarkPeerDiscoveryService : IFrameworkUpdate
             return _localization.Translate("waymark_peers.unknown_player"); // 未知队友
 
         var m = member.Value;
+        if (!string.IsNullOrWhiteSpace(m.JobName))
+            return $"[{m.JobName}] {m.Name}";
+
         var job = (JobId)m.JobRowId;
         if (m.JobRowId != 0 && Enum.IsDefined(job))
             return $"[{job}] {m.Name}";

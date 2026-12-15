@@ -561,5 +561,9 @@
   "waymark_peers.err_cooldown": "Query is on cooldown; retry in {0}s.",
   "waymark_peers.err_place_failed": "Failed to start query (check permissions or area restrictions).",
   "waymark_peers.result_summary": "There are {0} AE user(s) fighting alongside you in the party.",
+  "waymark_peers.result_summary_with_peers": "There are {0} AE user(s) fighting alongside you in the party: {1}",
+  "waymark_peers.result_summary_multiline": "There are {0} AE user(s) fighting alongside you in the party:\n{1}",
+  "waymark_peers.result_summary_header": "There are {0} AE user(s) fighting alongside you in the party:",
+  "waymark_peers.result_summary_inline_prefix": "There are {0} AE user(s) fighting alongside you in the party: ",
   "waymark_peers.unknown_player": "Unknown player"
 }
