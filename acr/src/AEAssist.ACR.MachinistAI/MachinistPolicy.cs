@@ -216,23 +216,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (window.PrePullOpenMs is > 0 || !TryReadLevel(frame, out _))
             return ResolverResult.NoDecision;
 
-        var autoInterrupt = SettingQuery.ReadBoolOrDefault(context, MachinistSettings.AutoInterrupt, true);
         var hasAttack = TryReadAttackContext(frame, out var attack);
         if (!hasAttack)
-        {
-            if (!autoInterrupt)
-                return ResolverResult.NoDecision;
-
-            var interruptOnlyCtx = new MachinistOgcdContext(
-                frame, autoInterrupt: true, hasAttack: false, default, default, default, default,
-                saveBurst: false, wildfireBossOnly: false, saveDyingTrash: false, burst: false,
-                overheated: false, freeHeat: false, fullMetal: false, canHeat: false, wildfireUp: false,
-                canSummon: false, summonNow: false, preventBatteryOvercap: false, battery: 0,
-                nextGcd: null, pairWithWildfire: false, heatDeadlineMs: 0, comboDuringHeat: false,
-                standaloneHeat: false, needsChargeDrain: false, nextHeatGcd: null, canReassemble: false,
-                firstCharge: null, secondCharge: null, firstReady: false, secondReady: false);
-            return MachinistOgcdRules.Evaluate(in interruptOnlyCtx, out ruleId);
-        }
+            return ResolverResult.NoDecision;
 
         var strategy = CreateStrategyContext(frame, in attack);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, MachinistSettings.DungeonSaveBurst, true);
@@ -361,7 +347,6 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
         var ogcdCtx = new MachinistOgcdContext(
             frame,
-            autoInterrupt,
             hasAttack: true,
             in attack,
             in coverage,

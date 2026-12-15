@@ -237,10 +237,10 @@ public sealed class FrameworkActionTests
     }
 
     [Theory]
-    [InlineData(JobId.Machinist, JobRole.RangedDps, 24, true, false, HeadGraze, "host.action.head-graze")]
-    [InlineData(JobId.Warrior, JobRole.Tank, 18, false, true, Interject, "host.action.interject")]
+    [InlineData(JobId.Machinist, JobRole.RangedDps, 24, HeadGraze, "host.action.head-graze")]
+    [InlineData(JobId.Warrior, JobRole.Tank, 18, Interject, "host.action.interject")]
     public void UsesTheRoleInterruptOnTheCurrentTargetWithoutARotation(JobId job, JobRole role, byte syncedLevel,
-        bool autoHeadGraze, bool autoInterject, uint expectedAction, string expectedKey)
+        uint expectedAction, string expectedKey)
     {
         var world = InterruptWorld(CastingEnemy(20, 1_200));
         world.SetPlayer(world.Player with { Job = job, Role = role });
@@ -249,7 +249,7 @@ public sealed class FrameworkActionTests
 
         var attempt = Assert.Single(Run(world, new()
         {
-            IsEnabled = true, AutoHeadGraze = autoHeadGraze, AutoInterject = autoInterject
+            IsEnabled = true, AutoInterrupt = true
         }));
 
         Assert.Equal(expectedAction, attempt.ActualId);
@@ -270,7 +270,7 @@ public sealed class FrameworkActionTests
     [InlineData(true, true, false, 24, true, false, true, false, 1_200L)]
     [InlineData(true, true, false, 24, true, false, true, null, 1_200L)]
     [InlineData(true, true, false, 24, true, false, true, true, 0L)]
-    public void SkipsInterruptWhenTheActionOrCastIsIneligible(bool autoHeadGraze, bool enabled, bool paused,
+    public void SkipsInterruptWhenTheActionOrCastIsIneligible(bool autoInterrupt, bool enabled, bool paused,
         byte syncedLevel, bool inCombat, bool pvp, bool ready, bool? interruptible, long remainingMs)
     {
         var enemy = CastingEnemy(20, remainingMs);
@@ -280,25 +280,171 @@ public sealed class FrameworkActionTests
         if (!ready)
             world.PutOnRecast(HeadGraze, 0);
 
-        Assert.Empty(Run(world, new() { IsEnabled = enabled, AutoHeadGraze = autoHeadGraze, AutoInterject = true }, paused));
+        Assert.Empty(Run(world, new() { IsEnabled = enabled, AutoInterrupt = autoInterrupt }, paused));
         Assert.Equal(0, world.ActionRequests);
     }
 
     [Fact]
-    public void InterruptsTheEarliestReachableEngagedEnemyWithoutSwitchingTargets()
+    public void InterruptsCurrentTargetFirstThenFallsBackToEarliestReachableEngagedEnemy()
     {
-        var world = InterruptWorld(CastingEnemy(20, 400, distance: 30), CastingEnemy(21, 600),
-            CastingEnemy(22, 800), CastingEnemy(23, 1_200), CastingEnemy(24, 2_000));
-        world.SetCurrentTarget(20);
-        world.SetEnemyList([21, 23, 24]);
-        world.DeclareLineOfSightBlocked(21, true);
+        // 当前目标（20）在射程内且可打断时，即使其余敌人（21）剩余读条更短，也优先打断当前目标。
+        var worldPreferCurrent = InterruptWorld(CastingEnemy(20, 2_000, distance: 10), CastingEnemy(21, 600, distance: 5));
+        worldPreferCurrent.SetCurrentTarget(20);
+        worldPreferCurrent.SetEnemyList([20, 21]);
 
-        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoHeadGraze = true }));
+        var currentAttempt = Assert.Single(Run(worldPreferCurrent, new() { IsEnabled = true, AutoInterrupt = true }));
+        Assert.Equal(HeadGraze, currentAttempt.ActualId);
+        Assert.Equal(20UL, currentAttempt.TargetObjectId);
+        Assert.Equal(20UL, worldPreferCurrent.CurrentTargetObjectId);
+
+        // 当前目标超距时回退到射程内、视线可达且剩余读条最短的敌对目标。
+        var worldFallback = InterruptWorld(CastingEnemy(20, 400, distance: 30), CastingEnemy(21, 600),
+            CastingEnemy(22, 800), CastingEnemy(23, 1_200), CastingEnemy(24, 2_000));
+        worldFallback.SetCurrentTarget(20);
+        worldFallback.SetEnemyList([21, 23, 24]);
+        worldFallback.DeclareLineOfSightBlocked(21, true);
+
+        var attempt = Assert.Single(Run(worldFallback, new() { IsEnabled = true, AutoInterrupt = true }));
 
         Assert.Equal(HeadGraze, attempt.ActualId);
         Assert.Equal(23UL, attempt.TargetObjectId);
         Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
-        Assert.Equal(20UL, world.CurrentTargetObjectId);
+        Assert.Equal(20UL, worldFallback.CurrentTargetObjectId);
+    }
+
+    [Theory]
+    [InlineData(JobId.Paladin, JobRole.Tank, 1175u, false, Interject)]
+    [InlineData(JobId.Machinist, JobRole.RangedDps, 1205u, false, HeadGraze)]
+    [InlineData(JobId.Dancer, JobRole.RangedDps, 1818u, false, HeadGraze)]
+    [InlineData(JobId.Dancer, JobRole.RangedDps, 1819u, false, HeadGraze)]
+    [InlineData(JobId.Dancer, JobRole.RangedDps, 1827u, false, HeadGraze)]
+    [InlineData(JobId.Dancer, JobRole.RangedDps, 0u, true, HeadGraze)]
+    public void SkipsInterruptDuringJobChannelOrDanceProtectionAndResumesAfterCleared(
+        JobId job, JobRole role, uint statusId, bool isDancing, uint expectedActionId)
+    {
+        var world = InterruptWorld(CastingEnemy(20, 2_000, distance: 2));
+        world.SetPlayer(world.Player with { Job = job, Role = role });
+        world.SetCurrentTarget(20);
+        if (statusId != 0)
+            world.SetStatuses([new(world.Player.ObjectId, statusId, world.Player.ObjectId, 5_000, 1)]);
+        if (isDancing)
+            world.TryWriteCustomGaugeField(3, 1); // DancerGaugeModel.IsDancingSlot
+
+        Assert.Empty(Run(world, new() { IsEnabled = true, AutoInterrupt = true }, frameCount: 3));
+
+        world.SetStatuses([]);
+        if (isDancing)
+            world.TryWriteCustomGaugeField(3, 0);
+
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoInterrupt = true }, frameCount: 3));
+        Assert.Equal(expectedActionId, attempt.ActualId);
+    }
+
+    [Fact]
+    public async Task FrameworkInterruptSupportsTimelineAndBindingDispatcherControl()
+    {
+        var world = InterruptWorld(CastingEnemy(20, 2_000, distance: 5));
+        world.SetCurrentTarget(20);
+
+        var services = new ServiceCollection();
+        services.AddSingleton<IDalamudHost>(new MockDalamudHost(world));
+        ServiceRegistrar.Register(services);
+        SimulatorEnvironment.Apply(services, world);
+        services.AddSingleton(DispatchProxyStub.Create<ICombatHotkeyInput>((method, args) =>
+            method.Name == nameof(ICombatHotkeyInput.Capture)
+                ? new HostInputState(true, false, (bool)args![0]!, (bool)args[1]!, new HashSet<int>(), false, false, false)
+                : DispatchProxyStub.Default(method.ReturnType)));
+        services.AddSingleton(new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoInterrupt = true },
+        });
+
+        using var provider = services.BuildServiceProvider();
+        var routine = provider.GetRequiredService<CombatRoutineService>();
+        var hotkeys = provider.GetRequiredService<CombatRoutineHotkeys>();
+        var timeline = provider.GetRequiredService<TimelineInterpreter>();
+        var dispatcher = provider.GetRequiredService<IBindingDispatcher>();
+        var ui = provider.GetRequiredService<IRotationUiService>();
+
+        var sessionKey = PackageSessionKey.Create("pkg.int");
+        var identity = new RotationIdentity(new PackageId("pkg.int"), new RotationId("rot.int"));
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, static () => { });
+        var metadata = new RotationMetadata(identity, "int-test", "test", [JobId.Machinist], 1, 100, "Combat");
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, new RotationFactStore([], timeline));
+        var tempUiDir = Path.Combine(Path.GetTempPath(), "ae4-int-" + Guid.NewGuid().ToString("N"));
+        var uiSession = ui.CreateSession(identity, sessionKey, tempUiDir, RotationUi.Empty, new HashSet<string>());
+        var loaded = new LoadedRotation("pkg.int", "pkg.int.dll", proxy, uiSession, identity, sessionKey);
+        try
+        {
+            ui.SetCurrent(uiSession);
+            ((ICombatRoutineHost)routine).SetCurrentRotation(loaded);
+
+            Assert.True(dispatcher.Dispatch(new Binding(BindingKind.Mutation, FrameworkInterrupt.Disable), sessionKey).Accepted);
+            Assert.False(routine.IsAutoInterruptEnabled);
+            world.Advance(100);
+            routine.ProcessFrame(hotkeys, timeline, dispatcher);
+            Assert.Empty(routine.Snapshot.Attempts);
+
+            Assert.True(dispatcher.Dispatch(new Binding(BindingKind.Mutation, FrameworkInterrupt.Enable), sessionKey).Accepted);
+            Assert.True(routine.IsAutoInterruptEnabled);
+
+            var tempTimelines = Path.Combine(Path.GetTempPath(), "ae4-int-tl-" + Guid.NewGuid().ToString("N"));
+            var defaultDir = Path.Combine(tempTimelines, "default");
+            Directory.CreateDirectory(defaultDir);
+            try
+            {
+                // 通过时间轴下发 interrupt.off，本轮内抑制宿主自动打断，且不覆盖用户持久化开关；随后由 interrupt.on 恢复。
+                var tlPath = Path.Combine(defaultDir, "interrupt.json");
+                File.WriteAllText(tlPath, """
+                    {
+                      "schemaVersion": 4,
+                      "acrId": "rot.int",
+                      "variables": [],
+                      "root": {
+                        "kind": "sequence",
+                        "children": [
+                          { "kind": "action", "actions": [ { "kind": "setting", "mutationKey": "interrupt.off" } ] },
+                          { "kind": "delay", "durationMs": 200 },
+                          { "kind": "action", "actions": [ { "kind": "setting", "mutationKey": "interrupt.on" } ] }
+                        ]
+                      }
+                    }
+                    """);
+                routine.SetTimelinesDirectory(tempTimelines);
+
+                world.Advance(100);
+                routine.ProcessFrame(hotkeys, timeline, dispatcher);
+                Assert.Equal(EncounterTimelineLoadOutcome.Loaded, routine.TimelineStatus.LoadOutcome);
+                Assert.True(routine.IsAutoInterruptEnabled);
+                Assert.Empty(routine.Snapshot.Attempts);
+
+                world.Advance(250);
+                routine.ProcessFrame(hotkeys, timeline, dispatcher);
+                var attempt = Assert.Single(routine.Snapshot.Attempts);
+                Assert.Equal(HeadGraze, attempt.ActualId);
+            }
+            finally
+            {
+                if (Directory.Exists(tempTimelines))
+                    Directory.Delete(tempTimelines, recursive: true);
+            }
+        }
+        finally
+        {
+            ((ICombatRoutineHost)routine).SetCurrentRotation(null);
+            ui.SetCurrent(null);
+            await uiSession.DisposeAsync();
+            if (Directory.Exists(tempUiDir))
+                Directory.Delete(tempUiDir, recursive: true);
+        }
     }
 
     [Theory]

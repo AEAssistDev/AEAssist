@@ -1878,7 +1878,7 @@ public sealed class MachinistCombatRunTests
     }
 
     [Fact]
-    public void AutoInterruptHeadGrazeAndUtilInterruptCommandRespectSettingAndTargetability()
+    public void UtilInterruptCommandFiresHeadGrazeOnInterruptibleTargetAndRejectsNonInterruptible()
     {
         var frozen = LoadFrozenMachinistRotation();
         var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
@@ -1902,19 +1902,12 @@ public sealed class MachinistCombatRunTests
             e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
 
         ResolverResult defaultOgcd = ResolverResult.NoDecision;
-        ResolverResult disabledOgcd = ResolverResult.NoDecision;
         NamedCommandResult commandOk = NamedCommandResult.Rejected;
         NamedCommandResult commandRejected = NamedCommandResult.Rejected;
         Assert.True(publisher.TryPublish(frame =>
         {
             var framed = frame with { ExecutionWindow = OpenMachinistWindow() };
             defaultOgcd = ogcdHandler(framed, new ResolverContext(1, default));
-
-            var disabledCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-            {
-                ["auto-interrupt"] = SettingValue.FromBool(false),
-            });
-            disabledOgcd = ogcdHandler(framed, disabledCtx);
 
             commandOk = frozen.CommandHandlers["util.interrupt"](framed, new NamedCommandContext(1, default));
             var nonInterruptible = framed with
@@ -1928,11 +1921,7 @@ public sealed class MachinistCombatRunTests
             commandRejected = frozen.CommandHandlers["util.interrupt"](nonInterruptible, new NamedCommandContext(1, default));
         }));
 
-        Assert.Equal(ResolverOutcome.Execute, defaultOgcd.Outcome);
-        Assert.Equal("head-graze", defaultOgcd.Intent.ActionKey.Value);
-        Assert.Equal(ActionTarget.ForObjectId(DummyId), defaultOgcd.Intent.Target);
-
-        Assert.NotEqual("head-graze", disabledOgcd.Intent.ActionKey.Value);
+        Assert.NotEqual("head-graze", defaultOgcd.Intent.ActionKey.Value);
 
         Assert.Equal(NamedCommandOutcome.Execute, commandOk.Outcome);
         Assert.Equal("head-graze", commandOk.Intent.ActionKey.Value);
@@ -2018,7 +2007,7 @@ public sealed class MachinistCombatRunTests
     }
 
     [Fact]
-    public void UiDeclaresPresetsAutoInterruptOverlayControlAndKeepsWildfireBossOnlyPrivate()
+    public void UiDeclaresPresetsOverlayControlsAndKeepsWildfireBossOnlyPrivate()
     {
         var frozen = LoadFrozenMachinistRotation();
         Assert.NotNull(frozen.Ui);
@@ -2027,7 +2016,7 @@ public sealed class MachinistCombatRunTests
         Assert.Contains(ui.Presets, static p => p.Key == "preset.high_end");
         Assert.Contains(ui.Presets, static p => p.Key == "preset.dungeon");
         var controlsPane = Assert.Single(ui.Panes, static p => p.Key == "controls");
-        Assert.Contains("auto-interrupt", controlsPane.ItemKeys);
+        Assert.DoesNotContain("auto-interrupt", controlsPane.ItemKeys);
         Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
         Assert.DoesNotContain("wildfire-boss-only", ui.Panes.SelectMany(static p => p.ItemKeys));
         Assert.True(frozen.CommandHandlers.ContainsKey("util.interrupt"));

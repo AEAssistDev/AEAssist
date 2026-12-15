@@ -30,6 +30,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     private string? _explicitTimelinesDirectory;
     private bool _timelineHoldsBurst;
     private bool _scopeHoldsBurst;
+    private bool _timelineHoldsInterrupt;
     private PackageSessionKey _timelineOwner;
     private uint _lastTerritoryId;
     private TimelinePublication? _activeTimeline;
@@ -79,6 +80,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     public int CandidateCount => _timelineCandidates.Count;
     public string? ActiveTimelineName => _activeTimelineName;
     public bool HoldsBurst => _timelineHoldsBurst || _scopeHoldsBurst;
+    public bool HoldsInterrupt => _timelineHoldsInterrupt;
     internal TimelineSchedule? CurrentSchedule => _activeTimeline?.Schedule;
     internal TimelinePhaseState CurrentPhaseState => _lastObservedPhaseState;
 
@@ -150,6 +152,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
             DisposeTimelineScript();
             _timelineHoldsBurst = false;
             _scopeHoldsBurst = false;
+            _timelineHoldsInterrupt = false;
             _lastTerritoryId = frame.Header.TerritoryId;
             _timelineOwner = active.SessionKey;
             _appliedTimelineOverride = _timelineOverride;
@@ -199,6 +202,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         if (timeline.RunGeneration != run || timeline.RunGeneration != _lastObservedRunGeneration)
         {
             _timelineHoldsBurst = false;
+            _timelineHoldsInterrupt = false;
             _lastObservedRunGeneration = timeline.RunGeneration;
             _lastTrackedPhaseId = null;
             _scriptTripRecorded = false;
@@ -225,7 +229,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         {
             if (action is SettingMutationAction mutation)
             {
-                if (!ApplyTimelineBurstMutation(mutation.MutationKey))
+                if (!ApplyTimelineFrameworkMutation(mutation.MutationKey))
                     active.Ui.ApplyMutation(mutation.MutationKey);
                 _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "mutation", mutation.MutationKey);
                 continue;
@@ -266,6 +270,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         _timelineOwner = default;
         _timelineHoldsBurst = false;
         _scopeHoldsBurst = false;
+        _timelineHoldsInterrupt = false;
         _timelineReloadRequested = false;
         _appliedTimelineOverride = null;
         _timelineOverride = null;
@@ -341,7 +346,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
             }
             return;
         }
-        if (declared.Binding.Kind == BindingKind.Mutation && ApplyTimelineBurstMutation(declared.Binding.Name))
+        if (declared.Binding.Kind == BindingKind.Mutation && ApplyTimelineFrameworkMutation(declared.Binding.Name))
         {
             _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "hotkey", declared.Key);
             return;
@@ -361,7 +366,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         for (var i = 0; i < pendingMutations.Count; i++)
         {
             var key = pendingMutations[i];
-            if (!ApplyTimelineBurstMutation(key))
+            if (!ApplyTimelineFrameworkMutation(key))
                 active.Ui.ApplyMutation(key);
             _recapTracker.RecordActionDispatched(combatElapsedMs, phaseId, "mutation", key);
         }
@@ -384,13 +389,22 @@ public sealed class TimelineSessionCoordinator : IDisposable
         scriptHost.ClearBufferedOutputs();
     }
 
-    // 时间轴只能在当前一轮内暂缓爆发；全局开关始终拥有最终决定权。
-    private bool ApplyTimelineBurstMutation(string key)
+    // 时间轴只能在当前一轮内暂缓爆发或抑制自动打断；全局开关始终拥有最终决定权。
+    private bool ApplyTimelineFrameworkMutation(string key)
     {
-        if (!FrameworkBurst.IsMutation(key))
-            return false;
-        _timelineHoldsBurst = key == FrameworkBurst.Disable;
-        return true;
+        if (FrameworkBurst.IsMutation(key))
+        {
+            _timelineHoldsBurst = key == FrameworkBurst.Disable;
+            return true;
+        }
+
+        if (FrameworkInterrupt.IsMutation(key))
+        {
+            _timelineHoldsInterrupt = key == FrameworkInterrupt.Disable;
+            return true;
+        }
+
+        return false;
     }
 
     private TimelinePublication? ResolveActiveTimeline(
@@ -405,6 +419,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
         var mutationKeys = (rotation.Ui.Definition.Mutations ?? []).Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
         mutationKeys.Add(FrameworkBurst.Enable);
         mutationKeys.Add(FrameworkBurst.Disable);
+        mutationKeys.Add(FrameworkInterrupt.Enable);
+        mutationKeys.Add(FrameworkInterrupt.Disable);
         // 没有 plan 名的白名单：外部数据不得命名 plan，时间轴影响 plan 激活只能靠写偏好（mutation）。
         var commandNames = rotation.Rotation.NamedCommands.Select(c => c.Name).ToHashSet(StringComparer.Ordinal);
         var hotkeyKeys = rotation.Ui.Definition.Hotkeys.Select(h => h.Key).ToHashSet(StringComparer.Ordinal);
@@ -609,6 +625,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
         DisposeTimelineScriptHostOnly();
         _timelineHoldsBurst = false;
         _scopeHoldsBurst = false;
+        _timelineHoldsInterrupt = false;
         _activeTimeline = null;
         _activeTimelineName = null;
         _lastTimelineOutcome = failureOutcome;

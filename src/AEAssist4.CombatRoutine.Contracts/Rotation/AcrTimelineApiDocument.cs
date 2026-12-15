@@ -171,6 +171,12 @@ public sealed record AcrTimelineApiDocument(
         mutationMap.TryAdd(
             FrameworkBurst.Disable,
             new AcrTimelineApiMutation(FrameworkBurst.Disable, "framework.burst", SettingValueKind.Bool, "false", "Suppress automatic burst actions."));
+        mutationMap.TryAdd(
+            FrameworkInterrupt.Enable,
+            new AcrTimelineApiMutation(FrameworkInterrupt.Enable, "framework.interrupt", SettingValueKind.Bool, "true", "Enable automatic interrupt actions."));
+        mutationMap.TryAdd(
+            FrameworkInterrupt.Disable,
+            new AcrTimelineApiMutation(FrameworkInterrupt.Disable, "framework.interrupt", SettingValueKind.Bool, "false", "Suppress automatic interrupt actions."));
 
         var mutationDocs = mutationMap.Values
             .OrderBy(static m => m.Key, StringComparer.Ordinal)

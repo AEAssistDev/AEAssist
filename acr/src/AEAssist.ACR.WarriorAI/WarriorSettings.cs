@@ -10,7 +10,6 @@ internal static class WarriorSettings
     public const string AutoPull = "auto-pull";
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
-    public const string AutoInterrupt = "auto-interrupt";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HoldOnslaughtWhileMoving = "hold-onslaught-moving";
     private const string ShirkOtherTank = "shirk-other-tank";
@@ -19,7 +18,6 @@ internal static class WarriorSettings
     public const string MutAutoPullOff = "mut.auto_pull.off";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
-    public const string MutAutoInterruptOn = "mut.auto_interrupt.on";
     public const string MutHoldOnslaughtMovingOn = "mut.hold_onslaught_moving.on";
     public const string MutPotionOff = "mut.potion.off";
 
@@ -60,14 +58,6 @@ internal static class WarriorSettings
                 descriptionKey: "ai.war.potion_hint",
                 includeInOverlay: true)
             .AddToggle(
-                AutoInterrupt,
-                "ai.war.auto_interrupt", // 自动打断可打断读条（插言）
-                "ai.war.short.auto_interrupt", // 自动打断
-                defaultValue: true,
-                sectionKey: "ai.war.section.combat", // 战斗控制
-                descriptionKey: "ai.war.auto_interrupt_hint",
-                includeInOverlay: true)
-            .AddToggle(
                 DungeonSaveBurst,
                 "ai.war.dungeon_save_burst", // 四人本残血波次保留爆发
                 "ai.war.short.dungeon_save_burst", // 道中留爆发
@@ -99,20 +89,17 @@ internal static class WarriorSettings
                 DungeonSaveBurst,
                 "Save burst on dying dungeon packs",
                 "Spend burst normally without dungeon trash hold")
-            .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Interject on interruptible casts")
             .AddMutation(MutHoldOnslaughtMovingOn, HoldOnslaughtWhileMoving, SettingValue.FromBool(true), "Hold Onslaught and non-expiring Primal Rend while moving")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(
                 PresetHighEnd,
                 MutAutoPullOff,
                 MutDungeonSaveBurstOff,
-                MutAutoInterruptOn,
                 MutHoldOnslaughtMovingOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPullOn,
                 MutDungeonSaveBurstOn,
-                MutAutoInterruptOn,
                 MutPotionOff)
             .AddChangelog(
                 "4.2.0",

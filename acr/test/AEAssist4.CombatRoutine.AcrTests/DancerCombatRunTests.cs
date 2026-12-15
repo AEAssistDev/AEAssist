@@ -844,7 +844,8 @@ public sealed class DancerCombatRunTests
             var ogcdKey = rotation.ResolverRegistrations.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
 
             var controlsPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Controls);
-            Assert.Contains("auto-interrupt", controlsPane.ItemKeys);
+            Assert.DoesNotContain("auto-interrupt", controlsPane.ItemKeys);
+            Assert.Contains("host.combat.auto-interrupt", controlsPane.ItemKeys);
 
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
@@ -854,38 +855,22 @@ public sealed class DancerCombatRunTests
             Assert.True(loaded.Ui.ContractSettings["countdown-pull"].Bool);
             Assert.False(loaded.Ui.ContractSettings["auto-pre-dance"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-interrupt"].Bool);
 
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pre-dance"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-interrupt"].Bool);
 
             combat.IsEnabled = true;
             world.Advance(100);
             host.MockFramework.TriggerFrame();
             var frame = combat.Snapshot.LastFrame with { ExecutionWindow = OpenDancerWindow() };
 
-            rotation.SettingsValues = null;
-            var defaultInterrupt = rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch);
-            Assert.Equal(ResolverOutcome.Execute, defaultInterrupt.Outcome);
-            Assert.Equal("head-graze", defaultInterrupt.Intent.ActionKey.Value);
-            Assert.Equal(HeadGrazeId, DancerActions.HeadGraze.CanonicalId);
-            Assert.Equal(ActionTarget.ForObjectId(Enemy), defaultInterrupt.Intent.Target);
-
-            // 跳舞期间不打断舞步。
-            var dancingFrame = frame with
-            {
-                JobGauge = new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(0, 0, 1, true, DancerJobFacts.EmboiteId) }
-            };
-            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(dancingFrame, ogcdKey, combat.Snapshot.Epoch).Outcome);
-
-            // 关闭开关时不自动打断，但手动 util.interrupt 命令仍可执行并在不可打断时拒绝。
-            Assert.True(loaded.Ui.SetControl("auto-interrupt", SettingValue.FromBool(false)));
-            loaded.Ui.PublishFrame();
-            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            // 自动打断统一由宿主共通技能接管，ACR 自身 oGCD 不再重复发出伤头；手动 util.interrupt 命令仍可执行并在不可打断时拒绝。
             Assert.NotEqual("head-graze", rotation.Resolve(frame, ogcdKey, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+            Assert.True(combat.IsAutoInterruptEnabled);
+            combat.IsAutoInterruptEnabled = false;
+            Assert.False(combat.IsAutoInterruptEnabled);
 
             var cmdOk = rotation.InvokeNamedCommand(frame, "util.interrupt", combat.Snapshot.Epoch);
             Assert.Equal(NamedCommandOutcome.Execute, cmdOk.Outcome);

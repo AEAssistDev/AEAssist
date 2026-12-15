@@ -37,6 +37,15 @@ public enum IslandGlyph
 
     /// <summary>展开：朝右的尖角。</summary>
     ChevronRight,
+
+    /// <summary>GitHub 徽标。</summary>
+    GitHub,
+
+    /// <summary>Discord 徽标。</summary>
+    Discord,
+
+    /// <summary>外链箭头。</summary>
+    ExternalLink,
 }
 
 /// <summary>浮岛文字按钮的样式。</summary>
@@ -78,6 +87,8 @@ public static class IslandButton
     private const float IconRadius = 8f;
     private const float CheckMarkWidth = 10f;
     private const float ChevronWidth = 8f;
+    private const float LinkGlyphSide = 14f;
+    private const float LinkExternalSide = 11f;
     private const float InnerGap = 5f;
 
     /// <summary>纯函数：某种文字按钮的内边距与圆角（逻辑像素）。</summary>
@@ -119,6 +130,98 @@ public static class IslandButton
     /// <summary>按当前字体量出某个文字按钮的尺寸（屏幕像素），用于先算宽度再靠右排。</summary>
     public static Vector2 Measure(string label, IslandButtonKind kind, bool chevron = false)
         => ComputeSize(ImGui.CalcTextSize(UiText.VisibleSpan(label)), kind, chevron, ImGuiHelpers.GlobalScale);
+
+    /// <summary>纯函数：外链按钮的尺寸（<paramref name="textSize"/> 为屏幕像素）。</summary>
+    public static Vector2 ComputeLinkSize(Vector2 textSize, bool hasLeadingGlyph, bool showExternalArrow, float scale)
+    {
+        const float PadX = 12f;
+        const float PadY = 6f;
+        var extra = 0f;
+        if (hasLeadingGlyph)
+            extra += LinkGlyphSide + InnerGap + 2f;
+        if (showExternalArrow)
+            extra += InnerGap + LinkExternalSide;
+        return new Vector2(textSize.X + (PadX * 2f + extra) * scale, textSize.Y + PadY * 2f * scale);
+    }
+
+    /// <summary>按当前字体量出外链按钮的尺寸（屏幕像素）。</summary>
+    public static Vector2 MeasureLink(string label, bool hasLeadingGlyph = true, bool showExternalArrow = true)
+        => ComputeLinkSize(ImGui.CalcTextSize(UiText.VisibleSpan(label)), hasLeadingGlyph, showExternalArrow, ImGuiHelpers.GlobalScale);
+
+    /// <summary>
+    /// 画一个带矢量图标与可选外链箭头的浮岛链接按钮；返回本帧是否被点击。
+    /// 传 <paramref name="tintColor"/> 时在暗底上柔和染色并带微弱强调边框，适合品牌入口（如 Discord）。
+    /// </summary>
+    public static bool Link(string id, string label, IslandGlyph leadingGlyph, Vector4? tintColor = null,
+        bool showExternalArrow = true, float rowHeight = 0f)
+    {
+        var scale = ImGuiHelpers.GlobalScale;
+        var visible = UiText.VisibleSpan(label);
+        var textSize = ImGui.CalcTextSize(visible);
+        var size = ComputeLinkSize(textSize, hasLeadingGlyph: true, showExternalArrow, scale);
+
+        var pressed = ImGui.InvisibleButton(id, new Vector2(size.X, MathF.Max(size.Y, rowHeight)));
+        var itemMin = ImGui.GetItemRectMin();
+        var itemMax = ImGui.GetItemRectMax();
+        var hovered = ImGui.IsItemHovered();
+        var held = ImGui.IsItemActive();
+        if (hovered)
+            UiMouse.Hand();
+
+        var min = new Vector2(itemMin.X, MathF.Floor(itemMin.Y + (itemMax.Y - itemMin.Y - size.Y) * 0.5f));
+        var max = min + size;
+        var drawList = ImGui.GetWindowDrawList();
+        var itemId = ImGui.GetID(id);
+        var hover = UiAnim.Toggle(itemId, hovered);
+        var press = UiAnim.Toggle(itemId ^ 0x2545F491u, held, 0.06f);
+        if (pressed)
+            UiAnim.Kick(itemId);
+        var squash = MathF.Round((UiAnim.Bounce(itemId) * 2.5f - press) * scale);
+        var fillMin = min - new Vector2(squash, squash);
+        var fillMax = max + new Vector2(squash, squash);
+        var rounding = IconRadius * scale;
+        var line = MathF.Max(1f, scale);
+
+        var baseFill = tintColor is { } tint
+            ? UiColors.Mix(UiColors.IslandTile, tint with { W = 1f }, 0.24f)
+            : UiColors.IslandTile;
+        var hoverFill = tintColor is { } hoverTint
+            ? UiColors.Mix(UiColors.IslandTileHovered, hoverTint with { W = 1f }, 0.36f)
+            : UiColors.IslandTileHovered;
+        var fill = held
+            ? UiColors.Mix(hoverFill, UiColors.IslandSurface, 0.18f)
+            : UiColors.Mix(baseFill, hoverFill, hover);
+        var borderBase = tintColor is { } borderTint
+            ? UiColors.Mix(UiColors.IslandLine, borderTint with { W = 1f }, 0.45f)
+            : UiColors.IslandLine;
+        var borderHover = tintColor is { } activeTint ? activeTint with { W = 1f } : UiColors.Accent();
+        var border = UiColors.Mix(borderBase, borderHover, hover);
+
+        drawList.AddRectFilled(fillMin, fillMax, ImGui.GetColorU32(fill), rounding);
+        drawList.AddRect(fillMin, fillMax, ImGui.GetColorU32(border), rounding, ImDrawFlags.None, line);
+
+        var inkColor = ImGui.GetColorU32(UiColors.IslandText);
+        var mutedInk = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, hover));
+        var centerY = (min.Y + max.Y) * 0.5f;
+        var x = min.X + 12f * scale;
+
+        var leadingCenter = new Vector2(x + LinkGlyphSide * 0.5f * scale, centerY);
+        DrawGlyph(drawList, leadingGlyph, leadingCenter, scale * 0.92f, inkColor);
+        x += (LinkGlyphSide + InnerGap + 2f) * scale;
+
+        var textPos = new Vector2(MathF.Floor(x), MathF.Floor(centerY - textSize.Y * 0.5f));
+        UiFont.Text(drawList, textPos, inkColor, visible);
+
+        if (showExternalArrow)
+        {
+            var arrowCenter = new Vector2(textPos.X + textSize.X + (InnerGap + LinkExternalSide * 0.5f) * scale, centerY);
+            DrawGlyph(drawList, IslandGlyph.ExternalLink, arrowCenter, scale * 0.80f, mutedInk);
+        }
+
+        if (UiAutomationProbe.Enabled)
+            UiAutomationProbe.RecordLastItem(UiWidgetRole.Button, $"{label}{id}");
+        return pressed;
+    }
 
     /// <summary>
     /// 画一个图标按钮；返回本帧是否被点击。<paramref name="filled"/> 为 true 时带暗色底，否则只在悬停时出底。
@@ -368,6 +471,52 @@ public static class IslandButton
                 var lens = center + new Vector2(-1.5f, -1.5f) * scale;
                 drawList.AddCircle(lens, 5f * scale, color, 20, thickness);
                 drawList.AddLine(lens + new Vector2(3.6f, 3.6f) * scale, lens + new Vector2(7.5f, 7.5f) * scale, color, thickness);
+                break;
+            }
+            case IslandGlyph.GitHub:
+            {
+                var head = center + new Vector2(0f, 0.6f) * scale;
+                drawList.AddCircleFilled(head, 4.6f * scale, color, 20);
+                drawList.AddTriangleFilled(
+                    center + new Vector2(-4.0f, -1.5f) * scale,
+                    center + new Vector2(-4.4f, -5.8f) * scale,
+                    center + new Vector2(-1.0f, -3.4f) * scale,
+                    color);
+                drawList.AddTriangleFilled(
+                    center + new Vector2(4.0f, -1.5f) * scale,
+                    center + new Vector2(4.4f, -5.8f) * scale,
+                    center + new Vector2(1.0f, -3.4f) * scale,
+                    color);
+                drawList.AddRectFilled(
+                    center + new Vector2(-2.4f, 3.2f) * scale,
+                    center + new Vector2(2.4f, 6.4f) * scale,
+                    color,
+                    1.6f * scale);
+                break;
+            }
+            case IslandGlyph.Discord:
+            {
+                var min = center + new Vector2(-6.2f, -4.2f) * scale;
+                var max = center + new Vector2(6.2f, 4.6f) * scale;
+                drawList.AddRect(min, max, color, 3.4f * scale, ImDrawFlags.None, thickness);
+                drawList.AddCircleFilled(center + new Vector2(-2.2f, 0.3f) * scale, 1.35f * scale, color, 12);
+                drawList.AddCircleFilled(center + new Vector2(2.2f, 0.3f) * scale, 1.35f * scale, color, 12);
+                break;
+            }
+            case IslandGlyph.ExternalLink:
+            {
+                var left = center.X - 4.5f * scale;
+                var right = center.X + 4.5f * scale;
+                var top = center.Y - 4.5f * scale;
+                var bottom = center.Y + 4.5f * scale;
+                drawList.AddLine(new Vector2(center.X - 0.5f * scale, top + 1.0f * scale), new Vector2(left, top + 1.0f * scale), color, thickness);
+                drawList.AddLine(new Vector2(left, top + 1.0f * scale), new Vector2(left, bottom), color, thickness);
+                drawList.AddLine(new Vector2(left, bottom), new Vector2(right - 1.0f * scale, bottom), color, thickness);
+                drawList.AddLine(new Vector2(right - 1.0f * scale, bottom), new Vector2(right - 1.0f * scale, center.Y + 0.5f * scale), color, thickness);
+                var tip = new Vector2(right, top);
+                drawList.AddLine(center + new Vector2(-0.8f, 0.8f) * scale, tip, color, thickness);
+                drawList.AddLine(tip, tip + new Vector2(-4.2f, 0f) * scale, color, thickness);
+                drawList.AddLine(tip, tip + new Vector2(0f, 4.2f) * scale, color, thickness);
                 break;
             }
             default:

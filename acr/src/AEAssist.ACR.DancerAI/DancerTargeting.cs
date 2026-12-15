@@ -72,7 +72,7 @@ internal sealed class DancerTargeting(DancerPolicy policy)
                 continue;
 
             var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity, autoPartner, autoImprovisation, autoInterrupt: false, saveBurst: saveBurst)
+                ? policy.PickOgcd(frame, candidate.Entity, autoPartner, autoImprovisation, saveBurst: saveBurst)
                 : policy.PickGcd(frame, candidate.Entity, forecast: true, saveBurst: saveBurst);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id

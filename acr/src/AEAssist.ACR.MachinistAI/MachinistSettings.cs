@@ -10,10 +10,8 @@ internal static class MachinistSettings
     public const string WildfireBossOnly = "wildfire-boss-only";
     public const string RobotBattery = "robot-battery";
     public const string DungeonSaveBurst = "dungeon-save-burst";
-    public const string AutoInterrupt = "auto-interrupt";
     public const string AutomaticRobotBattery = "auto";
 
-    public const string MutAutoInterruptOn = "mut.auto_interrupt.on";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
     public const string MutWildfireBossOnlyOn = "mut.wildfire_boss_only.on";
@@ -69,14 +67,6 @@ internal static class MachinistSettings
                 sectionKey: "ai.mch.section.combat", // 战斗控制
                 descriptionKey: "ai.mch.dungeon_save_burst_hint",
                 includeInOverlay: true)
-            .AddToggle(
-                AutoInterrupt,
-                "ai.mch.auto_interrupt", // 自动打断可打断读条（伤头）
-                "ai.mch.short.auto_interrupt", // 自动打断
-                defaultValue: true,
-                sectionKey: "ai.mch.section.combat", // 战斗控制
-                descriptionKey: "ai.mch.auto_interrupt_hint",
-                includeInOverlay: true)
             .AddOverlayHotkey(
                 HotkeyTactician,
                 "ai.mch.hotkey.tactician", // 策动
@@ -92,7 +82,6 @@ internal static class MachinistSettings
                 "ai.mch.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
                 MachinistActions.ArmsLength.CanonicalId)
-            .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Head Graze on interruptible casts")
             .AddBoolMutations(
                 MutDungeonSaveBurstOn,
                 MutDungeonSaveBurstOff,
@@ -110,14 +99,12 @@ internal static class MachinistSettings
                 PresetHighEnd,
                 MutDungeonSaveBurstOff,
                 MutWildfireBossOnlyOff,
-                MutRobotBatteryAuto,
-                MutAutoInterruptOn)
+                MutRobotBatteryAuto)
             .AddPreset(
                 PresetDungeon,
                 MutDungeonSaveBurstOn,
                 MutWildfireBossOnlyOn,
-                MutRobotBatteryAuto,
-                MutAutoInterruptOn)
+                MutRobotBatteryAuto)
             .AddChangelog(
                 "4.2.0",
                 "2026-12-15",

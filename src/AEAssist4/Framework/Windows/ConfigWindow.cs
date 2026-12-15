@@ -34,6 +34,7 @@ internal sealed class ConfigWindow
     private readonly DebugRpcServer _debugRpc;
     private readonly DebugRpcState _debugRpcState;
     private readonly ILocalization _localization;
+    private readonly WaymarkPeerDiscoveryService _waymarkPeers;
 
     public ConfigWindow(
         Configuration configuration,
@@ -45,7 +46,8 @@ internal sealed class ConfigWindow
         IDalamudPluginInterface pluginInterface,
         DebugRpcServer debugRpc,
         DebugRpcState debugRpcState,
-        ILocalization localization)
+        ILocalization localization,
+        WaymarkPeerDiscoveryService waymarkPeers)
     {
         _configuration = configuration;
         _data = data;
@@ -57,6 +59,7 @@ internal sealed class ConfigWindow
         _debugRpc = debugRpc;
         _debugRpcState = debugRpcState;
         _localization = localization;
+        _waymarkPeers = waymarkPeers;
     }
 
     /// <summary>画在主窗口右侧内容区里；滚动、毛玻璃由外层容器负责。</summary>
@@ -70,6 +73,7 @@ internal sealed class ConfigWindow
         Section("##cfg-potion", _drawPotion ??= DrawPotionSection);
         Section("##cfg-debug-rpc", _drawDebugRpc ??= DrawDebugRpcSection);
         Section("##cfg-probe", _drawProbe ??= DrawProbeSection);
+        Section("##cfg-waymark-peers", _drawWaymarkPeers ??= DrawWaymarkPeersSection);
     }
 
     private Action? _drawLanguage;
@@ -77,6 +81,7 @@ internal sealed class ConfigWindow
     private Action? _drawPotion;
     private Action? _drawDebugRpc;
     private Action? _drawProbe;
+    private Action? _drawWaymarkPeers;
 
     private static void Section(string id, Action content)
         => new Card { Id = id, ContentsAction = content }.Draw();
@@ -236,6 +241,46 @@ internal sealed class ConfigWindow
         });
     }
 
+    // 标点侧信道查同款：默认开启自动应答与标点自动还原，仅保留进本开圈自动查询开关与手动触发按钮。
+    private void DrawWaymarkPeersSection()
+    {
+        _configuration.WaymarkPeerDiscovery ??= new WaymarkPeerDiscoverySettings();
+        var settings = _configuration.WaymarkPeerDiscovery;
+
+        UiText.Label(_localization.Translate("config.waymark_peers_section")); // 标点侧信道查同款（实验性）
+        UiText.Wrapped(_localization.Translate("config.waymark_peers_hint")); // 仅在脱战副本内使用公开场地标点千分位坐标查询队内同款插件用户
+
+        ConfigCheckbox.Draw(_localization.Translate("config.waymark_peers_auto_query_on_duty_start"), settings.AutoQueryOnDutyStart, enabled => // 进本限制圈解除时自动查询
+        {
+            settings.AutoQueryOnDutyStart = enabled;
+            _configuration.Save(_pluginInterface);
+        });
+
+        if (_waymarkPeers.LastResult is { } last)
+        {
+            if (last.Peers.Count == 0)
+            {
+                UiText.Wrapped(_localization.Translate("waymark_peers.result_summary", 0)); // 队伍中共有{0}名AE用户与你一同战斗
+            }
+            else
+            {
+                UiText.Wrapped(_localization.Translate("waymark_peers.result_summary_header", last.Peers.Count)); // 队伍中共有{0}名AE用户与你一同战斗：
+                for (var i = 0; i < last.Peers.Count; i++)
+                {
+                    var peer = last.Peers[i];
+                    if (TryGetJobIconHandle(peer.JobRowId) is { } handle && !string.IsNullOrWhiteSpace(peer.Name))
+                        UiLayout.Row(() => UiImage.Scaled(handle, IconSize), () => UiText.Label(peer.Name));
+                    else
+                        UiText.Wrapped(peer.DisplayName);
+                }
+            }
+        }
+        else
+        {
+            UiText.Wrapped(_localization.Translate("config.waymark_peers_no_result")); // 当前副本尚未执行过标点查询
+        }
+    }
+
     // 调试接口：一个只读的取数端点，默认关着。
     //
     // 开关改完**当帧**启停，而不是等重启：让"这是调试用的"变成"这是要重启才生效的"，
@@ -337,6 +382,18 @@ internal sealed class ConfigWindow
         }
 
         return UiSelect.Selectable(label, picked);
+    }
+
+    // 取职业图标句柄；取不到返回 null（退回文本职业前缀展示）。
+    private ImTextureID? TryGetJobIconHandle(uint jobRowId)
+    {
+        if (jobRowId == 0 || jobRowId > byte.MaxValue)
+            return null;
+
+        var iconId = _icons.GetJobIconIdByJob((byte)jobRowId);
+        if (iconId == 0 || _textures.GetIcon(iconId) is not { } icon)
+            return null;
+        return new ImTextureID(icon.ImGuiHandle);
     }
 
     // 取图标句柄；取不到返回 null（图标是装饰，没有就不画，名称照样显示）。

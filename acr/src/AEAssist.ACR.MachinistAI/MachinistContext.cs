@@ -162,7 +162,6 @@ internal readonly ref struct MachinistGcdContext
 internal readonly ref struct MachinistOgcdContext
 {
     public readonly ICombatFrame Frame;
-    public readonly bool AutoInterrupt;
     public readonly bool HasAttack;
     public readonly MachinistAttackContext Attack;
     public readonly MachinistConeCoverage Coverage;
@@ -196,7 +195,6 @@ internal readonly ref struct MachinistOgcdContext
 
     public MachinistOgcdContext(
         ICombatFrame frame,
-        bool autoInterrupt,
         bool hasAttack,
         in MachinistAttackContext attack,
         in MachinistConeCoverage coverage,
@@ -229,7 +227,6 @@ internal readonly ref struct MachinistOgcdContext
         bool secondReady)
     {
         Frame = frame;
-        AutoInterrupt = autoInterrupt;
         HasAttack = hasAttack;
         Attack = attack;
         Coverage = coverage;

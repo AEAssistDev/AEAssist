@@ -703,7 +703,7 @@ public sealed class CombatScheduler
             var allowOgcd = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
             var selection = framework.Select(packageFrame, allowOgcd, out var holdFrame,
                 hostState.HoldCasts || hostState.ForceCancelCast, hostState.KnockbackAtMs, _hasSubmittedAction,
-                suppressInterrupt: rotation?.HasDeclaredSetting("auto-interrupt") == true,
+                suppressInterrupt: hostState.HoldInterrupt || rotation?.HasDeclaredSetting("auto-interrupt") == true,
                 suppressCleanse: rotation?.HasDeclaredSetting("esuna") == true,
                 urgentOnly: _plan.State == PlanState.Active);
             if (selection is { } action && !castGate.Blocks(action.Intent.Kind, action.CastTimeMs, action.Intent.ActionKey, action.ActionId)

@@ -898,13 +898,11 @@ public sealed class DarkKnightCombatRunTests
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.False(loaded.Ui.ContractSettings["emergency-ally-tbn"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-interrupt"].Bool);
 
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
-            Assert.True(loaded.Ui.ContractSettings["auto-interrupt"].Bool);
             Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
@@ -913,18 +911,19 @@ public sealed class DarkKnightCombatRunTests
         Assert.Contains("auto-pull", result.Item1);
         Assert.Contains("countdown-pull", result.Item1);
         Assert.Contains("potion", result.Item1);
-        Assert.Contains("auto-interrupt", result.Item1);
+        Assert.DoesNotContain("auto-interrupt", result.Item1);
         Assert.Contains("dungeon-save-burst", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);
+        Assert.Contains("host.combat.auto-interrupt", result.Item1);
         Assert.Single(result.Item2);
     }
 
     [Fact]
-    public void AutoInterruptWeavesInterjectWhenEnabledAndRespectsToggleAndCommand()
+    public void UtilInterruptCommandWeavesInterjectAndHostControlsAutoInterrupt()
     {
-        InRotation(World(), (_, loaded) =>
+        InRotation(World(), (combat, loaded) =>
         {
             var rotation = loaded.Rotation;
             var catalog = rotation.ActionCatalog;
@@ -944,18 +943,8 @@ public sealed class DarkKnightCombatRunTests
                 JobGauge = DrkGauge(darksideMs: 30_000)
             };
 
-            // 验证 P-10 安全读取：未显式挂载设置字典时默认值应为 true。
-            rotation.SettingsValues = null;
-            var defaultDecision = rotation.Resolve(frame, ogcdKey, 1);
-            Assert.Equal(ResolverOutcome.Execute, defaultDecision.Outcome);
-            Assert.Equal("interject", defaultDecision.Intent.ActionKey.Value);
-            Assert.Equal(ActionTarget.ForObjectId(Enemy), defaultDecision.Intent.Target);
-
-            Assert.True(loaded.Ui.SetControl("auto-interrupt", SettingValue.FromBool(false)));
-            loaded.Ui.PublishFrame();
-            rotation.SettingsValues = loaded.Ui.ContractSettings;
-            var disabledDecision = rotation.Resolve(frame, ogcdKey, 1);
-            Assert.NotEqual("interject", disabledDecision.Intent.ActionKey.Value);
+            // 自动打断统一归宿主共通技能管理，ACR 自身 oGCD 不再重复发出插言；但 util.interrupt 命令仍可手动打断。
+            Assert.NotEqual("interject", rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey.Value);
 
             var cmdOk = rotation.InvokeNamedCommand(frame, "util.interrupt", 1);
             Assert.Equal(NamedCommandOutcome.Execute, cmdOk.Outcome);

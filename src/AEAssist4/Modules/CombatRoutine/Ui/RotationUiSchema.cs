@@ -120,7 +120,9 @@ public sealed partial class RotationUiService
         => !string.IsNullOrWhiteSpace(binding.Name) && binding.Kind switch
         {
             BindingKind.Command => commands.Contains(binding.Name),
-            BindingKind.Mutation => mutations.Contains(binding.Name) || FrameworkBurst.IsMutation(binding.Name),
+            BindingKind.Mutation => mutations.Contains(binding.Name)
+                || FrameworkBurst.IsMutation(binding.Name)
+                || FrameworkInterrupt.IsMutation(binding.Name),
             BindingKind.Preset => presets.Contains(binding.Name),
             BindingKind.PriorityRequest => requests.Contains(binding.Name),
             // 未知档一律 false：新枚举值忘了在这里加一支，就会在 CreateSession 抛而不是静默放行。

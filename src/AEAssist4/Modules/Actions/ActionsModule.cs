@@ -79,10 +79,8 @@ internal sealed class ActionsModule(Configuration configuration, IDalamudPluginI
         UiLayout.Divider();
         UiLayout.Spacer();
         UiText.Label(App.Loc("actions.interrupts")); // 打断
-        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_head_graze"), settings.AutoHeadGraze, value => settings.AutoHeadGraze = value); // 自动伤头
-        UiTooltip.ForLast(App.Loc("actions.auto_head_graze_hint")); // 远程物理职业用伤头打断敌人的红色读条
-        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_interject"), settings.AutoInterject, value => settings.AutoInterject = value); // 自动插言
-        UiTooltip.ForLast(App.Loc("actions.auto_interject_hint")); // 坦克用插言打断敌人的红色读条
+        changed |= ConfigCheckbox.Draw(App.Loc("actions.auto_interrupt"), settings.AutoInterrupt, value => settings.AutoInterrupt = value); // 自动打断读条
+        UiTooltip.ForLast(App.Loc("actions.auto_interrupt_hint")); // 自动打断读条说明
 
         UiLayout.Spacer();
         UiLayout.Divider();

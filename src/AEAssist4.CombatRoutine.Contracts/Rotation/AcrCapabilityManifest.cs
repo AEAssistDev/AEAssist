@@ -61,6 +61,8 @@ public sealed record AcrCapabilityManifest(
         }
         mutationList.Add(FrameworkBurst.Enable);
         mutationList.Add(FrameworkBurst.Disable);
+        mutationList.Add(FrameworkInterrupt.Enable);
+        mutationList.Add(FrameworkInterrupt.Disable);
         var mutationKeys = DistinctSorted(mutationList);
 
         var commandNames = DistinctSorted(commands.Select(static c => c.Name));

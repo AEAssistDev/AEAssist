@@ -18,7 +18,6 @@ public static class BardAiSettings
     public const string IronJawsSafety = "iron_jaws_safety";
     public const string Opener = "opener";
     public const string BurstStartGcd = "burst_start_gcd";
-    public const string AutoInterrupt = "auto-interrupt";
     public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string MutDotOn = "dots.on";
@@ -28,7 +27,6 @@ public static class BardAiSettings
     public const string MutAutoPotionOff = "auto_potion.off";
     public const string MutAutoMitigationOn = "auto_mitigation.on";
     public const string MutHoldApexOff = "hold_apex.off";
-    public const string MutAutoInterruptOn = "auto_interrupt.on";
     public const string MutDungeonSaveBurstOn = "dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "dungeon_save_burst.off";
     public const string PresetRestore = "preset.restore";
@@ -128,14 +126,6 @@ public static class BardAiSettings
                 defaultValue: false,
                 sectionKey: "ai.bard.section.combat", // 战斗控制
                 descriptionKey: "ai.bard.hold_apex_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                AutoInterrupt,
-                "ai.bard.auto_interrupt", // 自动打断可打断读条（伤头）
-                "ai.bard.short.auto_interrupt", // 自动打断
-                defaultValue: true,
-                sectionKey: "ai.bard.section.combat", // 战斗控制
-                descriptionKey: "ai.bard.auto_interrupt_hint",
                 includeInOverlay: true)
             .AddToggle(
                 DungeonSaveBurst,
@@ -293,7 +283,6 @@ public static class BardAiSettings
             .AddMutation(MutAutoPotionOff, AutoPotion, SettingValue.FromBool(false), "Disable automatic burst potion")
             .AddMutation(MutAutoMitigationOn, AutoMitigation, SettingValue.FromBool(true), "Enable automatic Troubadour mitigation")
             .AddMutation(MutHoldApexOff, HoldApex, SettingValue.FromBool(false), "Allow Apex Arrow spending")
-            .AddMutation(MutAutoInterruptOn, AutoInterrupt, SettingValue.FromBool(true), "Enable automatic Head Graze on interruptible casts")
             .AddMutation(MutDungeonSaveBurstOn, DungeonSaveBurst, SettingValue.FromBool(true), "Save burst on dying dungeon packs")
             .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
             .AddPreset(PresetRestore, MutDotOn, MutClearBan)
@@ -303,7 +292,6 @@ public static class BardAiSettings
                 MutAutoPotionOn,
                 MutAutoMitigationOn,
                 MutHoldApexOff,
-                MutAutoInterruptOn,
                 MutDungeonSaveBurstOff)
             .AddPreset(
                 PresetDungeon,
@@ -311,7 +299,6 @@ public static class BardAiSettings
                 MutAutoPotionOff,
                 MutAutoMitigationOn,
                 MutHoldApexOff,
-                MutAutoInterruptOn,
                 MutDungeonSaveBurstOn)
             .AddChangelog(
                 "4.2.0",

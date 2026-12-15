@@ -264,7 +264,9 @@ public sealed class Rotation
                 var valid = hotkey.Binding.Kind switch
                 {
                     BindingKind.Command => commandNames.Contains(name),
-                    BindingKind.Mutation => mutationKeys.Contains(name) || FrameworkBurst.IsMutation(name),
+                    BindingKind.Mutation => mutationKeys.Contains(name)
+                        || FrameworkBurst.IsMutation(name)
+                        || FrameworkInterrupt.IsMutation(name),
                     BindingKind.Preset => presetKeys.Contains(name),
                     BindingKind.PriorityRequest => templateSourceKeys.Contains(name),
                     _ => false,

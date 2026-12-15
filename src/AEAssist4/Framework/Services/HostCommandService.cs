@@ -75,7 +75,7 @@ internal sealed class HostCommandService : IDisposable
             var ui = _rotationUiService.Current;
             if (ui is null)
             {
-                _chatGui.PrintError(_localization.Translate("command.no_active_acr")); // 当前未加载或未选中任何 ACR
+                HostChatFormatter.PrintError(_chatGui, _localization.Translate("command.no_active_acr")); // 当前未加载或未选中任何 ACR
                 return;
             }
 
@@ -114,7 +114,7 @@ internal sealed class HostCommandService : IDisposable
             return;
         }
 
-        _chatGui.Print(_localization.Translate("command.ae_usage")); // 命令行用法提示
+        HostChatFormatter.Print(_chatGui, _localization.Translate("command.ae_usage")); // 命令行用法提示
     }
 
     public void Dispose()

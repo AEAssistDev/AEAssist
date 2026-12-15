@@ -18,7 +18,6 @@ internal static class GunbreakerOgcdRules
         new("gnb.ogcd.defense-personal", OgcdDefensePersonal),
         new("gnb.ogcd.defense-ally", OgcdDefenseAlly),
         new("gnb.ogcd.trash-mitigation", OgcdTrashMitigation),
-        new("gnb.ogcd.interrupt", OgcdInterrupt),
         new("gnb.ogcd.enmity", OgcdEnmity),
         new("gnb.ogcd.continuation", OgcdContinuation),
         new("gnb.ogcd.no-mercy", OgcdNoMercy),
@@ -49,12 +48,6 @@ internal static class GunbreakerOgcdRules
 
     private static ResolverResult OgcdTrashMitigation(in GunbreakerOgcdContext ctx) =>
         GunbreakerDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
-
-    private static ResolverResult OgcdInterrupt(in GunbreakerOgcdContext ctx) =>
-        SettingQuery.ReadBoolOrDefault(ctx.Context, GunbreakerSettings.AutoInterrupt, true)
-        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
-            ? interrupt
-            : ResolverResult.NoDecision;
 
     private static ResolverResult OgcdEnmity(in GunbreakerOgcdContext ctx) =>
         TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity

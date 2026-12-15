@@ -100,7 +100,6 @@ internal readonly ref struct DancerOgcdContext
     public readonly DancerGauge Gauge;
     public readonly bool AutoPartner;
     public readonly bool AutoImprovisation;
-    public readonly bool AutoInterrupt;
     public readonly bool AllowIdle;
     public readonly long ImprovisationLeft;
     public readonly bool HasTarget;
@@ -128,7 +127,6 @@ internal readonly ref struct DancerOgcdContext
         DancerGauge gauge,
         bool autoPartner,
         bool autoImprovisation,
-        bool autoInterrupt,
         bool allowIdle,
         long improvisationLeft,
         bool hasTarget,
@@ -155,7 +153,6 @@ internal readonly ref struct DancerOgcdContext
         Gauge = gauge;
         AutoPartner = autoPartner;
         AutoImprovisation = autoImprovisation;
-        AutoInterrupt = autoInterrupt;
         AllowIdle = allowIdle;
         ImprovisationLeft = improvisationLeft;
         HasTarget = hasTarget;

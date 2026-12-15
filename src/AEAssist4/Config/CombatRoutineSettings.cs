@@ -43,9 +43,8 @@ public sealed class CombatRoutineSettings
     public bool AutoAntiKnockback { get; set; }
     // 在 PvE 战斗内外维持坦克盾姿。
     public bool AutoTankStance { get; set; }
-    // 在 PvE 战斗中自动打断敌人的可打断读条，按当前职能读取对应开关。
-    public bool AutoHeadGraze { get; set; }
-    public bool AutoInterject { get; set; }
+    // 在 PvE 战斗中按当前职能自动使用伤头（远敏）或插言（坦克）打断敌人的可打断读条。
+    public bool AutoInterrupt { get; set; } = true;
     // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）。
     public bool AutoCleanse { get; set; }
     // 开启后在开怪倒计时与机制停手抑制期自动关闭自动攻击（不取消读条）。

@@ -16,7 +16,6 @@ internal static class PaladinOgcdRules
         new("pld.ogcd.defense-personal", OgcdDefensePersonal),
         new("pld.ogcd.defense-ally", OgcdDefenseAlly),
         new("pld.ogcd.trash-mitigation", OgcdTrashMitigation),
-        new("pld.ogcd.interrupt", OgcdInterrupt),
         new("pld.ogcd.enmity", OgcdEnmity),
         new("pld.ogcd.blade-of-honor", OgcdBladeOfHonor),
         new("pld.ogcd.fight-or-flight", OgcdFightOrFlight),
@@ -39,12 +38,6 @@ internal static class PaladinOgcdRules
 
     private static ResolverResult OgcdTrashMitigation(in PaladinOgcdContext ctx) =>
         PaladinDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
-
-    private static ResolverResult OgcdInterrupt(in PaladinOgcdContext ctx) =>
-        SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.AutoInterrupt, true)
-        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
-            ? interrupt
-            : ResolverResult.NoDecision;
 
     private static ResolverResult OgcdEnmity(in PaladinOgcdContext ctx) =>
         TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity

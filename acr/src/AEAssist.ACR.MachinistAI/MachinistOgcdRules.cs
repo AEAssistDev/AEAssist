@@ -13,7 +13,6 @@ internal static class MachinistOgcdRules
     /// <summary>自顶向下求值的静态 oGCD 优先级规则表。</summary>
     internal static readonly PriorityRule<MachinistOgcdContext>[] Rules =
     [
-        new("mch.ogcd.head-graze", HeadGrazeRule),
         new("mch.ogcd.wildfire-hypercharge", WildfireHyperchargeRule),
         new("mch.ogcd.barrel-stabilizer", BarrelStabilizerRule),
         new("mch.ogcd.automaton-queen", AutomatonQueenRule),
@@ -28,12 +27,6 @@ internal static class MachinistOgcdRules
     /// <summary>按优先级链评估机工士 oGCD 动作，并返回命中规则 ID。</summary>
     public static ResolverResult Evaluate(in MachinistOgcdContext ctx, out string? matchedRuleId) =>
         PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
-
-    private static ResolverResult HeadGrazeRule(in MachinistOgcdContext ctx) =>
-        ctx.AutoInterrupt
-        && InterruptQuery.TryInterrupt(ctx.Frame, MachinistActions.HeadGraze, MachinistJobFacts.WeaponRangeYalms) is { } interrupt
-            ? interrupt
-            : ResolverResult.NoDecision;
 
     // 野火一经确认，下一格必须接超荷，不能让刚退场的人偶或其他能力技拆开这对插入；
     // 但爆发关闭时不得借残留野火抢在清层与工具之前，否则会从这条旁路开新一轮过热。

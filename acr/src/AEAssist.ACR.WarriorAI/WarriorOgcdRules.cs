@@ -15,7 +15,6 @@ internal static class WarriorOgcdRules
         new("war.ogcd.defense-personal", OgcdDefensePersonal),
         new("war.ogcd.defense-ally", OgcdDefenseAlly),
         new("war.ogcd.trash-mitigation", OgcdTrashMitigation),
-        new("war.ogcd.interrupt", OgcdInterrupt),
         new("war.ogcd.enmity", OgcdEnmity),
         new("war.ogcd.primal-wrath", OgcdPrimalWrath),
         new("war.ogcd.inner-release", OgcdInnerRelease),
@@ -37,12 +36,6 @@ internal static class WarriorOgcdRules
 
     private static ResolverResult OgcdTrashMitigation(in WarriorOgcdContext ctx) =>
         WarriorDefense.TrashMitigation(ctx.Frame, ctx.IsSettled) ?? ResolverResult.NoDecision;
-
-    private static ResolverResult OgcdInterrupt(in WarriorOgcdContext ctx) =>
-        SettingQuery.ReadBoolOrDefault(ctx.Context, WarriorSettings.AutoInterrupt, true)
-        && InterruptQuery.TryInterrupt(ctx.Frame, Interject, MeleeRange) is { } interrupt
-            ? interrupt
-            : ResolverResult.NoDecision;
 
     private static ResolverResult OgcdEnmity(in WarriorOgcdContext ctx) =>
         TankDungeonEnmity.Ogcd(ctx.Frame, ctx.Context, in EnmitySpec) is { Outcome: ResolverOutcome.Execute } enmity

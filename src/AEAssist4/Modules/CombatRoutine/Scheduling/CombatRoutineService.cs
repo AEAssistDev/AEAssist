@@ -201,6 +201,19 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
+    public bool IsAutoInterruptEnabled
+    {
+        get => _configuration.CombatRoutine.AutoInterrupt;
+        set
+        {
+            if (IsAutoInterruptEnabled == value)
+                return;
+            _configuration.CombatRoutine.AutoInterrupt = value;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: autoInterruptEnabled={value}");
+        }
+    }
+
     public bool IsProactiveAttackEnabled
     {
         get => _configuration.CombatRoutine.ProactiveAttackEnabled;
@@ -484,6 +497,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
         if (finalBurstDisabled != frame.BurstDisabled)
             frame = frame with { BurstDisabled = finalBurstDisabled };
+        if (_timelineCoordinator?.HoldsInterrupt == true)
+            state = state with { HoldInterrupt = true };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
         if (!executionEnabled || effectivePaused || IsStopped)
             ResetQueuedGcdTracking();

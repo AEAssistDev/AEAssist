@@ -687,6 +687,7 @@ internal sealed partial class RotationPanel
         DrawFrameworkToggle(FrameworkCombatToggle.AutoMitigation);
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Burst));
         UiLayout.SameLine(() => DrawFrameworkToggle(FrameworkCombatToggle.Aoe));
+        DrawFrameworkToggle(FrameworkCombatToggle.AutoInterrupt);
     }
 
     private void DrawFrameworkToggle(FrameworkCombatToggle toggle)

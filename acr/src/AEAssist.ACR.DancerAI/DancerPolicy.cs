@@ -51,7 +51,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var autoImprovisation = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
         var result = PickOgcd(frame, aimedAt: null, autoPartner: autoPartner, autoImprovisation: autoImprovisation,
-            autoInterrupt: false, allowIdle: true, saveBurst: saveBurst, out matchedRuleId);
+            allowIdle: true, saveBurst: saveBurst, out matchedRuleId);
         if (result.Outcome == ResolverOutcome.Execute && result.Intent.AllowIdleOgcd)
             return result;
 
@@ -67,14 +67,14 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var autoPartner = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true);
         var autoImprovisation = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
-        var result = TrySuggested(frame, ActionKind.Gcd, autoPartner, autoImprovisation, autoInterrupt: false, saveBurst, out var suggested, out matchedRuleId)
+        var result = TrySuggested(frame, ActionKind.Gcd, autoPartner, autoImprovisation, saveBurst, out var suggested, out matchedRuleId)
             ? suggested
             : PickGcd(frame, aimedAt: null, forecast: false, saveBurst: saveBurst, out matchedRuleId);
         if (result.Outcome == ResolverOutcome.NoDecision
             && frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
         {
             var idle = PickOgcd(frame, aimedAt: null, autoPartner: autoPartner, autoImprovisation: autoImprovisation,
-                autoInterrupt: false, allowIdle: true, saveBurst: saveBurst, out var idleRuleId);
+                allowIdle: true, saveBurst: saveBurst, out var idleRuleId);
             if (idle.Outcome == ResolverOutcome.Execute)
             {
                 matchedRuleId = idleRuleId;
@@ -92,16 +92,15 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     {
         var autoPartner = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoPartner, true);
         var autoImprovisation = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true);
-        var autoInterrupt = SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoInterrupt, true);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
-        return TrySuggested(frame, ActionKind.Ogcd, autoPartner, autoImprovisation, autoInterrupt, saveBurst, out var suggested, out matchedRuleId)
+        return TrySuggested(frame, ActionKind.Ogcd, autoPartner, autoImprovisation, saveBurst, out var suggested, out matchedRuleId)
             ? suggested
             : PickOgcd(frame, aimedAt: null, autoPartner: autoPartner, autoImprovisation: autoImprovisation,
-                autoInterrupt: autoInterrupt, allowIdle: false, saveBurst: saveBurst, out matchedRuleId);
+                allowIdle: false, saveBurst: saveBurst, out matchedRuleId);
     }
 
     private bool TrySuggested(ICombatFrame frame, ActionKind kind, bool autoPartner, bool autoImprovisation,
-        bool autoInterrupt, bool saveBurst, out ResolverResult result, out string? matchedRuleId)
+        bool saveBurst, out ResolverResult result, out string? matchedRuleId)
     {
         result = ResolverResult.NoDecision;
         matchedRuleId = null;
@@ -117,7 +116,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         var decision = kind == ActionKind.Gcd
             ? PickGcd(frame, candidate, forecast: false, saveBurst: saveBurst, out matchedRuleId)
-            : PickOgcd(frame, candidate, autoPartner, autoImprovisation, autoInterrupt, allowIdle: false, saveBurst: saveBurst, out matchedRuleId);
+            : PickOgcd(frame, candidate, autoPartner, autoImprovisation, allowIdle: false, saveBurst: saveBurst, out matchedRuleId);
         if (decision.Outcome != ResolverOutcome.Execute || decision.Intent.ActionKey != advice.ActionKey)
         {
             matchedRuleId = null;
@@ -274,11 +273,11 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        bool autoPartner = true, bool autoImprovisation = true, bool autoInterrupt = true, bool allowIdle = false, bool saveBurst = true) =>
-        PickOgcd(frame, aimedAt, autoPartner, autoImprovisation, autoInterrupt, allowIdle, saveBurst, out _);
+        bool autoPartner = true, bool autoImprovisation = true, bool allowIdle = false, bool saveBurst = true) =>
+        PickOgcd(frame, aimedAt, autoPartner, autoImprovisation, allowIdle, saveBurst, out _);
 
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt,
-        bool autoPartner, bool autoImprovisation, bool autoInterrupt, bool allowIdle, bool saveBurst, out string? matchedRuleId)
+        bool autoPartner, bool autoImprovisation, bool allowIdle, bool saveBurst, out string? matchedRuleId)
     {
         matchedRuleId = null;
         if (!TryState(frame, out var level, out var gauge))
@@ -367,7 +366,6 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             gauge,
             autoPartner,
             autoImprovisation,
-            autoInterrupt,
             allowIdle,
             improvisationLeft,
             hasTarget,
