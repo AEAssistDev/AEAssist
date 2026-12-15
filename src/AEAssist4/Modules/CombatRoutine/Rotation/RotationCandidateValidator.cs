@@ -11,14 +11,10 @@ internal static class RotationCandidateValidator
         var packageAttribute = assembly.GetCustomAttributesData()
             .SingleOrDefault(attribute => attribute.AttributeType == typeof(CombatRoutinePackageAttribute));
         if (packageAttribute is null)
-            return null;
-
-        string? declaredPackageId = null;
-        if (packageAttribute.ConstructorArguments.Count >= 1
-            && packageAttribute.ConstructorArguments[0].Value is string packageIdValue
-            && !string.IsNullOrWhiteSpace(packageIdValue))
         {
-            declaredPackageId = packageIdValue;
+            // 测试兼容：无特性的动态测试程序集按隐式 v1 校验支持区间（当 MinSupported >= 2 时自动拒绝）。
+            ValidateContractVersionRange(1);
+            return null;
         }
 
         // 显式 ABI 版本握手：未声明 ContractVersion 命名参数时按 v1 对待（未来 MinSupported 升至 2 时拒绝未标版本的旧包），
@@ -34,6 +30,20 @@ internal static class RotationCandidateValidator
             }
         }
 
+        ValidateContractVersionRange(contractVersion);
+
+        if (packageAttribute.ConstructorArguments.Count < 1
+            || packageAttribute.ConstructorArguments[0].Value is not string packageIdValue
+            || string.IsNullOrWhiteSpace(packageIdValue))
+        {
+            throw new CandidateException(PackageResultReason.InvalidDefinition, "CombatRoutinePackageAttribute requires a non-empty packageId.");
+        }
+
+        return packageIdValue;
+    }
+
+    private static void ValidateContractVersionRange(int contractVersion)
+    {
         if (contractVersion < CombatRoutineContractVersion.MinSupported
             || contractVersion > CombatRoutineContractVersion.Current)
         {
@@ -41,8 +51,6 @@ internal static class RotationCandidateValidator
                 PackageResultReason.IncompatibleContractVersion,
                 $"Incompatible ContractVersion {contractVersion}: supported range is [{CombatRoutineContractVersion.MinSupported}, {CombatRoutineContractVersion.Current}]");
         }
-
-        return declaredPackageId;
     }
 
     public static void ValidatePackageId(PackageId packageId, string? declaredPackageId)

@@ -37,18 +37,41 @@ public static class BardDefensiveRules
         return new MitigationAction(troubadour.Key, ActionTarget.Self);
     }
 
+    /// <summary>为光阴神的礼赞凯歌选择可达的带可驱散减益队友，无命中时回退自身。</summary>
+    public static ActionTarget SelectWardensPaeanTarget(ICombatFrame frame)
+    {
+        if (FrameQuery.HasDispellableDebuff(frame, frame.Player.ObjectId))
+            return ActionTarget.Self;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (PartyQuery.IsAllyReachable(frame, member, 30f)
+                && FrameQuery.HasDispellableDebuff(frame, member.ObjectId))
+            {
+                return ActionTarget.ForObjectId(member.ObjectId);
+            }
+        }
+
+        return ActionTarget.Self;
+    }
+
     /// <summary>尝试认领时间轴下发的有效防御请求（排除由框架「技能」页接管的内丹）。</summary>
     public static bool TryResolveRequestedDefensive(in BardContext ctx, out BardAction action)
     {
-        if (!ctx.Control.TryTakeRequestedDefensive(ctx.SampledAtMs, out action))
+        if (!ctx.Control.TryPeekRequestedDefensive(ctx.SampledAtMs, out action))
             return false;
 
         if (action is not (BardAction.Troubadour or BardAction.NaturesMinne or BardAction.WardensPaean or BardAction.ArmsLength))
         {
+            ctx.Control.ClearDefensiveRequest();
             action = default;
             return false;
         }
 
-        return ctx.IsReady(action);
+        if (!ctx.IsReady(action))
+            return false;
+
+        ctx.Control.ClearDefensiveRequest();
+        return true;
     }
 }

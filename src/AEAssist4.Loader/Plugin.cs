@@ -15,7 +15,7 @@ public sealed class Plugin : IDalamudPlugin
     private readonly CoreBridge _coreBridge;
     private readonly RuntimeUpdateService _updater;
     private readonly UpdateWindow _updateWindow;
-    private bool _disposed;
+    private volatile bool _disposed;
     private int _coreLoadStarted;
 
     public Plugin(
@@ -93,6 +93,9 @@ public sealed class Plugin : IDalamudPlugin
 
     private void LoadCore(UpdateOutcome outcome)
     {
+        if (_disposed)
+            return;
+
         if (Interlocked.Exchange(ref _coreLoadStarted, 1) != 0)
             return;
 
@@ -114,7 +117,10 @@ public sealed class Plugin : IDalamudPlugin
             restoredVersion =>
             {
                 if (_disposed)
+                {
+                    Interlocked.Exchange(ref _coreLoadStarted, 0);
                     return;
+                }
 
                 if (_coreBridge.Load(outcome.RuntimeRoot, restoredVersion))
                 {

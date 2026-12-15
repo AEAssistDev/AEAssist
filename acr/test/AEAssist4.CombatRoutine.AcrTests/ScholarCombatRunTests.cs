@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -230,7 +229,10 @@ public sealed class ScholarCombatRunTests
                     1, JobId.Scholar, 100, Vector3.Zero, 0f,
                     100_000, 100_000, 10_000, 10_000,
                     IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-                    IsDead: false, InCombat: true, CurrentTargetObjectId: null),
+                    IsDead: false, InCombat: true, CurrentTargetObjectId: null)
+                {
+                    HitboxRadiusYalms = 0.5f
+                },
                 JobGauge = new(JobGaugeKind.Scholar, 1, null)
                 {
                     Scholar = new(0, 0, 0, ScholarDismissedFairy.Eos)
@@ -311,7 +313,10 @@ public sealed class ScholarCombatRunTests
                     1, JobId.Scholar, 100, Vector3.Zero, 0f,
                     100_000, 100_000, 10_000, 10_000,
                     IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-                    IsDead: false, InCombat: true, CurrentTargetObjectId: 7),
+                    IsDead: false, InCombat: true, CurrentTargetObjectId: 7)
+                {
+                    HitboxRadiusYalms = 0.5f
+                },
                 Party = new[] { ally },
                 JobGauge = new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 50, 0, ScholarDismissedFairy.None) { HasPet = true } },
                 ActionStates = states
@@ -353,9 +358,7 @@ public sealed class ScholarCombatRunTests
     public void SimulatedGaugeFactsHashAndProbeAreConsistent()
     {
         var pack = JobCatalog.For(JobId.Scholar)!;
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Scholar.ScholarJobFacts", throwOnError: true)!;
-        var computed = (string)factsType.GetMethod("ComputeFactsHash")!.Invoke(null, null)!;
-        Assert.Equal(pack.FactsHash, computed);
+        Assert.Equal(pack.FactsHash, AEAssist4.Jobs.Scholar.ScholarJobFacts.ComputeFactsHash());
 
         var world = World();
         Assert.True(world.TryUseAction(166, Framework.MemApi.NativeActionKind.Action,

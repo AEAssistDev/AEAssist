@@ -1,5 +1,5 @@
 using AEAssist4.Config;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.CombatRoutine.Contracts;

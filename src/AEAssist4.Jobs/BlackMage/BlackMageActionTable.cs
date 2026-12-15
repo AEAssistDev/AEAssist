@@ -30,7 +30,7 @@ public static class BlackMageActionTable
         SimulatedActionSpec[] actions =
         [
             Spell(Blizzard, BlizzardLevel, 180, castMs: 2000),
-            Spell(Fire, FireLevel, 180, castMs: 2000, mp: FireMpCost),
+            Spell(Fire, FireLevel, 180, castMs: 2000),
             Ability(Transpose, TransposeLevel, 5000, group: 2),
             DotSpell(Thunder, ThunderLevel, 100, ThunderStatus, 45, ThunderDurationMs),
             Ability(Addle, AddleLevel, 90_000, group: 47) with { AppliedStatuses = [new(AddleStatus, addleDuration)] },
@@ -64,7 +64,7 @@ public static class BlackMageActionTable
             AreaSpell(Flare, FlareLevel, 240, castMs: 2000, mp: FlareMinMp, secondary: FlareSecondaryMultiplier),
             Ability(LeyLines, LeyLinesLevel, 120_000, charges: 2, group: 20),
             Spell(BlizzardIV, BlizzardIVLevel, 300, castMs: 2000),
-            Spell(FireIV, FireIVLevel, 300, castMs: 2000, mp: FireIVMpCost),
+            Spell(FireIV, FireIVLevel, 300, castMs: 2000),
             Ability(BetweenTheLines, BetweenTheLinesLevel, 3000, group: 1) with { AnimationLockMs = 800f },
             AreaDotSpell(ThunderIV, ThunderIVLevel, 80, ThunderIVStatus, 35, ThunderIVDurationMs),
             Ability(Triplecast, TriplecastLevel, 60_000, charges: 2, group: 19) with

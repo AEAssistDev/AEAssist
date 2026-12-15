@@ -1,4 +1,4 @@
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 

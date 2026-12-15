@@ -25,7 +25,7 @@ internal static class RedMageMitigation
         if (level >= AddleLevel && CanAddle(frame, request.CasterObjectId))
             return new(Addle.Key, ActionTarget.ForObjectId(request.CasterObjectId));
 
-        if (level >= MagickBarrierLevel && RedMagePolicy.Ready(frame, MagickBarrier) && HasNearbyAllyOrSelf(frame))
+        if (level >= MagickBarrierLevel && RedMagePolicy.Ready(frame, MagickBarrier))
             return new(MagickBarrier.Key, ActionTarget.Self);
 
         return null;
@@ -37,19 +37,4 @@ internal static class RedMageMitigation
         && RedMagePolicy.Ready(frame, Addle, entity.IsHostile == true ? null : caster)
         && (frame.IsActionTargetReachable(Addle.Key, caster)
             ?? FrameQuery.HitboxDistanceYalms(frame.Player, entity) is <= SpellRange);
-
-    private static bool HasNearbyAllyOrSelf(ICombatFrame frame)
-    {
-        if (frame.Party.Length == 0)
-            return true;
-
-        foreach (ref readonly var ally in frame.Party.Span)
-        {
-            if (ally.ObjectId != 0 && ally.IsDead != true
-                && FrameQuery.HitboxDistanceYalms(frame.Player, ally) is <= PartyBuffRadius)
-                return true;
-        }
-
-        return true;
-    }
 }

@@ -46,9 +46,10 @@ public static class UiInput
         var grab = style.GrabMinSize;
         var edge = min.X + 2f + grab * 0.5f + shown * MathF.Max(0f, size.X - 4f - grab);
         var accent = AEAssist4.ImGuiEx.Safety.UiColors.Accent();
-        drawList.PushClipRect(min, new Vector2(edge, max.Y), true);
-        drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.26f + 0.12f * hover }), rounding);
-        drawList.PopClipRect();
+        using (new ClipRectScope(drawList, min, new Vector2(edge, max.Y), true))
+        {
+            drawList.AddRectFilled(min, max, ImGui.GetColorU32(accent with { W = 0.26f + 0.12f * hover }), rounding);
+        }
         var line = MathF.Max(2f, MathF.Round(2f * scale));
         var inset = MathF.Round(4f * scale);
         drawList.AddRectFilled(new Vector2(edge - line * 0.5f, min.Y + inset), new Vector2(edge + line * 0.5f, max.Y - inset),

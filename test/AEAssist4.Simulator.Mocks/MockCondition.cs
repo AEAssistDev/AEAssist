@@ -2,7 +2,7 @@ using AEAssist4.Simulation;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // `ICondition` 模拟实现：仅 `InCombat` 与 `BetweenAreas` 由模拟战斗世界供电，使帧外门控（`MemApiAura.IsInCombat` / `CombatRoutineService`）与帧内状态同源；其余未模拟 flag 恒返回 false。
 public class MockCondition(SimulatedCombatWorld world) : ICondition

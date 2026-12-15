@@ -20,6 +20,7 @@ internal static class SageHealing
     private const int SoteriaHp = 80;
     private const int GroupSize = 3;
     private const long AddersgallNearCapMs = 5500;
+    private const uint EukrasianHealMpCost = 900;
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
@@ -61,7 +62,7 @@ internal static class SageHealing
         {
             if (eukrasia && CastEukrasianPrognosis(frame) is { } ePrep)
                 return ePrep;
-            if (!eukrasia && CanCast(frame, Eukrasia))
+            if (!eukrasia && HasMpForEukrasianHeal(frame) && CanCast(frame, Eukrasia))
                 return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
         }
 
@@ -84,6 +85,7 @@ internal static class SageHealing
         {
             if (level >= EukrasiaLevel
                 && !eukrasia
+                && HasMpForEukrasianHeal(frame)
                 && !HasStatus(frame, self, EukrasianPrognosisStatus, 3000)
                 && CanCast(frame, Eukrasia))
             {
@@ -242,7 +244,7 @@ internal static class SageHealing
             return IntentBuild.Ogcd(Kardia.Key, target: kardiaAlly.Target(frame));
 
         if (heal && inWeaveWindow && party.LowestTank is { Hp: <= SoteriaHp } soteriaTank
-            && HasStatus(frame, soteriaTank.Id, KardionStatus)
+            && HasOwnedStatus(frame, soteriaTank.Id, KardionStatus)
             && Ready(frame, Soteria)
             && !HasStatus(frame, self, SoteriaStatus))
         {
@@ -252,7 +254,7 @@ internal static class SageHealing
         // 蛇胆防溢出泄层与回蓝 + 根素充能（低蓝无法读 GCD 或满层停表时立即泄胆回蓝）。
         if (frame.Encounter.InCombat == true && level >= AddersgallLevel)
         {
-            var lowMpRescue = (frame.Player.CurrentMp ?? 10_000) < 800;
+            var lowMpRescue = (frame.Player.CurrentMp ?? 10_000) < EukrasianHealMpCost;
             var nearCap = addersgall >= AddersgallCap
                 || (addersgall == AddersgallCap - 1 && addersgallTimerMs <= AddersgallNearCapMs);
             if (hasGall && ((nearCap && inWeaveWindow) || addersgall >= AddersgallCap || lowMpRescue))
@@ -339,13 +341,17 @@ internal static class SageHealing
         if (eukrasia)
             return CastEukrasianDiagnosis(frame, target);
 
-        if (frame.Player.IsMoving == true && level >= EukrasiaLevel && CanCast(frame, Eukrasia))
+        var canAffordEukrasianHeal = HasMpForEukrasianHeal(frame);
+        if (frame.Player.IsMoving == true && level >= EukrasiaLevel && canAffordEukrasianHeal && CanCast(frame, Eukrasia))
             return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
         if (CanCast(frame, Diagnosis))
             return IntentBuild.Gcd(Diagnosis.Key, target);
-        if (level >= EukrasiaLevel && !HasStatus(frame, ally.Id, EukrasianDiagnosisStatus, 2500) && CanCast(frame, Eukrasia))
+        if (level >= EukrasiaLevel && canAffordEukrasianHeal && !HasStatus(frame, ally.Id, EukrasianDiagnosisStatus, 2500) && CanCast(frame, Eukrasia))
             return IntentBuild.Gcd(Eukrasia.Key, ActionTarget.Self);
 
         return null;
     }
+
+    private static bool HasMpForEukrasianHeal(ICombatFrame frame) =>
+        (frame.Player.CurrentMp ?? 10_000u) >= EukrasianHealMpCost;
 }

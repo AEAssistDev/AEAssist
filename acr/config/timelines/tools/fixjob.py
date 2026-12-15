@@ -1,7 +1,11 @@
 import json, re, subprocess, sys, os
+from pathlib import Path
 
-CLI = 'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll'
-CAP = 'Output/Release/TimelineSkills/capabilities'
+TOOLS_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TOOLS_DIR.parents[3]
+CLI = str(REPO_ROOT / 'Output' / 'Tools' / 'Timeline.Validator' / 'AEAssist4.Timeline.Validator.dll')
+CAP = str(REPO_ROOT / 'Output' / 'Release' / 'TimelineSkills' / 'capabilities')
+PROFILES_DIR = REPO_ROOT / 'acr' / 'config' / 'job-profiles'
 
 REMOVABLE = {
     'L3-CD-CONFLICT',
@@ -9,10 +13,13 @@ REMOVABLE = {
     'L3-EFFECTIVE-AGAINST-MISMATCH',
 }
 
-def validate(enc, job, report):
-    subprocess.run(['dotnet', CLI, 'validate', '--level=L3', '--encounter', enc,
-                    '--job', job, '--capabilities', CAP, '--json', report],
-                   capture_output=True)
+def validate(enc, job, profile, report):
+    cmd = ['dotnet', CLI, 'validate', '--level=L3', '--encounter', enc,
+           '--job', job, '--capabilities', CAP, '--json', report]
+    profile_path = PROFILES_DIR / f'{profile}.json'
+    if profile_path.exists():
+        cmd.extend(['--profile', str(profile_path)])
+    subprocess.run(cmd, capture_output=True)
     with open(report, encoding='utf-8') as f:
         return json.load(f)
 
@@ -20,7 +27,7 @@ def main():
     enc, job, profile, max_rounds = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]) if len(sys.argv) > 4 else 12
     report = job + '.l3report.json'
     for rnd in range(max_rounds):
-        rep = validate(enc, job, report)
+        rep = validate(enc, job, profile, report)
         bad = {}
         for fd in rep.get('findings', []):
             code = fd.get('code') or ''

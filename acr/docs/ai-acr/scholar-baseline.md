@@ -13,7 +13,7 @@
 | 驱散与召唤 | `ScholarCleanse` 以康复驱散可净化减益；`ScholarPolicy` 在非转化且非炽天使期间检测到妖精缺席时自动施放朝日召唤 |
 | 玩家控制与调试 | `ScholarSettings` 通过 `AcrStandardUiBuilder` 声明 `heal` / `esuna` / `auto_fairy` 开关与减伤热键；`ScholarDebugPanel` 展示量谱条、连环计/埋伏之毒/炽天附体/MP 与决策轨迹 |
 
-- **决策优先级（`ScholarPolicy`）**：紧急治疗 GCD → 康复驱散 → 自动朝日召唤 → 常规治疗 GCD → 输出 GCD（`dot-primary` → `dot-secondary` → `art-of-war` → `filler` → `ruin2-movement` → `dot-movement`）→ 空闲 oGCD；oGCD 车道优先治疗能力技，空余插槽交以太超流 / 连环计 / 埋伏之毒 / 能量吸收 / 转化。
+- **决策优先级（`ScholarPolicy`）**：紧急治疗 GCD → 康复驱散 → 自动朝日召唤 → 常规治疗 GCD → 输出 GCD（`dot-primary` → `dot-secondary` → `art-of-war` → `filler` → `ruin2-movement` → `dot-movement`）→ 空闲 oGCD；oGCD lane 优先治疗能力技，空余插槽交以太超流 / 连环计 / 埋伏之毒 / 能量吸收 / 转化。
 - **时间轴字段**：`jobGauge` 公开 `aetherflow`（0..3）、`fairyGauge`（0..100）、`seraphTimerMs`（0..22000）。
 
 ## 无头基准快照（Debug 模拟器，seed=1）

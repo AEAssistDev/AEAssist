@@ -6,7 +6,7 @@ public static class BeastmasterJobFacts
     /// <summary>
     /// 驯兽师职业事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出。
     /// </summary>
-    public const string FactsHash = "ac7fea1f5f6d0baf74e464d267b45697ed4b6a55fa506ffbe958cea7abfcf28b";
+    public const string FactsHash = "e60cab5982717441604c67753a676ed4a4c6010bd3f8c965a477bfc7c5de36c1";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 50;

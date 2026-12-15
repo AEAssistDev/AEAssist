@@ -117,7 +117,7 @@ internal sealed class MonkSimulationHooks : IJobSimulationHooks
 
             case CelestialRevolutionId:
                 ConsumeBlitzAndGrantFormless(mutator);
-                if (Read(world, NadiSlot) == (int)MonkNadi.Lunar)
+                if (((MonkNadi)(Read(world, NadiSlot) & 0x3) & MonkNadi.Lunar) != 0)
                     OpenSolarNadi(world, mutator);
                 else
                     OpenLunarNadi(world, mutator);
@@ -125,7 +125,6 @@ internal sealed class MonkSimulationHooks : IJobSimulationHooks
 
             case TornadoKickId or PhantomRushId:
                 ConsumeBlitzAndGrantFormless(mutator);
-                mutator.RemovePlayerStatus(SimulatedBothNadiStatus);
                 mutator.TryWriteCustomGaugeField(NadiSlot, (int)MonkNadi.None);
                 return;
         }
@@ -266,34 +265,16 @@ internal sealed class MonkSimulationHooks : IJobSimulationHooks
 
     private static void OpenLunarNadi(ISimulatedWorldView world, ISimulatedWorldMutator mutator)
     {
-        if (HasBothNadi(world))
-            return;
-
-        if (Read(world, NadiSlot) == (int)MonkNadi.Solar)
-        {
-            mutator.TryWriteCustomGaugeField(NadiSlot, (int)MonkNadi.None);
-            mutator.ApplyPlayerStatus(SimulatedBothNadiStatus, int.MaxValue);
-        }
-        else
-        {
-            mutator.TryWriteCustomGaugeField(NadiSlot, (int)MonkNadi.Lunar);
-        }
+        var current = (MonkNadi)(Read(world, NadiSlot) & 0x3);
+        var next = (current & MonkNadi.Solar) != 0 ? MonkNadi.Both : MonkNadi.Lunar;
+        mutator.TryWriteCustomGaugeField(NadiSlot, (int)next);
     }
 
     private static void OpenSolarNadi(ISimulatedWorldView world, ISimulatedWorldMutator mutator)
     {
-        if (HasBothNadi(world))
-            return;
-
-        if (Read(world, NadiSlot) == (int)MonkNadi.Lunar)
-        {
-            mutator.TryWriteCustomGaugeField(NadiSlot, (int)MonkNadi.None);
-            mutator.ApplyPlayerStatus(SimulatedBothNadiStatus, int.MaxValue);
-        }
-        else
-        {
-            mutator.TryWriteCustomGaugeField(NadiSlot, (int)MonkNadi.Solar);
-        }
+        var current = (MonkNadi)(Read(world, NadiSlot) & 0x3);
+        var next = (current & MonkNadi.Lunar) != 0 ? MonkNadi.Both : MonkNadi.Solar;
+        mutator.TryWriteCustomGaugeField(NadiSlot, (int)next);
     }
 
     private static void ClearForms(ISimulatedWorldMutator mutator)
@@ -310,7 +291,7 @@ internal sealed class MonkSimulationHooks : IJobSimulationHooks
         || world.HasPlayerStatus(PerfectBalanceStatus);
 
     private static bool HasBothNadi(ISimulatedWorldView world) =>
-        world.HasPlayerStatus(SimulatedBothNadiStatus);
+        ((MonkNadi)(Read(world, NadiSlot) & 0x3) & MonkNadi.Both) == MonkNadi.Both;
 
     private static bool HasAllThreeBeastChakras(ISimulatedWorldView world) =>
         Read(world, BeastChakra1Slot) != 0

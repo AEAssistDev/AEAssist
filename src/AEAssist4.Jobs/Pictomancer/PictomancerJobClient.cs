@@ -13,6 +13,8 @@ public sealed class PictomancerJobClient : IJobClient
     }
 
     public IReadOnlyList<JobGaugeBound> GaugeBounds => [];
+    public IReadOnlyList<string> TimelineGaugeFields { get; } =
+        ["palette", "paint", "canvasFlags", "creatureFlags"];
     public IJobProbeTracker CreateProbeTracker() => new PictomancerProbeTracker();
 
     public bool TryReadTimelineField(in JobGaugePayload gauge, string field, out long value)

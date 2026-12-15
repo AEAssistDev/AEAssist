@@ -126,7 +126,6 @@ internal static class OverlayLayoutLimits
     internal const float MinIconSize = 28f;
     internal const float MaxIconSize = 64f;
     internal const float DefaultIconSize = 44f;
-    internal const float IconButtonSize = DefaultIconSize;
 
     // 胶囊开关高度区间与默认值（逻辑像素）。
     internal const float MinPillHeight = 22f;

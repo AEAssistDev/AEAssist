@@ -114,7 +114,7 @@ public sealed class CombatScheduler
     internal long ActivePlanProgressSequence => _plan.ActivePlan?.ProgressSequence ?? 0;
     public ExecutionWindow LastWindow { get; private set; }
     public PriorityRequestHistory PriorityRequestHistory => _priority.History;
-    // 时间轴在本帧结算前读取账本，不能借用上帧回调已过期的切片。
+    // 时间轴在本帧结算前读取 ledger，不能借用上帧回调已过期的切片。
     internal ExecutionHistory TimelineHistory => _attempts.Snapshot();
     public ContractExecutionResult LastResult { get; private set; }
 
@@ -149,7 +149,7 @@ public sealed class CombatScheduler
         _manualActions.Reset();
         // 先使所有未确认 attempt 终止，再删除全部旧包 callback 可达的调度状态。
         BeginDetachedSettlement();
-        _attempts.CancelSubmitted(_onAttemptTransition);
+        _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs);
         // 与 request 的 CreatedAtMs/ExpiresAtMs 同取帧时间戳，保证时基一致。
         _priority.UnloadPublication(PriorityRequestHistoryState.Cancelled, ContractErrorCode.StaleSession, LastFrame.Header.SampledAtMs);
         _resolvers.Reset();
@@ -245,7 +245,7 @@ public sealed class CombatScheduler
         _diagnostics.SetCastSettleHoldOnly(false);
         _manualActions.Reset();
         BeginDetachedSettlement();
-        _attempts.CancelSubmitted(_onAttemptTransition);
+        _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs);
         // 与 ActivePlan 保持同一帧时基，避免跨时基步长计算。
         var nowMs = LastFrame.Header.SampledAtMs;
         _priority.ClearQueue(PriorityRequestHistoryState.Cancelled, ContractErrorCode.CapabilityDenied, nowMs);
@@ -286,7 +286,7 @@ public sealed class CombatScheduler
         _settleRotation = rotation;
         _settleFrame = frame;
         _settleDeliver = true;
-        _attempts.CancelSubmitted(_onAttemptTransition);
+        _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs);
         _priority.ClearQueue(PriorityRequestHistoryState.Cancelled, ContractErrorCode.CapabilityDenied, frame.Header.SampledAtMs);
         _plan.ActivePlan?.Observe(_attempts.Attempts, frame.Header.SampledAtMs);
         _plan.Cancel(PlanCancellationReason.Stop, frame.Header.SampledAtMs);
@@ -325,9 +325,33 @@ public sealed class CombatScheduler
         _settleRotation = rotation;
         _settleFrame = frame;
         _settleDeliver = deliver;
-        _attempts.CancelSubmittedForCast(actionId, targetObjectId, _onAttemptTransition);
+        _attempts.CancelSubmittedForCast(actionId, targetObjectId, _onAttemptTransition, _settleAtMs);
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
     }
+
+    internal bool CancelSubmittedAttempt(AttemptId id, in CombatFrame frame, IRotationCallbackHost? rotation, bool deliver, long nowMs)
+    {
+        _settleAtMs = nowMs;
+        _settleRotation = rotation;
+        _settleFrame = frame;
+        _settleDeliver = deliver;
+        var cancelled = _attempts.CancelAttempt(id, nowMs, _onAttemptTransition);
+        if (cancelled)
+            _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
+        return cancelled;
+    }
+
+    internal bool IsAttemptSubmitted(AttemptId id)
+    {
+        var attempts = _attempts.Attempts;
+        for (var i = 0; i < attempts.Count; i++)
+            if (attempts[i].Id == id)
+                return attempts[i].State == ActionAttemptState.Submitted;
+        return false;
+    }
+
+    internal bool IsEffectivelyAnimationLocked(in ExecutionHostState state)
+        => EffectiveAnimationLockMs(in state) > 0f;
 
     internal bool TryQueueManualAction(ManualActionPress press) => _manualActions.TryEnqueue(press);
 
@@ -395,10 +419,6 @@ public sealed class CombatScheduler
             return null;
         return remaining;
     }
-
-    /// <summary>兼容保留的常量；预拉提前量已由包侧规划器按前摇与落地延迟判定（见 <see cref="PrePullOpenMsOf"/>）。</summary>
-    [Obsolete("PrePullLeadMs is no longer used by scheduler; lead gating moved to package side.")]
-    public const long PrePullLeadMs = 1_500;
 
     /// <summary>仅当作者显式声明 PrePull 且当前处于倒计时窗口内时允许开怪前出手。</summary>
     private static bool IsPrePullAllowed(ActionIntent intent, in ExecutionWindow window)
@@ -512,7 +532,7 @@ public sealed class CombatScheduler
         IActionExecutionHost host, IRotationCallbackHost? rotation, CastSubmissionGate castGate)
     {
         // 战斗相关性 gate：玩家或当前目标进战、倒计时窗口内、或倒计时归零后的开怪窗口里运行；
-        // Forced 请求与宿主 utility 是显式发起，不在战斗外拦截。
+        // Forced 请求、High 请求与宿主 utility 是显式发起，不在战斗外拦截。
         var pullWindowOpen = _pullWindow.IsOpen(frame.Header.SampledAtMs);
         var combatRelevant = CombatRelevant(frame, pullWindowOpen);
         // 让位给 GCD 的 plan 步骤意图：只在"resolver 链没给出别的动作"时才用它（见下面的出口）。
@@ -663,9 +683,9 @@ public sealed class CombatScheduler
         var ogcdOpen = ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState);
         var allowDuty = !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
             && (LastWindow.CanSubmitGcd || ogcdOpen) && _dutyActions?.IsMitigationEnabled(frame) == true;
-        var allowRotation = frame.AutoMitigationEnabled && frame.Encounter.DutyState == DutyState.InProgress;
-        var allowAoe = allowRotation && rotation?.SupportsMitigation == true && LastWindow.CanSubmitOgcd && !LastWindow.ClosedForCycle;
-        var allowTankBuster = allowRotation && rotation?.SupportsTankBusterMitigation == true && frame.Player.Role == JobRole.Tank && ogcdOpen;
+        var allowRotation = frame.AutoMitigationEnabled && IncomingDamageMitigation.CanObserve(frame);
+        var allowAoe = allowRotation && rotation?.SupportsMitigation == true && ogcdOpen;
+        var allowTankBuster = allowRotation && rotation?.SupportsTankBusterMitigation == true && ogcdOpen;
         if (!allowAoe && !allowTankBuster && !allowDuty)
             return default;
 
@@ -804,7 +824,8 @@ public sealed class CombatScheduler
         // weave 预留立即转为已确认（真实节奏仍由动画锁串行化）。
         if (LastResult.Succeeded && intent.ConfirmPolicy == ConfirmPolicy.FireAndForget)
         {
-            _attempts.ConfirmNow(LastResult.AttemptId!.Value, _onAttemptTransition);
+            _settleAtMs = hostState.NowMs;
+            _attempts.ConfirmNow(LastResult.AttemptId!.Value, _onAttemptTransition, hostState.NowMs);
             _plan.ActivePlan?.Observe(_attempts.Attempts, hostState.NowMs);
         }
         return LastResult;
@@ -828,7 +849,8 @@ public sealed class CombatScheduler
         var allowed = decision.Source switch
         {
             DecisionSource.ManualAction => ManualActionQueue.Allows(intent, currentWindow, state),
-            DecisionSource.FrameworkAction or DecisionSource.DutyAction or DecisionSource.TankBusterMitigation => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
+            DecisionSource.FrameworkAction or DecisionSource.DutyAction or DecisionSource.Mitigation or DecisionSource.TankBusterMitigation
+                => ExecutionWindowGates.AllowsFrameworkAction(intent, currentWindow, state),
             _ => ExecutionWindowGates.Allows(intent, currentWindow, decision.Source == DecisionSource.Plan)
         };
         if (!allowed)
@@ -868,7 +890,7 @@ public sealed class CombatScheduler
             _settleRotation = rotation;
             _settleFrame = frame;
             _settleDeliver = true;
-            _attempts.CancelSubmittedGcds(_onAttemptTransition);
+            _attempts.CancelSubmittedGcds(_onAttemptTransition, _settleAtMs);
             _plan.ActivePlan?.Observe(_attempts.Attempts, state.NowMs);
             _lastGcdActionId = frozen.ActualId;
             _lastGcdCycle = state.GcdCycle;
@@ -943,7 +965,7 @@ public sealed class CombatScheduler
         // 玩家死亡或跨区读图时，在途尚未确认的 attempt 无法再成立，提前静默结算为 Cancelled。
         if (frame.Player.IsDead == true || frame.Encounter.IsBetweenAreas == true)
         {
-            _attempts.CancelSubmitted(_onAttemptTransition);
+            _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs);
             _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
         }
         _attempts.Expire(nowMs, _onAttemptTransition);
@@ -976,7 +998,10 @@ public sealed class CombatScheduler
         }
         var requestId = _priority.Queue.TakeBound(attempt.Id);
         if (requestId is { } bound)
+        {
             _priority.Queue.RecordAttemptTerminal(bound, state, _settleAtMs);
+            _attempts.BindTerminalRequest(attempt.Id, state, bound, _settleAtMs);
+        }
         if (state == ActionAttemptState.Confirmed)
             _mitigation?.Confirm(attempt.Id, _settleAtMs);
         // 服务器拒绝/超时 = 该次动作失败：记警告日志（含来源），队列已释放，本帧/后续帧的决策管线可再决策。
@@ -989,7 +1014,6 @@ public sealed class CombatScheduler
                 _dutyActions?.NoteFailure(attempt.ActualId, _settleAtMs);
             CoreLogger.Warning($"Combat action attempt {state}: action={attempt.ActualId} key={attempt.ActionKey.Value} source={attempt.Source} evidence={evidence}{DescribeAttemptRecast(attempt)}");
         }
-        _attempts.RecordTerminal(attempt, requestId, _settleAtMs, state);
         if (_diagnostics.Enabled)
             _diagnostics.RecordAttemptState(state, attempt.Id.Sequence);
         if (_settleFrame is { } settleFrame)
@@ -1022,7 +1046,7 @@ public sealed class CombatScheduler
         {
             CancelPlan(runtimeChanged ? PlanCancellationReason.RuntimeSessionChanged : PlanCancellationReason.TerritoryChanged, frame.Header.SampledAtMs);
             BeginDetachedSettlement();
-            _attempts.CancelSubmitted(_onAttemptTransition);
+            _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs);
             _priority.ClearQueue(PriorityRequestHistoryState.Cancelled, ContractErrorCode.StaleSession, frame.Header.SampledAtMs);
             _priority.PendingUtility = null;
             _plan.ClearOpenerDedup();

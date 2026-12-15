@@ -1,5 +1,4 @@
 using AEAssist4.Simulator.Automation.Suites;
-using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
 using OpenTK.Windowing.Common;
 using OpenTK.Windowing.Desktop;
@@ -38,7 +37,7 @@ internal sealed class UiTestRunnerWindow : GameWindow
 
         try
         {
-            Action<int, int>? blitCallback = _options.Headed ? BlitAndPresent : null;
+            Action<OffscreenFramebuffer>? blitCallback = _options.Headed ? BlitAndPresent : null;
             using var session = new UiTestSession(_options, blitCallback);
 
             foreach (var suite in SelectSuites(_options.Suite))
@@ -57,10 +56,9 @@ internal sealed class UiTestRunnerWindow : GameWindow
         }
     }
 
-    private void BlitAndPresent(int fboWidth, int fboHeight)
+    private void BlitAndPresent(OffscreenFramebuffer fbo)
     {
-        GL.BlitFramebuffer(0, 0, fboWidth, fboHeight, 0, 0, FramebufferSize.X, FramebufferSize.Y,
-            ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Linear);
+        fbo.BlitToDefaultFramebuffer(FramebufferSize.X, FramebufferSize.Y);
         SwapBuffers();
         ProcessWindowEvents(false);
     }

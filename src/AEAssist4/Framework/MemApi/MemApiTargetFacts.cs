@@ -39,5 +39,7 @@ internal sealed class MemApiTargetFacts : ITargetFacts
     // 这里给的是那个**列的原始值**，取反留在适配器里：查不到行意味着 `IsOmnidirectional` 为 false，
     // 于是适配器算出来的结论与搬动之前逐字一致。
     public bool IsOmnidirectional(uint baseId) =>
-        _dataManager.GetExcelSheet<BNpcBase>()?.GetRow(baseId) is { IsOmnidirectional: true };
+        _dataManager.GetExcelSheet<BNpcBase>() is { } sheet
+        && sheet.TryGetRow(baseId, out var row)
+        && row.IsOmnidirectional;
 }

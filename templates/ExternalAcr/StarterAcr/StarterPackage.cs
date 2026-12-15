@@ -102,18 +102,27 @@ public sealed class StarterPackage : IRoutinePackage
 
     private static ResolverResult ResolveGcd(ICombatFrame frame, IResolverContext context)
     {
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 1, 100, out _))
+            return ResolverResult.NoDecision;
+
         // 读取声明的布尔设置（验证不可变设置快照读取路径，避免未声明键导致 SettingFault）。
         _ = context.ReadBool(BurstEnabledKey);
 
-        if (!TargetQuery.TryAttackTarget(frame, out var target, out _, WeaponRangeYalms))
+        if (!TargetQuery.TryAttackTarget(frame, out var target, out var nativeTargetObjectId, WeaponRangeYalms))
             return ResolverResult.NoDecision;
 
-        var actionTarget = ActionTarget.ForObjectId(target.ObjectId);
-        if (ActionReadyQuery.IsReady(frame, BurstShot))
+        var actionTarget = ActionTarget.ForObjectId(nativeTargetObjectId ?? target.ObjectId);
+        if (ActionReadyQuery.IsReady(frame, BurstShot)
+            && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, BurstShot.Key), nativeTargetObjectId))
+        {
             return IntentBuild.Gcd(BurstShot.Key, actionTarget);
+        }
 
-        if (ActionReadyQuery.IsReady(frame, HeavyShot))
+        if (ActionReadyQuery.IsReady(frame, HeavyShot)
+            && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(frame, HeavyShot.Key), nativeTargetObjectId))
+        {
             return IntentBuild.Gcd(HeavyShot.Key, actionTarget);
+        }
 
         return ResolverResult.NoDecision;
     }

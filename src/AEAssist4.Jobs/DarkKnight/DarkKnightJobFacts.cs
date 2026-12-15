@@ -7,7 +7,7 @@ public static class DarkKnightJobFacts
     /// 这份暗黑骑士事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// Fidelity 的 <c>EveryJobDefinitionExposesAFactsHashMatchingItsOwnFacts</c> 负责离线对账。
     /// </summary>
-    public const string FactsHash = "5d42676b2cbca6e622c88149034f3716c3af1be557ad8e008001ca72352815f8";
+    public const string FactsHash = "4a6d52629f82fdbdb85d4d85852da77a417ece8a1aaf8e6a9f56971c10f0499c";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

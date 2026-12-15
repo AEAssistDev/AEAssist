@@ -48,6 +48,9 @@ public sealed record MitigationSkillSpec
     [JsonPropertyName("cooldownMs")]
     public long CooldownMs { get; init; }
 
+    [JsonPropertyName("charges")]
+    public int Charges { get; init; } = 1;
+
     [JsonPropertyName("durationMs")]
     public long DurationMs { get; init; }
 

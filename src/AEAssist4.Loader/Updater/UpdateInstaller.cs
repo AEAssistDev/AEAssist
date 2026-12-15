@@ -160,6 +160,7 @@ internal sealed class UpdateInstaller
                 }
 
                 await Task.WhenAll(tasks).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
             }
             catch
             {
@@ -175,6 +176,15 @@ internal sealed class UpdateInstaller
             }
         }
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            DeleteTemporaryFiles(results);
+            SetPendingSlot(state, isModuleScope, previousPending);
+            _stateStore.Save(state);
+            CleanupNewBackupDirectory(backupDirectory, previousPending);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
         var applied = new List<DownloadedFile>(results.Length);
         if (results.Length > 0)
         {
@@ -188,6 +198,7 @@ internal sealed class UpdateInstaller
 
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 foreach (var item in results)
                 {
                     if (item is null)
@@ -325,9 +336,11 @@ internal sealed class UpdateInstaller
 
     private string ResolveDistinctBackupDirectory(UpdatePlan plan, PendingApply? previousPending)
     {
-        var backupRoot = Path.Combine(_stateStore.ConfigDirectory, "RuntimeBackup");
+        var backupRoot = Path.TrimEndingDirectorySeparator(
+            Path.GetFullPath(Path.Combine(_stateStore.ConfigDirectory, "RuntimeBackup")));
+        var backupRootPrefix = backupRoot + Path.DirectorySeparatorChar;
         var baseName = ResolveBackupFolderName(plan);
-        var candidate = Path.Combine(backupRoot, baseName);
+        var candidate = EnsureUnderBackupRoot(Path.Combine(backupRoot, baseName), backupRoot, backupRootPrefix);
 
         var previousDir = !string.IsNullOrWhiteSpace(previousPending?.BackupDirectory)
             ? NormalizeDirectoryPath(previousPending.BackupDirectory)
@@ -343,7 +356,7 @@ internal sealed class UpdateInstaller
         for (var i = 0; i < 1000; i++)
         {
             var suffix = i == 0 ? stamp : $"{stamp}-{i}";
-            var next = Path.Combine(backupRoot, $"{baseName}-{suffix}");
+            var next = EnsureUnderBackupRoot(Path.Combine(backupRoot, $"{baseName}-{suffix}"), backupRoot, backupRootPrefix);
             if (!string.Equals(NormalizeDirectoryPath(next), previousDir, StringComparison.OrdinalIgnoreCase)
                 && !Directory.Exists(next))
             {
@@ -351,15 +364,39 @@ internal sealed class UpdateInstaller
             }
         }
 
-        return Path.Combine(backupRoot, $"{baseName}-{Guid.NewGuid().ToString("N")[..8]}");
+        return EnsureUnderBackupRoot(
+            Path.Combine(backupRoot, $"{baseName}-{Guid.NewGuid().ToString("N")[..8]}"),
+            backupRoot,
+            backupRootPrefix);
+    }
+
+    private static string EnsureUnderBackupRoot(string candidatePath, string backupRoot, string backupRootPrefix)
+    {
+        var full = Path.GetFullPath(candidatePath);
+        if (!full.StartsWith(backupRootPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new UpdateException($"Backup directory '{full}' escapes '{backupRoot}'.");
+
+        return full;
     }
 
     private static string ResolveBackupFolderName(UpdatePlan plan)
     {
-        var baseId = plan.Manifest.ReleaseId ?? UpdateClock.UtcDateTime.ToString("yyyyMMddHHmmss");
-        return plan.Scope is UpdatePlanScope.OptionalModule or UpdatePlanScope.OptionalModuleUninstall
-            ? $"{baseId}-mod-{plan.TargetModuleId ?? "unknown"}-{UpdateClock.UtcDateTime:yyyyMMddHHmmssfff}"
-            : baseId;
+        var baseId = !string.IsNullOrEmpty(plan.Manifest.ReleaseId)
+            ? plan.Manifest.ReleaseId
+            : UpdateClock.UtcDateTime.ToString("yyyyMMddHHmmss");
+        if (!UpdateManifestParser.TryValidateReleaseId(baseId, out var releaseIdError))
+            throw new UpdateException(releaseIdError ?? "Invalid manifest releaseId.");
+
+        if (plan.Scope is UpdatePlanScope.OptionalModule or UpdatePlanScope.OptionalModuleUninstall)
+        {
+            var moduleId = string.IsNullOrEmpty(plan.TargetModuleId) ? "unknown" : plan.TargetModuleId;
+            if (!UpdateManifestParser.TryValidateReleaseId(moduleId, out var moduleIdError))
+                throw new UpdateException(moduleIdError ?? "Invalid target module id.");
+
+            return $"{baseId}-mod-{moduleId}-{UpdateClock.UtcDateTime:yyyyMMddHHmmssfff}";
+        }
+
+        return baseId;
     }
 
     private static void SetPendingSlot(UpdateState state, bool isModuleScope, PendingApply? pending)
@@ -393,6 +430,7 @@ internal sealed class UpdateInstaller
                 else if (File.Exists(target))
                 {
                     File.Delete(target);
+                    RemoveEmptyDirectories(layout, Path.GetDirectoryName(target));
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or UpdateException)
@@ -664,7 +702,10 @@ internal sealed class UpdateInstaller
             previousByPath = new Dictionary<string, PendingApplyEntry>(StringComparer.OrdinalIgnoreCase);
             foreach (var prevEntry in previousPending!.Entries)
             {
-                if (!string.IsNullOrWhiteSpace(prevEntry.Path))
+                if (string.IsNullOrWhiteSpace(prevEntry.Path))
+                    continue;
+
+                if (!IsLegacyFlatPendingEntry(plan.Layout, prevEntry))
                     previousByPath.TryAdd(prevEntry.Path, prevEntry);
             }
         }
@@ -712,19 +753,60 @@ internal sealed class UpdateInstaller
                 stale));
         }
 
+        if (!isModuleScope)
+        {
+            foreach (var managed in state.ManagedFiles)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                AddLegacyFlatCoreBackupEntry(pending, plan.Layout, backupDirectory, managed);
+            }
+        }
+
         if (inheritPrevious)
         {
+            var existingTargets = new HashSet<string>(
+                pending.Entries.Select(entry => Path.GetFullPath(
+                    !string.IsNullOrWhiteSpace(entry.TargetPath)
+                        ? entry.TargetPath
+                        : UpdatePlanner.MapTarget(plan.Layout, entry.Path))),
+                StringComparer.OrdinalIgnoreCase);
+
             foreach (var prevEntry in previousPending!.Entries)
             {
-                if (string.IsNullOrWhiteSpace(prevEntry.Path) || !addedPaths.Add(prevEntry.Path))
+                if (string.IsNullOrWhiteSpace(prevEntry.Path))
                     continue;
 
+                var isLegacyFlat = IsLegacyFlatPendingEntry(plan.Layout, prevEntry);
+                if (!isLegacyFlat)
+                {
+                    if (!addedPaths.Add(prevEntry.Path))
+                        continue;
+                }
+                else
+                {
+                    var prevTarget = Path.GetFullPath(prevEntry.TargetPath!);
+                    if (!existingTargets.Add(prevTarget))
+                        continue;
+                }
+
                 cancellationToken.ThrowIfCancellationRequested();
-                ClonePreviousBackupEntry(pending, plan.Layout, backupDirectory, prevEntry);
+                ClonePreviousBackupEntry(pending, plan.Layout, backupDirectory, prevEntry, isLegacyFlat);
             }
         }
 
         return pending;
+    }
+
+    private static bool IsLegacyFlatPendingEntry(RuntimeLayoutSnapshot layout, PendingApplyEntry entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry.TargetPath) || string.IsNullOrWhiteSpace(entry.Path))
+            return false;
+
+        var canonical = UpdatePlanner.MapTarget(layout, entry.Path);
+        return !string.Equals(
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(entry.TargetPath)),
+            Path.TrimEndingDirectorySeparator(Path.GetFullPath(canonical)),
+            StringComparison.OrdinalIgnoreCase);
     }
 
     private static void AddBackupEntry(
@@ -741,7 +823,7 @@ internal sealed class UpdateInstaller
 
         if (previousByPath is not null && previousByPath.TryGetValue(path, out var prevEntry))
         {
-            ClonePreviousBackupEntry(pending, layout, backupDirectory, prevEntry);
+            ClonePreviousBackupEntry(pending, layout, backupDirectory, prevEntry, isLegacyFlat: false);
             return;
         }
 
@@ -751,7 +833,13 @@ internal sealed class UpdateInstaller
 
         if (existed && config.BackupBeforeUpdate)
         {
-            backupPath = Path.Combine(backupDirectory, "files", path.Replace('/', Path.DirectorySeparatorChar));
+            var backupDirPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(backupDirectory))
+                + Path.DirectorySeparatorChar;
+            backupPath = Path.GetFullPath(
+                Path.Combine(backupDirectory, "files", path.Replace('/', Path.DirectorySeparatorChar)));
+            if (!backupPath.StartsWith(backupDirPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new UpdateException($"Backup path '{backupPath}' escapes '{backupDirectory}'.");
+
             Directory.CreateDirectory(Path.GetDirectoryName(backupPath) ?? ".");
             File.Copy(target, backupPath, overwrite: true);
         }
@@ -765,18 +853,93 @@ internal sealed class UpdateInstaller
         });
     }
 
+    private static void AddLegacyFlatCoreBackupEntry(
+        PendingApply pending,
+        RuntimeLayoutSnapshot layout,
+        string backupDirectory,
+        string path)
+    {
+        if (!path.StartsWith("Core/", StringComparison.Ordinal))
+            return;
+
+        var relativeCore = path["Core/".Length..];
+        if (relativeCore.Length == 0)
+            return;
+
+        string target;
+        try
+        {
+            target = UpdatePlanner.MapTarget(layout, path);
+        }
+        catch (ArgumentException)
+        {
+            return;
+        }
+        var legacy = Path.Combine(
+            layout.RuntimeRoot,
+            relativeCore.Replace('/', Path.DirectorySeparatorChar));
+        if (string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(target)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(legacy)),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        if (!File.Exists(legacy))
+            return;
+
+        foreach (var entry in pending.Entries)
+        {
+            if (!string.IsNullOrWhiteSpace(entry.TargetPath)
+                && string.Equals(entry.TargetPath, legacy, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+        }
+
+        var backupDirPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(backupDirectory))
+            + Path.DirectorySeparatorChar;
+        var backupPath = Path.GetFullPath(
+            Path.Combine(backupDirectory, "legacy-flat", relativeCore.Replace('/', Path.DirectorySeparatorChar)));
+        if (!backupPath.StartsWith(backupDirPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new UpdateException($"Backup path '{backupPath}' escapes '{backupDirectory}'.");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(backupPath) ?? ".");
+        File.Copy(legacy, backupPath, overwrite: true);
+
+        pending.Entries.Add(new PendingApplyEntry
+        {
+            Path = path,
+            Existed = true,
+            BackupPath = backupPath,
+            TargetPath = legacy,
+        });
+    }
+
     private static void ClonePreviousBackupEntry(
         PendingApply pending,
         RuntimeLayoutSnapshot layout,
         string backupDirectory,
-        PendingApplyEntry prevEntry)
+        PendingApplyEntry prevEntry,
+        bool isLegacyFlat)
     {
         string? newBackupPath = null;
         if (prevEntry.Existed
             && !string.IsNullOrWhiteSpace(prevEntry.BackupPath)
             && File.Exists(prevEntry.BackupPath))
         {
-            newBackupPath = Path.Combine(backupDirectory, "files", prevEntry.Path.Replace('/', Path.DirectorySeparatorChar));
+            var backupDirPrefix = Path.TrimEndingDirectorySeparator(Path.GetFullPath(backupDirectory))
+                + Path.DirectorySeparatorChar;
+            var relative = isLegacyFlat && prevEntry.Path.StartsWith("Core/", StringComparison.Ordinal)
+                ? prevEntry.Path["Core/".Length..]
+                : prevEntry.Path;
+            var subFolder = isLegacyFlat ? "legacy-flat" : "files";
+            newBackupPath = Path.GetFullPath(
+                Path.Combine(backupDirectory, subFolder, relative.Replace('/', Path.DirectorySeparatorChar)));
+            if (!newBackupPath.StartsWith(backupDirPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new UpdateException($"Backup path '{newBackupPath}' escapes '{backupDirectory}'.");
+
             Directory.CreateDirectory(Path.GetDirectoryName(newBackupPath) ?? ".");
             File.Copy(prevEntry.BackupPath, newBackupPath, overwrite: true);
         }

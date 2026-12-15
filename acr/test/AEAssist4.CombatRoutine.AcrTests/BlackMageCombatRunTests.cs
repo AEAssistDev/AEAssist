@@ -1,11 +1,10 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -25,9 +24,14 @@ public sealed class BlackMageCombatRunTests
     public void FactsHashMatchesComputeFactsHash()
     {
         var pack = JobCatalog.For(JobId.BlackMage)!;
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.BlackMage.BlackMageJobFacts", throwOnError: true)!;
-        var expected = (string)factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null)!;
-        Assert.Equal(expected, pack.FactsHash);
+        Assert.Equal("blackmage", pack.Id);
+        Assert.Equal(AEAssist4.Jobs.BlackMage.BlackMageJobFacts.ComputeFactsHash(), pack.FactsHash);
+
+        var model = pack.World.CreateGaugeModel();
+        Assert.True(model.TryWriteCustomField(0, 2));
+        var payload = model.GetPayload();
+        Assert.True(pack.Client.TryReadTimelineField(in payload, "polyglot", out var polyglot));
+        Assert.Equal(2, polyglot);
     }
 
     [Fact]
@@ -80,7 +84,7 @@ public sealed class BlackMageCombatRunTests
     [InlineData(100, new uint[] { 152, 36986, 3577, 36989 })]
     public void LevelSyncSelectsUnlockedSpellsAcrossBrackets(byte level, uint[] expectedIds)
     {
-        var attempts = Run(level, enemyCount: 1, duration: 38_000);
+        var attempts = Run(level, enemyCount: 1, duration: 42_000);
         var actualIds = attempts.Select(x => x.ActualId).ToHashSet();
         foreach (var expected in expectedIds)
             Assert.Contains(expected, actualIds);
@@ -1234,7 +1238,11 @@ public sealed class BlackMageCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.BlackMage, level, Vector3.Zero, 0f, 100_000, 100_000, mp, 10_000,
             IsMoving: moving, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId);
+            IsDead: false, InCombat: inCombat, CurrentTargetObjectId: targetId)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
+        harness.CurrentTarget = new CurrentTargetSnapshot(targetId);
         harness.Gauge = new(JobGaugeKind.BlackMage, 1, null) { BlackMage = gauge };
         harness.Encounter = new EncounterSnapshot(inCombat, inCombat ? (combatElapsedMs ?? nowMs) : null, null, 1, 1,
             dutyState, 1, false, !isDungeon, false, 100)
@@ -1309,7 +1317,10 @@ public sealed class BlackMageCombatRunTests
         harness.Player = new PlayerSnapshot(
             1, JobId.BlackMage, 100, Vector3.Zero, 0f, 100_000, 100_000, 10_000, 10_000,
             IsMoving: false, IsCasting: false, CastActionId: null, CastRemainingMs: null,
-            IsDead: false, InCombat: true, CurrentTargetObjectId: 7);
+            IsDead: false, InCombat: true, CurrentTargetObjectId: 7)
+        {
+            HitboxRadiusYalms = 0.5f
+        };
         harness.Encounter = new EncounterSnapshot(true, 5_000, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100);
         harness.Entities.Clear();
         harness.Entities.Add(new EntitySnapshot(
@@ -1368,7 +1379,7 @@ public sealed class BlackMageCombatRunTests
         prepare?.Invoke(world);
 
         using var directory = new TemporaryDirectory();
-        var host = new MockDalamudHost(world, directory.Path);
+        using var host = new MockDalamudHost(world, directory.Path);
         var services = new ServiceCollection();
         services.AddSingleton<IDalamudHost>(host);
         using var core = CoreEntry.Initialize(services, overrides =>

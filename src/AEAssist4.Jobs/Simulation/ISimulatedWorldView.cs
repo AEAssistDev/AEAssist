@@ -9,6 +9,9 @@ public interface ISimulatedWorldView
     /// <summary>玩家当前有效等级（等级同步时为同步等级）。</summary>
     byte PlayerLevel { get; }
 
+    /// <summary>玩家当前魔力值（MP）。</summary>
+    uint PlayerMp => 10_000;
+
     /// <summary>当前是否处于战斗中。</summary>
     bool InCombat { get; }
 

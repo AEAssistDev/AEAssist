@@ -99,6 +99,7 @@ public sealed partial class SimulatedCombatWorld
     {
         public long NowMs => world._clock.ElapsedMs;
         public byte PlayerLevel => world.EffectivePlayerLevel;
+        public uint PlayerMp => world._player.CurrentMp;
         public bool InCombat => world.IsInCombat;
         public int TargetCount => world.CountActiveHostileTargets();
         public bool HasPlayerStatus(uint statusId) => world.OwnsStatus(statusId);

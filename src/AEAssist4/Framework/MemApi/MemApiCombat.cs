@@ -83,8 +83,9 @@ public sealed class MemApiCombat : IMemApiCombat
     // 写操作前校验 Address != 0，防止在模拟世界零地址或真机切图期写入无效内存。
     public unsafe void SetRotation(float rotation)
     {
+        if (!float.IsFinite(rotation)) return;
         var local = _objectTable.LocalPlayer;
-        if (float.IsNaN(rotation) || local == null || local.Address == 0) return;
+        if (local == null || local.Address == 0) return;
 
         var r = rotation % (2 * MathF.PI);
         if (r < 0) r += 2 * MathF.PI;

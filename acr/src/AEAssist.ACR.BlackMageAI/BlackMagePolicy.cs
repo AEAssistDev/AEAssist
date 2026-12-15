@@ -337,7 +337,9 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             var polyOvercapping = maxPoly > 0 && gauge.PolyglotStacks >= maxPoly
                 && gauge.EnochianRemainingMs is > 0 and <= PolyglotOvercapWindowMs;
             var ampSoon = level >= AmplifierLevel && (FrameQuery.Action(frame, Amplifier.Key)?.CooldownRemainingMs ?? long.MaxValue) <= 5_000;
-            var ampOvercap = maxPoly > 0 && gauge.PolyglotStacks >= maxPoly && ampSoon
+            var ampOvercap = maxPoly > 0 && ampSoon
+                && (gauge.PolyglotStacks >= maxPoly
+                    || (gauge.PolyglotStacks >= maxPoly - 1 && gauge.EnochianRemainingMs is > 0 and <= PolyglotOvercapWindowMs))
                 && !(isDungeonTrash && saveBurst && packDying);
             var dumpForBuff = inHighBuff
                 && !(level >= FlareStarLevel && gauge.AstralSoulStacks >= AstralSoulCap && fightRemainingMs <= 4_500)

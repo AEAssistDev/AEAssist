@@ -1,8 +1,8 @@
 using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Effects;
-using AEAssist4.ImGuiEx.Safety;
 using AEAssist4.ImGuiEx.Primitives;
+using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Utility;
 using Dalamud.Interface.Utility.Raii;
@@ -32,12 +32,15 @@ public static class NavRailLayout
     private const float ItemRadius = 8f;
     private const float ItemBarWidth = 3f;
     private const float ItemBarInset = 7f;
+    private const int BarCacheCapacity = 64;
 
     private static bool _barPending;
     private static uint _barWindow;
     private static float _barMinX;
     private static float _barTop;
     private static float _barHeight;
+
+    private static readonly BarSlot[] BarSlots = new BarSlot[BarCacheCapacity];
 
     /// <summary>
     /// 画出本栏的选中竖条：用弹簧从上一个选中项滑到当前项（有加速、减速和一点回弹）。在一栏条目全部画完之后调用一次；
@@ -47,15 +50,16 @@ public static class NavRailLayout
     {
         var window = ImGuiP.GetCurrentWindow();
         var id = window.ID;
+        var frame = ImGui.GetFrameCount();
         var scale = ImGuiHelpers.GlobalScale;
         // 位置按"相对本栏顶部"记，窗口拖动或滚动时竖条跟着条目走。
         var origin = ImGui.GetWindowPos().Y - ImGui.GetScrollY();
         if (_barPending && id == _barWindow)
-            Bars[id] = new BarState(_barMinX - ImGui.GetWindowPos().X, _barTop - origin, _barHeight);
+            StoreBar(id, new BarState(_barMinX - ImGui.GetWindowPos().X, _barTop - origin, _barHeight), frame);
         _barPending = false;
         // 点了排在前面的条目时，这一帧里旧的选中项已经不算选中、新的那项又已经画过了，没有任何条目报到。
         // 这一帧照样按上次记下的位置推进弹簧并画出竖条——断一帧弹簧就会被当成"刚出现"直接跳到目标，往上切就没了动画。
-        if (!Bars.TryGetValue(id, out var bar))
+        if (!TryGetBar(id, frame, out var bar))
             return;
         var barY = origin + UiAnim.Spring(id ^ 0x4E617642u, bar.Top);
         var inset = ItemBarInset * scale;
@@ -67,17 +71,81 @@ public static class NavRailLayout
             ItemBarWidth * scale * 0.5f);
     }
 
-    private static readonly Dictionary<uint, BarState> Bars = new();
-
     private readonly record struct BarState(float OffsetX, float Top, float Height);
+
+    private struct BarSlot
+    {
+        public bool Used;
+        public uint Id;
+        public int LastAccessFrame;
+        public BarState State;
+    }
+
+    private static bool TryGetBar(uint id, int frame, out BarState state)
+    {
+        for (var i = 0; i < BarSlots.Length; i++)
+        {
+            ref var slot = ref BarSlots[i];
+            if (slot.Used && slot.Id == id)
+            {
+                slot.LastAccessFrame = frame;
+                state = slot.State;
+                return true;
+            }
+        }
+
+        state = default;
+        return false;
+    }
+
+    private static void StoreBar(uint id, BarState state, int frame)
+    {
+        var victim = 0;
+        for (var i = 0; i < BarSlots.Length; i++)
+        {
+            ref var slot = ref BarSlots[i];
+            if (slot.Used && slot.Id == id)
+            {
+                slot.State = state;
+                slot.LastAccessFrame = frame;
+                return;
+            }
+
+            if (!slot.Used)
+            {
+                victim = i;
+                break;
+            }
+
+            if (BarSlots[victim].Used && slot.LastAccessFrame < BarSlots[victim].LastAccessFrame)
+                victim = i;
+        }
+
+        ref var target = ref BarSlots[victim];
+        target.Used = true;
+        target.Id = id;
+        target.LastAccessFrame = frame;
+        target.State = state;
+    }
+
     /// <summary>
     /// 画一个导航条目并返回是否被点击。悬停与选中都匀速过渡；<paramref name="badge"/> 是可选的尾部弱化角标。
     /// <paramref name="role"/> 是登记给界面自动化的角色（主窗口的模块列表沿用 <see cref="UiWidgetRole.Selectable"/>）。
     /// </summary>
     public static bool Item(string id, string label, bool active, string? badge = null, UiWidgetRole role = UiWidgetRole.NavItem)
+        => DrawItemCore(id, label, active, badge, role, probeKeySuffix: null);
+
+    private static bool DrawItemCore(
+        string id,
+        string label,
+        bool active,
+        string? badge,
+        UiWidgetRole role,
+        string? probeKeySuffix)
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var textSize = ImGui.CalcTextSize(label);
+        var visible = UiText.VisibleSpan(label);
+        var textSize = ImGui.CalcTextSize(visible);
         var size = new Vector2(MathF.Max(1f, ImGui.GetContentRegionAvail().X), textSize.Y + ItemPadY * 2f * scale);
         var pressed = ImGui.InvisibleButton(id, size);
         var min = ImGui.GetItemRectMin();
@@ -95,31 +163,37 @@ public static class NavRailLayout
             drawList.AddRectFilled(min, max, ImGui.GetColorU32(UiColors.IslandTile with { W = fillAlpha }), ItemRadius * scale);
         if (active)
         {
-            // 左侧强调色竖条整栏共用一根。这里只记下选中项的位置，等整栏条目都画完再画（见 FlushBar）：
-            // 当场画的话，竖条往上滑时会被排在后面的条目底色盖住，看起来就像"上移没有动画"。
+            // 左侧强调色竖条整栏共用一根。这里只记下选中项的位置，等整栏条目都画完再画（见 FlushBar）。
             _barPending = true;
             _barWindow = ImGuiP.GetCurrentWindow().ID;
             _barMinX = min.X;
             _barTop = min.Y;
             _barHeight = max.Y - min.Y;
         }
+
         var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandGrip, UiColors.IslandText, MathF.Max(on, hover)));
         var textPos = new Vector2(MathF.Floor(min.X + ItemPadX * scale), MathF.Floor(min.Y + ItemPadY * scale));
-        drawList.PushClipRect(min, max, true);
-        UiFont.Text(drawList, textPos, ink, label);
-        if (!string.IsNullOrEmpty(badge))
+        using (new ClipRectScope(drawList, min, max, true))
         {
-            var badgeSize = ImGui.CalcTextSize(badge);
-            drawList.AddText(
-                new Vector2(MathF.Floor(max.X - ItemPadX * scale - badgeSize.X), textPos.Y),
-                ImGui.GetColorU32(UiColors.IslandGrip),
-                badge);
+            UiFont.Text(drawList, textPos, ink, visible);
+            if (!string.IsNullOrEmpty(badge))
+            {
+                var visibleBadge = UiText.VisibleSpan(badge);
+                var badgeSize = ImGui.CalcTextSize(visibleBadge);
+                UiFont.Text(
+                    drawList,
+                    new Vector2(MathF.Floor(max.X - ItemPadX * scale - badgeSize.X), textPos.Y),
+                    ImGui.GetColorU32(UiColors.IslandGrip),
+                    visibleBadge);
+            }
         }
 
-        drawList.PopClipRect();
-
         if (UiAutomationProbe.Enabled)
-            UiAutomationProbe.RecordLastItem(role, $"{label}{id}", isChecked: active);
+        {
+            var probeRaw = probeKeySuffix is not null ? $"{label}##nav-{probeKeySuffix}" : $"{label}{id}";
+            UiAutomationProbe.RecordLastItem(role, probeRaw, isChecked: active);
+        }
+
         return pressed;
     }
 
@@ -157,38 +231,31 @@ public static class NavRailLayout
         var (railW, contentW) = ComputePaneWidths(avail.X, railLogicalWidth * scale, 200f * scale, spacing);
         var height = MathF.Max(1f, avail.Y);
 
+        using var scopeId = ImRaii.PushId(id);
+
         // 条目之间只留 2 像素，导航才像一组；内容区恢复主题默认间距。
         using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(8f * scale, 2f * scale)))
-        using (var railChild = ImRaii.Child($"{id}##nav-rail", new Vector2(railW, height), false, AEAssist4.ImGuiEx.Effects.UiScroll.Flags))
+        using (var railChild = ImRaii.Child("##nav-rail", new Vector2(railW, height), false, UiScroll.Flags))
         {
             if (railChild)
             {
-                using var railScroll = AEAssist4.ImGuiEx.Effects.UiScroll.Begin();
+                using var railScroll = UiScroll.Begin();
                 drawRail();
-            FlushBar();
+                FlushBar();
             }
         }
 
-        var railMax = ImGui.GetItemRectMax();
-        var dividerX = MathF.Floor(railMax.X + spacing * 0.5f);
-        ImGui.GetWindowDrawList().AddLine(
-            new Vector2(dividerX, railMax.Y - height),
-            new Vector2(dividerX, railMax.Y),
-            ImGui.GetColorU32(UiColors.IslandBorder),
-            MathF.Max(1f, scale));
+        DrawPaneDivider(spacing, height, scale);
 
-        ImGui.SameLine(0f, spacing);
-
-        using var contentChild = ImRaii.Child($"{id}##nav-content", new Vector2(contentW, height), false, AEAssist4.ImGuiEx.Effects.UiScroll.Flags);
+        using var contentChild = ImRaii.Child("##nav-content", new Vector2(contentW, height), false, UiScroll.Flags);
         if (contentChild)
         {
-            // 内容区：滚轮平滑滚动，上下边缘渐隐。
-            using var contentScroll = AEAssist4.ImGuiEx.Effects.UiScroll.Begin();
+            using var contentScroll = UiScroll.Begin();
             drawContent();
         }
     }
 
-    /// <summary>使用标准条目集合绘制左导航栏并渲染选中项内容。</summary>
+    /// <summary>使用标准条目集合绘制左导航栏并渲染选中项内容（零每帧闭包与字符串分配）。</summary>
     public static void DrawNavigation(
         string id,
         IReadOnlyList<NavRailItem> items,
@@ -196,29 +263,61 @@ public static class NavRailLayout
         float railLogicalWidth,
         Action<int> drawContent)
     {
-        var selected = ClampSelectedIndex(selectedIndex, items.Count);
-        var updatedIndex = selected;
-        Draw(
-            id,
-            railLogicalWidth,
-            () =>
+        var updatedIndex = ClampSelectedIndex(selectedIndex, items.Count);
+        var scale = ImGuiHelpers.GlobalScale;
+        var avail = ImGui.GetContentRegionAvail();
+        var spacing = PaneGap * scale;
+        var (railW, contentW) = ComputePaneWidths(avail.X, railLogicalWidth * scale, 200f * scale, spacing);
+        var height = MathF.Max(1f, avail.Y);
+
+        using var scopeId = ImRaii.PushId(id);
+
+        using (ImRaii.PushStyle(ImGuiStyleVar.ItemSpacing, new Vector2(8f * scale, 2f * scale)))
+        using (var railChild = ImRaii.Child("##nav-rail", new Vector2(railW, height), false, UiScroll.Flags))
+        {
+            if (railChild)
             {
+                using var railScroll = UiScroll.Begin();
                 for (var i = 0; i < items.Count; i++)
                 {
                     var item = items[i];
                     var active = i == updatedIndex;
-                    if (Item($"##nav-{item.Key}", item.Label, active, item.Badge))
+                    using var itemScope = ImRaii.PushId(item.Key);
+                    if (DrawItemCore("##nav", item.Label, active, item.Badge, UiWidgetRole.NavItem, item.Key))
                         updatedIndex = i;
                 }
-            },
-            () =>
+
+                FlushBar();
+            }
+        }
+
+        DrawPaneDivider(spacing, height, scale);
+
+        using (var contentChild = ImRaii.Child("##nav-content", new Vector2(contentW, height), false, UiScroll.Flags))
+        {
+            if (contentChild)
             {
-                if (items.Count == 0)
-                    return;
-                // 切导航项时右侧内容淡入并滑到位。
-                using var page = UiLayout.PageEnter("##nav-page", updatedIndex);
-                drawContent(updatedIndex);
-            });
+                if (items.Count > 0)
+                {
+                    using var contentScroll = UiScroll.Begin();
+                    using var page = UiLayout.PageEnter("##nav-page", updatedIndex);
+                    drawContent(updatedIndex);
+                }
+            }
+        }
+
         selectedIndex = updatedIndex;
+    }
+
+    private static void DrawPaneDivider(float spacing, float height, float scale)
+    {
+        var railMax = ImGui.GetItemRectMax();
+        var dividerX = MathF.Floor(railMax.X + spacing * 0.5f);
+        ImGui.GetWindowDrawList().AddLine(
+            new Vector2(dividerX, railMax.Y - height),
+            new Vector2(dividerX, railMax.Y),
+            ImGui.GetColorU32(UiColors.IslandBorder),
+            MathF.Max(1f, scale));
+        ImGui.SameLine(0f, spacing);
     }
 }

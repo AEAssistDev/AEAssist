@@ -1,22 +1,30 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs.Pictomancer;
 
 namespace AEAssist.ACR.PictomancerAI;
 
-/// <summary>绘灵法师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配倒计时开怪开关、更新日志与浮层窗格。</summary>
+/// <summary>绘灵法师面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配倒计时开怪开关、热键、更新日志与浮层窗格。</summary>
 internal static class PictomancerSettings
 {
     public const string AutoPull = PictomancerOpener.AutoPull;
     public const string AutoPaint = "auto-paint";
     public const string DungeonSaveBurst = "dungeon-save-burst";
-    public const string OverlayPaneControls = "controls";
+    public const string HotkeyAddle = PictomancerCommands.CommandMitPartyAddle;
+    public const string HotkeyTemperaGrassa = PictomancerCommands.CommandMitPartyTemperaGrassa;
+    public const string HotkeyTemperaCoat = PictomancerCommands.CommandMitSelfTemperaCoat;
+    public const string HotkeySurecast = PictomancerCommands.CommandUtilAntiKb;
 
-    /// <summary>绘灵法师声明的完整 UI、更新日志与浮层窗格。</summary>
+    public const string OverlayPaneControls = "controls";
+    public const string OverlayPaneHotkeys = "hotkeys";
+
+    /// <summary>绘灵法师声明的完整 UI、热键、更新日志与浮层窗格。</summary>
     public static readonly RotationUi Ui = BuildUi();
 
     private static RotationUi BuildUi() =>
         new AcrStandardUiBuilder()
             .ConfigureControlsPane(OverlayPaneControls, "ai.pct.overlay.controls_title", defaultPerRow: 4)
+            .ConfigureHotkeysPane(OverlayPaneHotkeys, "ai.pct.overlay.hotkeys_title", defaultPerRow: 4)
             .AddToggle(
                 AutoPull,
                 "ai.pct.countdown_pull", // 倒计时预读彩虹点滴
@@ -40,6 +48,34 @@ internal static class PictomancerSettings
                 defaultValue: true,
                 sectionKey: "ai.pct.section.dungeon", // 副本与日随
                 descriptionKey: "ai.pct.dungeon_save_burst_hint",
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyAddle,
+                "ai.pct.hotkey.addle", // 昏乱
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyAddle),
+                iconActionId: PictomancerActions.Addle.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyTemperaGrassa,
+                "ai.pct.hotkey.tempera_grassa", // 油性坦培拉涂层
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyTemperaGrassa),
+                iconActionId: PictomancerActions.TemperaGrassa.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeyTemperaCoat,
+                "ai.pct.hotkey.tempera_coat", // 坦培拉涂层
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeyTemperaCoat),
+                iconActionId: PictomancerActions.TemperaCoat.CanonicalId,
+                includeInOverlay: true)
+            .AddHotkey(
+                HotkeySurecast,
+                "ai.pct.hotkey.surecast", // 沉稳咏唱
+                new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
+                new Binding(BindingKind.Command, HotkeySurecast),
+                iconActionId: PictomancerCommands.Surecast.CanonicalId,
                 includeInOverlay: true)
             .AddChangelog(
                 "4.1.0",

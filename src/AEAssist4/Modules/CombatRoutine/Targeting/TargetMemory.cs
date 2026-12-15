@@ -17,7 +17,7 @@ public sealed class TargetMemory
         EnsureSession(territoryId, runtimeSessionId);
         if (observation.Origin != TargetObservationOrigin.User || observation.ObjectId == 0 || observation.Category is not { } category)
             return;
-        Remember(observation.ObjectId, category, observation.ObservedAtMs);
+        Remember(observation.ObjectId, category, observation.ObservedAtMs, observation.DataId);
     }
 
     // 仅测试用：绕开来源观察、直接拿实体快照写记忆的旁路。生产只认 `User` 来源的观测
@@ -25,7 +25,7 @@ public sealed class TargetMemory
     public void ObserveSelection(EntitySnapshot entity, long observedAtMs, uint territoryId, ulong runtimeSessionId)
     {
         EnsureSession(territoryId, runtimeSessionId);
-        Remember(entity.ObjectId, entity.Category, observedAtMs);
+        Remember(entity.ObjectId, entity.Category, observedAtMs, entity.DataId);
     }
 
     public void EnsureSession(uint territoryId, ulong runtimeSessionId)
@@ -36,10 +36,32 @@ public sealed class TargetMemory
         _hostile = _party = _friendly = null;
     }
 
-    // 按类别写入对应记忆槽；小队成员同时视作友好目标。
-    private void Remember(ulong objectId, CombatEntityCategory category, long observedAtMs)
+    // 当记录过非零 DataId 的 ObjectId 在当前帧实体表中变为不同 DataId 时，作废已回收的槽位（不按 DataId 顶替其他对象）。
+    internal void InvalidateRecycledEntities(ReadOnlySpan<EntitySnapshot> entities)
     {
-        var entry = new TargetMemoryEntry(objectId, category, observedAtMs, _territoryId, _runtimeSessionId);
+        if (_hostile is { DataId: > 0 } hostile && IsRecycled(entities, hostile))
+            _hostile = null;
+        if (_party is { DataId: > 0 } party && IsRecycled(entities, party))
+            _party = null;
+        if (_friendly is { DataId: > 0 } friendly && IsRecycled(entities, friendly))
+            _friendly = null;
+    }
+
+    private static bool IsRecycled(ReadOnlySpan<EntitySnapshot> entities, in TargetMemoryEntry entry)
+    {
+        for (var i = 0; i < entities.Length; i++)
+        {
+            if (entities[i].ObjectId != entry.ObjectId)
+                continue;
+            return entities[i].DataId != entry.DataId;
+        }
+        return false;
+    }
+
+    // 按类别写入对应记忆槽；小队成员同时视作友好目标。
+    private void Remember(ulong objectId, CombatEntityCategory category, long observedAtMs, uint dataId)
+    {
+        var entry = new TargetMemoryEntry(objectId, category, observedAtMs, _territoryId, _runtimeSessionId) { DataId = dataId };
         if (category == CombatEntityCategory.Hostile) _hostile = entry;
         if (category == CombatEntityCategory.PartyMember) { _party = entry; _friendly = entry; }
         if (category == CombatEntityCategory.Friendly) _friendly = entry;

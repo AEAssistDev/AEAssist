@@ -40,10 +40,20 @@ public static class UiText
             UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, text, valueText: text, enabled: false, stripId: false);
     }
 
-    /// <summary>列表条目：一个圆点 + 一行文本。</summary>
+    /// <summary>返回剥离 <c>##</c>/<c>###</c> 控件标识后缀后的可见字符切片（零堆分配）。</summary>
+    public static ReadOnlySpan<char> VisibleSpan(string? label)
+    {
+        if (string.IsNullOrEmpty(label))
+            return ReadOnlySpan<char>.Empty;
+        var span = label.AsSpan();
+        var sep = span.IndexOf("##");
+        return sep >= 0 ? span[..sep] : span;
+    }
+
+    /// <summary>列表条目：一个圆点 + 自动折行并对齐缩进的文本。</summary>
     public static void Bullet(string text)
     {
-        // 圆点自己画在固定宽度的缩进里，文字从缩进之后开始并按可用宽度折行。
+        // 圆点自己画在固定宽度的缩进里，文字通过 Indent 作用域从缩进之后开始，折行后续行同样保持缩进。
         // 不用 ImGui.Bullet：它把圆点画在"控件内边距 + 半个字宽"处，内边距一大圆点就压到第一个字上。
         var lineHeight = ImGui.GetTextLineHeight();
         var start = ImGui.GetCursorScreenPos();
@@ -53,10 +63,9 @@ public static class UiText
             MathF.Max(1.5f, lineHeight * 0.11f),
             ImGui.GetColorU32(ImGuiCol.TextDisabled),
             12);
-        ImGui.SetCursorScreenPos(new Vector2(start.X + indent, start.Y));
-        ImGui.PushTextWrapPos(0f);
+        using var indentScope = UiLayout.Indent(indent);
+        using var wrap = ImRaii.TextWrapPos(0f);
         ImGui.TextUnformatted(text);
-        ImGui.PopTextWrapPos();
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.Text, text, valueText: text, stripId: false);
     }

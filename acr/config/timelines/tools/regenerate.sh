@@ -8,6 +8,7 @@ cd "$(dirname "$0")/../../../.."
 ROOT=$(pwd)
 CLI=Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll
 TOOLS=acr/config/timelines/tools
+BASELINE=acr/config/timelines/_baseline
 GEN=artifacts/timeline-gen
 CAP=Output/Release/TimelineSkills/capabilities
 
@@ -20,7 +21,7 @@ wait
 echo "== 2/6 后处理（普攻剔除/去重/中文名/证据） =="
 for f in "$GEN"/drafts/*.encounter.json; do
   slug=$(basename "$f" .encounter.json)
-  python "$TOOLS/finalize.py" "$GEN/final/$slug.encounter.json" "$GEN/fights.json" "$GEN/lumina.json" "$slug" "$f"
+  python "$TOOLS/finalize.py" "$GEN/final/$slug.encounter.json" "$BASELINE/fights.json" "$GEN/lumina.json" "$slug" "$f"
 done
 
 echo "== 3/6 校验副本轴 L1/L2 =="

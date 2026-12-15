@@ -273,12 +273,18 @@ internal sealed class MemApiJobGauge : IMemApiJobGauge
         _ => MonkBeastChakra.None
     };
 
-    private static MonkNadi MapNadi(Nadi value) => value switch
+    private static MonkNadi MapNadi(Nadi value)
     {
-        Nadi.Lunar => MonkNadi.Lunar,
-        Nadi.Solar => MonkNadi.Solar,
-        _ => MonkNadi.None
-    };
+        var hasLunar = (value & Nadi.Lunar) != 0;
+        var hasSolar = (value & Nadi.Solar) != 0;
+        return (hasLunar, hasSolar) switch
+        {
+            (true, true) => MonkNadi.Both,
+            (true, false) => MonkNadi.Lunar,
+            (false, true) => MonkNadi.Solar,
+            _ => MonkNadi.None
+        };
+    }
 
     // 印是标志位：逐位搬，来源多出来的位直接丢掉，不会漏成这样或那样的组合。
     private static SamuraiSen MapSen(Sen value)

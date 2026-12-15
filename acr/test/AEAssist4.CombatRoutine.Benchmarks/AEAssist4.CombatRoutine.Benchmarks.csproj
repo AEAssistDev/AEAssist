@@ -46,6 +46,24 @@
     <ProjectReference Include="..\..\src\AEAssist.ACR.PictomancerAI\AEAssist.ACR.PictomancerAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WhiteMageAI\AEAssist.ACR.WhiteMageAI.csproj" />
     <ProjectReference Include="..\..\src\AEAssist.ACR.WarriorAI\AEAssist.ACR.WarriorAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.PaladinAI\AEAssist.ACR.PaladinAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.DarkKnightAI\AEAssist.ACR.DarkKnightAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.GunbreakerAI\AEAssist.ACR.GunbreakerAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.ScholarAI\AEAssist.ACR.ScholarAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.AstrologianAI\AEAssist.ACR.AstrologianAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.SageAI\AEAssist.ACR.SageAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.DancerAI\AEAssist.ACR.DancerAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BlackMageAI\AEAssist.ACR.BlackMageAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.SummonerAI\AEAssist.ACR.SummonerAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.RedMageAI\AEAssist.ACR.RedMageAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.MonkAI\AEAssist.ACR.MonkAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.DragoonAI\AEAssist.ACR.DragoonAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.NinjaAI\AEAssist.ACR.NinjaAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.SamuraiAI\AEAssist.ACR.SamuraiAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.ReaperAI\AEAssist.ACR.ReaperAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.ViperAI\AEAssist.ACR.ViperAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BlueMageAI\AEAssist.ACR.BlueMageAI.csproj" />
+    <ProjectReference Include="..\..\src\AEAssist.ACR.BeastmasterAI\AEAssist.ACR.BeastmasterAI.csproj" />
     <ProjectReference Include="..\..\..\src\AEAssist4.Jobs\AEAssist4.Jobs.csproj" />
   </ItemGroup>
 </Project>

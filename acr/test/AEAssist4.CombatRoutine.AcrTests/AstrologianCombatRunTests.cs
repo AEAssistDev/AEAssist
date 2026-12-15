@@ -1,12 +1,11 @@
 using System.Numerics;
-using System.Reflection;
 using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.DalamudMock;
+using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -64,11 +63,7 @@ public sealed class AstrologianCombatRunTests
         Assert.Equal(JobId.Astrologian, pack.Job);
         Assert.Equal(JobGaugeKind.Astrologian, pack.GaugeKind);
 
-        var factsType = pack.GetType().Assembly.GetType("AEAssist4.Jobs.Astrologian.AstrologianJobFacts", throwOnError: true)!;
-        var computeMethod = factsType.GetMethod("ComputeFactsHash", BindingFlags.Public | BindingFlags.Static)!;
-        var computedHash = Assert.IsType<string>(computeMethod.Invoke(null, null));
-        Assert.True(string.Equals(computedHash, pack.FactsHash, StringComparison.Ordinal),
-            $"FactsHash mismatch. Expected '{computedHash}', actual '{pack.FactsHash}'.");
+        Assert.Equal(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.ComputeFactsHash(), pack.FactsHash);
 
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Astrologian, Level = 100, Role = JobRole.Healer });
@@ -294,7 +289,8 @@ public sealed class AstrologianCombatRunTests
                     IsDead = false,
                     ObjectId = 1,
                     Level = 100,
-                    PositionYalms = Vector3.Zero
+                    PositionYalms = Vector3.Zero,
+                    HitboxRadiusYalms = 0.5f
                 },
                 Statuses = hasSuntouched
                     ? new[] { new StatusSnapshot(1, SuntouchedStatus, 1, 15_000, 1) }
@@ -370,7 +366,8 @@ public sealed class AstrologianCombatRunTests
                 IsDead = false,
                 ObjectId = 1,
                 Level = 100,
-                PositionYalms = Vector3.Zero
+                PositionYalms = Vector3.Zero,
+                HitboxRadiusYalms = 0.5f
             },
             Party = new[] { tank },
             ActionStates = frozen.ActionCatalog.Entries.Select(e => default(ActionStateSnapshot) with
@@ -621,7 +618,7 @@ public sealed class AstrologianCombatRunTests
                 Player = default(PlayerSnapshot) with
                 {
                     ObjectId = 1, JobId = JobId.Astrologian, Level = 100, IsDead = false,
-                    PositionYalms = Vector3.Zero, CurrentHp = 100, MaxHp = 100
+                    PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f, CurrentHp = 100, MaxHp = 100
                 },
                 Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 60_000 },
                 Party = groupHealing ? new[] { Ally(20, 2, 60, 3), Ally(21, 3, 60, 4), Ally(22, 4, 60, 5) } : Array.Empty<PartyMemberSnapshot>(),
@@ -671,7 +668,7 @@ public sealed class AstrologianCombatRunTests
                 Header = new(500, 1, 1),
                 Player = default(PlayerSnapshot) with
                 {
-                    ObjectId = 1, JobId = JobId.Astrologian, Level = 100, IsDead = false, PositionYalms = Vector3.Zero
+                    ObjectId = 1, JobId = JobId.Astrologian, Level = 100, IsDead = false, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f
                 },
                 Encounter = default(EncounterSnapshot) with { InCombat = false, CountdownRemainingMs = 6_000 },
                 ActionStates = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is DivinationId or EarthlyStarId)
@@ -744,7 +741,7 @@ public sealed class AstrologianCombatRunTests
             var unupgradedFrame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
-                Player = new PlayerSnapshot(1, JobId.Astrologian, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy),
+                Player = new PlayerSnapshot(1, JobId.Astrologian, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000, false, false, null, null, false, true, Enemy) { HitboxRadiusYalms = 0.5f },
                 Party = allies,
                 Entities = new[] { Self().Snapshot, PartyEntity(allies[0]).Snapshot, PartyEntity(allies[1]).Snapshot, PartyEntity(allies[2]).Snapshot },
                 Statuses = new[] { new StatusSnapshot(1, 1890u, 1, 8_000, 1) },

@@ -88,7 +88,8 @@ public sealed class TimelineScriptingTests
             [source],
             cacheDir,
             coreDir,
-            assemblyLocationSelector: static _ => string.Empty);
+            assemblyLocationSelector: static _ => string.Empty,
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
         Assert.NotNull(compile.Compiled);
@@ -108,7 +109,7 @@ public sealed class TimelineScriptingTests
         File.WriteAllText(scriptPath, ValidScriptSource);
         var source = new TimelineScriptSource("Sample.cs", scriptPath, ValidScriptSource);
 
-        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(first.Success, string.Join(" | ", first.Diagnostics));
         Assert.False(first.FromCache);
         Assert.NotNull(first.Compiled);
@@ -118,7 +119,7 @@ public sealed class TimelineScriptingTests
 
         // 记录缓存 DLL 写入时间戳，二次加载必须命中缓存而不重写磁盘文件。
         var originalWriteUtc = File.GetLastWriteTimeUtc(cacheDll);
-        var second = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var second = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(second.Success, string.Join(" | ", second.Diagnostics));
         Assert.True(second.FromCache);
         Assert.NotNull(second.Compiled);
@@ -141,7 +142,7 @@ public sealed class TimelineScriptingTests
         File.WriteAllText(scriptPath, ValidScriptSource);
         var source = new TimelineScriptSource("Sample.cs", scriptPath, ValidScriptSource);
 
-        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var first = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(first.Success, string.Join(" | ", first.Diagnostics));
         Assert.False(first.FromCache);
         var cacheDll = first.Compiled!.CacheDllPath;
@@ -167,7 +168,8 @@ public sealed class TimelineScriptingTests
         File.WriteAllText(decoyPath, decoySourceText);
         var decoyCompile = TimelineScriptCompiler.CompileOrLoadFromCache(
             [new TimelineScriptSource("Decoy.cs", decoyPath, decoySourceText)],
-            decoyCacheDir);
+            decoyCacheDir,
+            cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(decoyCompile.Success, string.Join(" | ", decoyCompile.Diagnostics));
         var decoyBytes = File.ReadAllBytes(decoyCompile.Compiled!.CacheDllPath);
         decoyCompile.Compiled.Dispose();
@@ -175,7 +177,7 @@ public sealed class TimelineScriptingTests
         File.WriteAllBytes(cacheDll, decoyBytes);
 
         // 缓存 SHA-256 校验失败必须触发重新编译，绝不加载被篡改的 DLL。
-        var recompiled = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var recompiled = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(recompiled.Success, string.Join(" | ", recompiled.Diagnostics));
         Assert.False(recompiled.FromCache);
         Assert.NotNull(recompiled.Compiled);
@@ -190,14 +192,14 @@ public sealed class TimelineScriptingTests
 
         // 删除 .sha256 sidecar 文件也必须视为缓存失效并重建 sidecar。
         File.Delete(cacheSha);
-        var missingShaResult = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var missingShaResult = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(missingShaResult.Success, string.Join(" | ", missingShaResult.Diagnostics));
         Assert.False(missingShaResult.FromCache);
         Assert.True(File.Exists(cacheSha));
         missingShaResult.Compiled!.Dispose();
 
         // sidecar 恢复后再次加载应当命中缓存。
-        var cacheHit = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir);
+        var cacheHit = TimelineScriptCompiler.CompileOrLoadFromCache([source], cacheDir, cancellationToken: TestContext.Current.CancellationToken);
         Assert.True(cacheHit.Success, string.Join(" | ", cacheHit.Diagnostics));
         Assert.True(cacheHit.FromCache);
         cacheHit.Compiled!.Dispose();
@@ -218,13 +220,18 @@ public sealed class TimelineScriptingTests
     [InlineData("using System; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = AppContext.BaseDirectory; } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("using System.Diagnostics; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { Debug.WriteLine(\"hi\"); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     [InlineData("using System.Runtime.ExceptionServices; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = ExceptionDispatchInfo.Capture(new System.Exception()); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("public sealed class Bad : ITimelineScript { public async void OnFightStart(ITimelineScriptContext c) { await System.Threading.Tasks.Task.Yield(); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC009")]
+    [InlineData("public sealed class Bad : ITimelineScript { ~Bad() {} public void OnFightStart(ITimelineScriptContext c) {} public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC010")]
+    [InlineData("using System; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = Array.CreateInstanceFromArrayType(typeof(int[]), 10); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("using System; public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = string.Create(4, 0, static (s, _) => s.Clear()); } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
+    [InlineData("public sealed class Bad : ITimelineScript { public void OnFightStart(ITimelineScriptContext c) { _ = new int[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]; } public void OnPhaseEnter(string p, ITimelineScriptContext c) {} public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {} public void OnFightEnd(ITimelineScriptContext c) {} }", "SEC006")]
     public void SecurityAnalyzerRejectsForbiddenApisAtCompileTime(string body, string expectedSecurityCode)
     {
         using var temp = new TemporaryDirectory();
         var code = "using AEAssist4.CombatRoutine.Contracts;\n" + body;
         var source = new TimelineScriptSource("Bad.cs", Path.Combine(temp.Path, "Bad.cs"), code);
 
-        var result = TimelineScriptCompiler.CompileOrLoadFromCache([source], Path.Combine(temp.Path, ".cache"));
+        var result = TimelineScriptCompiler.CompileOrLoadFromCache([source], Path.Combine(temp.Path, ".cache"), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Null(result.Compiled);
@@ -247,7 +254,8 @@ public sealed class TimelineScriptingTests
             """;
         var result = TimelineScriptCompiler.CompileOrLoadFromCache(
             [new TimelineScriptSource("NotSealed.cs", Path.Combine(temp.Path, "NotSealed.cs"), nonSealed)],
-            Path.Combine(temp.Path, ".cache"));
+            Path.Combine(temp.Path, ".cache"),
+            cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Contains(result.Diagnostics, static d => d.Code is "SEC007" or "SEC008");
@@ -341,6 +349,124 @@ public sealed class TimelineScriptingTests
         Assert.True(host.IsTripped);
         Assert.Equal(TimelineScriptHost.MaxConsecutiveSlowFrames, slowScript.Calls);
         Assert.Contains(warnings, static w => w.Contains("circuit breaker tripped", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void RewriterAllowsSizedArrayInitializerAndGuardsRecursiveInitializersCtorsAndAllocations()
+    {
+        using var temp = new TemporaryDirectory();
+
+        // 1. new int[3] { 1, 2, 3 } 不触发 CS0150，可正常编译并运行。
+        const string sizedInitSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+            public sealed class SizedArrayOk : ITimelineScript
+            {
+                public void OnFightStart(ITimelineScriptContext c)
+                {
+                    var arr = new int[3] { 1, 2, 3 };
+                    if (arr.Length == 3)
+                        c.SetVariable("ok", TimelineValue.FromBool(true));
+                }
+                public void OnPhaseEnter(string p, ITimelineScriptContext c) {}
+                public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {}
+                public void OnFightEnd(ITimelineScriptContext c) {}
+            }
+            """;
+        var okResult = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource("SizedArrayOk.cs", Path.Combine(temp.Path, "SizedArrayOk.cs"), sizedInitSource)],
+            Path.Combine(temp.Path, ".cache-ok"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(okResult.Success, string.Join(" | ", okResult.Diagnostics));
+        okResult.Compiled!.Dispose();
+
+        // 2. 字段自递归初始化触发调用深度保护，而非 StackOverflowException。
+        const string fieldRecSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+            public sealed class FieldRec : ITimelineScript
+            {
+                private sealed class Node
+                {
+                    private readonly Node _next = new Node();
+                }
+                public void OnFightStart(ITimelineScriptContext c) { _ = new Node(); }
+                public void OnPhaseEnter(string p, ITimelineScriptContext c) {}
+                public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {}
+                public void OnFightEnd(ITimelineScriptContext c) {}
+            }
+            """;
+        AssertScriptTripsInHost(temp.Path, "fieldrec", fieldRecSource);
+
+        // 3. : this(...) 构造函数链递归同样受深度保护。
+        const string ctorRecSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+            public sealed class CtorRec : ITimelineScript
+            {
+                private sealed class Ring
+                {
+                    public Ring() : this(new Ring()) {}
+                    private Ring(Ring other) {}
+                }
+                public void OnFightStart(ITimelineScriptContext c) { _ = new Ring(); }
+                public void OnPhaseEnter(string p, ITimelineScriptContext c) {}
+                public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {}
+                public void OnFightEnd(ITimelineScriptContext c) {}
+            }
+            """;
+        AssertScriptTripsInHost(temp.Path, "ctorrec", ctorRecSource);
+
+        // 4. 多维数组超预算与 PadLeft 超大分配在运行期受限并由熔断器安全接管。
+        const string multiDimSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+            public sealed class BigMultiDim : ITimelineScript
+            {
+                public void OnFightStart(ITimelineScriptContext c) { _ = new int[10, 10, 10, 10, 10, 10]; }
+                public void OnPhaseEnter(string p, ITimelineScriptContext c) {}
+                public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {}
+                public void OnFightEnd(ITimelineScriptContext c) {}
+            }
+            """;
+        AssertScriptTripsInHost(temp.Path, "multidim", multiDimSource);
+
+        const string padLeftSource = """
+            using AEAssist4.CombatRoutine.Contracts;
+            public sealed class BigPadLeft : ITimelineScript
+            {
+                public void OnFightStart(ITimelineScriptContext c) { _ = "a".PadLeft(100_000_000); }
+                public void OnPhaseEnter(string p, ITimelineScriptContext c) {}
+                public void OnFrame(in CombatFrame f, ITimelineScriptContext c) {}
+                public void OnFightEnd(ITimelineScriptContext c) {}
+            }
+            """;
+        AssertScriptTripsInHost(temp.Path, "padleft", padLeftSource);
+    }
+
+    private static void AssertScriptTripsInHost(string root, string tag, string code)
+    {
+        var file = Path.Combine(root, $"{tag}.cs");
+        File.WriteAllText(file, code);
+        var compile = TimelineScriptCompiler.CompileOrLoadFromCache(
+            [new TimelineScriptSource($"{tag}.cs", file, code)],
+            Path.Combine(root, $".cache-{tag}"),
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(compile.Success, string.Join(" | ", compile.Diagnostics));
+        using var compiled = compile.Compiled!;
+        using var host = new TimelineScriptHost(
+            compiled,
+            schedule: null,
+            declaredVariables: new HashSet<string>(["ok"], StringComparer.Ordinal),
+            mutationKeys: new HashSet<string>(StringComparer.Ordinal),
+            commandNames: new HashSet<string>(StringComparer.Ordinal),
+            hotkeyKeys: new HashSet<string>(StringComparer.Ordinal));
+
+        var frame = MakeCombatFrame(1000, 0);
+        for (var i = 0; i < 3 && !host.IsTripped; i++)
+        {
+            host.BeginFrame(in frame, default);
+            host.OnFightStart();
+            host.EndFrame();
+            host.ClearBufferedOutputs();
+        }
+        Assert.True(host.IsTripped);
     }
 
     [Fact]

@@ -291,7 +291,7 @@ internal static class PaladinPolicy
 
         var combo = ActiveCombo(ctx.Frame);
         var nextFinishesSingleCombo = combo == RiotBlade.CanonicalId && ctx.Level >= DivineMagicMasteryLevel;
-        var nextFinishesAreaCombo = combo == TotalEclipse.CanonicalId && ctx.Level >= HolyCircleLevel && ShouldUseAreaCombo(in ctx);
+        var nextFinishesAreaCombo = combo == TotalEclipse.CanonicalId && ctx.Level >= HolyCircleLevel && ctx.Hits > 0 && Ready(ctx.Frame, Prominence);
         var aboutToOverwrite = nextFinishesSingleCombo || nextFinishesAreaCombo;
 
         // 战逃反应即将就绪时，只要不覆盖王权剑/日珥斩赋予的新预备，就把高威力葬送剑与神圣魔法效果提高留进战逃。

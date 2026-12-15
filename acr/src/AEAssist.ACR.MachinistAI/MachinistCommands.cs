@@ -7,6 +7,21 @@ namespace AEAssist.ACR.MachinistAI;
 /// <summary>机工士统一控制面减伤与防击退命名命令。</summary>
 internal static class MachinistCommands
 {
+    public static readonly CommandSpec SpecTactician = new(
+        "Trigger Tactician party mitigation (15% damage reduction for 15s).",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party.tactician\");");
+
+    public static readonly CommandSpec SpecDismantle = new(
+        "Apply Dismantle to the current hostile target (10% damage dealt reduction for 10s).",
+        Category: "mitigation",
+        UsageExample: "context.InvokeCommand(\"mit.party.dismantle\");");
+
+    public static readonly CommandSpec SpecAntiKb = new(
+        "Trigger Arm's Length for knockback and draw-in immunity.",
+        Category: "utility",
+        UsageExample: "context.InvokeCommand(\"util.anti_kb\");");
+
     public static NamedCommandResult MitPartyTactician(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, MachinistActions.Tactician);
 

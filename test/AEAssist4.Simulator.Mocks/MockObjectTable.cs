@@ -4,7 +4,7 @@ using Dalamud.Game.ClientState.Objects.SubKinds;
 using Dalamud.Game.ClientState.Objects.Types;
 using Dalamud.Plugin.Services;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // `IObjectTable` 模拟实现：直接返回世界的 `WorldObjects` 视图，保证对象表与模拟世界同源。
 // `PlayerObjects` 返回 `Pc` 实体，`CharacterManagerObjects`/`ClientObjects` 返回全部实体，`EventObjects`/`StandObjects`/`ReactionEventObjects` 为空。

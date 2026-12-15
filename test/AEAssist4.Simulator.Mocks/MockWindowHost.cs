@@ -2,7 +2,7 @@ using AEAssist4.Framework.Windows;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // `IWindowHost` 模拟实现：用裸 ImGui 绘制已开启窗口（替代依赖 Dalamud 内部服务容器而会在宿主外阻塞的 `WindowSystem`）。
 // 对齐规则：`IsOpen` 为假时不画；宿主负责 `ImGui.Begin`/`End`，窗口 `Draw()` 仅绘内容；标题沿用 `Window.WindowName`。

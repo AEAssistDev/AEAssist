@@ -13,7 +13,8 @@ public static class RaidBuffQuery
         141     // 战斗之声 (BRD)
         or 786  // 战斗连祷 (DRG)
         or 1185 // 义结金兰 (MNK)
-        or 1297 // 鼓励 (RDM)
+        or 1239 // 鼓励自身 (RDM)
+        or 1297 // 鼓励队友 (RDM)
         or 1822 // 技巧舞步结束 (DNC)
         or 1825 // 进攻之探戈 (DNC)
         or 1878 // 占卜 (AST)
@@ -24,8 +25,9 @@ public static class RaidBuffQuery
 
     /// <summary>判断状态 ID 是否为施加在敌对目标身上的团队易伤状态。</summary>
     public static bool IsTargetRaidDebuff(uint statusId) => statusId is
-        1221     // 连环计 (SCH)
-        or 3849; // 夺取/百雷铳易伤 (NIN)
+        638      // 夺取易伤 (NIN, Lv15–65)
+        or 1221  // 连环计 (SCH)
+        or 3849; // 介毒之术易伤 (NIN, Lv66+)
 
     /// <summary>判断职业是否具备团队增伤或易伤能力。</summary>
     public static bool IsRaidBufferJob(JobId? jobId) => jobId is
@@ -44,9 +46,10 @@ public static class RaidBuffQuery
     /// <summary>判断小队中是否存在存活的团辅职业队友。</summary>
     public static bool HasPartyBuffer(ICombatFrame frame)
     {
+        var selfId = frame.Player.ObjectId;
         foreach (ref readonly var member in frame.Party.Span)
         {
-            if (member.IsDead == false && IsRaidBufferJob(member.JobId))
+            if (member.ObjectId != selfId && member.IsDead == false && IsRaidBufferJob(member.JobId))
                 return true;
         }
 

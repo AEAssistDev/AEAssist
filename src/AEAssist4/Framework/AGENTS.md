@@ -14,7 +14,6 @@
 - `Automation/` — 副本动作选择、提交复核及新月岛技能目录与触发条件。
 - `Di/` — 组合根 `ServiceRegistrar` 与 `[Service]`。
 - `Diagnostics/` — `IDebugStateProvider`、回环 HTTP `DebugRpcServer` 与 `runtime` section。
-- `Extension/` — 游戏对象接口扩展方法（`IBattleCharaExtensions`）。
 - `Lifecycle/` — `IFrameworkUpdate`、`IFrameworkUpdateSuppression`。
 - `Localization/` — `ILocalization`、`LocalizationService`。
 - `Log/` — `CoreLogger` 与五个限流门控（`LogChangeGate` / `LogKeyChangeGate` / `LogPeriodicGate` / `LogKeyPeriodicGate` / `LogOnceSet`）。
@@ -49,13 +48,12 @@
 - `DebugHttpProtocol.ReadRequest` 区分 `Incomplete` 与 `Malformed` 且不抛异常；单行 8 KB、头块 16 KB、body 64 KB，支持 `GET` / `POST` + `Content-Length`。
 - 各 section 独立隔离故障：`Project` 返回 `false` 为 `NotPublished`，抛异常为 `ProviderFault`，超 `MaxSectionBytes` 整段标记不可用；重名先注册胜出并记 Warning。模块侧实现 `IDebugStateProvider` + `[Service(typeof(IDebugStateProvider))]` 接入，`DebugLogLevelController` 与 `CombatRoutine.VerboseLog` 双向同步。
 
-## Localization、Modules、Windows 与 Extension
+## Localization、Modules 与 Windows
 
 - `LocalizationService`（避开 `Localization` 同名引发 CS0118）：生效语言取 `Configuration.UiLanguage`，为空时跟随 Dalamud `UiLanguage`；`zh*` → `zh-cn.json`，其余 `{lang}.json`，缺省回退 `en.json`，再缺返回 key；语言切换投递到框架线程重建，坏 JSON 记 Warning 跳过。显式覆盖存在时忽略游戏语言变化回调，设置界面调 `Reload()` 立即重载。
 - `[Module]` 标 `IModule` 注册为单例、标 `IModuleStartup` 由生成器调用 `ConfigureServices`。`ModuleManager`（优先级 6）须经 `Initialize` 按 `Info.Order` 排序并选中首项，逐模块 `Update()` 与聊天回调均 try/catch。
 - `Window` 子类（`MainWindow` / `MainWindowDock`）受 `AEAS0005` 约束（位于 `Framework/Windows/`、`internal sealed`、`[Service]`），标题固定 `###` ID（`"AEAssist4##MainWindow"`、`"AEAssist4###MainWindowDock"`、`"AEAssist4 Settings###ConfigWindow"`）。`IWindowHost` 封装 `WindowSystem`（进程外 `WindowSystem.Draw()` 会阻塞，模拟环境替换之）。
 - 动态浮层经 `IUiOverlayRenderer` 解耦（具体实现 `RotationOverlayRenderer` 在 `Modules/CombatRoutine/Ui/`）；`HotkeyIconSkin` 归本层供面板热键页与浮层共用，不反向依赖 `Modules`。
-- `IBattleCharaExtensions` 允许首参为 null 并返回安全值：`IsBoss` / `IsDummy`（`NameId == 541`）统一转发至 `IMemApiCombat`，角色职能直接读快照的 `Role`。
 
 ## 验证
 

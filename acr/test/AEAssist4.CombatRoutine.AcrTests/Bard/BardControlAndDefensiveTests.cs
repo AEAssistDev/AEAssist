@@ -154,23 +154,21 @@ public sealed class BardControlAndDefensiveTests
         var commands = new BardAiCommands(control, host: null);
         var entry = new BardAiRotationEntry();
 
-        // 下发吟游诗人四大防御/职能辅助命令后，oGCD 规则立即兑现对应技能。
+        // 下发吟游诗人防御/职能辅助命令后，直接返回对应技能的执行意图。
         Assert.True(publisher.TryPublish(frame =>
         {
-            Assert.Equal(NamedCommandResult.Completed, commands.Troubadour(frame, CommandContext(0f)));
+            var troubadour = commands.Troubadour(frame, CommandContext(0f));
+            Assert.Equal(NamedCommandOutcome.Execute, troubadour.Outcome);
+            Assert.Equal(BardActions.Of(BardAction.Troubadour).Key, troubadour.Intent.ActionKey);
         }));
-        var (_, ogcdTroubadour) = Evaluate(world, publisher, entry, control);
-        Assert.Equal(BardActions.Of(BardAction.Troubadour).Key, ogcdTroubadour.Intent.ActionKey);
-        control.ClearDefensiveRequest();
 
         world.Advance(500);
         Assert.True(publisher.TryPublish(frame =>
         {
-            Assert.Equal(NamedCommandResult.Completed, commands.NaturesMinne(frame, CommandContext(0f)));
+            var minne = commands.NaturesMinne(frame, CommandContext(0f));
+            Assert.Equal(NamedCommandOutcome.Execute, minne.Outcome);
+            Assert.Equal(BardActions.Of(BardAction.NaturesMinne).Key, minne.Intent.ActionKey);
         }));
-        var (_, ogcdMinne) = Evaluate(world, publisher, entry, control);
-        Assert.Equal(BardActions.Of(BardAction.NaturesMinne).Key, ogcdMinne.Intent.ActionKey);
-        control.ClearDefensiveRequest();
 
         // 自动团减选技：无人覆盖时返回行吟；队友已开策动覆盖到落点时返回 null。
         Assert.True(publisher.TryPublish(frame =>

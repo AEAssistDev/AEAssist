@@ -13,7 +13,7 @@
 | 驱散 | `SageCleanse` 以 `康复` 驱散射程内队员可净化减益状态 |
 | 玩家控制 | `SageSettings` 提供 `heal`（自动治疗）、`esuna`（自动康复）与 `auto_kardia`（自动心关）开关及 4 组减伤热键 |
 
-- **决策优先级（`SagePolicy`）**：紧急治疗能力技窗口让渡 → 紧急治疗 GCD → `康复` 驱散 → 常规治疗 GCD → 输出 GCD（`eukrasian-dyskrasia-finish` → `eukrasian-dosis-finish` → `phlegma-burst-or-cap` → `pneuma-burst` → `eukrasia-aoe-dot` → `eukrasia-dot-primary` → `eukrasia-dot-secondary` → `toxikon-aoe-or-dump` → `dyskrasia-aoe` → `pneuma-filler` → `dosis-filler` → `toxikon-movement` → `eukrasia-movement-dot` → `dyskrasia-movement`）→ 空闲 oGCD（`AllowIdleOgcd`）；oGCD 车道优先治疗/减伤与蛇胆防溢出，空余插槽交 `心神风息`。
+- **决策优先级（`SagePolicy`）**：紧急治疗能力技窗口让渡 → 紧急治疗 GCD → `康复` 驱散 → 常规治疗 GCD → 输出 GCD（`eukrasian-dyskrasia-finish` → `eukrasian-dosis-finish` → `phlegma-burst-or-cap` → `pneuma-burst` → `eukrasia-aoe-dot` → `eukrasia-dot-primary` → `eukrasia-dot-secondary` → `toxikon-aoe-or-dump` → `dyskrasia-aoe` → `pneuma-filler` → `dosis-filler` → `toxikon-movement` → `eukrasia-movement-dot` → `dyskrasia-movement`）→ 空闲 oGCD（`AllowIdleOgcd`）；oGCD lane 优先治疗/减伤与蛇胆防溢出，空余插槽交 `心神风息`。
 - **时间轴字段**：蛇胆/蛇刺/均衡在 `jobGauge` 中公开 `addersgall`（0–3）、`addersting`（0–3）、`eukrasia`（0–1）、`addersgallTimerMs`（0–20000，满蛇胆时为 0）。
 - **控制命令**：`mit.party.kerachole`、`mit.party.holos`、`mit.party.panhaima`、`mit.party.philosophia`、`mit.ally.taurochole`、`mit.ally.haima`、`mit.ally.krasis`、`util.anti_kb`。
 

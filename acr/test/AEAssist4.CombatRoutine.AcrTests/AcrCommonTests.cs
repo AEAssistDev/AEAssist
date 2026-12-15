@@ -1136,6 +1136,7 @@ public sealed class AcrCommonTests
         Assert.Equal(SamuraiJobFacts.FactsHash, SamuraiJobFacts.ComputeFactsHash());
         Assert.Equal(ReaperJobFacts.FactsHash, ReaperJobFacts.ComputeFactsHash());
         Assert.Equal(ViperJobFacts.FactsHash, ViperJobFacts.ComputeFactsHash());
+        Assert.Matches("^[0-9a-f]{64}$", JobCatalog.For(JobId.Pictomancer)!.FactsHash);
     }
 
     [Theory]
@@ -1273,6 +1274,9 @@ public sealed class AcrCommonTests
         var emptyContext = new ResolverContext(1, default);
         Assert.True(SettingQuery.ReadBoolOrDefault(emptyContext, "missing-bool", fallback: true));
         Assert.False(SettingQuery.ReadBoolOrDefault(null, "missing-bool", fallback: false));
+        var lifecycleCtx = new LifecycleContext(1, default);
+        Assert.True(SettingQuery.ReadBoolOrDefault(lifecycleCtx, "missing-bool", fallback: true));
+        Assert.False(SettingQuery.ReadBoolOrDefault(lifecycleCtx, "missing-bool", fallback: false));
         Assert.Equal(15, SettingQuery.ReadIntOrDefault(emptyContext, "missing-int", fallback: 15));
         Assert.Equal("auto", SettingQuery.ReadOptionOrDefault(emptyContext, "missing-opt", fallback: "auto"));
 

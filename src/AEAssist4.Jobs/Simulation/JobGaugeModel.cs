@@ -52,6 +52,10 @@ public abstract class JobGaugeModel
     {
     }
 
+    /// <summary>按当前有效等级推进会到期的量谱字段；默认转发至不带等级的 <see cref="AdvanceTime(long, long, ulong, SimulatedProcScript?)"/>。</summary>
+    public virtual void AdvanceTime(long deltaMs, long nowMs, ulong procSeed, SimulatedProcScript? procScript, byte playerLevel) =>
+        AdvanceTime(deltaMs, nowMs, procSeed, procScript);
+
     /// <summary>下一条周期性 proc 判定的绝对时刻（毫秒）；无后续判定时返回 <see cref="long.MaxValue"/>。</summary>
     public virtual long NextProcAtMs(long nowMs) => long.MaxValue;
 

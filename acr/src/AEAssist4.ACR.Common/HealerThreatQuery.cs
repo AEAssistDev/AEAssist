@@ -42,17 +42,15 @@ public static class HealerThreatQuery
         if (timeline is null)
             return null;
 
-        TimelineEncounterEvent? next = null;
         var tlRemain = timeline.NextEncounterEventInMs(
             timelineNowMs,
             TimelineEventKindMask.PartyDamage,
             out var tlEvent,
             minSeverity);
-        if (tlEvent is not null && tlRemain <= withinMs)
-        {
-            soonestImpactInMs = tlRemain;
-            next = tlEvent;
-        }
+
+        var tlSupersededByLiveCast = false;
+        TimelineEncounterEvent? bestLiveEvent = null;
+        var bestLiveRemain = long.MaxValue;
 
         foreach (ref readonly var enemy in frame.Entities.Span)
         {
@@ -65,15 +63,22 @@ public static class HealerThreatQuery
                     IsDummy: not true,
                     IsCasting: true,
                     CastActionId: > 0 and var actionId,
-                    CastRemainingMs: > LiveImpactMarginMs and var castRemain
-                }
-                || castRemain > withinMs)
+                    CastRemainingMs: > 0 and var castRemain
+                })
             {
                 continue;
             }
 
-            if (!timeline.TryMatchCastEvent(actionId, out var castEvent) || castEvent is null)
+            TimelineEncounterEvent? castEvent;
+            if (tlEvent is not null && tlEvent.MatchesActionId(actionId))
+            {
+                tlSupersededByLiveCast = true;
+                castEvent = tlEvent;
+            }
+            else if (!timeline.TryMatchCastEvent(actionId, out castEvent) || castEvent is null)
+            {
                 continue;
+            }
 
             if (castEvent.Severity < minSeverity)
                 continue;
@@ -87,11 +92,24 @@ public static class HealerThreatQuery
                 continue;
             }
 
-            if (castRemain < soonestImpactInMs)
+            if (castRemain > LiveImpactMarginMs && castRemain <= withinMs && castRemain < bestLiveRemain)
             {
-                soonestImpactInMs = castRemain;
-                next = castEvent;
+                bestLiveRemain = castRemain;
+                bestLiveEvent = castEvent;
             }
+        }
+
+        var next = bestLiveEvent;
+        soonestImpactInMs = bestLiveRemain;
+
+        if (!tlSupersededByLiveCast
+            && tlEvent is not null
+            && tlRemain >= LiveImpactMarginMs
+            && tlRemain <= withinMs
+            && tlRemain < soonestImpactInMs)
+        {
+            soonestImpactInMs = tlRemain;
+            next = tlEvent;
         }
 
         return next;

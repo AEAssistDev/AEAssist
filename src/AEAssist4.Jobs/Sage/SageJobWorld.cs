@@ -25,11 +25,8 @@ internal sealed class SageJobWorld : IJobWorld
 
     public JobGaugeModel CreateGaugeModel() => new SageGaugeModel();
 
-    public bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value)
-    {
-        value = 0;
-        return false;
-    }
+    public bool TryReadGaugeField(in JobGaugePayload gauge, SimulatedGaugeFieldId field, out int value) =>
+        SageGaugeModel.TryReadFieldOf(gauge.Kind == JobGaugeKind.Sage ? gauge.Sage : null, field, out value);
 
     public IReadOnlyList<SimulatedActionSpec> ActionsForLevel(byte level) => SageActionTable.ForLevel(level);
 

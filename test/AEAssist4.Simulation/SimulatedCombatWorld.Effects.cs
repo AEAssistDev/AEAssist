@@ -163,13 +163,66 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 咏唱与状态 ──────────────────────────────────────────────────
 
+    private readonly record struct CapturedStatusSnapshot(
+        float SnapshotMultiplier,
+        double CriticalHitRate,
+        double CriticalHitMultiplier,
+        double DirectHitRate,
+        double DirectHitMultiplier);
+
     private void AdvanceCast(long deltaMs)
     {
-        if (_castRemainingMs <= 0)
+        if (_castingActionId == 0)
             return;
+        if (IsActiveCastInterrupted())
+        {
+            CancelActiveCast(refundRecast: true);
+            return;
+        }
         _castRemainingMs = Math.Max(0, _castRemainingMs - deltaMs);
-        if (_castRemainingMs == 0)
-            _castingActionId = 0;
+    }
+
+    private bool IsActiveCastInterrupted()
+    {
+        if (_castingActionId == 0)
+            return false;
+        if (_sourceLost || IsPlayerActionLocked)
+            return true;
+        if (_player.IsMoving && _castRemainingMs > SlidecastWindowMs)
+            return true;
+        if (_player.CurrentMp < ResourceCostOf(_activeCast.Spec))
+            return true;
+        return !IsActiveCastTargetValid();
+    }
+
+    private bool IsActiveCastTargetValid()
+    {
+        var target = _activeCast.Target;
+        if (target.Kind != ResolvedActionTargetKind.ObjectId)
+            return true;
+        if (target.ObjectId == 0)
+            return false;
+        if (!TryReadLiveEntity(target.ObjectId, out var live))
+            return false;
+        var targetsDead = _activeCast.Spec.RequiresDeadPartyMember || _activeCast.Spec.RequiresDeadPlayer;
+        return live.IsTargetable == true && live.IsDead == targetsDead;
+    }
+
+    private void CancelActiveCast(bool refundRecast)
+    {
+        if (_castingActionId == 0)
+            return;
+        var cast = _activeCast;
+        _castingActionId = 0;
+        _castRemainingMs = 0;
+        _activeCast = default;
+        _castGeneration++;
+        if (refundRecast)
+        {
+            AdvanceRecastGroup(cast.MainRecastGroup, cast.MainRecastPerChargeMs);
+            if (cast.UsedAdditionalGcd)
+                AdvanceRecastGroup(_timing.GcdRecastGroup, cast.AdditionalGcdPerChargeMs);
+        }
     }
 
     // 状态表的键是（挂载目标, 状态 id）——同一个状态挂在两个人身上是两条。
@@ -203,7 +256,10 @@ public sealed partial class SimulatedCombatWorld
         return IndexOfStatus(_statuses, _statusCount, statusHost, status.StatusId) >= 0;
     }
 
-    private void ApplyStatus(ulong targetObjectId, in SimulatedAppliedStatus status)
+    private void ApplyStatus(ulong targetObjectId, in SimulatedAppliedStatus status) =>
+        ApplyStatus(targetObjectId, in status, CaptureSnapshotFor(in status, targetObjectId));
+
+    private void ApplyStatus(ulong targetObjectId, in SimulatedAppliedStatus status, in CapturedStatusSnapshot snapshot)
     {
         // 每次施加/刷新都换新实例号：旧实例上的 DoT/到期事件按号查不到，自然失效。
         var instanceId = ++_nextStatusInstance;
@@ -222,7 +278,7 @@ public sealed partial class SimulatedCombatWorld
                 CanDispel = status.CanDispel
             };
             // 刷新 = 重拍快照（旧面板作废），跳伤害计时也从头起算。
-            _statusRuntimes[index] = RuntimeFor(status, targetObjectId, expiresAtMs, instanceId);
+            _statusRuntimes[index] = RuntimeFor(status, snapshot, expiresAtMs, instanceId);
             RecordStatusChange(DiagnosticStatusChange.Refreshed, status.StatusId, targetObjectId, duration);
             ScheduleStatusEvents(index);
             return;
@@ -231,7 +287,7 @@ public sealed partial class SimulatedCombatWorld
         // 若单次提交新增多条状态且中途表满，超容条目静默跳过以避免向调用方抛异常。
         if (_statusCount >= _statuses.Length)
             return;
-        _statusRuntimes[_statusCount] = RuntimeFor(status, targetObjectId, expiresAtMs, instanceId);
+        _statusRuntimes[_statusCount] = RuntimeFor(status, snapshot, expiresAtMs, instanceId);
         _statuses[_statusCount++] = new StatusSnapshot(targetObjectId, status.StatusId, _player.ObjectId,
             status.DurationMs, status.Stacks) { CanDispel = status.CanDispel };
         RecordStatusChange(DiagnosticStatusChange.Applied, status.StatusId, targetObjectId, status.DurationMs);
@@ -250,18 +306,27 @@ public sealed partial class SimulatedCombatWorld
         return status with { Stacks = (byte)stacks };
     }
 
-    // 施加那一刻的两份快照：增伤面板 + 暴击/直击的发动率与倍率。两者都一直用到下次刷新。
-    //
-    // 发动率这一份在真机上同样锁：战斗之声（+20% 直击）挂着时挂上去的 DoT，buff 到期之后
-    // 每跳仍然按 20% 直击结算。所以 DoT 的期望值不能读"当下的率"，只能读这一份。
-    private StatusRuntime RuntimeFor(in SimulatedAppliedStatus status, ulong targetObjectId,
+    // 动作准备结算时刻捕获两份 DoT 快照：增伤面板 + 暴击/直击发动率与倍率，避免 300ms 飞行延迟期间临期增益丢失。
+    private CapturedStatusSnapshot CaptureSnapshotFor(in SimulatedAppliedStatus status, ulong targetObjectId)
+    {
+        if (status.Potency <= 0f)
+            return default;
+        var rates = CurrentHitRates();
+        return new CapturedStatusSnapshot(
+            DamageMultiplierFor(targetObjectId),
+            rates.CriticalHitRate,
+            rates.CriticalHitMultiplier,
+            rates.DirectHitRate,
+            rates.DirectHitMultiplier);
+    }
+
+    private static StatusRuntime RuntimeFor(in SimulatedAppliedStatus status, in CapturedStatusSnapshot snapshot,
         long expiresAtMs, uint instanceId)
     {
         if (status.Potency <= 0f)
             return StatusRuntime.None with { ExpiresAtMs = expiresAtMs, InstanceId = instanceId, MpPerTick = status.MpPerTick };
-        var rates = CurrentHitRates();
-        return new StatusRuntime(DamageMultiplierFor(targetObjectId), status.Potency, status.TickIntervalMs, 0,
-            rates.CriticalHitRate, rates.CriticalHitMultiplier, rates.DirectHitRate, rates.DirectHitMultiplier)
+        return new StatusRuntime(snapshot.SnapshotMultiplier, status.Potency, status.TickIntervalMs, 0,
+            snapshot.CriticalHitRate, snapshot.CriticalHitMultiplier, snapshot.DirectHitRate, snapshot.DirectHitMultiplier)
         {
             ExpiresAtMs = expiresAtMs,
             InstanceId = instanceId

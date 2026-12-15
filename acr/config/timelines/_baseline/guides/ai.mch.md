@@ -20,7 +20,7 @@
 | `mit.party.dismantle` | 武装解除/Dismantle | 120000 | 10000 | party | 团减（Raidwide/MultiHit/Bleed/Stack/Spread） | 给目标挂 10% 降伤 debuff（25m 内单体目标），覆盖全团对该目标的承伤；持续只有 10s，读条给即可、不必卡帧，适合补第二次减伤或压单次大伤害 |
 | `util.anti_kb` | 亲疏自行/Arm's Length | 120000 | 6000 | self | 击退 | 只保自身、窗口 6s：判定前 0.5–1s 按；对「特定攻击」（强制位移类机制）无效；与武装解除同为 120s，注意别在同一秒争键位 |
 
-命令表里 `mit.party.dismantle` 记作「拆解」，国服正式名为「武装解除」（日文 ウェポンブレイク，英文 Dismantle）；`mit.party.tactician` 记作「战术士」，国服正式名为「策动」。两者均以抓取到的中文维基与官方技改译文为准，表内 CD / 持续一律用毫秒，与 `.job.json` 的 `offsetMs` / `leadMs` 同单位。
+命令表里 `mit.party.dismantle` 记作「拆解」，国服正式名为「武装解除」（日文 ウェポンブレイク，英文 Dismantle）；`mit.party.tactician` 记作「战术士」，国服正式名为「策动」。两者均以捕获到的中文维基与官方技改译文为准，表内 CD / 持续一律用毫秒，与 `.job.json` 的 `offsetMs` / `leadMs` 同单位。
 
 覆盖算术：90s 的策动在 10 分钟里最多 7 次，120s 的武装解除只有 5 次。常见的错误是把两者捆在同一事件上「一起交」，结果 90s 技能被迫跟着 120s 走，6 分钟就少一次——正确做法是各自按自己的轴走，只在真的缺减伤时才叠。
 

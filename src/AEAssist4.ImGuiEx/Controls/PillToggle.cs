@@ -48,7 +48,7 @@ public static class PillToggle
     public static Vector2 MeasureScreen(string label, float logicalHeight, float logicalHorizontalPadding)
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var textWidth = ImGui.CalcTextSize(StripDisplayText(label)).X;
+        var textWidth = ImGui.CalcTextSize(VisibleSpan(label)).X;
         return ComputePillSize(textWidth, logicalHeight * scale, logicalHorizontalPadding * scale);
     }
 
@@ -102,14 +102,16 @@ public static class PillToggle
         drawList.AddRectFilled(drawMin, drawMax, ImGui.GetColorU32(bg), MathF.Max(0f, rounding + grow));
         drawList.AddRect(drawMin, drawMax, ImGui.GetColorU32(border), MathF.Max(0f, rounding + grow), ImDrawFlags.None, 1f);
 
-        var textSize = ImGui.CalcTextSize(label);
+        var visible = VisibleSpan(label);
+        var textSize = ImGui.CalcTextSize(visible);
         var textPos = new Vector2(
             min.X + MathF.Max(2f, (clampedSize.X - textSize.X) * 0.5f),
             min.Y + (clampedSize.Y - textSize.Y) * 0.5f);
 
-        drawList.PushClipRect(min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true);
-        UiFont.Text(drawList, textPos, ImGui.GetColorU32(textColor), label);
-        drawList.PopClipRect();
+        using (new ClipRectScope(drawList, min + new Vector2(2f, 0f), max - new Vector2(2f, 0f), true))
+        {
+            UiFont.Text(drawList, textPos, ImGui.GetColorU32(textColor), visible);
+        }
         if (UiAutomationProbe.Enabled)
         {
             var raw = id.StartsWith("##", StringComparison.Ordinal) ? $"{label}{id}" : $"{label}##{id}";
@@ -129,19 +131,5 @@ public static class PillToggle
         return pressed;
     }
 
-    private static ReadOnlySpan<char> VisibleSpan(string? label)
-    {
-        if (string.IsNullOrEmpty(label))
-            return ReadOnlySpan<char>.Empty;
-        var sep = label.IndexOf("##", StringComparison.Ordinal);
-        return sep >= 0 ? label.AsSpan(0, sep) : label.AsSpan();
-    }
-
-    private static string StripDisplayText(string label)
-    {
-        if (string.IsNullOrEmpty(label))
-            return string.Empty;
-        var sep = label.IndexOf("##", StringComparison.Ordinal);
-        return sep >= 0 ? label[..sep] : label;
-    }
+    private static ReadOnlySpan<char> VisibleSpan(string? label) => UiText.VisibleSpan(label);
 }

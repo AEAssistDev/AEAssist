@@ -8,28 +8,26 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace AEAssist4.Analyzers;
 
 /// <summary>
-/// AEAS0009：Core 内禁止手写成对 ImGui 调用（Begin/End、Push/Pop、TreeNode、Indent/Unindent 等），须改用 <c>ImRaii</c> 或 <c>AEAssist4.ImGuiEx</c>。
-/// 仅拦截 <c>Dalamud.Bindings.ImGui.ImGui</c> 上列入 <see cref="PairedCalls"/> 的静态方法；<c>AEAssist4.ImGuiEx.*</c> 命名空间豁免。
-/// 栈不平衡会导致界面错位或整屏不画且无异常日志，须在编译期拦截。
+/// AEAS0009：Core 与 ACR 内禁止手写成对 ImGui / ImGuiP / ImDrawListPtr / ImPlot 调用
+/// （Begin/End、Push/Pop、TreeNode、Indent/Unindent、Columns、DrawList 裁剪与纹理栈等），
+/// 须改用 <c>ImRaii</c> 或 <c>AEAssist4.ImGuiEx</c>（如 <c>ClipRectScope</c>）。<c>AEAssist4.ImGuiEx.*</c> 命名空间豁免。
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class NoManualImGuiPairingAnalyzer : DiagnosticAnalyzer
 {
     public const string DiagnosticId = "AEAS0009";
 
-    /// <summary>ImGui 那个静态类的元数据名（分析器不引用 Dalamud，只按名字认）。</summary>
     private const string ImGuiType = "Dalamud.Bindings.ImGui.ImGui";
+    private const string ImGuiPType = "Dalamud.Bindings.ImGui.ImGuiP";
+    private const string ImDrawListPtrType = "Dalamud.Bindings.ImGui.ImDrawListPtr";
+    private const string ImPlotType = "Dalamud.Bindings.ImPlot.ImPlot";
 
-    /// <summary>允许手写 ImGui 的命名空间前缀。</summary>
+    /// <summary>允许手写底层成对 ImGui 原语的命名空间前缀。</summary>
     private const string ExemptNamespacePrefix = "AEAssist4.ImGuiEx";
 
-    /// <summary>
-    /// 成对的调用。分成两类看：Begin/End（含 Tree/Indent）一族与 Push/Pop 一族——两族都可以用
-    /// <c>ImRaii</c> 或 <c>AEAssist4.ImGuiEx</c> 的封装替掉，区别只是封装的形状。
-    /// </summary>
-    private static readonly ImmutableHashSet<string> PairedCalls = ImmutableHashSet.Create(
+    private static readonly ImmutableHashSet<string> ImGuiPairedCalls = ImmutableHashSet.Create(
         StringComparer.Ordinal,
-        // 窗口与容器
+        // 窗口、容器与分栏
         "Begin",
         "End",
         "BeginChild",
@@ -60,6 +58,7 @@ public sealed class NoManualImGuiPairingAnalyzer : DiagnosticAnalyzer
         "EndDragDropSource",
         "BeginDragDropTarget",
         "EndDragDropTarget",
+        "Columns",
         "TreeNode",
         "TreeNodeEx",
         "TreePush",
@@ -76,7 +75,7 @@ public sealed class NoManualImGuiPairingAnalyzer : DiagnosticAnalyzer
         "BeginTooltip",
         "BeginItemTooltip",
         "EndTooltip",
-        // 栈
+        // 状态栈
         "PushStyleColor",
         "PopStyleColor",
         "PushStyleVar",
@@ -96,12 +95,74 @@ public sealed class NoManualImGuiPairingAnalyzer : DiagnosticAnalyzer
         "PushAllowKeyboardFocus",
         "PopAllowKeyboardFocus",
         "PushButtonRepeat",
-        "PopButtonRepeat");
+        "PopButtonRepeat",
+        "PushTextureID",
+        "PopTextureID",
+        "PushItemFlag",
+        "PopItemFlag");
+
+    private static readonly ImmutableHashSet<string> ImGuiPPairedCalls = ImGuiPairedCalls.Union(new[]
+    {
+        "BeginChildEx",
+        "BeginPopupEx",
+        "BeginColumns",
+        "EndColumns",
+        "BeginViewportSideBar",
+        "PushColumnsBackground",
+        "PopColumnsBackground",
+        "PushItemFlag",
+        "PopItemFlag",
+        "PushFocusScope",
+        "PopFocusScope",
+        "PushMultiItemsWidths",
+        "TreeNodeBehavior",
+    });
+
+    private static readonly ImmutableHashSet<string> ImDrawListPairedCalls = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "PushClipRect",
+        "PushClipRectFullScreen",
+        "PopClipRect",
+        "PushTextureID",
+        "PopTextureID",
+        "ChannelsSplit",
+        "ChannelsMerge");
+
+    private static readonly ImmutableHashSet<string> ImPlotPairedCalls = ImmutableHashSet.Create(
+        StringComparer.Ordinal,
+        "BeginPlot",
+        "EndPlot",
+        "BeginSubplots",
+        "EndSubplots",
+        "BeginLegendPopup",
+        "EndLegendPopup",
+        "BeginAlignedPlots",
+        "EndAlignedPlots",
+        "BeginDragDropTargetPlot",
+        "BeginDragDropTargetAxis",
+        "BeginDragDropTargetLegend",
+        "EndDragDropTarget",
+        "BeginDragDropSourcePlot",
+        "BeginDragDropSourceAxis",
+        "BeginDragDropSourceItem",
+        "EndDragDropSource",
+        "PushStyleColor",
+        "PopStyleColor",
+        "PushStyleVar",
+        "PopStyleVar",
+        "PushColormap",
+        "PopColormap",
+        "PushPlotClipRect",
+        "PopPlotClipRect");
+
+    private static readonly ImmutableHashSet<string> AllCandidateNames = ImGuiPPairedCalls
+        .Union(ImDrawListPairedCalls)
+        .Union(ImPlotPairedCalls);
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,
         title: "禁手写成对的 ImGui 调用",
-        messageFormat: "不得手写 ImGui.{0}()：成对的 Begin/End、Push/Pop 一律走 ImRaii 或 AEAssist4.ImGuiEx 的封装（漏一次配对就是界面错位，且没有任何异常与日志）",
+        messageFormat: "不得手写 {0}()：成对的 Begin/End、Push/Pop 一律走 ImRaii 或 AEAssist4.ImGuiEx 的封装（漏一次配对就是界面错位，且没有任何异常与日志）",
         category: "Architecture",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -118,38 +179,40 @@ public sealed class NoManualImGuiPairingAnalyzer : DiagnosticAnalyzer
 
     private static void OnCompilationStart(CompilationStartAnalysisContext context)
     {
-        var imGuiType = context.Compilation.GetTypeByMetadataName(ImGuiType);
-        if (imGuiType is null)
+        var symbols = new WellKnownSymbols(context.Compilation);
+        if (!symbols.HasAnyTarget)
             return;
 
         context.RegisterSyntaxNodeAction(
-            ctx => Analyze(ctx, imGuiType),
+            ctx => Analyze(ctx, symbols),
             SyntaxKind.InvocationExpression);
     }
 
-    private static void Analyze(SyntaxNodeAnalysisContext context, INamedTypeSymbol imGuiType)
+    private static void Analyze(SyntaxNodeAnalysisContext context, WellKnownSymbols symbols)
     {
         var invocation = (InvocationExpressionSyntax)context.Node;
 
-        // 先按语法粗筛：支持 `ImGui.Xxx(...)` 与 `using static ...; Xxx(...)`，其余连符号都不用解。
         var name = invocation.Expression switch
         {
             MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+            MemberBindingExpressionSyntax binding => binding.Name.Identifier.ValueText,
             SimpleNameSyntax simple => simple.Identifier.ValueText,
             _ => null,
         };
-        if (name is null || !PairedCalls.Contains(name))
+        if (name is null || !AllCandidateNames.Contains(name))
             return;
 
         if (context.SemanticModel.GetSymbolInfo(invocation, context.CancellationToken).Symbol is not IMethodSymbol methodSymbol)
             return;
-        if (!SymbolEqualityComparer.Default.Equals(methodSymbol.ContainingType, imGuiType))
+
+        var owner = methodSymbol.ContainingType;
+        if (owner is null || !symbols.IsForbiddenPairedCall(owner, methodSymbol.Name))
             return;
 
         if (IsExemptNamespace(context.ContainingSymbol))
             return;
 
-        context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), name));
+        context.ReportDiagnostic(Diagnostic.Create(Rule, invocation.GetLocation(), $"{owner.Name}.{methodSymbol.Name}"));
     }
 
     private static bool IsExemptNamespace(ISymbol? symbol)
@@ -170,5 +233,38 @@ public sealed class NoManualImGuiPairingAnalyzer : DiagnosticAnalyzer
         }
 
         return false;
+    }
+
+    private sealed class WellKnownSymbols
+    {
+        private readonly INamedTypeSymbol? _imGui;
+        private readonly INamedTypeSymbol? _imGuiP;
+        private readonly INamedTypeSymbol? _imDrawListPtr;
+        private readonly INamedTypeSymbol? _imPlot;
+
+        public WellKnownSymbols(Compilation compilation)
+        {
+            _imGui = compilation.GetTypeByMetadataName(ImGuiType);
+            _imGuiP = compilation.GetTypeByMetadataName(ImGuiPType);
+            _imDrawListPtr = compilation.GetTypeByMetadataName(ImDrawListPtrType);
+            _imPlot = compilation.GetTypeByMetadataName(ImPlotType);
+        }
+
+        public bool HasAnyTarget =>
+            _imGui is not null || _imGuiP is not null || _imDrawListPtr is not null || _imPlot is not null;
+
+        public bool IsForbiddenPairedCall(INamedTypeSymbol owner, string methodName)
+        {
+            var cmp = SymbolEqualityComparer.Default;
+            if (cmp.Equals(owner, _imGui))
+                return ImGuiPairedCalls.Contains(methodName);
+            if (cmp.Equals(owner, _imGuiP))
+                return ImGuiPPairedCalls.Contains(methodName);
+            if (cmp.Equals(owner, _imDrawListPtr))
+                return ImDrawListPairedCalls.Contains(methodName);
+            if (cmp.Equals(owner, _imPlot))
+                return ImPlotPairedCalls.Contains(methodName);
+            return false;
+        }
     }
 }

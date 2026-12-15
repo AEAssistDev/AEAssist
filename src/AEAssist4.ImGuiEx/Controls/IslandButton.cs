@@ -118,7 +118,7 @@ public static class IslandButton
 
     /// <summary>按当前字体量出某个文字按钮的尺寸（屏幕像素），用于先算宽度再靠右排。</summary>
     public static Vector2 Measure(string label, IslandButtonKind kind, bool chevron = false)
-        => ComputeSize(ImGui.CalcTextSize(label), kind, chevron, ImGuiHelpers.GlobalScale);
+        => ComputeSize(ImGui.CalcTextSize(UiText.VisibleSpan(label)), kind, chevron, ImGuiHelpers.GlobalScale);
 
     /// <summary>
     /// 画一个图标按钮；返回本帧是否被点击。<paramref name="filled"/> 为 true 时带暗色底，否则只在悬停时出底。
@@ -177,7 +177,8 @@ public static class IslandButton
         bool chevron = false, float rowHeight = 0f, bool enabled = true, float chevronTurn = 0f)
     {
         var scale = ImGuiHelpers.GlobalScale;
-        var textSize = ImGui.CalcTextSize(label);
+        var visible = UiText.VisibleSpan(label);
+        var textSize = ImGui.CalcTextSize(visible);
         var size = ComputeSize(textSize, kind, chevron, scale);
         Metrics(kind, out var padX, out _, out var radius);
 
@@ -279,7 +280,7 @@ public static class IslandButton
         }
 
         var textPos = new Vector2(MathF.Floor(x), MathF.Floor(centerY - textSize.Y * 0.5f));
-        drawList.AddText(textPos, inkColor, label);
+        UiFont.Text(drawList, textPos, inkColor, visible);
 
         if (chevron)
         {

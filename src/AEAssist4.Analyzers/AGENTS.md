@@ -18,20 +18,20 @@
 | `AEAS0002` | 禁 `[PluginService]`；服务走 DI 构造注入或 MemApi |
 | `AEAS0003` | 禁直接订阅 `IFramework.Update`；每帧逻辑实现 `IFrameworkUpdate`，唯一订阅点 `AEAssist4.App` |
 | `AEAS0004` | `AEAssist4.*` 命名空间段不得含 `Dalamud` |
-| `AEAS0005` | `Window` 子类须落在 `AEAssist4.Framework.Windows`、`internal sealed`、标 `[Service]` |
-| `AEAS0006` | `IFrameworkUpdate` 实现类须标 `[Service]` |
-| `AEAS0007` | `[Module]` 仅可标注 `IModule` / `IModuleStartup` 实现类 |
-| `AEAS0008` | 禁直接取墙钟/单调时钟；帧内用 `frame.Header.SampledAtMs`，帧外用 `IClock`，白名单仅 `Clock` |
-| `AEAS0009` | 禁手写成对 ImGui 调用（Begin/End、Push/Pop、TreeNode）；走 `ImRaii` 或 `AEAssist4.ImGuiEx`（豁免面 `AEAssist4.ImGuiEx.*`） |
-| `AEAS0010` | 生产侧禁线程与阻塞等待：`Task.Run`/`StartNew`/`Parallel`/`ThreadPool`/`new Thread`/`Timer`/`Channel`/`CTS`、返回裸 `Task` 或 `void` 的 `async`、`Task.Wait`/`Result`/`GetAwaiter().GetResult()`/`Thread.Sleep` |
-| `AEAS0011` | 生产侧禁互斥原语：`lock`、`Monitor`、`System.Collections.Concurrent.*`、`[ThreadStatic]`、`AsyncLocal`/`ThreadLocal`（允许 `Volatile`/`Interlocked` 做不可变快照发布） |
+| `AEAS0005` | `Window` 子类（含 `record class`）须落在 `AEAssist4.Framework.Windows`、`internal sealed`、标 `[Service]` |
+| `AEAS0006` | `IFrameworkUpdate` 实现类（含 `record class`）须标 `[Service]` |
+| `AEAS0007` | `[Module]` 仅可标注 `IModule` / `IModuleStartup` 实现类（含 `record class`） |
+| `AEAS0008` | 禁直接取墙钟/单调时钟（含 `DateTime.Today`、`Stopwatch.GetElapsedTime` 与条件成员访问）；帧内用 `frame.Header.SampledAtMs`，帧外用 `IClock`，白名单仅 `Clock` |
+| `AEAS0009` | 禁手写成对 `ImGui`/`ImGuiP`/`ImDrawListPtr`/`ImPlot` 调用（Begin/End、Push/Pop、TreeNode、Columns、ClipRect 等）；走 `ImRaii` 或 `AEAssist4.ImGuiEx`（豁免面 `AEAssist4.ImGuiEx.*`） |
+| `AEAS0010` | 生产侧禁线程与阻塞等待：`Task.Run`/`new Task`/`Start`/`RunSynchronously`/`StartNew`/`AsParallel`/`Parallel`/`ThreadPool`/`new Thread`/`Timer`/`Channel`/`CTS`、返回裸 `Task` 或 `void` 的 `async`、`Task.Wait`/`Task<T>.Result`/`ValueTask<T>.Result`/`GetAwaiter().GetResult()`/`Thread.Sleep`（含条件访问与方法组委托转换） |
+| `AEAS0011` | 生产侧禁互斥原语与跨会话可变静态状态：`lock`、`Monitor`、`Lock`、`SpinLock`、`System.Collections.Concurrent.*`（含数组/泛型参数/方法参数）、`[ThreadStatic]`、`AsyncLocal`/`ThreadLocal`、可变 `static` 字段及运行期改写的静态 `Dictionary`/`HashSet`/`List`/`Queue`/`Stack`（允许 `Volatile`/`Interlocked` 快照发布与只读私有静态查找表） |
 
 ## 源生成器
 
-- `DalamudHostServiceGenerator`：`IDalamudHost` 属性 → `AddGeneratedDalamudServices`。
-- `ServiceRegistrationGenerator`：`[Service]` → `AddGeneratedServices`；实现 `IFrameworkUpdate` 时追加 `TryAddEnumerable` 并复用单例。
-- `ModuleStartupGenerator`：`[Module]` → `AddGeneratedModules`；`IModule` 注册单例，`IModuleStartup` 调用 `ConfigureServices`。
-- 生成器只按元数据名匹配、不引用 Core：`FullyQualifiedFormat` 必须保留 `global::` 前缀；`TypeName.From` 须保留嵌套类型 `Outer.Inner`。生成器内部模型用 `readonly struct` 与 `EquatableArray`，不用 `record`。
+- `DalamudHostServiceGenerator`：经 `SyntaxProvider` 匹配 `IDalamudHost` 接口声明 → `AddGeneratedDalamudServices`。
+- `ServiceRegistrationGenerator`：`[Service]`（`class` / `record class`）→ `AddGeneratedServices`；实现 `IFrameworkUpdate` 时追加 `TryAddEnumerable` 并复用单例。
+- `ModuleStartupGenerator`：`[Module]`（`class` / `record class`）→ `AddGeneratedModules`；`IModule` 注册单例，`IModuleStartup` 调用 `ConfigureServices`。
+- 生成器只按元数据名匹配、不引用 Core：所有类型统一输出 `global::` 完全限定名（保留嵌套类型与泛型类型参数），消除跨命名空间 `using` 歧义。
 
 ## 中文判定边界（`AEAS0001`）
 

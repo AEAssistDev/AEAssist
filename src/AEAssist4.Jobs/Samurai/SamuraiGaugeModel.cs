@@ -43,10 +43,35 @@ internal sealed class SamuraiGaugeModel : JobGaugeModel
 
     public override void Apply(in SimulatedGaugeEffect effect) { }
 
-    public override bool TryReadField(SimulatedGaugeFieldId field, out int value)
+    public override bool TryReadField(SimulatedGaugeFieldId field, out int value) =>
+        TryReadFieldOf(_gauge, field, out value);
+
+    internal static bool TryReadFieldOf(SamuraiGauge? gauge, SimulatedGaugeFieldId field, out int value)
     {
-        value = 0;
-        return false;
+        if (gauge is not { } g)
+        {
+            value = 0;
+            return false;
+        }
+
+        switch (field)
+        {
+            case SimulatedGaugeFieldId.Kenki:
+                value = g.Kenki;
+                return true;
+            case SimulatedGaugeFieldId.Meditation:
+                value = g.MeditationStacks;
+                return true;
+            case SimulatedGaugeFieldId.Sen:
+                value = (byte)g.Sen;
+                return true;
+            case SimulatedGaugeFieldId.Kaeshi:
+                value = (byte)g.Kaeshi;
+                return true;
+            default:
+                value = 0;
+                return false;
+        }
     }
 
     public override bool TryReadCustomField(byte slot, out int value)

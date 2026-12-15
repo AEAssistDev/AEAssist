@@ -65,6 +65,7 @@
       "command": "mit.ally.celestial_intersection",
       "actionKey": "celestial-intersection",
       "cooldownMs": 30000,
+      "charges": 2,
       "durationMs": 30000,
       "leadMs": 3000,
       "scope": "ally",

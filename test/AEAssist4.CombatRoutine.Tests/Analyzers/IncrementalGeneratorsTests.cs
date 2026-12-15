@@ -33,7 +33,7 @@ public sealed class IncrementalGeneratorsTests
 
         Assert.Empty(result.Diagnostics);
         var generated = Assert.Single(result.GeneratedTrees).GetText(TestContext.Current.CancellationToken).ToString();
-        Assert.Contains("services.AddSingleton<IChat>(sp => sp.GetRequiredService<IDalamudHost>().Chat);", generated);
+        Assert.Contains("services.AddSingleton<global::Sample.Services.IChat>(sp => sp.GetRequiredService<global::AEAssist4.IDalamudHost>().Chat);", generated);
         Assert.DoesNotContain("IgnoredArray", generated);
 
         AnalyzerTestHarness.AssertOutputCachedOnUnrelatedEdit(
@@ -83,8 +83,8 @@ public sealed class IncrementalGeneratorsTests
 
         Assert.Empty(result.Diagnostics);
         var generated = Assert.Single(result.GeneratedTrees).GetText(TestContext.Current.CancellationToken).ToString();
-        Assert.Contains("services.AddSingleton<Outer.NestedUpdater>();", generated);
-        Assert.Contains("services.AddSingleton<IFoo>(static sp => sp.GetRequiredService<Outer.NestedUpdater>());", generated);
+        Assert.Contains("services.AddSingleton<global::Sample.App.Outer.NestedUpdater>();", generated);
+        Assert.Contains("services.AddSingleton<global::Sample.App.IFoo>(static sp => sp.GetRequiredService<global::Sample.App.Outer.NestedUpdater>());", generated);
         Assert.Contains("TryAddEnumerable", generated);
 
         AnalyzerTestHarness.AssertOutputCachedOnUnrelatedEdit(
@@ -126,8 +126,8 @@ public sealed class IncrementalGeneratorsTests
 
         Assert.Empty(result.Diagnostics);
         var generated = Assert.Single(result.GeneratedTrees).GetText(TestContext.Current.CancellationToken).ToString();
-        Assert.Contains("services.AddSingleton<IModule, SimpleModule>();", generated);
-        Assert.Contains("new ComplexStartup().ConfigureServices(services);", generated);
+        Assert.Contains("services.AddSingleton<global::AEAssist4.Framework.Modules.IModule, global::Sample.Modules.SimpleModule>();", generated);
+        Assert.Contains("new global::Sample.Modules.ComplexStartup().ConfigureServices(services);", generated);
 
         AnalyzerTestHarness.AssertOutputCachedOnUnrelatedEdit(
             new ModuleStartupGenerator(),

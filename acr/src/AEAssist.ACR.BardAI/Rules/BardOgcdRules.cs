@@ -17,8 +17,8 @@ public static class BardOgcdRules
     /// <summary>自顶向下求值的静态 oGCD 优先级规则表。</summary>
     public static readonly PriorityRule<BardContext>[] Rules =
     [
-        new("ogcd.pre-pull-guard", PrePullGuard),
         new("ogcd.defensive-request", DefensiveRequest),
+        new("ogcd.pre-pull-guard", PrePullGuard),
         new("ogcd.burst-potion", BurstPotion),
         new("ogcd.pre-cut-pitch-perfect", PreCutPitchPerfectFlush),
         new("ogcd.song-cycle", SongCycle),
@@ -41,15 +41,17 @@ public static class BardOgcdRules
         return PriorityChain.Evaluate<BardContext>(Rules, in ctx, out matchedRuleId);
     }
 
-    // 0. 倒计时预拉期间禁止提交任何战歌、爆发或伤害能力技。
-    private static ResolverResult PrePullGuard(in BardContext ctx) =>
-        ctx.IsPrePull ? ResolverResult.StopLane : ResolverResult.NoDecision;
-
-    // 1. 优先响应时间轴/手动触发的防御请求。
+    // 0. 优先响应时间轴/手动触发的防御请求。
     private static ResolverResult DefensiveRequest(in BardContext ctx) =>
         BardDefensiveRules.TryResolveRequestedDefensive(in ctx, out var action)
-            ? ctx.Ogcd(action, ActionTarget.Self)
+            ? ctx.Ogcd(action, action == BardAction.WardensPaean
+                ? BardDefensiveRules.SelectWardensPaeanTarget(ctx.Frame)
+                : ActionTarget.Self)
             : ResolverResult.NoDecision;
+
+    // 1. 倒计时预拉期间禁止提交任何战歌、爆发或伤害能力技。
+    private static ResolverResult PrePullGuard(in BardContext ctx) =>
+        ctx.IsPrePull ? ResolverResult.StopLane : ResolverResult.NoDecision;
 
     // 2. 爆发药：响应手动/时间轴爆发药触发，或在开启自动爆发药时对齐双团辅（或单开猛者）且受 2000ms 防重交保护。
     private static ResolverResult BurstPotion(in BardContext ctx)

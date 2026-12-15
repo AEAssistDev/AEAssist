@@ -21,6 +21,7 @@ public enum MonkBeastChakra : byte
 /// 这里补一个值为 0 的哨兵，使"没有命轮"有合法表示、`default` 也是合法值——
 /// 少了它，未获得命轮时会读出一个 <c>Enum.IsDefined</c> 不认的 0。
 /// </remarks>
+[System.Flags]
 public enum MonkNadi : byte
 {
     /// <summary>无（补的来源哨兵；游戏来源枚举没有这个成员）。</summary>
@@ -28,7 +29,9 @@ public enum MonkNadi : byte
     /// <summary>月之命轮。</summary>
     Lunar = 1,
     /// <summary>阳之命轮。</summary>
-    Solar = 2
+    Solar = 2,
+    /// <summary>日月双命轮。</summary>
+    Both = Lunar | Solar
 }
 
 /// <summary>武僧量谱内容。</summary>

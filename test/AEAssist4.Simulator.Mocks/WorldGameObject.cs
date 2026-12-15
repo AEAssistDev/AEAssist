@@ -100,21 +100,30 @@ public class WorldCharacter(SimulatedCombatWorld world, ulong objectId)
         new(null!, rowId, null);
 }
 
-// 战斗单位层：读条。世界的读条状态是玩家级的（`AdvanceCast` 只推进玩家自己的那一份），
-// 所以这里报世界那份；别的实体自己的读条在 `EntitySnapshot.CastActionId` 里，由帧给。
+// 战斗单位层：读条。玩家与场景实体的读条状态均经 `WorldObjectReader` 单一路径读取。
 public class WorldBattleChara(SimulatedCombatWorld world, ulong objectId)
     : WorldCharacter(world, objectId), IBattleChara
 {
-    private readonly SimulatedCombatWorld _world = world;
-
     public bool IsCasting => Read().IsCasting;
-    public bool IsCastInterruptible => false;
-    public byte CastActionType => 0;
+    public bool IsCastInterruptible => Read().IsCastInterruptible;
+    public byte CastActionType => Read().IsCasting ? (byte)1 : (byte)0;
     public uint CastActionId => Read().CastActionId;
-    public ulong CastTargetObjectId => _world.CurrentTargetObjectId ?? 0;
-    public float CurrentCastTime => (Read().CastRemainingMs ?? 0L) / 1000f;
-    public float BaseCastTime => 0f;
-    public float TotalCastTime => 0f;
+    public ulong CastTargetObjectId => Read().CastTargetObjectId;
+
+    public float CurrentCastTime
+    {
+        get
+        {
+            var facts = Read();
+            if (!facts.IsCasting || facts.CastTotalMs is not { } totalMs)
+                return 0f;
+            var remainingMs = Math.Clamp(facts.CastRemainingMs ?? 0L, 0L, totalMs);
+            return (totalMs - remainingMs) / 1000f;
+        }
+    }
+
+    public float BaseCastTime => (Read().CastTotalMs ?? 0L) / 1000f;
+    public float TotalCastTime => (Read().CastTotalMs ?? 0L) / 1000f;
 
     // 构造不出来的那一个。理由见类型注释——这里明确抛，不返回 null 让调用方在更远的地方接到 NRE。
     public StatusList StatusList => throw new NotSupportedException(
@@ -233,6 +242,9 @@ public readonly record struct WorldObjectFacts(
 {
     // 从帧中的敌对与战斗标记映射；未建模的其余位保持为 None。
     public StatusFlags StatusFlags { get; init; }
+    public long? CastTotalMs { get; init; }
+    public bool IsCastInterruptible { get; init; }
+    public ulong CastTargetObjectId { get; init; }
 }
 
 // 世界数据到对象层字段的唯一翻译入口。
@@ -260,7 +272,7 @@ public static class WorldObjectReader
                 Kind: ObjectKind.Pc,
                 ObjectIndex: IndexOf(world, objectId),
                 PositionYalms: player.PositionYalms,
-                HitboxRadiusYalms: 0.5f,
+                HitboxRadiusYalms: player.HitboxRadiusYalms,
                 FacingRadians: player.FacingRadians,
                 IsDead: player.IsDead,
                 // 活着才能被选中。恒报 true 时，血量归零的玩家经对象表读还是"可选中"，
@@ -283,7 +295,10 @@ public static class WorldObjectReader
                 Name: player.Name,
                 CurrentTargetObjectId: world.CurrentTargetObjectId)
             {
-                StatusFlags = world.Encounter.InCombat == true ? StatusFlags.InCombat : StatusFlags.None
+                StatusFlags = world.Encounter.InCombat == true ? StatusFlags.InCombat : StatusFlags.None,
+                CastTotalMs = world.CastTotalMs,
+                IsCastInterruptible = false,
+                CastTargetObjectId = world.CastTargetObjectId ?? 0
             };
             return true;
         }
@@ -318,7 +333,10 @@ public static class WorldObjectReader
                 CurrentTargetObjectId: snapshot.CurrentTargetObjectId)
             {
                 StatusFlags = (snapshot.IsHostile == true ? StatusFlags.Hostile : StatusFlags.None)
-                            | (snapshot.InCombat == true ? StatusFlags.InCombat : StatusFlags.None)
+                            | (snapshot.InCombat == true ? StatusFlags.InCombat : StatusFlags.None),
+                CastTotalMs = snapshot.IsCasting == true ? snapshot.CastRemainingMs : null,
+                IsCastInterruptible = snapshot.IsCasting == true && snapshot.IsCastInterruptible == true,
+                CastTargetObjectId = snapshot.IsCasting == true ? snapshot.CastTargetObjectId ?? 0 : 0
             };
             return true;
         }
@@ -351,7 +369,12 @@ public static class WorldObjectReader
                 OnlineStatusRowId: 0,
                 NameId: 0,
                 Name: world.TryGetEntity(objectId, out var owner) ? owner.Name : string.Empty,
-                CurrentTargetObjectId: null);
+                CurrentTargetObjectId: null)
+            {
+                CastTotalMs = member.IsCasting == true ? member.CastRemainingMs : null,
+                IsCastInterruptible = false,
+                CastTargetObjectId = 0
+            };
             return true;
         }
 

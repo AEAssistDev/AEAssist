@@ -29,7 +29,10 @@ public static class ActionTargetResolver
                 : TargetResolution.Error(ErrorCode.InvalidTarget);
 
         ulong objectId;
-        CombatEntityCategory? category = null;
+        uint expectedDataId = 0;
+        var requireHostile = false;
+        var requirePartyMember = false;
+        var requireFriendlyOrParty = false;
         switch (target.Kind)
         {
             case ActionTargetKind.Self:
@@ -47,33 +50,48 @@ public static class ActionTargetResolver
                 foreach (ref readonly var member in frame.Party.Span)
                     if (member.Slot == target.Value) { objectId = member.ObjectId; break; }
                 if (objectId == 0) return TargetResolution.Error(ErrorCode.TargetMissing);
-                category = CombatEntityCategory.PartyMember;
+                requirePartyMember = true;
                 break;
-            default:
+            case ActionTargetKind.LastSelectedHostile:
+            case ActionTargetKind.LastSelectedPartyMember:
+            case ActionTargetKind.LastSelectedFriendly:
                 var entry = target.Kind switch
                 {
                     ActionTargetKind.LastSelectedHostile => frame.TargetMemory.Hostile,
                     ActionTargetKind.LastSelectedPartyMember => frame.TargetMemory.PartyMember,
                     _ => frame.TargetMemory.Friendly
                 };
-                if (entry is not { } memory || memory.TerritoryId != frame.Header.TerritoryId) return TargetResolution.Error(ErrorCode.TargetMissing);
+                if (entry is not { } memory
+                    || memory.TerritoryId != frame.Header.TerritoryId
+                    || memory.RuntimeSessionId != frame.Header.RuntimeSessionId)
+                    return TargetResolution.Error(ErrorCode.TargetMissing);
                 objectId = memory.ObjectId;
-                category = memory.Category;
+                expectedDataId = memory.DataId;
+                requireHostile = target.Kind == ActionTargetKind.LastSelectedHostile;
+                requirePartyMember = target.Kind == ActionTargetKind.LastSelectedPartyMember;
+                requireFriendlyOrParty = target.Kind == ActionTargetKind.LastSelectedFriendly;
                 break;
+            default:
+                return TargetResolution.Error(ErrorCode.InvalidTarget);
         }
 
         if (objectId == 0)
             return TargetResolution.Error(ErrorCode.InvalidTarget);
 
         if (FrameQuery.TryFindEntity(frame, objectId, out var entity))
+        {
+            if (expectedDataId != 0 && entity.DataId != expectedDataId)
+                return TargetResolution.Error(ErrorCode.TargetMissing);
             return (entity.IsTargetable != true || entity.IsDead != deadPartyMember ||
                     (deadPartyMember && !IsDeadPartyMember(frame, entity)) ||
-                    (category.HasValue && entity.Category != category.Value) ||
-                    (category == CombatEntityCategory.PartyMember && !IsPartyMember(frame, objectId)))
+                    (requireHostile && entity.Category != CombatEntityCategory.Hostile) ||
+                    (requirePartyMember && (entity.Category != CombatEntityCategory.PartyMember || !IsPartyMember(frame, objectId))) ||
+                    (requireFriendlyOrParty && entity.Category is not (CombatEntityCategory.Friendly or CombatEntityCategory.PartyMember)))
                 ? TargetResolution.Error(ErrorCode.TargetUnavailable)
                 // DataId 一起锁进来：ObjectId 会被回收，提交前的 live 校验靠它确认"还是那个单位"。
                 // 地面坐标形态没有这个可比项，那边的 FrozenDataId 留 null（见 MemApiInterface/ActionTarget.cs）。
                 : TargetResolution.Success(FreezeEntity(entity));
+        }
         return TargetResolution.Error(ErrorCode.TargetMissing);
     }
 

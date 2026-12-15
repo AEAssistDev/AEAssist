@@ -12,7 +12,7 @@
 | 治疗与减伤 | `AstrologianHealing` 按血线与能力技窗口调度先天禀赋、天星交错、小宇宙、王冠之贵妇、天星冲日、天宫图、地星、命运之轮、擢升、太阳星座、中间学派与大宇宙；`Mitigation` 回调按分摊/连续分摊与落点时间调度团减 |
 | 驱散与调试 | `AstrologianCleanse` 以康复优先驱散低血量可净化减益；`AstrologianSettings` 与 `AstrologianDebugPanel` 声明 `heal` / `esuna` / `divination_star` 开关、热键与调试面板 |
 
-- **决策优先级（`AstrologianPolicy`）**：紧急治疗 GCD → 康复驱散 → 常规治疗 GCD → 输出 GCD（`dot-primary` → `dot-secondary` → `gravity` → `filler` → `dot-movement`）→ 空闲 oGCD（`AllowIdleOgcd`）；oGCD 车道优先治疗/减伤能力技，空余插槽执行 `divination` → `lightspeed` → `oracle` → `play-offensive-card` → `lord-of-crowns` → `stellar-detonation` → `draw` → `earthly-star`。
+- **决策优先级（`AstrologianPolicy`）**：紧急治疗 GCD → 康复驱散 → 常规治疗 GCD → 输出 GCD（`dot-primary` → `dot-secondary` → `gravity` → `filler` → `dot-movement`）→ 空闲 oGCD（`AllowIdleOgcd`）；oGCD lane 优先治疗/减伤能力技，空余插槽执行 `divination` → `lightspeed` → `oracle` → `play-offensive-card` → `lord-of-crowns` → `stellar-detonation` → `draw` → `earthly-star`。
 - **标准化控制面命令**：`mit.party.collective_unconscious`、`mit.party.neutral_sect`、`mit.party.macrocosmos`、`mit.party.earthly_star`、`mit.ally.exaltation`、`mit.ally.celestial_intersection`、`util.anti_kb`（均附完整 `CommandSpec`）。
 - **地星**：所有放置均以射程内当前敌人的脚下为落点，无有效目标时跳过。「占卜地星」（`divination_star`）默认关闭。关闭时，目标为小怪须等玩家连续静止 1.5 秒后才可放置，再次移动则重新计时。小怪移动或切换目标不重置计时，首领、木桩与占卜联动预放不受限制。普通模式下治疗和输出仅可在巨星阶段自动引爆，急救和终战也不例外。开启后仅在允许爆发时，争取在预计占卜前 10 秒预放，常规起手约倒数 5.5 秒，无倒计时则在战斗中尽早放置。预放失败不推迟占卜。绑定期间不主动引爆，地星在放置约 20 秒后自然爆炸。AI 热键「引爆地星」（`ast.detonate_star`，默认 Ctrl+Alt+5）可在小地星和巨星两个阶段主动引爆，倒计时及脱战时也可使用，场上没有地星时无动作。
 - **时间轴字段**：占星量谱在 `jobGauge` 中使用 `card1`、`card2`、`card3`、`crownCard`（`0..8`）与 `activeDraw`（`0=Astral, 1=Umbral`）。

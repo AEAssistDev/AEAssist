@@ -6,7 +6,7 @@ public static class RedMageJobFacts
     /// <summary>
     /// 赤魔法师事实与动作表的确定性 SHA-256 指纹：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "7b57574fcf28ad7caa250420c1ede64f04f18c2fb678027da19de570ab0bed98";
+    public const string FactsHash = "0c80fba31d0d6b1099616c727f10f909ce2361ab1e07f63c279c7e9154efd40b";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

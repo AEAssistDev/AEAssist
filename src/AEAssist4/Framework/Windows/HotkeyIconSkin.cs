@@ -154,11 +154,12 @@ internal sealed class HotkeyIconSkin
         var top = min.Y + (max.Y - min.Y - lineHeight * lineCount) * 0.5f + (lineHeight - size) * 0.5f;
         var color = ImGui.GetColorU32(enabled ? UiColors.IslandText : UiColors.IslandText with { W = 0.5f });
 
-        drawList.PushClipRect(min, max, true);
-        DrawCentered(drawList, min.X, max.X, top, lines.First, size, color);
-        if (lineCount == 2)
-            DrawCentered(drawList, min.X, max.X, top + lineHeight, lines.Second, size, color);
-        drawList.PopClipRect();
+        using (new ClipRectScope(drawList, min, max, true))
+        {
+            DrawCentered(drawList, min.X, max.X, top, lines.First, size, color);
+            if (lineCount == 2)
+                DrawCentered(drawList, min.X, max.X, top + lineHeight, lines.Second, size, color);
+        }
     }
 
     private static void DrawCentered(ImDrawListPtr drawList, float left, float right, float y, string text, float size, uint color)

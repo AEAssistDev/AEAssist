@@ -87,7 +87,6 @@ public static class DarkKnightActionTable
                 upgrade: level >= DarksideMasteryLevel ? FloodOfShadowId : 0) with
             {
                 Potency = level >= DarksideMasteryLevel ? 160 : 100,
-                ResourceCost = DarkArtsMpCost,
                 RecastGroup = SharedDarksideRecast,
                 AoeRadiusYalms = LineLength,
                 AoeLineHalfWidthYalms = LineHalfWidth
@@ -96,7 +95,6 @@ public static class DarkKnightActionTable
                 upgrade: level >= DarksideMasteryLevel ? EdgeOfShadowId : 0) with
             {
                 Potency = level >= DarksideMasteryLevel ? 460 : 300,
-                ResourceCost = DarkArtsMpCost,
                 RecastGroup = SharedDarksideRecast
             },
             BurstAction(level),

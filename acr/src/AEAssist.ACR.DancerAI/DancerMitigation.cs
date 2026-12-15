@@ -39,6 +39,8 @@ internal static class DancerMitigation
 
         if (!coveredByRanged
             && !gauge.IsDancing
+            && SettingQuery.ReadBoolOrDefault(context, DancerSettings.AutoImprovisation, true)
+            && frame.Player.IsMoving != true
             && level >= ImprovisationLevel
             && remaining <= ImprovisationLeadMs
             && FrameQuery.OwnedStatusRemaining(frame, self, ImprovisedFinishStatus) is not > 0

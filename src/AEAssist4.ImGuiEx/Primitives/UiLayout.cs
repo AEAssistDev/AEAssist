@@ -160,10 +160,19 @@ public static class UiLayout
     public readonly struct IndentScope : IDisposable
     {
         private readonly float _width;
+        private readonly bool _active;
 
-        internal IndentScope(float width) => _width = width;
+        internal IndentScope(float width)
+        {
+            _width = width;
+            _active = true;
+        }
 
         /// <summary>恢复缩进。</summary>
-        public void Dispose() => ImGui.Unindent(_width);
+        public void Dispose()
+        {
+            if (_active)
+                ImGui.Unindent(_width);
+        }
     }
 }

@@ -3,7 +3,7 @@ using Dalamud.Interface.ManagedFontAtlas;
 using Dalamud.Interface.FontIdentifier;
 using Dalamud.Bindings.ImGui;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // IUiBuilder 的模拟实现（暴露 Simulator 窗口句柄）。
 public class MockUiBuilder : IUiBuilder

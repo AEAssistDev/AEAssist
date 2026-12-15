@@ -1,22 +1,29 @@
 import json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-CLI = 'Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll'
-CAP = 'Output/Release/TimelineSkills/capabilities'
+TOOLS_DIR = Path(__file__).resolve().parent
+BASELINE_DIR = TOOLS_DIR.parent / '_baseline'
+REPO_ROOT = TOOLS_DIR.parents[3]
+FIXJOB = TOOLS_DIR / 'fixjob.py'
+PROFILES_DIR = REPO_ROOT / 'acr' / 'config' / 'job-profiles'
+
+CLI = str(REPO_ROOT / 'Output' / 'Tools' / 'Timeline.Validator' / 'AEAssist4.Timeline.Validator.dll')
+CAP = str(REPO_ROOT / 'Output' / 'Release' / 'TimelineSkills' / 'capabilities')
 PROFILES = [
     ('warrior', 'ai.war', 'WAR'),
     ('paladin', 'ai.pld', 'PLD'),
     ('whitemage', 'ai.whm', 'WHM'),
     ('scholar', 'ai.sch', 'SCH'),
-    ('bard', 'ai.brd', 'BRD'),
+    ('bard', 'ai.bard', 'BRD'),
     ('machinist', 'ai.mch', 'MCH'),
     ('samurai', 'ai.sam', 'SAM'),
     ('blackmage', 'ai.blm', 'BLM'),
 ]
-WORK = 'artifacts/timeline-gen/jobs-work'
-REPORT = 'artifacts/timeline-gen/reports/jobs.json'
-ENCOUNTER_DIR = 'acr/config/timelines/_baseline/encounters'
-JOB_DIR = 'acr/config/timelines/_baseline/jobs'
+WORK = str(REPO_ROOT / 'artifacts' / 'timeline-gen' / 'jobs-work')
+REPORT = str(REPO_ROOT / 'artifacts' / 'timeline-gen' / 'reports' / 'jobs.json')
+ENCOUNTER_DIR = str(BASELINE_DIR / 'encounters')
+JOB_DIR = str(BASELINE_DIR / 'jobs')
 
 
 def category(slug):
@@ -31,9 +38,10 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
-def validate_status(enc, job):
+def validate_status(enc, job, profile):
     rep = job + '.l3report.json'
     run(['dotnet', CLI, 'validate', '--level=L3', '--encounter', enc, '--job', job,
+         '--profile', str(PROFILES_DIR / f'{profile}.json'),
          '--capabilities', CAP, '--json', rep])
     try:
         with open(rep, encoding='utf-8') as f:
@@ -66,14 +74,18 @@ def one(enc, profile, acr, label):
     tmp = os.path.join(WORK, f'{slug}.{acr}.job.json')
     os.makedirs(WORK, exist_ok=True)
     r = run(['dotnet', CLI, 'generate-job', '--encounter-file', enc,
-             '--profile', f'acr/config/job-profiles/{profile}.json', '--out', tmp])
+             '--profile', str(PROFILES_DIR / f'{profile}.json'), '--out', tmp])
     if r.returncode != 0:
         return {'slug': slug, 'acr': acr, 'status': 'generate-failed', 'detail': r.stderr[-300:]}
-    r = run([sys.executable, 'artifacts/timeline-gen/fixjob.py', enc, tmp, profile])
-    status = validate_status(enc, tmp)
+    r = run([sys.executable, str(FIXJOB), enc, tmp, profile])
+    if r.returncode != 0:
+        return {'slug': slug, 'acr': acr, 'status': 'fixjob-failed', 'detail': (r.stderr or r.stdout)[-300:]}
+    status = validate_status(enc, tmp, profile)
     if not status['passed']:
-        run([sys.executable, 'artifacts/timeline-gen/fixjob.py', enc, tmp, profile])
-        status = validate_status(enc, tmp)
+        r = run([sys.executable, str(FIXJOB), enc, tmp, profile])
+        if r.returncode != 0:
+            return {'slug': slug, 'acr': acr, 'status': 'fixjob-failed', 'detail': (r.stderr or r.stdout)[-300:]}
+        status = validate_status(enc, tmp, profile)
     if not status['passed']:
         return {'slug': slug, 'acr': acr, 'status': 'invalid', 'detail': status['errors'][:4]}
     os.replace(tmp, dst)

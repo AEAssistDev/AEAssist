@@ -6,10 +6,10 @@ using AEAssist4.Framework.Services;
 using AEAssist4.Simulation;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace AEAssist4.Simulator.DalamudMock;
+namespace AEAssist4.Simulator.Mocks;
 
 // 模拟环境服务注册与适配器归属表的唯一出处（由 `SimulatorWindow` 等入口调用 `Apply`）。
-// 归属判定准则与详细理由见 `src/AEAssist4/Framework/MemApi/AGENTS.md` 与 `DalamudMock/AGENTS.md`。
+// 归属判定准则与详细理由见 `src/AEAssist4/Framework/MemApi/AGENTS.md` 与 `Simulator.Mocks/AGENTS.md`。
 public static class SimulatorEnvironment
 {
     // ── 环境面：换一个环境必须提供什么 ──────────────────────────────
@@ -102,9 +102,10 @@ public static class SimulatorEnvironment
             "表查询与内存分支并存",
             "MockMemApiDuty：随战斗变化的那部分读世界的遭遇快照，副本名与人数是固定 fixture",
             Substitute: world => new MockMemApiDuty(world)),
-        new(typeof(IMemApiCombat), AdapterVerdict.RealImplementationStillLive,
-            "读 FFXIVClientStructs 内存（ActionManager / AgentMap）",
-            "今天没有任何替身"),
+        new(typeof(IMemApiCombat), AdapterVerdict.SubstitutedForSimulator,
+            "读 FFXIVClientStructs 内存（ActionManager / AgentMap）与 Lumina BNpcBase 表",
+            "MockMemApiCombat：从世界读取移动、可选中、GCD 剩余与 Boss/训练假人判定",
+            Substitute: world => new MockMemApiCombat(world)),
         new(typeof(IMemApiCountdown), AdapterVerdict.RealImplementationStillLive,
             "纯内存（AgentMap / Director）",
             "今天没有任何替身")

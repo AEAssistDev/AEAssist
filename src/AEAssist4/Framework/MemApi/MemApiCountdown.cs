@@ -29,9 +29,25 @@ internal sealed class MemApiCountdown : IMemApiCountdown
 
     private static unsafe nint GetAgentPtr()
     {
-        var module = FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance()->UIModule;
-        if (module == null) return 0;
-        return (nint)module->GetAgentModule()->GetAgentByInternalId(AgentId.CountDownSettingDialog);
+        var framework = ReadableFrameworkInstance();
+        if (framework == null) return 0;
+        var uiModule = framework->GetUIModule();
+        if (uiModule == null) return 0;
+        var agentModule = uiModule->GetAgentModule();
+        if (agentModule == null) return 0;
+        return (nint)agentModule->GetAgentByInternalId(AgentId.CountDownSettingDialog);
+    }
+
+    private static unsafe FFXIVClientStructs.FFXIV.Client.System.Framework.Framework* ReadableFrameworkInstance()
+    {
+        try
+        {
+            return FFXIVClientStructs.FFXIV.Client.System.Framework.Framework.Instance();
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
     }
 
     // 倒计时对话框的 FFXIVClientStructs 内存布局（只取 Timer/Active/Initiator 字段）。

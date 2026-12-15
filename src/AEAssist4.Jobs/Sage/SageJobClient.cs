@@ -9,10 +9,10 @@ internal sealed class SageJobClient : IJobClient
 {
     public IReadOnlyList<JobGaugeBound> GaugeBounds { get; } =
     [
-        new(SimulatedGaugeFieldId.None, "addersgall", AddersgallCap),
-        new(SimulatedGaugeFieldId.None, "addersting", AdderstingCap),
-        new(SimulatedGaugeFieldId.None, "eukrasia", 1),
-        new(SimulatedGaugeFieldId.None, "addersgallTimerMs", (int)AddersgallIntervalMs)
+        new(SimulatedGaugeFieldId.Addersgall, "addersgall", AddersgallCap),
+        new(SimulatedGaugeFieldId.Addersting, "addersting", AdderstingCap),
+        new(SimulatedGaugeFieldId.Eukrasia, "eukrasia", 1),
+        new(SimulatedGaugeFieldId.AddersgallRemainingMs, "addersgallTimerMs", (int)AddersgallIntervalMs)
     ];
 
     public IReadOnlyList<JobStatsDebugField> StatsDebugFields { get; } =

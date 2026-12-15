@@ -38,6 +38,8 @@ internal static class NinjaCommands
     {
         if (!NinjaPolicy.TryLevel(frame, out var level)
             || level < FeintLevel
+            || NinjaPolicy.HasStatus(frame, MudraStatus)
+            || NinjaPolicy.HasStatus(frame, TenChiJinStatus)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, Feint)
             || !TargetQuery.TryAttackTarget(frame, out var target, out _, FeintRange))
         {
@@ -61,6 +63,8 @@ internal static class NinjaCommands
     {
         if (!NinjaPolicy.TryLevel(frame, out var level)
             || level < requiredLevel
+            || NinjaPolicy.HasStatus(frame, MudraStatus)
+            || NinjaPolicy.HasStatus(frame, TenChiJinStatus)
             || !ActionReadyQuery.IsOffCooldownForCommand(frame, action))
             return NamedCommandResult.Rejected;
 

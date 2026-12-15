@@ -46,7 +46,7 @@ internal sealed class MachinistOpener(MachinistPolicy policy)
                 ActionTarget.Self, PrePull: true));
         }
 
-        var decision = policy.Gcd(frame);
+        var decision = policy.PreviewGcd(frame);
         if (decision.Outcome != ResolverOutcome.Execute)
             return PlanStepResult.Wait;
         policy.BeginCountdownPull(frame);

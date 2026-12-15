@@ -27,6 +27,17 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>读条剩余毫秒；没在读条时为 null（"没有读条"与"读条剩余 0"是两件事）。</summary>
     public long? CastRemainingMs => _castingActionId == 0 ? null : _castRemainingMs;
 
+    /// <summary>当前读条总时长毫秒；没在读条时为 null。</summary>
+    public long? CastTotalMs => _castingActionId == 0 ? null : _activeCast.TotalCastMs;
+
+    /// <summary>当前读条锁定的目标 ObjectId；没在读条时为 null。</summary>
+    public ulong? CastTargetObjectId =>
+        _castingActionId == 0
+            ? null
+            : _activeCast.Target.Kind == ResolvedActionTargetKind.ObjectId
+                ? _activeCast.Target.ObjectId
+                : _player.ObjectId;
+
     /// <summary>世界里的本地玩家。`IMemApiClient` 的名字/等级/职业/EntityId 都从这一份读。</summary>
     public SimulatedPlayer Player => _player;
 
@@ -141,14 +152,14 @@ public sealed partial class SimulatedCombatWorld
         _gcdDurationOverrideMs = null;
         _skillSpeed = null;
         _spellSpeed = null;
-        _spellSpeedMultiplier = 1f;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
         _nextExclusiveRecastGroup = (ushort)(_timing.GcdRecastGroup + 1);
         _animationLockMs = 0f;
         _castingActionId = 0;
-        _castingTargetObjectId = 0;
         _castRemainingMs = 0;
+        _activeCast = default;
+        _castGeneration = 0;
         _comboActionId = 0;
         _comboExpiresAtMs = 0;
         _pendingAction = null;
@@ -157,20 +168,50 @@ public sealed partial class SimulatedCombatWorld
         // `_actionSequence` 保持单调递增（帧侧事件分区依赖相对增量判断）。
     }
 
-    /// <summary>换玩家（职业、等级、属性一起换）。时间口径与量谱都跟着职业走，两者都要重取。</summary>
+    /// <summary>换玩家（职业、等级、属性一起换）。同一玩家的运行期位置/移动状态更新时保留在途滑步咏唱，死亡或越界移动时打断。</summary>
     public void SetPlayer(SimulatedPlayer player)
     {
-        _comboActionId = 0;
-        _comboExpiresAtMs = 0;
+        var jobOrIdentityChanged = player.ObjectId != _player.ObjectId || player.Job != _player.Job;
+        if (jobOrIdentityChanged)
+        {
+            _comboActionId = 0;
+            _comboExpiresAtMs = 0;
+            CancelQueuedAction();
+            CancelActiveCast(refundRecast: false);
+        }
+        else if (_castingActionId != 0 && player.IsMoving && _castRemainingMs > SlidecastWindowMs)
+        {
+            CancelActiveCast(refundRecast: true);
+        }
+
         _player = player;
-        ResolveJobTiming();
-        // 同步清除上一职业的量谱和字段读法。
-        ResetGaugeModel();
+        if (jobOrIdentityChanged)
+        {
+            ResolveJobTiming();
+            ResetGaugeModel();
+        }
+
+        if (player.IsDead)
+        {
+            _comboActionId = 0;
+            _comboExpiresAtMs = 0;
+            CancelQueuedAction();
+            CancelActiveCast(refundRecast: true);
+            ClearPlayerStatuses();
+            ResetGaugeToStart();
+        }
+
+        RefreshSpeedDerivedScalars();
+        SyncPlayerToParty();
     }
 
     /// <summary>设置玩家等级。等级是世界的既有字段（`SimulatedPlayer.Level`），不新增平行的等级字段——
     /// 否则帧、`IMemApiClient` 与 `IsUnlocked` 会各读一份，那正是这个环境要避免的"同一批事实两个答案"。</summary>
-    public void SetPlayerLevel(byte level) => _player = _player with { Level = level };
+    public void SetPlayerLevel(byte level)
+    {
+        _player = _player with { Level = level };
+        SyncPlayerToParty();
+    }
 
     public void SetSourceLoss(bool lost) => _sourceLost = lost;
 
@@ -280,8 +321,11 @@ public sealed partial class SimulatedCombatWorld
     public void SetEntities(ReadOnlySpan<SimEntity> entities) =>
         _entityCount = CopyInto(entities, _entities, nameof(entities), "实体表");
 
-    public void SetParty(ReadOnlySpan<PartyMemberSnapshot> party) =>
+    public void SetParty(ReadOnlySpan<PartyMemberSnapshot> party)
+    {
         _partyCount = CopyInto(party, _party, nameof(party), "队伍表");
+        SyncPlayerToParty();
+    }
 
     public void SetStatuses(ReadOnlySpan<StatusSnapshot> statuses)
     {
@@ -435,24 +479,41 @@ public sealed partial class SimulatedCombatWorld
     public void SetSkillSpeed(uint? skillSpeed)
     {
         _skillSpeed = skillSpeed;
-        // 第一发 GCD 还没有复唱组条目时，`GetGCDDurationMs` 读 `_gcdDurationMs`；不一起改，
-        // 开场的读数会停留在 2500 而之后的读数变成 2415——同一个量两个答案。
-        _gcdDurationMs = skillSpeed is { } value
-            ? (long)SimulatedActionTiming.GcdMsForSkillSpeed(value)
-            : (long)_timing.GcdRecastMs;
-        // 速度对 DoT 的强度是另一条（镜像）公式：1162 → 1.034。直伤不吃它。
-        _dotSpeedMultiplier = skillSpeed is { } dotSpeed
-            ? SimulatedCombatStats.DotSpeedMultiplier(dotSpeed)
-            : 1.0;
+        RefreshSpeedDerivedScalars();
     }
-    /// <summary>按满级咏唱速度改写读条时长倍率；null = 恢复无修正（1.0）。</summary>
+
+    /// <summary>按满级咏唱速度改写读条时长、基准 GCD 与法系/治疗 DoT 速度倍率；null = 恢复无修正。</summary>
     public void SetSpellSpeed(uint? spellSpeed)
     {
         _spellSpeed = spellSpeed;
-        _spellSpeedMultiplier = spellSpeed is { } value
-            ? SimulatedActionTiming.SpeedScaledMs(1_000f, value) / 1_000f
-            : 1f;
+        RefreshSpeedDerivedScalars();
     }
+
+    private void RefreshSpeedDerivedScalars()
+    {
+        var primarySpeed = UsesSpellSpeedAsPrimary(_player.Job)
+            ? (_spellSpeed ?? _skillSpeed)
+            : (_skillSpeed ?? _spellSpeed);
+        if (_gcdDurationOverrideMs is not { } overrideMs)
+        {
+            _gcdDurationMs = primarySpeed is { } speed
+                ? (long)SimulatedActionTiming.SpeedScaledMs(_timing.GcdRecastMs, speed)
+                : (long)_timing.GcdRecastMs;
+        }
+        else
+        {
+            _gcdDurationMs = overrideMs;
+        }
+
+        _dotSpeedMultiplier = primarySpeed is { } dotSpeed
+            ? SimulatedCombatStats.DotSpeedMultiplier(dotSpeed)
+            : 1.0;
+    }
+
+    private static bool UsesSpellSpeedAsPrimary(JobId job) =>
+        job is JobId.Conjurer or JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage
+            or JobId.Thaumaturge or JobId.BlackMage or JobId.Arcanist or JobId.Summoner
+            or JobId.RedMage or JobId.Pictomancer or JobId.BlueMage;
 
     /// <summary>声明"宿主按用户配置解析出的爆发药物品 id"；0 = 用户没配（于是药水条目报不可用）。</summary>
     public void SetPotionItemId(uint itemId) => _potionItemId = itemId;
@@ -531,10 +592,19 @@ public sealed partial class SimulatedCombatWorld
         // 所以三处一起更新——只更新一处就会立刻出现"玩家掉了血、队伍分区还是满的"这种同一件事两个答案。
         if (objectId == _player.ObjectId)
         {
+            var wasDead = _player.IsDead;
             var hp = ClampHp(_player.CurrentHp + delta, _player.MaxHp);
             _player = _player with { CurrentHp = hp, IsDead = hp == 0 };
-            if (hp == 0)
+            if (hp == 0 && !wasDead)
+            {
+                _comboActionId = 0;
                 _comboExpiresAtMs = 0;
+                CancelQueuedAction();
+                CancelActiveCast(refundRecast: true);
+                ClearPlayerStatuses();
+                ResetGaugeToStart();
+            }
+            SyncPlayerToParty();
             applied = true;
         }
 
@@ -552,14 +622,20 @@ public sealed partial class SimulatedCombatWorld
                 Snapshot = snapshot with
                 {
                     CurrentHp = hp,
-                    // 血量归零 → 已死亡且不可选中；回血到 0 以上就按可选中报回去。
-                    // 全局不可选中窗仍然压在上面：这里不能把"窗开着"改成"能选中"。
+                    // 敌对血量归零 → 已死亡且不可选中；友方/队友倒地仍可选中以便复活。
+                    // 全局不可选中窗仍然压在上面：敌对不能把"窗开着"改成"能选中"。
                     IsDead = hp == 0,
-                    IsTargetable = hp > 0 && (_window & FightWindow.Untargetable) == 0
+                    IsTargetable = snapshot.Category == CombatEntityCategory.Hostile
+                        ? hp > 0 && (_window & FightWindow.Untargetable) == 0
+                        : snapshot.IsTargetable ?? true
                 }
             };
             if (hp == 0)
+            {
+                if (objectId != _player.ObjectId)
+                    RemoveStatusesForTarget(objectId);
                 MarkTimelineTargetDead(objectId);
+            }
             applied = true;
         }
 
@@ -567,15 +643,32 @@ public sealed partial class SimulatedCombatWorld
         {
             if (_party[index].ObjectId != objectId)
                 continue;
+            if (objectId == _player.ObjectId)
+            {
+                _party[index] = OverlayPlayerOntoPartyMember(_party[index]);
+                applied = true;
+                continue;
+            }
             var member = _party[index];
             if (member.CurrentHp is not { } currentHp || member.MaxHp is not { } maxHp)
                 continue;
             var hp = ClampHp(currentHp + delta, maxHp);
-            _party[index] = member with { CurrentHp = hp, IsDead = hp == 0 };
+            _party[index] = member with { CurrentHp = hp, IsDead = hp == 0, IsTargetable = true };
+            if (hp == 0)
+                RemoveStatusesForTarget(objectId);
             applied = true;
         }
 
         return applied;
+    }
+
+    private void SyncPlayerToParty()
+    {
+        for (var index = 0; index < _partyCount; index++)
+        {
+            if (_party[index].ObjectId == _player.ObjectId)
+                _party[index] = OverlayPlayerOntoPartyMember(_party[index]);
+        }
     }
 
     // 无符号血量加减的公共钳位：先按有符号算，再夹回 [0, MaxHp]。

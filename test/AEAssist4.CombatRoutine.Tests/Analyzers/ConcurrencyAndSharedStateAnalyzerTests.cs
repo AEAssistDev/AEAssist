@@ -199,8 +199,8 @@ public sealed class ConcurrencyAndSharedStateAnalyzerTests
             TestContext.Current.CancellationToken);
 
         // ThreadStatic + _asyncLocal 字段 + _gate 字段 + Slot 属性 + lock 语句 + _gate.EnterScope + _asyncLocal.Value
-        // + Slot.Value + dict 局部变量 + dict.TryAdd + new Lock() 独立对象创建
-        Assert.Equal(11, diagnostics.Length);
+        // + Slot.Value + dict 局部变量 + dict.TryAdd + new Lock() 独立对象创建 + UseLock(Lock l) 参数声明
+        Assert.Equal(12, diagnostics.Length);
         Assert.All(diagnostics, d => Assert.Equal(NoSharedMutableStateAnalyzer.DiagnosticId, d.Id));
     }
 
@@ -229,5 +229,41 @@ public sealed class ConcurrencyAndSharedStateAnalyzerTests
             TestContext.Current.CancellationToken);
 
         Assert.Empty(diagnostics);
+    }
+
+    [Fact]
+    public async Task Aeas0011_ReportsStaticAutoPropertyWithMutableCollectionStaticCtorLambdaAndMutableInterfaces()
+    {
+        const string source = """
+            using System.Collections.Generic;
+
+            public sealed class Sample
+            {
+                private static Dictionary<int, int> AutoProp { get; } = new();
+                private static readonly IDictionary<int, int> InterfaceField = new Dictionary<int, int>();
+                private static int _counter;
+
+                static Sample()
+                {
+                    System.Action a = () => _counter++;
+                    a();
+                }
+
+                public void Use()
+                {
+                    AutoProp[1] = 2;
+                    InterfaceField[1] = 2;
+                }
+            }
+            """;
+
+        var diagnostics = await AnalyzerTestHarness.RunAnalyzerAsync(
+            new NoSharedMutableStateAnalyzer(),
+            source,
+            TestContext.Current.CancellationToken);
+
+        // AutoProp (static mutable property) + InterfaceField (IDictionary) + _counter (mutated in static ctor lambda)
+        Assert.Equal(3, diagnostics.Length);
+        Assert.All(diagnostics, d => Assert.Equal(NoSharedMutableStateAnalyzer.DiagnosticId, d.Id));
     }
 }

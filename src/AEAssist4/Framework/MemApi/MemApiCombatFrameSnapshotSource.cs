@@ -626,7 +626,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             TargetObservationOrigin.User,
             objectId,
             GetCategory(target, IsDummy(target as IBattleChara) == true, partyIds[..partyCount]),
-            MonotonicTimeMs);
+            MonotonicTimeMs,
+            target.BaseId);
         return true;
     }
 

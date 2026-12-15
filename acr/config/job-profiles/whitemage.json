@@ -59,6 +59,7 @@
       "command": "mit.ally.benison",
       "actionKey": "divine-benison",
       "cooldownMs": 30000,
+      "charges": 2,
       "durationMs": 15000,
       "leadMs": 2500,
       "scope": "ally",

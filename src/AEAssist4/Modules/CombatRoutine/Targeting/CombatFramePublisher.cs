@@ -99,8 +99,10 @@ public sealed class CombatFramePublisher
         if (entries.Count > _buffers[0].ActionStates.Length) throw new ArgumentOutOfRangeException(nameof(entries));
         var frozen = entries.DistinctBy(entry => entry.Key).OrderBy(entry => entry.Key.Value, StringComparer.Ordinal).ToArray();
         // 桶表每次新分配，绝不原地重建：LastFrame 会跨帧持有旧帧，原地重建会让旧帧的索引指到新表上。
+        // 经只读 MemoryManager 暴露，阻止外部通过 MemoryMarshal.TryGetArray 取得底层桶数组并篡改会话级索引。
         var buckets = new int[ActionStateIndex.TableSize(frozen.Length)];
-        var index = ActionStateIndex.Build(buckets, frozen.Select(entry => entry.Key.Value).ToArray());
+        var bucketsView = new ReadOnlyArrayMemoryManager<int>(buckets);
+        var index = ActionStateIndex.Build(bucketsView.Memory, frozen.Select(entry => entry.Key.Value).ToArray());
         Volatile.Write(ref _plan, new ActionSamplerPlan(frozen, index));
         return Interlocked.Increment(ref _samplerGeneration);
     }
@@ -140,8 +142,7 @@ public sealed class CombatFramePublisher
         var sourceGeneration = _source.SnapshotGeneration;
         var header = _source.ReadHeader(windowEnd) with { SamplerGeneration = samplerGeneration };
         _memory.EnsureSession(header.TerritoryId, header.RuntimeSessionId);
-        if (_source.TryReadUserTargetObservation(out var observation))
-            _memory.Observe(observation, header.TerritoryId, header.RuntimeSessionId);
+        var hasObservation = _source.TryReadUserTargetObservation(out var observation);
 
         // 事件批永不导致跳帧：来源缺失/截断/序号断档由 Loss 表达；窗口边界无条件推进，跳帧不留窗口空洞。
         var events = CopyEvents(buffer, windowStart, windowEnd);
@@ -149,12 +150,41 @@ public sealed class CombatFramePublisher
 
         var player = _source.ReadPlayer();
         if (player is not { } playerValue || !Valid(playerValue))
+        {
+            if (hasObservation)
+                _memory.Observe(observation, header.TerritoryId, header.RuntimeSessionId);
             return Skip(counters => counters with { SkippedNoPlayer = counters.SkippedNoPlayer + 1 });
+        }
 
         if (!_source.TryCopyEntities(buffer.Entities, out var entityCount) || entityCount < 0)
+        {
+            if (hasObservation)
+                _memory.Observe(observation, header.TerritoryId, header.RuntimeSessionId);
             return Skip(counters => counters with { SkippedSourceFault = counters.SkippedSourceFault + 1 });
+        }
         if (entityCount > buffer.Entities.Length)
+        {
+            if (hasObservation)
+                _memory.Observe(observation, header.TerritoryId, header.RuntimeSessionId);
             return Skip(counters => counters with { SkippedCapacityOverflow = counters.SkippedCapacityOverflow + 1 });
+        }
+        var sampledEntities = buffer.Entities.AsSpan(0, entityCount);
+        _memory.InvalidateRecycledEntities(sampledEntities);
+        if (hasObservation)
+        {
+            if (observation.Origin == TargetObservationOrigin.User && observation.ObjectId != 0 && observation.DataId == 0)
+            {
+                for (var obsEntityIndex = 0; obsEntityIndex < sampledEntities.Length; obsEntityIndex++)
+                {
+                    if (sampledEntities[obsEntityIndex].ObjectId != observation.ObjectId)
+                        continue;
+                    if (sampledEntities[obsEntityIndex].DataId != 0)
+                        observation = observation with { DataId = sampledEntities[obsEntityIndex].DataId };
+                    break;
+                }
+            }
+            _memory.Observe(observation, header.TerritoryId, header.RuntimeSessionId);
+        }
         if (!_source.TryCopyParty(buffer.Party, out var partyCount) || partyCount < 0)
             return Skip(counters => counters with { SkippedSourceFault = counters.SkippedSourceFault + 1 });
         if (partyCount > buffer.Party.Length)
@@ -173,7 +203,7 @@ public sealed class CombatFramePublisher
                 return Skip(counters => counters with { SkippedEnemyListFault = counters.SkippedEnemyListFault + 1 });
             if (enemyCount > buffer.EnemyList.Length)
                 return Skip(counters => counters with { SkippedCapacityOverflow = counters.SkippedCapacityOverflow + 1 });
-            enemyList = new EnemyListSnapshot(Availability.Available, buffer.EnemyList.AsMemory(0, enemyCount));
+            enemyList = new EnemyListSnapshot(Availability.Available, buffer.EnemyListView.Slice(enemyCount));
         }
 
         var plan = Volatile.Read(ref _plan);
@@ -192,7 +222,7 @@ public sealed class CombatFramePublisher
             if (_verifiedGeneration != samplerGeneration && !MatchesDeclaration(plan.Entries, buffer.ActionStates))
                 return Skip(counters => counters with { SkippedActionSamplerFault = counters.SkippedActionSamplerFault + 1 });
             _verifiedGeneration = samplerGeneration;
-            actionStates = buffer.ActionStates.AsMemory(0, actionCount);
+            actionStates = buffer.ActionStatesView.Slice(actionCount);
         }
 
         // 量谱分区：结构不合法时**只丢这一项事实，不丢整帧**（见 `RejectGauge` 的注释）；
@@ -226,8 +256,8 @@ public sealed class CombatFramePublisher
 
         // 状态索引与实体索引每帧原址重建：表内容每帧都在变，不像动作表那样能跨帧复用。
         // 放在这一步——跳帧分支与 generation 检查都过了，被跳掉的帧不需要建表。
-        var statusIndex = StatusIndex.Build(buffer.StatusIndexBuckets, buffer.StatusIndexNext, buffer.Statuses.AsSpan(0, statusCount));
-        var entityIndex = EntityIndex.Build(buffer.EntityIndexBuckets, buffer.Entities.AsSpan(0, entityCount));
+        var statusIndex = StatusIndex.Build(buffer.StatusIndexBucketsView.Memory, buffer.StatusIndexNextView.Memory, buffer.Statuses.AsSpan(0, statusCount));
+        var entityIndex = EntityIndex.Build(buffer.EntityIndexBucketsView.Memory, buffer.Entities.AsSpan(0, entityCount));
 
         // ExecutionWindow/两份历史由 scheduler 在包侧回调前补齐；发布帧只承载采样面。
         // 视线拒绝记忆没有"可用性"这一档：宿主没喂过它就是空的，空就是真的没有。
@@ -236,9 +266,9 @@ public sealed class CombatFramePublisher
             header,
             playerValue,
             currentTarget,
-            buffer.Party.AsMemory(0, partyCount),
-            buffer.Entities.AsMemory(0, entityCount),
-            buffer.Statuses.AsMemory(0, statusCount),
+            buffer.PartyView.Slice(partyCount),
+            buffer.EntitiesView.Slice(entityCount),
+            buffer.StatusesView.Slice(statusCount),
             gauge,
             actionStates,
             encounter,
@@ -251,7 +281,7 @@ public sealed class CombatFramePublisher
             statusIndex)
         {
             EnemyList = enemyList,
-            BlockedTargets = buffer.BlockedTargets.AsMemory(0, blockedCount),
+            BlockedTargets = buffer.BlockedTargetsView.Slice(blockedCount),
             EntityIndex = entityIndex
         };
         callback.Invoke(in frame);
@@ -285,7 +315,7 @@ public sealed class CombatFramePublisher
         count = SortAndDeduplicate(buffer.Events, copied);
         if (loss.Kind == EventLossKind.Complete && HasSequenceGap(buffer.Events, count))
             loss = new EventLoss(EventLossKind.Partial, "SequenceGap");
-        return new CombatEventBatch(windowStart, windowEnd, loss, buffer.Events.AsMemory(0, count));
+        return new CombatEventBatch(windowStart, windowEnd, loss, buffer.EventsView.Slice(count));
     }
 
     // 玩家快照有效性：ObjectId 非零且位置/朝向有限，否则视为无法信任的采样。
@@ -328,10 +358,24 @@ public sealed class CombatFramePublisher
         for (var index = 0; index < bounds.Count; index++)
         {
             var bound = bounds[index];
-            if (bound.FieldId == SimulatedGaugeFieldId.None)
+            int reading;
+            if (bound.FieldId != SimulatedGaugeFieldId.None
+                && definition.World.TryReadGaugeField(value, bound.FieldId, out var worldReading))
+            {
+                if (worldReading <= bound.Max)
+                    continue;
+                reading = worldReading;
+            }
+            else if (definition.Client.TryReadTimelineField(in value, bound.Field, out var timelineReading))
+            {
+                if (timelineReading <= bound.Max)
+                    continue;
+                reading = timelineReading > int.MaxValue ? int.MaxValue : timelineReading < int.MinValue ? int.MinValue : (int)timelineReading;
+            }
+            else
+            {
                 continue;
-            if (!definition.World.TryReadGaugeField(value, bound.FieldId, out var reading) || reading <= bound.Max)
-                continue;
+            }
 
             anomalies++;
             field = bound.Field;
@@ -428,6 +472,17 @@ public sealed class CombatFramePublisher
             StatusIndexBuckets = new int[StatusIndex.TableSize(statusCapacity)];
             StatusIndexNext = new int[statusCapacity];
             EntityIndexBuckets = new int[EntityIndex.TableSize(entityCapacity)];
+
+            EntitiesView = new ReadOnlyArrayMemoryManager<EntitySnapshot>(Entities);
+            PartyView = new ReadOnlyArrayMemoryManager<PartyMemberSnapshot>(Party);
+            StatusesView = new ReadOnlyArrayMemoryManager<StatusSnapshot>(Statuses);
+            EventsView = new ReadOnlyArrayMemoryManager<CombatEvent>(Events);
+            ActionStatesView = new ReadOnlyArrayMemoryManager<ActionStateSnapshot>(ActionStates);
+            EnemyListView = new ReadOnlyArrayMemoryManager<EnemyListEntry>(EnemyList);
+            BlockedTargetsView = new ReadOnlyArrayMemoryManager<BlockedTarget>(BlockedTargets);
+            StatusIndexBucketsView = new ReadOnlyArrayMemoryManager<int>(StatusIndexBuckets);
+            StatusIndexNextView = new ReadOnlyArrayMemoryManager<int>(StatusIndexNext);
+            EntityIndexBucketsView = new ReadOnlyArrayMemoryManager<int>(EntityIndexBuckets);
         }
 
         public EntitySnapshot[] Entities { get; }
@@ -440,6 +495,16 @@ public sealed class CombatFramePublisher
         public int[] StatusIndexBuckets { get; }
         public int[] StatusIndexNext { get; }
         public int[] EntityIndexBuckets { get; }
+        public ReadOnlyArrayMemoryManager<EntitySnapshot> EntitiesView { get; }
+        public ReadOnlyArrayMemoryManager<PartyMemberSnapshot> PartyView { get; }
+        public ReadOnlyArrayMemoryManager<StatusSnapshot> StatusesView { get; }
+        public ReadOnlyArrayMemoryManager<CombatEvent> EventsView { get; }
+        public ReadOnlyArrayMemoryManager<ActionStateSnapshot> ActionStatesView { get; }
+        public ReadOnlyArrayMemoryManager<EnemyListEntry> EnemyListView { get; }
+        public ReadOnlyArrayMemoryManager<BlockedTarget> BlockedTargetsView { get; }
+        public ReadOnlyArrayMemoryManager<int> StatusIndexBucketsView { get; }
+        public ReadOnlyArrayMemoryManager<int> StatusIndexNextView { get; }
+        public ReadOnlyArrayMemoryManager<int> EntityIndexBucketsView { get; }
     }
 
     // 内部回调抽象：通过值类型泛型包装避免 Action<CombatFrame> 适配为 CombatFrameHandler 时产生闭包分配。

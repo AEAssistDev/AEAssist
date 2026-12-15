@@ -184,6 +184,9 @@ public sealed partial class SimulatedCombatWorld
                 _scheduledGaugeAtMs = -1;
                 RefreshGaugeEvents();
                 break;
+            case WorldEventKind.CastComplete:
+                HandleCastComplete(value);
+                break;
             case WorldEventKind.StatusLand:
                 HandleStatusLand(value);
                 break;
@@ -229,12 +232,16 @@ public sealed partial class SimulatedCombatWorld
 
     // ── 状态落地 ────────────────────────────────────────────────────
 
-    // 一发动作在 use 时刻捕获的待落地状态：`SourceOrdinal` 就是 `_landings` 的下标。
-    // 这里只存"资格已经裁决、量谱层数已经取好"的成品（`WithGaugeStacks` 已在调用点做过），
-    // 落地时刻只重放 `ApplyStatus`，不再回头读量谱或重判资格——那是 use 时刻那一份裁决的语义。
-    private readonly record struct StatusLanding(ulong Host, SimulatedAppliedStatus Status, bool Pending);
+    // 一发动作在结算时刻捕获的待落地状态：`SourceOrdinal` 就是 `_landings` 的下标。
+    // DoT 快照在结算时刻即已捕获，落地时刻校验宿主存活后挂载状态并从此刻起算持续时间。
+    private readonly record struct StatusLanding(
+        ulong Host,
+        SimulatedAppliedStatus Status,
+        CapturedStatusSnapshot Snapshot,
+        bool AllowDeadHost,
+        bool Pending);
 
-    private void ScheduleStatusLanding(ulong host, in SimulatedAppliedStatus status)
+    private void ScheduleStatusLanding(ulong host, in SimulatedAppliedStatus status, bool allowDeadHost = false)
     {
         if (_landingCount >= _landings.Length)
         {
@@ -243,7 +250,7 @@ public sealed partial class SimulatedCombatWorld
             Array.Resize(ref _landings, Math.Min(_landings.Length * 2, EventCapacity));
         }
         var slot = _landingCount++;
-        _landings[slot] = new StatusLanding(host, status, Pending: true);
+        _landings[slot] = new StatusLanding(host, status, CaptureSnapshotFor(in status, host), allowDeadHost, Pending: true);
         Enqueue(WorldEventKind.StatusLand, _clock.ElapsedMs + StatusLandDelayMs, slot);
     }
 
@@ -257,9 +264,73 @@ public sealed partial class SimulatedCombatWorld
             return;
         var host = landing.Host;
         var status = landing.Status;
+        var snapshot = landing.Snapshot;
+        var allowDeadHost = landing.AllowDeadHost;
         landing = default;
-        // 落地时刻：`ApplyStatus` 在这里拍 DoT 快照、从这一刻起算持续时间、排跳伤/到期事件。
-        ApplyStatus(host, status);
+        if (allowDeadHost ? !IsStatusHostPresent(host) : !IsStatusHostAlive(host))
+            return;
+        ApplyStatus(host, in status, in snapshot);
+    }
+
+    private void HandleCastComplete(in WorldEvent value)
+    {
+        if (_castingActionId == 0 || value.SourceOrdinal != _castGeneration || _castRemainingMs > 0)
+            return;
+        if (IsActiveCastInterrupted())
+        {
+            CancelActiveCast(refundRecast: true);
+            return;
+        }
+
+        var cast = _activeCast;
+        _castingActionId = 0;
+        _castRemainingMs = 0;
+        _activeCast = default;
+        _castGeneration++;
+
+        _animationLockMs = MathF.Max(_animationLockMs, PostCastAnimationLockMs);
+        ScheduleAnimationLockEvent();
+
+        var spec = cast.Spec;
+        SettleActionEffects(cast.ActionId, in spec, cast.StatusTarget, consumedInstantStatus: false);
+    }
+
+    private bool IsStatusHostAlive(ulong host)
+    {
+        if (host == _player.ObjectId)
+            return !_player.IsDead;
+        if (IsTimelineTargetGoneAt(host, _clock.ElapsedMs))
+            return false;
+        for (var index = 0; index < _entityCount; index++)
+        {
+            if (_entities[index].Snapshot.ObjectId == host)
+                return _entities[index].Snapshot.IsDead != true;
+        }
+        for (var index = 0; index < _partyCount; index++)
+        {
+            if (_party[index].ObjectId == host)
+                return _party[index].IsDead != true;
+        }
+        return false;
+    }
+
+    private bool IsStatusHostPresent(ulong host)
+    {
+        if (host == _player.ObjectId)
+            return true;
+        if (IsTimelineTargetGoneAt(host, _clock.ElapsedMs))
+            return false;
+        for (var index = 0; index < _entityCount; index++)
+        {
+            if (_entities[index].Snapshot.ObjectId == host)
+                return true;
+        }
+        for (var index = 0; index < _partyCount; index++)
+        {
+            if (_party[index].ObjectId == host)
+                return true;
+        }
+        return false;
     }
 
     // ── 复唱/动画锁/读条 ────────────────────────────────────────────
@@ -291,11 +362,11 @@ public sealed partial class SimulatedCombatWorld
             _clock.ElapsedMs + (long)MathF.Ceiling(_animationLockMs), 0);
     }
 
-    private void ScheduleCastEvent()
+    private void ScheduleCastEvent(int generation)
     {
         if (_castRemainingMs <= 0)
             return;
-        Enqueue(WorldEventKind.CastComplete, _clock.ElapsedMs + _castRemainingMs, 0);
+        Enqueue(WorldEventKind.CastComplete, _clock.ElapsedMs + _castRemainingMs, generation);
     }
 
     // ── 状态：跳伤与到期 ───────────────────────────────────────────
@@ -360,7 +431,7 @@ public sealed partial class SimulatedCombatWorld
         if (!expired && runtime.MpPerTick > 0 && status.TargetObjectId == _player.ObjectId && !IsPlayerDead)
             RestoreMp(runtime.MpPerTick);
         var skip = !runtime.IsDot || expired
-                   || IsTimelineTargetGoneAt(status.TargetObjectId, now)
+                   || !IsStatusHostAlive(status.TargetObjectId)
                    || IsScheduleUntargetableAt(now)
                    || IsTimelineTargetUntargetableAt(status.TargetObjectId, now);
 

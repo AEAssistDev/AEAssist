@@ -11,6 +11,7 @@ internal sealed class DarkKnightSimulationHooks : IJobSimulationHooks
     public bool? EvaluateCondition(uint id, ISimulatedWorldView world) => id switch
     {
         7392 or 7391 => CanUseBaseBloodSpender(world),
+        16466 or 16469 or 16467 or 16470 => Read(world, HasDarkArtsSlot) > 0 || world.PlayerMp >= DarkArtsMpCost,
         36928 => world.PlayerLevel >= DeliriumComboLevel
             && world.HasPlayerStatus(Delirium3836Status)
             && Read(world, DeliriumStepSlot) == 0,
@@ -65,10 +66,9 @@ internal sealed class DarkKnightSimulationHooks : IJobSimulationHooks
                 var darkside = Read(world, DarksideRemainingMsSlot);
                 mutator.TryWriteCustomGaugeField(DarksideRemainingMsSlot, (int)Math.Min(DarksideMaxMs, darkside + DarksideAddMs));
                 if (Read(world, HasDarkArtsSlot) > 0)
-                {
                     mutator.TryWriteCustomGaugeField(HasDarkArtsSlot, 0);
-                    mutator.ModifyMp(DarkArtsMpCost);
-                }
+                else
+                    mutator.ModifyMp(-(long)DarkArtsMpCost);
                 break;
             }
             case 7392 or 7391:

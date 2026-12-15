@@ -107,7 +107,7 @@ public static class SegmentedTabs
             if (i > 0)
                 total += gap;
             lefts[i] = total;
-            widths[i] = ImGui.CalcTextSize(Strip(labels[i])).X + segPadX * 2;
+            widths[i] = ImGui.CalcTextSize(UiText.VisibleSpan(labels[i])).X + segPadX * 2;
             total += widths[i];
         }
 
@@ -173,13 +173,13 @@ public static class SegmentedTabs
         {
             var segMin = new Vector2(barMin.X + lefts[i], barMin.Y);
             var segMax = segMin + new Vector2(widths[i], segHeight);
-            var label = Strip(labels[i]);
+            var visible = UiText.VisibleSpan(labels[i]);
             var weight = Math.Clamp(1f - MathF.Abs(lead - i), 0f, 1f);
             var ink = ImGui.GetColorU32(UiColors.Mix(UiColors.IslandText, activeInk, weight));
-            drawList.AddText(new Vector2(MathF.Floor(segMin.X + segPadX), MathF.Floor(segMin.Y + segPadY)), ink, label);
+            UiFont.Text(drawList, new Vector2(MathF.Floor(segMin.X + segPadX), MathF.Floor(segMin.Y + segPadY)), ink, visible);
 
             if (UiAutomationProbe.Enabled)
-                UiAutomationProbe.RecordCustom(UiWidgetRole.Tab, $"{label}{id}-{i}", segMin, segMax, hovered: i == hovered, isChecked: i == active);
+                UiAutomationProbe.RecordCustom(UiWidgetRole.Tab, $"{visible.ToString()}{id}-{i}", segMin, segMax, hovered: i == hovered, isChecked: i == active);
         }
 
         return clicked;
@@ -194,11 +194,5 @@ public static class SegmentedTabs
         }
 
         Selected[id] = index;
-    }
-
-    private static string Strip(string label)
-    {
-        var idx = label.IndexOf("##", StringComparison.Ordinal);
-        return idx >= 0 ? label[..idx] : label;
     }
 }

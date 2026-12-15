@@ -95,6 +95,18 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null, bool recordTrace = true)
     {
+        var result = ResolveGcdCore(frame, context, out var ruleId);
+        if (recordTrace && ruleId is not null)
+            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, ruleId, in result);
+        return result;
+    }
+
+    internal ResolverResult PreviewGcd(ICombatFrame frame, IResolverContext? context = null) =>
+        ResolveGcdCore(frame, context, out _);
+
+    private ResolverResult ResolveGcdCore(ICombatFrame frame, IResolverContext? context, out string? ruleId)
+    {
+        ruleId = null;
         if (frame.ExecutionWindow.PrePullOpenMs is > 0
             || !frame.ExecutionWindow.CanSubmitGcd)
             return ResolverResult.NoDecision;
@@ -105,10 +117,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && TargetSelection.Admit(frame, aoe.ObjectId) == TargetAdmission.Admitted
             && IsAoeDecisionReady(frame, aoe, saveBurst))
         {
-            var aoeResult = IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
-            if (recordTrace)
-                RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-aoe-target", in aoeResult);
-            return aoeResult;
+            ruleId = "mch-aoe-target";
+            return IntentBuild.Gcd(aoe.ActionKey, ActionTarget.ForObjectId(aoe.ObjectId));
         }
 
         if (!TryReadAttackContext(frame, out var attack))
@@ -116,13 +126,11 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
         var enemies = frame.Entities.Span;
         var coverage = MeasureCurrentCone(frame, attack, enemies);
-        var strategy = CreateStrategyContext(frame, attack);
+        var strategy = CreateStrategyContext(frame, attack, Math.Max(0L, frame.ExecutionWindow.GcdRemainingMs ?? 0));
         var pack = DungeonTrashQuery.Measure(frame, attack.Target);
-        var result = SelectGcd(frame, attack, coverage, enemies, in strategy, in pack, saveBurst) is { } action
+        ruleId = "mch-gcd";
+        return SelectGcd(frame, attack, coverage, enemies, in strategy, in pack, saveBurst) is { } action
             ? IntentBuild.Gcd(action.Key) : ResolverResult.NoDecision;
-        if (recordTrace)
-            RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, "mch-gcd", in result);
-        return result;
     }
 
     private static ActionCatalogEntry? SelectGcd(ICombatFrame frame, in AttackContext attack,
@@ -374,8 +382,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private MachinistStrategyContext CreateStrategyContext(ICombatFrame frame, in AttackContext attack)
-        => new(frame, _timeline, GetTimelineNowMs(frame), attack.Target.ObjectId, attack.Target.DataId);
+    private MachinistStrategyContext CreateStrategyContext(ICombatFrame frame, in AttackContext attack, long forecastLeadMs = 0)
+        => new(frame, _timeline, GetTimelineNowMs(frame), attack.Target.ObjectId, attack.Target.DataId, forecastLeadMs);
 
     private long GetTimelineNowMs(ICombatFrame frame)
     {
@@ -480,20 +488,34 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var drillState = FrameQuery.Action(frame, MachinistActions.Drill.Key);
         var drillReady = ReadyForGcd(frame, MachinistActions.Drill, attack.NativeTarget, forecastMs);
         var holdDrillForDungeon = IsDrillHeldForDungeon(pack, saveBurst, attack.Level, reassembled, drillState, forecastMs);
+        var deferForImminentSupport = strategy.HasPartyCoordination
+            && !reassembled
+            && !strategy.InSupportWindow
+            && strategy.EffectiveRemainingMs > DowntimeAbilityDumpMs
+            && strategy.TimeToNextSupportMs is > 0 and <= SupportLeadDeferMs;
         // 空气锚先开启 40 秒复唱并获取电能；未升级的热弹仍排在钻头之后。
-        if (anchorReady && attack.Level >= MachinistJobFacts.AirAnchorLevel)
+        if (anchorReady && attack.Level >= MachinistJobFacts.AirAnchorLevel
+            && !(deferForImminentSupport && strategy.TimeToNextSupportMs <= 3_500))
             return MachinistActions.Anchor;
-        if (drillReady && !holdDrillForDungeon && (attack.Level < MachinistJobFacts.AirAnchorLevel
-            || drillState?.CurrentCharges >= 2))
+        if (drillReady && !holdDrillForDungeon && !deferForImminentSupport
+            && (attack.Level < MachinistJobFacts.AirAnchorLevel || drillState?.CurrentCharges >= 2))
             return MachinistActions.Drill;
-        if (anchorReady)
+        if (anchorReady && !(deferForImminentSupport && strategy.TimeToNextSupportMs <= 3_500))
             return MachinistActions.Anchor;
         if (ReadyForGcd(frame, MachinistActions.Excavator, attack.NativeTarget, forecastMs)
-            && HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0))
+            && HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0)
+            && !(deferForImminentSupport
+                && (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.ExcavatorReady) ?? 0)
+                    > (forecastMs ?? 0) + strategy.TimeToNextSupportMs + NormalGcdMs(frame)))
             return MachinistActions.Excavator;
-        if (ReadyForGcd(frame, MachinistActions.ChainSaw, attack.NativeTarget, forecastMs))
+        if (ReadyForGcd(frame, MachinistActions.ChainSaw, attack.NativeTarget, forecastMs)
+            && !(deferForImminentSupport && strategy.TimeToNextSupportMs <= 3_500))
             return MachinistActions.ChainSaw;
         if (!drillReady || holdDrillForDungeon)
+            return null;
+
+        // 钻头在不影响开场或即将溢出大段复唱的前提下，顺延进即将到来的 2m 团辅窗。
+        if (deferForImminentSupport)
             return null;
 
         // 2 层钻头在不触及满层溢出的前提下，将第 1 层顺延进即将到来的 2m 团辅窗。

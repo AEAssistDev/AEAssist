@@ -34,8 +34,6 @@ public enum PackageResultReason : byte
     InvalidDefinition,
     /// <summary>准备阶段失败。</summary>
     PrepareFailed,
-    /// <summary>程序集名在禁止名单中。</summary>
-    ForbiddenAssemblyName,
     /// <summary>回调被业务拒绝。</summary>
     CallbackRejected,
     /// <summary>回调执行失败。</summary>
