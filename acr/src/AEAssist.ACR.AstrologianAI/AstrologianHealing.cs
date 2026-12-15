@@ -185,12 +185,13 @@ internal static class AstrologianHealing
 
         // 死刑前瞻单保：敌方读条或时间轴死刑在 4.5s 内落地时，先给目标坦克挂擢升/交错。
         if (mitigate
-            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 4_500, HealRange, out var tbTankId, out _, out _))
+            && HealerThreatQuery.TryFindIncomingTankBuster(frame, timeline, timelineNowMs, 4_500, HealRange, out var tbTankId, out _, out _)
+            && !HealerStatusQuery.HasLivingDead(frame, tbTankId))
         {
             var tbTarget = tbTankId == self ? ActionTarget.Self : ActionTarget.ForObjectId(tbTankId);
             if (Ready(frame, Exaltation) && !HasStatus(frame, tbTankId, ExaltationStatus))
                 return IntentBuild.Ogcd(Exaltation.Key, target: tbTarget);
-            if (Ready(frame, CelestialIntersection) && !HealerStatusQuery.HasLivingDead(frame, tbTankId) && !HasStatus(frame, tbTankId, CelestialIntersectionStatus))
+            if (Ready(frame, CelestialIntersection) && !HasStatus(frame, tbTankId, CelestialIntersectionStatus))
                 return IntentBuild.Ogcd(CelestialIntersection.Key, target: tbTarget);
         }
 
@@ -226,7 +227,8 @@ internal static class AstrologianHealing
 
     public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!TryLevel(frame, out var level))
+        if (ChannelGuard.IsChanneling(frame, ChannelGuard.AstrologianCollectiveUnconsciousStatus)
+            || !TryLevel(frame, out var level))
             return null;
 
         var impact = request.ImpactAtMs - frame.Header.SampledAtMs;

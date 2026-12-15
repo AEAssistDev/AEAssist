@@ -22,9 +22,15 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
     private long _packMetricsSampledAtMs = long.MinValue;
+    private ulong _packMetricsSessionId;
+    private ReadOnlyMemory<EntitySnapshot> _packMetricsEntities;
     private ulong _packMetricsTargetId;
-    private int _packMetricsEntityCount = -1;
     private DungeonPackMetrics _packMetrics;
+    private long _raidCacheSampledAtMs = long.MinValue;
+    private ulong _raidCacheSessionId;
+    private ReadOnlyMemory<StatusSnapshot> _raidCacheStatuses;
+    private ulong _raidCacheTargetId;
+    private long _raidCacheRemainingMs;
 
     public DecisionTraceRing Trace { get; } = new(24);
     public bool TraceCapturePaused { get; set; }
@@ -47,9 +53,15 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         _packMetricsSampledAtMs = long.MinValue;
+        _packMetricsSessionId = 0;
+        _packMetricsEntities = default;
         _packMetricsTargetId = 0;
-        _packMetricsEntityCount = -1;
         _packMetrics = default;
+        _raidCacheSampledAtMs = long.MinValue;
+        _raidCacheSessionId = 0;
+        _raidCacheStatuses = default;
+        _raidCacheTargetId = 0;
+        _raidCacheRemainingMs = 0;
         Esprit = 0;
         Feathers = 0;
         CompletedSteps = 0;
@@ -261,7 +273,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         var nextGcdMs = Math.Max(0, forecast ? frame.ExecutionWindow.GcdRemainingMs ?? 0 : 0);
         var techBuffLeft = Remaining(frame, TechnicalFinishStatus);
         var devilmentLeft = Remaining(frame, DevilmentStatus);
-        var allyRaidBuffLeft = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
+        var allyRaidBuffLeft = ReadRaidBuffRemainingCached(frame, target.ObjectId);
         var inBurst = techBuffLeft > nextGcdMs || devilmentLeft > nextGcdMs || allyRaidBuffLeft > nextGcdMs;
 
         var rawTechCd = TechnicalCooldown(frame);
@@ -508,7 +520,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
 
         // 5. 扇舞·终：临期抢救优先；高威扇形（15m），超距或原生不可达时跳过。
         var inBurst = techBuffLeft > 0 || Remaining(frame, DevilmentStatus) > 0
-            || RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true) > 0;
+            || ReadRaidBuffRemainingCached(frame, target.ObjectId) > 0;
         var fourfoldLeft = Remaining(frame, FourfoldFanDanceStatus);
         var fanDanceFourReady = fourfoldLeft > 0 && !frame.AoeDisabled
             && (inBurst || fightEnding || downtimeImminent || fourfoldLeft <= UrgentProcMs
@@ -818,17 +830,38 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             return new(false, 0, 100f, 100f);
 
         var sampledAtMs = frame.Header.SampledAtMs;
-        var entityCount = frame.Entities.Length;
+        var sessionId = frame.Header.RuntimeSessionId;
         if (sampledAtMs == _packMetricsSampledAtMs
+            && sessionId == _packMetricsSessionId
             && target.ObjectId == _packMetricsTargetId
-            && entityCount == _packMetricsEntityCount)
+            && _packMetricsEntities.Equals(frame.Entities))
             return _packMetrics;
 
         _packMetrics = DungeonTrashQuery.Measure(frame, in target);
         _packMetricsSampledAtMs = sampledAtMs;
+        _packMetricsSessionId = sessionId;
+        _packMetricsEntities = frame.Entities;
         _packMetricsTargetId = target.ObjectId;
-        _packMetricsEntityCount = entityCount;
         return _packMetrics;
+    }
+
+    private long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong targetObjectId)
+    {
+        if (_raidCacheSampledAtMs == frame.Header.SampledAtMs
+            && _raidCacheSessionId == frame.Header.RuntimeSessionId
+            && _raidCacheTargetId == targetObjectId
+            && _raidCacheStatuses.Equals(frame.Statuses))
+        {
+            return _raidCacheRemainingMs;
+        }
+
+        var remaining = RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId, excludePlayerSource: true);
+        _raidCacheSampledAtMs = frame.Header.SampledAtMs;
+        _raidCacheSessionId = frame.Header.RuntimeSessionId;
+        _raidCacheTargetId = targetObjectId;
+        _raidCacheStatuses = frame.Statuses;
+        _raidCacheRemainingMs = remaining;
+        return remaining;
     }
 
     internal static bool TryState(ICombatFrame frame, out byte level, out DancerGauge gauge)
@@ -915,7 +948,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         && (status.RemainingMs is null || status.RemainingMs > minRemainingMs);
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { SourceObjectId: var source }
+        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0, SourceObjectId: var source }
         && source == frame.Player.ObjectId;
 
     private static ResolverResult Hit(in ActionCatalogEntry action) => IntentBuild.Gcd(action.Key);

@@ -187,7 +187,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
             Trace.Record(sampledAtMs, lane, ruleId, result.Intent.ActionKey);
     }
 
-    private bool TrySuggested(ICombatFrame frame, ActionKind kind, IResolverContext? context, out ResolverResult result)
+    private bool TrySuggested(ICombatFrame frame, ActionKind kind, ICallbackContext? context, out ResolverResult result)
     {
         result = ResolverResult.NoDecision;
         var advice = frame.AoeTargeting;
@@ -208,7 +208,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         return true;
     }
 
-    private static ResolverResult PickPull(ICombatFrame frame, IResolverContext? context)
+    private static ResolverResult PickPull(ICombatFrame frame, ICallbackContext? context)
     {
         if (!TryState(frame, out var level, out var gauge)
             || frame.Encounter.InCombat == true
@@ -242,7 +242,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickGcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, bool forecast = false, IResolverContext? context = null,
+        int? circleHits = null, bool forecast = false, ICallbackContext? context = null,
         bool ignoreWorldMaxCastTime = false)
     {
         if ((!forecast && !frame.ExecutionWindow.CanSubmitGcd) || !TryState(frame, out var level, out var gauge))
@@ -802,7 +802,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, IResolverContext? context = null)
+        int? circleHits = null, ICallbackContext? context = null)
     {
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;

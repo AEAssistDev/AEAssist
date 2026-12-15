@@ -56,8 +56,8 @@ internal static class PictomancerOpener
 
         var motif = context.StepKey switch
         {
-            PaintCreature when !frame.AoeDisabled => PictomancerPolicy.CreatureMotif(gauge, level),
-            PaintWeapon when !frame.AoeDisabled && (gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) == 0 => HammerMotif,
+            PaintCreature => PictomancerPolicy.CreatureMotif(gauge, level),
+            PaintWeapon when (gauge.CanvasFlags & PictomancerCanvasFlags.Weapon) == 0 => HammerMotif,
             PaintLandscape when !frame.BurstDisabled && (gauge.CanvasFlags & PictomancerCanvasFlags.Landscape) == 0
                 => StarrySkyMotif,
             _ => (ActionCatalogEntry?)null

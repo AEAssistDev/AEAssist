@@ -19,6 +19,7 @@ internal static class AstrologianSettings
     public const string HotkeySurecast = "util.anti_kb";
 
     public const string MutHealOn = "mut.heal.on";
+    public const string MutHealOff = "mut.heal.off";
     public const string MutEsunaOn = "mut.esuna.on";
     public const string MutDivinationStarOn = "mut.divination_star.on";
     public const string MutDivinationStarOff = "mut.divination_star.off";
@@ -107,6 +108,7 @@ internal static class AstrologianSettings
                 combatOnly: false, // 倒计时预放后也允许主动引爆；命令自身校验两阶段状态。
                 includeInOverlay: true)
             .AddMutation(MutHealOn, Heal, SettingValue.FromBool(true), "Enable automatic healing")
+            .AddMutation(MutHealOff, Heal, SettingValue.FromBool(false), "Disable automatic healing for timeline-driven high-end duties")
             .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna")
             .AddMutation(MutDivinationStarOn, DivinationStar, SettingValue.FromBool(true), "Align Earthly Star with Divination")
             .AddMutation(MutDivinationStarOff, DivinationStar, SettingValue.FromBool(false), "Use Earthly Star flexibly for damage and healing")
@@ -114,7 +116,7 @@ internal static class AstrologianSettings
             .AddMutation(MutDungeonSaveBurstOff, DungeonSaveBurst, SettingValue.FromBool(false), "Spend burst normally without dungeon trash hold")
             .AddPreset(
                 PresetHighEnd,
-                MutHealOn,
+                MutHealOff,
                 MutEsunaOn,
                 MutDungeonSaveBurstOff,
                 MutDivinationStarOff)

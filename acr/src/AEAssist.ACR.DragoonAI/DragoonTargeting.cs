@@ -24,11 +24,11 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
         var actions = DragoonActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
             && HasReadyAreaOgcd(frame)
-            && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
+            && BestTarget(frame, context, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
         return targets.Enemies.Length >= 3
-            ? BestTarget(frame, targets, actions, weave: false)
+            ? BestTarget(frame, context, targets, actions, weave: false)
             : default;
     }
 
@@ -41,7 +41,7 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
         || DragoonPolicy.Ready(frame, DragonfireDive)
         || DragoonPolicy.Ready(frame, RiseOfTheDragon);
 
-    private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
+    private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
     {
         if (frame.Player.PositionYalms is not { } origin)
@@ -64,8 +64,8 @@ internal sealed class DragoonTargeting(DragoonPolicy policy)
             }
 
             var intent = weave
-                ? policy.PickOgcd(frame, context: null, aimedAt: candidate.Entity, lineHits: lineHits)
-                : policy.PickGcd(frame, context: null, aimedAt: candidate.Entity, lineHits: lineHits, forecast: true);
+                ? policy.PickOgcd(frame, context: context, aimedAt: candidate.Entity, lineHits: lineHits)
+                : policy.PickGcd(frame, context: context, aimedAt: candidate.Entity, lineHits: lineHits, forecast: true);
 
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id

@@ -50,8 +50,8 @@ internal static class PictomancerCommands
         {
             if (ActionReadyQuery.IsOffCooldownForCommand(frame, TemperaGrassa))
                 return NamedCommandResult.Execute(IntentBuild.Ogcd(TemperaGrassa.Key, target: ActionTarget.Self).Intent);
-            if (FrameQuery.Action(frame, TemperaCoat.Key) is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: 34686u }
-                && ActionReadyQuery.IsOffCooldownForCommand(frame, TemperaCoat))
+            if (FrameQuery.Action(frame, TemperaCoat.Key) is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: 34686u } coatState
+                && (coatState.IsUsable == true || (coatState.IsOffCooldown == true && coatState.IsResourceSufficient != false)))
                 return NamedCommandResult.Execute(IntentBuild.Ogcd(TemperaCoat.Key, target: ActionTarget.Self).Intent);
             return NamedCommandResult.Rejected;
         }

@@ -16,14 +16,12 @@ internal static class SummonerMitigation
             return null;
 
         var self = frame.Player.ObjectId;
-        if (RangedMitigationQuery.IsStatusCoveringImpact(frame, self, RadiantAegisStatus, remaining))
-            return null;
-
         if (level >= AddleLevel
             && CasterMitigationQuery.TrySelectAddle(frame, in request, in Addle, AddleStatus, AttackRange, out var addle))
             return addle;
 
-        if (!RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
+        if (!RangedMitigationQuery.IsStatusCoveringImpact(frame, self, RadiantAegisStatus, remaining)
+            && !RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, AddleStatus, remaining)
             && level >= RadiantAegisLevel
             && frame.JobGauge?.Summoner is { SummonRemainingMs: <= 0 } pet && pet.HasCarbuncle
             && FrameQuery.OwnedStatusRemaining(frame, self, RadiantAegisStatus) is not > 0

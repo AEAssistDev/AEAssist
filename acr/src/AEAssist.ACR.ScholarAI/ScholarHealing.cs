@@ -231,7 +231,9 @@ internal static class ScholarHealing
                 return new(SacredSoil.Key, ActionTarget.ForLocation(multiSoilPos));
             if (impact < 18_000 && Ready(frame, Expedient) && !HasStatus(frame, self, DesperateMeasuresStatus, impact))
                 return new(Expedient.Key, ActionTarget.Self);
-            if (allowFeyIllum && impact < 18_000 && Ready(frame, FeyIllumination) && !HasStatus(frame, self, FeyIlluminationStatus, impact))
+            if (allowFeyIllum && impact < 18_000 && Ready(frame, FeyIllumination)
+                && !HasStatus(frame, self, FeyIlluminationStatus, impact)
+                && !HasStatus(frame, self, SeraphicIlluminationStatus, impact))
                 return new(FeyIllumination.Key, ActionTarget.Self);
             if (!holdBurstForDyingTrash && impact < 18_000 && Ready(frame, Seraphism) && !HasStatus(frame, self, SeraphismStatus, impact))
                 return new(Seraphism.Key, ActionTarget.Self);

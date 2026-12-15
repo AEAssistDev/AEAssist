@@ -314,6 +314,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             target = null;
             distance = null;
             withinMeleeRange = false;
+            meleeReachable = false;
+            nativeMeleeBlocked = false;
             hostile = default;
         }
 
@@ -507,6 +509,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             && level >= BrotherhoodLevel
             && openerSettled
             && !waitForExpectedSupport
+            && !PartyBuffOverlapQuery.HasOtherPartyMemberBuff(frame, BrotherhoodStatus)
             && fightRemainingMs > 10_000
             && downtimeInMs > 10_000
             && Ready(frame, Brotherhood);

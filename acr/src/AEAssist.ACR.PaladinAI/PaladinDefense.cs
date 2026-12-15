@@ -45,8 +45,10 @@ internal static class PaladinDefense
             || HasStatus(frame, SentinelStatus)
             || HasStatus(frame, GuardianStatus)
             || HasStatus(frame, BulwarkStatus)
+            || HasStatus(frame, ArmsLengthStatus)
             || TankMitigationQuery.RecentlyUsedAnyDefensive(frame, Sheltron, Rampart, Sentinel, 1_500)
-            || FrameQuery.RecentlyUsedAction(frame, Bulwark.Key, 1_500))
+            || FrameQuery.RecentlyUsedAction(frame, Bulwark.Key, 1_500)
+            || FrameQuery.RecentlyUsedAction(frame, ArmsLength.Key, 1_500))
         {
             return null;
         }
@@ -106,7 +108,9 @@ internal static class PaladinDefense
     }
 
     public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request) =>
-        TryLevel(frame, out _)
+        ChannelGuard.IsChanneling(frame, ChannelGuard.PaladinPassageOfArmsStatus)
+            ? null
+            : TryLevel(frame, out _)
             ? TankMitigationPlanner.SelectPartyMitigation(
                 frame,
                 request,
@@ -120,7 +124,8 @@ internal static class PaladinDefense
 
     public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
     {
-        if (!TryLevel(frame, out var level))
+        if (ChannelGuard.IsChanneling(frame, ChannelGuard.PaladinPassageOfArmsStatus)
+            || !TryLevel(frame, out var level))
             return null;
 
         var remaining = request.ImpactAtMs - frame.Header.SampledAtMs;

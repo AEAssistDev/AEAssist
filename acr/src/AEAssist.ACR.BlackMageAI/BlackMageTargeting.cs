@@ -10,8 +10,6 @@ namespace AEAssist.ACR.BlackMageAI;
 /// <summary>为即将提交的范围魔法挑选期望总威力最高的主目标。</summary>
 internal sealed class BlackMageTargeting(BlackMagePolicy policy)
 {
-    private const int PreferGcdWithinMs = 700;
-
     public AoeTargetingDecision Select(ICombatFrame frame, ICallbackContext context, AoeTargetingContext targets)
     {
         if (frame.AoeDisabled || frame.Encounter.InCombat != true || targets.Enemies.Length < 2
@@ -20,10 +18,10 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
             return default;
 
         var actions = BlackMageActionTable.ForLevel(level);
-        return BestTarget(frame, targets, actions);
+        return BestTarget(frame, context, targets, actions);
     }
 
-    private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
+    private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions)
     {
         var best = default(AoeTargetingDecision);
@@ -42,7 +40,7 @@ internal sealed class BlackMageTargeting(BlackMagePolicy policy)
             if (hits < 2)
                 continue;
 
-            var intent = policy.PickGcd(frame, candidate.Entity, hits, forecast: true);
+            var intent = policy.PickGcd(frame, candidate.Entity, hits, forecast: true, context: context);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !TryFindAreaAction(actions, id, out var action))

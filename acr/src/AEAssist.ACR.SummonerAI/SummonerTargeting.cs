@@ -23,10 +23,10 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
         var actions = SummonerActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
             && HasReadyAreaOgcd(frame)
-            && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
+            && BestTarget(frame, context, targets, actions, weave: true) is { IsValid: true } ogcd)
             return ogcd;
 
-        return BestTarget(frame, targets, actions, weave: false);
+        return BestTarget(frame, context, targets, actions, weave: false);
     }
 
     private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
@@ -40,7 +40,7 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
         || SummonerPolicy.Ready(frame, EnergySiphon)
         || SummonerPolicy.Ready(frame, Painflare);
 
-    private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
+    private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
     {
         var best = default(AoeTargetingDecision);
@@ -66,8 +66,8 @@ internal sealed class SummonerTargeting(SummonerPolicy policy)
                 continue;
 
             var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity, hits5, hits8)
-                : policy.PickGcd(frame, candidate.Entity, hits5, hits8, forecast: true);
+                ? policy.PickOgcd(frame, candidate.Entity, hits5, hits8, context: context)
+                : policy.PickGcd(frame, candidate.Entity, hits5, hits8, forecast: true, context: context);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !TryFindAreaAction(actions, id, out var action))

@@ -27,12 +27,12 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
         var actions = ReaperActionTable.ForLevel(level);
         if (frame.ExecutionWindow.GcdRemainingMs > PreferGcdWithinMs
             && HasReadyAreaOgcd(frame)
-            && BestTarget(frame, targets, actions, weave: true) is { IsValid: true } ogcd)
+            && BestTarget(frame, context, targets, actions, weave: true) is { IsValid: true } ogcd)
         {
             return ogcd;
         }
 
-        return BestTarget(frame, targets, actions, weave: false);
+        return BestTarget(frame, context, targets, actions, weave: false);
     }
 
     private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
@@ -41,7 +41,7 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
         || ReaperPolicy.Ready(frame, GrimSwathe)
         || ReaperPolicy.Ready(frame, LemuresScythe);
 
-    private AoeTargetingDecision BestTarget(ICombatFrame frame, in AoeTargetingContext targets,
+    private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
     {
         var best = default(AoeTargetingDecision);
@@ -58,8 +58,8 @@ internal sealed class ReaperTargeting(ReaperPolicy policy)
                 continue;
 
             var intent = weave
-                ? policy.PickOgcd(frame, candidate.Entity)
-                : policy.PickGcd(frame, candidate.Entity, forecast: true);
+                ? policy.PickOgcd(frame, candidate.Entity, context)
+                : policy.PickGcd(frame, candidate.Entity, forecast: true, context: context);
             if (intent.Outcome != ResolverOutcome.Execute
                 || FrameQuery.Action(frame, intent.Intent.ActionKey)?.ResolvedId is not { } id
                 || !TryFindHostileAreaAction(actions, id, out var action))

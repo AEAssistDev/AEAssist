@@ -34,18 +34,8 @@ internal sealed class BlueMageTargeting(BlueMagePolicy policy)
     }
 
     private static bool HasReadyAreaOgcd(ICombatFrame frame) =>
-        BlueMagePolicy.Ready(frame, Nightbloom)
-        || BlueMagePolicy.Ready(frame, BothEnds)
-        || BlueMagePolicy.Ready(frame, SeaShanty)
-        || BlueMagePolicy.Ready(frame, BeingMortal)
-        || BlueMagePolicy.Ready(frame, Surpanakha)
-        || BlueMagePolicy.Ready(frame, ShockStrike)
-        || BlueMagePolicy.Ready(frame, GlassDance)
-        || BlueMagePolicy.Ready(frame, JKick)
-        || BlueMagePolicy.Ready(frame, Quasar)
-        || BlueMagePolicy.Ready(frame, Eruption)
-        || BlueMagePolicy.Ready(frame, FeatherRain)
-        || BlueMagePolicy.Ready(frame, PhantomFlurry);
+        BlueMagePolicy.Ready(frame, ShockStrike)
+        || BlueMagePolicy.Ready(frame, JKick);
 
     private AoeTargetingDecision BestTarget(ICombatFrame frame, ICallbackContext context, in AoeTargetingContext targets,
         IReadOnlyList<SimulatedActionSpec> actions, bool weave)
@@ -129,7 +119,7 @@ internal sealed class BlueMageTargeting(BlueMagePolicy policy)
         for (var index = 0; index < actions.Count; index++)
         {
             var action = actions[index];
-            if (action.ActionId == id && action.Potency > 0 && action.AoeRadiusYalms > 0)
+            if (action.ActionId == id && action.Potency > 0 && action.AoeRadiusYalms > 0 && !action.AoeFromSelf)
             {
                 match = action;
                 return true;
