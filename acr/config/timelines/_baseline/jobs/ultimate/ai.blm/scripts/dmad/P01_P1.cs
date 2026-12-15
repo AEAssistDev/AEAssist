@@ -1,0 +1,24 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.BlackMage;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1");
+
+        plan.AllowBurstWindow("p1", 5000, 25000);
+        plan.AllowBurstWindow("p1", 125000, 145000);
+
+        plan.OnMechanic("p1_50179_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 首次恶狠狠毁荡（致命死刑分摊开魔罩自保）")
+            .UseCommand("mit.self.manaward");
+        plan.OnMechanic("p1_47786_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 连续爆炸（群体致命魔法多段伤害交昏乱）")
+            .UseCommand("mit.party.addle");
+        plan.OnMechanic("p1_49739_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 第二次超驱动（致命点名开魔罩自保）")
+            .UseCommand("mit.self.manaward");
+    }
+}

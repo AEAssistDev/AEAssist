@@ -83,7 +83,11 @@ public static class PictomancerActionTable
             Line(Splash(Rainbow, RainbowLevel, 1000, 0.15f, RainbowRecastMs, 4000)) with { InstantCastStatus = RainbowReady },
             Ability(Addle, AddleLevel, 90_000, group: 47) with { AppliedStatuses = [new(AddleStatus, level >= 98 ? 15_000 : 10_000)] },
             Ability(Swiftcast, 18, level >= 94 ? 40_000 : 60_000, group: 4),
-            Ability(Lucid, 14, 60_000, group: 5)
+            Ability(Lucid, 14, 60_000, group: 5),
+            Ability(Surecast, SurecastLevel, 120_000, group: 49) with
+            {
+                AppliedStatuses = [new(SurecastStatus, SurecastDurationMs, Side: SimulatedStatusSide.Self)]
+            }
         ];
         return Array.AsReadOnly(actions.Where(action => action.Level <= level).ToArray());
     }

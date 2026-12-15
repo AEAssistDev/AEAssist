@@ -1,0 +1,28 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Sage;
+
+public sealed class P02_P2Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2");
+
+        plan.AllowBurstWindow("p2", 73845, 93845);
+
+        plan.OnMechanic("p2_26382_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 黑暗高跳（麻将点名分摊前交输血）")
+            .UseCommand("mit.ally.haima")
+            .Confirm("haima", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_26388_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 暴君之瞳（第1次连线塔后致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p2_26388_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 暴君之瞳（第2次连线塔后致命AOE交整体论）")
+            .UseCommand("mit.party.holos")
+            .Confirm("holos", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_26396_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P2 追魂炮（麻将后双坦死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+    }
+}

@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.drk",
+  "id": "darkknight-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 暗黑骑士 (ai.drk)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "依据 m9s 阶段轴与暗黑骑士 120s/60s 爆发周期排定 8 个爆发窗口（含 3 个 60s 小爆发）。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/darkknight.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "按伤害类型（物理/魔法）与最短路径冷却校验排定 4 个阶段的减伤与死刑/AOE 监听。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/darkknight.json",
+        "Output/Release/ACR/DarkKnightAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "4 个阶段脚本（P1–P4）均已配置明确中文注释与直连单发技能确认（Confirm）。",
+      "sources": [
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.drk.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p3_45970_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '以太流失' (p3@46994ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45956_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '魅亡之音' (p4@29152ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45926_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '施虐的尖啸' (p4@67190ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45983_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '音速集聚' (p4@126600ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45983_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '音速集聚' (p4@142024ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    }
+  ]
+}

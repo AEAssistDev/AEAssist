@@ -1,0 +1,30 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Tea.Bard;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.HoldBurstWindow("p6", 6_670, 77_913);
+        plan.AllowBurstWindow("p6", 77_913, 97_913);
+        plan.AllowBurstWindow("p6", 197_913, 217_913);
+        plan.AllowBurstWindow("p6", 317_913, 337_913);
+
+        plan.OnMechanic("p6_18530_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 未来观测α·连带神判（高伤AOE交行吟）")
+            .UseCommand("mit.party.troubadour");
+
+        plan.OnMechanic("p6_18580_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 株连 #1（圣典大审判后致命AOE交行吟）")
+            .UseCommand("mit.party.troubadour")
+            .Confirm("troubadour", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_18580_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 株连 #2（终局前致命AOE交大地神增疗）")
+            .UseCommand("mit.party.natures_minne")
+            .Confirm("natures-minne", timeoutMs: 4000, phaseBound: true);
+    }
+}

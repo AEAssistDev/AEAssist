@@ -1,0 +1,53 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Warrior;
+
+public sealed class P07_P5Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p5");
+
+        plan.AllowBurstWindow("p5", 10606, 18606);
+        plan.AllowBurstWindow("p5", 70606, 85606);
+        plan.AllowBurstWindow("p5", 130606, 138606);
+        plan.AllowBurstWindow("p5", 190606, 205606);
+        plan.AllowBurstWindow("p5", 250606, 258606);
+
+        plan.OnMechanic("p5_9962_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 死亡轮回（首轮致命死刑开铁壁）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_9962_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 死亡轮回（首轮致命死刑补原初的直觉）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_9962_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 死亡轮回（二轮致命死刑开复仇覆盖连段）")
+            .UseCommand("mit.self.vengeance")
+            .Confirm("vengeance", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_9964_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 无尽顿悟（二轮致命AOE交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_9962_3", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 死亡轮回（三轮高伤死刑开原初的直觉）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_9963_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 死亡轮回（三轮二段高伤死刑开铁壁）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_9964_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 无尽顿悟（四轮致命AOE交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_9962_4", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 死亡轮回（四轮死刑开死斗硬吃）")
+            .UseCommand("mit.self.holmgang");
+        plan.OnMechanic("p5_9963_4", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 死亡轮回（四轮二段补原初的直觉）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+    }
+}

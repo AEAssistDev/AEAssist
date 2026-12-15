@@ -1,0 +1,27 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Scholar;
+
+public sealed class P04_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4", "p4-end");
+
+        plan.HoldBurstWindow("p4", 0, 446);
+        plan.AllowBurstWindow("p4", 446, 15446);
+
+        plan.OnMechanic("p4", "p4_25368_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 战女神冲击波（连续多段伤害交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p4", "p4_25369_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 光翼闪 #1（高伤死刑交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+        plan.OnMechanic("p4", "p4_25369_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 光翼闪 #3（高伤死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction");
+        plan.OnMechanic("p4", "p4_25316_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 纯洁心灵（转场致命AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+    }
+}

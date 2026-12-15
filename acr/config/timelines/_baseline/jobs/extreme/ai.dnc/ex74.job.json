@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 舞者 (ai.dnc)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 12 burst windows (11 allow, 1 downtime hold) across p1-p5 aligned to Dancer 120s/60s cycle and untargetable gaps.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/dancer.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 7 confirmed direct mitigation/anti-KB watches (arms-length, shield-samba, curing-waltz) with 0 L3 CD conflicts; excluded improvisation due to L5 ACR rejection.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/dancer.json",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.dnc.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Authored 5 phase-scoped ITimelineJobScript classes in TimelineScripts.Ex74.Dancer covering p1..p5.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-cooldown",
+      "detail": "超增压抽雾 (p1@33999ms, Medium Knockback): 亲疏自行 (120s CD) 已用于 p1_45670_1，此处仍在冷却。",
+      "currentDefault": "留由玩家手动走位或防击退。"
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-cooldown",
+      "detail": "雷转质射线 (p3@7293ms, Medium Knockback): 亲疏自行 (120s CD) 距 p1_45670_1 仅约 86.6s，仍在冷却。",
+      "currentDefault": "留由玩家按机制走位处理。"
+    },
+    {
+      "id": "uncovered-p4_45707_1",
+      "kind": "uncovered-cooldown",
+      "detail": "脱轨捶打 (p4@9047ms, High Raidwide): 防守之桑巴与治疗之华尔兹分别刚用于 p3_45645_1 与 p3_45699_1；即兴表演在 L5 模拟中会被 ACR 拒绝。",
+      "currentDefault": "留由治疗及队友减伤覆盖。"
+    }
+  ]
+}

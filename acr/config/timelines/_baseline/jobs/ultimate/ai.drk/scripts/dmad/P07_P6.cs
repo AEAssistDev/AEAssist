@@ -1,0 +1,107 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.DarkKnight;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    private static readonly ActionCatalogKey TbnKey = new("the-blackest-night");
+
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 10607, 17636);
+        plan.AllowBurstWindow("p6", 65472, 73472);
+        plan.AllowBurstWindow("p6", 130607, 145607);
+        plan.AllowBurstWindow("p6", 185472, 193472);
+        plan.AllowBurstWindow("p6", 250607, 265607);
+
+        plan.OnMechanic("p6_50771_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("魔击 (死刑/魔法) · 奉献")
+            .UseCommand("mit.self.oblation")
+            .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_50771_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("魔击 (死刑/魔法) · 至黑之夜")
+            .Poll(TryBlackestNight);
+
+        plan.OnMechanic("p6_47954_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("终末死刑连段1 (魔法) · 弃明投暗")
+            .UseCommand("mit.self.dark_mind")
+            .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47954_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("终末死刑连段1 (魔法) · 至黑之夜")
+            .Poll(TryBlackestNight);
+
+        plan.OnMechanic("p6_47955_1", TimelineAnchor.Impact, leadMs: 3500, windowMs: 2000)
+            .Note("终末死刑连段2 (魔法) · 铁壁")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47955_1", TimelineAnchor.Impact, leadMs: 500, windowMs: 2000)
+            .Note("终末死刑连段2 (魔法) · 暗影墙")
+            .UseCommand("mit.self.shadow_wall")
+            .Confirm("shadow-wall", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_47958_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("终末死刑连段3 (魔法) · 行尸走肉")
+            .UseCommand("mit.self.living_dead");
+
+        plan.OnMechanic("p6_50771_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("魔击2 (死刑/魔法) · 补交第2层奉献")
+            .UseCommand("mit.self.oblation")
+            .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_47939_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("分散死刑 (魔法) · 至黑之夜")
+            .Poll(TryBlackestNight);
+
+        plan.OnMechanic("p6_47937_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("连续多段伤害 (魔法) · 雪仇")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_50771_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("魔击3 (死刑/魔法) · 奉献")
+            .UseCommand("mit.self.oblation")
+            .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_50771_3", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("魔击3 (死刑/魔法) · 至黑之夜")
+            .Poll(TryBlackestNight);
+
+        plan.OnMechanic("p6_47955_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("终末死刑连段2 (魔法) · 弃明投暗")
+            .UseCommand("mit.self.dark_mind")
+            .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47955_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("终末死刑连段2 (魔法) · 至黑之夜")
+            .Poll(TryBlackestNight);
+
+        plan.OnMechanic("p6_47957_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("终末死刑连段3 (魔法) · 铁壁")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_50771_4", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("魔击4 (死刑/魔法) · 奉献")
+            .UseCommand("mit.self.oblation")
+            .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_47925_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("终末全屏AOE (魔法) · 雪仇")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_47929_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("终局连续究极 (全屏AOE/魔法) · 暗黑布道")
+            .UseCommand("mit.party.dark_missionary")
+            .Confirm("dark-missionary", timeoutMs: 4000, phaseBound: true);
+    }
+
+    private static bool TryBlackestNight(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (frame.Player.CurrentMp < 3000 || !FrameQuery.ActionReady(in frame, TbnKey))
+            return false;
+
+        ctx.InvokeCommand("mit.self.blackest_night");
+        return true;
+    }
+}

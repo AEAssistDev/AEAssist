@@ -1,0 +1,52 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Top.Scholar;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 40381, 55381);
+        plan.AllowBurstWindow("p6", 160381, 175381);
+        plan.HoldBurstWindow("p6", 241126, 245884);
+
+        plan.OnMechanic("p6", "p6_32788_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 西格玛（开场致命AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p6", "p6_32788_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 西格玛（召唤炽天铺慰藉盾）")
+            .UseCommand("mit.party.seraph");
+        plan.OnMechanic("p6", "p6_31493_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 西格玛清除记忆（落地前铺野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p6", "p6_33197_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 西格玛后太阳射线（死刑交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+        plan.OnMechanic("p6", "p6_31490_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 西格玛后太阳射线（双T死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction")
+            .Confirm("protraction", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6", "p6_32789_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 欧米茄（致命全屏AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p6", "p6_32789_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 欧米茄（叠加异想的幻光减魔伤+增疗）")
+            .UseCommand("mit.party.fey_illumination")
+            .Confirm("fey-illumination", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6", "p6_33197_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 欧米茄后太阳射线（死刑交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+        plan.OnMechanic("p6", "p6_31490_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 欧米茄后太阳射线（双T死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction")
+            .Confirm("protraction", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6", "p6_32626_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 盲信（转P6前全屏AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p6", "p6_32626_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 盲信（开启炽天附体全队HoT+瞬发盾）")
+            .UseCommand("mit.party.seraphism");
+    }
+}

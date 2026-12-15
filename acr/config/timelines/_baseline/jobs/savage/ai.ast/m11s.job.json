@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.ast",
+  "id": "astrologian-m11s",
+  "title": "阿卡狄亚零式登天斗技场 重量级3 · 占星术士 (ai.ast)",
+  "territoryId": 1325,
+  "encounterId": "m11s",
+  "encounterHash": "46e634dd1d5857f9",
+  "scripts": [
+    "scripts/m11s/P01_P1.cs",
+    "scripts/m11s/P02_P2.cs",
+    "scripts/m11s/P03_P3.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "encounter-source",
+      "claim": "Aligned phases, transitions, and mechanic anchors to m11s encounter timeline (hash 46e634dd1d5857f9).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "job-profile",
+      "claim": "Prioritized Lethal raidwides/multi-hits and tankbusters with collective_unconscious, neutral_sect, exaltation, and celestial_intersection per Astrologian profile and ACR capabilities.",
+      "sources": [
+        "acr/config/job-profiles/astrologian.json",
+        "Output/Release/ACR/AstrologianAI/timeline-api.md",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.ast.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p2_46107_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '重打击' (p2@24300ms) and '霸王飓风'/'统治的战舞' (p2@69800ms) occur around Lethal '天顶的主宰' (p2@41600ms).",
+      "currentDefault": "collective_unconscious prioritized for Lethal '天顶的主宰' and P2-end '重打击'."
+    },
+    {
+      "id": "uncovered-p3_46138_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwides '大火' (p3@75900ms, p3@95900ms, p3@105900ms) surround Lethal '大火' (p3@85900ms).",
+      "currentDefault": "collective_unconscious reserved for Lethal '大火' (p3@85900ms); coordinate co-healer mitigation."
+    },
+    {
+      "id": "uncovered-p3_46147_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High MultiHit '王者陨石震' (p3@180100ms, p3@212200ms, p3@343700ms) and '遮天陨石' (p3@312100ms) fall within cooldown windows reserved for Lethal checks.",
+      "currentDefault": "Prioritized Lethal '重陨石' and three Lethal '天顶的主宰' checks; earthly_star/macrocosmos left to ACR rotation."
+    }
+  ]
+}

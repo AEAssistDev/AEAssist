@@ -41,6 +41,9 @@
         17823,
         17829
       ],
+      "keepActions": [
+        40259
+      ],
       "transitions": [
         {
           "to": "p3",
@@ -69,6 +72,9 @@
         "occurrence": 1
       },
       "windowGameId": 17831,
+      "keepActions": [
+        40265
+      ],
       "transitions": [
         {
           "to": "p3-end",
@@ -147,6 +153,9 @@
       "windowGameIds": [
         17833,
         17835
+      ],
+      "keepActions": [
+        40246
       ],
       "transitions": [
         {
@@ -227,6 +236,9 @@
         "occurrence": 1
       },
       "windowGameId": 17839,
+      "keepActions": [
+        40328
+      ],
       "transitions": []
     }
   ]

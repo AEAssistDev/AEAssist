@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pld",
+  "id": "paladin-tea",
+  "title": "亚历山大绝境战 · 骑士 (ai.pld)",
+  "territoryId": 887,
+  "encounterId": "tea",
+  "encounterHash": "41fe8ae2b97a0747",
+  "scripts": [
+    "scripts/tea/P01_P1.cs",
+    "scripts/tea/P02_P2.cs",
+    "scripts/tea/P03_P3.cs",
+    "scripts/tea/P04_P4.cs",
+    "scripts/tea/P05_P5.cs",
+    "scripts/tea/P06_P5End.cs",
+    "scripts/tea/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "encounter-baseline",
+      "claim": "Bound to tea encounter schedule (41fe8ae2b97a0747) across 7 phases (p1..p6).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "job-profile-and-guide",
+      "claim": "Scheduled burst windows, Physical-only Bulwark, P3/P6 Hallowed Ground on Lethal tankbusters, and zero untargetable Reprisal.",
+      "sources": [
+        "acr/config/job-profiles/paladin.json",
+        "acr/config/timelines/_baseline/guides/ai.pld.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_19279_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Knockback '超级摧毁者冲击' (p1@126915ms); covered by Arm's Length from p1_18484_1 1.5s earlier.",
+      "currentDefault": "Covered in practice by Arm's Length from p1_18484_1."
+    },
+    {
+      "id": "uncovered-p1_18484_4",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Knockback '阿尔法之剑' (p1@139365ms); Arm's Length on CD.",
+      "currentDefault": "Left uncovered; movement/Surecast-style handling."
+    },
+    {
+      "id": "uncovered-p2_18496_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '冲击波' (p2@43000ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p2_18882_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '龙卷风' (p2@89778ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p2_18496_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '冲击波' (p2@102528ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p5_18550_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '正义风暴' (p5@9283ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p5_18551_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '正义震荡波' (p5@14417ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p6_18565_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '正义之跃' (p6@179800ms); covered by Passage of Arms from p6_18530_2 1s earlier.",
+      "currentDefault": "Covered in practice by Passage of Arms from p6_18530_2."
+    }
+  ]
+}

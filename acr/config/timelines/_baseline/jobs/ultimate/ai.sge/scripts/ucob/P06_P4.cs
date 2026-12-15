@@ -1,0 +1,41 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Sage;
+
+public sealed class P06_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4");
+
+        plan.AllowBurstWindow("p4", 62442, 82442);
+        plan.AllowBurstWindow("p4", 182442, 202442);
+
+        plan.OnMechanic("p4_9951_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 百万核爆（八重奏分摊交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p4_9950_1", TimelineAnchor.Impact, leadMs: 4000, windowMs: 2000)
+            .Note("P4 百万核爆（八重奏旋风冲+击退前开沉稳咏唱）")
+            .UseCommand("util.anti_kb");
+        plan.OnMechanic("p4_9896_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 垂直下落（双体落地死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p4_9917_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 热离子光束（高伤分摊交整体论）")
+            .UseCommand("mit.party.holos")
+            .Confirm("holos", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_9914_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 百万核爆（致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p4_9910_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 凶鸟尖喙（双体致命死刑交输血）")
+            .UseCommand("mit.ally.haima")
+            .Confirm("haima", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_9897_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑（双体致命死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p4_9961_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 万亿核爆（进黄金巴哈前致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+    }
+}

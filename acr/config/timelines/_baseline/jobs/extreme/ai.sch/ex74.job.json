@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.sch",
+  "id": "scholar-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 学者 (ai.sch)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 5 burst windows and 1 downtime hold aligned to 120s Chain Stratagem cycle without untargetable downtime overlap.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/scholar.json",
+        "acr/config/timelines/_baseline/guides/ai.sch.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 20 mitigation watches across p1-p5 (adding sacred_soil + expedient for P5 physical raidwide/multihit Drops, direct .Confirm on single-cast skills, and cooldown/aetherflow-guarded TryExcogitation/TrySacredSoil).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/scholar.json",
+        "acr/config/timelines/_baseline/guides/ai.sch.md",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.sch.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Authored 5 phase-scoped ITimelineJobScript classes under TimelineScripts.Ex74.Scholar.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '超增压抽雾' (p1@33999ms); util.anti_kb (120s CD) used on p1_45670_1.",
+      "currentDefault": "Left uncovered; handle knockback positioning mechanically."
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '雷转质射线' (p3@7293ms); util.anti_kb (120s CD) still on cooldown from p1_45670_1.",
+      "currentDefault": "Left uncovered; handle knockback positioning mechanically."
+    },
+    {
+      "id": "uncovered-p5_45707_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster '脱轨捶打' (p5@10027ms) when slow-kill p4_45715_1 consumes excogitation.",
+      "currentDefault": "Left uncovered; co-healer/tank mitigation covers second hit."
+    },
+    {
+      "id": "uncovered-p5_45706_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '脱轨捶打' (p5@83985ms); protraction reserved for Lethal p5_45707_2 (87905ms).",
+      "currentDefault": "Left uncovered; tank cooldowns/co-healer cover."
+    },
+    {
+      "id": "uncovered-p5_45666_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '雷光一闪' (p5@144934ms); protraction and excogitation on cooldown.",
+      "currentDefault": "Left uncovered; tank cooldowns/co-healer cover."
+    }
+  ]
+}

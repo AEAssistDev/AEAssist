@@ -1,0 +1,39 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.DarkKnight;
+
+public sealed class P09_P8RouletteScript : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p8-wind", "p8-fire", "p8-earth");
+
+        plan.DeclareFlag("rouletteMitUsed", false);
+
+        plan.AllowBurstWindow("p8-wind", 0, 1782);
+        plan.AllowBurstWindow("p8-fire", 0, 1782);
+        plan.AllowBurstWindow("p8-earth", 0, 1782);
+
+        plan.OnMechanic("p8-wind", "p8-wind_11093_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P8 乱序风神·大气爆发（首轮交弃明投暗自保）")
+            .Run(UseDarkMindOnFirstRoulettePrimal);
+
+        plan.OnMechanic("p8-fire", "p8-fire_11102_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P8 乱序火神·地狱之火炎（首轮交弃明投暗自保）")
+            .Run(UseDarkMindOnFirstRoulettePrimal);
+
+        plan.OnMechanic("p8-earth", "p8-earth_11152_1", TimelineAnchor.Start, leadMs: 3000, windowMs: 2000)
+            .Note("P8 乱序土神·大地之怒（首轮交弃明投暗自保）")
+            .Run(UseDarkMindOnFirstRoulettePrimal);
+    }
+
+    private static void UseDarkMindOnFirstRoulettePrimal(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (ctx.GetFlag("rouletteMitUsed"))
+            return;
+
+        ctx.SetFlag("rouletteMitUsed", true);
+        ctx.InvokeCommand("mit.self.dark_mind");
+        ctx.LogInfo("P8 乱序三蛮神首轮使用弃明投暗");
+    }
+}

@@ -1,0 +1,23 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Top.RedMage;
+
+public sealed class P02_P2Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2");
+
+        plan.HoldBurstWindow("p2", 0, 3384);
+        plan.AllowBurstWindow("p2", 3384, 23384);
+        plan.AllowBurstWindow("p2", 123384, 139313);
+
+        plan.OnMechanic("p2_31538_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 欧米茄陨石流星（十亿核爆前分摊AOE交昏乱）")
+            .UseCommand("mit.party.addle");
+
+        plan.OnMechanic("p2_31524_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 宇宙记忆（双体大AOE交抗魔振奋）")
+            .UseCommand("mit.party.magick_barrier");
+    }
+}

@@ -1,0 +1,31 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Scholar;
+
+public sealed class P03_P2Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2");
+
+        plan.AllowBurstWindow("p2", 0, 4355);
+        plan.AllowBurstWindow("p2", 109355, 124355);
+
+        plan.OnMechanic("p2", "p2_9917_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 热离子光束 #1（全屏AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p2", "p2_9927_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 雷光链 #3（死刑/单保交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+        plan.OnMechanic("p2", "p2_9909_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 巴哈姆特之爪 #2（死刑连击交生命回生法）")
+            .UseCommand("mit.ally.protraction")
+            .Confirm("protraction", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2", "p2_9910_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 凶鸟尖喙（高伤死刑交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+        plan.OnMechanic("p2", "p2_9920_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 陨石流（连击前召唤炽天铺慰藉盾）")
+            .UseCommand("mit.party.seraph");
+    }
+}

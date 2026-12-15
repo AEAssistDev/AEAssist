@@ -1,0 +1,19 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.RedMage;
+
+public sealed class P04_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4", "p4-end");
+
+        plan.HoldBurstWindow("p4", 0, 446);
+        plan.AllowBurstWindow("p4", 446, 20446);
+        plan.AllowBurstWindow("p4", 25371, 33371);
+
+        plan.OnMechanic("p4_25316_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 苍穹骑士团·纯洁心灵（狂暴前致命AOE交昏乱）")
+            .UseCommand("mit.party.addle");
+    }
+}

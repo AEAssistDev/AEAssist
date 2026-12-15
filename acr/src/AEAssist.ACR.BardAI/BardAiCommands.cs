@@ -347,7 +347,7 @@ public sealed class BardAiCommands
         }
 
         _host?.Log.Info($"defensive command: {entry.Key.Value}");
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(entry.Key, target: target).Intent);
+        return NamedCommandResult.Execute(IntentBuild.Ogcd(entry.Key, target: target).Intent with { AllowIdleOgcd = true });
     }
 
     private static bool TryReadSecondsOrLockSetting(INamedCommandContext context, out long seconds)

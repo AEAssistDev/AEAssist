@@ -1,0 +1,51 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Tea.Sage;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.HoldBurstWindow("p6", 6670, 77913);
+        plan.AllowBurstWindow("p6", 77913, 97913);
+        plan.AllowBurstWindow("p6", 197913, 217913);
+        plan.AllowBurstWindow("p6", 317913, 337913);
+
+        plan.OnMechanic("p6_19083_4", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P6 攻击（静止/行动命令期间交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p6_18528_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 污名神判（未来观测α结束后大圈死刑交输血）")
+            .UseCommand("mit.ally.haima");
+        plan.OnMechanic("p6_18530_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 连带神判（未来观测α分摊AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p6_18579_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P6 加重诛罚（第1次双段致命死刑交白牛清汁覆盖诛罚）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p6_18530_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 连带神判（未来观测β分摊AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p6_18565_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 正义之跃（未来观测β高伤跳跃连击交泛输血）")
+            .UseCommand("mit.party.panhaima");
+        plan.OnMechanic("p6_18579_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P6 加重诛罚（第2次双段致命死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p6_18577_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 诛罚（第2次二段死刑交输血）")
+            .UseCommand("mit.ally.haima")
+            .Confirm("haima", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_18580_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 株连（第1次圣泉制礼致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p6_18579_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P6 加重诛罚（第3次双段致命死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p6_18580_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 株连（第2次圣泉制礼致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+    }
+}

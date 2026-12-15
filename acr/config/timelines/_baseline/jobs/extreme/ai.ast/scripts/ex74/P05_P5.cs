@@ -1,0 +1,51 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ex74.Astrologian;
+
+public sealed class P05_P5Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p5");
+
+        plan.AllowBurstWindow("p5", 16718, 36718);
+        plan.AllowBurstWindow("p5", 136718, 156718);
+
+        plan.OnMechanic("p5_45706_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("脱轨捶打 第一段 (TankBuster/Lethal) · 天星交错单保")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45707_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("脱轨捶打 第二段 (TankBuster/Lethal) · 天星交错第二层充能单保")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45669_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("掉落 (Raidwide/High) · 命运之轮团减")
+            .UseCommand("mit.party.collective_unconscious")
+            .Confirm("collective-unconscious", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45669_2", TimelineAnchor.Impact, leadMs: 5000, windowMs: 2000)
+            .Note("掉落 (MultiHit/High) · 中间学派盾疗团减")
+            .UseCommand("mit.party.neutral_sect")
+            .Confirm("neutral-sect", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45715_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("雷电爆发 (TankBuster/Lethal) · 天星交错单保")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45706_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("脱轨捶打 第一段 (TankBuster/High) · 天星交错单保")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45707_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("脱轨捶打 第二段 (TankBuster/Lethal) · 耀星威光单保")
+            .UseCommand("mit.ally.exaltation")
+            .Confirm("exaltation", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45681_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("雷转质射线 (TankBuster/High) · 天星交错单保")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_45666_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("雷光一闪 (TankBuster/High) · 天星交错第二层充能单保")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+    }
+}

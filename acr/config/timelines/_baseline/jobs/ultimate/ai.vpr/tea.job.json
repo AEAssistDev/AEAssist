@@ -1,0 +1,470 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.vpr",
+  "id": "viper-tea",
+  "title": "亚历山大绝境战 · 蝰蛇剑士 (ai.vpr)",
+  "territoryId": 887,
+  "encounterId": "tea",
+  "encounterHash": "41fe8ae2b97a0747",
+  "scripts": [
+    "scripts/tea/P01_P1.cs",
+    "scripts/tea/P02_P2.cs",
+    "scripts/tea/P03_P3.cs",
+    "scripts/tea/P04_P4.cs",
+    "scripts/tea/P05_P5.cs",
+    "scripts/tea/P06_P5End.cs",
+    "scripts/tea/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 12 burst windows (4 minor) and 2 downtime holds across tea phases (120s/60s cycles).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json",
+        "acr/config/job-profiles/viper.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 7 verified physical Feint and Arm's Length watches with Confirm guards on targetable mechanics and 0 L3 conflicts.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json",
+        "acr/config/job-profiles/viper.json",
+        "Output/Release/ACR/ViperAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 7 phase scripts under TimelineScripts.Tea.Viper covering 7 phases.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_19279_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Knockback \u0027\u8D85\u7EA7\u6467\u6BC1\u8005\u51B2\u51FB\u0027 (p1@126915ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18484_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p1@130081ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18484_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p1@134744ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18484_4",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Knockback \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p1@139365ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18484_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Knockback \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p4@117113ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18519_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u5341\u5B57\u5723\u793C\u0027 (p4@118042ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18883_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u8D85\u7EA7\u6467\u6BC1\u8005\u51B2\u51FB\u0027 (p4@118580ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18484_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p4@121345ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18883_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u8D85\u7EA7\u6467\u6BC1\u8005\u51B2\u51FB\u0027 (p4@122818ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18484_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Knockback \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p4@125580ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18883_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u8D85\u7EA7\u6467\u6BC1\u8005\u51B2\u51FB\u0027 (p4@127052ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18484_4",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p4@129823ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_19072_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u795E\u7F5A\u5C04\u7EBF\u0027 (p3@24471ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_19074_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u5723\u708E\u0027 (p3@32621ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_19074_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u5723\u708E\u0027 (p4@82048ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18577_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u8BDB\u7F5A\u0027 (p6@208375ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18579_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u52A0\u91CD\u8BDB\u7F5A\u0027 (p6@253001ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18577_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u8BDB\u7F5A\u0027 (p6@254067ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18864_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u6D41\u4F53\u6446\u52A8\u0027 (p1@11009ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18808_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@19916ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18808_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@25529ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18809_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@25619ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18809_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@34319ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18864_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u6D41\u4F53\u6446\u52A8\u0027 (p1@37324ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18809_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@37350ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18871_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u6D41\u4F53\u5F3A\u88AD\u0027 (p1@37413ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18808_4",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@39171ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18809_4",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@43677ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18864_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u6D41\u4F53\u6446\u52A8\u0027 (p1@56440ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18808_7",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@64753ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18809_8",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@80348ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18471_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u6392\u6C34\u0027 (p1@86438ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18810_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@152105ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18497_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u51B2\u51FB\u96F7\u0027 (p2@42994ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18514_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u5730\u96F7\u7206\u70B8\u0027 (p2@60217ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18497_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u51B2\u51FB\u96F7\u0027 (p2@72730ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18497_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u51B2\u51FB\u96F7\u0027 (p2@102476ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18487_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u5149\u5B50\u70AE\u0027 (p2@133476ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18506_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u8D85\u7EA7\u8DF3\u8DC3\u0027 (p2@148606ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_18529_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u91CD\u7F5A\u795E\u5224\u0027 (p3@11017ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_18540_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u5927\u706B\u708E\u653E\u5C04\u0027 (p3@13132ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_18812_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p3@31509ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_18812_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p3@38824ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_18812_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p3@41911ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18506_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u8D85\u7EA7\u8DF3\u8DC3\u0027 (p4@64622ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18812_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p4@67804ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18812_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p4@81922ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18528_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u6C61\u540D\u795E\u5224\u0027 (p6@88876ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18579_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u52A0\u91CD\u8BDB\u7F5A\u0027 (p6@107327ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18870_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit \u0027\u4E07\u53D8\u6C34\u6CE2\u0027 (p1@38332ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18470_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide \u0027\u503E\u6CFB\u0027 (p1@87597ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18487_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal MultiHit \u0027\u5149\u5B50\u70AE\u0027 (p2@28616ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_19075_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide \u0027\u767E\u4E07\u795E\u5723\u0027 (p4@145118ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_19075_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide \u0027\u767E\u4E07\u795E\u5723\u0027 (p4@152244ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p5-end_18554_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide \u0027\u795E\u5723\u5BA1\u5224\u0027 (p5-end@13453ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18580_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide \u0027\u682A\u8FDE\u0027 (p6@234696ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18580_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide \u0027\u682A\u8FDE\u0027 (p6@279320ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18470_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u503E\u6CFB\u0027 (p1@15104ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_18516_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u6B63\u4E49\u98DE\u8E22\u0027 (p1@144026ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18882_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u9F99\u5377\u98CE\u0027 (p2@0ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18496_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u51B2\u51FB\u6CE2\u0027 (p2@42994ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18496_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u51B2\u51FB\u6CE2\u0027 (p2@72771ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18882_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u9F99\u5377\u98CE\u0027 (p2@89778ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_18496_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u51B2\u51FB\u6CE2\u0027 (p2@102528ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_18539_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p3@13043ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_18539_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u963F\u5C14\u6CD5\u4E4B\u5251\u0027 (p4@61475ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_19025_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u51C0\u5316\u5C04\u7EBF\u0027 (p4@131178ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18530_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u8FDE\u5E26\u795E\u5224\u0027 (p6@89410ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18530_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u8FDE\u5E26\u795E\u5224\u0027 (p6@178826ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_18565_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u6B63\u4E49\u4E4B\u8DC3\u0027 (p6@179816ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    }
+  ]
+}

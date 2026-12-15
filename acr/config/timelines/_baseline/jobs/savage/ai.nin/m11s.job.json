@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.nin",
+  "id": "ninja-m11s",
+  "title": "阿卡狄亚零式登天斗技场 重量级3 · 忍者 (ai.nin)",
+  "territoryId": 1325,
+  "encounterId": "m11s",
+  "encounterHash": "46e634dd1d5857f9",
+  "scripts": [
+    "scripts/m11s/P01_P1.cs",
+    "scripts/m11s/P02_P2.cs",
+    "scripts/m11s/P03_P3.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 11 burst windows (5 minor, 120s/60s cycles) across P1-P3.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "acr/config/job-profiles/ninja.json",
+        "Output/Release/ACR/NinjaAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 11 confirmed mitigation watches across P1-P3: Feint covering 6 Physical Lethal Raidwides and Shade Shift covering P1/P2/P3 Lethal & High Raidwides/MultiHits.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "acr/config/job-profiles/ninja.json",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.nin.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 3 phase scripts (TimelineScripts.M11S.Ninja) with Chinese mechanic notes and single-cast .Confirm bindings.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "Output/Release/ACR/NinjaAI/timeline-api.md"
+      ],
+      "metrics": null
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Monk;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 31927, 51927);
+        plan.AllowBurstWindow("p6", 116852, 124852);
+        plan.AllowBurstWindow("p6", 151927, 171927);
+        plan.AllowBurstWindow("p6", 176852, 184852);
+
+        plan.OnMechanic("p6_27970_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 无尽轮回 #2（二运致命分摊AOE交真言增疗）")
+            .UseCommand("mit.party.mantra")
+            .Confirm("mantra", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p6_27945_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P6 神圣之羽 #2（圣龙致命死刑开金刚极意自保）")
+            .UseCommand("mit.self.riddle_of_earth");
+
+        plan.OnMechanic("p6_29752_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 异史终结（双龙尾段不可选中期间致命AOE交真言增疗）")
+            .UseCommand("mit.party.mantra");
+    }
+}

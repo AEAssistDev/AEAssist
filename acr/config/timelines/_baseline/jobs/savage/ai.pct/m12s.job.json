@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pct",
+  "id": "pictomancer-m12s",
+  "title": "阿卡狄亚零式登天斗技场 重量级4 · 绘灵法师 (ai.pct)",
+  "territoryId": 1327,
+  "encounterId": "m12s",
+  "encounterHash": "fb8ee2e98d1a7513",
+  "scripts": [
+    "scripts/m12s/P01_P1.cs",
+    "scripts/m12s/P02_P2.cs",
+    "scripts/m12s/P03_P3.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 19 burst windows (9 minor) and 0 downtime holds (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m12s.encounter.json",
+        "acr/config/job-profiles/pictomancer.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 15 mitigation watches (8 Addle, 6 Tempera Grassa, 1 Surecast anti-KB) across 3 phases covering all Lethal Raidwides in P3 and preserving CD across both p1->p2->p3 and direct p1->p3 transitions.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m12s.encounter.json",
+        "acr/config/job-profiles/pictomancer.json",
+        "Output/Release/ACR/PictomancerAI/timeline-api.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_47545_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Raidwide '细胞轰炸' (p1@98160ms) occurs 9s after Lethal '细胞轰炸' and 10s before Lethal '补天之手'; covered partly by 15s Addle or co-healer mitigation.",
+      "currentDefault": "Left to co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p2_44489_2",
+      "kind": "uncovered-high-severity",
+      "detail": "Lethal Raidwide '喋血' (p2@162076ms) occurs while Addle is on CD from '喋血' #1 and Tempera Grassa is saved for P3 opening '境中奇焰'.",
+      "currentDefault": "Left to co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p3_46304_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Raidwide '强力魔法' (p3@30257ms) occurs while Addle recovers from P2 '喋血'.",
+      "currentDefault": "Left to co-healer/co-tank mitigation."
+    }
+  ]
+}

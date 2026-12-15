@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pld",
+  "id": "paladin-dsr",
+  "title": "幻想龙诗绝境战 · 骑士 (ai.pld)",
+  "territoryId": 968,
+  "encounterId": "dsr",
+  "encounterHash": "2dd4d5ec24cb21d9",
+  "scripts": [
+    "scripts/dsr/P01_P1.cs",
+    "scripts/dsr/P02_P2.cs",
+    "scripts/dsr/P03_P3.cs",
+    "scripts/dsr/P04_P4.cs",
+    "scripts/dsr/P05_P5.cs",
+    "scripts/dsr/P06_P5End.cs",
+    "scripts/dsr/P07_P6.cs",
+    "scripts/dsr/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "encounter-baseline",
+      "claim": "Bound to dsr encounter schedule (2dd4d5ec24cb21d9) across 9 phases (p1..p7).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "job-profile-and-guide",
+      "claim": "Scheduled burst windows, Physical-only Bulwark (reassigned to Physical Trinity hits in P7), P3 Reprisal on 核爆灾祸/耀星, and P5 Hallowed Ground.",
+      "sources": [
+        "acr/config/job-profiles/paladin.json",
+        "acr/config/timelines/_baseline/guides/ai.pld.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_25571_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '神圣裂斩' (p1@112403ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p1_25577_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '神圣彗星' (p1@137725ms); covered by Arm's Length from p1_25577_1 1.5s earlier.",
+      "currentDefault": "Covered in practice by Arm's Length from p1_25577_1."
+    },
+    {
+      "id": "uncovered-p2_26388_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '暴君之瞳' (p2@36486ms); all party mits on CD from P1 end/P2 opener.",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p6_27974_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '死亡轮回' (p6@56643ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p6_27975_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit '死亡轮回' (p6@66276ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p6_27972_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '无尽轮回' (p6@94849ms); covered by Reprisal on p6_27970_2 at the same timestamp.",
+      "currentDefault": "Covered in practice by Reprisal on p6_27970_2."
+    },
+    {
+      "id": "uncovered-p6_26810_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '苦闷怒嚎' (p6@167210ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p6_29156_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '冲击波' (p6@184226ms).",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p7_28115_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '十亿核爆剑' (p7@62653ms); Divine Veil/Reprisal on CD from p7@45650ms and Passage saved for p7@109000ms.",
+      "currentDefault": "Left uncovered; co-healer/co-tank mitigation."
+    }
+  ]
+}

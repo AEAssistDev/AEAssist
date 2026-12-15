@@ -31,7 +31,7 @@ public static class AcrCommonCommands
         var target = targetPlayerObjectId
             ? ActionTarget.ForObjectId(frame.Player.ObjectId)
             : ActionTarget.Self;
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: target).Intent);
+        return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: target).Intent with { AllowIdleOgcd = true });
     }
 
     /// <summary>执行打断可打断敌对读条的能力技命令。</summary>
@@ -112,7 +112,7 @@ public static class AcrCommonCommands
             if (explicitTarget == frame.Player.ObjectId)
             {
                 if (preferTankAndSelfFallback)
-                    return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
+                    return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
             }
             else
             {
@@ -121,7 +121,7 @@ public static class AcrCommonCommands
                     if (member.ObjectId == explicitTarget && PartyQuery.IsAllyReachable(frame, member, maxRangeYalms))
                     {
                         return NamedCommandResult.Execute(
-                            IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(member.ObjectId)).Intent);
+                            IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(member.ObjectId)).Intent with { AllowIdleOgcd = true });
                     }
                 }
             }
@@ -159,10 +159,10 @@ public static class AcrCommonCommands
                 var target = ally.ObjectId == frame.Player.ObjectId
                     ? ActionTarget.Self
                     : ActionTarget.ForObjectId(ally.ObjectId);
-                return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: target).Intent);
+                return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: target).Intent with { AllowIdleOgcd = true });
             }
 
-            return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent);
+            return NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
         }
 
         PartyMemberSnapshot? bestAlly = null;
@@ -184,7 +184,7 @@ public static class AcrCommonCommands
         }
 
         return bestAlly is { } chosen
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(chosen.ObjectId)).Intent)
+            ? NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(chosen.ObjectId)).Intent with { AllowIdleOgcd = true })
             : NamedCommandResult.Rejected;
     }
 }

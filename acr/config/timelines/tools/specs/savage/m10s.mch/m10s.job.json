@@ -6,7 +6,7 @@
   "title": "M10S 机工 · 水牢延后试点",
   "territoryId": 1323,
   "encounterId": "m10s",
-  "encounterHash": "bdd3ec3d8f2cb1cd",
+  "encounterHash": "0655256ffb39e8c8",
   "scripts": [
     "scripts/P1_Mitigation.cs",
     "scripts/P3_P4_WaterPrison.cs"

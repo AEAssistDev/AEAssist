@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.sch",
+  "id": "scholar-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 学者 (ai.sch)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "encounter-binding",
+      "claim": "Bound to m9s encounter schedule (ac125c548cd074db, territoryId=1321, 4 phases).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "job-profile-and-guide",
+      "claim": "Mitigation rotation, burst alignment (120s cycle), and Aetherflow-safe TankBuster allocation follow scholar profile and ai.sch guide.",
+      "sources": [
+        "acr/config/job-profiles/scholar.json",
+        "acr/config/timelines/_baseline/guides/ai.sch.md",
+        "Output/Release/ACR/ScholarAI/timeline-api.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p4_45983_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide p4_45983_1 (p4@126579ms) lands 7.1s after p4_45982_1 covered by mit.party.expedient (20s window).",
+      "currentDefault": "Shared coverage from p4_45982_1 expedient window."
+    }
+  ]
+}

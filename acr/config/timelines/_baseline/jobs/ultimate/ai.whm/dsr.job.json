@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.whm",
+  "id": "whitemage-dsr",
+  "title": "幻想龙诗绝境战 · 白魔法师 (ai.whm)",
+  "territoryId": 968,
+  "encounterId": "dsr",
+  "encounterHash": "2dd4d5ec24cb21d9",
+  "scripts": [
+    "scripts/dsr/P01_P1.cs",
+    "scripts/dsr/P02_P2.cs",
+    "scripts/dsr/P03_P3.cs",
+    "scripts/dsr/P04_P4.cs",
+    "scripts/dsr/P05_P5.cs",
+    "scripts/dsr/P06_P5End.cs",
+    "scripts/dsr/P07_P6.cs",
+    "scripts/dsr/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 13 phase-local burst windows and downtime holds across p1..p7 (cycle=120000ms, openerOffset=5000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 53 mitigation watches across 9 phases using Temperance, Plenary Indulgence, Aquaveil, Divine Benison, and Surecast with L3 cooldown verification.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md",
+        "Output/Release/ACR/WhiteMageAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 8 phase scripts under TimelineScripts.Dsr.WhiteMage covering all 9 encounter phases.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p5_25541_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster '阿斯卡隆之威' (p5@74688ms); Benison/Aquaveil on cooldown from p5_25543_1/p5_27530_1.",
+      "currentDefault": "Left uncovered; rely on second Benison charge or tank invuln."
+    },
+    {
+      "id": "uncovered-p7_28064_16",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster '三剑一体' (p7@204716ms); Benison used on p7_28064_15.",
+      "currentDefault": "Left uncovered; rely on second Benison charge or tank invuln."
+    }
+  ]
+}

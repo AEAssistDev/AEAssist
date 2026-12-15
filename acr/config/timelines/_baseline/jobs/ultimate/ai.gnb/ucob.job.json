@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.gnb",
+  "id": "gunbreaker-ucob",
+  "title": "巴哈姆特绝境战 · 绝枪战士 (ai.gnb)",
+  "territoryId": 733,
+  "encounterId": "ucob",
+  "encounterHash": "bfe2c3375f3fd051",
+  "scripts": [
+    "scripts/ucob/P01_P1.cs",
+    "scripts/ucob/P02_P1End.cs",
+    "scripts/ucob/P03_P2.cs",
+    "scripts/ucob/P04_P2End.cs",
+    "scripts/ucob/P05_P3.cs",
+    "scripts/ucob/P06_P4.cs",
+    "scripts/ucob/P07_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "UCOB Gunbreaker P1-P5 schedule covering TankBusters, Raidwides, and Knockbacks with 60s Reprisal / 90s Heart of Light / 90s Rampart / 120s Nebula / 90s Camouflage (Physical only) / 25s Heart of Stone / 60s(2) Aurora / 360s Superbolide / 120s Arm's Length cooldown reachability.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/ucob.encounter.json",
+        "acr/config/job-profiles/gunbreaker.json"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.M10S.Machinist;
+
+public sealed class P03_p3_p4Script : ITimelineJobScript
+{
+    private const uint HyperchargedStatusId = 3864;
+    private const uint WaterPrisonDataId = 19292;
+
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3", "p4");
+
+        plan.DeclareFlag("delayPrison", true);
+        plan.DeclareFlag("burstObserved", false);
+        plan.DeclareFlag("prisonHoldArmed", false);
+        plan.DeclareInt("prisonHoldStartMs", 0);
+
+        plan.AllowBurstWindow("p3", 55_497, 70_497);
+        plan.AllowBurstWindow("p4", 22_397, 37_397);
+        plan.AllowBurstWindow("p4", 142_397, 157_397);
+
+        plan.OnMechanic("p3_48639_8", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 攻击击退 — 击退机制判定，提前 2.5s 亲疏自行防击退")
+            .UseCommand("util.anti_kb")
+            .Confirm("arms-length", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_46538_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 火浪回切 — 全团魔法高伤，提前 3s 策动减伤")
+            .UseCommand("mit.party.tactician")
+            .Confirm("tactician", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_44486_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 深海冲击 — 致命物理死刑，提前 3s 武装解除降伤")
+            .UseCommand("mit.party.dismantle")
+            .Confirm("dismantle", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3", 46570, occurrence: 1, TimelineAnchor.Start, leadMs: 7_000, windowMs: 15_000)
+            .Note("P3 水牢前等待机工 Hypercharged 状态")
+            .Poll(WaitForJobBurstStatus);
+
+        plan.OnMechanic("p3", 46570, occurrence: 1, TimelineAnchor.Start, leadMs: 2_000, windowMs: 10_000)
+            .Note("P3 水牢出现且 Hypercharged 激活时暂缓爆发 56s")
+            .Poll(HoldBurstWhenPrisonVisible);
+
+        plan.OnPhaseFrame("p4")
+            .Note("P4 水牢转阶段消失且满 10s 后释放爆发")
+            .Poll(ReleaseBurstWhenPrisonGone);
+
+        plan.OnMechanic("p4_46510_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 极限火蛇夺浪 — 致命双蛇全团高伤，提前 3s 策动减伤")
+            .UseCommand("mit.party.tactician")
+            .Confirm("tactician", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p4_46586_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 立式水浪 — 终盘致命死刑，提前 3s 武装解除降伤")
+            .UseCommand("mit.party.dismantle")
+            .Confirm("dismantle", timeoutMs: 4000, phaseBound: true);
+    }
+
+    private static bool WaitForJobBurstStatus(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (!ctx.GetFlag("delayPrison"))
+            return true;
+
+        if (frame.HasPlayerStatus(HyperchargedStatusId))
+        {
+            ctx.SetFlag("burstObserved", true);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HoldBurstWhenPrisonVisible(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (!ctx.GetFlag("delayPrison"))
+            return true;
+
+        if (ctx.GetFlag("burstObserved") && frame.HasTargetableEnemy(WaterPrisonDataId))
+        {
+            ctx.HoldBurst(maxDurationMs: 56_000, phaseBound: false);
+            ctx.SetFlag("prisonHoldArmed", true);
+            ctx.SetInt("prisonHoldStartMs", frame.Header.SampledAtMs);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool ReleaseBurstWhenPrisonGone(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (!ctx.GetFlag("prisonHoldArmed"))
+            return true;
+
+        if (frame.Header.SampledAtMs - ctx.GetInt("prisonHoldStartMs") >= 10_000
+            && !frame.HasTargetableEnemy(WaterPrisonDataId))
+        {
+            ctx.ReleaseBurst();
+            return true;
+        }
+
+        return false;
+    }
+}

@@ -1,0 +1,186 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.blm",
+  "id": "blackmage-m11s",
+  "title": "阿卡狄亚零式登天斗技场 重量级3 · 黑魔法师 (ai.blm)",
+  "territoryId": 1325,
+  "encounterId": "m11s",
+  "encounterHash": "46e634dd1d5857f9",
+  "scripts": [
+    "scripts/m11s/P01_P1.cs",
+    "scripts/m11s/P02_P2.cs",
+    "scripts/m11s/P03_P3.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 6 burst windows (0 minor) and 0 downtime holds (cycle=120000ms, minorCycle=0ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "acr/config/job-profiles/blackmage.json",
+        "acr/config/timelines/_baseline/guides/ai.blm.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 9 mitigation watch(es) across 3 phase(s) with shortest-path CD & exclusivity verification; reassigned Addle exclusively to Magical Raidwide/MultiHit spikes and promoted P2 Manaward to Lethal Raidwide.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "acr/config/job-profiles/blackmage.json",
+        "acr/config/timelines/_baseline/guides/ai.blm.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Generated 3 phase script(s) covering 3 phase(s).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "acr/config/job-profiles/blackmage.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_46086_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Physical Lethal Raidwide '天顶的主宰' (p1@10922ms) cannot be mitigated by Magical-only Addle; covered indirectly by P1 opening Manaward (20s duration).",
+      "currentDefault": "Left without Addle; physical mitigation handled by tanks/healers/melee."
+    },
+    {
+      "id": "uncovered-p3_46122_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Physical Lethal Raidwide '举世无双的霸王' (p3@16138ms) cannot be mitigated by Magical-only Addle.",
+      "currentDefault": "Left uncovered by Addle; co-healer/co-tank mitigation handles physical raidwides."
+    },
+    {
+      "id": "uncovered-p3_47760_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Physical Lethal Raidwide '绝命分断击' (p3@137954ms) cannot be mitigated by Magical-only Addle.",
+      "currentDefault": "Left uncovered by Addle; co-healer/co-tank mitigation handles physical raidwides."
+    },
+    {
+      "id": "uncovered-p3_46086_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Physical Lethal Raidwide '天顶的主宰' (p3@256002ms) cannot be mitigated by Magical-only Addle.",
+      "currentDefault": "Left uncovered by Addle; co-healer/co-tank mitigation handles physical raidwides."
+    },
+    {
+      "id": "uncovered-p3_46086_3",
+      "kind": "uncovered-high-severity",
+      "detail": "Physical Lethal Raidwide '天顶的主宰' (p3@356344ms) cannot be mitigated by Magical-only Addle.",
+      "currentDefault": "Left uncovered by Addle; co-healer/co-tank mitigation handles physical raidwides."
+    },
+    {
+      "id": "uncovered-p3_46134_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u593A\u547D\u94FE\u0027 (p3@95095ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46134_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u593A\u547D\u94FE\u0027 (p3@105068ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46166_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster \u0027\u8F70\u51FB\u0027 (p3@329142ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_46085_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p1@28448ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46085_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster \u0027\u653B\u51FB\u0027 (p3@34795ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46086_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide \u0027\u5929\u9876\u7684\u4E3B\u5BB0\u0027 (p3@293636ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_46107_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u91CD\u6253\u51FB\u0027 (p1@55404ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_46109_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u91CD\u65A9\u6CE2\u0027 (p1@55827ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_46107_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u91CD\u6253\u51FB\u0027 (p2@24271ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_47082_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u7EDF\u6CBB\u7684\u6218\u821E\u0027 (p2@69851ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_46107_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u91CD\u6253\u51FB\u0027 (p2@129177ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p2_46107_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u91CD\u6253\u51FB\u0027 (p2@139622ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46138_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u5927\u706B\u0027 (p3@75926ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46138_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u5927\u706B\u0027 (p3@95901ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46138_4",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u5927\u706B\u0027 (p3@105906ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46147_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u738B\u8005\u9668\u77F3\u9707\u0027 (p3@180084ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46147_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u738B\u8005\u9668\u77F3\u9707\u0027 (p3@212215ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p3_46169_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u738B\u8005\u9668\u77F3\u9707\u0027 (p3@343711ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    }
+  ]
+}

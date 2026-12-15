@@ -1,0 +1,26 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.Viper;
+
+public sealed class P03_P3Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+
+        plan.HoldBurstWindow("p3", 31_699, 44_024);
+        plan.AllowBurstWindow("p3", 44_024, 64_024);
+        plan.AllowBurstWindow("p3", 70_830, 78_830);
+        plan.AllowBurstWindow("p3", 130_830, 138_492);
+
+        plan.OnMechanic("p3_11107_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 土神·山崩（致命物理死刑交牵制）")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_11107_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 土神·山崩（二轮物理死刑交牵制）")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+    }
+}

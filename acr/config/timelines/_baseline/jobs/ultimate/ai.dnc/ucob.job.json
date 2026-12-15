@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-ucob",
+  "title": "巴哈姆特绝境战 · 舞者 (ai.dnc)",
+  "territoryId": 733,
+  "encounterId": "ucob",
+  "encounterHash": "bfe2c3375f3fd051",
+  "scripts": [
+    "scripts/ucob/P01_P1.cs",
+    "scripts/ucob/P02_P1End.cs",
+    "scripts/ucob/P03_P2.cs",
+    "scripts/ucob/P04_P2End.cs",
+    "scripts/ucob/P05_P3.cs",
+    "scripts/ucob/P06_P4.cs",
+    "scripts/ucob/P07_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 22 allowed burst windows and 1 downtime hold across P1-P5 (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/ucob.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 18 mitigation watches across P1-P5 (Shield Samba 90s/120s, Curing Waltz 60s, Arm's Length 120s) with single-cast Confirm guards and zero L3/L5 rejections.",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "Output/Release/ACR/DancerAI/timeline-api.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/ucob.encounter.json"
+      ],
+      "metrics": null
+    }
+  ]
+}

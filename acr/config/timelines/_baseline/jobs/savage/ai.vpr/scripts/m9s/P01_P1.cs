@@ -1,0 +1,18 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.M9S.Viper;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1");
+
+        plan.AllowBurstWindow("p1", 5000, 25000);
+
+        plan.OnMechanic("p1_48039_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("攻击 (TankBuster/High) - 开场换坦物理死刑，牵制减伤")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+    }
+}

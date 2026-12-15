@@ -50,7 +50,7 @@ internal static class ScholarCommands
             return NamedCommandResult.Rejected;
         }
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(SacredSoil.Key, target: ActionTarget.ForLocation(pos)).Intent);
+        return NamedCommandResult.Execute(IntentBuild.Ogcd(SacredSoil.Key, target: ActionTarget.ForLocation(pos)).Intent with { AllowIdleOgcd = true });
     }
 
     public static NamedCommandResult MitPartyExpedient(ICombatFrame frame, INamedCommandContext context) =>

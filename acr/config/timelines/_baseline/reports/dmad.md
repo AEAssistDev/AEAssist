@@ -1,10 +1,32 @@
-# 妖星乱舞绝境战（DMAD）动态阶段回放
+# 妖星乱舞绝境战（DMAD）动态阶段与 v2 蒸馏报告
 
-[副本轴](../encounters/ultimate/dmad.encounter.json) · [dmad 规格](../../tools/specs/ultimate/dmad.phases.json) · [样本与判据](../../tools/specs/ultimate/dmad.replay.json) · [复跑步骤](../../tools/README.md)
+当前基准：[副本轴](../encounters/ultimate/dmad.encounter.json) · [dmad 规格](../../tools/specs/ultimate/dmad.phases.json) · [样本与判据](../../tools/specs/ultimate/dmad.replay.json) · [复跑步骤](../../tools/README.md)
 
-8 个节点，454 个事件（2 个可跳过），53 个同步点。仍有 65 项时间不收敛、1 项实体映射待核查。
+## 重构前后对比（v1 基准 → v2 玩家响应蒸馏）
 
-凯夫卡各形态分别跟踪；双体先后差不足一帧到数帧，选卡奥斯为主锚，另选后续读条恢复。 每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。
+| 指标 | 重构前（v1） | 重构后（v2） | 说明 |
+|---|---:|---:|---|
+| 阶段数 | 8 | 8 | `p1`、`p1-end`、`p2`、`p3`、`p4`、`p5`、`p5-end`、`p6`（含退场保护段与转场） |
+| 保留事件数 | 454（2 可跳过） | 234（0 可跳过） | 4 信号玩家响应蒸馏剔除 0 伤/无防御响应读条（剪枝率 48.5%） |
+| 同步点数 | 53 | 53 | 各阶段主/备锚点与关键同步点保持不变 |
+| 关键机制/边界白名单 | — | 6 | `keepActions` 保留 `p3` `50167 疼飕飕暴风`/`47842`、`p4` `49890`、`p5` `49884`、`p6` `47936` 与 `47930`（26s 狂暴读条） |
+| 换坦标记（`"tank-swap"`） | 0 | 25 | 严格限定 `MedianPlayerHitCount <= 2` 与换坦响应信号 |
+| 多段折叠（`hits:*`） | 0 | 71 | 跨波/多段伤害合并标签 |
+| `unknown_*` 未命名技能 | 26（6 类） | 0 | 4 信号蒸馏已滤除 `unknown_*` 占位；`_rsv_*` 按原样保留，未编造名称 |
+| 实体 `targets[]` | 空（`missing-data-id-19504`） | `[{ id: "boss", dataId: 19504, name: "Kefka" }]` | v2 分析补齐主实体映射，消除缺失实体未决项 |
+| `unresolved` 未决项 | 66（1 缺实体 + 65 时序不收敛） | 81（全为 `unconverged-timing`） | 消除 `missing-data-id-19504`；余项为平 A（`攻击` 57）、`魔击`（12）、`未来/过去终结`（6）及少数机制（6）时序方差提示 |
+| L1/L2 校验 | 通过 | `PASS`（0 Error, 0 Warning） | `validate --level=L2` 通过（`ScheduleHash: f9fd8cb55fb4f7d2`） |
+| 全量历史回放 | 正常 24/24 · 漏读 120/120 | 正常 24/24 · 漏读 120/120（144/144 PASS） | `training` 9/9 + `holdout` 15/15，5 组屏蔽首读条均 24/24（`tolerance=500ms`） |
+
+## 事件构成与 4 信号蒸馏摘要
+
+- 样本来源：9 场 `training` 用于合成、15 场 `holdout` 用于独立验证（共 24 场，`cacheSchemaVersion = 2`）。
+- v1 事件分布（共 454 条）：`Mechanic` 327、`TankBuster` 52、`Raidwide` 45、`MultiHit` 30、`Knockback` 0。
+- v2 事件分布（共 234 条）：`TankBuster` 158（含 25 处 `"tank-swap"`）、`Raidwide` 46、`MultiHit` 22、`Mechanic` 8（`keepActions` 显式保留 `50167`/`47842`/`49890`/`49884`/`47936`/`47930`）、`Knockback` 0。
+
+## 动态阶段边界与独立回放（正常 24/24 + 漏读 120/120）
+
+凯夫卡各形态分别跟踪；双体先后差不足一帧到数帧，选卡奥斯为主锚，另选后续读条恢复。每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。
 
 ### dmad · 合成 9 / 检查 15 / 确认 0
 

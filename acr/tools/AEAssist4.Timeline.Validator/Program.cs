@@ -523,11 +523,17 @@ internal static class Program
                     observedBursts = castsDoc.RootElement.EnumerateArray().Select(static e => e.GetInt64()).ToArray();
             }
 
+            opts.TryGetValue("scripts-subdir", out var scriptsSubdir);
+
             var (finalDoc, writtenFiles) = JobTimelineGenerator.GenerateFiles(
                 encounterJson,
                 profile,
                 outPath,
-                new JobGenerationOptions { ObservedBurstCastMs = observedBursts },
+                new JobGenerationOptions
+                {
+                    ObservedBurstCastMs = observedBursts,
+                    ScriptsSubdir = scriptsSubdir,
+                },
                 encFile);
 
             Console.WriteLine($"OK   generated {outPath} (acrId={finalDoc.AcrId}, scripts={finalDoc.Scripts.Count}, files={writtenFiles.Count})");

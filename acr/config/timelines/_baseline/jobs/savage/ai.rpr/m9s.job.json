@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rpr",
+  "id": "reaper-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 钐镰客 (ai.rpr)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 8 burst windows (3 minor) across P1-P4 aligned to 120s/60s Reaper cycle with zero downtime overlap.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/reaper.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Prioritized Arcane Crest on Lethal/High Magical Raidwides and TankBusters (30s CD) and Feint strictly on targetable Physical TankBusters (90s CD) with single-cast Confirm.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/reaper.json",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.rpr.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase scripts (P01_P1..P04_P4) in TimelineScripts.M9S.Reaper.",
+      "sources": [
+        "acr/config/timelines/_baseline/jobs/savage/ai.rpr/m9s.job.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-magical-raidwides",
+      "kind": "job-kit-limit",
+      "detail": "Feint only covers Physical damage in reaper.json; closely spaced Magical Raidwides (e.g. p3_45933_1, p4_45956_2, p4_45933_1, p4_45982_1, p4_45985_1) fall within Arcane Crest 30s CD.",
+      "currentDefault": "Prioritized Lethal and highest-impact Raidwides; remaining hits rely on party caster/tank/healer mitigation."
+    }
+  ]
+}

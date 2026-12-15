@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pct",
+  "id": "pictomancer-ex75",
+  "title": "恩欧歼殛战 · 绘灵法师 (ai.pct)",
+  "territoryId": 1362,
+  "encounterId": "ex75",
+  "encounterHash": "472a098cea8f5a28",
+  "scripts": [
+    "scripts/ex75/P01_P1.cs",
+    "scripts/ex75/P02_P2.cs",
+    "scripts/ex75/P03_P3.cs",
+    "scripts/ex75/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 10 AllowBurstWindow segments across p1-p4 (120s/60s cycles) avoiding p1/p2 untargetable downtime.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "acr/config/job-profiles/pictomancer.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 6 party mitigation watches (3x mit.party.addle on Lethal Magical Raidwides, 3x mit.party.tempera_grassa on High Magical MultiHit/Raidwides) with verified CD margins.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "acr/config/job-profiles/pictomancer.json",
+        "Output/Release/ACR/PictomancerAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase scripts (TimelineScripts.Ex75.Pictomancer) covering p1-p4.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.pct.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_50035_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Addle reserved for Lethal p1_50044_1 and Tempera Grassa on CD for High Raidwide '集束波动' (p1@123269ms).",
+      "currentDefault": "Left uncovered; rely on co-caster/melee/healer mitigation."
+    },
+    {
+      "id": "uncovered-p1_50049_2",
+      "kind": "uncovered-high-severity",
+      "detail": "Addle from p1_50044_1 (15s duration) overlaps Lethal Raidwide '流星雨' (p1@136673ms) in practice, though watch targets p1_50044_1.",
+      "currentDefault": "Covered in practice by p1_50044_1 Addle window; no separate watch needed."
+    },
+    {
+      "id": "uncovered-p3_50046_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Tempera Grassa on CD from p3_49972_1 and Addle reserved for Lethal p3_49984_1 during High Raidwide '暗影神圣' (p3@66467ms).",
+      "currentDefault": "Left uncovered; rely on co-caster/melee/healer mitigation."
+    },
+    {
+      "id": "uncovered-p3_50048_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Addle on CD from p3_49984_1 and Tempera Grassa on CD from p3_49972_1 during High MultiHit '零次元' (p3@99527ms).",
+      "currentDefault": "Left uncovered; rely on co-caster/melee/healer mitigation."
+    },
+    {
+      "id": "uncovered-p3_50042_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Addle on CD from p3_49984_1 and Tempera Grassa on CD from p3_49972_1 during High MultiHit '核心熔毁' (p3@119157ms).",
+      "currentDefault": "Left uncovered; rely on co-caster/melee/healer mitigation."
+    },
+    {
+      "id": "uncovered-p3_50006_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Addle on CD from p3_49984_1 and Tempera Grassa reserved for syncPoint '至高无上' p3_49972_2 during High MultiHit '爆炸' (p3@147760ms).",
+      "currentDefault": "Left uncovered; rely on co-caster/melee/healer mitigation."
+    }
+  ]
+}

@@ -1,0 +1,58 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Samurai;
+
+public sealed class P05_P3Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+
+        plan.AllowBurstWindow("p3", 32_347, 40_347);
+        plan.AllowBurstWindow("p3", 92_347, 100_976);
+        plan.AllowBurstWindow("p3", 212_347, 227_347);
+
+        plan.OnMechanic("p3_9950_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 百万核爆1（高伤全团AOE交天眼通）")
+            .UseCommand("mit.self.tengentsu");
+
+        plan.OnMechanic("p3_9942_1", TimelineAnchor.Impact, leadMs: 0, windowMs: 2000)
+            .Note("P3 十亿核爆1（天地/黑炎前落地致命AOE交天眼通）")
+            .UseCommand("mit.self.tengentsu")
+            .Confirm("third-eye", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9942_2", TimelineAnchor.Impact, leadMs: 0, windowMs: 2000)
+            .Note("P3 十亿核爆2（黑炎落地致命AOE交天眼通）")
+            .UseCommand("mit.self.tengentsu")
+            .Confirm("third-eye", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9941_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 夷为平地3（物理死刑交牵制）")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9940_4", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 核爆吐息4（高伤死刑交天眼通）")
+            .UseCommand("mit.self.tengentsu")
+            .Confirm("third-eye", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9942_3", TimelineAnchor.Impact, leadMs: 0, windowMs: 2000)
+            .Note("P3 十亿核爆3（天地后致命AOE交天眼通）")
+            .UseCommand("mit.self.tengentsu")
+            .Confirm("third-eye", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9920_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 陨石流2（连击高伤点名交天眼通）")
+            .UseCommand("mit.self.tengentsu");
+
+        plan.OnMechanic("p3_9942_4", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 十亿核爆4（群龙前致命AOE交天眼通）")
+            .UseCommand("mit.self.tengentsu")
+            .Confirm("third-eye", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9941_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 夷为平地4（物理死刑交牵制）")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+    }
+}

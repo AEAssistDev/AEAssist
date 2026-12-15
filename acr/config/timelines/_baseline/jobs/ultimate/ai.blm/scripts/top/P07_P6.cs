@@ -1,0 +1,22 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Top.BlackMage;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 40381, 60381);
+        plan.AllowBurstWindow("p6", 160381, 178147);
+        plan.HoldBurstWindow("p6", 241126, 245884);
+
+        plan.OnMechanic("p6_33197_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 太阳射线（高伤点名开魔罩自保）")
+            .UseCommand("mit.self.manaward");
+        plan.OnMechanic("p6_32789_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 欧米茄代码：＊能＊（群体致命魔法AOE交昏乱）")
+            .UseCommand("mit.party.addle");
+    }
+}

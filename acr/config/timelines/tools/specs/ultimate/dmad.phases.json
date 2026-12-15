@@ -114,6 +114,10 @@
         "occurrence": 1
       },
       "windowGameId": 19508,
+      "keepActions": [
+        50167,
+        47842
+      ],
       "transitions": [
         {
           "to": "p4",
@@ -145,6 +149,9 @@
         19508,
         19509
       ],
+      "keepActions": [
+        49890
+      ],
       "transitions": [
         {
           "to": "p5",
@@ -173,6 +180,9 @@
         "occurrence": 1
       },
       "windowGameId": 18475,
+      "keepActions": [
+        49884
+      ],
       "transitions": [
         {
           "to": "p5-end",
@@ -249,6 +259,10 @@
         "occurrence": 1
       },
       "windowGameId": 19511,
+      "keepActions": [
+        47936,
+        47930
+      ],
       "transitions": []
     }
   ]

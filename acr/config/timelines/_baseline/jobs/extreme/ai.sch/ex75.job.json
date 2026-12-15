@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.sch",
+  "id": "scholar-ex75",
+  "title": "恩欧歼殛战 · 学者 (ai.sch)",
+  "territoryId": 1362,
+  "encounterId": "ex75",
+  "encounterHash": "472a098cea8f5a28",
+  "scripts": [
+    "scripts/ex75/P01_P1.cs",
+    "scripts/ex75/P02_P2.cs",
+    "scripts/ex75/P03_P3.cs",
+    "scripts/ex75/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 5 burst windows aligned to 120s Chain Stratagem cycle without untargetable downtime overlap.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "acr/config/job-profiles/scholar.json",
+        "acr/config/timelines/_baseline/guides/ai.sch.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 28 mitigation watches across p1-p4 (covering all Lethal/High mechanics including P3 p3_50048_1 with expedient and p3_50006_2 with seraphism, direct .Confirm on protraction/expedient, and usability-guarded handlers for aetherflow/fairy-bound skills).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "acr/config/job-profiles/scholar.json",
+        "acr/config/timelines/_baseline/guides/ai.sch.md",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.sch.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Authored 4 phase-scoped ITimelineJobScript classes under TimelineScripts.Ex75.Scholar.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": []
+}

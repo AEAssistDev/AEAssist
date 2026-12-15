@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.whm",
+  "id": "whitemage-top",
+  "title": "欧米茄绝境验证战 · 白魔法师 (ai.whm)",
+  "territoryId": 1122,
+  "encounterId": "top",
+  "encounterHash": "29a5d731e61be709",
+  "scripts": [
+    "scripts/top/P01_P1.cs",
+    "scripts/top/P02_P2.cs",
+    "scripts/top/P03_P2End.cs",
+    "scripts/top/P04_P3.cs",
+    "scripts/top/P05_P4.cs",
+    "scripts/top/P06_P5.cs",
+    "scripts/top/P07_P6.cs",
+    "scripts/top/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 15 phase-local burst windows and downtime holds across p1..p7 (cycle=120000ms, openerOffset=5000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 48 mitigation watches across 10 phases using Temperance, Plenary Indulgence, Aquaveil, and Divine Benison with L3 cooldown verification.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md",
+        "Output/Release/ACR/WhiteMageAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 8 phase scripts under TimelineScripts.Top.WhiteMage covering all 10 encounter phases.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p2_32363_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal TankBuster '太阳射线' (p2@6171ms); simultaneous with p2_32362_1.",
+      "currentDefault": "Left uncovered; rely on second Benison charge or co-healer/tank mitigation."
+    },
+    {
+      "id": "uncovered-p7_31658_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide '波动炮' (p7@82900ms); Plenary shifted to p7_31656_1 and p7_31658_2.",
+      "currentDefault": "Left uncovered; coordinate with party/co-healer mitigation."
+    }
+  ]
+}

@@ -37,6 +37,9 @@
         "actionId": 48649,
         "occurrence": 1
       },
+      "keepActions": [
+        48649
+      ],
       "windowGameId": 19195,
       "transitions": []
     }

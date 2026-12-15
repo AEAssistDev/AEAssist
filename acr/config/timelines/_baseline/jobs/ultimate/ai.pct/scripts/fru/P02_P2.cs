@@ -1,0 +1,34 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Fru.Pictomancer;
+
+public sealed class P02_P2Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2");
+
+        plan.AllowBurstWindow("p2", 17047, 25047);
+        plan.AllowBurstWindow("p2", 77047, 97047);
+        plan.HoldBurstWindow("p2", 179036, 204787);
+        plan.AllowBurstWindow("p2", 204787, 224787);
+        plan.AllowBurstWindow("p2", 257047, 265047);
+
+        plan.OnMechanic("p2_40197_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 钻石星尘（全团致命魔法AOE，交昏乱）")
+            .UseCommand("mit.party.addle");
+
+        plan.OnMechanic("p2_40212_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 光之失控（全团致命魔法AOE，交昏乱）")
+            .UseCommand("mit.party.addle")
+            .Confirm("addle", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p2_40333_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 绝对零度（转场不可选中致命AOE，交坦培拉扩散团盾）")
+            .UseCommand("mit.party.tempera_grassa");
+
+        plan.OnMechanic("p2_40226_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 融合光波（全团致命魔法AOE，交昏乱）")
+            .UseCommand("mit.party.addle");
+    }
+}

@@ -1,0 +1,24 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Scholar;
+
+public sealed class P04_P2EndScript : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2-end");
+
+        plan.OnMechanic("p2-end", "p2-end_9937_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2转P3 第七灵灾（上天全屏AOE交异想的幻光）")
+            .UseCommand("mit.party.fey_illumination");
+        plan.OnMechanic("p2-end", "p2-end_9938_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2转P3 灵灾之炎（多段连续AOE开疾风怒涛之计）")
+            .UseCommand("mit.party.expedient");
+        plan.OnMechanic("p2-end", "p2-end_9939_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2转P3 灵灾之焰（落地致命AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p2-end", "p2-end_9940_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2转P3 核爆吐息（致命死刑交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+    }
+}

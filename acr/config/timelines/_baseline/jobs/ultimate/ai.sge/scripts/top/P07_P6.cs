@@ -1,0 +1,38 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Top.Sage;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 40381, 60381);
+        plan.AllowBurstWindow("p6", 160381, 178147);
+        plan.HoldBurstWindow("p6", 241126, 245884);
+
+        plan.OnMechanic("p6_32788_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5西格玛 代码：＊能＊（西格玛）（二运致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p6_31493_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5西格玛 清除记忆污染S（激光连击交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p6_33197_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5西格玛 太阳射线（西格玛后双坦死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p6_31490_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5西格玛 太阳射线（西格玛后双坦死刑交输血）")
+            .UseCommand("mit.ally.haima")
+            .Confirm("haima", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_32789_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5欧米茄 代码：＊能＊（欧米茄）（三运致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p6_33197_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5欧米茄 太阳射线（欧米茄后双坦死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p6_32626_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5欧米茄 盲信（进P6转场高伤AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+    }
+}

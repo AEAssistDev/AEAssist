@@ -1,0 +1,63 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.WhiteMage;
+
+public sealed class P05_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4");
+
+        plan.AllowBurstWindow("p4", 73898, 88898);
+        plan.AllowBurstWindow("p4", 193898, 208898);
+
+        plan.OnMechanic("p4_49744_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 双王开场平砍（死刑保护交神祝祷）")
+            .UseCommand("mit.ally.benison")
+            .Confirm("divine-benison", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47858_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 双王开场AOE（高伤全屏交全大赦）")
+            .UseCommand("mit.party.plenary");
+        plan.OnMechanic("p4_47884_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑1A（致命死刑交水流幕）")
+            .UseCommand("mit.ally.aquaveil");
+        plan.OnMechanic("p4_47884_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑1B（致命死刑交神祝祷）")
+            .UseCommand("mit.ally.benison");
+        plan.OnMechanic("p4_47864_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 连段多段AOE1（致命伤害交节制）")
+            .UseCommand("mit.party.temperance")
+            .Confirm("temperance", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑2A（致命死刑交神祝祷）")
+            .UseCommand("mit.ally.benison");
+        plan.OnMechanic("p4_47884_4", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑2B（致命死刑交水流幕）")
+            .UseCommand("mit.ally.aquaveil");
+        plan.OnMechanic("p4_47884_7", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑3A（致命死刑交神祝祷）")
+            .UseCommand("mit.ally.benison");
+        plan.OnMechanic("p4_47868_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 连续多段AOE2（致命伤害交全大赦）")
+            .UseCommand("mit.party.plenary");
+        plan.OnMechanic("p4_47884_9", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑4A（致命死刑交水流幕）")
+            .UseCommand("mit.ally.aquaveil");
+        plan.OnMechanic("p4_47884_10", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 死刑4B（致命死刑交神祝祷）")
+            .UseCommand("mit.ally.benison");
+        plan.OnMechanic("p4_47868_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 连续多段AOE3（致命伤害交节制）")
+            .UseCommand("mit.party.temperance")
+            .Confirm("temperance", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47868_5", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 末段死刑（致命伤害交神祝祷）")
+            .UseCommand("mit.ally.benison");
+        plan.OnMechanic("p4_47875_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 软狂暴致命AOE（全屏伤害交全大赦）")
+            .UseCommand("mit.party.plenary");
+        plan.OnMechanic("p4_47856_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 软狂暴致命死刑（坦克保护交水流幕）")
+            .UseCommand("mit.ally.aquaveil");
+    }
+}

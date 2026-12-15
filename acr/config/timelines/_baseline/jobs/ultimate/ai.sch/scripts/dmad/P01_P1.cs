@@ -1,0 +1,59 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.Scholar;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    private static readonly ActionCatalogKey ExcogitationKey = new("excogitation");
+
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1");
+
+        plan.OnPhaseEnter("p1").ApplyMutation("mut.heal.off");
+
+        plan.AllowBurstWindow("p1", 5000, 20000);
+        plan.AllowBurstWindow("p1", 125000, 140000);
+
+        plan.OnMechanic("p1", "p1_50179_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 恶狠狠毁荡 #1（双T死刑交深谋远虑之策）")
+            .Run(TryExcogitation);
+        plan.OnMechanic("p1", "p1_50401_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 恶狠狠毁荡 #1后段（死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction");
+        plan.OnMechanic("p1", "p1_47786_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 爆炸（多段魔法伤害交异想的幻光）")
+            .UseCommand("mit.party.fey_illumination");
+        plan.OnMechanic("p1", "p1_47786_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P1 爆炸（召唤炽天铺慰藉盾）")
+            .UseCommand("mit.party.seraph");
+        plan.OnMechanic("p1", "p1_50722_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 制裁之光 #1（致命全屏AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p1", "p1_50722_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P1 制裁之光 #1（跑位阶段开疾风怒涛之计）")
+            .UseCommand("mit.party.expedient");
+        plan.OnMechanic("p1", "p1_49739_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 超驱动 #1（致命死刑交深谋远虑之策）")
+            .Run(TryExcogitation);
+        plan.OnMechanic("p1", "p1_50179_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 恶狠狠毁荡 #2（死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction");
+        plan.OnMechanic("p1", "p1_50722_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 制裁之光 #2（致命全屏AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p1", "p1_49739_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 超驱动 #2（致命死刑交深谋远虑之策）")
+            .Run(TryExcogitation);
+    }
+
+    private static void TryExcogitation(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (frame.JobGauge?.Scholar is { Aetherflow: > 0 }
+            && FrameQuery.Action(in frame, ExcogitationKey) is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: > 0, IsUsable: true } state
+            && (state.CooldownRemainingMs ?? 0) <= 0)
+        {
+            ctx.InvokeCommand("mit.ally.excogitation");
+        }
+    }
+}

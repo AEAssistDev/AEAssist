@@ -1,0 +1,21 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.RedMage;
+
+public sealed class P05_P5Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p5");
+
+        plan.AllowBurstWindow("p5", 82362, 92170);
+
+        plan.OnMechanic("p5_25542_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 至天风枪·古代爆震（落地致命AOE交抗魔振奋）")
+            .UseCommand("mit.party.magick_barrier");
+
+        plan.OnMechanic("p5_25542_2", TimelineAnchor.Impact, leadMs: 0, windowMs: 2000)
+            .Note("P5 至天死刻·古代爆震（落地致命AOE交昏乱）")
+            .UseCommand("mit.party.addle");
+    }
+}

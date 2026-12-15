@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.mnk",
+  "id": "monk-m10s",
+  "title": "阿卡狄亚零式登天斗技场 重量级2 · 武僧 (ai.mnk)",
+  "territoryId": 1323,
+  "encounterId": "m10s",
+  "encounterHash": "0655256ffb39e8c8",
+  "scripts": [
+    "scripts/m10s/P01_P1.cs",
+    "scripts/m10s/P02_P2.cs",
+    "scripts/m10s/P03_P3.cs",
+    "scripts/m10s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 10 burst windows (4 minor) across 4 phases and 0 downtime holds (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json",
+        "acr/config/job-profiles/monk.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 15 physical/magic-compatible mitigation and anti-knockback watches across 4 phases with Confirm actionKeys and shortest-path CD verification.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json",
+        "acr/config/job-profiles/monk.json",
+        "Output/Release/ACR/MonkAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase scripts under TimelineScripts.M10S.Monk covering phases p1-p4.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": []
+}

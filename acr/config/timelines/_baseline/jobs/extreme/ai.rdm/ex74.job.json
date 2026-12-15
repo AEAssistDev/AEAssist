@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rdm",
+  "id": "redmage-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 赤魔法师 (ai.rdm)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 9 burst windows (4 minor) and 1 downtime hold across 5 phases (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/redmage.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 3 confirmed watches (surecast on p1_45670_1, addle on p3_45699_1, magick-barrier on p4_45714_1); Physical raidwides and TankBusters left to tank/healer/physical mitigation per redmage.json effectiveDamageTypes=[Magical].",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/redmage.json",
+        "Output/Release/ACR/RedMageAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Authored 5 phase script(s) under TimelineScripts.Ex74.RedMage covering p1..p5.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.rdm.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Surecast on 120s cooldown from p1_45670_1 for Medium Knockback '超增压抽雾' (p1@33999ms).",
+      "currentDefault": "Left uncovered; resolve via knockback positioning."
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Surecast on 120s cooldown from p1_45670_1 for Medium Knockback '雷转质射线' (p3@7293ms).",
+      "currentDefault": "Left uncovered; resolve via knockback positioning."
+    },
+    {
+      "id": "uncovered-physical-raidwides",
+      "kind": "uncovered-high-severity",
+      "detail": "Physical raidwides/multihits ('无控急行' p1_45680_1/p3_45680_1, '无尽狂奔' p3_45645_1, '脱轨捶打' p4_45707_1, '掉落' p5_45669_1/p5_45669_2) are excluded from Addle/Magick Barrier per redmage.json effectiveDamageTypes=[Magical].",
+      "currentDefault": "Left to tank/melee/healer mitigation (Reprisal/Feint/party shields)."
+    }
+  ]
+}

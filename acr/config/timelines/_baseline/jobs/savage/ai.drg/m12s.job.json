@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.drg",
+  "id": "dragoon-m12s",
+  "title": "阿卡狄亚零式登天斗技场 重量级4 · 龙骑士 (ai.drg)",
+  "territoryId": 1327,
+  "encounterId": "m12s",
+  "encounterHash": "fb8ee2e98d1a7513",
+  "scripts": [
+    "scripts/m12s/P01_P1.cs",
+    "scripts/m12s/P02_P2.cs",
+    "scripts/m12s/P03_P3.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 19 burst windows across p1-p3 with 0 downtime overlaps (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m12s.encounter.json",
+        "acr/config/job-profiles/dragoon.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 5 Physical-matched mit.party.feint watches in p3 (including both Lethal Physical tankbusters 双重飞踢 and 攻击#40) and 1 util.anti_kb in p2 with .Confirm(...) and zero DamageType/CD conflicts.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m12s.encounter.json",
+        "acr/config/job-profiles/dragoon.json",
+        "Output/Release/ACR/DragoonAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 3 phase scripts (TimelineScripts.M12S.Dragoon) covering p1-p3.",
+      "sources": [
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.drg.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-magical-mechanics",
+      "kind": "uncovered-high-severity",
+      "detail": "p1/p2 and p3 Magical Lethal/High mechanics (e.g. 补天之手/致命灾变/细胞轰炸/境中奇焰/魔力连击/境中奇梦/林德布鲁姆陨石) are Magical and left to Addle/Reprisal/healer mitigation.",
+      "currentDefault": "Left uncovered; use caster Addle / Reprisal / healer shields."
+    }
+  ]
+}

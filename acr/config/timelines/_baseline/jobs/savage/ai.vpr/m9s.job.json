@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.vpr",
+  "id": "viper-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 蝰蛇剑士 (ai.vpr)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 8 burst windows (3 minor) and 0 downtime holds (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/viper.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 4 Physical-only mit.party.feint watches across p1/p3/p4 with feint confirmation and >=51s shortest-path CD margin.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/viper.json",
+        "Output/Release/ACR/ViperAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase script(s) under TimelineScripts.M9S.Viper covering 4 phase(s).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-magical-mechanics",
+      "kind": "kit-limitation",
+      "detail": "M9S remaining Lethal/High Raidwide and TankBuster events are Magical; ai.vpr mit.party.feint is profiled for Physical damage only.",
+      "currentDefault": "Left for caster Addle, tank Reprisal, and healer mitigation."
+    }
+  ]
+}

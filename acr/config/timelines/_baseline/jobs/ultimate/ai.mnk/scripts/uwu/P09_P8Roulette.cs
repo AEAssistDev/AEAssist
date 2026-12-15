@@ -1,0 +1,39 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.Monk;
+
+public sealed class P09_P8RouletteScript : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p8-wind", "p8-fire", "p8-earth");
+
+        plan.DeclareFlag("rouletteMitUsed", false);
+
+        plan.AllowBurstWindow("p8-wind", 0, 6782);
+        plan.AllowBurstWindow("p8-fire", 0, 6782);
+        plan.AllowBurstWindow("p8-earth", 0, 6782);
+
+        plan.OnMechanic("p8-wind", "p8-wind_11093_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P8 乱序风神·大气爆发（首轮开金刚极意自保）")
+            .Run(UseMitOnFirstRoulettePrimal);
+
+        plan.OnMechanic("p8-fire", "p8-fire_11102_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P8 乱序火神·地狱之火炎（首轮开金刚极意自保）")
+            .Run(UseMitOnFirstRoulettePrimal);
+
+        plan.OnMechanic("p8-earth", "p8-earth_11152_1", TimelineAnchor.Start, leadMs: 3000, windowMs: 2000)
+            .Note("P8 乱序土神·大地之怒（首轮开金刚极意自保）")
+            .Run(UseMitOnFirstRoulettePrimal);
+    }
+
+    private static void UseMitOnFirstRoulettePrimal(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (ctx.GetFlag("rouletteMitUsed"))
+            return;
+
+        ctx.SetFlag("rouletteMitUsed", true);
+        ctx.InvokeCommand("mit.self.riddle_of_earth");
+        ctx.LogInfo("P8 乱序三蛮神首轮开启金刚极意减伤");
+    }
+}

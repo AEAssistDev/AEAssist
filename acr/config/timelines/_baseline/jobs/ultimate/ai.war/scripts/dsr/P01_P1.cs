@@ -1,0 +1,57 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Warrior;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1");
+
+        plan.AllowBurstWindow("p1", 5000, 20000);
+        plan.AllowBurstWindow("p1", 65000, 73000);
+        plan.HoldBurstWindow("p1", 101891, 152528);
+        plan.AllowBurstWindow("p1", 152528, 167528);
+        plan.AllowBurstWindow("p1", 185000, 193000);
+
+        plan.OnMechanic("p1_25531_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P1 攻击（双骑士开场平A开原初的血气）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_25541_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 阿斯卡隆之威（雷枪前高伤死刑开复仇）")
+            .UseCommand("mit.self.vengeance")
+            .Confirm("vengeance", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_25299_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P1 圣光剑舞（雷枪连击死刑开战栗抬血线）")
+            .UseCommand("mit.self.thrill");
+        plan.OnMechanic("p1_25542_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 古代爆震（雷枪后致命全团AOE交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_25531_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P1 攻击（天踵前平A死刑开死斗硬吃）")
+            .UseCommand("mit.self.holmgang");
+        plan.OnMechanic("p1_25543_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 天踵（换T致命死刑开铁壁）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_25543_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P1 天踵（换T致命死刑补原初的血气）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_25553_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P1 龙眼之邪（圣杖中段开原初的血气）")
+            .UseCommand("mit.self.bloodwhetting");
+        plan.OnMechanic("p1_25577_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P1 神圣彗星（圣杖击退开亲疏自行防击退）")
+            .UseCommand("util.anti_kb");
+        plan.OnMechanic("p1_25534_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 万物终结（托尔丹致命AOE交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_26416_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P1 攻击（尼德霍格现身平A开原初的血气）")
+            .UseCommand("mit.self.bloodwhetting");
+    }
+}

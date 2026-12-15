@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pld",
+  "id": "paladin-ex75",
+  "title": "恩欧歼殛战 · 骑士 (ai.pld)",
+  "territoryId": 1362,
+  "encounterId": "ex75",
+  "encounterHash": "472a098cea8f5a28",
+  "scripts": [
+    "scripts/ex75/P01_P1.cs",
+    "scripts/ex75/P02_P2.cs",
+    "scripts/ex75/P03_P3.cs",
+    "scripts/ex75/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "encounter-schedule",
+      "claim": "Bound to ex75 encounter schedule (territoryId=1362, 4 phases p1..p4, 507000ms).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 9 burst windows (4 minor) aligned with Paladin 60s/120s FoF cycle.",
+      "sources": [
+        "acr/config/job-profiles/paladin.json",
+        "acr/config/timelines/_baseline/guides/ai.pld.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Refined phase-scoped mitigation watches with Physical/Magical checks, Reprisal added on P1 Meltdown, and verified actionKey confirmations.",
+      "sources": [
+        "acr/config/job-profiles/paladin.json",
+        "acr/config/timelines/_baseline/guides/ai.pld.md",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.pld.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p3_50048_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Party mitigations (Divine Veil 90s CD, Passage 120s CD, Reprisal 60s CD) are on cooldown from p3_49972_1/p3_50046_1/p3_49984_1 for High MultiHit '零次元' (p3@99527ms).",
+      "currentDefault": "Cover via co-tank Reprisal and healer AoE mitigation/shields."
+    },
+    {
+      "id": "uncovered-p3_50006_1",
+      "kind": "uncovered-high-severity",
+      "detail": "First hit of '爆炸' (p3@147760ms) is 59s after p3_49984_1 Reprisal; Reprisal covers the subsequent hit p3_50006_2 (p3@154482ms) while Divine Veil covers p3_50042_1.",
+      "currentDefault": "Cover via co-tank party mitigation and healer mitigation."
+    },
+    {
+      "id": "uncovered-p3_49972_2",
+      "kind": "uncovered-high-severity",
+      "detail": "All 3 party mitigations (Reprisal, Divine Veil, Passage of Arms) are on cooldown for High Raidwide '至高无上' (p3@165543ms).",
+      "currentDefault": "Cover via co-tank party mitigation and healer mitigation."
+    }
+  ]
+}

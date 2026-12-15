@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.vpr",
+  "id": "viper-m12s",
+  "title": "阿卡狄亚零式登天斗技场 重量级4 · 蝰蛇剑士 (ai.vpr)",
+  "territoryId": 1327,
+  "encounterId": "m12s",
+  "encounterHash": "fb8ee2e98d1a7513",
+  "scripts": [
+    "scripts/m12s/P01_P1.cs",
+    "scripts/m12s/P02_P2.cs",
+    "scripts/m12s/P03_P3.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 19 phase-local burst windows (8 minor) and 0 downtime holds across p1-p3 (p1->p2->p3 and p1->p3 paths).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m12s.encounter.json",
+        "acr/config/job-profiles/viper.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 5 Physical mit.party.feint watches in p3 (including both Lethal Physical TankBusters) and 1 util.anti_kb watch in p2 with action confirmation and >=20.7s CD margin.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m12s.encounter.json",
+        "acr/config/job-profiles/viper.json",
+        "Output/Release/ACR/ViperAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 3 phase script(s) under TimelineScripts.M12S.Viper covering 3 phase(s).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m12s.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1-p2-magical",
+      "kind": "kit-limitation",
+      "detail": "All M12S P1 and P2 Lethal/High Raidwide and TankBuster events are Magical; ai.vpr mit.party.feint is profiled for Physical damage only.",
+      "currentDefault": "Left for caster Addle, tank Reprisal, and healer mitigation."
+    },
+    {
+      "id": "uncovered-p3-magical-and-on-cd",
+      "kind": "kit-limitation",
+      "detail": "Remaining M12S P3 uncovered High/Lethal events are either Magical or Physical TankBusters occurring during mit.party.feint 90s cooldown.",
+      "currentDefault": "Left for tank invulns/cooldowns and healer mitigation."
+    }
+  ]
+}

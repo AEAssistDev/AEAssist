@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.mch",
+  "id": "machinist-dsr",
+  "title": "幻想龙诗绝境战 · 机工士 (ai.mch)",
+  "territoryId": 968,
+  "encounterId": "dsr",
+  "encounterHash": "2dd4d5ec24cb21d9",
+  "scripts": [
+    "scripts/dsr/P01_P1.cs",
+    "scripts/dsr/P02_P2.cs",
+    "scripts/dsr/P03_P3.cs",
+    "scripts/dsr/P04_P4.cs",
+    "scripts/dsr/P05_P5.cs",
+    "scripts/dsr/P06_P5End.cs",
+    "scripts/dsr/P07_P6.cs",
+    "scripts/dsr/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 9 burst windows and 3 downtime holds across P1-P7 (120s Wildfire/Barrel Stabilizer cycle, potion minutes [0, 6]).",
+      "sources": [
+        "acr/config/job-profiles/machinist.json",
+        "acr/config/timelines/_baseline/guides/ai.mch.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json"
+      ]
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 15 single-cast mitigation watches across P1-P7 with 90s Tactician, 120s Dismantle, and 120s Arm's Length cooldown reachability and ActionKey confirmation.",
+      "sources": [
+        "acr/config/job-profiles/machinist.json",
+        "acr/config/timelines/_baseline/guides/ai.mch.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json"
+      ]
+    }
+  ]
+}

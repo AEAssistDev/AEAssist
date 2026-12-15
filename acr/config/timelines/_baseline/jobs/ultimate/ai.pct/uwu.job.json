@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pct",
+  "id": "pictomancer-uwu",
+  "title": "究极神兵绝境战 · 绘灵法师 (ai.pct)",
+  "territoryId": 777,
+  "encounterId": "uwu",
+  "encounterHash": "f1b00b5d159c3f2b",
+  "scripts": [
+    "scripts/uwu/P01_P1.cs",
+    "scripts/uwu/P02_P2.cs",
+    "scripts/uwu/P03_P3.cs",
+    "scripts/uwu/P04_EarthEnd.cs",
+    "scripts/uwu/P05_P4.cs",
+    "scripts/uwu/P06_P5.cs",
+    "scripts/uwu/P07_P6.cs",
+    "scripts/uwu/P08_P7.cs",
+    "scripts/uwu/P09_P8Roulette.cs",
+    "scripts/uwu/P10_P9Enrage.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "encounter-reference",
+      "claim": "Aligned to uwu.encounter.json (territoryId=777, encounterHash=f1b00b5d159c3f2b) across 10 phase scripts covering 14 phases including P8 unordered primal roulette.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "profile-and-api",
+      "claim": "Built for ai.pct using PictomancerAI timeline-api and pictomancer.json profile (Addle 90s + Tempera Grassa 120s + Surecast 120s, rouletteGrassaUsed flag).",
+      "sources": [
+        "acr/config/job-profiles/pictomancer.json",
+        "Output/Release/ACR/PictomancerAI/timeline-api.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": []
+}

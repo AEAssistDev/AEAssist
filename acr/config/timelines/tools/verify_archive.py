@@ -21,11 +21,11 @@ def main():
         if 'PASS' not in (r.stdout or ''):
             failures.append(f'{enc}: {r.stdout.strip()[-200:]}')
         job_paths = sorted(glob.glob(os.path.join(JOBS, cat, '*', f'{slug}.job.json')))
-        if len(job_paths) != 8:
-            failures.append(f'{slug}: expected 8 job axes, found {len(job_paths)}')
+        if len(job_paths) != 21:
+            failures.append(f'{slug}: expected 21 job axes, found {len(job_paths)}')
         for job in job_paths:
             total += 1
-            r = run(['dotnet', CLI, 'validate', '--level=L3', '--encounter', enc, '--job', job, '--capabilities', CAP])
+            r = run(['dotnet', CLI, 'validate', '--level=L1,L2,L3,L4', '--encounter', enc, '--job', job, '--capabilities', CAP])
             if 'PASS' not in (r.stdout or ''):
                 failures.append(f'{job}: {(r.stdout or "").strip()[-260:]}')
     print(f'ARCHIVE checks={total} failures={len(failures)}')

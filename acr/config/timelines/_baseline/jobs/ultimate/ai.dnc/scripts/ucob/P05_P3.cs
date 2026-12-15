@@ -1,0 +1,33 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Dancer;
+
+public sealed class P05_P3Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+
+        plan.AllowBurstWindow("p3", 32347, 40347);
+        plan.HoldBurstWindow("p3", 92347, 112517);
+        plan.AllowBurstWindow("p3", 112517, 132517);
+        plan.AllowBurstWindow("p3", 212347, 220347);
+        plan.AllowBurstWindow("p3", 232517, 245585);
+
+        plan.OnMechanic("p3_9942_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 十亿核爆 #1（进军落地后致命AOE交防守之桑巴）")
+            .UseCommand("mit.party.shield_samba");
+        plan.OnMechanic("p3_9942_2", TimelineAnchor.Impact, leadMs: 500, windowMs: 2000)
+            .Note("P3 十亿核爆 #2（黑炎后致命AOE交治疗之华尔兹抬血）")
+            .UseCommand("mit.party.curing_waltz");
+        plan.OnMechanic("p3_9912_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 天崩地裂（天地后致命AOE交防守之桑巴）")
+            .UseCommand("mit.party.shield_samba");
+        plan.OnMechanic("p3_9942_3", TimelineAnchor.Impact, leadMs: 500, windowMs: 2000)
+            .Note("P3 十亿核爆 #3（天地后连续AOE交治疗之华尔兹抬血）")
+            .UseCommand("mit.party.curing_waltz");
+        plan.OnMechanic("p3_9942_4", TimelineAnchor.Impact, leadMs: 500, windowMs: 2000)
+            .Note("P3 十亿核爆 #4（连击后致命AOE交治疗之华尔兹抬血）")
+            .UseCommand("mit.party.curing_waltz");
+    }
+}

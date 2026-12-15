@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-dmad",
+  "title": "妖星乱舞绝境战 · 舞者 (ai.dnc)",
+  "territoryId": 1363,
+  "encounterId": "dmad",
+  "encounterHash": "f9fd8cb55fb4f7d2",
+  "scripts": [
+    "scripts/dmad/P01_P1.cs",
+    "scripts/dmad/P02_P1End.cs",
+    "scripts/dmad/P03_P2.cs",
+    "scripts/dmad/P04_P3.cs",
+    "scripts/dmad/P05_P4.cs",
+    "scripts/dmad/P06_P5.cs",
+    "scripts/dmad/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 20 allowed burst windows and 1 downtime hold across P1-P6 (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled P1-P6 mitigation watches (Shield Samba, Curing Waltz) covering Kefka, Chaos/Exdeath, Neo Exdeath, and final enrage multi-hits with zero L3/L5 conflicts.",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "Output/Release/ACR/DancerAI/timeline-api.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json"
+      ],
+      "metrics": null
+    }
+  ]
+}

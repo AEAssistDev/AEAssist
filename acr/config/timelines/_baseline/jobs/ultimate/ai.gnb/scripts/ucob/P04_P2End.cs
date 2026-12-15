@@ -1,0 +1,25 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Gunbreaker;
+
+public sealed class P04_P2EndScript : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2-end");
+
+        plan.OnMechanic("p2-end", "p2-end_9939_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2退场 灵灾之焰（转场致命魔法AOE交光之心）")
+            .UseCommand("mit.party.heart_of_light");
+
+        plan.OnMechanic("p2-end", "p2-end_9940_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P2退场 核爆吐息（魔法死刑交极光抬血）")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p2-end", "p2-end_9940_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P2退场 核爆吐息（魔法死刑叠石之心）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+    }
+}

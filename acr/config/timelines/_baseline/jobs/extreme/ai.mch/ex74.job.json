@@ -1,0 +1,85 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.mch",
+  "id": "machinist-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 机工士 (ai.mch)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 6 allowed burst windows across p1/p3/p4/p5 and 1 downtime hold in p3 (cycle=120000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/machinist.json",
+        "acr/config/timelines/_baseline/guides/ai.mch.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 7 confirmed mitigation/utility watches across p1/p3/p5 with shortest-path CD & exclusivity verification; moved P3 dismantle to lethal raidwide 无控急行 before untargetable.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/machinist.json",
+        "acr/config/timelines/_baseline/guides/ai.mch.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Authored 5 phase scripts covering p1..p5 under TimelineScripts.Ex74.Machinist.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Arm's Length on CD from p1_45670_1 for Medium Knockback '超增压抽雾' (p1@33999ms).",
+      "currentDefault": "Left uncovered; handle via positioning or Surecast/other knockback immunity."
+    },
+    {
+      "id": "uncovered-p3_45715_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Dismantle prioritized on Lethal Raidwide p3_45680_1 over Lethal TankBuster '雷电爆发' (p3@5080ms).",
+      "currentDefault": "Left uncovered; rely on tank mitigations/invuln."
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Arm's Length on CD from p1_45670_1 for Medium Knockback '雷转质射线' (p3@7293ms).",
+      "currentDefault": "Left uncovered; handle via positioning."
+    },
+    {
+      "id": "uncovered-p3_45699_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Tactician on CD from p3_45645_1 and Dismantle reserved for Lethal p3_45715_3; High Raidwide '冲击波' (p3@152528ms) left to co-mitigation.",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p4_45707_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Tactician and Dismantle on CD from late P3 for High Raidwide '脱轨捶打' (p4@9047ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p5_45669_2",
+      "kind": "uncovered-high-severity",
+      "detail": "Tactician on CD from p5_45669_1 (15.1s prior) for High MultiHit '掉落' (p5@45655ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation."
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.ast",
+  "id": "astrologian-ex74",
+  "title": "\u683C\u83B1\u6768\u62C9\u6CE2\u5C14\u6B7C\u6B9B\u6218 \u00B7 \u5360\u661F\u672F\u58EB (ai.ast)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 6 allowed burst windows and 1 downtime hold (p3@28344..34163ms) aligned to 120s Divination cycle with zero downtime overlap.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/astrologian.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 25 mitigation watches across p1..p5 using L5-verified instant oGCD commands (exaltation, celestial_intersection 2-charge, collective_unconscious, neutral_sect, anti_kb), resolving all P5 Lethal/High TankBusters and branch-p2-opt1 entry offset.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/astrologian.json",
+        "Output/Release/ACR/AstrologianAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 5 phase scripts (TimelineScripts.Ex74.Astrologian) with Chinese notes, verified single-cast Confirm() checks, and zero L1-L5 errors/warnings.",
+      "sources": [
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.ast.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Medium Knockback '\u8D85\u589E\u538B\u62BD\u96FE' (p1@33999ms) left uncovered: util.anti_kb (120s CD) is on cooldown after p1_45670_1 (p1@14968ms).",
+      "currentDefault": "Handle knockback positioning manually or via co-healer/party utility."
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Medium Knockback '\u96F7\u8F6C\u8D28\u5C04\u7EBF' (p3@7293ms) left uncovered: util.anti_kb (120s CD) is still on cooldown from p1_45670_1.",
+      "currentDefault": "Handle knockback positioning manually."
+    },
+    {
+      "id": "uncovered-p3_45699_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '\u51B2\u51FB\u6CE2' (p3@152528ms) left uncovered: collective_unconscious is on CD from Lethal p3_45645_1 and neutral_sect is reserved for p4_45707_1; macrocosmos/earthly_star are avoided to prevent L5 auto-rotation conflict.",
+      "currentDefault": "Rely on co-healer / tank party mitigation or natural HoT recovery before p4."
+    }
+  ]
+}

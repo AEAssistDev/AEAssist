@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.ast",
+  "id": "astrologian-dmad",
+  "title": "妖星乱舞绝境战 · 占星术士 (ai.ast)",
+  "territoryId": 1363,
+  "encounterId": "dmad",
+  "encounterHash": "f9fd8cb55fb4f7d2",
+  "scripts": [
+    "scripts/dmad/P01_P1.cs",
+    "scripts/dmad/P02_P1End.cs",
+    "scripts/dmad/P03_P2.cs",
+    "scripts/dmad/P04_P3.cs",
+    "scripts/dmad/P05_P4.cs",
+    "scripts/dmad/P06_P5.cs",
+    "scripts/dmad/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "DMAD Astrologian P1-P6 timeline covering raidwides, multi-hits, and tankbusters with 60s Collective Unconscious / Exaltation, 120s Neutral Sect, 180s Macrocosmos, and 2-charge 30s Celestial Intersection.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json",
+        "acr/config/job-profiles/astrologian.json"
+      ]
+    }
+  ]
+}

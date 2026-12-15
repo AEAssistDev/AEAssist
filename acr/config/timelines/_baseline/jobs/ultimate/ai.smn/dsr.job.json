@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.smn",
+  "id": "summoner-dsr",
+  "title": "幻想龙诗绝境战 · 召唤师 (ai.smn)",
+  "territoryId": 968,
+  "encounterId": "dsr",
+  "encounterHash": "2dd4d5ec24cb21d9",
+  "scripts": [
+    "scripts/dsr/P01_P1.cs",
+    "scripts/dsr/P02_P2.cs",
+    "scripts/dsr/P03_P3.cs",
+    "scripts/dsr/P04_P4.cs",
+    "scripts/dsr/P05_P5.cs",
+    "scripts/dsr/P06_P5End.cs",
+    "scripts/dsr/P07_P6.cs",
+    "scripts/dsr/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-refinement",
+      "claim": "DSR Summoner (ai.smn) covering P1-P7 with 90s Addle, 60s 2-charge Radiant Aegis, 120s Surecast, and transition/raidwide mitigation coverage.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json",
+        "acr/config/job-profiles/summoner.json",
+        "Output/Release/ACR/SummonerAI/timeline-api.md"
+      ]
+    }
+  ]
+}

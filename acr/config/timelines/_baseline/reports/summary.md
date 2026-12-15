@@ -34,18 +34,18 @@ FFLogs 限流：UCOB 只有合成集，TOP 检查集只有 6 份，TEA 调参后
 
 | 副本 | 版本 | 时长 | 节点 | 事件 / 可跳过 | Lethal/High/Medium/Low | 未决 |
 |---|---|---:|---:|---:|---:|---:|
-| [格莱杨拉波尔歼殛战（ex74）](../encounters/extreme/ex74.encounter.json) | 7.4 | 8:35 | 5 | 223 / 57 | 11/15/8/189 | 16 |
-| [恩欧歼殛战（ex75）](../encounters/extreme/ex75.encounter.json) | 7.5 | 8:27 | 4 | 278 / 24 | 6/13/16/243 | 29 |
-| [阿卡狄亚零式登天斗技场 重量级1（m9s）](../encounters/savage/m9s.encounter.json) | 7.4 | 8:27 | 4 | 351 / 11 | 6/18/8/319 | 15 |
-| [阿卡狄亚零式登天斗技场 重量级2（m10s）](../encounters/savage/m10s.encounter.json) | 7.4 | 8:47 | 4 | 224 / 37 | 7/15/35/167 | 24 |
-| [阿卡狄亚零式登天斗技场 重量级3（m11s）](../encounters/savage/m11s.encounter.json) | 7.4 | 10:22 | 3 | 229 / 5 | 15/20/7/187 | 4 |
-| [阿卡狄亚零式登天斗技场 重量级4（m12s）](../encounters/savage/m12s.encounter.json) | 7.4 | 15:11 | 3 | 332 / 11 | 18/25/1/288 | 12 |
-| [妖星乱舞绝境战（dmad）](../encounters/ultimate/dmad.encounter.json) | 7.51 | 18:28 | 8 | 454 / 2 | 54/37/24/339 | 66 |
-| [幻想龙诗绝境战（dsr）](../encounters/ultimate/dsr.encounter.json) | 6.1 | 18:41 | 9 | 723 / 21 | 28/38/40/617 | 38 |
-| [光暗未来绝境战（fru）](../encounters/ultimate/fru.encounter.json) | 7.1 | 18:45 | 7 | 614 / 2 | 47/35/42/490 | 39 |
-| [亚历山大绝境战（tea）](../encounters/ultimate/tea.encounter.json) | 5.1 | 16:47 | 7 | 275 / 12 | 17/34/22/202 | 39 |
-| [欧米茄绝境验证战（top）](../encounters/ultimate/top.encounter.json) | 6.3 | 19:03 | 10 | 470 / 4 | 34/29/19/388 | 10 |
-| [巴哈姆特绝境战（ucob）](../encounters/ultimate/ucob.encounter.json) | 4.1 | 17:39 | 7 | 415 / 55 | 26/28/21/340 | 31 |
-| [究极神兵绝境战（uwu）](../encounters/ultimate/uwu.encounter.json) | 4.3 | 13:54 | 10 | 373 / 44 | 15/21/26/311 | 23 |
+| [格莱杨拉波尔歼殛战（ex74）](../encounters/extreme/ex74.encounter.json) | 7.4 | 8:35 | 5 | 71 / 14 | 11/7/11/42 | 6 |
+| [恩欧歼殛战（ex75）](../encounters/extreme/ex75.encounter.json) | 7.5 | 8:27 | 4 | 63 / 3 | 4/13/10/36 | 14 |
+| [阿卡狄亚零式登天斗技场 重量级1（m9s）](../encounters/savage/m9s.encounter.json) | 7.4 | 8:27 | 4 | 73 / 4 | 6/18/9/40 | 8 |
+| [阿卡狄亚零式登天斗技场 重量级2（m10s）](../encounters/savage/m10s.encounter.json) | 7.4 | 8:47 | 4 | 131 / 18 | 7/18/43/63 | 26 |
+| [阿卡狄亚零式登天斗技场 重量级3（m11s）](../encounters/savage/m11s.encounter.json) | 7.4 | 10:22 | 3 | 70 / 1 | 14/18/6/32 | 22 |
+| [阿卡狄亚零式登天斗技场 重量级4（m12s）](../encounters/savage/m12s.encounter.json) | 7.4 | 15:11 | 3 | 122 / 6 | 20/44/21/37 | 35 |
+| [妖星乱舞绝境战（dmad）](../encounters/ultimate/dmad.encounter.json) | 7.51 | 18:28 | 8 | 234 / 0 | 59/45/80/50 | 81 |
+| [幻想龙诗绝境战（dsr）](../encounters/ultimate/dsr.encounter.json) | 6.1 | 18:41 | 9 | 187 / 10 | 30/82/20/55 | 14 |
+| [光暗未来绝境战（fru）](../encounters/ultimate/fru.encounter.json) | 7.1 | 18:45 | 7 | 161 / 0 | 48/43/44/26 | 19 |
+| [亚历山大绝境战（tea）](../encounters/ultimate/tea.encounter.json) | 5.1 | 16:47 | 7 | 166 / 6 | 18/53/23/72 | 57 |
+| [欧米茄绝境验证战（top）](../encounters/ultimate/top.encounter.json) | 6.3 | 19:03 | 10 | 120 / 3 | 30/38/26/26 | 13 |
+| [巴哈姆特绝境战（ucob）](../encounters/ultimate/ucob.encounter.json) | 4.1 | 17:39 | 7 | 117 / 13 | 25/36/13/43 | 8 |
+| [究极神兵绝境战（uwu）](../encounters/ultimate/uwu.encounter.json) | 4.3 | 13:54 | 14 | 84 / 14 | 15/25/20/24 | 1 |
 
-[复跑步骤](../../tools/README.md) · 13 份副本轴。每份均用临时生成的诗人轴做配对验证；基准中未发布职业应对轴，旧职业草稿不能沿用。须同步更新宿主与校验器后重新生成职业轴，并在客户端确认实体、血量与读条边沿。
+[复跑步骤](../../tools/README.md) · 13 份副本轴已全部升级至 v2 玩家响应 4 信号蒸馏，并生成 21 职业 × 13 副本 = 273 份阶段化 C# 职业应对轴（均通过 L1–L5 校验）。请同步更新宿主与校验器后使用，并在客户端确认实体、血量与读条边沿。

@@ -1,0 +1,47 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.Astrologian;
+
+public sealed class P06_P5Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p5");
+
+        plan.AllowBurstWindow("p5", 82235, 99023);
+
+        plan.OnMechanic("p5_11143_1", TimelineAnchor.Impact, leadMs: 3971, windowMs: 2000)
+            .Note("P5 一运·魔导核爆（究极神兵开场全屏AOE交中间学派）")
+            .UseCommand("mit.party.neutral_sect");
+
+        plan.OnMechanic("p5_11129_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 一运·吸附式以太炸弹（开场单T点名死刑交天星交错）")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p5_11131_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5 一运·追踪射线（大死刑交擢升）")
+            .UseCommand("mit.ally.exaltation")
+            .Confirm("exaltation", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p5_11129_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 一运·吸附式以太炸弹（一运末尾点名死刑交天星交错）")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p5_11092_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 一运·寒风之啸（爆裂阶段致命AOE交命运之轮）")
+            .UseCommand("mit.party.collective_unconscious")
+            .Confirm("collective-unconscious", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p5_11131_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5 一运·追踪射线（一运末尾射线死刑交擢升）")
+            .UseCommand("mit.ally.exaltation")
+            .Confirm("exaltation", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p5_11130_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 一运·引爆吸附式炸弹（死刑引爆交天星交错第二层）")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+    }
+}

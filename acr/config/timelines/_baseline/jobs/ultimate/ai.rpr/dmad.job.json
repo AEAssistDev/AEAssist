@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rpr",
+  "id": "reaper-dmad",
+  "title": "妖星乱舞绝境战 · 钐镰客 (ai.rpr)",
+  "territoryId": 1363,
+  "encounterId": "dmad",
+  "encounterHash": "f9fd8cb55fb4f7d2",
+  "scripts": [
+    "scripts/dmad/P01_P1.cs",
+    "scripts/dmad/P02_P1End.cs",
+    "scripts/dmad/P03_P2.cs",
+    "scripts/dmad/P04_P3.cs",
+    "scripts/dmad/P05_P4.cs",
+    "scripts/dmad/P06_P5.cs",
+    "scripts/dmad/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "妖星乱舞绝境战 (DMAD) 钐镰客全阶段轴：对齐 120s/60s 爆发窗口及 P5 停手窗口；牵制仅覆目标可选中的物理死刑，神秘纹重点覆盖 P1/P2/P4/P5/P6 爆炸、制裁之光、遗弃末世、扑腾腾究极等高危与致死全屏及连击。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json",
+        "acr/config/job-profiles/reaper.json"
+      ]
+    }
+  ]
+}

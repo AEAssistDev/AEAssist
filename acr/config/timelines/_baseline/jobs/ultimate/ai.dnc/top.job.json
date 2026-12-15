@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-top",
+  "title": "欧米茄绝境验证战 · 舞者 (ai.dnc)",
+  "territoryId": 1122,
+  "encounterId": "top",
+  "encounterHash": "29a5d731e61be709",
+  "scripts": [
+    "scripts/top/P01_P1.cs",
+    "scripts/top/P02_P2.cs",
+    "scripts/top/P03_P2End.cs",
+    "scripts/top/P04_P3.cs",
+    "scripts/top/P05_P4.cs",
+    "scripts/top/P06_P5.cs",
+    "scripts/top/P07_P6.cs",
+    "scripts/top/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 22 allowed burst windows and 3 downtime holds across P1-P6 (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled P1-P6 mitigation watches (Shield Samba, Curing Waltz) covering key multi-hit/raidwide checks across P1-P6 Omega with zero L3/L5 conflicts.",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "Output/Release/ACR/DancerAI/timeline-api.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json"
+      ],
+      "metrics": null
+    }
+  ]
+}

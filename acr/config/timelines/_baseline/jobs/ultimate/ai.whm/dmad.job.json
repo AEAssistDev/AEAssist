@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.whm",
+  "id": "whitemage-dmad",
+  "title": "妖星乱舞绝境战 · 白魔法师 (ai.whm)",
+  "territoryId": 1363,
+  "encounterId": "dmad",
+  "encounterHash": "f9fd8cb55fb4f7d2",
+  "scripts": [
+    "scripts/dmad/P01_P1.cs",
+    "scripts/dmad/P02_P1End.cs",
+    "scripts/dmad/P03_P2.cs",
+    "scripts/dmad/P04_P3.cs",
+    "scripts/dmad/P05_P4.cs",
+    "scripts/dmad/P06_P5.cs",
+    "scripts/dmad/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 13 phase-local burst windows and downtime holds across p1..p6 (cycle=120000ms, openerOffset=5000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 50 mitigation watches across 8 phases using Temperance, Plenary Indulgence, Aquaveil, and Divine Benison with L3 cooldown verification.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md",
+        "Output/Release/ACR/WhiteMageAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 7 phase scripts under TimelineScripts.Dmad.WhiteMage covering all 8 encounter phases.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p4_47850_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide (p4@150600ms); Plenary/Temperance on cooldown between p4_47864_1 and p4_47868_2.",
+      "currentDefault": "Left uncovered; coordinate with party/co-healer mitigation."
+    },
+    {
+      "id": "uncovered-p5_47892_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Lethal Raidwide (p5@25000ms); Plenary reserved for p5_47905_1.",
+      "currentDefault": "Left uncovered; coordinate with party/co-healer mitigation."
+    }
+  ]
+}

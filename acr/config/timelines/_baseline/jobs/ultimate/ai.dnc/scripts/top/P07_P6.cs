@@ -1,0 +1,26 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Top.Dancer;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 40381, 60381);
+        plan.AllowBurstWindow("p6", 160381, 178147);
+        plan.AllowBurstWindow("p6", 218287, 226287);
+        plan.HoldBurstWindow("p6", 241126, 245884);
+
+        plan.OnMechanic("p6_32788_1", TimelineAnchor.Impact, leadMs: 500, windowMs: 2000)
+            .Note("P5 代码：＊能＊（西格玛）（二运开场致命AOE交治疗之华尔兹抬血）")
+            .UseCommand("mit.party.curing_waltz");
+        plan.OnMechanic("p6_32789_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 代码：＊能＊（欧米茄）（三运开场致命AOE交防守之桑巴）")
+            .UseCommand("mit.party.shield_samba");
+        plan.OnMechanic("p6_32626_1", TimelineAnchor.Impact, leadMs: 500, windowMs: 2000)
+            .Note("P5 盲信（转P6前全屏高伤AOE交治疗之华尔兹抬血）")
+            .UseCommand("mit.party.curing_waltz");
+    }
+}

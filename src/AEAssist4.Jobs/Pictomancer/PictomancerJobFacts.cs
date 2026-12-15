@@ -16,6 +16,7 @@ public static class PictomancerJobFacts
     public const byte AreaBlueLevel = 45;
     public const byte AddleLevel = 8;
     public const byte TemperaCoatLevel = 10;
+    public const byte SurecastLevel = 44;
     public const byte TemperaGrassaLevel = 88;
     public const byte HolyLevel = 80;
     public const byte HammerComboLevel = 86;
@@ -38,6 +39,7 @@ public static class PictomancerJobFacts
     public const int StarryDurationMs = 20_000;
     public const int StarryRecastMs = 120_000;
     public const int TemperaDurationMs = 10_000;
+    public const int SurecastDurationMs = 6_000;
     public const float HyperphantasiaSpeed = 0.75f;
     public const uint Subtractive = 3674;
     public const uint Hue = 3675;
@@ -55,6 +57,7 @@ public static class PictomancerJobFacts
     public const uint Swift = 167;
     public const uint LucidStatus = 1204;
     public const uint AddleStatus = 1203;
+    public const uint SurecastStatus = 160;
 
     public const PictomancerCanvasFlags CreatureCanvas = PictomancerCanvasFlags.Pom | PictomancerCanvasFlags.Wing
         | PictomancerCanvasFlags.Claw | PictomancerCanvasFlags.Maw;

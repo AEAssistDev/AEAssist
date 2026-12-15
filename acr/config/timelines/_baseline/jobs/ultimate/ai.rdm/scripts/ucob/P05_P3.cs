@@ -1,0 +1,26 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.RedMage;
+
+public sealed class P05_P3Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+
+        plan.AllowBurstWindow("p3", 32347, 40347);
+        plan.HoldBurstWindow("p3", 92347, 112517);
+        plan.AllowBurstWindow("p3", 112517, 132517);
+        plan.AllowBurstWindow("p3", 212347, 220347);
+        plan.AllowBurstWindow("p3", 232517, 245585);
+
+        plan.OnMechanic("p3_9942_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 黑炎十亿核爆（致命全屏AOE交抗魔振奋）")
+            .UseCommand("mit.party.magick_barrier");
+
+        plan.OnMechanic("p3_9942_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 群龙十亿核爆（致命全屏AOE交昏乱）")
+            .UseCommand("mit.party.addle")
+            .Confirm("addle", timeoutMs: 4000, phaseBound: true);
+    }
+}

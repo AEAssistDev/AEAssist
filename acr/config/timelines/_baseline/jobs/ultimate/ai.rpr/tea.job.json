@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rpr",
+  "id": "reaper-tea",
+  "title": "亚历山大绝境战 · 钐镰客 (ai.rpr)",
+  "territoryId": 887,
+  "encounterId": "tea",
+  "encounterHash": "41fe8ae2b97a0747",
+  "scripts": [
+    "scripts/tea/P01_P1.cs",
+    "scripts/tea/P02_P2.cs",
+    "scripts/tea/P03_P3.cs",
+    "scripts/tea/P04_P4.cs",
+    "scripts/tea/P05_P5.cs",
+    "scripts/tea/P06_P5End.cs",
+    "scripts/tea/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "亚历山大绝境战 (TEA) 钐镰客全阶段轴：对齐 120s/60s 爆发窗口及二体、大审判、完美亚历山大停手延后；牵制仅覆目标可选中的物理死刑，神秘纹覆盖全阶段高危/致命倾泻、光子炮、百万神圣、株连等全屏及死刑，亲疏自行覆盖 P1 阿尔法之剑与 P4 次元断绝击退。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json",
+        "acr/config/job-profiles/reaper.json"
+      ]
+    }
+  ]
+}

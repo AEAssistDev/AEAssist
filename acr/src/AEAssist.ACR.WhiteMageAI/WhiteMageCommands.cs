@@ -45,7 +45,7 @@ internal static class WhiteMageCommands
             && ActionReadyQuery.TryReadyResolved(state, Bell, frame.AoeDisabled, out var resolved)
             && resolved != Bell.CanonicalId)
         {
-            return NamedCommandResult.Execute(IntentBuild.Ogcd(Bell.Key, target: ActionTarget.Self).Intent);
+            return NamedCommandResult.Execute(IntentBuild.Ogcd(Bell.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
         }
 
         if (!ActionReadyQuery.IsOffCooldownForCommand(frame, Bell)
@@ -56,7 +56,7 @@ internal static class WhiteMageCommands
             return NamedCommandResult.Rejected;
         }
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(pos)).Intent);
+        return NamedCommandResult.Execute(IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(pos)).Intent with { AllowIdleOgcd = true });
     }
 
     public static NamedCommandResult MitPartyPlenary(ICombatFrame frame, INamedCommandContext context) =>

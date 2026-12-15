@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.gnb",
+  "id": "gunbreaker-dmad",
+  "title": "妖星乱舞绝境战 · 绝枪战士 (ai.gnb)",
+  "territoryId": 1363,
+  "encounterId": "dmad",
+  "encounterHash": "f9fd8cb55fb4f7d2",
+  "scripts": [
+    "scripts/dmad/P01_P1.cs",
+    "scripts/dmad/P02_P1End.cs",
+    "scripts/dmad/P03_P2.cs",
+    "scripts/dmad/P04_P3.cs",
+    "scripts/dmad/P05_P4.cs",
+    "scripts/dmad/P06_P5.cs",
+    "scripts/dmad/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "DMAD Gunbreaker P1-P6 schedule with 60s Reprisal / 90s Heart of Light / 90s Rampart / 120s Nebula / 90s Camouflage (Physical only) / 25s Heart of Stone / 60s(2) Aurora / 360s Superbolide cooldown reachability.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dmad.encounter.json",
+        "acr/config/job-profiles/gunbreaker.json"
+      ]
+    }
+  ]
+}

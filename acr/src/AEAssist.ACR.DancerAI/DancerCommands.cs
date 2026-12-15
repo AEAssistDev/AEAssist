@@ -35,16 +35,16 @@ internal static class DancerCommands
         if (FrameQuery.OwnedStatusRemaining(frame, self, ImprovisationStatus) > 0)
         {
             if (ActionReadyQuery.IsOffCooldownForCommand(frame, ImprovisedFinish))
-                return NamedCommandResult.Execute(IntentBuild.Ogcd(ImprovisedFinish.Key, target: ActionTarget.Self).Intent);
+                return NamedCommandResult.Execute(IntentBuild.Ogcd(ImprovisedFinish.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
             if (FrameQuery.Action(frame, Improvisation.Key) is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: ImprovisedFinishId })
-                return NamedCommandResult.Execute(IntentBuild.Ogcd(Improvisation.Key, target: ActionTarget.Self).Intent);
+                return NamedCommandResult.Execute(IntentBuild.Ogcd(Improvisation.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
             return NamedCommandResult.Rejected;
         }
 
         if (gauge.IsDancing || !ActionReadyQuery.IsOffCooldownForCommand(frame, Improvisation))
             return NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(Improvisation.Key, target: ActionTarget.Self).Intent);
+        return NamedCommandResult.Execute(IntentBuild.Ogcd(Improvisation.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
     }
 
     public static NamedCommandResult MitPartyCuringWaltz(ICombatFrame frame, INamedCommandContext context) =>

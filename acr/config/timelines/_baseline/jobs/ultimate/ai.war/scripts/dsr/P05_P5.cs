@@ -1,0 +1,45 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Warrior;
+
+public sealed class P05_P5Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p5");
+
+        plan.AllowBurstWindow("p5", 82362, 92170);
+
+        plan.OnMechanic("p5_25531_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 攻击（至天风枪前平A开原初的血气）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_27530_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 螺旋枪（风枪致命死刑开铁壁）")
+            .UseCommand("mit.self.rampart");
+        plan.OnMechanic("p5_27530_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 螺旋枪（风枪致命死刑补原初的血气）")
+            .UseCommand("mit.self.bloodwhetting");
+        plan.OnMechanic("p5_25543_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 天踵（风枪后死刑开原初的血气）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_25543_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 天踵（风枪后换T致命死刑开死斗硬吃）")
+            .UseCommand("mit.self.holmgang");
+        plan.OnMechanic("p5_25553_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 龙眼之邪（死刻前开原初的血气）")
+            .UseCommand("mit.self.bloodwhetting");
+        plan.OnMechanic("p5_25542_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 古代爆震（死刻后致命全团AOE交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_25531_3", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P5 攻击（收尾平A段开原初的血气）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5_25541_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 阿斯卡隆之威（转场前高伤死刑开复仇）")
+            .UseCommand("mit.self.vengeance");
+    }
+}

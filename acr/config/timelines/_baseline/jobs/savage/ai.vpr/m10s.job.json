@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.vpr",
+  "id": "viper-m10s",
+  "title": "阿卡狄亚零式登天斗技场 重量级2 · 蝰蛇剑士 (ai.vpr)",
+  "territoryId": 1323,
+  "encounterId": "m10s",
+  "encounterHash": "0655256ffb39e8c8",
+  "scripts": [
+    "scripts/m10s/P01_P1.cs",
+    "scripts/m10s/P02_P2.cs",
+    "scripts/m10s/P03_P3.cs",
+    "scripts/m10s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 10 phase-local burst entries (4 minor, with p2->p3 split at 03:05..03:13) and 0 downtime overlaps.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json",
+        "acr/config/job-profiles/viper.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 4 Physical mit.party.feint and 2 util.anti_kb watches across p1-p4 with action confirmation and zero CD conflicts.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json",
+        "acr/config/job-profiles/viper.json",
+        "Output/Release/ACR/ViperAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase script(s) under TimelineScripts.M10S.Viper covering 4 phase(s).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-cooldown-and-magical",
+      "kind": "kit-limitation",
+      "detail": "Remaining Raidwides/Magical TBs and closely spaced Physical hits/KBs occur while feint (90s) or arms-length (120s) is on cooldown or are Magical.",
+      "currentDefault": "Left for co-tank invulns, caster Addle, tank Reprisal, and healer mitigation."
+    }
+  ]
+}

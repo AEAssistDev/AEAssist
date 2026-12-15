@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.ast",
+  "id": "astrologian-fru",
+  "title": "光暗未来绝境战 · 占星术士 (ai.ast)",
+  "territoryId": 1238,
+  "encounterId": "fru",
+  "encounterHash": "e47bc3a6d6a1190c",
+  "scripts": [
+    "scripts/fru/P01_P1.cs",
+    "scripts/fru/P02_P2.cs",
+    "scripts/fru/P03_P3.cs",
+    "scripts/fru/P04_P4.cs",
+    "scripts/fru/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "FRU Astrologian P1-P5 timeline covering raidwides, multi-hits, tankbusters, and knockback with 60s Collective Unconscious / Exaltation, 120s Neutral Sect / Surecast, 180s Macrocosmos, and 2-charge 30s Celestial Intersection.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/fru.encounter.json",
+        "acr/config/job-profiles/astrologian.json"
+      ]
+    }
+  ]
+}

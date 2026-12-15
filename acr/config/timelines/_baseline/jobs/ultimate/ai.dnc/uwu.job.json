@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-uwu",
+  "title": "究极神兵绝境战 · 舞者 (ai.dnc)",
+  "territoryId": 777,
+  "encounterId": "uwu",
+  "encounterHash": "f1b00b5d159c3f2b",
+  "scripts": [
+    "scripts/uwu/P01_P1.cs",
+    "scripts/uwu/P02_P2.cs",
+    "scripts/uwu/P03_P3.cs",
+    "scripts/uwu/P04_EarthEnd.cs",
+    "scripts/uwu/P05_P4.cs",
+    "scripts/uwu/P06_P5.cs",
+    "scripts/uwu/P07_P6.cs",
+    "scripts/uwu/P08_P7.cs",
+    "scripts/uwu/P09_P8Roulette.cs",
+    "scripts/uwu/P10_P9Enrage.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 19 allowed burst windows and 5 downtime holds across P1-P9 (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled P1-P9 mitigation watches (Shield Samba, Curing Waltz, Arm's Length) with conditional P3 late Tumult healing and P8 unordered primal roulette flag guard.",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "Output/Release/ACR/DancerAI/timeline-api.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json"
+      ],
+      "metrics": null
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.bard",
+  "id": "bard-ucob",
+  "title": "巴哈姆特绝境战 · 吟游诗人 (ai.bard)",
+  "territoryId": 733,
+  "encounterId": "ucob",
+  "encounterHash": "bfe2c3375f3fd051",
+  "scripts": [
+    "scripts/ucob/P01_P1.cs",
+    "scripts/ucob/P02_P1End.cs",
+    "scripts/ucob/P03_P2.cs",
+    "scripts/ucob/P04_P2End.cs",
+    "scripts/ucob/P05_P3.cs",
+    "scripts/ucob/P06_P4.cs",
+    "scripts/ucob/P07_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 12 burst windows across P1-P5 (cycle=120000ms) with P3 transition hold.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/ucob.encounter.json",
+        "acr/config/job-profiles/bard.json"
+      ]
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 15 mitigation watches across P1-P5 (90s Troubadour, 120s Nature's Minne, 120s Arm's Length) covering P1-end Earth Shaker/Seventh Umbral, P4 Octet double knockback, and P5 Morn Afah #1/#3/#4 with shortest-path CD & exclusivity verification.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/ucob.encounter.json",
+        "acr/config/job-profiles/bard.json",
+        "acr/config/timelines/_baseline/guides/ai.bard.md"
+      ]
+    }
+  ]
+}

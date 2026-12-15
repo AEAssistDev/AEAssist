@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.mnk",
+  "id": "monk-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 武僧 (ai.mnk)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 11 allowed burst windows (including minor 60s windows) and 1 downtime hold aligned with ex74 untargetable phases (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/monk.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 11 verified single-cast mitigation/anti-knockback watches across P1-P5 (feint on Physical mechanics only, mantra, riddle-of-earth, arms-length) with .Confirm() and 0 CD/damage-type conflicts.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/monk.json",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.mnk.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Authored 5 phase-scoped ITimelineJobScript classes under TimelineScripts.Ex74.Monk covering phases p1-p5.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Arm's Length on 120s CD from p1_45670_1 for Medium Knockback '超增压抽雾' (p1@33999ms).",
+      "currentDefault": "Left uncovered; handle knockback positioning manually."
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Arm's Length on 120s CD from p1_45670_1 for Medium Knockback '雷转质射线' (p3@7293ms).",
+      "currentDefault": "Left uncovered; handle knockback positioning manually."
+    },
+    {
+      "id": "uncovered-p5_45706_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Lethal TankBuster '脱轨捶打' (p5@7086ms) precedes p5_45707_1 covered by Feint (CD margin from p4_45707_1).",
+      "currentDefault": "Covered via tank mitigations; Feint placed on p5_45707_1."
+    },
+    {
+      "id": "uncovered-p5_45715_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Lethal Magical TankBuster '雷电爆发' (p5@56730ms); Feint restricted to Physical in monk profile and Riddle of Earth used on p5_45669_2.",
+      "currentDefault": "Left uncovered; handle via tank/healer mitigations."
+    },
+    {
+      "id": "uncovered-p5_45706_2",
+      "kind": "uncovered-high-severity",
+      "detail": "High/Lethal Physical TankBusters '脱轨捶打' (p5@83985ms/87905ms); Feint on 90s CD from p5_45707_1.",
+      "currentDefault": "Left uncovered; handle via tank/co-DPS mitigations."
+    }
+  ]
+}

@@ -58,6 +58,6 @@ internal static class TargetedMitigationHelper
 
     public static NamedCommandResult TryExecuteSelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>
         ActionReadyQuery.IsOffCooldownForCommand(frame, action)
-            ? NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent)
+            ? NamedCommandResult.Execute(IntentBuild.Ogcd(action.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true })
             : NamedCommandResult.Rejected;
 }

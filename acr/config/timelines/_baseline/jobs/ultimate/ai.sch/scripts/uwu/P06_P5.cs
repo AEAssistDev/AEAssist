@@ -1,0 +1,38 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.Scholar;
+
+public sealed class P06_P5Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p5");
+
+        plan.AllowBurstWindow("p5", 82235, 97235);
+
+        plan.OnMechanic("p5", "p5_11143_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 魔导核爆（开场AOE交异想的幻光）")
+            .UseCommand("mit.party.fey_illumination");
+        plan.OnMechanic("p5", "p5_11129_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 吸附式以太炸弹 #1（高伤死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction")
+            .Confirm("protraction", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5", "p5_11131_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 追踪射线 #1（致命死刑交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+        plan.OnMechanic("p5", "p5_11288_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 一运怒震（连击跑位开疾风怒涛之计）")
+            .UseCommand("mit.party.expedient")
+            .Confirm("expedient", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5", "p5_11092_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 一运尾段寒风之啸（致命AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p5", "p5_11130_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 引爆吸附式炸弹 #2（死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction")
+            .Confirm("protraction", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p5", "p5_11131_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 追踪射线 #2（致命死刑交深谋远虑之策）")
+            .UseCommand("mit.ally.excogitation");
+    }
+}

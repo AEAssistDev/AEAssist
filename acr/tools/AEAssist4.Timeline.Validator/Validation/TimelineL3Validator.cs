@@ -73,6 +73,36 @@ public static class TimelineL3Validator
             ["mit.self.dark_mind"] = (60_000, 10_000, "self", ["TankBuster", "Raidwide"], ["Magical"], null, null, 1),
             ["mit.self.camouflage"] = (90_000, 20_000, "self", ["TankBuster"], ["Physical"], null, null, 1),
             ["mit.self.bulwark"] = (90_000, 10_000, "self", ["TankBuster"], ["Physical"], null, null, 1),
+            // Dark Knight
+            ["mit.party.dark_missionary"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], ["Magical"], null, null, 1),
+            ["mit.self.blackest_night"] = (15_000, 7_000, "self", ["TankBuster"], [], null, "drk-tbn", 1),
+            ["mit.ally.blackest_night"] = (15_000, 7_000, "ally", ["TankBuster"], [], null, "drk-tbn", 1),
+            ["mit.self.oblation"] = (60_000, 10_000, "self", ["TankBuster"], [], null, "drk-oblation", 2),
+            ["mit.ally.oblation"] = (60_000, 10_000, "ally", ["TankBuster"], [], null, "drk-oblation", 2),
+            ["mit.self.shadow_wall"] = (120_000, 15_000, "self", ["TankBuster"], [], null, null, 1),
+            ["mit.self.living_dead"] = (300_000, 10_000, "self", ["TankBuster"], [], null, null, 1),
+            // Gunbreaker
+            ["mit.party.heart_of_light"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], ["Magical"], null, null, 1),
+            ["mit.self.heart_of_corundum"] = (25_000, 8_000, "self", ["TankBuster"], [], null, "gnb-hoc", 1),
+            ["mit.ally.heart_of_corundum"] = (25_000, 8_000, "ally", ["TankBuster"], [], null, "gnb-hoc", 1),
+            ["mit.self.aurora"] = (60_000, 18_000, "self", ["TankBuster"], [], null, "gnb-aurora", 2),
+            ["mit.ally.aurora"] = (60_000, 18_000, "ally", ["TankBuster"], [], null, "gnb-aurora", 2),
+            ["mit.self.nebula"] = (120_000, 15_000, "self", ["TankBuster"], [], null, null, 1),
+            ["mit.self.superbolide"] = (360_000, 10_000, "self", ["TankBuster"], [], null, null, 1),
+            // Dancer
+            ["mit.party.shield_samba"] = (90_000, 15_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], "ranged-party-mit", null, 1),
+            ["mit.party.curing_waltz"] = (60_000, 1_000, "party", ["MultiHit", "Bleed", "Raidwide", "Stack"], [], null, null, 1),
+            ["mit.party.improvisation"] = (120_000, 15_000, "party", ["Bleed", "MultiHit", "Raidwide"], [], null, null, 1),
+            // Melee
+            ["mit.party.mantra"] = (90_000, 15_000, "party", ["Bleed", "MultiHit", "Raidwide", "Stack"], [], null, null, 1),
+            ["mit.self.riddle_of_earth"] = (120_000, 10_000, "self", ["TankBuster", "Raidwide", "MultiHit", "Stack", "Spread"], [], null, null, 1),
+            ["mit.self.shade_shift"] = (120_000, 20_000, "self", ["TankBuster", "Raidwide", "MultiHit", "Stack", "Spread"], [], null, null, 1),
+            ["mit.self.arcane_crest"] = (30_000, 5_000, "self", ["Raidwide", "MultiHit", "Stack", "Spread", "TankBuster"], [], null, null, 1),
+            // Caster
+            ["mit.party.magick_barrier"] = (120_000, 10_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], ["Magical"], null, null, 1),
+            ["mit.self.radiant_aegis"] = (60_000, 30_000, "self", ["TankBuster", "Raidwide", "MultiHit", "Stack", "Spread"], [], null, null, 2),
+            ["mit.party.tempera_grassa"] = (120_000, 10_000, "party", ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"], [], null, "pct-tempera", 1),
+            ["mit.self.tempera_coat"] = (120_000, 10_000, "self", ["TankBuster", "Raidwide", "MultiHit", "Stack", "Spread"], [], null, "pct-tempera", 1),
         };
 
     /// <summary>查询给定命令的已知冷却时间（毫秒）。</summary>
@@ -1017,14 +1047,25 @@ public static class TimelineL3Validator
         {
             "ai.bard" => "bard",
             "ai.mch" => "machinist",
+            "ai.dnc" => "dancer",
             "ai.war" => "warrior",
             "ai.pld" => "paladin",
+            "ai.drk" => "darkknight",
+            "ai.gnb" => "gunbreaker",
             "ai.whm" => "whitemage",
             "ai.sch" => "scholar",
             "ai.ast" => "astrologian",
             "ai.sge" => "sage",
             "ai.blm" => "blackmage",
+            "ai.smn" => "summoner",
+            "ai.rdm" => "redmage",
+            "ai.pct" => "pictomancer",
+            "ai.mnk" => "monk",
+            "ai.drg" => "dragoon",
+            "ai.nin" => "ninja",
             "ai.sam" => "samurai",
+            "ai.rpr" => "reaper",
+            "ai.vpr" => "viper",
             _ => null,
         };
 

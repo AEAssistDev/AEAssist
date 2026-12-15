@@ -1,8 +1,29 @@
-# 幻想龙诗绝境战（DSR）动态阶段回放
+# 幻想龙诗绝境战（DSR）动态阶段与 v2 蒸馏报告
 
-[副本轴](../encounters/ultimate/dsr.encounter.json) · [dsr 规格](../../tools/specs/ultimate/dsr.phases.json) · [样本与判据](../../tools/specs/ultimate/dsr.replay.json) · [复跑步骤](../../tools/README.md)
+当前基准：[副本轴](../encounters/ultimate/dsr.encounter.json) · [dsr 规格](../../tools/specs/ultimate/dsr.phases.json) · [样本与判据](../../tools/specs/ultimate/dsr.replay.json) · [复跑步骤](../../tools/README.md)
 
-9 个节点，723 个事件（21 个可跳过），59 个同步点。仍有 37 项时间不收敛、1 项实体映射待核查。
+## 重构前后对比（v1 基准 → v2 4 信号玩家响应蒸馏）
+
+| 指标 | 重构前（v1） | 重构后（v2） | 说明 |
+|---|---:|---:|---|
+| 阶段数 | 9 | 9 | `p1`–`p4`、`p4-end`、`p5`、`p5-end`、`p6`、`p7`（含 8 段 `untargetable` 停手窗） |
+| 保留事件数 | 723（21 可跳过） | 187（10 可跳过） | 4 信号玩家响应蒸馏剪枝率 74.1%（`keepActions` 保留入段/核心机制/狂暴读条 16 条） |
+| 同步点数 | 59 | 59 | 阶段边界与关键读条同步完整保留 |
+| `unknown_*` 未命名技能 | 32 | 0 | 4 信号蒸馏自动剔除全部未命名/无承伤读条 |
+| 击退分类 | 0 条 `Knockback` | 2 条 `Knockback` | `p1` `25577 神圣彗星` ×2 标 `knockback-immune-valid` |
+| 换坦标记（`"tank-swap"`） | 未区分 | 51 处真换坦死刑 | 严格限定 `MedianPlayerHitCount <= 2` 与 `TankHitOrDebuffRate` |
+| 实体 `targets[]` | 空（缺实体映射） | `[{ id: "boss", dataId: 12612, name: "尼德霍格" }]` | v2 分析补齐主目标 `12612` 实体映射 |
+| `unresolved` 未决项 | 38（37 时序 + 1 缺实体） | 14（均为 `unconverged-timing`） | 消除缺实体未决项，时序未决项减少 62.2% |
+| L1/L2 校验 | 通过 | `PASS`（0 Error, 0 Warning） | `validate --level=L2` 通过（`ScheduleHash: 2dd4d5ec24cb21d9`） |
+| 历史日志全量回放 | 36/36 + 216/216 | 36/36 + 216/216（252/252 PASS） | `replay-baselines.py dsr` 全路径通过（`tolerance=500ms`） |
+
+## 事件构成与 4 信号蒸馏摘要
+
+- **样本来源**：9 场 `training` 用于合成、15 场 `holdout` 检查、12 场 `confirmation` 复核（均为含玩家防御/减伤/挑衅退避/防击退施法流的 v2 缓存）。
+- **事件分布（共 187 条，10 条 `skippable`）**：`TankBuster` 122（含 51 处 `"tank-swap"`）、`Raidwide` 33、`MultiHit` 14、`Knockback` 2（`p1` `25577 神圣彗星` ×2，带 `"knockback-immune-valid"`）、`Mechanic` 16（经 `keepActions` 保留：`p1` `25555 苍穹之阵：雷枪`、`25569 苍穹之阵：圣杖`；`p2` `26381 堕天龙炎冲`、`29750 绝命怒嚎`；`p4` `25314 战女神之枪`；`p5` `27526 圣徒洗礼`、`27529 至天之阵：风枪`、`27538 至天之阵：死刻`、`27528 以太爆发`；`p6` `27960 冰结环` ×2、`27937 绝命怒嚎`；`p7` `28059 百京核爆剑` ×3、`28206 无尽顿悟剑`）。
+- **分段分布**：`p1` 21 条（10 同步点、2 停手窗）、`p2` 17 条（4 同步点）、`p3` 11 条（6 同步点、1 停手窗）、`p4` 9 条（3 同步点、1 停手窗）、`p4-end` 0 条（1 同步点、1 停手窗）、`p5` 21 条（9 同步点、2 停手窗）、`p5-end` 2 条（1 同步点、1 停手窗）、`p6` 33 条（17 同步点、3 停手窗）、`p7` 73 条（8 同步点）。
+
+## 动态阶段回放与备用锚点
 
 按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。 每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。
 

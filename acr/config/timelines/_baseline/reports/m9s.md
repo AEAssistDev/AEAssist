@@ -1,8 +1,22 @@
-# 阿卡狄亚零式登天斗技场 重量级1（M9S）动态阶段回放
+# 阿卡狄亚零式登天斗技场 重量级1（M9S）动态阶段与 v2 蒸馏报告
 
-[副本轴](../encounters/savage/m9s.encounter.json) · [m9s 规格](../../tools/specs/savage/m9s.phases.json) · [样本与判据](../../tools/specs/savage/m9s.replay.json) · [复跑步骤](../../tools/README.md)
+当前基准：[副本轴](../encounters/savage/m9s.encounter.json) · [m9s 规格](../../tools/specs/savage/m9s.phases.json) · [样本与判据](../../tools/specs/savage/m9s.replay.json) · [复跑步骤](../../tools/README.md)
 
-4 个节点，351 个事件（11 个可跳过），35 个同步点。仍有 14 项时间不收敛、1 项实体映射待核查。
+## 重构前后对比（v1 基准 → v2 玩家响应蒸馏）
+
+| 指标 | 重构前（v1） | 重构后（v2） | 说明 |
+|---|---:|---:|---|
+| 阶段数 | 4（`p1`–`p4`） | 4（`p1`–`p4`） | `p1` 方形擂台 → `p2` 棺材匠 → `p3` 圆形擂台 → `p4` 掉落终盘 |
+| 保留事件数 | 351（11 可跳过） | 73（4 可跳过） | 4 信号玩家响应蒸馏剔除无承伤/可躲避读条（剪枝率 79.2%） |
+| 同步点数 | 35 | 35 | 各阶段核心读条锚点保持不变 |
+| 事件类别分布 | `Mechanic` 307 / `Raidwide` 20 / `TankBuster` 12 / `MultiHit` 12 | `TankBuster` 49 / `Raidwide` 17 / `MultiHit` 7 / `Knockback` 0 / `Mechanic` 0 | 含 `tank-swap` 1 处（`p1` `48039`）、`hits:*` 40 处 |
+| `unknown_*` 未命名技能 | 11（`45874` / `45900`） | 0 | 0 伤地板/判定事件已由 4 信号蒸馏过滤 |
+| 实体 `targets[]` | 空（`missing-data-id-19167`） | `[{ id: "boss", dataId: 19167, name: "Vamp Fatale" }]` | v2 分析补齐 Boss 实体映射 |
+| `unresolved` 未决项 | 15（14 项时间不收敛 + 1 项缺实体） | 8（4 项 `48039` 平砍 + 4 项 `45977`–`45979` 血棘鞭打） | 消除 `missing-data-id-19167` 与全部 9 项 `月之半相` 不收敛 |
+| L1/L2 校验 | 通过 | `PASS`（0 Error, 0 Warning） | `validate --level=L2` 通过（`ScheduleHash: ac125c548cd074db`） |
+| 历史日志回放 | 正常 40/40 · 屏蔽首读条 120/120 | 正常 40/40（9/9 · 15/15 · 16/16）· 屏蔽首读条 120/120 | 100% PASS（tolerance = 500 ms） |
+
+4 个阶段节点，73 个蒸馏事件（4 个可跳过），35 个同步点，8 项时间不收敛。
 
 棺匠段合并本体和小怪的可选中窗口。两轮闭幕曲可能都读 45889，不以技能变体判轮次，改用首轮全场杀伤与后段掉落定位。 每场按实测边界切段，备用读条按相对时距中位数校时。
 

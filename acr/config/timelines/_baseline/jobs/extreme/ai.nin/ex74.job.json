@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.nin",
+  "id": "ninja-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 忍者 (ai.nin)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 11 allowed burst windows (120s/60s cycle) and 1 downtime hold across p1-p5 without overlapping untargetable intervals.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/ninja.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 7 confirmed mitigation/utility watches across p1, p3, and p5: util.anti_kb (arms-length) on p1 knockback; mit.party.feint (feint) on Physical Lethal/High mechanics in p1/p3/p5; mit.self.shade_shift (shade-shift) on Lethal/High raidwides in p3/p5.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/ninja.json",
+        "Output/Release/ACR/NinjaAI/timeline-api.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Medium Knockback '超增压抽雾' (p1@33999ms) occurs 19s after '超增压急行' while Arm's Length (120s CD) is on cooldown.",
+      "currentDefault": "Left uncovered; handle knockback positioning manually."
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-high-severity",
+      "detail": "Medium Knockback '雷转质射线' (p3@7293ms) occurs ~86s after p1 Arm's Length (120s CD).",
+      "currentDefault": "Left uncovered; handle knockback positioning manually."
+    },
+    {
+      "id": "uncovered-p4_45707_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '脱轨捶打' (p4@9047ms) occurs while Feint (from p3_45645_1) and Shade Shift (from p3_45699_1) are on cooldown.",
+      "currentDefault": "Left uncovered; rely on healer/tank party mitigation."
+    },
+    {
+      "id": "uncovered-p5_45706_2",
+      "kind": "uncovered-high-severity",
+      "detail": "High/Lethal TankBusters '脱轨捶打' (p5@83985ms, p5@87905ms) and '雷电爆发' (p5@56730ms, Magical) have Feint on cooldown or incompatible damageType.",
+      "currentDefault": "Left uncovered; tank invuln / healer mitigation."
+    }
+  ]
+}

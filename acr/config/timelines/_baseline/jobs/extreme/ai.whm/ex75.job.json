@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.whm",
+  "id": "whitemage-ex75",
+  "title": "恩欧歼殛战 · 白魔法师 (ai.whm)",
+  "territoryId": 1362,
+  "encounterId": "ex75",
+  "encounterHash": "472a098cea8f5a28",
+  "scripts": [
+    "scripts/ex75/P01_P1.cs",
+    "scripts/ex75/P02_P2.cs",
+    "scripts/ex75/P03_P3.cs",
+    "scripts/ex75/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 5 burst windows (0 minor) aligned with 2-minute raid buffs across p1-p4 (cycle=120000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 23 mitigation watches across 4 phases with verified actionKey confirmations and shortest-path CD validation.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "acr/config/job-profiles/whitemage.json",
+        "acr/config/timelines/_baseline/guides/ai.whm.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase-scoped C# scripts covering p1-p4 with zero lambdas/closures/LINQ.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json",
+        "acr/config/job-profiles/whitemage.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_50035_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '集束波动' (p1@123269ms) occurs 5.2s before Lethal '深度冻结' and 13.4s before Lethal '流星雨'; party mitigations are reserved for the Lethal pair.",
+      "currentDefault": "Left uncovered; rely on co-healer mitigation and immediate AoE healing."
+    },
+    {
+      "id": "uncovered-p3_50048_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High MultiHit '零次元' (p3@99527ms) occurs 10.8s after Lethal '回归重波动' and 19.6s before High '核心熔毁' while party mitigations are on cooldown.",
+      "currentDefault": "Left uncovered; rely on co-healer mitigation and reactive AoE healing."
+    },
+    {
+      "id": "uncovered-p3_50042_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High MultiHit '核心熔毁' (p3@119157ms) occurs 30.5s after Lethal '回归重波动' (plenary) while party mitigations are on cooldown.",
+      "currentDefault": "Left uncovered; rely on co-healer mitigation and GCD/Lily AoE healing."
+    },
+    {
+      "id": "uncovered-p3_50006_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High MultiHit '爆炸' (p3@147760ms) occurs 17.8s before High '至高无上' while party mitigations are on cooldown.",
+      "currentDefault": "Left uncovered; rely on co-healer mitigation and GCD/Lily AoE healing."
+    },
+    {
+      "id": "uncovered-p3_50006_2",
+      "kind": "uncovered-high-severity",
+      "detail": "High MultiHit '爆炸' (p3@154482ms) occurs 11.1s before High '至高无上' while party mitigations are on cooldown.",
+      "currentDefault": "Left uncovered; rely on co-healer mitigation and GCD/Lily AoE healing."
+    }
+  ]
+}

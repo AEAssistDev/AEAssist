@@ -1,0 +1,29 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.Bard;
+
+public sealed class P03_P2Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2");
+
+        plan.AllowBurstWindow("p2", 46_417, 66_417);
+        plan.AllowBurstWindow("p2", 166_417, 168_746);
+
+        plan.OnMechanic("p2_47804_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 遗弃末世（神凯夫卡开场致命AOE交行吟）")
+            .UseCommand("mit.party.troubadour")
+            .Confirm("troubadour", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p2_47808_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 咏唱危机·驱动 #1（三连击混合高伤交大地神增疗）")
+            .UseCommand("mit.party.natures_minne")
+            .Confirm("natures-minne", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p2_47805_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 制裁之光（机制连段后致命AOE交行吟）")
+            .UseCommand("mit.party.troubadour")
+            .Confirm("troubadour", timeoutMs: 4000, phaseBound: true);
+    }
+}

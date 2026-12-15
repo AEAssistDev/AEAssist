@@ -1,0 +1,47 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Tea.Warrior;
+
+public sealed class P02_P2Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2");
+
+        plan.AllowBurstWindow("p2", 32805, 40805);
+        plan.AllowBurstWindow("p2", 92805, 107805);
+
+        plan.OnMechanic("p2_18487_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 光子炮（致命分摊激光交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_18497_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P2 冲击雷（首轮水雷死刑开原初的勇猛）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_18514_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 地雷爆炸（踩雷死刑开复仇）")
+            .UseCommand("mit.self.vengeance")
+            .Confirm("vengeance", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_18497_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P2 冲击雷（二轮死刑给搭档原初的闪光）")
+            .UseCommand("mit.ally.nascent_flash")
+            .Confirm("nascent-flash", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_18882_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 龙卷风（高伤全团AOE交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_18497_3", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P2 冲击雷（三轮水雷死刑开原初的勇猛）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_18503_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 双重火箭飞拳（致命死刑开铁壁）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p2_18503_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P2 双重火箭飞拳（致命死刑补原初的勇猛）")
+            .UseCommand("mit.self.bloodwhetting")
+            .Confirm("raw-intuition", timeoutMs: 4000, phaseBound: true);
+    }
+}

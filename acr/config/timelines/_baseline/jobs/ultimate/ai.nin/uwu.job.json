@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.nin",
+  "id": "ninja-uwu",
+  "title": "究极神兵绝境战 · 忍者 (ai.nin)",
+  "territoryId": 777,
+  "encounterId": "uwu",
+  "encounterHash": "f1b00b5d159c3f2b",
+  "scripts": [
+    "scripts/uwu/P01_P1.cs",
+    "scripts/uwu/P02_P2.cs",
+    "scripts/uwu/P03_P3.cs",
+    "scripts/uwu/P04_EarthEnd.cs",
+    "scripts/uwu/P05_P4.cs",
+    "scripts/uwu/P06_P5.cs",
+    "scripts/uwu/P07_P6.cs",
+    "scripts/uwu/P08_P7.cs",
+    "scripts/uwu/P09_P8Roulette.cs",
+    "scripts/uwu/P12_P9Enrage.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-timeline",
+      "claim": "UWU Ninja job timeline covering P1-P9 with 120s/60s burst holds across downtime, Physical-only 90s Feint, 120s Shade Shift, Arm's Length knockbacks, and P8 unordered primal roulette flag guard.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json",
+        "acr/config/job-profiles/ninja.json",
+        "Output/Release/ACR/NinjaAI/timeline-api.md"
+      ]
+    }
+  ]
+}

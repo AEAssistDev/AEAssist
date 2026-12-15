@@ -1,0 +1,65 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.M12S.Gunbreaker;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1");
+
+        plan.AllowBurstWindow("p1", 5000, 20000);
+        plan.AllowBurstWindow("p1", 65000, 73000);
+        plan.AllowBurstWindow("p1", 125000, 140000);
+        plan.AllowBurstWindow("p1", 185000, 193000);
+
+        plan.OnMechanic("p1_46295_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("补天之手 (全屏魔法/致死) · 雪仇团减")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46230_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("致命灾变 (死刑魔法/高伤) · 大星云减伤")
+            .UseCommand("mit.self.nebula")
+            .Confirm("nebula", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46230_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("致命灾变 (死刑魔法/高伤) · 极光续命")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46232_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("致命灾变 (死刑魔法/致死) · 刚玉之心")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46254_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("细胞轰炸 (全屏魔法/致死) · 雪仇团减")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46294_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("脏腑爆裂 (死刑魔法/致死) · 铁壁减伤")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46294_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("脏腑爆裂 (死刑魔法/致死) · 刚玉之心")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46295_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("补天之手 (全屏魔法/致死) · 光之心魔法团减")
+            .UseCommand("mit.party.heart_of_light")
+            .Confirm("heart-of-light", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46260_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("细胞爆炸 (死刑魔法/高伤) · 刚玉之心")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46260_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("细胞爆炸 (死刑魔法/高伤) · 极光续命")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46260_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("细胞爆炸 (死刑魔法/高伤) · 大星云减伤")
+            .UseCommand("mit.self.nebula")
+            .Confirm("nebula", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p1_46291_10", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("攻击 (死刑魔法/中伤) · 刚玉之心")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+    }
+}

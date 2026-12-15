@@ -1,0 +1,130 @@
+{
+  "acrId": "ai.drk",
+  "jobName": "DarkKnight",
+  "role": "Tank",
+  "burstProfile": {
+    "cycleMs": 120000,
+    "minorCycleMs": 60000,
+    "windowDurationMs": 15000,
+    "openerOffsetMs": 5000,
+    "minUptimeBeforeDowntimeMs": 8000,
+    "potionCooldownMs": 270000,
+    "potionPreferredMinutes": [0, 6]
+  },
+  "mitigationProfile": [
+    {
+      "command": "mit.party.reprisal",
+      "actionKey": "reprisal",
+      "cooldownMs": 60000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "priority": 10
+    },
+    {
+      "command": "mit.party.dark_missionary",
+      "actionKey": "dark-missionary",
+      "cooldownMs": 90000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "Bleed", "Stack", "Spread"],
+      "effectiveDamageTypes": ["Magical"],
+      "priority": 9
+    },
+    {
+      "command": "mit.self.blackest_night",
+      "actionKey": "the-blackest-night",
+      "cooldownMs": 15000,
+      "durationMs": 7000,
+      "leadMs": 2000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 10
+    },
+    {
+      "command": "mit.self.oblation",
+      "actionKey": "oblation",
+      "cooldownMs": 60000,
+      "charges": 2,
+      "durationMs": 10000,
+      "leadMs": 2500,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 8
+    },
+    {
+      "command": "mit.self.dark_mind",
+      "actionKey": "dark-mind",
+      "cooldownMs": 60000,
+      "durationMs": 10000,
+      "leadMs": 2500,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster", "Raidwide"],
+      "effectiveDamageTypes": ["Magical"],
+      "priority": 8
+    },
+    {
+      "command": "mit.self.rampart",
+      "actionKey": "rampart",
+      "cooldownMs": 90000,
+      "durationMs": 20000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 7
+    },
+    {
+      "command": "mit.self.shadow_wall",
+      "actionKey": "shadow-wall",
+      "cooldownMs": 120000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 6
+    },
+    {
+      "command": "mit.self.living_dead",
+      "actionKey": "living-dead",
+      "cooldownMs": 300000,
+      "durationMs": 10000,
+      "leadMs": 2000,
+      "scope": "self",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 3
+    },
+    {
+      "command": "mit.ally.blackest_night",
+      "actionKey": "the-blackest-night",
+      "cooldownMs": 15000,
+      "durationMs": 7000,
+      "leadMs": 2000,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 5
+    },
+    {
+      "command": "mit.ally.oblation",
+      "actionKey": "oblation",
+      "cooldownMs": 60000,
+      "charges": 2,
+      "durationMs": 10000,
+      "leadMs": 2500,
+      "scope": "ally",
+      "effectiveAgainst": ["TankBuster"],
+      "priority": 4
+    },
+    {
+      "command": "util.anti_kb",
+      "actionKey": "arms-length",
+      "cooldownMs": 120000,
+      "durationMs": 6000,
+      "leadMs": 2500,
+      "scope": "self",
+      "effectiveAgainst": ["Knockback"],
+      "priority": 10
+    }
+  ]
+}

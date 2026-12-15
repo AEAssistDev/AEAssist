@@ -1,0 +1,37 @@
+{
+  "acrId": "ai.drg",
+  "jobName": "Dragoon",
+  "role": "Melee",
+  "burstProfile": {
+    "cycleMs": 120000,
+    "minorCycleMs": 60000,
+    "windowDurationMs": 20000,
+    "openerOffsetMs": 5000,
+    "minUptimeBeforeDowntimeMs": 10000,
+    "potionCooldownMs": 270000,
+    "potionPreferredMinutes": [0, 6]
+  },
+  "mitigationProfile": [
+    {
+      "command": "mit.party.feint",
+      "actionKey": "feint",
+      "cooldownMs": 90000,
+      "durationMs": 15000,
+      "leadMs": 3000,
+      "scope": "party",
+      "effectiveAgainst": ["Raidwide", "MultiHit", "TankBuster", "Stack", "Spread"],
+      "effectiveDamageTypes": ["Physical"],
+      "priority": 9
+    },
+    {
+      "command": "util.anti_kb",
+      "actionKey": "arms-length",
+      "cooldownMs": 120000,
+      "durationMs": 6000,
+      "leadMs": 2500,
+      "scope": "self",
+      "effectiveAgainst": ["Knockback"],
+      "priority": 10
+    }
+  ]
+}

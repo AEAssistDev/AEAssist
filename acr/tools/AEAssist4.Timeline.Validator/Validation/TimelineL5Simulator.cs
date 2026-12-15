@@ -518,9 +518,20 @@ public static class TimelineL5Simulator
 
     private static List<ExpectedBurstWindow> BuildExpectedBurstWindows(TimelineCompiledJobPlan jobPlan)
     {
+        if (jobPlan.PhaseBurstWindows.Count > 0)
+        {
+            var phased = new List<ExpectedBurstWindow>(jobPlan.PhaseBurstWindows.Count);
+            foreach (var bw in jobPlan.PhaseBurstWindows)
+            {
+                var phaseId = string.IsNullOrWhiteSpace(bw.PhaseId) || bw.PhaseId == "*" ? null : bw.PhaseId;
+                phased.Add(new ExpectedBurstWindow(phaseId, bw.StartMs, bw.EndMs, bw.Mode == TimelineBurstMode.Allowed));
+            }
+            return phased;
+        }
+
         var result = new List<ExpectedBurstWindow>(jobPlan.ProjectedBurstWindows.Count);
         foreach (var bw in jobPlan.ProjectedBurstWindows)
-            result.Add(new ExpectedBurstWindow(bw.StartMs, bw.EndMs, bw.Mode == TimelineBurstMode.Allowed));
+            result.Add(new ExpectedBurstWindow(null, bw.StartMs, bw.EndMs, bw.Mode == TimelineBurstMode.Allowed));
         return result;
     }
 
@@ -543,7 +554,7 @@ public static class TimelineL5Simulator
                         watch.ResolvedEventId ?? $"mech#{watch.Index}",
                         phaseId,
                         trig,
-                        Math.Max(trig, watch.EventImpactMs ?? (trig + watch.WindowMs)),
+                        trig + Math.Max(0L, watch.WindowMs),
                         watch.CommandName!));
                     break;
 
@@ -629,24 +640,40 @@ public static class TimelineL5Simulator
             if (win.EndMs - win.StartMs < 1_500)
                 continue;
 
-            var checkStart = win.StartMs + 600;
-            var checkEnd = Math.Min(win.EndMs - 400, traj.SimDurationMs);
-            if (checkEnd <= checkStart)
-                continue;
+            var matchingVisits = win.PhaseId is null
+                ? [new PhaseVisitRecord("global", 0, traj.SimDurationMs)]
+                : result.PhaseVisits.Where(v => string.Equals(v.PhaseId, win.PhaseId, StringComparison.Ordinal)).ToList();
 
-            var sample = result.BurstSamples.FirstOrDefault(s => s.ElapsedMs >= checkStart && s.ElapsedMs <= checkEnd);
-            if (sample == default && result.BurstSamples.All(s => s.ElapsedMs < checkStart))
-                continue;
-
-            var expectedDisabled = !win.Allowed;
-            if (sample.BurstDisabled != expectedDisabled)
+            foreach (var visit in matchingVisits)
             {
-                findings.Add(new ValidationFinding(
-                    ValidationLevel.L5,
-                    ValidationSeverity.Error,
-                    "L5-BURST-CONTROL-VIOLATED",
-                    $"Trajectory '{traj.Name}': burst window [{win.StartMs},{win.EndMs}) mode={(win.Allowed ? "allowed" : "forbidden")} expected BurstDisabled={expectedDisabled} at {sample.ElapsedMs}ms, observed {sample.BurstDisabled}.",
-                    origin));
+                if (visit.MaxElapsedMs <= win.StartMs || visit.EntryOffsetMs >= win.EndMs)
+                    continue;
+
+                var visitEndWorldMs = visit.EnterWorldMs + Math.Max(0, visit.MaxElapsedMs - visit.EntryOffsetMs);
+                var winStartWorldMs = visit.EnterWorldMs + Math.Max(0, win.StartMs - visit.EntryOffsetMs);
+                var winEndWorldMs = Math.Min(visitEndWorldMs, visit.EnterWorldMs + Math.Max(0, win.EndMs - visit.EntryOffsetMs));
+                if (winEndWorldMs - winStartWorldMs < 1_500)
+                    continue;
+
+                var checkStart = winStartWorldMs + 600;
+                var checkEnd = Math.Min(winEndWorldMs - 400, traj.SimDurationMs);
+                if (checkEnd <= checkStart)
+                    continue;
+
+                var sample = result.BurstSamples.FirstOrDefault(s => s.ElapsedMs >= checkStart && s.ElapsedMs <= checkEnd);
+                if (sample == default && result.BurstSamples.All(s => s.ElapsedMs < checkStart))
+                    continue;
+
+                var expectedDisabled = !win.Allowed;
+                if (sample.BurstDisabled != expectedDisabled)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-BURST-CONTROL-VIOLATED",
+                        $"Trajectory '{traj.Name}': burst window [{win.StartMs},{win.EndMs}) in phase '{win.PhaseId ?? "global"}' mode={(win.Allowed ? "allowed" : "forbidden")} expected BurstDisabled={expectedDisabled} at {sample.ElapsedMs}ms, observed {sample.BurstDisabled}.",
+                        origin));
+                }
             }
         }
     }
@@ -935,7 +962,7 @@ public static class TimelineL5Simulator
         long PerturbMs,
         Dictionary<string, int> BranchChoiceByPhase);
 
-    private sealed record ExpectedBurstWindow(long StartMs, long EndMs, bool Allowed);
+    private sealed record ExpectedBurstWindow(string? PhaseId, long StartMs, long EndMs, bool Allowed);
 
     private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command);
 

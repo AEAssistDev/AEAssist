@@ -1,0 +1,52 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Monk;
+
+public sealed class P05_P3Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+
+        plan.AllowBurstWindow("p3", 32347, 40347);
+        plan.HoldBurstWindow("p3", 92347, 112517);
+        plan.AllowBurstWindow("p3", 112517, 132517);
+        plan.AllowBurstWindow("p3", 212347, 220347);
+        plan.AllowBurstWindow("p3", 232517, 245585);
+
+        plan.OnMechanic("p3_9941_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 夷为平地 #1（开场致命死刑开金刚极意自保）")
+            .UseCommand("mit.self.riddle_of_earth");
+
+        plan.OnMechanic("p3_9941_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 夷为平地 #2（进军前致命物理死刑交牵制）")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9942_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆 #1（进军落地致命AOE交真言增疗）")
+            .UseCommand("mit.party.mantra");
+
+        plan.OnMechanic("p3_9940_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 核爆吐息 #3（黑炎后高伤死刑开金刚极意自保）")
+            .UseCommand("mit.self.riddle_of_earth");
+
+        plan.OnMechanic("p3_9941_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 夷为平地 #3（黑炎后致命物理死刑交牵制）")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9912_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 天崩地裂（天地不可选中期间致命AOE交真言增疗）")
+            .UseCommand("mit.party.mantra");
+
+        plan.OnMechanic("p3_9941_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 夷为平地 #4（群龙前致命物理死刑交牵制）")
+            .UseCommand("mit.party.feint")
+            .Confirm("feint", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3_9940_6", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 核爆吐息 #6（群龙后死刑开金刚极意自保）")
+            .UseCommand("mit.self.riddle_of_earth");
+    }
+}

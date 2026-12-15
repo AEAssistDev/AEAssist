@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-fru",
+  "title": "光暗未来绝境战 · 舞者 (ai.dnc)",
+  "territoryId": 1238,
+  "encounterId": "fru",
+  "encounterHash": "e47bc3a6d6a1190c",
+  "scripts": [
+    "scripts/fru/P01_P1.cs",
+    "scripts/fru/P02_P2.cs",
+    "scripts/fru/P03_P3.cs",
+    "scripts/fru/P04_P4.cs",
+    "scripts/fru/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 20 allowed burst windows and 2 downtime holds across P1-P5 (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/fru.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled P1-P5 mitigation watches (Shield Samba, Curing Waltz, Arm's Length) covering P3 Ultimate Relativity, Shockwave Pulsar #1, and Memory's End with zero L3/L5 conflicts.",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "Output/Release/ACR/DancerAI/timeline-api.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/fru.encounter.json"
+      ],
+      "metrics": null
+    }
+  ]
+}

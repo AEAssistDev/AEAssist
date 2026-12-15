@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.gnb",
+  "id": "gunbreaker-top",
+  "title": "欧米茄绝境验证战 · 绝枪战士 (ai.gnb)",
+  "territoryId": 1122,
+  "encounterId": "top",
+  "encounterHash": "29a5d731e61be709",
+  "scripts": [
+    "scripts/top/P01_P1.cs",
+    "scripts/top/P02_P2.cs",
+    "scripts/top/P03_P2End.cs",
+    "scripts/top/P04_P3.cs",
+    "scripts/top/P05_P4.cs",
+    "scripts/top/P06_P5.cs",
+    "scripts/top/P07_P6.cs",
+    "scripts/top/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "TOP Gunbreaker P1-P6 schedule with 60s Reprisal / 90s Heart of Light / 90s Rampart / 120s Nebula / 90s Camouflage (Physical only) / 25s Heart of Stone / 60s(2) Aurora / 360s Superbolide cooldown reachability.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json",
+        "acr/config/job-profiles/gunbreaker.json"
+      ]
+    }
+  ]
+}

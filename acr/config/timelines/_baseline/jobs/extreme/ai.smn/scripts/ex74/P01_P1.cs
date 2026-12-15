@@ -1,0 +1,24 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ex74.Summoner;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1");
+
+        plan.AllowBurstWindow("p1", 5000, 23000);
+        plan.AllowBurstWindow("p1", 65000, 67148);
+
+        plan.OnMechanic("p1_45670_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("超增压急行 (击退/物理) - 沉稳咏唱防击退")
+            .UseCommand("util.anti_kb")
+            .Confirm("surecast", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p1_45680_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("无控急行 (全屏AOE/致命物理) - 守护之光自保")
+            .UseCommand("mit.self.radiant_aegis")
+            .Confirm("radiant-aegis", timeoutMs: 4000, phaseBound: true);
+    }
+}

@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.ast",
+  "id": "astrologian-top",
+  "title": "欧米茄绝境验证战 · 占星术士 (ai.ast)",
+  "territoryId": 1122,
+  "encounterId": "top",
+  "encounterHash": "29a5d731e61be709",
+  "scripts": [
+    "scripts/top/P01_P1.cs",
+    "scripts/top/P02_P2.cs",
+    "scripts/top/P03_P2End.cs",
+    "scripts/top/P04_P3.cs",
+    "scripts/top/P05_P4.cs",
+    "scripts/top/P06_P5.cs",
+    "scripts/top/P07_P6.cs",
+    "scripts/top/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "TOP Astrologian P1-P6 timeline covering raidwides, multi-hits, and tankbusters with 60s Collective Unconscious / Exaltation, 120s Neutral Sect, 180s Macrocosmos, and 2-charge 30s Celestial Intersection.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json",
+        "acr/config/job-profiles/astrologian.json"
+      ]
+    }
+  ]
+}

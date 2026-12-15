@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rdm",
+  "id": "redmage-fru",
+  "title": "光暗未来绝境战 · 赤魔法师 (ai.rdm)",
+  "territoryId": 1238,
+  "encounterId": "fru",
+  "encounterHash": "e47bc3a6d6a1190c",
+  "scripts": [
+    "scripts/fru/P01_P1.cs",
+    "scripts/fru/P02_P2.cs",
+    "scripts/fru/P03_P3.cs",
+    "scripts/fru/P04_P4.cs",
+    "scripts/fru/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 20 allowed burst windows and 2 downtime holds across P1-P5 (120s/60s Red Mage cycle, holding through P2 Absolute Zero intermission and P4 Time Crystallization).",
+      "sources": [
+        "acr/config/job-profiles/redmage.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/fru.encounter.json"
+      ]
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 15 mitigation watches across P1-P5 (90s Addle, 120s Magick Barrier, 120s Surecast) with confirm gates; moved P5 Addle/Magick Barrier from Physical Fulgent Blade to Magical Pandora's Box and Akh Morn.",
+      "sources": [
+        "acr/config/job-profiles/redmage.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/fru.encounter.json"
+      ]
+    }
+  ]
+}

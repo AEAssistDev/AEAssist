@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pct",
+  "id": "pictomancer-top",
+  "title": "欧米茄绝境验证战 · 绘灵法师 (ai.pct)",
+  "territoryId": 1122,
+  "encounterId": "top",
+  "encounterHash": "29a5d731e61be709",
+  "scripts": [
+    "scripts/top/P01_P1.cs",
+    "scripts/top/P02_P2.cs",
+    "scripts/top/P03_P2End.cs",
+    "scripts/top/P04_P3.cs",
+    "scripts/top/P05_P4.cs",
+    "scripts/top/P06_P5.cs",
+    "scripts/top/P07_P6.cs",
+    "scripts/top/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "encounter-reference",
+      "claim": "Aligned to top.encounter.json (territoryId=1122, encounterHash=29a5d731e61be709) across 8 phase scripts covering 10 phases.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/top.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "profile-and-api",
+      "claim": "Built for ai.pct using PictomancerAI timeline-api and pictomancer.json profile (Addle 90s + Tempera Grassa 120s).",
+      "sources": [
+        "acr/config/job-profiles/pictomancer.json",
+        "Output/Release/ACR/PictomancerAI/timeline-api.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": []
+}

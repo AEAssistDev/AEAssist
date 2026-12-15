@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.vpr",
+  "id": "viper-ex75",
+  "title": "恩欧歼殛战 · 蝰蛇剑士 (ai.vpr)",
+  "territoryId": 1362,
+  "encounterId": "ex75",
+  "encounterHash": "472a098cea8f5a28",
+  "scripts": [
+    "scripts/ex75/P01_P1.cs",
+    "scripts/ex75/P02_P2.cs",
+    "scripts/ex75/P03_P3.cs",
+    "scripts/ex75/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 10 allowed burst windows (120s major / 60s minor cycle) and 2 untargetable downtime holds across P1-P4 with zero downtime overlap.",
+      "sources": [
+        "acr/config/job-profiles/viper.json",
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json"
+      ]
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "All ex75 Raidwide/MultiHit/TankBuster mechanics are Magical and there are no Knockback mechanics, so Physical-only Feint and Arm's Length are omitted under L3 damage-type rules.",
+      "sources": [
+        "acr/config/job-profiles/viper.json",
+        "acr/config/timelines/_baseline/encounters/extreme/ex75.encounter.json"
+      ]
+    }
+  ]
+}

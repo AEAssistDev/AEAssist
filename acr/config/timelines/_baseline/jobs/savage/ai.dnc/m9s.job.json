@@ -1,0 +1,95 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 舞者 (ai.dnc)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 8 burst windows (3 minor) and 0 downtime holds (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/dancer.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 11 mitigation watch(es) across 4 phase(s) with shortest-path CD & exclusivity verification.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/dancer.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Generated 4 phase script(s) covering 4 phase(s).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/dancer.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p3_45933_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '全场杀伤' (p3@153900ms); mit.party.improvisation omitted due to 0.3s CD margin and ACR auto-improvisation.",
+      "currentDefault": "Handled by DancerAI auto-improvisation or co-healer mitigation."
+    },
+    {
+      "id": "uncovered-p4_45956_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '魅亡之音' (p4@301400ms); mit.party.improvisation omitted due to ACR auto-improvisation cooldown overlap.",
+      "currentDefault": "Handled by DancerAI auto-improvisation or co-healer mitigation."
+    },
+    {
+      "id": "uncovered-p4_45985_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '血锁牢狱' (p4@449800ms); mit.party.improvisation omitted due to ACR auto-improvisation cooldown overlap.",
+      "currentDefault": "Handled by DancerAI auto-improvisation or co-healer mitigation."
+    },
+    {
+      "id": "uncovered-p3_45970_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u4EE5\u592A\u6D41\u5931\u0027 (p3@46994ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45956_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u9B45\u4EA1\u4E4B\u97F3\u0027 (p4@29152ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45933_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u5168\u573A\u6740\u4F24\u0027 (p4@81626ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45982_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u97F3\u901F\u6D41\u6563\u0027 (p4@119491ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p4_45983_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u97F3\u901F\u96C6\u805A\u0027 (p4@126579ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    }
+  ]
+}

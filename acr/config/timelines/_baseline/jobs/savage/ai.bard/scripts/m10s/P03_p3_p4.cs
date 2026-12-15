@@ -1,0 +1,101 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.M10S.Bard;
+
+public sealed class P03_p3_p4Script : ITimelineJobScript
+{
+    private const uint ArmysPaeonStatusId = 2218;
+    private const uint WaterPrisonDataId = 19292;
+
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3", "p4");
+
+        plan.DeclareFlag("delayPrison", true);
+        plan.DeclareFlag("burstObserved", false);
+        plan.DeclareFlag("prisonHoldArmed", false);
+
+        plan.AllowBurstWindow("p3", 55_497, 75_497);
+        plan.AllowBurstWindow("p4", 22_397, 42_397);
+        plan.AllowBurstWindow("p4", 142_397, 162_397);
+
+        plan.OnMechanic("p3", "p3_46521_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 斗志昂扬（双体开场全屏AOE交大地神增疗）")
+            .UseCommand("mit.party.natures_minne")
+            .Confirm("natures-minne", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3", "p3_48639_8", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 强击击退（双体段防击退交亲疏自行）")
+            .UseCommand("util.anti_kb")
+            .Confirm("arms-length", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3", "p3_46538_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 火浪回切（全屏魔法AOE交行吟）")
+            .UseCommand("mit.party.troubadour")
+            .Confirm("troubadour", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p3", 46570, occurrence: 1, TimelineAnchor.Start, leadMs: 17_000, windowMs: 25_000)
+            .Note("P3 水牢前等待诗人军神歌状态")
+            .Poll(WaitForJobBurstStatus);
+
+        plan.OnMechanic("p3", 46570, occurrence: 1, TimelineAnchor.Start, leadMs: 2_000, windowMs: 10_000)
+            .Note("P3 水牢出现且已开军神歌时暂缓爆发 56s")
+            .Poll(HoldBurstWhenPrisonVisible);
+
+        plan.OnMechanic("p4", 44487, occurrence: 6, TimelineAnchor.Start, leadMs: 1_500, windowMs: 10_000)
+            .Note("P4 第6次混合爆破前释放爆发")
+            .Poll(ReleaseBurstAtP4Split);
+
+        plan.OnMechanic("p4", "p4_44487_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 混合爆破（连环分摊掉血交大地神增疗）")
+            .UseCommand("mit.party.natures_minne")
+            .Confirm("natures-minne", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p4", "p4_46510_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 极限火蛇夺浪（高危双蛇全屏AOE交行吟）")
+            .UseCommand("mit.party.troubadour")
+            .Confirm("troubadour", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p4", "p4_46581_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 炽红返场（终盘全屏AOE交大地神增疗）")
+            .UseCommand("mit.party.natures_minne")
+            .Confirm("natures-minne", timeoutMs: 4000, phaseBound: true);
+    }
+
+    private static bool WaitForJobBurstStatus(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (!ctx.GetFlag("delayPrison"))
+            return true;
+
+        if (frame.HasPlayerStatus(ArmysPaeonStatusId))
+        {
+            ctx.SetFlag("burstObserved", true);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool HoldBurstWhenPrisonVisible(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (!ctx.GetFlag("delayPrison"))
+            return true;
+
+        if (ctx.GetFlag("burstObserved") && frame.HasTargetableEnemy(WaterPrisonDataId))
+        {
+            ctx.HoldBurst(maxDurationMs: 56_000, phaseBound: false);
+            ctx.SetFlag("prisonHoldArmed", true);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static bool ReleaseBurstAtP4Split(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (ctx.GetFlag("prisonHoldArmed"))
+            ctx.ReleaseBurst();
+
+        return true;
+    }
+}

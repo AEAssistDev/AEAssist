@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.sge",
+  "id": "sage-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 贤者 (ai.sge)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 5 burst windows (0 minor) and 0 downtime holds across p1-p4 (cycle=120000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/sage.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 34 mitigation watches across 4 phases; removed 3 low/medium-severity watches (p1_48039_3, p4_45963_2, p4_45963_3) that conflicted with SageAI autonomous healing or shortest-path Haima CD in L5.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/sage.json",
+        "Output/Release/ACR/SageAI/timeline-api.md",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.sge.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase scripts covering p1-p4 under TimelineScripts.M9S.Sage.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p4_45983_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No off-CD party mitigation for High Raidwide '音速集聚' (p4@126600ms); covered in-game by panhaima cast at p4_45982_1 (7.1s earlier, 15s duration).",
+      "currentDefault": "Covered in-game by active panhaima duration from p4_45982_1."
+    }
+  ]
+}

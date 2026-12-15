@@ -1,0 +1,60 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Top.Astrologian;
+
+public sealed class P01_P1Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p1", "p1-end");
+
+        plan.OnPhaseEnter("p1")
+            .Note("进入战斗：关闭自动治疗与地星绑定，由时间轴精确安排减伤")
+            .Run(DisableAutoHealAndStar);
+
+        plan.AllowBurstWindow("p1", 4500, 24500);
+        plan.HoldBurstWindow("p1-end", 0, 3384);
+        plan.AllowBurstWindow("p1-end", 3384, 4586);
+
+        plan.OnMechanic("p1_31741_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 欧米茄·开场平A死刑（交天星交错）")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p1_31498_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P1 全能之主·第一轮塔接死刑（交擢升）")
+            .UseCommand("mit.ally.exaltation")
+            .Confirm("exaltation", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p1_31498_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 全能之主·第二轮塔接死刑（交天星交错）")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p1_31503_1", TimelineAnchor.Impact, leadMs: 5000, windowMs: 2000)
+            .Note("P1 运动会·大功率波动炮P（激光分摊阶段交中间学派）")
+            .UseCommand("mit.party.neutral_sect")
+            .Confirm("neutral-sect", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p1_31502_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 运动会·跟踪导弹P（连线死刑交天星交错）")
+            .UseCommand("mit.ally.celestial_intersection")
+            .Confirm("celestial-intersection", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p1_31504_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P1 狂暴前扩散波动炮P（点名死刑交擢升）")
+            .UseCommand("mit.ally.exaltation")
+            .Confirm("exaltation", timeoutMs: 4000, phaseBound: true);
+
+        plan.OnMechanic("p1_31505_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P1 狂暴前波动炮P（连续激光分摊交命运之轮）")
+            .UseCommand("mit.party.collective_unconscious")
+            .Confirm("collective-unconscious", timeoutMs: 4000, phaseBound: true);
+    }
+
+    private static void DisableAutoHealAndStar(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        ctx.ApplyMutation("mut.heal.off");
+        ctx.ApplyMutation("mut.divination_star.off");
+    }
+}

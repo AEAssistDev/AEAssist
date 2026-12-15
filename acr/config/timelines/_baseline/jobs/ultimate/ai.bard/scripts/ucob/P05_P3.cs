@@ -1,0 +1,32 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.Bard;
+
+public sealed class P05_P3Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+
+        plan.HoldBurstWindow("p3", 92_347, 112_517);
+        plan.AllowBurstWindow("p3", 112_517, 132_517);
+        plan.AllowBurstWindow("p3", 232_517, 245_585);
+
+        plan.OnMechanic("p3_9942_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆 #1（黑炎三重奏后致命AOE交行吟）")
+            .UseCommand("mit.party.troubadour");
+
+        plan.OnMechanic("p3_9942_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆 #2（厄运三重奏后致命AOE交大地神增疗）")
+            .UseCommand("mit.party.natures_minne");
+
+        plan.OnMechanic("p3_9912_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 天崩地裂（天地三重奏坠落致命AOE交行吟）")
+            .UseCommand("mit.party.troubadour");
+
+        plan.OnMechanic("p3_9942_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆 #4（群龙连击后致命AOE交大地神增疗）")
+            .UseCommand("mit.party.natures_minne")
+            .Confirm("natures-minne", timeoutMs: 4000, phaseBound: true);
+    }
+}

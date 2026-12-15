@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.ast",
+  "id": "astrologian-dsr",
+  "title": "幻想龙诗绝境战 · 占星术士 (ai.ast)",
+  "territoryId": 968,
+  "encounterId": "dsr",
+  "encounterHash": "2dd4d5ec24cb21d9",
+  "scripts": [
+    "scripts/dsr/P01_P1.cs",
+    "scripts/dsr/P02_P2.cs",
+    "scripts/dsr/P03_P3.cs",
+    "scripts/dsr/P04_P4.cs",
+    "scripts/dsr/P05_P5.cs",
+    "scripts/dsr/P06_P5End.cs",
+    "scripts/dsr/P07_P6.cs",
+    "scripts/dsr/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "DSR Astrologian P1-P7 timeline covering raidwides, multi-hits, tankbusters, and knockback with 60s Collective Unconscious / Exaltation, 120s Neutral Sect / Surecast, 180s Macrocosmos, and 2-charge 30s Celestial Intersection.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json",
+        "acr/config/job-profiles/astrologian.json"
+      ]
+    }
+  ]
+}

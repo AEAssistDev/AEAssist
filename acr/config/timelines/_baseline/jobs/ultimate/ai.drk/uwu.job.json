@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.drk",
+  "id": "darkknight-uwu",
+  "title": "\u7A76\u6781\u795E\u5175\u7EDD\u5883\u6218 \u00B7 \u6697\u9ED1\u9A91\u58EB (ai.drk)",
+  "territoryId": 777,
+  "encounterId": "uwu",
+  "encounterHash": "f1b00b5d159c3f2b",
+  "scripts": [
+    "scripts/uwu/P01_P1.cs",
+    "scripts/uwu/P02_P2.cs",
+    "scripts/uwu/P03_P3.cs",
+    "scripts/uwu/P04_EarthEnd.cs",
+    "scripts/uwu/P05_P4.cs",
+    "scripts/uwu/P06_P5.cs",
+    "scripts/uwu/P07_P6.cs",
+    "scripts/uwu/P08_P7.cs",
+    "scripts/uwu/P09_P8Roulette.cs",
+    "scripts/uwu/P10_P9Enrage.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 14 burst windows (7 minor) and 4 downtime holds (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json",
+        "acr/config/job-profiles/darkknight.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Refined DRK mitigation watches across P1-P9 with physical/magical alignment, MP/CD-guarded TBN polling, and P8 unordered primal roulette flag guard.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json",
+        "acr/config/job-profiles/darkknight.json",
+        "Output/Release/ACR/DarkKnightAI/timeline-api.md"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_11080_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u70C8\u98CE\u5203\u0027 (p1@55503ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_11189_2",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High MultiHit \u0027\u8D85\u7EA7\u6C14\u65CB\u0027 (p1@60906ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_11189_3",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u8D85\u7EA7\u6C14\u65CB\u0027 (p1@126384ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p1_11189_4",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u8D85\u7EA7\u6C14\u65CB\u0027 (p1@126630ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p6_11143_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u9B54\u5BFC\u6838\u7206\u0027 (p6@36299ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p7_11083_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u5BD2\u98CE\u4E4B\u6B4C\u0027 (p7@17917ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p7_11101_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u70C8\u7130\u788E\u51FB\u0027 (p7@36087ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    },
+    {
+      "id": "uncovered-p7_11143_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide \u0027\u9B54\u5BFC\u6838\u7206\u0027 (p7@37407ms).",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation or manual script override."
+    }
+  ]
+}

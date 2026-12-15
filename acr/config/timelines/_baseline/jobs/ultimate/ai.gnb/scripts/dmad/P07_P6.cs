@@ -1,0 +1,73 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.Gunbreaker;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 10607, 17636);
+        plan.AllowBurstWindow("p6", 65472, 73472);
+        plan.AllowBurstWindow("p6", 130607, 145607);
+        plan.AllowBurstWindow("p6", 185472, 193472);
+        plan.AllowBurstWindow("p6", 250607, 265607);
+
+        plan.OnMechanic("p6_50771_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P6 第一次魔击魔法死刑（刚玉之心单体减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47954_1", TimelineAnchor.Impact, leadMs: 3200, windowMs: 2000)
+            .Note("P6 第一轮组合死刑前段（铁壁延展覆盖多段伤害）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47954_1", TimelineAnchor.Impact, leadMs: 1800, windowMs: 2000)
+            .Note("P6 第一轮组合死刑前段（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47955_1", TimelineAnchor.Impact, leadMs: 3200, windowMs: 2000)
+            .Note("P6 第一轮组合死刑中段（星云高额减伤）")
+            .UseCommand("mit.self.nebula")
+            .Confirm("nebula", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47955_1", TimelineAnchor.Impact, leadMs: 2200, windowMs: 2000)
+            .Note("P6 第一轮组合死刑中段（极光自回续航）")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47958_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P6 第一轮组合死刑尾段（超火流星无敌单吃）")
+            .UseCommand("mit.self.superbolide");
+        plan.OnMechanic("p6_47939_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P6 中段连续魔法死刑（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47937_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 中段多段全屏AOE（雪仇群体减伤）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_50771_3", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P6 第二次魔击魔法死刑（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47955_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P6 第二轮组合死刑前段（刚玉之心单体减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47957_2", TimelineAnchor.Impact, leadMs: 3200, windowMs: 2000)
+            .Note("P6 第二轮组合死刑后段（铁壁高额减伤）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47957_2", TimelineAnchor.Impact, leadMs: 2200, windowMs: 2000)
+            .Note("P6 第二轮组合死刑后段（极光持续恢复）")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47925_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 收尾究极连发前段（雪仇团减）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p6_47929_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 收尾究极连发连续AOE（光之心全队魔法减伤）")
+            .UseCommand("mit.party.heart_of_light")
+            .Confirm("heart-of-light", timeoutMs: 4000, phaseBound: true);
+    }
+}

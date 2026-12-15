@@ -1,0 +1,14 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.Viper;
+
+public sealed class P05_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4");
+
+        plan.HoldBurstWindow("p4", 25_384, 45_521);
+        plan.AllowBurstWindow("p4", 45_521, 58_741);
+    }
+}

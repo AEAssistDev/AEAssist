@@ -1,0 +1,108 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.Gunbreaker;
+
+public sealed class P05_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4");
+
+        plan.AllowBurstWindow("p4", 73898, 88898);
+        plan.AllowBurstWindow("p4", 133898, 141898);
+        plan.AllowBurstWindow("p4", 193898, 208898);
+        plan.AllowBurstWindow("p4", 253898, 261898);
+
+        plan.OnMechanic("p4_49744_1", TimelineAnchor.Impact, leadMs: 1800, windowMs: 2000)
+            .Note("P4 双Boss开场平A（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47858_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 开场AOE（雪仇群体减伤）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_1", TimelineAnchor.Impact, leadMs: 3200, windowMs: 2000)
+            .Note("P4 第一轮死刑双段前段（铁壁长效覆盖两段死刑）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_1", TimelineAnchor.Impact, leadMs: 1800, windowMs: 2000)
+            .Note("P4 第一轮死刑双段前段（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 第一轮死刑双段后段（极光回血续航）")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47861_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P4 中段单体点名死刑（超火流星无敌承伤）")
+            .UseCommand("mit.self.superbolide");
+        plan.OnMechanic("p4_49746_8", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P4 无敌后物理平A（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47864_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 多段AOE连击（雪仇团减）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_3", TimelineAnchor.Impact, leadMs: 3200, windowMs: 2000)
+            .Note("P4 第二轮死刑双段（星云高额减伤）")
+            .UseCommand("mit.self.nebula")
+            .Confirm("nebula", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_3", TimelineAnchor.Impact, leadMs: 1800, windowMs: 2000)
+            .Note("P4 第二轮死刑双段（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_49744_10", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P4 中盘平A连段（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47850_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 中心全屏魔法AOE（光之心全队魔法减伤）")
+            .UseCommand("mit.party.heart_of_light")
+            .Confirm("heart-of-light", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_7", TimelineAnchor.Impact, leadMs: 3200, windowMs: 2000)
+            .Note("P4 第三轮死刑双段前段（铁壁延展覆盖后段）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_7", TimelineAnchor.Impact, leadMs: 1800, windowMs: 2000)
+            .Note("P4 第三轮死刑双段前段（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_8", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 第三轮死刑双段后段（极光自回续航）")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47868_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 后段多段分摊AOE（雪仇群体减伤）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47884_9", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P4 第四轮死刑连击（刚玉之心减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47868_5", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P4 末端魔法死刑（刚玉之心单体减伤）")
+            .UseCommand("mit.self.heart_of_corundum")
+            .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47875_1", TimelineAnchor.Impact, leadMs: 7500, windowMs: 2000)
+            .Note("P4 狂暴前连续组合技AOE（雪仇团减）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47856_1", TimelineAnchor.Impact, leadMs: 6000, windowMs: 2000)
+            .Note("P4 狂暴前连续死刑（星云高额减伤）")
+            .UseCommand("mit.self.nebula")
+            .Confirm("nebula", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47856_1", TimelineAnchor.Impact, leadMs: 4000, windowMs: 2000)
+            .Note("P4 狂暴前连续死刑（铁壁叠加减伤）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47856_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 狂暴前连续死刑次段（极光持续恢复）")
+            .UseCommand("mit.self.aurora")
+            .Confirm("aurora", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p4_47856_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 收尾全屏组合伤害（光之心全队魔法减伤）")
+            .UseCommand("mit.party.heart_of_light")
+            .Confirm("heart-of-light", timeoutMs: 4000, phaseBound: true);
+    }
+}

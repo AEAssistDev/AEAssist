@@ -1,0 +1,20 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Reaper;
+
+public sealed class P04_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4", "p4-end");
+
+        plan.HoldBurstWindow("p4", 0, 446);
+        plan.AllowBurstWindow("p4", 446, 20_446);
+        plan.AllowBurstWindow("p4", 25_371, 33_371);
+
+        plan.OnMechanic("p4", "p4_25316_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P4 纯洁心灵（救奥尔什方前致命全屏AOE交神秘纹）")
+            .UseCommand("mit.self.arcane_crest")
+            .Confirm("arcane-crest", timeoutMs: 4000, phaseBound: true);
+    }
+}

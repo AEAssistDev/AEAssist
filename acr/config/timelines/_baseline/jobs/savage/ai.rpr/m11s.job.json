@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rpr",
+  "id": "reaper-m11s",
+  "title": "阿卡狄亚零式登天斗技场 重量级3 · 钐镰客 (ai.rpr)",
+  "territoryId": 1325,
+  "encounterId": "m11s",
+  "encounterHash": "46e634dd1d5857f9",
+  "scripts": [
+    "scripts/m11s/P01_P1.cs",
+    "scripts/m11s/P02_P2.cs",
+    "scripts/m11s/P03_P3.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 11 burst windows (5 minor) across P1-P3 aligned to 120s/60s Reaper cycle with zero downtime overlap.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "acr/config/job-profiles/reaper.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Aligned Feint (90s CD) to every major Physical Lethal Raidwide (Dominion/Crown/Split) and Arcane Crest (30s CD) across Lethal/High Raidwides and MultiHits, all with single-cast Confirm.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m11s.encounter.json",
+        "acr/config/job-profiles/reaper.json",
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.rpr.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 3 phase scripts (P01_P1..P03_P3) in TimelineScripts.M11S.Reaper.",
+      "sources": [
+        "acr/config/timelines/_baseline/jobs/savage/ai.rpr/m11s.job.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-clustered-raidwides",
+      "kind": "job-kit-limit",
+      "detail": "Rapidly chained Raidwides and MultiHits in P2/P3 (e.g. consecutive 大火/王者陨石震 and back-to-back 天顶的主宰) fall inside the 30s Arcane Crest / 90s Feint cooldowns.",
+      "currentDefault": "Prioritized Lethal Raidwides and major MultiHits; remaining hits rely on co-party mitigation."
+    }
+  ]
+}

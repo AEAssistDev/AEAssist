@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.vpr",
+  "id": "viper-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 蝰蛇剑士 (ai.vpr)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 11 allowed burst windows (120s major / 60s minor cycle) and 1 downtime hold across P1-P5 with zero untargetable overlap.",
+      "sources": [
+        "acr/config/job-profiles/viper.json",
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json"
+      ]
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled util.anti_kb (arms-length) on P1 Superheated Express knockback and mit.party.feint (feint) on P1 Runaway Express, P3 Endless Run, and P5 Derailment Smash physical lethal mechanics with 90s CD reachability.",
+      "sources": [
+        "acr/config/job-profiles/viper.json",
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json"
+      ]
+    }
+  ]
+}

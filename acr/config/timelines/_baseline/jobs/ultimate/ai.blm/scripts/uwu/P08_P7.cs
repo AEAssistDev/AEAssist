@@ -1,0 +1,21 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.BlackMage;
+
+public sealed class P08_P7Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p7");
+
+        plan.HoldBurstWindow("p7", 32840, 73112);
+        plan.AllowBurstWindow("p7", 73112, 86330);
+
+        plan.OnMechanic("p7_11147_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 三运究极（落地致命AOE交昏乱）")
+            .UseCommand("mit.party.addle");
+        plan.OnMechanic("p7_11144_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P7 以太波动（击退前开沉稳咏唱防击退）")
+            .UseCommand("util.anti_kb");
+    }
+}

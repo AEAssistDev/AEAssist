@@ -1,0 +1,28 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.RedMage;
+
+public sealed class P07_P6Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p6");
+
+        plan.AllowBurstWindow("p6", 31927, 51927);
+        plan.AllowBurstWindow("p6", 116852, 124852);
+        plan.AllowBurstWindow("p6", 151927, 171927);
+        plan.AllowBurstWindow("p6", 176852, 184852);
+
+        plan.OnMechanic("p6_27970_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 首次无尽轮回（双龙吐息致命AOE交抗魔振奋）")
+            .UseCommand("mit.party.magick_barrier");
+
+        plan.OnMechanic("p6_27970_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 二次无尽轮回（双龙吐息致命AOE交昏乱）")
+            .UseCommand("mit.party.addle");
+
+        plan.OnMechanic("p6_29752_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P6 异史终结（转P7致命AOE交抗魔振奋）")
+            .UseCommand("mit.party.magick_barrier");
+    }
+}

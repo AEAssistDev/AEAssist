@@ -1,8 +1,30 @@
-# 巴哈姆特绝境战（UCOB）动态阶段回放
+# 巴哈姆特绝境战（UCOB）动态阶段与 v2 蒸馏报告
 
-[副本轴](../encounters/ultimate/ucob.encounter.json) · [ucob 规格](../../tools/specs/ultimate/ucob.phases.json) · [样本与判据](../../tools/specs/ultimate/ucob.replay.json) · [复跑步骤](../../tools/README.md)
+当前基准：[副本轴](../encounters/ultimate/ucob.encounter.json) · [阶段规格](../../tools/specs/ultimate/ucob.phases.json) · [样本与判据](../../tools/specs/ultimate/ucob.replay.json) · [复跑步骤](../../tools/README.md)。
 
-7 个节点，415 个事件（55 个可跳过），41 个同步点。仍有 30 项时间不收敛、1 项实体映射待核查。
+## 重构前后对比（v1 基准 → v2 玩家响应蒸馏）
+
+| 指标 | 重构前（v1） | 重构后（v2） | 说明 |
+|---|---:|---:|---|
+| 阶段数 | 7 | 7 | `p1`、`p1-end`、`p2`、`p2-end`、`p3`、`p4`、`p5`（含 8 段 `untargetable` 停手窗） |
+| 保留事件数 | 415（55 可跳过） | 117（13 可跳过） | 4 信号玩家响应蒸馏剔除无承伤/无防御响应读条（剪枝率 71.8%） |
+| 同步点数 | 41 | 41 | 阶段边界、三重奏与黄金巴哈关键读条同步保持完整 |
+| 地板圈/纯走位提示噪声 | 311 条 `Mechanic` 混杂其中 | 0 条纯走位 `Mechanic` | `PlayerResponseAnchored` 自动过滤 `旋风`/`低温俯冲`/`百京核爆` 等无承伤读条 |
+| `unknown_*` 未命名技能 | — | 0 | 分析样本中仅 `9991 (unknown_2707)` 出现且已被 4 信号自动过滤 |
+| 击退分类 | 0 条 `Knockback` | 2 条 `Knockback` | `p4` 八重奏 `9906 旋风冲`（防击退 44%）与 `9950 百万核爆`（防击退 78%）标 `knockback-immune-valid` |
+| 换坦标记（`"tank-swap"`） | 未区分 | 23 处真换坦死刑 | 严格限定 `MedianPlayerHitCount <= 2` 与 `TankHitOrDebuffRate` |
+| 实体 `targets[]` | 空（`missing-data-id-8168`） | `[{ id: "boss", dataId: 8168, name: "Bahamut Prime" }]` | 补齐主目标 `8168` 实体映射 |
+| `unresolved` 未决项 | 31（1 项缺实体 + 30 项时序不收敛） | 8（均为 `unconverged-timing`） | 消除 `missing-data-id-8168` 且时序未决项减少 73.3% |
+| L1/L2 校验 | 通过 | `PASS`（0 Error, 0 Warning） | `validate --level=L2` 通过（`ScheduleHash: bfe2c3375f3fd051`） |
+| 历史日志全量回放 | 9/9 + 36/36 | 9/9 + 36/36（100% PASS） | `replay-baselines.py ucob` 全路径通过（`tolerance=500ms`） |
+
+## 事件构成与 4 信号蒸馏摘要
+
+- 样本来源：9 场国服 FFLogs 日志（`training`；因限流暂未取得额外检查/确认集）。
+- 事件分布（共 117 条，13 条 `skippable`）：`TankBuster` 62（含 23 处 `"tank-swap"`）、`Raidwide` 29、`MultiHit` 24、`Knockback` 2（`p4` `9906 旋风冲`、`9950 百万核爆`，均带 `"knockback-immune-valid"`）、`Mechanic` 0。
+- 分段分布：`p1` 20 条（2 同步点）、`p1-end` 4 条（1 同步点、1 停手窗 `0–21.940s`）、`p2` 25 条（5 同步点）、`p2-end` 4 条（1 停手窗 `0–16.359s`）、`p3` 34 条（15 同步点、5 段三重奏停手窗）、`p4` 18 条（8 同步点、1 停手窗 `6.022–59.806s`）、`p5` 12 条（10 同步点）。
+
+## 动态阶段回放与备用锚点
 
 双塔尼亚与奈尔各自退场；八重奏后复活双体参与窗口推导，备用读条取原初阶段内第二次。 每场按实测边界切段，备用读条按相对时距中位数校时。退场阈值是同一实例不可选中时的血量保护，不是单独的转场条件。
 
@@ -10,7 +32,7 @@ FFLogs 限流，未取得额外检查集。另做三折交叉验证：快、中�
 
 ### ucob · 合成 9 / 检查 0 / 确认 0
 
-旧轴在 9 条合成日志上最后均处于 `p1`。新轴正常 9/9，逐一漏读 36/36。下表为正常路径相对本段开战的入段范围，恢复等待按漏读路径实测，时钟误差为恢复瞬间最大绝对值。
+旧轴在 9 条合成日志上最后均处于 `p1`。新轴正常 9/9，逐一漏读 36/36（总计 45/45 PASS）。下表为正常路径相对本段开战的入段范围，恢复等待按漏读路径实测，时钟误差为恢复瞬间最大绝对值。
 
 | 节点 | 入段范围（秒） | 主读条或退场演员 | 备用读条 | 备用等待（秒） | 时钟误差（毫秒） |
 |---|---:|---|---|---:|---:|

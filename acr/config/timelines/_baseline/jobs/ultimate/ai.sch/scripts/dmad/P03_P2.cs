@@ -1,0 +1,69 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dmad.Scholar;
+
+public sealed class P03_P2Script : ITimelineJobScript
+{
+    private static readonly ActionCatalogKey ExcogitationKey = new("excogitation");
+
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p2");
+
+        plan.AllowBurstWindow("p2", 46417, 61417);
+        plan.AllowBurstWindow("p2", 166417, 168746);
+
+        plan.OnMechanic("p2", "p2_49740_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 终末双腕 #1（开场致命死刑交深谋远虑之策）")
+            .Run(TryExcogitation);
+        plan.OnMechanic("p2", "p2_49746_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 平A（死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction");
+        plan.OnMechanic("p2", "p2_47804_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 遗弃末世（致命AOE前召唤炽天铺慰藉盾）")
+            .UseCommand("mit.party.seraph");
+        plan.OnMechanic("p2", "p2_47808_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 咏唱危机·驱动 #1（连击AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p2", "p2_47809_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 咏唱危机·散碎 #3（高伤死刑交深谋远虑之策）")
+            .Run(TryExcogitation);
+        plan.OnMechanic("p2", "p2_47832_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 未来终结 #1（多段魔法AOE交异想的幻光）")
+            .UseCommand("mit.party.fey_illumination");
+        plan.OnMechanic("p2", "p2_47810_5", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 咏唱危机·波动 #5（死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction");
+        plan.OnMechanic("p2", "p2_47808_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 咏唱危机·驱动 #3（跑位+AOE开疾风怒涛之计）")
+            .UseCommand("mit.party.expedient");
+        plan.OnMechanic("p2", "p2_47832_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 未来终结 #2（多段AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p2", "p2_47808_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 咏唱危机·驱动 #4（开炽天附体全队HoT+瞬发盾）")
+            .UseCommand("mit.party.seraphism");
+        plan.OnMechanic("p2", "p2_47806_7", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 光之波动 #7（单保交深谋远虑之策）")
+            .Run(TryExcogitation);
+        plan.OnMechanic("p2", "p2_47805_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 制裁之光（致命全屏AOE交野战治疗阵）")
+            .UseCommand("mit.party.sacred_soil");
+        plan.OnMechanic("p2", "p2_47823_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 破坏之翼（致命死刑交深谋远虑之策）")
+            .Run(TryExcogitation);
+        plan.OnMechanic("p2", "p2_49740_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P2 终末双腕 #2（致命死刑交生命回生法）")
+            .UseCommand("mit.ally.protraction");
+    }
+
+    private static void TryExcogitation(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (frame.JobGauge?.Scholar is { Aetherflow: > 0 }
+            && FrameQuery.Action(in frame, ExcogitationKey) is { Availability: Availability.Available, IsUnlocked: true, ResolvedId: > 0, IsUsable: true } state
+            && (state.CooldownRemainingMs ?? 0) <= 0)
+        {
+            ctx.InvokeCommand("mit.ally.excogitation");
+        }
+    }
+}

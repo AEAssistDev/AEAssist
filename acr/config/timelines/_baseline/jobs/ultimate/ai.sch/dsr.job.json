@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.sch",
+  "id": "scholar-dsr",
+  "title": "幻想龙诗绝境战 · 学者 (ai.sch)",
+  "territoryId": 968,
+  "encounterId": "dsr",
+  "encounterHash": "2dd4d5ec24cb21d9",
+  "scripts": [
+    "scripts/dsr/P01_P1.cs",
+    "scripts/dsr/P02_P2.cs",
+    "scripts/dsr/P03_P3.cs",
+    "scripts/dsr/P04_P4.cs",
+    "scripts/dsr/P05_P5.cs",
+    "scripts/dsr/P06_P5End.cs",
+    "scripts/dsr/P07_P6.cs",
+    "scripts/dsr/P08_P7.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled phase-scoped burst windows and downtime holds across P1-P7 (cycle=120000ms, potionPreferredMin=[0,6]), plus mut.heal.off on P1 entry.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json",
+        "acr/config/job-profiles/scholar.json",
+        "acr/config/timelines/_baseline/guides/ai.sch.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Refined P1-P7 mitigations including P1 Sanctity Expedient, P3 Akh Morn/Flare Expedient, P5 Death of the Heavens Seraph/Fey Illumination/Expedient, and P7 final Akh Morn Expedient/Seraph.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json",
+        "acr/config/job-profiles/scholar.json",
+        "acr/config/timelines/_baseline/guides/ai.sch.md"
+      ],
+      "metrics": null
+    }
+  ]
+}

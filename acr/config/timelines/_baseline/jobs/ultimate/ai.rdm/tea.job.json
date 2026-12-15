@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rdm",
+  "id": "redmage-tea",
+  "title": "亚历山大绝境战 · 赤魔法师 (ai.rdm)",
+  "territoryId": 887,
+  "encounterId": "tea",
+  "encounterHash": "41fe8ae2b97a0747",
+  "scripts": [
+    "scripts/tea/P01_P1.cs",
+    "scripts/tea/P02_P2.cs",
+    "scripts/tea/P03_P3.cs",
+    "scripts/tea/P04_P4.cs",
+    "scripts/tea/P05_P5.cs",
+    "scripts/tea/P06_P5End.cs",
+    "scripts/tea/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 13 allowed burst windows and 3 downtime holds across P1-P6 (120s/60s Red Mage cycle, holding through wormhole/alpha/beta downtimes).",
+      "sources": [
+        "acr/config/job-profiles/redmage.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json"
+      ]
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 12 mitigation watches across P1-P6 (90s Addle, 120s Magick Barrier, 120s Surecast) with confirm gates and untargetable-safe Addle placement.",
+      "sources": [
+        "acr/config/job-profiles/redmage.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json"
+      ]
+    }
+  ]
+}

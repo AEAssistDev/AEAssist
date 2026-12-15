@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.bard",
+  "id": "bard-fru",
+  "title": "光暗未来绝境战 · 吟游诗人 (ai.bard)",
+  "territoryId": 1238,
+  "encounterId": "fru",
+  "encounterHash": "e47bc3a6d6a1190c",
+  "scripts": [
+    "scripts/fru/P01_P1.cs",
+    "scripts/fru/P02_P2.cs",
+    "scripts/fru/P03_P3.cs",
+    "scripts/fru/P04_P4.cs",
+    "scripts/fru/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 14 burst windows across P1-P5 (cycle=120000ms) with P2 intermission and P4 Time Crystallization holds.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/fru.encounter.json",
+        "acr/config/job-profiles/bard.json"
+      ]
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 16 mitigation watches across P1-P5 (90s Troubadour, 120s Nature's Minne, 120s Arm's Length) covering Burnished Glory, Diamond Dust, Light Rampant, Absolute Zero, Apoc/Pulsar, Morn Afah, and Fulgent Blade/Pandora's Box with shortest-path CD & exclusivity verification.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/fru.encounter.json",
+        "acr/config/job-profiles/bard.json",
+        "acr/config/timelines/_baseline/guides/ai.bard.md"
+      ]
+    }
+  ]
+}

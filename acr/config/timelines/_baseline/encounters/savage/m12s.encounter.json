@@ -12,16 +12,25 @@
     "lengthMs": 911000,
     "segments": [],
     "dotBlacklist": [],
-    "targets": [],
+    "targets": [
+      {
+        "id": "boss",
+        "dataId": 19195,
+        "name": "Lindwurm",
+        "role": "focus",
+        "spawnMs": 0
+      }
+    ],
     "phaseGraph": {
       "initialPhaseId": "p1",
       "phases": [
         {
           "id": "p1",
           "name": "P1 林德沃姆",
+          "expectedDurationMs": 210151,
           "events": [
             {
-              "id": "p1_ev_1_46295",
+              "id": "p1_46295_1",
               "offsetMs": 11028,
               "actionId": 46295,
               "name": "补天之手",
@@ -32,227 +41,77 @@
               "severity": "Lethal"
             },
             {
-              "id": "p1_ev_2_47044",
-              "offsetMs": 26271,
-              "actionId": 47044,
-              "name": "unknown_b7c4",
+              "id": "p1_46291_1",
+              "offsetMs": 24048,
+              "actionId": 46291,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_3_46229",
-              "offsetMs": 29335,
-              "actionId": 46229,
-              "name": "致命灾变",
-              "castMs": 11996,
-              "impactOffsetMs": 11982,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_4_46230",
+              "id": "p1_46230_1",
               "offsetMs": 41421,
               "actionId": 46230,
               "name": "致命灾变",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "MultiHit",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_5_46230",
+              "id": "p1_46230_2",
               "offsetMs": 44440,
               "actionId": 46230,
               "name": "致命灾变",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_6_46232",
+              "id": "p1_46232_1",
               "offsetMs": 47191,
               "actionId": 46232,
               "name": "致命灾变",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_7_46230",
-              "offsetMs": 47596,
-              "actionId": 46230,
-              "name": "致命灾变",
-              "castMs": 0,
-              "impactOffsetMs": 493,
               "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "Lethal",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_8_47045",
-              "offsetMs": 53464,
-              "actionId": 47045,
-              "name": "unknown_b7c5",
+              "id": "p1_46291_2",
+              "offsetMs": 59511,
+              "actionId": 46291,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_9_47579",
-              "offsetMs": 61643,
-              "actionId": 47579,
-              "name": "unknown_b9db",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_10_48829",
-              "offsetMs": 67772,
-              "actionId": 48829,
-              "name": "细胞附身·早期",
-              "castMs": 2988,
-              "impactOffsetMs": 2986,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_11_46238",
-              "offsetMs": 76969,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_12_46185",
-              "offsetMs": 76969,
-              "actionId": 46185,
-              "name": "极饿伸展",
-              "castMs": 982,
-              "impactOffsetMs": 980,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_13_46237",
-              "offsetMs": 78034,
-              "actionId": 46237,
-              "name": "极饿伸展",
-              "castMs": 10597,
-              "impactOffsetMs": 10562,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_14_46238",
-              "offsetMs": 78970,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 984,
-              "impactOffsetMs": 979,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_15_46238",
-              "offsetMs": 79948,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_16_46238",
-              "offsetMs": 80956,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 1029,
-              "impactOffsetMs": 983,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_17_46238",
-              "offsetMs": 81955,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_18_46238",
-              "offsetMs": 82932,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 1027,
-              "impactOffsetMs": 980,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_19_46238",
-              "offsetMs": 83943,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_20_46238",
-              "offsetMs": 85912,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_21_46190",
-              "offsetMs": 88094,
-              "actionId": 46190,
-              "name": "unknown_b46e",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_22_46254",
+              "id": "p1_46254_1",
               "offsetMs": 88988,
               "actionId": 46254,
               "name": "细胞轰炸",
@@ -263,62 +122,21 @@
               "severity": "Lethal"
             },
             {
-              "id": "p1_ev_23_46255",
-              "offsetMs": 88988,
-              "actionId": 46255,
-              "name": "指向性冲击波",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_24_46250",
-              "offsetMs": 88988,
-              "actionId": 46250,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "Lethal"
-            },
-            {
-              "id": "p1_ev_25_46239",
-              "offsetMs": 95119,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2498,
-              "impactOffsetMs": 2496,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_26_46239",
-              "offsetMs": 97611,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_27_46294",
+              "id": "p1_46294_1",
               "offsetMs": 98160,
               "actionId": 46294,
               "name": "脏腑爆裂",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "Lethal",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_28_47545",
+              "id": "p1_47545_1",
               "offsetMs": 98160,
               "actionId": 47545,
               "name": "细胞轰炸",
@@ -329,7 +147,7 @@
               "severity": "High"
             },
             {
-              "id": "p1_ev_29_46295",
+              "id": "p1_46295_2",
               "offsetMs": 103233,
               "actionId": 46295,
               "name": "补天之手",
@@ -340,447 +158,188 @@
               "severity": "Lethal"
             },
             {
-              "id": "p1_ev_30_48830",
-              "offsetMs": 117519,
-              "actionId": 48830,
-              "name": "细胞附身·中期",
-              "castMs": 2990,
-              "impactOffsetMs": 2990,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_31_46262",
-              "offsetMs": 126720,
-              "actionId": 46262,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_32_46262",
-              "offsetMs": 128724,
-              "actionId": 46262,
-              "name": "细胞落地",
-              "castMs": 1025,
-              "impactOffsetMs": 979,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_33_46262",
-              "offsetMs": 130727,
-              "actionId": 46262,
-              "name": "细胞落地",
-              "castMs": 1024,
-              "impactOffsetMs": 1024,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_34_46262",
-              "offsetMs": 132728,
-              "actionId": 46262,
-              "name": "细胞落地",
-              "castMs": 1023,
-              "impactOffsetMs": 978,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_35_46262",
-              "offsetMs": 135706,
-              "actionId": 46262,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_36_46194",
-              "offsetMs": 136773,
-              "actionId": 46194,
-              "name": "unknown_b472",
+              "id": "p1_46291_3",
+              "offsetMs": 111296,
+              "actionId": 46291,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_37_46268",
-              "offsetMs": 141666,
-              "actionId": 46268,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_38_46273",
-              "offsetMs": 141666,
-              "actionId": 46273,
-              "name": "unknown_b4c1",
-              "castMs": 2988,
-              "impactOffsetMs": 2985,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_39_46398",
-              "offsetMs": 142068,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_40_46398",
-              "offsetMs": 142647,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_41_46268",
-              "offsetMs": 146647,
-              "actionId": 46268,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_42_46398",
-              "offsetMs": 147048,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_43_46398",
-              "offsetMs": 147627,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_44_46261",
-              "offsetMs": 147715,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_45_46261",
-              "offsetMs": 148781,
-              "actionId": 46261,
-              "name": "细胞爆炸",
+              "id": "p1_46291_4",
+              "offsetMs": 114318,
+              "actionId": 46291,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_46_46261",
-              "offsetMs": 149845,
-              "actionId": 46261,
-              "name": "细胞爆炸",
+              "id": "p1_46291_5",
+              "offsetMs": 117350,
+              "actionId": 46291,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_47_46263",
+              "id": "p1_46291_6",
+              "offsetMs": 123407,
+              "actionId": 46291,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
+            },
+            {
+              "id": "p1_46291_7",
+              "offsetMs": 126434,
+              "actionId": 46291,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium",
+              "tags": [
+                "hits:2"
+              ]
+            },
+            {
+              "id": "p1_46291_8",
+              "offsetMs": 129468,
+              "actionId": 46291,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium",
+              "tags": [
+                "hits:2"
+              ]
+            },
+            {
+              "id": "p1_46291_9",
+              "offsetMs": 132498,
+              "actionId": 46291,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
+            },
+            {
+              "id": "p1_46263_1",
               "offsetMs": 150511,
               "actionId": 46263,
               "name": "细胞变异",
               "castMs": 2990,
               "impactOffsetMs": 2986,
-              "kind": "Raidwide",
+              "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p1_ev_48_46260",
+              "id": "p1_46260_1",
               "offsetMs": 150644,
               "actionId": 46260,
               "name": "细胞爆炸",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_49_46268",
-              "offsetMs": 151621,
-              "actionId": 46268,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_50_46259",
+              "id": "p1_46259_1",
               "offsetMs": 151756,
               "actionId": 46259,
               "name": "细胞变异",
               "castMs": 2992,
               "impactOffsetMs": 2985,
-              "kind": "Raidwide",
+              "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p1_ev_51_46398",
-              "offsetMs": 152066,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_52_46398",
-              "offsetMs": 152644,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_53_46261",
-              "offsetMs": 152733,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_54_46261",
-              "offsetMs": 153799,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_55_46261",
-              "offsetMs": 154865,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_56_46260",
-              "offsetMs": 155328,
-              "actionId": 46260,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_57_46263",
+              "id": "p1_46263_2",
               "offsetMs": 155488,
               "actionId": 46263,
               "name": "细胞变异",
               "castMs": 2989,
               "impactOffsetMs": 2982,
-              "kind": "Raidwide",
+              "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p1_ev_58_46259",
+              "id": "p1_46259_2",
               "offsetMs": 156442,
               "actionId": 46259,
               "name": "细胞变异",
               "castMs": 2990,
               "impactOffsetMs": 2983,
-              "kind": "Raidwide",
+              "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p1_ev_59_46268",
-              "offsetMs": 156598,
-              "actionId": 46268,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_60_46398",
-              "offsetMs": 157043,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_61_46398",
-              "offsetMs": 157620,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_62_46261",
-              "offsetMs": 157690,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_63_46261",
-              "offsetMs": 158760,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_64_46261",
-              "offsetMs": 159830,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_65_46263",
+              "id": "p1_46263_3",
               "offsetMs": 160511,
               "actionId": 46263,
               "name": "细胞变异",
               "castMs": 2990,
               "impactOffsetMs": 2985,
-              "kind": "Raidwide",
+              "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p1_ev_66_46261",
-              "offsetMs": 160898,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_67_46260",
+              "id": "p1_46260_2",
               "offsetMs": 160960,
               "actionId": 46260,
               "name": "细胞爆炸",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_68_46268",
-              "offsetMs": 161576,
-              "actionId": 46268,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_69_46398",
-              "offsetMs": 161977,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_70_46259",
+              "id": "p1_46259_3",
               "offsetMs": 162071,
               "actionId": 46259,
               "name": "细胞变异",
@@ -791,73 +350,32 @@
               "severity": "Low"
             },
             {
-              "id": "p1_ev_71_46398",
-              "offsetMs": 162553,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_72_46261",
-              "offsetMs": 162681,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_73_46261",
-              "offsetMs": 163751,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_74_46263",
+              "id": "p1_46263_4",
               "offsetMs": 165445,
               "actionId": 46263,
               "name": "细胞变异",
               "castMs": 2986,
               "impactOffsetMs": 2984,
-              "kind": "Raidwide",
+              "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p1_ev_75_46260",
+              "id": "p1_46260_3",
               "offsetMs": 165824,
               "actionId": 46260,
               "name": "细胞爆炸",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_76_46268",
-              "offsetMs": 166557,
-              "actionId": 46268,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_77_46259",
+              "id": "p1_46259_4",
               "offsetMs": 166937,
               "actionId": 46259,
               "name": "细胞变异",
@@ -868,84 +386,21 @@
               "severity": "Low"
             },
             {
-              "id": "p1_ev_78_46398",
-              "offsetMs": 167000,
-              "actionId": 46398,
-              "name": "蜕鳞",
+              "id": "p1_46291_10",
+              "offsetMs": 183540,
+              "actionId": 46291,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Medium",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p1_ev_79_46398",
-              "offsetMs": 167577,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_80_46268",
-              "offsetMs": 171534,
-              "actionId": 46268,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_81_46398",
-              "offsetMs": 171979,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_82_46398",
-              "offsetMs": 172557,
-              "actionId": 46398,
-              "name": "蜕鳞",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_83_46274",
-              "offsetMs": 176516,
-              "actionId": 46274,
-              "name": "巨蟒绞缠",
-              "castMs": 985,
-              "impactOffsetMs": 981,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_84_47556",
-              "offsetMs": 183675,
-              "actionId": 47556,
-              "name": "溅血",
-              "castMs": 2991,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_85_47558",
+              "id": "p1_47558_1",
               "offsetMs": 189136,
               "actionId": 47558,
               "name": "溅血",
@@ -956,26 +411,18 @@
               "severity": "High"
             },
             {
-              "id": "p1_ev_86_46283",
-              "offsetMs": 190823,
-              "actionId": 46283,
-              "name": "unknown_b4cb",
+              "id": "p1_46291_11",
+              "offsetMs": 199845,
+              "actionId": 46291,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p1_ev_87_48831",
-              "offsetMs": 203977,
-              "actionId": 48831,
-              "name": "细胞附身·晚期",
-              "castMs": 2988,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
             }
           ],
           "transitions": [
@@ -1128,6 +575,7 @@
         {
           "id": "p2",
           "name": "P2 野性分裂",
+          "expectedDurationMs": 183992,
           "windows": [
             {
               "offsetMs": 0,
@@ -1137,29 +585,7 @@
           ],
           "events": [
             {
-              "id": "p2_ev_1_46241",
-              "offsetMs": 0,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_2_46243",
-              "offsetMs": 0,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_3_48649",
+              "id": "p2_48649_1",
               "offsetMs": 0,
               "actionId": 48649,
               "name": "野性分裂",
@@ -1170,304 +596,18 @@
               "severity": "Low"
             },
             {
-              "id": "p2_ev_4_46243",
-              "offsetMs": 312,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_5_46241",
-              "offsetMs": 312,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_6_46240",
-              "offsetMs": 623,
-              "actionId": 46240,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 2982,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_7_46243",
-              "offsetMs": 623,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_8_46243",
-              "offsetMs": 934,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_9_46241",
-              "offsetMs": 935,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_10_46243",
-              "offsetMs": 1204,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 2278,
-              "impactOffsetMs": 2269,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_11_46241",
-              "offsetMs": 1204,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 1788,
-              "impactOffsetMs": 1781,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_12_46241",
-              "offsetMs": 3296,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_13_46243",
-              "offsetMs": 3785,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_14_46241",
-              "offsetMs": 3919,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_15_46243",
-              "offsetMs": 4097,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_16_46241",
-              "offsetMs": 4188,
-              "actionId": 46241,
-              "name": "盛大登场",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_17_46243",
-              "offsetMs": 4409,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_18_46243",
-              "offsetMs": 4680,
-              "actionId": 46243,
-              "name": "盛大登场",
-              "castMs": 3500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_19_46244",
-              "offsetMs": 6148,
-              "actionId": 46244,
-              "name": "震场",
-              "castMs": 982,
-              "impactOffsetMs": 979,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_20_46245",
-              "offsetMs": 6148,
-              "actionId": 46245,
-              "name": "震场",
-              "castMs": 982,
-              "impactOffsetMs": 979,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_21_48650",
-              "offsetMs": 6148,
-              "actionId": 48650,
-              "name": "震场",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_22_46448",
-              "offsetMs": 6194,
-              "actionId": 46448,
-              "name": "unknown_b570",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_23_46447",
-              "offsetMs": 6234,
-              "actionId": 46447,
-              "name": "unknown_b56f",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_24_46245",
-              "offsetMs": 7129,
-              "actionId": 46245,
-              "name": "震场",
-              "castMs": 1000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_25_46257",
-              "offsetMs": 8019,
-              "actionId": 46257,
-              "name": "细胞飞散",
-              "castMs": 1500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_26_47395",
+              "id": "p2_47395_1",
               "offsetMs": 8019,
               "actionId": 47395,
               "name": "细胞飞散",
               "castMs": 1800,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_27_46257",
-              "offsetMs": 9490,
-              "actionId": 46257,
-              "name": "细胞飞散",
-              "castMs": 1500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_28_46256",
-              "offsetMs": 9579,
-              "actionId": 46256,
-              "name": "细胞爆炸",
-              "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p2_ev_29_47395",
-              "offsetMs": 9803,
-              "actionId": 47395,
-              "name": "细胞飞散",
-              "castMs": 1800,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_30_46247",
-              "offsetMs": 18523,
-              "actionId": 46247,
-              "name": "分裂灾变",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_31_46251",
+              "id": "p2_46251_1",
               "offsetMs": 19681,
               "actionId": 46251,
               "name": "分裂灾变",
@@ -1478,29 +618,7 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_32_46248",
-              "offsetMs": 22116,
-              "actionId": 46248,
-              "name": "滴液灾变",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "High"
-            },
-            {
-              "id": "p2_ev_33_46201",
-              "offsetMs": 23328,
-              "actionId": 46201,
-              "name": "unknown_b479",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_34_46295",
+              "id": "p2_46295_1",
               "offsetMs": 26444,
               "actionId": 46295,
               "name": "补天之手",
@@ -1511,62 +629,7 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_35_48832",
-              "offsetMs": 40599,
-              "actionId": 48832,
-              "name": "细胞附身·末期",
-              "castMs": 2990,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_36_46238",
-              "offsetMs": 44611,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_37_46238",
-              "offsetMs": 46594,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_38_46185",
-              "offsetMs": 46749,
-              "actionId": 46185,
-              "name": "极饿伸展",
-              "castMs": 986,
-              "impactOffsetMs": 979,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_39_46238",
-              "offsetMs": 47596,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_40_46237",
+              "id": "p2_46237_1",
               "offsetMs": 47817,
               "actionId": 46237,
               "name": "极饿伸展",
@@ -1577,216 +640,18 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_41_46238",
-              "offsetMs": 48575,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 1028,
-              "impactOffsetMs": 978,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_42_46238",
-              "offsetMs": 49574,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_43_46238",
-              "offsetMs": 50579,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 978,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_44_46238",
-              "offsetMs": 51557,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_45_46238",
-              "offsetMs": 52536,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 1027,
-              "impactOffsetMs": 1027,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_46_46238",
-              "offsetMs": 53563,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_47_46238",
-              "offsetMs": 55519,
-              "actionId": 46238,
-              "name": "细胞落地",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_48_46190",
-              "offsetMs": 57889,
-              "actionId": 46190,
-              "name": "unknown_b46e",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_49_46252",
+              "id": "p2_46252_1",
               "offsetMs": 58571,
               "actionId": 46252,
               "name": "细胞亡语",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_50_46250",
-              "offsetMs": 58808,
-              "actionId": 46250,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_51_46261",
-              "offsetMs": 63645,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_52_46261",
-              "offsetMs": 64714,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_53_46261",
-              "offsetMs": 65781,
-              "actionId": 46261,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_54_46260",
-              "offsetMs": 66291,
-              "actionId": 46260,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
               "kind": "MultiHit",
               "damageType": "Magical",
-              "severity": "High"
-            },
-            {
-              "id": "p2_ev_55_46260",
-              "offsetMs": 66593,
-              "actionId": 46260,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p2_ev_56_46260",
-              "offsetMs": 66874,
-              "actionId": 46260,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_57_46239",
-              "offsetMs": 68913,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2500,
-              "impactOffsetMs": 2499,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_58_46239",
-              "offsetMs": 71413,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_59_47555",
-              "offsetMs": 75089,
-              "actionId": 47555,
-              "name": "溅血",
-              "castMs": 2990,
-              "impactOffsetMs": 2990,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_60_47558",
+              "id": "p2_47558_1",
               "offsetMs": 80567,
               "actionId": 47558,
               "name": "溅血",
@@ -1797,106 +662,60 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_61_46284",
-              "offsetMs": 82218,
-              "actionId": 46284,
-              "name": "unknown_b4cc",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_62_47044",
-              "offsetMs": 91340,
-              "actionId": 47044,
-              "name": "unknown_b7c4",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_63_46229",
-              "offsetMs": 94411,
-              "actionId": 46229,
-              "name": "致命灾变",
-              "castMs": 11992,
-              "impactOffsetMs": 11979,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_64_46230",
-              "offsetMs": 106483,
+              "id": "p2_46230_1",
+              "offsetMs": 109528,
               "actionId": 46230,
               "name": "致命灾变",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "High",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p2_ev_65_46230",
-              "offsetMs": 109528,
-              "actionId": 46230,
-              "name": "致命灾变",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "High"
-            },
-            {
-              "id": "p2_ev_66_46232",
+              "id": "p2_46232_1",
               "offsetMs": 112436,
               "actionId": 46232,
               "name": "致命灾变",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "Lethal",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p2_ev_67_46230",
-              "offsetMs": 115413,
+              "id": "p2_46230_2",
+              "offsetMs": 115457,
               "actionId": 46230,
               "name": "致命灾变",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
+              "damageType": "Magical",
+              "severity": "High",
+              "tags": [
+                "hits:4"
+              ]
+            },
+            {
+              "id": "p2_46291_1",
+              "offsetMs": 121542,
+              "actionId": 46291,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p2_ev_68_47045",
-              "offsetMs": 118506,
-              "actionId": 47045,
-              "name": "unknown_b7c5",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_69_46278",
-              "offsetMs": 127686,
-              "actionId": 46278,
-              "name": "喋血",
-              "castMs": 2995,
-              "impactOffsetMs": 2983,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_70_44489",
+              "id": "p2_44489_1",
               "offsetMs": 133166,
               "actionId": 44489,
               "name": "喋血",
@@ -1907,29 +726,7 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_71_46239",
-              "offsetMs": 139802,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2501,
-              "impactOffsetMs": 2499,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_72_46292",
-              "offsetMs": 141842,
-              "actionId": 46292,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "High"
-            },
-            {
-              "id": "p2_ev_73_46293",
+              "id": "p2_46293_1",
               "offsetMs": 141842,
               "actionId": 46293,
               "name": "细胞轰炸",
@@ -1940,62 +737,7 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_74_46239",
-              "offsetMs": 142297,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_75_47548",
-              "offsetMs": 147448,
-              "actionId": 47548,
-              "name": "灾变吐息",
-              "castMs": 985,
-              "impactOffsetMs": 981,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_76_46290",
-              "offsetMs": 151924,
-              "actionId": 46290,
-              "name": "灾变吐息",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_77_46289",
-              "offsetMs": 151953,
-              "actionId": 46289,
-              "name": "灾变吐息",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_78_47548",
-              "offsetMs": 151995,
-              "actionId": 47548,
-              "name": "灾变吐息",
-              "castMs": 980,
-              "impactOffsetMs": 980,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_79_44489",
+              "id": "p2_44489_2",
               "offsetMs": 162076,
               "actionId": 44489,
               "name": "喋血",
@@ -2006,18 +748,21 @@
               "severity": "Lethal"
             },
             {
-              "id": "p2_ev_80_46239",
-              "offsetMs": 168741,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2500,
-              "impactOffsetMs": 2493,
-              "kind": "Mechanic",
+              "id": "p2_46292_1",
+              "offsetMs": 170787,
+              "actionId": 46292,
+              "name": "细胞爆炸",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "MultiHit",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p2_ev_81_46293",
+              "id": "p2_46293_2",
               "offsetMs": 170787,
               "actionId": 46293,
               "name": "细胞轰炸",
@@ -2028,131 +773,28 @@
               "severity": "High"
             },
             {
-              "id": "p2_ev_82_46292",
-              "offsetMs": 170787,
-              "actionId": 46292,
-              "name": "细胞爆炸",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Magical",
-              "severity": "High"
-            },
-            {
-              "id": "p2_ev_83_46239",
-              "offsetMs": 171234,
-              "actionId": 46239,
-              "name": "大爆炸",
-              "castMs": 2500,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p2_ev_84_47548",
-              "offsetMs": 176313,
-              "actionId": 47548,
-              "name": "灾变吐息",
-              "castMs": 981,
-              "impactOffsetMs": 979,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
-            },
-            {
-              "id": "p2_ev_85_46290",
-              "offsetMs": 176313,
-              "actionId": 46290,
-              "name": "灾变吐息",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
-            },
-            {
-              "id": "p2_ev_86_46287",
-              "offsetMs": 176420,
-              "actionId": 46287,
-              "name": "追猎重击",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
-            },
-            {
-              "id": "p2_ev_87_47559",
+              "id": "p2_47559_1",
               "offsetMs": 176420,
               "actionId": 47559,
               "name": "追猎重击",
               "castMs": 799,
               "impactOffsetMs": 799,
-              "kind": "Raidwide",
+              "kind": "Knockback",
               "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
+              "severity": "Medium",
+              "skippable": true,
+              "tags": [
+                "knockback-immune-valid"
+              ]
             },
             {
-              "id": "p2_ev_88_46289",
-              "offsetMs": 180859,
-              "actionId": 46289,
-              "name": "灾变吐息",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
-            },
-            {
-              "id": "p2_ev_89_47548",
-              "offsetMs": 180864,
-              "actionId": 47548,
-              "name": "灾变吐息",
-              "castMs": 982,
-              "impactOffsetMs": 976,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
-            },
-            {
-              "id": "p2_ev_90_46288",
-              "offsetMs": 181008,
-              "actionId": 46288,
-              "name": "追猎重击",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
-            },
-            {
-              "id": "p2_ev_91_47559",
+              "id": "p2_47559_2",
               "offsetMs": 181008,
               "actionId": 47559,
               "name": "追猎重击",
               "castMs": 757,
               "impactOffsetMs": 757,
               "kind": "Raidwide",
-              "damageType": "Physical",
-              "severity": "Low",
-              "skippable": true
-            },
-            {
-              "id": "p2_ev_92_46275",
-              "offsetMs": 185559,
-              "actionId": 46275,
-              "name": "喋血",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
               "damageType": "Physical",
               "severity": "Low",
               "skippable": true
@@ -2264,9 +906,25 @@
         {
           "id": "p3",
           "name": "P3 林德沃姆·后半",
+          "expectedDurationMs": 497502,
           "events": [
             {
-              "id": "p3_ev_1_46376",
+              "id": "p3_46367_1",
+              "offsetMs": 0,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "High",
+              "tags": [
+                "hits:3",
+                "tank-swap"
+              ]
+            },
+            {
+              "id": "p3_46376_1",
               "offsetMs": 0,
               "actionId": 46376,
               "name": "境中奇焰",
@@ -2277,84 +935,37 @@
               "severity": "Lethal"
             },
             {
-              "id": "p3_ev_2_46297",
-              "offsetMs": 12252,
-              "actionId": 46297,
-              "name": "unknown_b4d9",
+              "id": "p3_46367_2",
+              "offsetMs": 6990,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:3",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_3_46296",
-              "offsetMs": 14569,
-              "actionId": 46296,
-              "name": "自我复制",
-              "castMs": 2999,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_4_46303",
-              "offsetMs": 25977,
-              "actionId": 46303,
-              "name": "强力魔法",
-              "castMs": 2994,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_5_46298",
-              "offsetMs": 25978,
-              "actionId": 46298,
-              "name": "有翼灾变",
-              "castMs": 3000,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_6_46300",
-              "offsetMs": 25993,
-              "actionId": 46300,
-              "name": "有翼灾变",
-              "castMs": 4000,
-              "impactOffsetMs": 3966,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_7_46301",
-              "offsetMs": 26020,
-              "actionId": 46301,
-              "name": "天顶猛击",
-              "castMs": 2994,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_8_46298",
-              "offsetMs": 29005,
-              "actionId": 46298,
-              "name": "有翼灾变",
-              "castMs": 3000,
+              "id": "p3_46367_3",
+              "offsetMs": 19103,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:4",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_9_46302",
+              "id": "p3_46302_1",
               "offsetMs": 29229,
               "actionId": 46302,
               "name": "天顶猛击",
@@ -2365,161 +976,46 @@
               "severity": "High"
             },
             {
-              "id": "p3_ev_10_46375",
-              "offsetMs": 29931,
-              "actionId": 46375,
-              "name": "蛇踢",
-              "castMs": 4996,
-              "impactOffsetMs": 4990,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_11_46300",
-              "offsetMs": 29964,
-              "actionId": 46300,
-              "name": "有翼灾变",
-              "castMs": 4000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_12_46304",
+              "id": "p3_46304_1",
               "offsetMs": 30257,
               "actionId": 46304,
               "name": "强力魔法",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "Raidwide",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_13_46297",
-              "offsetMs": 43319,
-              "actionId": 46297,
-              "name": "unknown_b4d9",
+              "id": "p3_46367_4",
+              "offsetMs": 36261,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:6"
+              ]
             },
             {
-              "id": "p3_ev_14_46297",
-              "offsetMs": 44345,
-              "actionId": 46297,
-              "name": "unknown_b4d9",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_15_46298",
-              "offsetMs": 47420,
-              "actionId": 46298,
-              "name": "有翼灾变",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_16_46300",
-              "offsetMs": 47434,
-              "actionId": 46300,
-              "name": "有翼灾变",
-              "castMs": 4000,
-              "impactOffsetMs": 3962,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_17_46303",
-              "offsetMs": 47451,
-              "actionId": 46303,
-              "name": "强力魔法",
-              "castMs": 2986,
-              "impactOffsetMs": 2982,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_18_46301",
-              "offsetMs": 47464,
-              "actionId": 46301,
-              "name": "天顶猛击",
-              "castMs": 2986,
-              "impactOffsetMs": 2984,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_19_46303",
-              "offsetMs": 50434,
-              "actionId": 46303,
-              "name": "强力魔法",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_20_46298",
-              "offsetMs": 50446,
-              "actionId": 46298,
-              "name": "有翼灾变",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_21_46301",
-              "offsetMs": 50447,
-              "actionId": 46301,
-              "name": "天顶猛击",
-              "castMs": 3000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_22_46302",
+              "id": "p3_46302_2",
               "offsetMs": 50669,
               "actionId": 46302,
               "name": "天顶猛击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_23_46300",
-              "offsetMs": 51391,
-              "actionId": 46300,
-              "name": "有翼灾变",
-              "castMs": 4000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_24_46304",
+              "id": "p3_46304_2",
               "offsetMs": 51728,
               "actionId": 46304,
               "name": "强力魔法",
@@ -2527,87 +1023,56 @@
               "impactOffsetMs": 0,
               "kind": "MultiHit",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "High",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p3_ev_25_46368",
-              "offsetMs": 54103,
-              "actionId": 46368,
-              "name": "双重飞踢",
-              "castMs": 4997,
-              "impactOffsetMs": 4993,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_26_46373",
-              "offsetMs": 59655,
-              "actionId": 46373,
-              "name": "双重飞踢",
-              "castMs": 4594,
-              "impactOffsetMs": 4588,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_27_46374",
-              "offsetMs": 66675,
-              "actionId": 46374,
-              "name": "魔力连击",
+              "id": "p3_46367_5",
+              "offsetMs": 69585,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
               "kind": "TankBuster",
-              "damageType": "Magical",
-              "severity": "Lethal"
-            },
-            {
-              "id": "p3_ev_28_46305",
-              "offsetMs": 77925,
-              "actionId": 46305,
-              "name": "模仿细胞",
-              "castMs": 2987,
-              "impactOffsetMs": 2982,
-              "kind": "Mechanic",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:3",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_29_46306",
-              "offsetMs": 91850,
-              "actionId": 46306,
-              "name": "unknown_b4e2",
+              "id": "p3_46367_6",
+              "offsetMs": 81698,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Low",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p3_ev_30_46296",
-              "offsetMs": 92072,
-              "actionId": 46296,
-              "name": "自我复制",
-              "castMs": 2987,
-              "impactOffsetMs": 2986,
-              "kind": "Mechanic",
+              "id": "p3_46367_7",
+              "offsetMs": 96841,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Low",
+              "tags": [
+                "hits:5"
+              ]
             },
             {
-              "id": "p3_ev_31_46307",
-              "offsetMs": 111668,
-              "actionId": 46307,
-              "name": "落火飞溅",
-              "castMs": 5711,
-              "impactOffsetMs": 5664,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_32_46308",
+              "id": "p3_46308_1",
               "offsetMs": 117582,
               "actionId": 46308,
               "name": "落火飞溅",
@@ -2618,29 +1083,21 @@
               "severity": "High"
             },
             {
-              "id": "p3_ev_33_46309",
-              "offsetMs": 118205,
-              "actionId": 46309,
-              "name": "炎波",
+              "id": "p3_46367_8",
+              "offsetMs": 117714,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_34_46310",
-              "offsetMs": 118337,
-              "actionId": 46310,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:3"
+              ]
             },
             {
-              "id": "p3_ev_35_46311",
+              "id": "p3_46311_1",
               "offsetMs": 119626,
               "actionId": 46311,
               "name": "魔力爆发",
@@ -2648,10 +1105,13 @@
               "impactOffsetMs": 0,
               "kind": "MultiHit",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "High",
+              "tags": [
+                "hits:3"
+              ]
             },
             {
-              "id": "p3_ev_36_46312",
+              "id": "p3_46312_1",
               "offsetMs": 125136,
               "actionId": 46312,
               "name": "重猛击",
@@ -2659,76 +1119,27 @@
               "impactOffsetMs": 0,
               "kind": "Raidwide",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_37_46313",
-              "offsetMs": 125136,
-              "actionId": 46313,
-              "name": "细胞附身",
+              "id": "p3_46367_9",
+              "offsetMs": 131838,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_38_46375",
-              "offsetMs": 125611,
-              "actionId": 46375,
-              "name": "蛇踢",
-              "castMs": 4997,
-              "impactOffsetMs": 4992,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_39_46314",
-              "offsetMs": 126423,
-              "actionId": 46314,
-              "name": "细胞附身",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_40_46315",
-              "offsetMs": 126957,
-              "actionId": 46315,
-              "name": "指向性冲击波",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_41_46316",
-              "offsetMs": 137815,
-              "actionId": 46316,
-              "name": "时空重现",
-              "castMs": 2987,
-              "impactOffsetMs": 2984,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_42_46321",
-              "offsetMs": 149039,
-              "actionId": 46321,
-              "name": "细胞附身",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_43_46384",
+              "id": "p3_46384_1",
               "offsetMs": 150240,
               "actionId": 46384,
               "name": "阴怒波",
@@ -2736,65 +1147,27 @@
               "impactOffsetMs": 0,
               "kind": "Raidwide",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_44_46314",
-              "offsetMs": 150329,
-              "actionId": 46314,
-              "name": "细胞附身",
+              "id": "p3_46367_10",
+              "offsetMs": 152006,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p3_ev_45_47394",
-              "offsetMs": 150863,
-              "actionId": 47394,
-              "name": "指向性冲击波",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_46_46318",
-              "offsetMs": 152669,
-              "actionId": 46318,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_47_46319",
-              "offsetMs": 153002,
-              "actionId": 46319,
-              "name": "重猛击",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_48_48099",
-              "offsetMs": 153958,
-              "actionId": 48099,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_49_48733",
+              "id": "p3_48733_1",
               "offsetMs": 154522,
               "actionId": 48733,
               "name": "重猛击",
@@ -2805,84 +1178,7 @@
               "severity": "High"
             },
             {
-              "id": "p3_ev_50_46317",
-              "offsetMs": 156679,
-              "actionId": 46317,
-              "name": "落火飞溅",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_51_46318",
-              "offsetMs": 156679,
-              "actionId": 46318,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_52_48099",
-              "offsetMs": 157968,
-              "actionId": 48099,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_53_47329",
-              "offsetMs": 158192,
-              "actionId": 47329,
-              "name": "炎波",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_54_46318",
-              "offsetMs": 160878,
-              "actionId": 46318,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_55_46319",
-              "offsetMs": 161074,
-              "actionId": 46319,
-              "name": "重猛击",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_56_48099",
-              "offsetMs": 162171,
-              "actionId": 48099,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_57_48733",
+              "id": "p3_48733_2",
               "offsetMs": 162591,
               "actionId": 48733,
               "name": "重猛击",
@@ -2893,293 +1189,92 @@
               "severity": "High"
             },
             {
-              "id": "p3_ev_58_46297",
-              "offsetMs": 168137,
-              "actionId": 46297,
-              "name": "unknown_b4d9",
+              "id": "p3_46367_11",
+              "offsetMs": 164109,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:3",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_59_46341",
-              "offsetMs": 170381,
-              "actionId": 46341,
-              "name": "变异细胞",
-              "castMs": 2987,
-              "impactOffsetMs": 2978,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_60_46342",
-              "offsetMs": 174655,
-              "actionId": 46342,
-              "name": "unknown_b506",
+              "id": "p3_46367_12",
+              "offsetMs": 182630,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:3",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_61_46331",
-              "offsetMs": 176572,
-              "actionId": 46331,
-              "name": "魔力球",
-              "castMs": 2990,
-              "impactOffsetMs": 2990,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_62_48304",
-              "offsetMs": 182949,
-              "actionId": 48304,
-              "name": "unknown_bcb0",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_63_46333",
-              "offsetMs": 183439,
-              "actionId": 46333,
-              "name": "unknown_b4fd",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_64_46334",
+              "id": "p3_46334_1",
               "offsetMs": 190596,
               "actionId": 46334,
               "name": "魔力扩散",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "MultiHit",
+              "kind": "Raidwide",
               "damageType": "Magical",
               "severity": "High"
             },
             {
-              "id": "p3_ev_65_46334",
-              "offsetMs": 191353,
-              "actionId": 46334,
-              "name": "魔力扩散",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_66_46343",
+              "id": "p3_46343_1",
               "offsetMs": 192215,
               "actionId": 46343,
               "name": "细胞爆炸",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "MultiHit",
-              "damageType": "Darkness",
-              "severity": "Low"
+              "kind": "Raidwide",
+              "damageType": "Magical",
+              "severity": "Low",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_67_46335",
-              "offsetMs": 193328,
-              "actionId": 46335,
-              "name": "unknown_b4ff",
+              "id": "p3_46367_13",
+              "offsetMs": 196642,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:3",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_68_48304",
-              "offsetMs": 194132,
-              "actionId": 48304,
-              "name": "unknown_bcb0",
+              "id": "p3_46367_14",
+              "offsetMs": 208768,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_69_46335",
-              "offsetMs": 196359,
-              "actionId": 46335,
-              "name": "unknown_b4ff",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_70_48304",
-              "offsetMs": 197161,
-              "actionId": 48304,
-              "name": "unknown_bcb0",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_71_46335",
-              "offsetMs": 199367,
-              "actionId": 46335,
-              "name": "unknown_b4ff",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_72_48304",
-              "offsetMs": 200167,
-              "actionId": 48304,
-              "name": "unknown_bcb0",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_73_46336",
-              "offsetMs": 203845,
-              "actionId": 46336,
-              "name": "魔力球苏醒",
-              "castMs": 2989,
-              "impactOffsetMs": 2987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_74_46332",
-              "offsetMs": 208127,
-              "actionId": 46332,
-              "name": "unknown_b4fc",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_75_46337",
-              "offsetMs": 208618,
-              "actionId": 46337,
-              "name": "林德布鲁姆狂水",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_76_46339",
-              "offsetMs": 208618,
-              "actionId": 46339,
-              "name": "纵向震雷",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_77_46340",
-              "offsetMs": 208618,
-              "actionId": 46340,
-              "name": "横向烈炎",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_78_46338",
-              "offsetMs": 208618,
-              "actionId": 46338,
-              "name": "林德布鲁姆暴风",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_79_46332",
-              "offsetMs": 213211,
-              "actionId": 46332,
-              "name": "unknown_b4fc",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_80_46339",
-              "offsetMs": 213702,
-              "actionId": 46339,
-              "name": "纵向震雷",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_81_46337",
-              "offsetMs": 213702,
-              "actionId": 46337,
-              "name": "林德布鲁姆狂水",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_82_46338",
-              "offsetMs": 213702,
-              "actionId": 46338,
-              "name": "林德布鲁姆暴风",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_83_46340",
-              "offsetMs": 213702,
-              "actionId": 46340,
-              "name": "横向烈炎",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_84_46381",
+              "id": "p3_46381_1",
               "offsetMs": 219316,
               "actionId": 46381,
               "name": "阴界波",
@@ -3190,7 +1285,21 @@
               "severity": "High"
             },
             {
-              "id": "p3_ev_85_46376",
+              "id": "p3_46367_15",
+              "offsetMs": 219828,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "High",
+              "tags": [
+                "tank-swap"
+              ]
+            },
+            {
+              "id": "p3_46376_2",
               "offsetMs": 221189,
               "actionId": 46376,
               "name": "境中奇焰",
@@ -3201,40 +1310,21 @@
               "severity": "Lethal"
             },
             {
-              "id": "p3_ev_86_46343",
-              "offsetMs": 222260,
-              "actionId": 46343,
-              "name": "细胞爆炸",
+              "id": "p3_46367_16",
+              "offsetMs": 227882,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Darkness",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_87_46368",
-              "offsetMs": 230376,
-              "actionId": 46368,
-              "name": "双重飞踢",
-              "castMs": 4993,
-              "impactOffsetMs": 4992,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_88_46373",
-              "offsetMs": 235948,
-              "actionId": 46373,
-              "name": "双重飞踢",
-              "castMs": 4592,
-              "impactOffsetMs": 4586,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_89_46369",
+              "id": "p3_46369_1",
               "offsetMs": 236048,
               "actionId": 46369,
               "name": "双重飞踢",
@@ -3242,10 +1332,13 @@
               "impactOffsetMs": 0,
               "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Lethal"
+              "severity": "Lethal",
+              "tags": [
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_90_46374",
+              "id": "p3_46374_1",
               "offsetMs": 242984,
               "actionId": 46374,
               "name": "魔力连击",
@@ -3253,21 +1346,29 @@
               "impactOffsetMs": 0,
               "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Lethal"
+              "severity": "Lethal",
+              "tags": [
+                "hits:2",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_91_46297",
-              "offsetMs": 251100,
-              "actionId": 46297,
-              "name": "unknown_b4d9",
+              "id": "p3_46367_17",
+              "offsetMs": 245853,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:3",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_92_46345",
+              "id": "p3_46345_1",
               "offsetMs": 254222,
               "actionId": 46345,
               "name": "境中奇梦",
@@ -3278,172 +1379,93 @@
               "severity": "Lethal"
             },
             {
-              "id": "p3_ev_93_46305",
-              "offsetMs": 262416,
-              "actionId": 46305,
-              "name": "模仿细胞",
-              "castMs": 2990,
-              "impactOffsetMs": 2983,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_94_46306",
-              "offsetMs": 273877,
-              "actionId": 46306,
-              "name": "unknown_b4e2",
+              "id": "p3_46367_18",
+              "offsetMs": 259947,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_95_48098",
-              "offsetMs": 276551,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3971,
-              "impactOffsetMs": 3964,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_96_46296",
-              "offsetMs": 283674,
-              "actionId": 46296,
-              "name": "自我复制",
-              "castMs": 2997,
-              "impactOffsetMs": 2983,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_97_48098",
-              "offsetMs": 295128,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3997,
-              "impactOffsetMs": 3965,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_98_46354",
-              "offsetMs": 295128,
-              "actionId": 46354,
-              "name": "力量喷涌",
-              "castMs": 4994,
-              "impactOffsetMs": 4987,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_99_46353",
-              "offsetMs": 295128,
-              "actionId": 46353,
-              "name": "蛇踢",
-              "castMs": 4994,
-              "impactOffsetMs": 4988,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_100_46351",
-              "offsetMs": 295128,
-              "actionId": 46351,
-              "name": "力量喷涌",
-              "castMs": 4994,
-              "impactOffsetMs": 4988,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_101_46352",
-              "offsetMs": 295128,
-              "actionId": 46352,
-              "name": "力量喷涌",
-              "castMs": 4994,
-              "impactOffsetMs": 4988,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_102_46354",
-              "offsetMs": 300084,
-              "actionId": 46354,
-              "name": "力量喷涌",
-              "castMs": 5000,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_103_46296",
-              "offsetMs": 302268,
-              "actionId": 46296,
-              "name": "自我复制",
-              "castMs": 2993,
-              "impactOffsetMs": 2984,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_104_48098",
-              "offsetMs": 320807,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3982,
-              "impactOffsetMs": 3960,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_105_46355",
-              "offsetMs": 328252,
-              "actionId": 46355,
-              "name": "力量喷涌",
+              "id": "p3_46367_19",
+              "offsetMs": 266018,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p3_ev_106_46356",
-              "offsetMs": 328252,
-              "actionId": 46356,
-              "name": "力量喷涌",
+              "id": "p3_46367_20",
+              "offsetMs": 282161,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_107_46357",
-              "offsetMs": 328252,
-              "actionId": 46357,
-              "name": "蛇踢",
+              "id": "p3_46367_21",
+              "offsetMs": 288241,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Medium",
+              "tags": [
+                "hits:3"
+              ]
+            },
+            {
+              "id": "p3_46367_22",
+              "offsetMs": 301372,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_108_46322",
+              "id": "p3_46367_23",
+              "offsetMs": 307446,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Medium",
+              "tags": [
+                "hits:5"
+              ]
+            },
+            {
+              "id": "p3_46367_24",
+              "offsetMs": 326671,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Medium"
+            },
+            {
+              "id": "p3_46322_1",
               "offsetMs": 328296,
               "actionId": 46322,
               "name": "林德布鲁姆陨石",
@@ -3454,84 +1476,65 @@
               "severity": "Lethal"
             },
             {
-              "id": "p3_ev_109_48789",
-              "offsetMs": 329188,
-              "actionId": 48789,
-              "name": "蛇踢",
+              "id": "p3_46367_25",
+              "offsetMs": 334698,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_110_46358",
-              "offsetMs": 329411,
-              "actionId": 46358,
-              "name": "力量喷涌",
+              "id": "p3_46367_26",
+              "offsetMs": 340765,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_111_46323",
-              "offsetMs": 336451,
-              "actionId": 46323,
-              "name": "陨落",
-              "castMs": 2992,
-              "impactOffsetMs": 2985,
-              "kind": "Mechanic",
+              "id": "p3_46367_27",
+              "offsetMs": 346828,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium"
             },
             {
-              "id": "p3_ev_112_46377",
-              "offsetMs": 342605,
-              "actionId": 46377,
-              "name": "境中奇奥",
-              "castMs": 2990,
-              "impactOffsetMs": 2982,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_113_47577",
+              "id": "p3_47577_1",
               "offsetMs": 346889,
               "actionId": 47577,
               "name": "境中奇奥",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_114_48098",
-              "offsetMs": 349653,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3977,
-              "impactOffsetMs": 3963,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_115_46359",
-              "offsetMs": 360257,
-              "actionId": 46359,
-              "name": "魔力爆发",
+              "id": "p3_46367_28",
+              "offsetMs": 353876,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:6"
+              ]
             },
             {
-              "id": "p3_ev_116_46360",
+              "id": "p3_46360_1",
               "offsetMs": 361550,
               "actionId": 46360,
               "name": "魔力爆发",
@@ -3539,109 +1542,105 @@
               "impactOffsetMs": 0,
               "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "Low"
             },
             {
-              "id": "p3_ev_117_46361",
+              "id": "p3_46361_1",
               "offsetMs": 364822,
               "actionId": 46361,
               "name": "重猛击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "MultiHit",
               "damageType": "Magical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_118_46359",
-              "offsetMs": 370283,
-              "actionId": 46359,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_119_46360",
+              "id": "p3_46360_2",
               "offsetMs": 371577,
               "actionId": 46360,
               "name": "魔力爆发",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_120_46361",
+              "id": "p3_46367_29",
+              "offsetMs": 372037,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Medium",
+              "tags": [
+                "hits:3"
+              ]
+            },
+            {
+              "id": "p3_46361_2",
               "offsetMs": 374801,
               "actionId": 46361,
               "name": "重猛击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "Raidwide",
               "damageType": "Magical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_121_48098",
-              "offsetMs": 380180,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3973,
-              "impactOffsetMs": 3962,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_122_46324",
-              "offsetMs": 388569,
-              "actionId": 46324,
-              "name": "轰击",
+              "id": "p3_46367_30",
+              "offsetMs": 385141,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Low",
+              "tags": [
+                "hits:5"
+              ]
             },
             {
-              "id": "p3_ev_123_46326",
+              "id": "p3_46326_1",
               "offsetMs": 389194,
               "actionId": 46326,
               "name": "林德布鲁姆昏暗",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Raidwide",
+              "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Medium"
+              "severity": "Medium",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_124_46327",
-              "offsetMs": 389194,
-              "actionId": 46327,
-              "name": "林德布鲁姆垒石",
-              "castMs": 4995,
-              "impactOffsetMs": 4986,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_125_46327",
-              "offsetMs": 394181,
-              "actionId": 46327,
-              "name": "林德布鲁姆垒石",
-              "castMs": 5000,
+              "id": "p3_46328_1",
+              "offsetMs": 399214,
+              "actionId": 46328,
+              "name": "林德布鲁姆闪耀",
+              "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
+              "kind": "MultiHit",
+              "damageType": "Magical",
+              "severity": "High",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p3_ev_126_46330",
+              "id": "p3_46330_1",
               "offsetMs": 399214,
               "actionId": 46330,
               "name": "林德布鲁姆震雷",
@@ -3649,230 +1648,92 @@
               "impactOffsetMs": 0,
               "kind": "MultiHit",
               "damageType": "Magical",
-              "severity": "High"
+              "severity": "High",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p3_ev_127_46328",
-              "offsetMs": 399214,
-              "actionId": 46328,
-              "name": "林德布鲁姆闪耀",
+              "id": "p3_46367_31",
+              "offsetMs": 400313,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_128_46364",
-              "offsetMs": 404609,
-              "actionId": 46364,
-              "name": "空间裂断",
-              "castMs": 2996,
-              "impactOffsetMs": 2984,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_129_46365",
-              "offsetMs": 410773,
-              "actionId": 46365,
-              "name": "unknown_b51d",
+              "id": "p3_46367_32",
+              "offsetMs": 409398,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:3"
+              ]
             },
             {
-              "id": "p3_ev_130_46297",
-              "offsetMs": 413907,
-              "actionId": 46297,
-              "name": "unknown_b4d9",
+              "id": "p3_46367_33",
+              "offsetMs": 422483,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium"
             },
             {
-              "id": "p3_ev_131_48098",
-              "offsetMs": 416249,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3981,
-              "impactOffsetMs": 3960,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_132_48303",
-              "offsetMs": 416249,
-              "actionId": 48303,
-              "name": "蛇踢",
-              "castMs": 4998,
-              "impactOffsetMs": 4985,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_133_46316",
-              "offsetMs": 423384,
-              "actionId": 46316,
-              "name": "时空重现",
-              "castMs": 2988,
-              "impactOffsetMs": 2985,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_134_46318",
-              "offsetMs": 428466,
-              "actionId": 46318,
-              "name": "魔力爆发",
+              "id": "p3_46367_34",
+              "offsetMs": 428543,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
               "severity": "Low"
             },
             {
-              "id": "p3_ev_135_46319",
-              "offsetMs": 428478,
-              "actionId": 46319,
-              "name": "重猛击",
+              "id": "p3_46367_35",
+              "offsetMs": 435586,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Medium",
+              "tags": [
+                "hits:2"
+              ]
             },
             {
-              "id": "p3_ev_136_48099",
-              "offsetMs": 429762,
-              "actionId": 48099,
-              "name": "魔力爆发",
+              "id": "p3_46367_36",
+              "offsetMs": 445654,
+              "actionId": 46367,
+              "name": "攻击",
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:4",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_137_48733",
-              "offsetMs": 429994,
-              "actionId": 48733,
-              "name": "重猛击",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Magical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_138_48098",
-              "offsetMs": 431544,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3971,
-              "impactOffsetMs": 3964,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_139_46357",
-              "offsetMs": 439031,
-              "actionId": 46357,
-              "name": "蛇踢",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_140_48098",
-              "offsetMs": 439075,
-              "actionId": 48098,
-              "name": "心象投影",
-              "castMs": 3972,
-              "impactOffsetMs": 3965,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_141_48789",
-              "offsetMs": 439967,
-              "actionId": 48789,
-              "name": "蛇踢",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_142_46358",
-              "offsetMs": 440191,
-              "actionId": 46358,
-              "name": "力量喷涌",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_143_46318",
-              "offsetMs": 449417,
-              "actionId": 46318,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_144_46366",
-              "offsetMs": 449417,
-              "actionId": 46366,
-              "name": "unknown_b51e",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_145_48099",
-              "offsetMs": 450709,
-              "actionId": 48099,
-              "name": "魔力爆发",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_146_46358",
-              "offsetMs": 455700,
-              "actionId": 46358,
-              "name": "力量喷涌",
-              "castMs": 0,
-              "impactOffsetMs": 0,
-              "kind": "Mechanic",
-              "damageType": "Physical",
-              "severity": "Low"
-            },
-            {
-              "id": "p3_ev_147_46345",
+              "id": "p3_46345_2",
               "offsetMs": 456595,
               "actionId": 46345,
               "name": "境中奇梦",
@@ -3883,29 +1744,50 @@
               "severity": "Lethal"
             },
             {
-              "id": "p3_ev_148_46368",
-              "offsetMs": 464750,
-              "actionId": 46368,
-              "name": "双重飞踢",
-              "castMs": 4994,
-              "impactOffsetMs": 4990,
-              "kind": "Mechanic",
+              "id": "p3_46367_37",
+              "offsetMs": 462807,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_149_46373",
-              "offsetMs": 470362,
-              "actionId": 46373,
-              "name": "双重飞踢",
-              "castMs": 4589,
-              "impactOffsetMs": 4589,
-              "kind": "Mechanic",
+              "id": "p3_46367_38",
+              "offsetMs": 470861,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "High",
+              "tags": [
+                "hits:6",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_150_46374",
+              "id": "p3_46367_39",
+              "offsetMs": 473943,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "High",
+              "tags": [
+                "tank-swap"
+              ]
+            },
+            {
+              "id": "p3_46374_2",
               "offsetMs": 477357,
               "actionId": 46374,
               "name": "魔力连击",
@@ -3913,40 +1795,77 @@
               "impactOffsetMs": 0,
               "kind": "TankBuster",
               "damageType": "Magical",
-              "severity": "Lethal"
+              "severity": "Lethal",
+              "tags": [
+                "hits:2",
+                "tank-swap"
+              ]
             },
             {
-              "id": "p3_ev_151_46188",
-              "offsetMs": 485953,
-              "actionId": 46188,
-              "name": "自我复制",
-              "castMs": 5000,
+              "id": "p3_46367_40",
+              "offsetMs": 484118,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Mechanic",
+              "kind": "TankBuster",
               "damageType": "Physical",
-              "severity": "Low"
+              "severity": "Lethal",
+              "tags": [
+                "hits:4"
+              ]
             },
             {
-              "id": "p3_ev_152_46387",
+              "id": "p3_46367_41",
+              "offsetMs": 491168,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "High",
+              "skippable": true,
+              "tags": [
+                "tank-swap"
+              ]
+            },
+            {
+              "id": "p3_46367_42",
+              "offsetMs": 493710,
+              "actionId": 46367,
+              "name": "攻击",
+              "castMs": 0,
+              "impactOffsetMs": 0,
+              "kind": "TankBuster",
+              "damageType": "Physical",
+              "severity": "Medium",
+              "skippable": true,
+              "tags": [
+                "hits:2"
+              ]
+            },
+            {
+              "id": "p3_46387_1",
               "offsetMs": 499453,
               "actionId": 46387,
               "name": "境中奇狱",
               "castMs": 5000,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
-              "damageType": "Physical",
+              "damageType": "Magical",
               "severity": "Low",
               "skippable": true
             },
             {
-              "id": "p3_ev_153_46388",
+              "id": "p3_46388_1",
               "offsetMs": 499453,
               "actionId": 46388,
               "name": "境中奇狱",
               "castMs": 5000,
               "impactOffsetMs": 0,
               "kind": "Mechanic",
-              "damageType": "Physical",
+              "damageType": "Magical",
               "severity": "Low",
               "skippable": true
             }
@@ -4203,20 +2122,20 @@
   "evidence": [
     {
       "kind": "phase-spec",
-      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p1 -> p2 (2 phases, 179 events).",
+      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p1 -> p2 (2 phases, 49 events).",
       "sources": [
         "aeassist4-encounter-analysis-v1",
         "m12s"
       ],
       "metrics": {
-        "eventCount": 179,
+        "eventCount": 49,
         "p1.anchorMedianMs": 0,
-        "p1.events": 87,
+        "p1.events": 31,
         "p1.maxDurationMs": 210851,
         "p1.minDurationMs": 209748,
         "p1.syncPoints": 12,
         "p2.anchorMedianMs": 210151,
-        "p2.events": 92,
+        "p2.events": 18,
         "p2.maxDurationMs": 187845,
         "p2.minDurationMs": 174971,
         "p2.syncPoints": 9,
@@ -4232,7 +2151,7 @@
       ],
       "metrics": {
         "anchorMedianMs": 0,
-        "eventCount": 87,
+        "eventCount": 31,
         "syncPointCount": 12
       }
     },
@@ -4244,21 +2163,21 @@
       ],
       "metrics": {
         "anchorMedianMs": 210151,
-        "eventCount": 92,
+        "eventCount": 18,
         "syncPointCount": 9
       }
     },
     {
       "kind": "phase-spec",
-      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p3 (1 phases, 153 events).",
+      "claim": "Phase segmentation authored by AEAssist4 · FFLogs CN: p3 (1 phases, 73 events).",
       "sources": [
         "aeassist4-encounter-analysis-v1",
         "m12s-p2"
       ],
       "metrics": {
-        "eventCount": 153,
+        "eventCount": 73,
         "p3.anchorMedianMs": 10999,
-        "p3.events": 153,
+        "p3.events": 73,
         "p3.maxDurationMs": 501425,
         "p3.minDurationMs": 488975,
         "p3.syncPoints": 27,
@@ -4274,7 +2193,7 @@
       ],
       "metrics": {
         "anchorMedianMs": 10999,
-        "eventCount": 153,
+        "eventCount": 73,
         "syncPointCount": 27
       }
     },
@@ -4294,52 +2213,88 @@
   ],
   "unresolved": [
     {
-      "id": "missing-data-id-19195",
-      "kind": "missing-data-id",
-      "detail": "Boss 'Lindwurm' (gameID=19195) has no Lumina DataId mapping.",
-      "currentDefault": "Omitted from schedule.targets rather than guessing DataId=0."
-    },
-    {
-      "id": "unconverged-p2-47548-1",
+      "id": "unconverged-p3-46367-4",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=10153ms.",
-      "currentDefault": "Using median offset 147448ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=5385ms.",
+      "currentDefault": "Using median offset 36261ms."
     },
     {
-      "id": "unconverged-p2-46290-1",
+      "id": "unconverged-p3-46367-5",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=9591ms.",
-      "currentDefault": "Using median offset 151924ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=12702ms.",
+      "currentDefault": "Using median offset 69585ms."
     },
     {
-      "id": "unconverged-p2-46289-1",
+      "id": "unconverged-p3-46367-6",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=11159ms.",
-      "currentDefault": "Using median offset 151953ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=5036ms.",
+      "currentDefault": "Using median offset 81698ms."
     },
     {
-      "id": "unconverged-p2-47548-2",
+      "id": "unconverged-p3-46367-7",
       "kind": "unconverged-timing",
-      "detail": "Event 灾变吐息 in p2 has high timing variance sigma_t=10161ms.",
-      "currentDefault": "Using median offset 151995ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=6292ms.",
+      "currentDefault": "Using median offset 96841ms."
     },
     {
-      "id": "missing-data-id-19202",
-      "kind": "missing-data-id",
-      "detail": "Boss 'Lindwurm' (gameID=19202) has no Lumina DataId mapping.",
-      "currentDefault": "Omitted from schedule.targets rather than guessing DataId=0."
-    },
-    {
-      "id": "unconverged-p3-46300-3",
+      "id": "unconverged-p3-46367-8",
       "kind": "unconverged-timing",
-      "detail": "Event 有翼灾变 in p3 has high timing variance sigma_t=5469ms.",
-      "currentDefault": "Using median offset 47434ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8666ms.",
+      "currentDefault": "Using median offset 117714ms."
     },
     {
-      "id": "unconverged-p3-46319-2",
+      "id": "unconverged-p3-46367-9",
       "kind": "unconverged-timing",
-      "detail": "Event 重猛击 in p3 has high timing variance sigma_t=126149ms.",
-      "currentDefault": "Using median offset 161074ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=5857ms.",
+      "currentDefault": "Using median offset 131838ms."
+    },
+    {
+      "id": "unconverged-p3-46367-10",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8353ms.",
+      "currentDefault": "Using median offset 152006ms."
+    },
+    {
+      "id": "unconverged-p3-46367-11",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=5027ms.",
+      "currentDefault": "Using median offset 164109ms."
+    },
+    {
+      "id": "unconverged-p3-46367-12",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=9073ms.",
+      "currentDefault": "Using median offset 182630ms."
+    },
+    {
+      "id": "unconverged-p3-46367-13",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8948ms.",
+      "currentDefault": "Using median offset 196642ms."
+    },
+    {
+      "id": "unconverged-p3-46367-14",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8671ms.",
+      "currentDefault": "Using median offset 208768ms."
+    },
+    {
+      "id": "unconverged-p3-46367-15",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=7735ms.",
+      "currentDefault": "Using median offset 219828ms."
+    },
+    {
+      "id": "unconverged-p3-46367-16",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=6295ms.",
+      "currentDefault": "Using median offset 227882ms."
+    },
+    {
+      "id": "unconverged-p3-46367-17",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=9397ms.",
+      "currentDefault": "Using median offset 245853ms."
     },
     {
       "id": "unconverged-p3-48733-2",
@@ -4348,22 +2303,124 @@
       "currentDefault": "Using median offset 162591ms."
     },
     {
+      "id": "unconverged-p3-46367-18",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=10575ms.",
+      "currentDefault": "Using median offset 259947ms."
+    },
+    {
       "id": "unconverged-p3-46369-1",
       "kind": "unconverged-timing",
       "detail": "Event 双重飞踢 in p3 has high timing variance sigma_t=190482ms.",
       "currentDefault": "Using median offset 236048ms."
     },
     {
-      "id": "unconverged-p3-46319-3",
+      "id": "unconverged-p3-46367-19",
       "kind": "unconverged-timing",
-      "detail": "Event 重猛击 in p3 has high timing variance sigma_t=9924ms.",
-      "currentDefault": "Using median offset 428478ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=6465ms.",
+      "currentDefault": "Using median offset 266018ms."
     },
     {
-      "id": "unconverged-p3-48733-3",
+      "id": "unconverged-p3-46367-20",
       "kind": "unconverged-timing",
-      "detail": "Event 重猛击 in p3 has high timing variance sigma_t=9924ms.",
-      "currentDefault": "Using median offset 429994ms."
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8119ms.",
+      "currentDefault": "Using median offset 282161ms."
+    },
+    {
+      "id": "unconverged-p3-46367-21",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=7077ms.",
+      "currentDefault": "Using median offset 288241ms."
+    },
+    {
+      "id": "unconverged-p3-46367-22",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=6894ms.",
+      "currentDefault": "Using median offset 301372ms."
+    },
+    {
+      "id": "unconverged-p3-46367-23",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=6167ms.",
+      "currentDefault": "Using median offset 307446ms."
+    },
+    {
+      "id": "unconverged-p3-46367-24",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=9368ms.",
+      "currentDefault": "Using median offset 326671ms."
+    },
+    {
+      "id": "unconverged-p3-46367-25",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8700ms.",
+      "currentDefault": "Using median offset 334698ms."
+    },
+    {
+      "id": "unconverged-p3-46367-29",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=9209ms.",
+      "currentDefault": "Using median offset 372037ms."
+    },
+    {
+      "id": "unconverged-p3-46367-30",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=10242ms.",
+      "currentDefault": "Using median offset 385141ms."
+    },
+    {
+      "id": "unconverged-p3-46367-31",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=9591ms.",
+      "currentDefault": "Using median offset 400313ms."
+    },
+    {
+      "id": "unconverged-p3-46367-32",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=7871ms.",
+      "currentDefault": "Using median offset 409398ms."
+    },
+    {
+      "id": "unconverged-p3-46367-33",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=7693ms.",
+      "currentDefault": "Using median offset 422483ms."
+    },
+    {
+      "id": "unconverged-p3-46367-34",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=6173ms.",
+      "currentDefault": "Using median offset 428543ms."
+    },
+    {
+      "id": "unconverged-p3-46367-36",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=5942ms.",
+      "currentDefault": "Using median offset 445654ms."
+    },
+    {
+      "id": "unconverged-p3-46367-37",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=9576ms.",
+      "currentDefault": "Using median offset 462807ms."
+    },
+    {
+      "id": "unconverged-p3-46367-38",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8104ms.",
+      "currentDefault": "Using median offset 470861ms."
+    },
+    {
+      "id": "unconverged-p3-46367-40",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=8787ms.",
+      "currentDefault": "Using median offset 484118ms."
+    },
+    {
+      "id": "unconverged-p3-46367-42",
+      "kind": "unconverged-timing",
+      "detail": "Event 攻击 in p3 has high timing variance sigma_t=6917ms.",
+      "currentDefault": "Using median offset 491168ms."
     }
   ]
 }

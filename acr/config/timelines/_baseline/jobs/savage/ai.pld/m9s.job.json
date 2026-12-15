@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.pld",
+  "id": "paladin-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 骑士 (ai.pld)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 8 burst windows (3 minor) and 0 downtime holds aligned to 60s/120s Paladin Fight or Flight cycles.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/paladin.json",
+        "acr/config/timelines/_baseline/guides/ai.pld.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 64 mitigation watches across p1-p4 with verified single-cast .Confirm() bindings, physical-only Bulwark filtering, and zero untargetable Reprisal casts.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/paladin.json",
+        "acr/config/timelines/_baseline/guides/ai.pld.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "4 phase-scoped ITimelineJobScript files under namespace TimelineScripts.M9S.Paladin.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p3_45970_2",
+      "kind": "uncovered-high-severity",
+      "detail": "High MultiHit '以太流失' (p3@47000ms) occurs while Reprisal/Divine Veil/Passage of Arms are on CD; Divine Veil from 25000ms (30s duration) overlaps in combat.",
+      "currentDefault": "Covered in-fight by lingering Divine Veil; coordinate co-tank Reprisal if needed."
+    },
+    {
+      "id": "uncovered-p3_45926_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '施虐的尖啸' (p3@137200ms) occurs 13s after Divine Veil (30s duration) with all party CDs reserved for p4 entry.",
+      "currentDefault": "Covered in-fight by lingering Divine Veil and co-tank/healer mitigation."
+    },
+    {
+      "id": "uncovered-p4_45926_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '施虐的尖啸' (p4@67190ms) has all three Paladin party mitigations on CD.",
+      "currentDefault": "Left uncovered; rely on co-tank Reprisal / healer shields."
+    },
+    {
+      "id": "uncovered-p4_45982_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '音速流散' (p4@119500ms) occurs 19s after Divine Veil (30s duration) with party CDs on cooldown.",
+      "currentDefault": "Covered in-fight by lingering Divine Veil and co-tank/healer mitigation."
+    },
+    {
+      "id": "uncovered-p4_45983_1",
+      "kind": "uncovered-high-severity",
+      "detail": "High Raidwide '音速集聚' (p4@126600ms) occurs 26s after Divine Veil (30s duration) with party CDs on cooldown.",
+      "currentDefault": "Covered in-fight by lingering Divine Veil and co-tank/healer mitigation."
+    }
+  ]
+}

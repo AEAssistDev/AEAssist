@@ -26,6 +26,9 @@ public sealed record JobGenerationOptions
 
     /// <summary>可选 FFLogs 观测到的实际爆发施放时间点（毫秒）。</summary>
     public IReadOnlyList<long>? ObservedBurstCastMs { get; init; }
+
+    /// <summary>可选脚本输出子目录（如 <c>m9s</c> 时生成 <c>scripts/m9s/P01_*.cs</c>），避免多副本共用同职业目录时文件名冲突。</summary>
+    public string? ScriptsSubdir { get; init; }
 }
 
 /// <summary>
@@ -37,6 +40,14 @@ public sealed record JobGenerationOptions
 public static class JobTimelineGenerator
 {
     private const long DefaultMechanicWindowMs = 2_000L;
+
+    private static readonly HashSet<string> EnemyTargetedCommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mit.party.addle",
+        "mit.party.feint",
+        "mit.party.reprisal",
+        "mit.party.dismantle",
+    };
 
     /// <summary>从副本轴 JSON 文本生成精简清单与多 <c>.cs</c> 脚本内容（纯内存，不落盘）。</summary>
     public static (JobTimelineDocument Document, IReadOnlyList<(string RelativePath, string Content)> Scripts) GenerateScriptFilesFromEncounterJson(
@@ -174,16 +185,20 @@ public static class JobTimelineGenerator
         var scriptPaths = new List<string>(groups.Count);
         var usedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        var scriptsPrefix = string.IsNullOrWhiteSpace(options.ScriptsSubdir)
+            ? "scripts"
+            : $"scripts/{SanitizePathSegment(options.ScriptsSubdir!)}";
+
         for (var i = 0; i < groups.Count; i++)
         {
             var group = groups[i];
             var prefix = $"P{i + 1:00}";
             var safeName = SanitizePascalIdentifier(group.PrimaryPhaseId);
-            var relPath = $"scripts/{prefix}_{safeName}.cs";
+            var relPath = $"{scriptsPrefix}/{prefix}_{safeName}.cs";
             var suffix = 2;
             while (!usedPaths.Add(relPath))
             {
-                relPath = $"scripts/{prefix}_{safeName}_{suffix}.cs";
+                relPath = $"{scriptsPrefix}/{prefix}_{safeName}_{suffix}.cs";
                 suffix++;
             }
 
@@ -422,6 +437,17 @@ public static class JobTimelineGenerator
         return sb.ToString();
     }
 
+    private static string SanitizePathSegment(string raw)
+    {
+        var sb = new StringBuilder(raw.Length);
+        foreach (var ch in raw.Trim())
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '-' or '_')
+                sb.Append(ch);
+        }
+        return sb.Length > 0 ? sb.ToString() : "encounter";
+    }
+
     private static (List<PhaseSlice> Slices, List<ScheduledBurst> Bursts) ScheduleBursts(
         TimelineSchedule schedule,
         JobProfileDocument profile,
@@ -555,6 +581,7 @@ public static class JobTimelineGenerator
     {
         var navigator = PhaseGraphNavigator.Build(schedule);
         var allEvents = CollectAllEvents(schedule);
+        var phaseDowntime = BuildPhaseDowntimeMap(schedule);
 
         if (allEvents.Count == 0 || profile.MitigationProfile.Count == 0)
             return [];
@@ -569,6 +596,7 @@ public static class JobTimelineGenerator
                 profile.MitigationProfile.Where(static s => s.EffectiveAgainst.Contains("Knockback", StringComparer.OrdinalIgnoreCase)),
                 navigator,
                 allEvents,
+                phaseDowntime,
                 scheduled,
                 unresolved,
                 requiredIfHigh: ev.Event.Severity >= TimelineEventSeverity.Medium);
@@ -593,6 +621,7 @@ public static class JobTimelineGenerator
                 tankSkills,
                 navigator,
                 allEvents,
+                phaseDowntime,
                 scheduled,
                 unresolved,
                 requiredIfHigh: ev.Event.Severity >= TimelineEventSeverity.High && !profile.Role.Equals("Ranged", StringComparison.OrdinalIgnoreCase));
@@ -605,6 +634,7 @@ public static class JobTimelineGenerator
                     tankSkills,
                     navigator,
                     allEvents,
+                    phaseDowntime,
                     scheduled,
                     unresolved,
                     requiredIfHigh: false);
@@ -639,6 +669,7 @@ public static class JobTimelineGenerator
                 candidates,
                 navigator,
                 allEvents,
+                phaseDowntime,
                 scheduled,
                 unresolved,
                 requiredIfHigh: ev.Event.Severity >= TimelineEventSeverity.High);
@@ -666,6 +697,7 @@ public static class JobTimelineGenerator
         IEnumerable<MitigationSkillSpec> candidateSkills,
         PhaseGraphNavigator navigator,
         List<EventInPhase> allEvents,
+        Dictionary<string, List<TimelineInterval>> phaseDowntime,
         List<ScheduledUse> scheduled,
         List<EncounterUnresolvedEntry> unresolved,
         bool requiredIfHigh)
@@ -681,6 +713,10 @@ public static class JobTimelineGenerator
             var anchorMs = target.Event.ImpactAtMs;
             var lead = Math.Min(skill.LeadMs, anchorMs);
             var triggerOffset = Math.Max(0L, anchorMs - lead);
+
+            if (EnemyTargetedCommands.Contains(skill.Command)
+                && IsInsideDowntime(phaseDowntime, target.PhaseId, triggerOffset))
+                continue;
 
             if (scheduled.Any(u => u.Event.Id == target.Event.Id && u.Skill.Command == skill.Command))
                 continue;
@@ -749,6 +785,47 @@ public static class JobTimelineGenerator
             {
                 return true;
             }
+        }
+        return false;
+    }
+
+    private static Dictionary<string, List<TimelineInterval>> BuildPhaseDowntimeMap(TimelineSchedule schedule)
+    {
+        var map = new Dictionary<string, List<TimelineInterval>>(StringComparer.Ordinal);
+        if (schedule.PhaseGraph is not { } graph)
+            return map;
+
+        foreach (var phase in graph.Phases)
+        {
+            var list = new List<TimelineInterval>();
+            foreach (var w in phase.Windows)
+            {
+                if (w.TargetId is null
+                    && w.DurationMs > 0
+                    && (w.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable)) != 0)
+                {
+                    list.Add(new TimelineInterval(w.OffsetMs, w.OffsetMs + w.DurationMs));
+                }
+            }
+            if (list.Count > 0)
+                map[phase.Id] = MergeIntervals(list);
+        }
+
+        return map;
+    }
+
+    private static bool IsInsideDowntime(
+        Dictionary<string, List<TimelineInterval>> phaseDowntime,
+        string? phaseId,
+        long offsetMs)
+    {
+        if (string.IsNullOrWhiteSpace(phaseId) || !phaseDowntime.TryGetValue(phaseId, out var intervals))
+            return false;
+
+        foreach (var interval in intervals)
+        {
+            if (offsetMs >= interval.StartMs && offsetMs < interval.EndMs)
+                return true;
         }
         return false;
     }

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.rpr",
+  "id": "reaper-uwu",
+  "title": "究极神兵绝境战 · 钐镰客 (ai.rpr)",
+  "territoryId": 777,
+  "encounterId": "uwu",
+  "encounterHash": "f1b00b5d159c3f2b",
+  "scripts": [
+    "scripts/uwu/P01_P1.cs",
+    "scripts/uwu/P02_P2.cs",
+    "scripts/uwu/P03_P3.cs",
+    "scripts/uwu/P04_EarthEnd.cs",
+    "scripts/uwu/P05_P4.cs",
+    "scripts/uwu/P06_P5.cs",
+    "scripts/uwu/P07_P6.cs",
+    "scripts/uwu/P08_P7.cs",
+    "scripts/uwu/P09_P8Roulette.cs",
+    "scripts/uwu/P12_P9Enrage.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "job-schedule",
+      "claim": "究极神兵绝境战 (UWU) 钐镰客全阶段轴：对齐 120s/60s 爆发与转场停手；牵制仅覆物理死刑（P1 下行突风、P3 山崩），神秘纹覆盖全阶段高危/致命全屏，亲疏自行覆盖 P2 火神爆裂与 P7 以太波动击退，P8 乱序三蛮神轮盘使用 rouletteCrestUsed 标志位首轮自保。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/ultimate/uwu.encounter.json",
+        "acr/config/job-profiles/reaper.json",
+        "acr/config/timelines/_baseline/jobs/ultimate/ai.bard/scripts/P7_P9_UltimaFinale.cs"
+      ]
+    }
+  ]
+}

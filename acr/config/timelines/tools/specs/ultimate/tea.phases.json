@@ -41,6 +41,9 @@
         11340,
         11342
       ],
+      "keepActions": [
+        18492
+      ],
       "transitions": [
         {
           "to": "p3",
@@ -69,6 +72,9 @@
         "occurrence": 1
       },
       "windowGameId": 11347,
+      "keepActions": [
+        18522
+      ],
       "transitions": [
         {
           "to": "p4",
@@ -97,6 +103,10 @@
         "occurrence": 1
       },
       "windowGameId": 11347,
+      "keepActions": [
+        18543,
+        18542
+      ],
       "transitions": [
         {
           "to": "p5",
@@ -128,6 +138,10 @@
         11347,
         11340,
         11342
+      ],
+      "keepActions": [
+        19029,
+        18552
       ],
       "transitions": [
         {
@@ -214,6 +228,15 @@
         "occurrence": 1
       },
       "windowGameId": 11349,
+      "keepActions": [
+        18557,
+        18558,
+        18559,
+        18555,
+        19219,
+        18582,
+        18583
+      ],
       "transitions": []
     }
   ]

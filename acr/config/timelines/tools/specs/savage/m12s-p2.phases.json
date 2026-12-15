@@ -13,6 +13,10 @@
         "actionId": 46376,
         "occurrence": 1
       },
+      "keepActions": [
+        46387,
+        46388
+      ],
       "windowGameIds": [],
       "transitions": []
     }

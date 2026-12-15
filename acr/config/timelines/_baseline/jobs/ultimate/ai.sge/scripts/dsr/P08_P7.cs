@@ -1,0 +1,57 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Sage;
+
+public sealed class P08_P7Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p7");
+
+        plan.HoldBurstWindow("p7", 29754, 84086);
+        plan.AllowBurstWindow("p7", 84086, 104086);
+        plan.AllowBurstWindow("p7", 204086, 224086);
+
+        plan.OnMechanic("p7_28064_1", TimelineAnchor.Impact, leadMs: 5500, windowMs: 2000)
+            .Note("P7 三剑一体（第1轮死刑交智慧神佑）")
+            .UseCommand("mit.ally.krasis")
+            .Confirm("krasis", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p7_28063_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P7 三剑一体（第1轮死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p7_28058_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 十亿核爆剑（第1轮致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p7_28114_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 十亿核爆剑（第1轮致命AOE交泛输血）")
+            .UseCommand("mit.party.panhaima")
+            .Confirm("panhaima", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p7_28115_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 十亿核爆剑（第1轮尾段致命AOE交整体论）")
+            .UseCommand("mit.party.holos")
+            .Confirm("holos", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p7_28063_5", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P7 三剑一体（第2轮死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p7_28063_9", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P7 三剑一体（第3轮死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p7_28058_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 十亿核爆剑（第2轮致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p7_28115_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 十亿核爆剑（第2轮尾段AOE交智慧之爱）")
+            .UseCommand("mit.party.philosophia")
+            .Confirm("philosophia", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p7_29453_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 死亡轮回剑（第3轮分摊AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p7_28055_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P7 死亡轮回剑（第3轮致命死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p7_28064_15", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 三剑一体（狂暴前死刑交输血）")
+            .UseCommand("mit.ally.haima")
+            .Confirm("haima", timeoutMs: 4000, phaseBound: true);
+    }
+}

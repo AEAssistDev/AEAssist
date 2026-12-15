@@ -74,7 +74,7 @@ internal static class AstrologianCommands
             || AstrologianStar.TargetPosition(frame, waitOnTrash) is not { } pos)
             return NamedCommandResult.Rejected;
 
-        return NamedCommandResult.Execute(IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(pos)).Intent);
+        return NamedCommandResult.Execute(IntentBuild.Ogcd(EarthlyStar.Key, target: ActionTarget.ForLocation(pos)).Intent with { AllowIdleOgcd = true });
     }
 
     public static NamedCommandResult DetonateStar(ICombatFrame frame, INamedCommandContext context)

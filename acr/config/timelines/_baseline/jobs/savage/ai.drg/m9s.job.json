@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.drg",
+  "id": "dragoon-m9s",
+  "title": "阿卡狄亚零式登天斗技场 重量级1 · 龙骑士 (ai.drg)",
+  "territoryId": 1321,
+  "encounterId": "m9s",
+  "encounterHash": "ac125c548cd074db",
+  "scripts": [
+    "scripts/m9s/P01_P1.cs",
+    "scripts/m9s/P02_P2.cs",
+    "scripts/m9s/P03_P3.cs",
+    "scripts/m9s/P04_P4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 8 burst windows (3 minor) and 0 downtime holds (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/dragoon.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 4 Physical-matched mit.party.feint watches across p1/p2/p4 with .Confirm(\"feint\") and zero DamageType/CD conflicts.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m9s.encounter.json",
+        "acr/config/job-profiles/dragoon.json",
+        "Output/Release/ACR/DragoonAI/timeline-api.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Refined 4 phase scripts (TimelineScripts.M9S.Dragoon) covering p1-p4.",
+      "sources": [
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.drg.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-magical-mechanics",
+      "kind": "uncovered-high-severity",
+      "detail": "m9s has Magical Lethal/High raidwides and tankbusters (e.g. 硬核之声/致命的闭幕曲/施虐的尖啸/音速流散); mit.party.feint effectiveDamageTypes is [Physical], so Magical hits are left to caster Addle/tank/healer mitigation.",
+      "currentDefault": "Left uncovered; use caster Addle / Reprisal / healer shields."
+    }
+  ]
+}

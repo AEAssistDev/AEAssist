@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.dnc",
+  "id": "dancer-tea",
+  "title": "亚历山大绝境战 · 舞者 (ai.dnc)",
+  "territoryId": 887,
+  "encounterId": "tea",
+  "encounterHash": "41fe8ae2b97a0747",
+  "scripts": [
+    "scripts/tea/P01_P1.cs",
+    "scripts/tea/P02_P2.cs",
+    "scripts/tea/P03_P3.cs",
+    "scripts/tea/P04_P4.cs",
+    "scripts/tea/P05_P5.cs",
+    "scripts/tea/P06_P5End.cs",
+    "scripts/tea/P07_P6.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 14 allowed burst windows and 3 downtime holds across P1-P6 (cycle=120000ms, minorCycle=60000ms, potionPreferredMin=[0,6]).",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled P1-P6 mitigation watches (Shield Samba, Curing Waltz, Arm's Length) covering P1 Cascade #2, P2 Tornado #1, and P6 Shared Sentence #2 with zero L3/L5 conflicts.",
+      "sources": [
+        "acr/config/job-profiles/dancer.json",
+        "Output/Release/ACR/DancerAI/timeline-api.md",
+        "acr/config/timelines/_baseline/encounters/ultimate/tea.encounter.json"
+      ],
+      "metrics": null
+    }
+  ]
+}

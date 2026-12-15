@@ -1,0 +1,34 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.Sage;
+
+public sealed class P08_P7Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p7");
+
+        plan.HoldBurstWindow("p7", 32840, 73112);
+        plan.AllowBurstWindow("p7", 73112, 86330);
+
+        plan.OnMechanic("p7_11083_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 寒风之歌（三运上天AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p7_11101_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 烈焰碎击（三运连续AOE交智慧之爱覆盖魔导核爆）")
+            .UseCommand("mit.party.philosophia");
+        plan.OnMechanic("p7_11075_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P7 羽枪（三运死刑交白牛清汁）")
+            .UseCommand("mit.ally.taurochole");
+        plan.OnMechanic("p7_11147_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 三运究极（落地致命AOE交坚角清汁）")
+            .UseCommand("mit.party.kerachole");
+        plan.OnMechanic("p7_11144_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P7 以太波动（击退前开沉稳咏唱）")
+            .UseCommand("util.anti_kb");
+        plan.OnMechanic("p7_11145_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P7 以太炸弹（三连撞球致命多段AOE交泛输血）")
+            .UseCommand("mit.party.panhaima")
+            .Confirm("panhaima", timeoutMs: 4000, phaseBound: true);
+    }
+}

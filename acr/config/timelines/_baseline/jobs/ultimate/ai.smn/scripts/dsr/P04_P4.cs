@@ -1,0 +1,23 @@
+﻿using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Dsr.Summoner;
+
+public sealed class P04_P4Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p4", "p4-end");
+
+        plan.HoldBurstWindow("p4", 0, 446);
+        plan.AllowBurstWindow("p4", 446, 18446);
+        plan.AllowBurstWindow("p4", 25371, 33371);
+
+        plan.OnMechanic("p4_25369_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P4 光翼闪（高伤死刑交守护之光）")
+            .UseCommand("mit.self.radiant_aegis");
+
+        plan.OnMechanic("p4_25316_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P4 纯洁心灵（转场致命AOE交昏乱）")
+            .UseCommand("mit.party.addle");
+    }
+}

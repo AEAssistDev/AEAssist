@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.sam",
+  "id": "samurai-ex74",
+  "title": "格莱杨拉波尔歼殛战 · 武士 (ai.sam)",
+  "territoryId": 1308,
+  "encounterId": "ex74",
+  "encounterHash": "61540b5123ccbf2b",
+  "scripts": [
+    "scripts/ex74/P01_P1.cs",
+    "scripts/ex74/P02_P2.cs",
+    "scripts/ex74/P03_P3.cs",
+    "scripts/ex74/P04_P4.cs",
+    "scripts/ex74/P05_P5.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "按武士 60s 小爆发 / 120s 大爆发与 0/6 分钟药水节奏排布 11 个允许爆发窗口与 1 个上天停手禁用窗口，零停手重叠。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/samurai.json",
+        "acr/config/timelines/_baseline/guides/ai.sam.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "牵制仅绑定物理 Lethal 机制（P1 无控急行、P3 无尽狂奔、P5 脱轨捶打），亲疏自行绑定 P1 超增压急行击退，天眼通优先覆盖致命/高危全屏、多段及死刑事件，所有直接指令均配置单次施法确认。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json",
+        "acr/config/job-profiles/samurai.json",
+        "acr/config/timelines/_baseline/guides/ai.sam.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "5 个分阶段 C# 脚本（TimelineScripts.Ex74.Samurai）覆盖 p1-p5 全阶段。",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/extreme/ex74.encounter.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p1_45677_1",
+      "kind": "uncovered-high-severity",
+      "detail": "P1 超增压抽雾 (p1_45677_1, Medium Physical Knockback @ 33999ms) 时亲疏自行仍在 120s 冷却中。",
+      "currentDefault": "依赖搭档或防击退外走位处理。"
+    },
+    {
+      "id": "uncovered-p3_45681_1",
+      "kind": "uncovered-high-severity",
+      "detail": "P3 雷转质射线 (p3_45681_1, Medium Magical Knockback @ 7293ms) 时亲疏自行仍在 120s 冷却中。",
+      "currentDefault": "走位或由队友辅助处理击退。"
+    },
+    {
+      "id": "uncovered-p3_45715_3",
+      "kind": "uncovered-high-severity",
+      "detail": "P3 雷电爆发 (p3_45715_3, Lethal Magical TankBuster @ 162025ms) 距离 P3 冲击波 (152528ms) 仅约 10s，天眼通在冷却中且牵制不作用于魔法伤害。",
+      "currentDefault": "由坦克与治疗减伤处理死刑。"
+    },
+    {
+      "id": "uncovered-p5_45715_1",
+      "kind": "uncovered-high-severity",
+      "detail": "P5 雷电爆发 (p5_45715_1, Lethal Magical TankBuster @ 56730ms) 距离 P5 第二次掉落 (45655ms/impact 50655ms) 约 6.6s，天眼通在冷却中。",
+      "currentDefault": "优先天眼通覆盖全团多段掉落，死刑交由坦克处理。"
+    },
+    {
+      "id": "uncovered-p5_45706_2",
+      "kind": "uncovered-high-severity",
+      "detail": "P5 脱轨捶打第一段 (p5_45706_2, High Physical TankBuster @ 83985ms) 与第二段 Lethal (87905ms) 间隔 3.9s，牵制尚在冷却，天眼通优先覆盖第二段 Lethal。",
+      "currentDefault": "由坦克减伤覆盖第一段。"
+    }
+  ]
+}

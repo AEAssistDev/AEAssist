@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 4,
+  "kind": "job",
+  "acrId": "ai.mch",
+  "id": "machinist-m10s",
+  "title": "阿卡狄亚零式登天斗技场 重量级2 · 机工士 (ai.mch)",
+  "territoryId": 1323,
+  "encounterId": "m10s",
+  "encounterHash": "0655256ffb39e8c8",
+  "scripts": [
+    "scripts/m10s/P01_P1.cs",
+    "scripts/m10s/P02_P2.cs",
+    "scripts/m10s/P03_p3_p4.cs"
+  ],
+  "evidence": [
+    {
+      "kind": "burst-schedule",
+      "claim": "Scheduled 5 burst windows across P1-P4 plus P3/P4 Water Prison Hypercharged hold/release watches (maxDurationMs=56000ms, phaseBound=false).",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json",
+        "acr/config/job-profiles/machinist.json",
+        "acr/config/timelines/tools/specs/savage/m10s.mch/scripts/P3_P4_WaterPrison.cs"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "mitigation-schedule",
+      "claim": "Scheduled 10 confirmed single-cast mitigation/utility watches across P1-P4 (4x tactician 90s, 4x dismantle 120s, 2x arms-length 120s) with 0 CD/exclusivity conflicts.",
+      "sources": [
+        "acr/config/timelines/_baseline/encounters/savage/m10s.encounter.json",
+        "acr/config/job-profiles/machinist.json",
+        "acr/config/timelines/_baseline/guides/ai.mch.md"
+      ],
+      "metrics": null
+    },
+    {
+      "kind": "script-scaffold",
+      "claim": "Combined p3 and p4 into P03_p3_p4.cs alongside P01_P1.cs and P02_P2.cs under TimelineScripts.M10S.Machinist namespace with actionKey confirmation.",
+      "sources": [
+        "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.mch.json"
+      ],
+      "metrics": null
+    }
+  ],
+  "unresolved": [
+    {
+      "id": "uncovered-p2_46519_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '深海冲击' (p2@37601ms); arms-length on CD from p2@21257ms.",
+      "currentDefault": "Left uncovered; position for knockback."
+    },
+    {
+      "id": "uncovered-p3_46585_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High TankBuster '立式火浪' (p3@16262ms) and Lethal TankBuster '立式水浪' (p3@23615ms); dismantle recovering from p2@42743ms.",
+      "currentDefault": "Left uncovered; tank invuln/mitigation handles split busters."
+    },
+    {
+      "id": "uncovered-p3_46521_1",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for High Raidwide '斗志昂扬' (p3@35645ms) and '火蛇夺浪'/'水蛇夺浪' (p3@51399ms); tactician recovering from p2@79789ms.",
+      "currentDefault": "Left uncovered; consider co-healer/co-tank mitigation."
+    },
+    {
+      "id": "uncovered-p3_48639_9",
+      "kind": "uncovered-high-severity",
+      "detail": "No available mitigation for Medium Knockback '攻击' (p3@121703ms, p3@135489ms); arms-length used on p3@112190ms.",
+      "currentDefault": "Left uncovered; position for knockback."
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Uwu.WhiteMage;
+
+public sealed class P06_P5Script : ITimelineJobScript
+{
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p5");
+
+        plan.AllowBurstWindow("p5", 82235, 97235);
+
+        plan.OnMechanic("p5_11143_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5 一运起手魔导核爆（全屏AOE交全大赦）")
+            .UseCommand("mit.party.plenary");
+        plan.OnMechanic("p5_11129_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5 一运吸附式以太炸弹（死刑交神祝祷）")
+            .UseCommand("mit.ally.benison");
+        plan.OnMechanic("p5_11131_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5 一运追踪射线（致命死刑交水流幕）")
+            .UseCommand("mit.ally.aquaveil");
+        plan.OnMechanic("p5_11092_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P5 一运寒风之啸（致命AOE交节制）")
+            .UseCommand("mit.party.temperance");
+        plan.OnMechanic("p5_11130_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5 一运引爆吸附式炸弹（致命死刑交神祝祷）")
+            .UseCommand("mit.ally.benison");
+        plan.OnMechanic("p5_11131_2", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P5 一运追踪射线（致命死刑交水流幕）")
+            .UseCommand("mit.ally.aquaveil");
+    }
+}

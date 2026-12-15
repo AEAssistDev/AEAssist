@@ -71,6 +71,9 @@
         "actionId": 47256,
         "occurrence": 1
       },
+      "keepActions": [
+        46570
+      ],
       "windowGameIds": [
         19287,
         19288,

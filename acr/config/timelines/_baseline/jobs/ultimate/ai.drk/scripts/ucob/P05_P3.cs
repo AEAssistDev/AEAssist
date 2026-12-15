@@ -1,0 +1,96 @@
+using AEAssist4.CombatRoutine.Contracts;
+
+namespace TimelineScripts.Ucob.DarkKnight;
+
+public sealed class P05_P3Script : ITimelineJobScript
+{
+    private static readonly ActionCatalogKey TbnKey = new("the-blackest-night");
+
+    public void Configure(ITimelineJobPlan plan)
+    {
+        plan.Phases("p3");
+
+        plan.AllowBurstWindow("p3", 32347, 40347);
+        plan.AllowBurstWindow("p3", 92347, 100976);
+        plan.AllowBurstWindow("p3", 212347, 227347);
+
+        plan.OnMechanic("p3_9941_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 夷为平地（致命物理死刑开铁壁）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9943_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 风暴之翼（死刑交行尸走肉单吃）")
+            .UseCommand("mit.self.living_dead");
+        plan.OnMechanic("p3_9940_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 核爆吐息（进军后魔法死刑开弃明投暗）")
+            .UseCommand("mit.self.dark_mind")
+            .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9941_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 夷为平地（致命物理死刑开暗影墙）")
+            .UseCommand("mit.self.shadow_wall")
+            .Confirm("shadow-wall", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9941_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 夷为平地（魔力充足时叠加黑盾）")
+            .Poll(TryBlackestNight);
+        plan.OnMechanic("p3_9919_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 超新星（魔力充足时开启黑盾）")
+            .Poll(TryBlackestNight);
+        plan.OnMechanic("p3_9942_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆（进军结束致命AOE交雪仇）")
+            .UseCommand("mit.party.reprisal");
+        plan.OnMechanic("p3_9940_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 核爆吐息（魔力充足时开启黑盾）")
+            .Poll(TryBlackestNight);
+        plan.OnMechanic("p3_9943_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 风暴之翼（黑炎前魔法死刑魔力充足时开启黑盾）")
+            .Poll(TryBlackestNight);
+        plan.OnMechanic("p3_9942_2", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆（黑炎结束致命AOE交暗黑布道）")
+            .UseCommand("mit.party.dark_missionary");
+        plan.OnMechanic("p3_9940_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 核爆吐息（魔法死刑开弃明投暗）")
+            .UseCommand("mit.self.dark_mind")
+            .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9941_3", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 夷为平地（致命物理死刑开奉献）")
+            .UseCommand("mit.self.oblation")
+            .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9941_3", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 夷为平地（魔力充足时叠加黑盾）")
+            .Poll(TryBlackestNight);
+        plan.OnMechanic("p3_9940_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 核爆吐息（灾厄前死刑开铁壁）")
+            .UseCommand("mit.self.rampart")
+            .Confirm("rampart", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9942_3", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆（灾厄结束致命AOE交雪仇）")
+            .UseCommand("mit.party.reprisal");
+        plan.OnMechanic("p3_9940_5", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 核爆吐息（魔力充足时开启黑盾）")
+            .Poll(TryBlackestNight);
+        plan.OnMechanic("p3_9942_4", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
+            .Note("P3 十亿核爆（天地结束致命AOE交雪仇）")
+            .UseCommand("mit.party.reprisal")
+            .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9941_4", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 夷为平地（致命物理死刑开奉献）")
+            .UseCommand("mit.self.oblation")
+            .Confirm("oblation", timeoutMs: 4000, phaseBound: true);
+        plan.OnMechanic("p3_9941_4", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
+            .Note("P3 夷为平地（魔力充足时叠加黑盾）")
+            .Poll(TryBlackestNight);
+        plan.OnMechanic("p3_9940_6", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
+            .Note("P3 核爆吐息（魔法死刑开弃明投暗）")
+            .UseCommand("mit.self.dark_mind")
+            .Confirm("dark-mind", timeoutMs: 4000, phaseBound: true);
+    }
+
+    private static bool TryBlackestNight(in CombatFrame frame, ITimelineJobContext ctx)
+    {
+        if (frame.Player.CurrentMp < 3000 || !FrameQuery.ActionReady(in frame, TbnKey))
+            return false;
+
+        ctx.InvokeCommand("mit.self.blackest_night");
+        return true;
+    }
+}

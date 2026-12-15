@@ -10,6 +10,10 @@
       "name": "P1 骑神托尔丹",
       "rationale": "按检查点后开战计时。龙眼和双龙以真实施法定位，不以单眼或单龙低血量跳过另一目标。沙里贝尔退场最后一次血量可能滞后近 1 秒（检查集 13.08%），以 20% 配合不可选中边沿排除满血短暂消失。",
       "windowGameId": 12604,
+      "keepActions": [
+        25555,
+        25569
+      ],
       "transitions": [
         {
           "to": "p2",
@@ -38,6 +42,10 @@
         "occurrence": 1
       },
       "windowGameId": 12605,
+      "keepActions": [
+        26381,
+        29750
+      ],
       "transitions": [
         {
           "to": "p3",
@@ -97,6 +105,9 @@
         "occurrence": 1
       },
       "windowGameId": 12603,
+      "keepActions": [
+        25314
+      ],
       "transitions": [
         {
           "to": "p4-end",
@@ -173,6 +184,12 @@
         "occurrence": 1
       },
       "windowGameId": 12611,
+      "keepActions": [
+        27526,
+        27529,
+        27538,
+        27528
+      ],
       "transitions": [
         {
           "to": "p5-end",
@@ -255,6 +272,10 @@
         12612,
         12613
       ],
+      "keepActions": [
+        27960,
+        27937
+      ],
       "transitions": [
         {
           "to": "p7",
@@ -283,6 +304,10 @@
         "occurrence": 1
       },
       "windowGameId": 12616,
+      "keepActions": [
+        28059,
+        28206
+      ],
       "transitions": []
     }
   ]
