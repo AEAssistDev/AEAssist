@@ -698,6 +698,14 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
                 ? value.Bool
                 : fallback;
 
+    internal static double ReadFloatSetting(ICallbackContext? context, string key, double fallback) =>
+        context is not null
+        && context.TryGetSetting(key, out var value)
+        && value.Kind == SettingValueKind.FiniteDouble
+        && double.IsFinite(value.Number)
+            ? value.Number
+            : fallback;
+
     internal static bool TryState(ICombatFrame frame, out byte level, out RedMageGauge gauge)
     {
         gauge = frame.JobGauge?.RedMage ?? default;
