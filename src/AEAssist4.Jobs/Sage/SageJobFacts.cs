@@ -6,7 +6,7 @@ public static class SageJobFacts
     /// <summary>
     /// 贤者事实与动作表的确定性 SHA-256 指纹：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "776a48daaad9f780b445ba1195c3d804c6f7adcbce6ab4500f97aaa31160c650";
+    public const string FactsHash = "896c7eb3f2eff2b3666c9752ce770c76b943913417e193cf7216372dd9bb2b0f";
 
     public const byte MaxLevel = 100;
     public const byte PhlegmaLevel = 26;
@@ -98,6 +98,7 @@ public static class SageJobFacts
         JobFactsHasher.ComputeHash(
             typeof(SageJobFacts),
             catalog: SageActions.Catalog,
+            damageModifiers: SageJobWorld.Damage,
             spellTiming: SageJobWorld.SpellTiming,
             actionsForLevel: SageActionTable.ForLevel);
 }

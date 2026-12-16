@@ -408,6 +408,50 @@ public sealed class SageCombatRunTests
         Assert.Contains(dotRun, a => a.ActualId == 24314u && a.TargetObjectId == Enemy);
     }
 
+    [Fact]
+    public void SimulationModelReflectsSpellSpeedLevel94PotencyIcarusAndMindPotion()
+    {
+        var pack = JobCatalog.For(JobId.Sage)!;
+        Assert.Contains(SageActions.Catalog.Entries, e => e.CanonicalId == SageActions.Icarus.CanonicalId);
+
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.MindPotionItemId, potion.ActionId);
+        Assert.Contains(SimulatedPotions.MedicatedModifier, pack.World.DamageModifiers);
+
+        var lv92 = pack.World.ActionsForLevel(92);
+        Assert.Equal(600f, lv92.Single(s => s.ActionId == 24313u).Potency);
+        Assert.Equal(600f, lv92.Single(s => s.ActionId == SageActions.Psyche.CanonicalId).Potency);
+
+        var lv94 = pack.World.ActionsForLevel(94);
+        Assert.Equal(690f, lv94.Single(s => s.ActionId == 24313u).Potency);
+        Assert.Equal(690f, lv94.Single(s => s.ActionId == SageActions.Psyche.CanonicalId).Potency);
+
+        Assert.True(lv94.Single(s => s.ActionId == SageActions.Diagnosis.CanonicalId).UsesSpellSpeed);
+        Assert.True(lv94.Single(s => s.ActionId == SageActions.Prognosis.CanonicalId).UsesSpellSpeed);
+        Assert.True(lv94.Single(s => s.ActionId == SageActions.Egeiro.CanonicalId).UsesSpellSpeed);
+        Assert.True(lv94.Single(s => s.ActionId == SageActions.Esuna.CanonicalId).UsesSpellSpeed);
+        Assert.False(lv94.Single(s => s.ActionId == SageActions.Eukrasia.CanonicalId).UsesSpellSpeed);
+        Assert.False(lv94.Single(s => s.ActionId == 24314u).UsesSpellSpeed);
+        Assert.False(lv94.Single(s => s.ActionId == 24313u).UsesSpellSpeed);
+        Assert.False(lv94.Single(s => s.ActionId == SageActions.Pneuma.CanonicalId).UsesSpellSpeed);
+
+        var world = World();
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var enemyTarget = Framework.MemApi.ResolvedActionTarget.ForObjectId(Enemy);
+        var self = Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        Assert.True(world.TryUseAction(SageActions.Icarus.CanonicalId, Framework.MemApi.NativeActionKind.Action, enemyTarget).Succeeded, world.LastFailureReason);
+        Assert.Equal(45_000, (long)world.GetRecastTime(SageActions.Icarus.CanonicalId).TotalMilliseconds);
+
+        world.Advance(700);
+        Assert.True(world.TryUseAction(potion.ActionId, Framework.MemApi.NativeActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+        Assert.InRange(medicatedMs, 29_000, 30_000);
+    }
+
     private static SageGauge Gauge(SimulatedCombatWorld world)
     {
         Assert.True(world.TryReadGauge(out var payload));

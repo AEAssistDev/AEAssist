@@ -419,6 +419,64 @@ public sealed class ScholarCombatRunTests
         }
     }
 
+    [Fact]
+    public void SimulationModelReflectsSpellSpeedSacredSoilSeraphismDissolveUnionAndMindPotion()
+    {
+        var pack = JobCatalog.For(JobId.Scholar)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.MindPotionItemId, potion.ActionId);
+        Assert.Contains(SimulatedPotions.MedicatedModifier, pack.World.DamageModifiers);
+
+        var specs = pack.World.ActionsForLevel(100);
+        Assert.True(specs.Single(s => s.ActionId == AEAssist4.Jobs.Scholar.ScholarJobFacts.BroilIVId).UsesSpellSpeed);
+        Assert.True(specs.Single(s => s.ActionId == AEAssist4.Jobs.Scholar.ScholarJobFacts.ResurrectionId).UsesSpellSpeed);
+
+        var ally = Ally(FirstAlly, 2, 100, 4);
+        var world = World(100, ally);
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(3, 50, 0, ScholarDismissedFairy.None) { HasPet = true } });
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var self = Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var allyTarget = Framework.MemApi.ResolvedActionTarget.ForObjectId(ally.ObjectId);
+
+        Assert.True(world.TryUseAction(188u, Framework.MemApi.NativeActionKind.Action,
+            Framework.MemApi.ResolvedActionTarget.ForLocation(Vector3.Zero)).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Scholar.ScholarJobFacts.SacredSoilCasterStatus, (uint)world.Player.ObjectId, out var soilMs));
+        Assert.InRange(soilMs, 14_000, 15_000);
+
+        Assert.True(world.TryUseAction(7437u, Framework.MemApi.NativeActionKind.Action, allyTarget).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Scholar.ScholarJobFacts.FeyUnionCasterStatus, (uint)world.Player.ObjectId, out _));
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Scholar.ScholarJobFacts.DissolveUnionId, Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.False(world.TryGetStatus(AEAssist4.Jobs.Scholar.ScholarJobFacts.FeyUnionCasterStatus, (uint)world.Player.ObjectId, out _));
+
+        world.Advance(700);
+        Assert.True(world.TryUseAction(37014u, Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Scholar.ScholarJobFacts.SeraphismStatus, (uint)world.Player.ObjectId, out _));
+
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Scholar.ScholarJobFacts.ManifestationId, Framework.MemApi.NativeActionKind.Action, allyTarget).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Scholar.ScholarJobFacts.GalvanizeStatus, (uint)ally.ObjectId, out var manifestShieldMs));
+        Assert.InRange(manifestShieldMs, 29_000, 30_000);
+
+        world.Advance(2_600);
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Scholar.ScholarJobFacts.AccessionId, Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Scholar.ScholarJobFacts.GalvanizeStatus, (uint)world.Player.ObjectId, out var accessionShieldMs));
+        Assert.InRange(accessionShieldMs, 29_000, 30_000);
+
+        world.Advance(700);
+        Assert.True(world.TryUseAction(potion.ActionId, Framework.MemApi.NativeActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+        Assert.InRange(medicatedMs, 29_000, 30_000);
+    }
+
     private static ScholarGauge Gauge(SimulatedCombatWorld world)
     {
         Assert.True(world.TryReadGauge(out var payload));

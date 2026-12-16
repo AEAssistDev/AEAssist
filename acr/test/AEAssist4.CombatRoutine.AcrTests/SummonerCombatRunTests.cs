@@ -4,10 +4,13 @@ using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.Summoner;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -282,6 +285,73 @@ public sealed class SummonerCombatRunTests
         Assert.True(pack.Client.TryReadTimelineField(payload, "summonRemainingMs", out var rem) && rem == 12_500);
         Assert.True(pack.Client.TryReadTimelineField(payload, "readyMask", out var mask) && mask == 0b11101);
         Assert.Equal(5, pack.Client.StatsDebugFields.Count);
+    }
+
+    [Fact]
+    public void WorldSimulationAppliesIntelligencePotionFurtherRuin60sAndNoPhantomDemiStatuses()
+    {
+        var pack = JobCatalog.For(JobId.Summoner)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.Intelligence.ActionId, potion.ActionId);
+        Assert.Contains(pack.World.DamageModifiers, m => m == SimulatedPotions.MedicatedModifier);
+
+        var actions = pack.World.ActionsForLevel(100);
+        foreach (var demiId in new[]
+        {
+            SummonerActions.DreadwyrmTrance.CanonicalId,
+            SummonerActions.SummonBahamut.CanonicalId,
+            SummonerActions.SummonPhoenix.CanonicalId
+        })
+        {
+            var spec = actions.Single(a => a.ActionId == demiId);
+            if (spec.AppliedStatuses is { } statuses)
+                Assert.DoesNotContain(statuses, s => s.StatusId is 3228 or 3229);
+        }
+
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Summoner, Level = 100, Role = JobRole.MagicDps });
+        world.SetSpellSpeed(850);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        world.DeclareRange(actions);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+
+        var selfEntity = new SimEntity(new(world.Player.ObjectId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f,
+            0, false, false, null, null, true, false, false, true, 100_000, 100_000, 10_000, 10_000, null), "Player");
+        var enemyEntity = new SimEntity(new(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f,
+            0, false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: true), "Dummy");
+        world.SetEntities([selfEntity, enemyEntity]);
+        world.SetCurrentTarget(Dummy);
+        world.SetGauge(ReadyCarbuncleGauge());
+
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(Dummy);
+
+        // 1. Energy Drain grants Further Ruin (2701) for 30_000ms via AppliedStatuses.
+        Assert.True(world.TryUseAction(SummonerActions.EnergyDrain.CanonicalId, MemApiActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        Assert.True(world.TryGetStatus(SummonerJobFacts.FurtherRuinStatus, (uint)world.Player.ObjectId, out var furtherRemaining));
+        Assert.InRange(furtherRemaining, 29_000, 30_000);
+
+        // 2. Intelligence Potion grants Medicated (49) and 1.10x damage modifier.
+        world.Advance(400);
+        Assert.True(world.TryUseAction(potion.ActionId, MemApiActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_600);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medRemaining));
+        Assert.InRange(medRemaining, 28_000, 30_000);
+
+        var beforeWeighted = world.TotalWeightedPotency;
+        Assert.True(world.TryUseAction(SummonerActions.RuinIV.CanonicalId, MemApiActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        var ruin4Weighted = world.TotalWeightedPotency - beforeWeighted;
+        Assert.InRange(ruin4Weighted, 520 * 1.099, 520 * 1.101);
+
+        // 3. Summon Solar Bahamut does not apply phantom status 3228 or 3229.
+        world.Advance(2_600);
+        Assert.True(world.TryUseAction(SummonerActions.SummonSolarBahamut.CanonicalId, MemApiActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        Assert.False(world.TryGetStatus(3228, (uint)world.Player.ObjectId, out _));
+        Assert.False(world.TryGetStatus(3229, (uint)world.Player.ObjectId, out _));
     }
 
     [Fact]

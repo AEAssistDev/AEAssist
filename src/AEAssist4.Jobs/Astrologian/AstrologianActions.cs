@@ -24,6 +24,7 @@ public static class AstrologianActions
     public const uint LordOfCrownsId = 7444;
     public const uint LadyOfCrownsId = 7445;
     public const uint StellarDetonationId = 8324;
+    public const uint HoroscopeDetonateId = 16558;
     public const uint AscendId = 3603;
     public const uint SwiftcastId = 7561;
     public const uint LucidDreamingId = 7562;

@@ -82,6 +82,42 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
+    public void TsubameReadyStatusOgiCastTimeAndPotionAreModeled()
+    {
+        var pack = JobCatalog.For(JobId.Samurai)!;
+        Assert.Equal(4216u, AEAssist4.Jobs.Samurai.SamuraiJobFacts.TsubameGaeshiReadyStatus);
+
+        var ogiSpec = Assert.Single(pack.World.ActionsForLevel(100), a => a.ActionId == OgiNamikiriId);
+        Assert.Equal(1300L, ogiSpec.CastMs);
+
+        var world = World(level: 74);
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(Enemy);
+        world.SetGauge(new(JobGaugeKind.Samurai, 1, null)
+        {
+            Samurai = new(0, 0, SamuraiSen.Setsu | SamuraiSen.Getsu | SamuraiSen.Ka, SamuraiKaeshi.None)
+        });
+
+        Assert.True(world.TryUseAction(MidareSetsugekkaId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(2_600);
+        Assert.True(world.TryGetStatus(4216u, (uint)world.Player.ObjectId, out var tsubameRemaining));
+        Assert.InRange(tsubameRemaining, 27_000, 30_000);
+
+        Assert.True(world.TryUseAction(KaeshiSetsugekkaId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        Assert.False(world.TryGetStatus(4216u, (uint)world.Player.ObjectId, out _));
+
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.Strength.ActionId, potion.ActionId);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(potion.ActionId, MemActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_500);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medRemaining));
+        Assert.InRange(medRemaining, 28_000, 30_000);
+    }
+
+    [Fact]
     public void JobDefinitionExposesMatchingFactsHashAndCustomGaugeFields()
     {
         var pack = JobCatalog.For(JobId.Samurai)!;

@@ -1368,6 +1368,53 @@ public sealed class DarkKnightCombatRunTests
         Assert.Equal(DarkKnightDeliriumStep.ScarletDelirium, DeliriumStep(world));
     }
 
+    [Fact]
+    public void WorldModelsDarksideDamageAndDotSnapshotStalwartSoulComboMpAndStrengthPotion()
+    {
+        var pack = JobCatalog.For(JobId.DarkKnight)!;
+        var world = World();
+        world.SetHitRates(new SimulatedHitRates(0, 1.5, 0, 1.25));
+        var player = world.Player.ObjectId;
+
+        // 1. 暗黑（+10%）经 DamageModifiers 结算：直伤原始 Potency 不虚高，且腐秽大地 DoT 快照享 +10%。
+        Use(world, EdgeOfShadowId);
+        Assert.True(DarksideMs(world) > 0);
+        var ratedBeforeHit = world.TotalRatedPotency;
+        Use(world, HardSlashId);
+        Assert.Equal(300f * 1.10f, world.TotalRatedPotency - ratedBeforeHit, precision: 2);
+        Assert.Contains(world.DamageLog, hit => hit.SourceId == HardSlashId && Math.Abs(hit.Potency - 300f) < 0.01f);
+
+        var dotBefore = world.WeightedDotPotency;
+        Use(world, SaltedEarthId, self: true);
+        world.Advance(1_000);
+        Assert.Equal(50f * 1.10f, world.WeightedDotPotency - dotBefore, precision: 2);
+        world.Advance(16_000);
+
+        // 2. 只有释放接刚魂连击才恢复 600 MP，裸打刚魂不回蓝。
+        world.SetPlayer(world.Player with { CurrentMp = 5_000 });
+        Use(world, StalwartSoulId, self: true);
+        Assert.Equal(5_000u, world.Player.CurrentMp);
+        Use(world, UnleashId, self: true);
+        Use(world, StalwartSoulId, self: true);
+        Assert.Equal(5_600u, world.Player.CurrentMp);
+
+        // 3. 刚力宝药（49234）施加 30s 强化药（49）并与暗黑乘算 1.10x * 1.10x。
+        Use(world, EdgeOfShadowId);
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.StrengthPotionItemId, potion.ActionId);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        Assert.True(world.TryUseAction(potion.ActionId, MemActionKind.Potion,
+            ResolvedActionTarget.ForObjectId(player)).Succeeded, world.LastFailureReason);
+        world.Advance(1_600);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)player, out var medicatedMs));
+        Assert.InRange(medicatedMs, 28_000, 30_000);
+
+        var ratedUnderPotion = world.TotalRatedPotency;
+        Use(world, HardSlashId);
+        Assert.Equal(300f * 1.10f * 1.10f, world.TotalRatedPotency - ratedUnderPotion, precision: 2);
+    }
+
     private static byte Blood(SimulatedCombatWorld world)
     {
         Assert.True(world.TryReadGauge(out var gauge));

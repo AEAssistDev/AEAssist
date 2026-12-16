@@ -1135,6 +1135,83 @@ public sealed class AstrologianCombatRunTests
         }
     }
 
+    [Fact]
+    public void SimulationModelReflectsTraitsStatusesLucidDreamingSubActionsAndMindPotion()
+    {
+        var pack = JobCatalog.For(JobId.Astrologian)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.MindPotionItemId, potion.ActionId);
+        Assert.Contains(SimulatedPotions.MedicatedModifier, pack.World.DamageModifiers);
+
+        var lv60 = pack.World.ActionsForLevel(60);
+        Assert.Equal(90_000f, lv60.Single(s => s.ActionId == LightspeedId).RecastMs);
+
+        var lv100 = pack.World.ActionsForLevel(100);
+        Assert.Equal(60_000f, lv100.Single(s => s.ActionId == LightspeedId).RecastMs);
+        Assert.Equal(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.HealRange, lv100.Single(s => s.ActionId == EarthlyStarId).RangeYalms);
+        Assert.False(lv100.Single(s => s.ActionId == MacrocosmosId).UsesSpellSpeed);
+        Assert.True(lv100.Single(s => s.ActionId == AEAssist4.Jobs.Astrologian.AstrologianActions.AscendId).UsesSpellSpeed);
+
+        var ally = Ally(FirstAlly, 2, 100, 4, JobId.Paladin, JobRole.Tank);
+        var world = World(100, ally);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        world.SetPlayer(world.Player with { CurrentMp = 2_000 });
+
+        var self = Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var allyTarget = Framework.MemApi.ResolvedActionTarget.ForObjectId(ally.ObjectId);
+
+        // Lucid Dreaming applies status via AppliedStatuses (MpPerTick=550) plus +3850 MP passive-regen compensation.
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Astrologian.AstrologianActions.LucidDreamingId,
+            Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.Equal(5_850u, world.Player.CurrentMp);
+        world.Advance(3_500);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.LucidDreamingStatus,
+            (uint)world.Player.ObjectId, out var lucidMs));
+        Assert.InRange(lucidMs, 17_000, 18_500);
+        Assert.True(world.Player.CurrentMp > 5_850u);
+
+        // Synastry applies both 845 (self) and 846 (target); Umbral Draw + The Spear apply 3889 to target.
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Astrologian.AstrologianActions.Synastry.CanonicalId,
+            Framework.MemApi.NativeActionKind.Action, allyTarget).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.SynastryStatus, (uint)world.Player.ObjectId, out _));
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.SynastryTargetStatus, (uint)ally.ObjectId, out var synastryMs));
+        Assert.InRange(synastryMs, 19_000, 20_000);
+
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Astrologian.AstrologianActions.UmbralDrawId,
+            Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Astrologian.AstrologianActions.TheSpearId,
+            Framework.MemApi.NativeActionKind.Action, allyTarget).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(SpearStatus, (uint)ally.ObjectId, out var spearMs));
+        Assert.InRange(spearMs, 14_000, 15_000);
+
+        // Horoscope -> Horoscope Detonate consumes Horoscope status; Collective Unconscious applies 848.
+        world.Advance(700);
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Astrologian.AstrologianActions.Horoscope.CanonicalId,
+            Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.HoroscopeStatus, (uint)world.Player.ObjectId, out _));
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Astrologian.AstrologianActions.HoroscopeDetonateId,
+            Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.False(world.TryGetStatus(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.HoroscopeStatus, (uint)world.Player.ObjectId, out _));
+
+        world.Advance(700);
+        Assert.True(world.TryUseAction(CollectiveUnconsciousId, Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Astrologian.AstrologianJobFacts.CollectiveUnconsciousStatus,
+            (uint)world.Player.ObjectId, out var collectiveMs));
+        Assert.InRange(collectiveMs, 17_000, 18_000);
+
+        world.Advance(700);
+        Assert.True(world.TryUseAction(potion.ActionId, Framework.MemApi.NativeActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+        Assert.InRange(medicatedMs, 29_000, 30_000);
+    }
+
     private static SimulatedCombatWorld World(byte level = 100, params PartyMemberSnapshot[] allies)
     {
         var pack = JobCatalog.For(JobId.Astrologian)!;

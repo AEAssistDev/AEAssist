@@ -9,6 +9,8 @@ using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -67,7 +69,7 @@ public sealed class ReaperCombatRunTests
     private const uint SoulsowStatus = 2594;
     private const uint CrestOfTimeBorrowedStatus = 2597;
     private const uint ArcaneCircleStatus = 2599;
-    private const uint EnhancedHarpeStatus = 2859;
+    private const uint EnhancedHarpeStatus = 2845;
     private const uint ExecutionerStatus = 3858;
     private const uint PerfectioParataStatus = 3860;
     private const uint IdealHostStatus = 3905;
@@ -115,6 +117,59 @@ public sealed class ReaperCombatRunTests
         pack.Client.CreateProbeTracker().Observe(new() { Trigger = JobProbeTrigger.Frame, HasGauge = true, Gauge = payload }, sink);
         Assert.Contains("gauge=Reaper | soul=70 | shroud=50 | voidShroud=1 | lemureShroud=3 | enshroudedRemainingMs=12500",
             Assert.Single(sink.Rows));
+    }
+
+    [Fact]
+    public void EnhancedHarpeHellsGateReductionEnshroudCleanupAndPotionAreModeled()
+    {
+        var pack = JobCatalog.For(JobId.Reaper)!;
+        var world = World(100);
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(Enemy);
+
+        // 1. Hell's Ingress grants Enhanced Harpe (2845), instant Harpe consumes 2845 and reduces Hell's Gate recast by 5s.
+        Assert.True(world.TryUseAction(24401, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.True(world.TryGetStatus(EnhancedHarpeStatus, (uint)world.Player.ObjectId, out _));
+        Assert.Equal(0L, world.GetCastTimeMs(HarpeId));
+        world.Advance(900);
+        var cdBeforeHarpe = world.GetCooldownMs(24401);
+        Assert.True(world.TryUseAction(HarpeId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        var cdAfterHarpe = world.GetCooldownMs(24401);
+        Assert.False(world.TryGetStatus(EnhancedHarpeStatus, (uint)world.Player.ObjectId, out _));
+        Assert.InRange(cdBeforeHarpe - cdAfterHarpe, 4_900f, 5_100f);
+
+        // Hardcast Harpe without Enhanced Harpe does not reduce Hell's Gate recast.
+        world.Advance(2_600);
+        var cdBeforeHardcast = world.GetCooldownMs(24401);
+        Assert.True(world.GetCastTimeMs(HarpeId) > 0);
+        Assert.True(world.TryUseAction(HarpeId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(1_500);
+        var cdAfterHardcast = world.GetCooldownMs(24401);
+        Assert.InRange(cdBeforeHardcast - cdAfterHardcast, 1_400f, 1_600f);
+
+        // 2. EndEnshroud clears EnhancedVoidReaping (2590) and EnhancedCrossReaping (2591).
+        world.Advance(2_500);
+        world.SetGauge(new(JobGaugeKind.Reaper, 1, null) { Reaper = new(0, 50, 0, 0, 0) });
+        Assert.True(world.TryUseAction(EnshroudId, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryUseAction(VoidReapingId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        Assert.True(world.TryGetStatus(2591u, (uint)world.Player.ObjectId, out _));
+        world.Advance(1_600);
+        Assert.True(world.TryUseAction(CommunioId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(1_500);
+        Assert.False(world.TryGetStatus(2590u, (uint)world.Player.ObjectId, out _));
+        Assert.False(world.TryGetStatus(2591u, (uint)world.Player.ObjectId, out _));
+
+        // 3. Potion (Strength) + MedicatedModifier.
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.Strength.ActionId, potion.ActionId);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        world.Advance(1_000);
+        Assert.True(world.TryUseAction(potion.ActionId, MemActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_500);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medRemaining));
+        Assert.InRange(medRemaining, 28_000, 30_000);
     }
 
     [Theory]

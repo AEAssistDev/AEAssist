@@ -1080,6 +1080,32 @@ public sealed class DancerCombatRunTests
         Assert.Equal(ResolverOutcome.NoDecision, bossOgcd.Outcome);
     }
 
+    [Fact]
+    public void JobWorldExposesPotionAndSimulationAppliesDanceOfTheDawnReadyAndImprovisedFinishDuration()
+    {
+        var pack = JobCatalog.For(JobId.Dancer)!;
+        Assert.Equal(SimulatedPotions.Dexterity, pack.World.Potion);
+        Assert.Contains(SimulatedPotions.MedicatedModifier, pack.World.DamageModifiers);
+
+        var specs = pack.World.ActionsForLevel(100).ToDictionary(s => s.ActionId);
+        Assert.Contains(specs[ImprovisedFinishId].AppliedStatuses!,
+            s => s.StatusId == ImprovisedFinishStatus && s.DurationMs == DancerJobFacts.ImprovisedFinishDurationMs);
+        Assert.Equal(30_000, DancerJobFacts.ImprovisedFinishDurationMs);
+        Assert.Contains(DancerJobFacts.DanceOfTheDawnReadyStatus, specs[DanceOfTheDawnId].ConsumedStatuses!);
+        Assert.Contains(DancerJobFacts.StandardStepStatus, specs[DoubleStandardFinishId].ConsumedStatuses!);
+        Assert.Contains(DancerJobFacts.TechnicalStepStatus, specs[QuadrupleTechnicalFinishId].ConsumedStatuses!);
+
+        var world = World(100);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(50, 0, 4, true, 0) });
+        world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.TechnicalStepStatus, world.Player.ObjectId, 10_000, 1)]);
+        Assert.True(world.TryUseAction(QuadrupleTechnicalFinishId,
+            AEAssist4.Framework.MemApi.NativeActionKind.Action,
+            AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded);
+
+        Assert.True(world.TryGetStatus(DancerJobFacts.DanceOfTheDawnReadyStatus, (uint)world.Player.ObjectId, out _));
+        Assert.False(world.TryGetStatus(DancerJobFacts.DanceOfTheDawnAffinityStatus, (uint)world.Player.ObjectId, out _));
+    }
+
     private static FrozenRotation LoadFrozenDancerRotation()
     {
         var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(PackageDirectory(), "DancerAI.dll"));

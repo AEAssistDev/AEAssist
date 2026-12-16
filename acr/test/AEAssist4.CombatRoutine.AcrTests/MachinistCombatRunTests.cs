@@ -1834,6 +1834,62 @@ public sealed class MachinistCombatRunTests
     }
 
     [Fact]
+    public void JobWorldExposesPotionLookupAndUpdatedSimulationSpecs()
+    {
+        var pack = JobCatalog.For(JobId.Machinist)!;
+        Assert.Equal(SimulatedPotions.Dexterity, pack.World.Potion);
+        Assert.Contains(SimulatedPotions.MedicatedModifier, pack.World.DamageModifiers);
+        Assert.True(pack.World.TryGetActionId("drill", out var drillId) && drillId == Drill);
+        Assert.True(pack.World.TryGetActionId("potion", out var potionId) && potionId is null);
+        Assert.False(pack.World.TryGetActionId("nonexistent-action", out _));
+
+        var specs = pack.World.ActionsForLevel(MaxLevel).ToDictionary(s => s.ActionId);
+        Assert.True(specs.ContainsKey(HeadGraze));
+        Assert.True(specs.ContainsKey(Flamethrower));
+        Assert.True(specs.ContainsKey(RookOverdrive));
+        Assert.True(specs.ContainsKey(QueenOverdrive));
+        Assert.True(specs.ContainsKey(Detonator));
+
+        Assert.True(specs[Flamethrower].AoeFromSelf);
+        Assert.Equal(AoeRangeYalms, specs[Flamethrower].AoeRadiusYalms);
+        Assert.Equal(AoeHalfAngleRadians, specs[Flamethrower].AoeConeHalfAngleRadians);
+        Assert.Contains(specs[Flamethrower].AppliedStatuses!, s => s.StatusId == FlamethrowerStatus && s.DurationMs == FlamethrowerDurationMs);
+
+        Assert.Equal((uint)RookOverdrive, specs[QueenOverdrive].CanonicalId);
+        Assert.Equal(AutomatonQueenLevel, specs[QueenOverdrive].ReplacementMinLevel);
+        Assert.Equal(OverdriveRangeYalms, specs[QueenOverdrive].RangeYalms);
+
+        Assert.Equal(WeaponRangeYalms, specs[ChainSaw].AoeRadiusYalms);
+        Assert.Equal(ChainSawHalfWidthYalms, specs[ChainSaw].AoeLineHalfWidthYalms);
+        Assert.Equal(ToolSplashMultiplier, specs[ChainSaw].AoeSecondaryPotencyMultiplier);
+        Assert.Equal(AbilityAoeRadiusYalms, specs[Excavator].AoeRadiusYalms);
+        Assert.Equal(ToolSplashMultiplier, specs[Excavator].AoeSecondaryPotencyMultiplier);
+        Assert.Equal(AbilityAoeRadiusYalms, specs[FullMetalField].AoeRadiusYalms);
+        Assert.Equal(ToolSplashMultiplier, specs[FullMetalField].AoeSecondaryPotencyMultiplier);
+        Assert.True(specs[FullMetalField].GuaranteedCriticalDirectHit);
+
+        Assert.Contains(specs[ArmsLength].AppliedStatuses!, s => s.StatusId == ArmsLengthStatus && s.DurationMs == ArmsLengthDurationMs);
+        Assert.Contains(specs[Wildfire].AppliedStatuses!, s => s.StatusId == WildfireSelfStatus && s.Side == SimulatedStatusSide.Self);
+        Assert.Contains(specs[Wildfire].AppliedStatuses!, s => s.StatusId == WildfireStatus && s.Side == SimulatedStatusSide.Target);
+        Assert.Equal(OverheatedStatus, specs[BlazingShot].ConsumedStatusStack);
+        Assert.Equal(OverheatedStatus, specs[AutoCrossbow].ConsumedStatusStack);
+
+        // 验证超荷赋予 5 层 2688 状态，且每次烈焰弹消耗 1 层。
+        var world = new SimulatedCombatWorld();
+        Seed(world, MaxLevel);
+        world.Advance(2_500);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = new MachinistGauge { Heat = HeatCost } });
+        Assert.True(world.TryUseAction(Hypercharge, MemActionKind.Action, ResolvedActionTarget.ForObjectId(world.Player.ObjectId)).Succeeded, world.LastFailureReason);
+        world.Advance(1_000);
+        var statuses = new StatusSnapshot[32];
+        Assert.True(world.TryCopyStatuses(statuses, out var beforeCount));
+        Assert.Contains(statuses.Take(beforeCount), s => s.StatusId == OverheatedStatus && s.TargetObjectId == world.Player.ObjectId && s.Stacks == OverheatStacks);
+        Assert.True(world.TryUseAction(BlazingShot, MemActionKind.Action, ResolvedActionTarget.ForObjectId(DummyId)).Succeeded, world.LastFailureReason);
+        Assert.True(world.TryCopyStatuses(statuses, out var afterCount));
+        Assert.Contains(statuses.Take(afterCount), s => s.StatusId == OverheatedStatus && s.TargetObjectId == world.Player.ObjectId && s.Stacks == OverheatStacks - 1);
+    }
+
+    [Fact]
     public void FlamethrowerChannelGuardStopsGcdAndOgcdLanes()
     {
         var frozen = LoadFrozenMachinistRotation();

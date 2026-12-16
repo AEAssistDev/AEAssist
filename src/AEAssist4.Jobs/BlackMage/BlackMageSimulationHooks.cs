@@ -341,11 +341,6 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
         {
             mutator.TryWriteCustomGaugeField(PolyglotSlot, Math.Max(0, poly - 1));
         }
-        else if (id == LeyLines.CanonicalId)
-        {
-            mutator.ApplyPlayerStatus(LeyLinesStatus, LeyLinesDurationMs);
-            mutator.ApplyPlayerStatus(CircleOfPowerStatus, LeyLinesDurationMs);
-        }
         else if (IsThunderSpell(id))
         {
             RemoveOtherThunderDots(id, mutator);

@@ -3,10 +3,13 @@ using System.Runtime.Loader;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.BlackMage;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
+using MemApiActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
+using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -32,6 +35,67 @@ public sealed class BlackMageCombatRunTests
         var payload = model.GetPayload();
         Assert.True(pack.Client.TryReadTimelineField(in payload, "polyglot", out var polyglot));
         Assert.Equal(2, polyglot);
+    }
+
+    [Fact]
+    public void WorldSimulationAppliesIntelligencePotionLeyLinesStatusesAndSpellSpeedUmbralSoul()
+    {
+        var pack = JobCatalog.For(JobId.BlackMage)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.Intelligence.ActionId, potion.ActionId);
+        Assert.Contains(pack.World.DamageModifiers, m => m == SimulatedPotions.MedicatedModifier);
+
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.BlackMage, Level = 100, Role = JobRole.MagicDps });
+        world.SetSpellSpeed(1162);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        world.DeclareRange(pack.World.ActionsForLevel(100));
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+
+        var selfEntity = new SimEntity(new(world.Player.ObjectId, 0, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f,
+            0, false, false, null, null, true, false, false, true, 100_000, 100_000, 10_000, 10_000, null), "Player");
+        var enemyEntity = new SimEntity(new(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f,
+            0, false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: true), "Dummy");
+        world.SetEntities([selfEntity, enemyEntity]);
+        world.SetCurrentTarget(Dummy);
+
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(Dummy);
+
+        // 1. Ley Lines declares 737 + 738 via AppliedStatuses (lands after StatusLandDelayMs).
+        Assert.True(world.TryUseAction(BlackMageActions.LeyLines.CanonicalId, MemApiActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
+        Assert.True(world.TryGetStatus(BlackMageJobFacts.LeyLinesStatus, (uint)world.Player.ObjectId, out var llRemaining));
+        Assert.True(world.TryGetStatus(BlackMageJobFacts.CircleOfPowerStatus, (uint)world.Player.ObjectId, out var copRemaining));
+        Assert.InRange(llRemaining, 19_000, 20_000);
+        Assert.InRange(copRemaining, 19_000, 20_000);
+
+        // 2. Umbral Soul scales recast with SpellSpeed + Circle of Power haste.
+        world.Advance(400);
+        world.SetGauge(new(JobGaugeKind.BlackMage, 1, null)
+        {
+            BlackMage = new(0, 1, 0, 0, 0, 15_000, false, true, false, true)
+        });
+        Assert.True(world.TryUseAction(BlackMageActions.UmbralSoul.CanonicalId, MemApiActionKind.Action, self).Succeeded, world.LastFailureReason);
+        var gcdDurationMs = world.GetGCDDurationMs();
+        Assert.InRange(gcdDurationMs, 1_900f, 2_150f);
+
+        // 3. Intelligence Potion applies Medicated (49) and multiplies damage by 1.10x.
+        world.Advance(2_200);
+        Assert.True(world.TryUseAction(BlackMageActions.Scathe.CanonicalId, MemApiActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        var baselineWeighted = world.TotalWeightedPotency;
+        Assert.True(baselineWeighted > 0);
+
+        world.Advance(2_200);
+        Assert.True(world.TryUseAction(potion.ActionId, MemApiActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_600);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medRemaining));
+        Assert.InRange(medRemaining, 28_000, 30_000);
+        Assert.True(world.TryUseAction(BlackMageActions.Scathe.CanonicalId, MemApiActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        var buffedDelta = world.TotalWeightedPotency - baselineWeighted;
+        Assert.InRange(buffedDelta, baselineWeighted * 1.099, baselineWeighted * 1.101);
     }
 
     [Fact]

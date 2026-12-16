@@ -1288,6 +1288,41 @@ public sealed class WhiteMageCombatRunTests
             RangeYalms = e.TargetCompatibility == ActionTargetCompatibility.Hostile ? 25f : 30f
         }).ToArray();
 
+    [Fact]
+    public void SimulationModelReflectsSpellSpeedSurecastAetherialShiftAndMindPotion()
+    {
+        var pack = JobCatalog.For(JobId.WhiteMage)!;
+        Assert.Contains(WhiteMageActions.Catalog.Entries, e => e.CanonicalId == WhiteMageActions.AetherialShift.CanonicalId);
+
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.MindPotionItemId, potion.ActionId);
+        Assert.Contains(SimulatedPotions.MedicatedModifier, pack.World.DamageModifiers);
+
+        var specs = pack.World.ActionsForLevel(100);
+        Assert.True(specs.Single(s => s.ActionId == 25859u).UsesSpellSpeed);
+        Assert.True(specs.Single(s => s.ActionId == 125u).UsesSpellSpeed);
+
+        var world = World();
+        world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        var self = Framework.MemApi.ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+
+        Assert.True(world.TryUseAction(WhiteMageActions.Surecast.CanonicalId, Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryGetStatus(WhiteMageJobFacts.SurecastStatus, (uint)world.Player.ObjectId, out var surecastMs));
+        Assert.InRange(surecastMs, 5_000, 6_000);
+
+        Assert.True(world.TryUseAction(WhiteMageActions.AetherialShift.CanonicalId, Framework.MemApi.NativeActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.Equal(60_000, (long)world.GetRecastTime(WhiteMageActions.AetherialShift.CanonicalId).TotalMilliseconds);
+
+        world.Advance(700);
+        Assert.True(world.TryUseAction(potion.ActionId, Framework.MemApi.NativeActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+        Assert.InRange(medicatedMs, 29_000, 30_000);
+    }
+
     private static WhiteMageGauge Gauge(SimulatedCombatWorld world)
     {
         Assert.True(world.TryReadGauge(out var payload));

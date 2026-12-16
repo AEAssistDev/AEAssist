@@ -6,7 +6,7 @@ public static class DancerJobFacts
     /// <summary>
     /// 这份舞者事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "7046b7196e40c6b90abc12cb420839c7db63c32826e3bd1700ef4ca36457389e";
+    public const string FactsHash = "c52806a4652fc3a88a534365f86c73ae2af1fe1541873b219bffcf93b0fc3c92";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;
@@ -160,6 +160,7 @@ public static class DancerJobFacts
     public const long StarfallDurationMs = 20_000;
     public const long ShieldSambaDurationMs = 15_000;
     public const long ImprovisationDurationMs = 15_000;
+    public const long ImprovisedFinishDurationMs = 30_000;
     public const long ArmsLengthDurationMs = 6_000;
 
     public const long StandardStepRecastMs = 30_000;

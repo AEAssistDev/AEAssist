@@ -224,9 +224,63 @@ public sealed class DragoonCombatRunTests
         Assert.True(world.TryReadGauge(out var payload));
         Assert.True(payload.Dragoon?.IsLifeOfTheDragonActive);
         world.Advance(1_000);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Dragoon.DragoonJobFacts.LifeOfTheDragonStatus, (uint)world.Player.ObjectId, out _));
 
+        var weightedBefore = world.WeightedDirectPotency;
         Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, target).Succeeded, world.LastFailureReason);
-        Assert.Contains(world.DamageLog, e => e.SourceId == TrueThrustId && e.Potency > 230f);
+        Assert.True(world.LastDamageAmount > baseDamage);
+        Assert.Equal(230f * AEAssist4.Jobs.Dragoon.DragoonJobFacts.LifeOfTheDragonDamageMultiplier,
+            world.WeightedDirectPotency - weightedBefore, precision: 2);
+    }
+
+    [Fact]
+    public void WorldModelsLifeOfTheDragonDotSnapshotBloodbathPotionAndEnhancedPiercingTalon()
+    {
+        var pack = JobCatalog.For(JobId.Dragoon)!;
+        var world = World();
+        world.SetHitRates(new SimulatedHitRates(0, 1.5, 0, 1.25));
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(Enemy);
+
+        // 1. Geirskogul applies Life of the Dragon (3177) alongside Nastrond Ready (3844), scaling Chaotic Spring DoT ticks by 1.15x.
+        Assert.True(world.TryUseAction(GeirskogulId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Dragoon.DragoonJobFacts.LifeOfTheDragonStatus, (uint)world.Player.ObjectId, out var lifeRemainingMs));
+        Assert.True(lifeRemainingMs > 19_000);
+        Assert.True(world.TryUseAction(TrueThrustId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(SpiralBlowId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(2_500);
+        var weightedDotBefore = world.WeightedDotPotency;
+        Assert.True(world.TryUseAction(ChaoticSpringId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(3_500);
+        var dotDelta = world.WeightedDotPotency - weightedDotBefore;
+        // Power Surge (1.10) * Life of the Dragon (1.15) * 45 potency per tick
+        Assert.Equal(45f * 1.10f * 1.15f, dotDelta, precision: 2);
+
+        // 2. Bloodbath applies status 84 for 20s.
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Dragoon.DragoonJobFacts.BloodbathId, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Dragoon.DragoonJobFacts.BloodbathStatus, (uint)world.Player.ObjectId, out var bloodbathRemainingMs));
+        Assert.InRange(bloodbathRemainingMs, 19_000, 20_000);
+
+        // 3. Elusive Jump grants Enhanced Piercing Talon (1870), Piercing Talon deals 350 base potency and consumes 1870.
+        Assert.True(world.TryUseAction(AEAssist4.Jobs.Dragoon.DragoonJobFacts.ElusiveJumpId, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_000);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Dragoon.DragoonJobFacts.EnhancedPiercingTalonStatus, (uint)world.Player.ObjectId, out _));
+        Assert.True(world.TryUseAction(PiercingTalonId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        Assert.Contains(world.DamageLog, e => e.SourceId == PiercingTalonId && Math.Abs(e.Potency - 350f) < 0.01f);
+        Assert.False(world.TryGetStatus(AEAssist4.Jobs.Dragoon.DragoonJobFacts.EnhancedPiercingTalonStatus, (uint)world.Player.ObjectId, out _));
+
+        // 4. Potion (Strength 49234) applies status 49 (30s) and grants 1.10x damage.
+        world.Advance(700);
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        Assert.True(world.TryUseAction(potion.ActionId, MemActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_600);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedRemainingMs));
+        Assert.InRange(medicatedRemainingMs, 28_000, 30_000);
     }
 
     [Theory]

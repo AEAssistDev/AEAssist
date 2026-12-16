@@ -290,6 +290,44 @@ public sealed class GunbreakerCombatRunTests
     }
 
     [Fact]
+    public void WorldModelsBowShockTargetDotAndStrengthPotion()
+    {
+        var pack = JobCatalog.For(JobId.Gunbreaker)!;
+        var world = World(enemies: 2);
+        world.SetHitRates(new SimulatedHitRates(0, 1.5, 0, 1.25));
+        var player = world.Player.ObjectId;
+        var selfTarget = ResolvedActionTarget.ForObjectId(player);
+
+        // 1. 音速破/弓形冲波（16159）为自身圆 AoE，DoT（1838）挂在范围内敌对目标而非玩家自身，并吃无情 1.20x 快照。
+        Assert.True(world.TryUseAction(NoMercyId, MemActionKind.Action, selfTarget).Succeeded, world.LastFailureReason);
+        world.Advance(700);
+        var dotBefore = world.WeightedDotPotency;
+        Assert.True(world.TryUseAction(BowShockId, MemActionKind.Action, selfTarget).Succeeded, world.LastFailureReason);
+        world.Advance(3_500);
+        Assert.False(world.TryGetStatus(AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts.BowShockDotStatus, (uint)player, out _));
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts.BowShockDotStatus, (uint)Enemy, out _));
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Gunbreaker.GunbreakerJobFacts.BowShockDotStatus, (uint)(Enemy + 1), out _));
+        Assert.Equal(2 * 60f * 1.20f, world.WeightedDotPotency - dotBefore, precision: 2);
+
+        // 2. 刚力宝药（49234）施加 30s 强化药（49）并提供 1.10x 增伤。
+        world.Advance(17_000);
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.StrengthPotionItemId, potion.ActionId);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        Assert.True(world.TryUseAction(potion.ActionId, MemActionKind.Potion, selfTarget).Succeeded, world.LastFailureReason);
+        world.Advance(1_600);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)player, out var medicatedMs));
+        Assert.InRange(medicatedMs, 28_000, 30_000);
+
+        var ratedBefore = world.TotalRatedPotency;
+        Assert.True(world.TryUseAction(KeenEdgeId, MemActionKind.Action,
+            ResolvedActionTarget.ForObjectId(Enemy)).Succeeded, world.LastFailureReason);
+        world.Advance(2_500);
+        Assert.Equal(300f * 1.10f, world.TotalRatedPotency - ratedBefore, precision: 2);
+    }
+
+    [Fact]
     public void StandardizedCommandsAndSpecsAreRegisteredAndExecutable()
     {
         var expectedCommands = new[]

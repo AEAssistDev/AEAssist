@@ -45,6 +45,8 @@ public sealed class MonkCombatRunTests
     private const uint RisingPhoenixId = 25768;
     private const uint PhantomRushId = 25769;
     private const uint SteeledMeditationId = 36940;
+    private const uint InspiritedMeditationId = 36941;
+    private const uint ForbiddenMeditationId = 36942;
     private const uint EnlightenedMeditationId = 36943;
     private const uint LeapingOpoId = 36945;
     private const uint RisingRaptorId = 36946;
@@ -221,7 +223,7 @@ public sealed class MonkCombatRunTests
 
         var attempts = Run(world, 4_000, ("auto-meditation", enabled));
         if (shouldMeditate)
-            Assert.Equal(EnlightenedMeditationId, Assert.Single(attempts).ActualId);
+            Assert.Equal(ForbiddenMeditationId, Assert.Single(attempts).ActualId);
         else
             Assert.Empty(attempts);
     }
@@ -233,7 +235,7 @@ public sealed class MonkCombatRunTests
         world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = 6_000 });
 
         var attempts = Run(world, 6_500, ("countdown-pull", true));
-        Assert.Contains(attempts, a => a.ActualId == EnlightenedMeditationId && a.SubmittedAtMs < 6_000);
+        Assert.Contains(attempts, a => a.ActualId == ForbiddenMeditationId && a.SubmittedAtMs < 6_000);
         Assert.Contains(attempts, a => a.ActualId == FormShiftId && a.SubmittedAtMs < 6_000);
         Assert.Contains(attempts, a => a.ActualId == DragonKickId && a.SubmittedAtMs is >= 5_500 and < 6_000);
     }
@@ -402,6 +404,46 @@ public sealed class MonkCombatRunTests
         Assert.False(model.TryWriteCustomField(0, 6));
         var clone = model.Clone();
         Assert.True(clone.TryReadCustomField(0, out var clonedChakra) && clonedChakra == 5);
+    }
+
+    [Fact]
+    public void MeditationChainsSixSidedStarStatusAndPotionAreModeled()
+    {
+        var pack = JobCatalog.For(JobId.Monk)!;
+        var lv53 = pack.World.ActionsForLevel(53);
+        var lv54 = pack.World.ActionsForLevel(54);
+        var lv73 = pack.World.ActionsForLevel(73);
+        var lv100 = pack.World.ActionsForLevel(100);
+
+        Assert.Contains(lv53, a => a.ActionId == SteeledMeditationId);
+        Assert.Contains(lv53, a => a.ActionId == InspiritedMeditationId);
+        Assert.Contains(lv54, a => a.ActionId == ForbiddenMeditationId && a.CanonicalId == SteeledMeditationId);
+        Assert.Contains(lv73, a => a.ActionId == InspiritedMeditationId);
+        Assert.Contains(lv100, a => a.ActionId == ForbiddenMeditationId && a.CanonicalId == SteeledMeditationId);
+        Assert.Contains(lv100, a => a.ActionId == EnlightenedMeditationId && a.CanonicalId == InspiritedMeditationId);
+
+        Assert.True(AEAssist4.Jobs.Monk.MonkActions.Accepts(AEAssist4.Jobs.Monk.MonkActions.SteeledMeditation, ForbiddenMeditationId));
+        Assert.False(AEAssist4.Jobs.Monk.MonkActions.Accepts(AEAssist4.Jobs.Monk.MonkActions.SteeledMeditation, EnlightenedMeditationId));
+        Assert.True(AEAssist4.Jobs.Monk.MonkActions.Accepts(AEAssist4.Jobs.Monk.MonkActions.InspiritedMeditation, EnlightenedMeditationId));
+
+        var world = World(100);
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(Enemy);
+
+        Assert.True(world.TryUseAction(SixSidedStarId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Monk.MonkJobFacts.SixSidedStarStatus, (uint)world.Player.ObjectId, out var sssRemaining));
+        Assert.InRange(sssRemaining, 4_000, 5_000);
+
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.Strength.ActionId, potion.ActionId);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        world.Advance(5_000);
+        Assert.True(world.TryUseAction(potion.ActionId, MemActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_500);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medRemaining));
+        Assert.InRange(medRemaining, 28_000, 30_000);
     }
 
     internal static void InstallMonkPackage(string acrRootDirectory)

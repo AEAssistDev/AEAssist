@@ -38,6 +38,7 @@ public static class PictomancerActions
     public static readonly ActionCatalogEntry Polish = Spell("polishing-hammer", 34680, area: true);
     public static readonly ActionCatalogEntry Prism = Spell("star-prism", 34681, area: true);
     public static readonly ActionCatalogEntry Palette = Ability("subtractive-palette", 34683, self: true);
+    public static readonly ActionCatalogEntry Smudge = Ability("smudge", 34684, self: true);
     public static readonly ActionCatalogEntry TemperaCoat = Ability("tempera-coat", 34685, self: true);
     public static readonly ActionCatalogEntry TemperaGrassa = Ability("tempera-grassa", 34686, self: true);
     public static readonly ActionCatalogEntry Rainbow = Spell("rainbow-drip", 34688, area: true);
@@ -50,7 +51,7 @@ public static class PictomancerActions
         Red, Green, Blue, Cyan, Yellow, Magenta, AreaRed, AreaGreen, AreaBlue, AreaCyan, AreaYellow, AreaMagenta,
         Holy, Comet, PomMotif, WingMotif, ClawMotif, MawMotif, HammerMotif, StarrySkyMotif,
         PomMuse, WingMuse, ClawMuse, MawMuse, HammerMuse, StarryMuse, Moogle, Madeen, Stamp, Brush, Polish,
-        Prism, Palette, Rainbow, Swiftcast, Lucid, Addle, Surecast, TemperaCoat, TemperaGrassa
+        Prism, Palette, Smudge, Rainbow, Swiftcast, Lucid, Addle, Surecast, TemperaCoat, TemperaGrassa
     ]);
 
     private static ActionCatalogEntry Spell(string key, uint id, bool self = false, bool area = false) =>

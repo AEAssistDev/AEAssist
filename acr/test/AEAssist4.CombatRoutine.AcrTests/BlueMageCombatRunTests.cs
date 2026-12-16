@@ -589,6 +589,89 @@ public sealed class BlueMageCombatRunTests
             Assert.NotEqual(unexpectedKey, decision.Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void SimulationHooksStackBristleTingleHarmonizeAndExposePotionAndAoeSpecs()
+    {
+        var pack = JobCatalog.For(JobId.BlueMage)!;
+        Assert.Equal(SimulatedPotions.Intelligence, pack.World.Potion);
+        Assert.Contains(SimulatedPotions.MedicatedModifier, pack.World.DamageModifiers);
+
+        var specs = pack.World.ActionsForLevel(80).ToDictionary(s => s.ActionId);
+        Assert.Equal(AEAssist4.Jobs.BlueMage.BlueMageJobFacts.EruptionRadius, specs[EruptionId].AoeRadiusYalms);
+        Assert.Equal(AEAssist4.Jobs.BlueMage.BlueMageJobFacts.EruptionRadius, specs[11426u].AoeRadiusYalms);
+        Assert.True(specs[11426u].AoeAppliesTargetStatuses);
+        Assert.True(specs[SurpanakhaId].AoeFromSelf);
+        Assert.Equal(AEAssist4.Jobs.BlueMage.BlueMageJobFacts.BreathOfMagicRadius, specs[BreathOfMagicId].AoeRadiusYalms);
+
+        Assert.True(specs.TryGetValue(11417u, out var mightyGuardSpec));
+        Assert.Contains(mightyGuardSpec.AppliedStatuses!, s => s.StatusId == AEAssist4.Jobs.BlueMage.BlueMageJobFacts.MightyGuardStatus);
+        Assert.Contains(specs[LucidId].AppliedStatuses!,
+            s => s.StatusId == AEAssist4.Jobs.BlueMage.BlueMageJobFacts.LucidStatus
+                 && s.DurationMs == AEAssist4.Jobs.BlueMage.BlueMageJobFacts.LucidDurationMs);
+        Assert.Contains(specs[7561u].AppliedStatuses!,
+            s => s.StatusId == AEAssist4.Jobs.BlueMage.BlueMageJobFacts.SwiftcastStatus
+                 && s.DurationMs == AEAssist4.Jobs.BlueMage.BlueMageJobFacts.SwiftcastDurationMs);
+
+        // 验证怒发冲冠/哔哩哔哩/口笛不再被 34576/34574/23285/11400/34563 的提前返回短路。
+        var marcatoWorld = CreateBlueMageWorld(80);
+        marcatoWorld.SetStatuses([
+            new StatusSnapshot(marcatoWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.BristleStatus, marcatoWorld.Player.ObjectId, 30_000, 1),
+            new StatusSnapshot(marcatoWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.WingedRedemptionStatus, marcatoWorld.Player.ObjectId, 10_000, 1),
+        ]);
+        Assert.True(marcatoWorld.TryUseAction(34574u,
+            AEAssist4.Framework.MemApi.NativeActionKind.Action,
+            AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(Enemy)).Succeeded);
+        marcatoWorld.Advance(2_500);
+        Assert.Equal(660, marcatoWorld.TotalPotency, 1);
+
+        var matraWorld = CreateBlueMageWorld(80);
+        matraWorld.DeclareHitScalings([.. pack.World.HitScalings]);
+        matraWorld.SetStatuses([
+            new StatusSnapshot(matraWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.BristleStatus, matraWorld.Player.ObjectId, 30_000, 1),
+            new StatusSnapshot(matraWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.MimicryDpsStatus, matraWorld.Player.ObjectId, 600_000, 1),
+        ]);
+        Assert.True(matraWorld.TryUseAction(23285u,
+            AEAssist4.Framework.MemApi.NativeActionKind.Action,
+            AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(Enemy)).Succeeded);
+        matraWorld.Advance(2_500);
+        Assert.Equal(1200, matraWorld.TotalPotency, 1);
+
+        var knifeWorld = CreateBlueMageWorld(80);
+        knifeWorld.SetStatuses([
+            new StatusSnapshot(knifeWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.TingleStatus, knifeWorld.Player.ObjectId, 15_000, 1),
+            new StatusSnapshot(knifeWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.HarmonizeStatus, knifeWorld.Player.ObjectId, 30_000, 1),
+            new StatusSnapshot(Enemy, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.StunStatus, knifeWorld.Player.ObjectId, 5_000, 1),
+        ]);
+        Assert.True(knifeWorld.TryUseAction(SharpenedKnifeId,
+            AEAssist4.Framework.MemApi.NativeActionKind.Action,
+            AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(Enemy)).Succeeded);
+        knifeWorld.Advance(1_500);
+        Assert.Equal(990, knifeWorld.TotalPotency, 1);
+
+        var wingWorld = CreateBlueMageWorld(80);
+        wingWorld.SetStatuses([
+            new StatusSnapshot(wingWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.WingedReprobationStatus, wingWorld.Player.ObjectId, 600_000, 3),
+            new StatusSnapshot(wingWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.TingleStatus, wingWorld.Player.ObjectId, 15_000, 1),
+            new StatusSnapshot(wingWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.HarmonizeStatus, wingWorld.Player.ObjectId, 30_000, 1),
+        ]);
+        Assert.True(wingWorld.TryUseAction(34576u,
+            AEAssist4.Framework.MemApi.NativeActionKind.Action,
+            AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(Enemy)).Succeeded);
+        wingWorld.Advance(1_500);
+        Assert.Equal(900, wingWorld.TotalPotency, 1);
+
+        var goblinWorld = CreateBlueMageWorld(80);
+        goblinWorld.SetStatuses([
+            new StatusSnapshot(goblinWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.MightyGuardStatus, goblinWorld.Player.ObjectId, 600_000, 1),
+            new StatusSnapshot(goblinWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.TingleStatus, goblinWorld.Player.ObjectId, 15_000, 1),
+            new StatusSnapshot(goblinWorld.Player.ObjectId, AEAssist4.Jobs.BlueMage.BlueMageJobFacts.HarmonizeStatus, goblinWorld.Player.ObjectId, 30_000, 1),
+        ]);
+        Assert.True(goblinWorld.TryUseAction(34563u,
+            AEAssist4.Framework.MemApi.NativeActionKind.Action,
+            AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(Enemy)).Succeeded);
+        Assert.Equal(576, goblinWorld.TotalPotency, 1);
+    }
+
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
     {
         public CombatFrameHeader Header => inner.Header;

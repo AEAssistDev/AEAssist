@@ -116,6 +116,55 @@ public sealed class ViperCombatRunTests
         Assert.Equal((2L, 60L, 4L, 2L, 4L), (coil, offering, tribute, dread, serpent));
     }
 
+    [Fact]
+    public void VenomStatusIdsBloodbathComboVenomDurationAndPotionAreModeled()
+    {
+        var pack = JobCatalog.For(JobId.Viper)!;
+        Assert.Equal(3658u, AEAssist4.Jobs.Viper.ViperJobFacts.SwiftskinsVenomStatus);
+        Assert.Equal(3659u, AEAssist4.Jobs.Viper.ViperJobFacts.FellhuntersVenomStatus);
+
+        var world = World(100);
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(Enemy);
+
+        // Bloodbath (7542) applies status 84 for 20s.
+        Assert.True(world.TryUseAction(7542, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(400);
+        Assert.True(world.TryGetStatus(84, (uint)world.Player.ObjectId, out var bloodbathRemaining));
+        Assert.InRange(bloodbathRemaining, 19_000, 20_000);
+
+        // Single combo finisher grants 60s venom buff.
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(SteelFangsId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(HuntersStingId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(FlankstingStrikeId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Viper.ViperJobFacts.HindstungVenomStatus, (uint)world.Player.ObjectId, out var singleVenomMs));
+        Assert.InRange(singleVenomMs, 59_000, 60_000);
+
+        // AoE combo finisher grants 60s venom buff.
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(SteelMawId, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(HuntersBiteId, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(JaggedMawId, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.True(world.TryGetStatus(AEAssist4.Jobs.Viper.ViperJobFacts.GrimskinsVenomStatus, (uint)world.Player.ObjectId, out var aoeVenomMs));
+        Assert.InRange(aoeVenomMs, 59_000, 60_000);
+
+        // Potion (Dexterity) + MedicatedModifier.
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        Assert.Equal(SimulatedPotions.Dexterity.ActionId, potion.ActionId);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+        world.Advance(2_500);
+        Assert.True(world.TryUseAction(potion.ActionId, MemActionKind.Potion, self).Succeeded, world.LastFailureReason);
+        world.Advance(1_500);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medRemaining));
+        Assert.InRange(medRemaining, 28_000, 30_000);
+    }
+
     [Theory]
     [InlineData(5, new uint[] { SteelFangsId, HuntersStingId, SteelFangsId })]
     [InlineData(20, new uint[] { SteelFangsId, SwiftskinsStingId, ReavingFangsId, HuntersStingId })]
