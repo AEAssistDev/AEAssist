@@ -99,7 +99,8 @@ dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64 -p:EnableWindowsTarge
 
 **已知限制**
 
-- 离线模拟器为 WPF（WindowsDesktop），macOS 无法运行，请在游戏内木桩测试
+- 时间轴 Studio 可在 macOS 原生运行（arm64）：以 `-p:PlatformTarget=AnyCPU` 构建 Validator 后，`dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll studio --timelines-dir <Timelines目录> --acr-dir Output/Debug/ACR`。注意增量构建会保留旧 x64 产物，需 `-t:Rebuild`
+- 离线模拟器窗口模式仍需 Windows；headless 模式可在 macOS 经 Rosetta 运行：安装 x64 .NET（`dotnet-install.sh --channel 10.0 --architecture x64 --install-dir ~/.dotnet-x64`），以 `-p:PlatformTarget=AnyCPU` 构建后执行 `arch -x86_64 ~/.dotnet-x64/dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke --acr=Output/Debug/ACR`。因 Dalamud.dll 为 x64，arm64 进程无法直接运行；Validator 的 `eval-acr` 同理需 Rosetta
 - 时间轴编辑器 Studio 需 dotnet 执行环境，Wine 内需另行放置 Windows 版 dotnet
 - 更新源码时 `git pull` 后重新构建即可，本地无路径修改需要暂存
 
