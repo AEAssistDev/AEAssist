@@ -556,9 +556,11 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         return true;
     }
 
+    // 播魂种是常驻状态，真机上剩余时间为 0 时仍可使用收获月。
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0, SourceObjectId: var src }
-        && src == frame.Player.ObjectId;
+        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { } status
+        && status.SourceObjectId == frame.Player.ObjectId
+        && (status.RemainingMs is null or > 0 || (statusId == SoulsowStatus && status.RemainingMs == 0));
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;

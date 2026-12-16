@@ -363,8 +363,11 @@ public sealed class ReaperCombatRunTests
         Assert.NotEmpty(zhKeys);
     }
 
-    [Fact]
-    public void HarvestMoonAlwaysSubmitsHostileHarvestMoonKeyNeverSelfSoulsow()
+    [Theory]
+    [InlineData(30_000, 1, false)]
+    [InlineData(0, 0, false)]
+    [InlineData(0, 0, true)]
+    public void HarvestMoonAlwaysSubmitsHostileHarvestMoonKeyNeverSelfSoulsow(long remainingMs, byte stacks, bool moving)
     {
         var frozen = FreezeReaperRotation();
         var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
@@ -375,9 +378,10 @@ public sealed class ReaperCombatRunTests
             frozen.ActionCatalog,
             new ReaperGauge(0, 0, 0, 0, 0),
             distance: 12f,
+            moving: moving,
             statuses:
             [
-                new StatusSnapshot(1, SoulsowStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SoulsowStatus, 1, remainingMs, stacks),
                 new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
             ],
             actionOverride: state =>
