@@ -356,6 +356,55 @@ public sealed class SimulatedMeleePositionalTests
     }
 
     [Fact]
+    public void MeleePositionalForecastAndDriverRespectTrueNorthAndForcedOrbit()
+    {
+        var world = CreateReaperWorld(playerPosition: new Vector3(2.0f, 0f, -2.8f), bossFacing: 0f);
+        var scenario = new MeleeEncounterScenario("orbit-and-tn")
+        {
+            ChaseBoss = true,
+            FollowDesiredPositional = true,
+            DefaultSector = JobActionPositional.Rear,
+            ForcedOrbits = [new(2_000, 3_500, 1.0f)]
+        };
+        var driver = new MeleeEncounterDriver(world, scenario);
+
+        // 持有妖异之镰 + 强化绞决 → 预测侧面；挂上真北后 → 预测 None，且驱动不再为身位跑动。
+        var pid = world.Player.ObjectId;
+        world.SetStatuses([
+            new StatusSnapshot(pid, ReaperJobFacts.SoulReaverStatus, pid, 30_000, 1),
+            new StatusSnapshot(pid, ReaperJobFacts.EnhancedGibbetStatus, pid, 60_000, null)
+        ]);
+        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(world));
+
+        world.SetStatuses([
+            new StatusSnapshot(pid, ReaperJobFacts.SoulReaverStatus, pid, 30_000, 1),
+            new StatusSnapshot(pid, ReaperJobFacts.EnhancedGibbetStatus, pid, 60_000, null),
+            new StatusSnapshot(pid, JobActionPositional.TrueNorthStatusId, pid, 10_000, null)
+        ]);
+        Assert.Equal(JobActionPositional.None, MeleePositionalForecast.Predict(world));
+
+        var posBefore = world.Player.PositionYalms;
+        for (var i = 0; i < 5; i++)
+        {
+            world.Advance(100);
+            driver.StepWithAutoPositional(100);
+        }
+
+        Assert.Equal(posBefore, world.Player.PositionYalms);
+        Assert.False(world.Player.IsMoving);
+
+        // 推进进入 2.0s–3.5s 绕圈机制窗口：应保持近战贴身且持续处于移动状态。
+        for (var i = 0; i < 20; i++)
+        {
+            world.Advance(100);
+            driver.StepWithAutoPositional(100);
+        }
+
+        Assert.True(world.Player.IsMoving);
+        Assert.Equal(1.0, driver.MeleeUptimeRatio, precision: 4);
+    }
+
+    [Fact]
     public void MeleeEncounterDriverRespectsDisengageAndActivePositionalNavigation()
     {
         var world = CreateReaperWorld(playerPosition: new Vector3(0f, 0f, -2.5f), bossFacing: 0f);

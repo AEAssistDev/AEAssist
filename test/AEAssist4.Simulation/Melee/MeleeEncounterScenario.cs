@@ -11,6 +11,9 @@ public readonly record struct ForcedSectorWindow(long StartMs, long EndMs, byte 
 /// <summary>机制强制近战玩家远离目标碰撞箱外缘指定距离的时间窗口。</summary>
 public readonly record struct DisengageWindow(long StartMs, long EndMs, float DistanceYalms);
 
+/// <summary>机制迫使玩家在近战射程内持续绕圈移动（如引导地火/泥潭，期间保持 <c>IsMoving = true</c>）的时间窗口。</summary>
+public readonly record struct ForcedOrbitWindow(long StartMs, long EndMs, float AngularSpeedRadiansPerSec = 0.8f);
+
 /// <summary>近战副本模拟场景配置：描述玩家追击速度、背/侧交界贴边走位、Boss 转向、锁身位与远离窗口。</summary>
 public sealed record MeleeEncounterScenario(string Name)
 {
@@ -65,6 +68,9 @@ public sealed record MeleeEncounterScenario(string Name)
 
     /// <summary>强制远离目标窗口列表（生效时玩家移出近战射程，结束后再以正常移速跑回）。</summary>
     public IReadOnlyList<DisengageWindow> DisengageWindows { get; init; } = [];
+
+    /// <summary>近战圈内持续绕目标移动窗口列表（模拟引导地火/泥潭等不远离但必须连续走位的机制）。</summary>
+    public IReadOnlyList<ForcedOrbitWindow> ForcedOrbits { get; init; } = [];
 }
 
 /// <summary>常用的近战副本测试预设场景（职业无关，适用于全六近战基准与回归测试）。</summary>

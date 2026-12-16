@@ -13,6 +13,9 @@ public sealed class MeleeEncounterDriver
     private const float ArrivalThresholdYalms = 0.05f;
     private const float HalfPi = MathF.PI * 0.5f;
     private const float DegToRad = MathF.PI / 180f;
+    // 冲刺（Sprint）状态 ID 与移速倍率（战斗中 +30%）。
+    private const uint SprintStatusId = 50;
+    private const float SprintSpeedMultiplier = 1.3f;
     // 贴背/侧 135° 交界线的安全裕量角度：背面 145°、侧面 125°，切换仅需跨过 20° 小步微调。
     private const float CornerRearAngleRadians = 145f * DegToRad;
     private const float CornerFlankAngleRadians = 125f * DegToRad;
@@ -78,6 +81,11 @@ public sealed class MeleeEncounterDriver
     }
 
     /// <summary>
+    /// 使用内置的六近战身位前瞻器（<see cref="MeleePositionalForecast.Predict"/>）自动推算期望身位并推进一步。
+    /// </summary>
+    public void StepWithAutoPositional(long stepMs) => Step(stepMs, MeleePositionalForecast.Predict(_world));
+
+    /// <summary>
     /// 推进一次近战移动与 Boss 转向步（建议在 <see cref="SimulatedCombatWorld.Advance"/> 之后、帧评估之前调用）。
     /// </summary>
     /// <param name="stepMs">本步推进时长（毫秒，必须大于 0）。</param>
@@ -117,87 +125,134 @@ public sealed class MeleeEncounterDriver
 
         var activeDisengage = FindActiveDisengage(elapsedMs);
         var activeForcedSector = FindActiveForcedSector(elapsedMs);
+        var activeOrbit = FindActiveOrbit(elapsedMs);
+        var hasTrueNorth = HasPlayerStatus(JobActionPositional.TrueNorthStatusId);
+        var effectiveDesired = hasTrueNorth ? JobActionPositional.None : desiredPositional;
         var hasActiveDesired = _scenario.FollowDesiredPositional
-            && desiredPositional is JobActionPositional.Rear or JobActionPositional.Flank;
-        var shouldNavigate = _scenario.ChaseBoss
-            || activeDisengage is not null
-            || activeForcedSector is not null
-            || hasActiveDesired;
+            && effectiveDesired is JobActionPositional.Rear or JobActionPositional.Flank;
+        var targetHitbox = target.HitboxRadiusYalms ?? 0f;
+        var curDx = playerPos.X - targetPos.X;
+        var curDz = playerPos.Z - targetPos.Z;
+        var curCenterDist = MathF.Sqrt((curDx * curDx) + (curDz * curDz));
+        var curHitboxDist = MathF.Max(0f, curCenterDist - (player.HitboxRadiusYalms + targetHitbox));
+        var sprintMultiplier = HasPlayerStatus(SprintStatusId) ? SprintSpeedMultiplier : 1f;
+        var effectiveSpeed = MathF.Max(0.1f, _scenario.MoveSpeedYalmsPerSec * _currentSpeedFactor * sprintMultiplier);
+        var maxStep = effectiveSpeed * (stepMs / 1000f);
 
-        if (shouldNavigate)
+        if (activeOrbit is { } orbit && activeDisengage is null)
         {
-            byte targetSector;
-            var hugCorner = false;
-            if (activeForcedSector is { } forced)
-            {
-                // 机制锁身位强制站进目标扇区中心（正面 0° / 侧面 90° / 背面 180°），不受贴角走位覆盖。
-                targetSector = forced.Sector;
-                _committedSector = forced.Sector;
-                _pendingSector = forced.Sector;
-                _pendingSectorSinceMs = -1;
-            }
-            else if (_scenario.FollowDesiredPositional)
-            {
-                var requested = hasActiveDesired
-                    ? desiredPositional
-                    : (_committedSector is JobActionPositional.Rear or JobActionPositional.Flank
-                        ? _committedSector
-                        : _scenario.DefaultSector);
-                targetSector = ResolvePerceivedSector(requested, elapsedMs);
-                hugCorner = _scenario.HugPositionalCorner;
-            }
-            else
-            {
-                targetSector = _scenario.DefaultSector;
-            }
-
-            var navFacing = activeForcedSector is not null ? targetFacing : perceivedFacing;
-            var desiredAngle = ResolveDesiredAngle(targetPos, navFacing, playerPos, targetSector, hugCorner);
-            var targetHitbox = target.HitboxRadiusYalms ?? 0f;
-            var rangeOffset = activeDisengage?.DistanceYalms ?? _scenario.PreferredRangeOffsetYalms;
-            if (activeForcedSector is null && activeDisengage is null && !_scenario.Imperfection.IsIdeal)
-            {
-                desiredAngle = NormalizeRadians(desiredAngle + _currentAngleOffsetNoiseRad);
-                rangeOffset = MathF.Max(0f, rangeOffset + _currentRadialNoiseYalms);
-            }
-
-            var desiredRadius = targetHitbox + player.HitboxRadiusYalms + rangeOffset;
-            var desiredPos = new Vector3(
-                targetPos.X + MathF.Sin(desiredAngle) * desiredRadius,
+            var orbitRadius = targetHitbox + player.HitboxRadiusYalms + _scenario.PreferredRangeOffsetYalms;
+            var currentAngle = Geometry.TryBearing(targetPos, playerPos, out var curBearing)
+                ? curBearing
+                : NormalizeRadians(targetFacing + MathF.PI);
+            var deltaAngle = orbit.AngularSpeedRadiansPerSec * (stepMs / 1000f);
+            var nextAngle = NormalizeRadians(currentAngle + deltaAngle);
+            var orbitPos = new Vector3(
+                targetPos.X + MathF.Sin(nextAngle) * orbitRadius,
                 targetPos.Y,
-                targetPos.Z + MathF.Cos(desiredAngle) * desiredRadius);
+                targetPos.Z + MathF.Cos(nextAngle) * orbitRadius);
 
-            var dx = desiredPos.X - playerPos.X;
-            var dz = desiredPos.Z - playerPos.Z;
-            var dist = MathF.Sqrt((dx * dx) + (dz * dz));
-            var effectiveSpeed = MathF.Max(0.1f, _scenario.MoveSpeedYalmsPerSec * _currentSpeedFactor);
-            var maxStep = effectiveSpeed * (stepMs / 1000f);
-
-            // 常规身位微调尊重 500ms 滑步窗，避免打断团契/居合等近战读条；机制远离与强锁身位仍立即移动。
-            var curDx = playerPos.X - targetPos.X;
-            var curDz = playerPos.Z - targetPos.Z;
-            var curHitboxDist = MathF.Max(0f, MathF.Sqrt((curDx * curDx) + (curDz * curDz)) - (player.HitboxRadiusYalms + targetHitbox));
-            var holdingForCast = _scenario.RespectSlidecastWindow
-                && activeDisengage is null
-                && activeForcedSector is null
-                && curHitboxDist <= _scenario.MeleeRangeYalms
-                && _world.CastingActionId != 0
-                && _world.CastRemainingMs is > SimulatedCombatWorld.SlidecastWindowMs;
-
-            // 非机制强锁且处于真人短暂停顿窗口内时暂缓迈步。
-            var hesitating = activeForcedSector is null && activeDisengage is null && elapsedMs < _hesitateUntilMs;
-            if (!holdingForCast && !hesitating && dist > ArrivalThresholdYalms && maxStep > 0f)
+            var odx = orbitPos.X - playerPos.X;
+            var odz = orbitPos.Z - playerPos.Z;
+            var odist = MathF.Sqrt((odx * odx) + (odz * odz));
+            if (odist > 0f && maxStep > 0f)
             {
-                if (dist <= maxStep)
+                if (odist <= maxStep)
                 {
-                    nextPos = desiredPos;
-                    isMoving = false;
+                    nextPos = orbitPos;
                 }
                 else
                 {
-                    var scale = maxStep / dist;
-                    nextPos = new Vector3(playerPos.X + dx * scale, desiredPos.Y, playerPos.Z + dz * scale);
-                    isMoving = true;
+                    var scale = maxStep / odist;
+                    nextPos = new Vector3(playerPos.X + odx * scale, orbitPos.Y, playerPos.Z + odz * scale);
+                }
+
+                isMoving = true;
+            }
+        }
+        else
+        {
+            // 持有真北且已在近战范围内且无强制机制时，真实玩家不会为身位无谓跑动。
+            var skipRoutinePositionalForTrueNorth = hasTrueNorth
+                && activeDisengage is null
+                && activeForcedSector is null
+                && curHitboxDist <= _scenario.MeleeRangeYalms;
+
+            var shouldNavigate = !skipRoutinePositionalForTrueNorth
+                && (_scenario.ChaseBoss
+                    || activeDisengage is not null
+                    || activeForcedSector is not null
+                    || hasActiveDesired);
+
+            if (shouldNavigate)
+            {
+                byte targetSector;
+                var hugCorner = false;
+                if (activeForcedSector is { } forced)
+                {
+                    // 机制锁身位强制站进目标扇区中心（正面 0° / 侧面 90° / 背面 180°），不受贴角走位覆盖。
+                    targetSector = forced.Sector;
+                    _committedSector = forced.Sector;
+                    _pendingSector = forced.Sector;
+                    _pendingSectorSinceMs = -1;
+                }
+                else if (_scenario.FollowDesiredPositional)
+                {
+                    var requested = hasActiveDesired
+                        ? effectiveDesired
+                        : (_committedSector is JobActionPositional.Rear or JobActionPositional.Flank
+                            ? _committedSector
+                            : _scenario.DefaultSector);
+                    targetSector = ResolvePerceivedSector(requested, elapsedMs);
+                    hugCorner = _scenario.HugPositionalCorner;
+                }
+                else
+                {
+                    targetSector = _scenario.DefaultSector;
+                }
+
+                var navFacing = activeForcedSector is not null ? targetFacing : perceivedFacing;
+                var desiredAngle = ResolveDesiredAngle(targetPos, navFacing, playerPos, targetSector, hugCorner);
+                var rangeOffset = activeDisengage?.DistanceYalms ?? _scenario.PreferredRangeOffsetYalms;
+                if (activeForcedSector is null && activeDisengage is null && !_scenario.Imperfection.IsIdeal)
+                {
+                    desiredAngle = NormalizeRadians(desiredAngle + _currentAngleOffsetNoiseRad);
+                    rangeOffset = MathF.Max(0f, rangeOffset + _currentRadialNoiseYalms);
+                }
+
+                var desiredRadius = targetHitbox + player.HitboxRadiusYalms + rangeOffset;
+                var desiredPos = new Vector3(
+                    targetPos.X + MathF.Sin(desiredAngle) * desiredRadius,
+                    targetPos.Y,
+                    targetPos.Z + MathF.Cos(desiredAngle) * desiredRadius);
+
+                var dx = desiredPos.X - playerPos.X;
+                var dz = desiredPos.Z - playerPos.Z;
+                var dist = MathF.Sqrt((dx * dx) + (dz * dz));
+
+                // 常规身位微调尊重 500ms 滑步窗，避免打断团契/居合等近战读条；机制远离与强锁身位仍立即移动。
+                var holdingForCast = _scenario.RespectSlidecastWindow
+                    && activeDisengage is null
+                    && activeForcedSector is null
+                    && curHitboxDist <= _scenario.MeleeRangeYalms
+                    && _world.CastingActionId != 0
+                    && _world.CastRemainingMs is > SimulatedCombatWorld.SlidecastWindowMs;
+
+                // 非机制强锁且处于真人短暂停顿窗口内时暂缓迈步。
+                var hesitating = activeForcedSector is null && activeDisengage is null && elapsedMs < _hesitateUntilMs;
+                if (!holdingForCast && !hesitating && dist > ArrivalThresholdYalms && maxStep > 0f)
+                {
+                    if (dist <= maxStep)
+                    {
+                        nextPos = desiredPos;
+                        isMoving = false;
+                    }
+                    else
+                    {
+                        var scale = maxStep / dist;
+                        nextPos = new Vector3(playerPos.X + dx * scale, desiredPos.Y, playerPos.Z + dz * scale);
+                        isMoving = true;
+                    }
                 }
             }
         }
@@ -424,6 +479,36 @@ public sealed class MeleeEncounterDriver
         }
 
         return null;
+    }
+
+    private ForcedOrbitWindow? FindActiveOrbit(long elapsedMs)
+    {
+        var windows = _scenario.ForcedOrbits;
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var window = windows[i];
+            if (elapsedMs >= window.StartMs && elapsedMs < window.EndMs)
+                return window;
+        }
+
+        return null;
+    }
+
+    private bool HasPlayerStatus(uint statusId)
+    {
+        Span<StatusSnapshot> statuses = stackalloc StatusSnapshot[64];
+        if (!_world.TryCopyStatuses(statuses, out var count))
+            return false;
+
+        var playerId = _world.Player.ObjectId;
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var st = ref statuses[i];
+            if (st.TargetObjectId == playerId && st.StatusId == statusId)
+                return true;
+        }
+
+        return false;
     }
 
     private static float ResolveDesiredAngle(Vector3 targetPos, float targetFacing, Vector3 playerPos, byte sector, bool hugCorner)
