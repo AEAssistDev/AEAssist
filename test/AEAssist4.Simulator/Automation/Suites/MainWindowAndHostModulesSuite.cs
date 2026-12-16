@@ -1,6 +1,7 @@
 using AEAssist4.Config;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Windows;
+using AEAssist4.Home;
 using AEAssist4.ImGuiEx.Automation;
 
 namespace AEAssist4.Simulator.Automation.Suites;
@@ -57,6 +58,16 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             attack.ExpectChecked(!before);
             attack.Click();
             attack.ExpectChecked(before);
+
+            session.OpenedUrls.Clear();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-link-discord").Click();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-link-github").Click();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-link-afdian").Click();
+            Require(session.OpenedUrls.Count == 3, $"Expected 3 opened URLs on Home, got {session.OpenedUrls.Count}");
+            Require(session.OpenedUrls.Contains(HomeModule.DiscordInviteUrl), "Discord invite URL was not opened from Home");
+            Require(session.OpenedUrls.Contains(HomeModule.GitHubRepoUrl), "GitHub repo URL was not opened from Home");
+            Require(session.OpenedUrls.Contains(HomeModule.AfdianSponsorUrl), "Afdian sponsor URL was not opened from Home");
+
             session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
             session.StepFrame(16);
             session.CaptureWindow(MainWin, "01_home_dashboard.png");

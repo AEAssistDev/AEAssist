@@ -44,6 +44,9 @@ public enum IslandGlyph
     /// <summary>Discord 徽标。</summary>
     Discord,
 
+    /// <summary>赞助（闪电徽标）。</summary>
+    Sponsor,
+
     /// <summary>外链箭头。</summary>
     ExternalLink,
 }
@@ -501,6 +504,20 @@ public static class IslandButton
                 drawList.AddRect(min, max, color, 3.4f * scale, ImDrawFlags.None, thickness);
                 drawList.AddCircleFilled(center + new Vector2(-2.2f, 0.3f) * scale, 1.35f * scale, color, 12);
                 drawList.AddCircleFilled(center + new Vector2(2.2f, 0.3f) * scale, 1.35f * scale, color, 12);
+                break;
+            }
+            case IslandGlyph.Sponsor:
+            {
+                drawList.AddTriangleFilled(
+                    center + new Vector2(1.2f, -6.2f) * scale,
+                    center + new Vector2(-4.4f, 0.8f) * scale,
+                    center + new Vector2(0.6f, 0.8f) * scale,
+                    color);
+                drawList.AddTriangleFilled(
+                    center + new Vector2(-1.2f, 6.2f) * scale,
+                    center + new Vector2(4.4f, -0.8f) * scale,
+                    center + new Vector2(-0.6f, -0.8f) * scale,
+                    color);
                 break;
             }
             case IslandGlyph.ExternalLink:
