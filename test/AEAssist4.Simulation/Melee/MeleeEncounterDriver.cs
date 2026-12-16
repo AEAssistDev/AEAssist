@@ -126,7 +126,7 @@ public sealed class MeleeEncounterDriver
         var activeDisengage = FindActiveDisengage(elapsedMs);
         var activeForcedSector = FindActiveForcedSector(elapsedMs);
         var activeOrbit = FindActiveOrbit(elapsedMs);
-        var hasTrueNorth = HasPlayerStatus(JobActionPositional.TrueNorthStatusId);
+        var hasTrueNorth = _world.HasPlayerStatus(JobActionPositional.TrueNorthStatusId);
         var effectiveDesired = hasTrueNorth ? JobActionPositional.None : desiredPositional;
         var hasActiveDesired = _scenario.FollowDesiredPositional
             && effectiveDesired is JobActionPositional.Rear or JobActionPositional.Flank;
@@ -135,8 +135,10 @@ public sealed class MeleeEncounterDriver
         var curDz = playerPos.Z - targetPos.Z;
         var curCenterDist = MathF.Sqrt((curDx * curDx) + (curDz * curDz));
         var curHitboxDist = MathF.Max(0f, curCenterDist - (player.HitboxRadiusYalms + targetHitbox));
-        var sprintMultiplier = HasPlayerStatus(SprintStatusId) ? SprintSpeedMultiplier : 1f;
-        var effectiveSpeed = MathF.Max(0.1f, _scenario.MoveSpeedYalmsPerSec * _currentSpeedFactor * sprintMultiplier);
+        var sprintMultiplier = _world.HasPlayerStatus(SprintStatusId) ? SprintSpeedMultiplier : 1f;
+        var effectiveSpeed = _scenario.MoveSpeedYalmsPerSec <= 0f
+            ? 0f
+            : MathF.Max(0.1f, _scenario.MoveSpeedYalmsPerSec * _currentSpeedFactor * sprintMultiplier);
         var maxStep = effectiveSpeed * (stepMs / 1000f);
 
         if (activeOrbit is { } orbit && activeDisengage is null)
@@ -343,7 +345,8 @@ public sealed class MeleeEncounterDriver
         }
 
         var hasReactionModel = _scenario.ReactionDelayMs > 0 || !_scenario.Imperfection.IsIdeal;
-        if (!hasReactionModel || MathF.Abs(actualFacing - _committedBossFacing) < 1e-3f)
+        if (!hasReactionModel
+            || (Geometry.TryShortestTurn(_committedBossFacing, actualFacing, out var committedTurn) && MathF.Abs(committedTurn) < 1e-3f))
         {
             _committedBossFacing = actualFacing;
             _pendingBossFacing = actualFacing;
@@ -351,7 +354,9 @@ public sealed class MeleeEncounterDriver
             return _committedBossFacing;
         }
 
-        if (MathF.Abs(actualFacing - _pendingBossFacing) >= 1e-3f || _pendingBossFacingSinceMs < 0)
+        if (_pendingBossFacingSinceMs < 0
+            || !Geometry.TryShortestTurn(_pendingBossFacing, actualFacing, out var pendingTurn)
+            || MathF.Abs(pendingTurn) >= 1e-3f)
         {
             _pendingBossFacing = actualFacing;
             _pendingBossFacingSinceMs = elapsedMs;
@@ -492,23 +497,6 @@ public sealed class MeleeEncounterDriver
         }
 
         return null;
-    }
-
-    private bool HasPlayerStatus(uint statusId)
-    {
-        Span<StatusSnapshot> statuses = stackalloc StatusSnapshot[64];
-        if (!_world.TryCopyStatuses(statuses, out var count))
-            return false;
-
-        var playerId = _world.Player.ObjectId;
-        for (var i = 0; i < count; i++)
-        {
-            ref readonly var st = ref statuses[i];
-            if (st.TargetObjectId == playerId && st.StatusId == statusId)
-                return true;
-        }
-
-        return false;
     }
 
     private static float ResolveDesiredAngle(Vector3 targetPos, float targetFacing, Vector3 playerPos, byte sector, bool hugCorner)

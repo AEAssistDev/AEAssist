@@ -47,9 +47,9 @@ public sealed partial class SimulatedCombatWorld
 
     /// <summary>
     /// 计算玩家相对目标朝向所在的 FF14 身位扇区：
-    /// 正面 `[0°, 45°)` → <see cref="JobActionPositional.Front"/>，
-    /// 背面 `(135°, 180°]` → <see cref="JobActionPositional.Rear"/>，
-    /// 其余左右各 90° → <see cref="JobActionPositional.Flank"/>；
+    /// 正面 `[0°, 45°]` → <see cref="JobActionPositional.Front"/>，
+    /// 背面 `[135°, 180°]` → <see cref="JobActionPositional.Rear"/>，
+    /// 侧面 `(45°, 135°)` → <see cref="JobActionPositional.Flank"/>；
     /// 坐标重合或含非有限值时返回 <see cref="JobActionPositional.None"/>。
     /// </summary>
     public static byte EvaluateSector(Vector3 playerPosition, Vector3 targetPosition, float targetFacingRadians)
@@ -86,6 +86,25 @@ public sealed partial class SimulatedCombatWorld
         return true;
     }
 
+    internal ReadOnlySpan<StatusSnapshot> Statuses =>
+        _sourceLost ? ReadOnlySpan<StatusSnapshot>.Empty : _statuses.AsSpan(0, _statusCount);
+
+    internal bool HasPlayerStatus(uint statusId)
+    {
+        if (_sourceLost)
+            return false;
+
+        var playerId = _player.ObjectId;
+        for (var i = 0; i < _statusCount; i++)
+        {
+            ref readonly var st = ref _statuses[i];
+            if (st.TargetObjectId == playerId && st.StatusId == statusId)
+                return true;
+        }
+
+        return false;
+    }
+
     private float ApplyPositionalEvaluation(uint actionId, ulong targetObjectId, float potency)
     {
         if (!EnforcePositionals)
@@ -101,7 +120,8 @@ public sealed partial class SimulatedCombatWorld
         if (required is not (JobActionPositional.Rear or JobActionPositional.Flank))
             return potency;
 
-        if (!TryReadLiveEntity(targetObjectId, out var target)
+        if (IsTargetInvulnerable
+            || !TryReadLiveEntity(targetObjectId, out var target)
             || target.IsOmnidirectional == true
             || target.PositionYalms is not { } targetPosition
             || target.FacingRadians is not { } targetFacing)

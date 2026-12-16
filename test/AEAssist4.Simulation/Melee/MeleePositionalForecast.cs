@@ -35,8 +35,7 @@ public static class MeleePositionalForecast
             return JobActionPositional.None;
         }
 
-        Span<StatusSnapshot> statuses = stackalloc StatusSnapshot[64];
-        var statusCount = world.TryCopyStatuses(statuses, out var copied) ? copied : 0;
+        var statuses = world.Statuses;
         var playerId = player.ObjectId;
 
         var hasTrueNorth = false;
@@ -52,7 +51,7 @@ public static class MeleePositionalForecast
         var huntersInstinctMs = 0L;
         var swiftscaledMs = 0L;
 
-        for (var i = 0; i < statusCount; i++)
+        for (var i = 0; i < statuses.Length; i++)
         {
             ref readonly var st = ref statuses[i];
             if (st.TargetObjectId != playerId)
@@ -170,7 +169,7 @@ public static class MeleePositionalForecast
             return JobActionPositional.Flank;
         if (hasEnhancedGallows)
             return JobActionPositional.Rear;
-        return JobActionPositional.None;
+        return hasSoulReaverOrExecutioner ? JobActionPositional.Flank : JobActionPositional.None;
     }
 
     private static byte PredictViper(
