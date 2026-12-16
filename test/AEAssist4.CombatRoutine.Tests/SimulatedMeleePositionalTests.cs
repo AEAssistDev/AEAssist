@@ -1,5 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
+using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Dragoon;
@@ -11,6 +13,7 @@ using AEAssist4.Jobs.Viper;
 using AEAssist4.Simulation;
 using AEAssist4.Simulation.Melee;
 using Xunit;
+using ContractActionKind = AEAssist4.CombatRoutine.Contracts.ActionKind;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
@@ -356,7 +359,7 @@ public sealed class SimulatedMeleePositionalTests
     }
 
     [Fact]
-    public void MeleePositionalForecastAndDriverRespectTrueNorthAndForcedOrbit()
+    public void MeleeEncounterDriverRespectsTrueNorthAndForcedOrbit()
     {
         var world = CreateReaperWorld(playerPosition: new Vector3(2.0f, 0f, -2.8f), bossFacing: 0f);
         var scenario = new MeleeEncounterScenario("orbit-and-tn")
@@ -368,26 +371,19 @@ public sealed class SimulatedMeleePositionalTests
         };
         var driver = new MeleeEncounterDriver(world, scenario);
 
-        // 持有妖异之镰 + 强化绞决 → 预测侧面；挂上真北后 → 预测 None，且驱动不再为身位跑动。
+        // 挂上真北后即便显式请求侧面身位，驱动也不应为身位跑动。
         var pid = world.Player.ObjectId;
-        world.SetStatuses([
-            new StatusSnapshot(pid, ReaperJobFacts.SoulReaverStatus, pid, 30_000, 1),
-            new StatusSnapshot(pid, ReaperJobFacts.EnhancedGibbetStatus, pid, 60_000, null)
-        ]);
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(world));
-
         world.SetStatuses([
             new StatusSnapshot(pid, ReaperJobFacts.SoulReaverStatus, pid, 30_000, 1),
             new StatusSnapshot(pid, ReaperJobFacts.EnhancedGibbetStatus, pid, 60_000, null),
             new StatusSnapshot(pid, JobActionPositional.TrueNorthStatusId, pid, 10_000, null)
         ]);
-        Assert.Equal(JobActionPositional.None, MeleePositionalForecast.Predict(world));
 
         var posBefore = world.Player.PositionYalms;
         for (var i = 0; i < 5; i++)
         {
             world.Advance(100);
-            driver.StepWithAutoPositional(100);
+            driver.Step(100, JobActionPositional.Flank);
         }
 
         Assert.Equal(posBefore, world.Player.PositionYalms);
@@ -397,7 +393,7 @@ public sealed class SimulatedMeleePositionalTests
         for (var i = 0; i < 20; i++)
         {
             world.Advance(100);
-            driver.StepWithAutoPositional(100);
+            driver.Step(100, JobActionPositional.Flank);
         }
 
         Assert.True(world.Player.IsMoving);
@@ -483,7 +479,7 @@ public sealed class SimulatedMeleePositionalTests
     }
 
     [Fact]
-    public void StatusesBeyond64AreObservedByForecastAndDriver()
+    public void StatusesBeyond64AreObservedByDriverForTrueNorthSuppression()
     {
         var world = CreateReaperWorld(playerPosition: new Vector3(0f, 0f, -2.5f), bossFacing: 0f);
         var pid = world.Player.ObjectId;
@@ -503,22 +499,25 @@ public sealed class SimulatedMeleePositionalTests
         statuses.Add(new StatusSnapshot(pid, JobActionPositional.TrueNorthStatusId, pid, 10_000, null));
         world.SetStatuses([.. statuses]);
 
-        // 状态总数 >64 时，前瞻器仍应准确看到真北并返回 None。
-        Assert.Equal(JobActionPositional.None, MeleePositionalForecast.Predict(world));
-
+        // 状态总数 >64 时，驱动仍应观察到尾部的真北并抑制身位跑动。
         var posBefore = world.Player.PositionYalms;
         for (var i = 0; i < 5; i++)
         {
             world.Advance(100);
-            driver.StepWithAutoPositional(100);
+            driver.Step(100, JobActionPositional.Flank);
         }
         Assert.Equal(posBefore, world.Player.PositionYalms);
         Assert.False(world.Player.IsMoving);
 
-        // 移除真北（仍保留 >64 条状态），前瞻器应看到 EnhancedGibbet 并返回侧面。
+        // 移除真北（仍保留 >64 条状态），驱动应正常向侧面扇区移动。
         statuses.RemoveAt(statuses.Count - 1);
         world.SetStatuses([.. statuses]);
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(world));
+        for (var i = 0; i < 20; i++)
+        {
+            world.Advance(100);
+            driver.Step(100, JobActionPositional.Flank);
+        }
+        Assert.Equal(JobActionPositional.Flank, SimulatedCombatWorld.EvaluateSector(world.Player.PositionYalms, Vector3.Zero, 0f));
     }
 
     [Fact]
@@ -557,7 +556,7 @@ public sealed class SimulatedMeleePositionalTests
             if (withSprint)
             {
                 var pid = world.Player.ObjectId;
-                world.SetStatuses([new StatusSnapshot(pid, 50u, pid, 10_000, null)]);
+                world.SetStatuses([new StatusSnapshot(pid, SharedCombatFacts.SprintStatusId, pid, 10_000, null)]);
             }
 
             var driver = new MeleeEncounterDriver(world, MeleeEncounterPresets.BossChase);
@@ -624,75 +623,143 @@ public sealed class SimulatedMeleePositionalTests
     }
 
     [Fact]
-    public void MeleePositionalForecastCoversAllSixMeleeJobs()
+    public async Task MeleeEncounterBridgeDrivesMovementFromAcrDesiredPositionalFactAndFactSource()
     {
-        // 1. MNK：猛豹身形且无豹功力 → 背面；持有豹功力 → 侧面。
-        var mnk = CreateMeleeWorld(JobId.Monk, Vector3.Zero, 0f);
-        var mnkId = mnk.Player.ObjectId;
-        mnk.SetStatuses([new StatusSnapshot(mnkId, MonkJobFacts.CoeurlFormStatus, mnkId, 30_000, null)]);
-        mnk.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Monk, SchemaVersion = 1, Monk = new MonkGauge(0, 0, 0, 0, 0, 0, 0, 0, 0) });
-        Assert.Equal(JobActionPositional.Rear, MeleePositionalForecast.Predict(mnk));
-        mnk.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Monk, SchemaVersion = 1, Monk = new MonkGauge(0, 0, 0, 0, 0, 0, 0, 1, 0) });
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(mnk));
+        var world = CreateReaperWorld(playerPosition: new Vector3(0f, 0f, 2.5f), bossFacing: 0f);
+        var driver = new MeleeEncounterDriver(world, new MeleeEncounterScenario("bridge-acr-fact")
+        {
+            ChaseBoss = true,
+            FollowDesiredPositional = true,
+            DefaultSector = JobActionPositional.None
+        });
 
-        // 2. DRG：TrueThrust → SpiralBlow 后为背面；LanceBarrage → HeavensThrust 后为侧面。
-        var drg = CreateMeleeWorld(JobId.Dragoon, new Vector3(0f, 0f, -2f), 0f);
-        Assert.True(drg.TryUseAction(DragoonJobFacts.TrueThrustId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        drg.Advance(3_000);
-        Assert.True(drg.TryUseAction(DragoonJobFacts.SpiralBlowId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        Assert.Equal(JobActionPositional.Rear, MeleePositionalForecast.Predict(drg));
-        drg.Advance(3_000);
-        Assert.True(drg.TryUseAction(DragoonJobFacts.TrueThrustId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        drg.Advance(3_000);
-        Assert.True(drg.TryUseAction(DragoonJobFacts.LanceBarrageId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        drg.Advance(3_000);
-        Assert.True(drg.TryUseAction(DragoonJobFacts.HeavensThrustId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(drg));
+        var currentAcrPositional = (long)JobActionPositional.Rear;
+        var timeline = new TimelineInterpreter();
+        var factDecl = new RotationFactDeclaration("melee.desired_positional", RotationFactKind.Int64);
+        var factStore = new RotationFactStore([factDecl], timeline);
 
-        // 3. NIN：GustSlash 后无风缠 → 侧面；有风缠 → 背面。
-        var nin = CreateMeleeWorld(JobId.Ninja, new Vector3(0f, 0f, -2f), 0f);
-        Assert.True(nin.TryUseAction(NinjaActions.SpinningEdge.CanonicalId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        nin.Advance(2_500);
-        Assert.True(nin.TryUseAction(NinjaActions.GustSlash.CanonicalId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        nin.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Ninja, SchemaVersion = 1, Ninja = new NinjaGauge(0, 0) });
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(nin));
-        nin.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Ninja, SchemaVersion = 1, Ninja = new NinjaGauge(0, 2) });
-        Assert.Equal(JobActionPositional.Rear, MeleePositionalForecast.Predict(nin));
-
-        // 4. SAM：明镜止水缺月印 → 背面，仅缺花印 → 侧面；常规阵风 → 背面，士风 → 侧面。
-        var sam = CreateMeleeWorld(JobId.Samurai, new Vector3(0f, 0f, -2f), 0f);
-        var samId = sam.Player.ObjectId;
-        sam.SetStatuses([new StatusSnapshot(samId, SamuraiJobFacts.MeikyoShisuiStatus, samId, 20_000, 3)]);
-        sam.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Samurai, SchemaVersion = 1, Samurai = new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None) });
-        Assert.Equal(JobActionPositional.Rear, MeleePositionalForecast.Predict(sam));
-        sam.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Samurai, SchemaVersion = 1, Samurai = new SamuraiGauge(0, 0, SamuraiSen.Getsu, SamuraiKaeshi.None) });
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(sam));
-        sam.SetStatuses([]);
-        Assert.True(sam.TryUseAction(SamuraiActions.GyofuId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        sam.Advance(2_500);
-        Assert.True(sam.TryUseAction(SamuraiActions.Shifu.CanonicalId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(sam));
-
-        // 5. RPR：持有 SoulReaver 且无强化增益 → 默认优先侧面（对齐 ReaperGcdRules/MeleePositionalAdvisor）；强化缢杀 → 背面。
-        var rpr = CreateReaperWorld(new Vector3(0f, 0f, -2f), 0f);
-        var rprId = rpr.Player.ObjectId;
-        rpr.SetStatuses([new StatusSnapshot(rprId, ReaperJobFacts.SoulReaverStatus, rprId, 30_000, 1)]);
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(rpr));
-        rpr.SetStatuses([
-            new StatusSnapshot(rprId, ReaperJobFacts.SoulReaverStatus, rprId, 30_000, 1),
-            new StatusSnapshot(rprId, ReaperJobFacts.EnhancedGallowsStatus, rprId, 60_000, null)
+        var sessionKey = PackageSessionKey.Create("bridge-rpr");
+        var registry = new PackageInvocationRegistry();
+        registry.RegisterSession(sessionKey, () => { });
+        var catalog = new ActionCatalog([
+            new(new("rpr.slice"), ContractActionKind.Gcd, ReaperJobFacts.SliceId, ActionTargetCompatibility.Hostile, false)
         ]);
-        Assert.Equal(JobActionPositional.Rear, MeleePositionalForecast.Predict(rpr));
+        ResolverCallback resolve = (_, ctx) =>
+        {
+            ctx.TrySetFact("melee.desired_positional", SettingValue.FromInt64(currentAcrPositional));
+            return ResolverResult.NoDecision;
+        };
+        var frozen = AEAssist4.CombatRoutine.Contracts.Rotation.Create()
+            .ActionCatalog(catalog)
+            .Facts(factDecl)
+            .Resolver(ResolverLane.Gcd, "positional-fact", resolve)
+            .Freeze();
+        var metadata = new RotationMetadata(
+            new RotationIdentity(new PackageId("bridge.rpr"), new RotationId("bridge.rpr.rot")),
+            "bridge-rpr",
+            "test",
+            [JobId.Reaper],
+            1,
+            100,
+            "Combat",
+            ResolverRegistrations: frozen.Resolvers,
+            ActionCatalog: catalog);
+        var callbacks = new PackageCallbackMap
+        {
+            Resolvers = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+            {
+                ["Gcd:positional-fact"] = registry.Register(sessionKey, PackageCallbackKind.Resolve, resolve)
+            },
+            Commands = new Dictionary<string, CallbackId>(StringComparer.Ordinal),
+            Plans = new Dictionary<string, CallbackId>(StringComparer.Ordinal)
+        };
+        using var proxy = new PackageRotationProxy(registry, sessionKey, metadata, callbacks, factStore);
+        using var dir = new TemporaryDirectory();
+        await using var ui = new RotationUiService().CreateSession(
+            metadata.Identity,
+            sessionKey,
+            dir.Path,
+            new RotationUi([], [], []),
+            new HashSet<string>(StringComparer.Ordinal),
+            catalog);
 
-        // 6. VPR：DreadCombo.HuntersCoil → 背面；HuntersSting 连击中 → 侧面。
-        var vpr = CreateMeleeWorld(JobId.Viper, new Vector3(0f, 0f, -2f), 0f);
-        vpr.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Viper, SchemaVersion = 1, Viper = new ViperGauge(0, 0, 0, ViperDreadCombo.HuntersCoil, ViperSerpentCombo.None) });
-        Assert.Equal(JobActionPositional.Rear, MeleePositionalForecast.Predict(vpr));
-        vpr.SetGauge(new JobGaugePayload { Kind = JobGaugeKind.Viper, SchemaVersion = 1, Viper = new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None) });
-        Assert.True(vpr.TryUseAction(ViperActions.SteelFangs.CanonicalId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        vpr.Advance(2_500);
-        Assert.True(vpr.TryUseAction(ViperActions.HuntersSting.CanonicalId, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(BossId)).Succeeded);
-        Assert.Equal(JobActionPositional.Flank, MeleePositionalForecast.Predict(vpr));
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            world, auras, CombatRoutineServiceStubs.Client(), world, config,
+            CombatRoutineServiceStubs.PluginInterface(), new EncounterTimelineLoader(), null,
+            new WorldProbe(config, world, auras));
+        service.IsEnabled = true;
+        ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("bridge-rpr", "bridge-rpr.dll", proxy, ui, metadata.Identity, sessionKey));
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = new CombatRoutineHotkeys(
+            new RotationUiService(),
+            dispatcher,
+            new RecordingInput
+            {
+                State = new(IsFocused: true, IsTyping: false, IsPaused: false, InCombat: true,
+                    PressedKeys: new HashSet<int>(), Control: false, Shift: false, Alt: false)
+            },
+            new HotkeyCapture());
+
+        // 1. ACR 发布 Rear：经 CombatRoutineService → MeleeEncounterBridge.StepWithService 走到 Boss 背面。
+        for (var i = 0; i < 20; i++)
+        {
+            world.Advance(100);
+            service.ProcessFrame(hotkeys, timeline, dispatcher);
+            Assert.Equal(JobActionPositional.Rear, service.Snapshot.DesiredPositional);
+            driver.StepWithService(service, 100);
+        }
+        Assert.Equal(JobActionPositional.Rear, SimulatedCombatWorld.EvaluateSector(world.Player.PositionYalms, Vector3.Zero, 0f));
+
+        // 2. ACR 切换发布 Flank：经桥接走到 Boss 侧面。
+        currentAcrPositional = JobActionPositional.Flank;
+        for (var i = 0; i < 20; i++)
+        {
+            world.Advance(100);
+            service.ProcessFrame(hotkeys, timeline, dispatcher);
+            Assert.Equal(JobActionPositional.Flank, service.Snapshot.DesiredPositional);
+            driver.StepWithService(service, 100);
+        }
+        Assert.Equal(JobActionPositional.Flank, SimulatedCombatWorld.EvaluateSector(world.Player.PositionYalms, Vector3.Zero, 0f));
+
+        // 3. 直接经 ITimelineFactSource 桥接（StepWithFactSource）切换回 Rear。
+        factStore.SetFact("melee.desired_positional", SettingValue.FromInt64(JobActionPositional.Rear));
+        for (var i = 0; i < 20; i++)
+        {
+            world.Advance(100);
+            driver.StepWithFactSource(factStore, 100);
+        }
+        Assert.Equal(JobActionPositional.Rear, SimulatedCombatWorld.EvaluateSector(world.Player.PositionYalms, Vector3.Zero, 0f));
+
+        // 4. 空事实源或越界数值（99）应安全回退 None（保持当前扇区不误动）。
+        for (var i = 0; i < 5; i++)
+        {
+            world.Advance(100);
+            driver.StepWithFactSource(null, 100);
+        }
+        Assert.Equal(JobActionPositional.Rear, SimulatedCombatWorld.EvaluateSector(world.Player.PositionYalms, Vector3.Zero, 0f));
+
+        factStore.SetFact("melee.desired_positional", SettingValue.FromInt64(99));
+        for (var i = 0; i < 5; i++)
+        {
+            world.Advance(100);
+            driver.StepWithFactSource(factStore, 100);
+        }
+        Assert.Equal(JobActionPositional.Rear, SimulatedCombatWorld.EvaluateSector(world.Player.PositionYalms, Vector3.Zero, 0f));
+
+        // 5. 经自定义回调桥接（StepWithProvider）驱动切换到 Flank。
+        for (var i = 0; i < 20; i++)
+        {
+            world.Advance(100);
+            driver.StepWithProvider(static () => JobActionPositional.Flank, 100);
+        }
+        Assert.Equal(JobActionPositional.Flank, SimulatedCombatWorld.EvaluateSector(world.Player.PositionYalms, Vector3.Zero, 0f));
     }
 
     private static SimulatedCombatWorld CreateReaperWorld(Vector3 playerPosition, float bossFacing, bool omnidirectional = false) =>

@@ -13,8 +13,7 @@ public sealed class MeleeEncounterDriver
     private const float ArrivalThresholdYalms = 0.05f;
     private const float HalfPi = MathF.PI * 0.5f;
     private const float DegToRad = MathF.PI / 180f;
-    // 冲刺（Sprint）状态 ID 与移速倍率（战斗中 +30%）。
-    private const uint SprintStatusId = 50;
+    // 冲刺（Sprint）移速倍率（战斗中 +30%）。
     private const float SprintSpeedMultiplier = 1.3f;
     // 贴背/侧 135° 交界线的安全裕量角度：背面 145°、侧面 125°，切换仅需跨过 20° 小步微调。
     private const float CornerRearAngleRadians = 145f * DegToRad;
@@ -81,16 +80,11 @@ public sealed class MeleeEncounterDriver
     }
 
     /// <summary>
-    /// 使用内置的六近战身位前瞻器（<see cref="MeleePositionalForecast.Predict"/>）自动推算期望身位并推进一步。
-    /// </summary>
-    public void StepWithAutoPositional(long stepMs) => Step(stepMs, MeleePositionalForecast.Predict(_world));
-
-    /// <summary>
     /// 推进一次近战移动与 Boss 转向步（建议在 <see cref="SimulatedCombatWorld.Advance"/> 之后、帧评估之前调用）。
     /// </summary>
     /// <param name="stepMs">本步推进时长（毫秒，必须大于 0）。</param>
     /// <param name="desiredPositional">
-    /// 当前期望站立的身位（<see cref="JobActionPositional"/> 常量，如由 <c>MeleePositionalAdvisor</c> 或 ACR 预报给出）；
+    /// 当前期望站立的身位（<see cref="JobActionPositional"/> 常量，由宿主 <c>MeleePositionalAdvisor</c>、ACR <c>melee.desired_positional</c> 或测试显式传入）；
     /// 仅在 <see cref="MeleeEncounterScenario.FollowDesiredPositional"/> 为 <c>true</c> 且未受机制锁定时生效；
     /// 传入 <see cref="JobActionPositional.None"/> 时保持当前已站立扇区，避免无身位技能期间来回抖动。
     /// </param>
@@ -135,7 +129,7 @@ public sealed class MeleeEncounterDriver
         var curDz = playerPos.Z - targetPos.Z;
         var curCenterDist = MathF.Sqrt((curDx * curDx) + (curDz * curDz));
         var curHitboxDist = MathF.Max(0f, curCenterDist - (player.HitboxRadiusYalms + targetHitbox));
-        var sprintMultiplier = _world.HasPlayerStatus(SprintStatusId) ? SprintSpeedMultiplier : 1f;
+        var sprintMultiplier = _world.HasPlayerStatus(SharedCombatFacts.SprintStatusId) ? SprintSpeedMultiplier : 1f;
         var effectiveSpeed = _scenario.MoveSpeedYalmsPerSec <= 0f
             ? 0f
             : MathF.Max(0.1f, _scenario.MoveSpeedYalmsPerSec * _currentSpeedFactor * sprintMultiplier);

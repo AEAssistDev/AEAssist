@@ -15,7 +15,6 @@ namespace AEAssist4.CombatRoutine;
 // IActionExecutionHost / IManualActionExecutionHost 的冻结、实时校验与动作提交。
 public sealed partial class CombatRoutineService
 {
-    private const uint SprintId = 3;
     private const string CustomHotkeyKeyPrefix = "host.custom-hotkey.";
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
@@ -231,7 +230,7 @@ public sealed partial class CombatRoutineService
     {
         var id = request.Kind switch
         {
-            UtilityKind.Sprint => SprintId,
+            UtilityKind.Sprint => SharedCombatFacts.SprintActionId,
             _ => 0u
         };
         if (id == 0)
