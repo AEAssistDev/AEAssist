@@ -6,24 +6,45 @@ using static AEAssist4.Jobs.Reaper.ReaperJobFacts;
 
 namespace AEAssist.ACR.ReaperAI;
 
-/// <summary>钐镰客 oGCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+/// <summary>钐镰客 oGCD 分层优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class ReaperOgcdRules
 {
-    /// <summary>自顶向下求值的静态 oGCD 优先级规则表。</summary>
-    public static readonly PriorityRule<ReaperOgcdContext>[] Rules =
+    /// <summary>夜游魂附体阶段 oGCD 优先级规则表。</summary>
+    internal static readonly PriorityRule<ReaperOgcdContext>[] EnshroudedRules =
     [
         new("rpr.ogcd.enshrouded-sacrificium", OgcdEnshroudedSacrificium),
         new("rpr.ogcd.enshrouded-lemure", OgcdEnshroudedLemure),
+    ];
+
+    /// <summary>团辅与爆发药阶段 oGCD 优先级规则表。</summary>
+    internal static readonly PriorityRule<ReaperOgcdContext>[] BurstUtilityRules =
+    [
         new("rpr.ogcd.arcane-circle", OgcdArcaneCircle),
         new("rpr.ogcd.potion", OgcdPotion),
+    ];
+
+    /// <summary>魂衣与灵魂消耗阶段 oGCD 优先级规则表。</summary>
+    internal static readonly PriorityRule<ReaperOgcdContext>[] SoulAndShroudRules =
+    [
         new("rpr.ogcd.enshroud", OgcdEnshroud),
         new("rpr.ogcd.gluttony", OgcdGluttony),
         new("rpr.ogcd.blood-stalk", OgcdBloodStalk),
     ];
 
-    /// <summary>按优先级链求值钐镰客 oGCD 动作并输出命中规则标识。</summary>
+    private static readonly PriorityPhase<ReaperOgcdContext>[] Phases =
+    [
+        PriorityPhase<ReaperOgcdContext>.Table(
+            static (in ReaperOgcdContext ctx) => ctx.Enshrouded,
+            EnshroudedRules),
+        PriorityPhase<ReaperOgcdContext>.Table(null, BurstUtilityRules),
+        PriorityPhase<ReaperOgcdContext>.Table(
+            static (in ReaperOgcdContext ctx) => !ctx.Enshrouded && !ctx.HasReaverOrExecutioner && !ctx.HasPerfectio,
+            SoulAndShroudRules),
+    ];
+
+    /// <summary>按分层优先级阶段求值钐镰客 oGCD 动作并输出命中规则标识。</summary>
     public static ResolverResult Evaluate(in ReaperOgcdContext ctx, out string? matchedRuleId) =>
-        PriorityChain.Evaluate<ReaperOgcdContext>(Rules, in ctx, out matchedRuleId);
+        PriorityChain.EvaluatePhases<ReaperOgcdContext>(Phases, in ctx, out matchedRuleId);
 
     // 2a. 夜游魂附体期间能力技：祭牲（Lv92+）
     private static ResolverResult OgcdEnshroudedSacrificium(in ReaperOgcdContext ctx)

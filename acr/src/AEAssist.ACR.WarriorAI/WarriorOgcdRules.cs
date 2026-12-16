@@ -7,15 +7,19 @@ using static AEAssist4.Jobs.Warrior.WarriorJobFacts;
 
 namespace AEAssist.ACR.WarriorAI;
 
-/// <summary>战士 oGCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+/// <summary>战士 oGCD 分层纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class WarriorOgcdRules
 {
-    private static readonly PriorityRule<WarriorOgcdContext>[] Rules =
+    internal static readonly PriorityRule<WarriorOgcdContext>[] DefenseAndEnmityRules =
     [
         new("war.ogcd.defense-personal", OgcdDefensePersonal),
         new("war.ogcd.defense-ally", OgcdDefenseAlly),
         new("war.ogcd.trash-mitigation", OgcdTrashMitigation),
         new("war.ogcd.enmity", OgcdEnmity),
+    ];
+
+    internal static readonly PriorityRule<WarriorOgcdContext>[] OffensiveOgcdRules =
+    [
         new("war.ogcd.primal-wrath", OgcdPrimalWrath),
         new("war.ogcd.inner-release", OgcdInnerRelease),
         new("war.ogcd.potion", OgcdPotion),
@@ -24,9 +28,18 @@ internal static class WarriorOgcdRules
         new("war.ogcd.onslaught", OgcdOnslaught),
     ];
 
-    /// <summary>按优先级链评估战士 oGCD 动作，并返回命中规则 ID。</summary>
+    internal static readonly PriorityPhase<WarriorOgcdContext>[] Phases =
+    [
+        PriorityPhase<WarriorOgcdContext>.Table(null, DefenseAndEnmityRules),
+        PriorityPhase<WarriorOgcdContext>.Table(CanEvaluateOffensiveOgcd, OffensiveOgcdRules),
+    ];
+
+    /// <summary>按分层优先级阶段评估战士 oGCD 动作，并返回命中规则 ID。</summary>
     public static ResolverResult Evaluate(in WarriorOgcdContext ctx, out string? matchedRuleId) =>
-        PriorityChain.Evaluate(Rules, in ctx, out matchedRuleId);
+        PriorityChain.EvaluatePhases(Phases, in ctx, out matchedRuleId);
+
+    private static bool CanEvaluateOffensiveOgcd(in WarriorOgcdContext ctx) =>
+        ctx.HasUptime || ctx.WithinRangedReach;
 
     private static ResolverResult OgcdDefensePersonal(in WarriorOgcdContext ctx) =>
         WarriorDefense.Personal(ctx.Frame) ?? ResolverResult.NoDecision;

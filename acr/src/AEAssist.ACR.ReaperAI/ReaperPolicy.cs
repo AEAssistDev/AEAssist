@@ -9,95 +9,126 @@ namespace AEAssist.ACR.ReaperAI;
 /// <summary>按国服 7.58 钐镰客机制、死亡烙印覆盖、魂衣/夜游魂爆发与时间轴前瞻管理跨帧状态与纯优先级调度。</summary>
 internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
 {
-    private const long HarpePullLeadMs = 1_400;
-    private const long FightEndDumpMs = 12_000;
-    private const long DowntimeDumpMs = 5_000;
-    private const long DowntimeBurstHoldMs = 12_000;
+    internal const long HarpePullLeadMs = 1_400;
+    internal const long FightEndDumpMs = 12_000;
+    internal const long DowntimeDumpMs = 5_000;
+    internal const long DowntimeBurstHoldMs = 12_000;
+
+    private readonly struct AdviceEvalState(ReaperPolicy policy, ICallbackContext? context, ActionKind kind)
+    {
+        public readonly ReaperPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly ActionKind Kind = kind;
+    }
+
+    private readonly struct ForecastEvalState(ReaperPolicy policy, ICallbackContext? context, EntitySnapshot? aimedAt)
+    {
+        public readonly ReaperPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly EntitySnapshot? AimedAt = aimedAt;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> AdviceEvaluator = EvaluateAdviceCandidate;
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim = CanAimAdviceCandidate;
+    private static readonly GcdForecastEvaluator<ForecastEvalState> ForecastEvaluator = EvaluateGcdForecast;
 
     private readonly AcrTimelineView _timeline = new();
-    private bool _inCombat;
-    private long _combatStartSampledAtMs = long.MinValue;
+    private readonly ReaperTracker _tracker = new();
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _trashMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
+    private GcdForecastMemo _gcdForecastMemo;
 
+    /// <summary>重置跨帧时间轴、战斗计时器与单帧缓存。</summary>
     public void Reset()
     {
         _timeline.Reset();
-        _inCombat = false;
-        _combatStartSampledAtMs = long.MinValue;
+        _tracker.Reset();
         _trashMemo.Reset();
         _raidMemo.Reset();
+        _gcdForecastMemo.Reset();
     }
 
+    /// <summary>按帧刷新时间轴并追踪入战时刻。</summary>
     public void Observe(ICombatFrame frame)
     {
         _timeline.Refresh(timelineSource);
-        var inCombat = frame.Encounter.InCombat == true;
-        if (inCombat && !_inCombat)
-            _combatStartSampledAtMs = frame.Header.SampledAtMs;
-        else if (!inCombat)
-            _combatStartSampledAtMs = long.MinValue;
-        _inCombat = inCombat;
+        _tracker.Observe(frame);
     }
 
+    /// <summary>评估脱战拉怪前的播魂种与倒计时勾刃。</summary>
     public ResolverResult Pull(ICombatFrame frame, IResolverContext? context = null) =>
         PickPull(frame, context);
 
+    /// <summary>求值当前帧 GCD 动作。</summary>
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context = null) =>
         Gcd(frame, context, out _);
 
+    /// <summary>求值当前帧 GCD 动作并输出命中规则标识。</summary>
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
     {
-        if (TrySuggested(frame, ActionKind.Gcd, context, out var suggested, out matchedRuleId))
+        var state = new AdviceEvalState(this, context, ActionKind.Gcd);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedRange,
+                in state,
+                AdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
             return suggested;
+        }
 
-        return PickGcd(frame, aimedAt: null, forecast: false, context, out matchedRuleId);
+        return EvaluateGcdCore(frame, aimedAt: null, GcdEvalMode.Execute, context, out matchedRuleId);
     }
 
+    /// <summary>求值当前帧 oGCD 动作。</summary>
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context = null) =>
         Ogcd(frame, context, out _);
 
+    /// <summary>求值当前帧 oGCD 动作并输出命中规则标识。</summary>
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
     {
-        if (TrySuggested(frame, ActionKind.Ogcd, context, out var suggested, out matchedRuleId))
+        var state = new AdviceEvalState(this, context, ActionKind.Ogcd);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedRange,
+                in state,
+                AdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
             return suggested;
+        }
 
         return PickOgcd(frame, aimedAt: null, context, out matchedRuleId);
     }
 
-    private bool TrySuggested(
+    private static bool CanAimAdviceCandidate(
         ICombatFrame frame,
-        ActionKind kind,
-        IResolverContext? context,
-        out ResolverResult result,
-        out string? matchedRuleId)
-    {
-        result = ResolverResult.NoDecision;
-        matchedRuleId = null;
-        var advice = frame.AoeTargeting;
-        if (frame.AoeDisabled || !advice.IsValid
-            || TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
-            || !TryState(frame, out var level, out _)
-            || FrameQuery.Action(frame, advice.ActionKey) is not
-                { TargetCompatibility: ActionTargetCompatibility.Hostile, ResolvedId: > 0 and var resolvedId }
-            || !TargetSelection.TryFindEntity(frame, advice.ObjectId, out var candidate)
-            || !AoeTargetingHelper.CanAim(frame, in candidate, advice.ActionKey, ReaperTargeting.MaxRangeFor(level, resolvedId)))
-        {
-            return false;
-        }
+        EntitySnapshot candidate,
+        ActionCatalogKey actionKey) =>
+        TryState(frame, out var level, out _)
+        && FrameQuery.Action(frame, actionKey) is { ResolvedId: > 0 and var resolvedId }
+        && AoeTargetingHelper.CanAim(frame, in candidate, actionKey, ReaperTargeting.MaxRangeFor(level, resolvedId));
 
-        var decision = kind == ActionKind.Gcd
-            ? PickGcd(frame, candidate, forecast: false, context: context, out matchedRuleId)
-            : PickOgcd(frame, candidate, context, out matchedRuleId);
-        if (decision.Outcome != ResolverOutcome.Execute || decision.Intent.ActionKey != advice.ActionKey)
-        {
-            matchedRuleId = null;
-            return false;
-        }
+    private static ResolverResult EvaluateAdviceCandidate(
+        ICombatFrame frame,
+        in EntitySnapshot candidate,
+        in AdviceEvalState state,
+        out string? matchedRuleId) =>
+        state.Kind == ActionKind.Gcd
+            ? state.Policy.EvaluateGcdCore(frame, candidate, GcdEvalMode.Execute, state.Context, out matchedRuleId)
+            : state.Policy.PickOgcd(frame, candidate, state.Context, out matchedRuleId);
 
-        result = ResolverResult.Execute(decision.Intent with { Target = ActionTarget.ForObjectId(advice.ObjectId) });
-        return true;
-    }
+    private static ResolverResult EvaluateGcdForecast(
+        ICombatFrame frame,
+        GcdEvalMode mode,
+        ulong _,
+        in ForecastEvalState state,
+        out string? matchedRuleId) =>
+        state.Policy.EvaluateGcdCore(frame, state.AimedAt, mode, state.Context, out matchedRuleId);
 
     private static ResolverResult PickPull(ICombatFrame frame, ICallbackContext? context)
     {
@@ -137,26 +168,34 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         return ResolverResult.NoDecision;
     }
 
+    /// <summary>预测下一发 GCD 战技所需的身位方向，供宿主身位提示 fact 使用。</summary>
     internal byte EvaluateDesiredPositional(ICombatFrame frame, ICallbackContext? context)
     {
-        if (frame.Encounter.InCombat != true
-            || frame.Encounter.IsPvp == true
-            || frame.Player.IsDead == true
-            || HasStatus(frame, TrueNorthStatus)
-            || !TargetQuery.TryAttackTarget(frame, out var target, out _)
-            || target.IsDead == true
-            || target.IsOmnidirectional == true)
-        {
-            return JobActionPositional.None;
-        }
-
-        var predicted = PickGcd(frame, context: context, forecast: true);
-        if (predicted.Outcome != ResolverOutcome.Execute || predicted.Intent.Kind != ActionKind.Gcd)
+        if (!MeleePositionalQuery.CanEvaluate(frame, TrueNorthStatus, out _))
             return JobActionPositional.None;
 
-        return FrameQuery.Action(frame, predicted.Intent.ActionKey)?.ResolvedId is { } resolvedId
-            ? JobActionPositional.Of(resolvedId)
-            : JobActionPositional.None;
+        var predicted = ForecastGcd(frame, GcdEvalMode.ForecastConstrained, aimedAt: null, context, out _);
+        return MeleePositionalQuery.FromPredictedGcd(frame, TrueNorthStatus, in predicted);
+    }
+
+    internal ResolverResult ForecastGcd(
+        ICombatFrame frame,
+        GcdEvalMode mode,
+        EntitySnapshot? aimedAt,
+        ICallbackContext? context,
+        out string? matchedRuleId)
+    {
+        var targetKey = aimedAt?.ObjectId ?? frame.CurrentTarget.ObjectId ?? 0UL;
+        var extraFlags = PackGcdMemoFlags(frame, aimedAt.HasValue, context);
+        var state = new ForecastEvalState(this, context, aimedAt);
+        return _gcdForecastMemo.GetOrEvaluate(
+            frame,
+            targetKey,
+            mode,
+            extraFlags,
+            in state,
+            ForecastEvaluator,
+            out matchedRuleId);
     }
 
     internal ResolverResult PickGcd(
@@ -171,9 +210,19 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         EntitySnapshot? aimedAt,
         bool forecast,
         ICallbackContext? context,
+        out string? matchedRuleId) =>
+        forecast
+            ? ForecastGcd(frame, GcdEvalMode.ForecastConstrained, aimedAt, context, out matchedRuleId)
+            : EvaluateGcdCore(frame, aimedAt, GcdEvalMode.Execute, context, out matchedRuleId);
+
+    private ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        EntitySnapshot? aimedAt,
+        GcdEvalMode mode,
+        ICallbackContext? context,
         out string? matchedRuleId)
     {
-        if (!forecast && !frame.ExecutionWindow.CanSubmitGcd)
+        if (mode == GcdEvalMode.Execute && !frame.ExecutionWindow.CanSubmitGcd)
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
@@ -181,7 +230,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
 
         if (frame.Encounter.InCombat != true && !frame.IsProactiveAttack && !FrameQuery.IsCurrentTargetInCombat(frame))
         {
-            if (forecast)
+            if (mode != GcdEvalMode.Execute)
             {
                 matchedRuleId = null;
                 return ResolverResult.NoDecision;
@@ -199,77 +248,15 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        _timeline.Refresh(timelineSource);
-        var nowMs = TimelineNowMs(frame);
-        var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
-        var downtimeInMs = _timeline.NextDowntimeInMs(nowMs);
-        var fightEnding = fightRemainingMs <= FightEndDumpMs;
-        var downtimeSoon = downtimeInMs is > 0 and <= DowntimeDumpMs;
-
-        var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
-        var withinGeometryMelee = distance is <= MeleeRange;
-        var withinMelee = CanReach(frame, Slice, target, withinGeometryMelee);
-        var withinRanged = distance is <= RangedRange;
-        var moving = FrameQuery.CannotHardcast(frame);
-        var hostile = ActionTarget.ForObjectId(target.ObjectId);
-        var saveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
-        var pack = MeasureTrashCached(frame, target);
-        var saveTrashBurst = pack.IsDungeonTrash && saveBurst;
-        var packDying = saveTrashBurst && pack.IsDyingPack();
-        var circleHits = frame.AoeDisabled
-            ? 0
-            : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, CircleRadius);
-        var coneHits = frame.AoeDisabled
-            ? 0
-            : CountHostileInCone(frame, target, ConeRange, ConeHalfAngleRadians);
-
-        var gcdLeadMs = Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0);
-        var nextGcdMs = forecast ? gcdLeadMs : 0;
-        var arcaneCircleLeft = Remaining(frame, ArcaneCircleStatus);
-        var allyRaidBuffLeft = ReadRaidBuffRemainingCached(frame, target.ObjectId);
-        var inBurst = arcaneCircleLeft > nextGcdMs
-            || allyRaidBuffLeft > nextGcdMs
-            || _timeline.CurrentAllowedBurstEndMs(nowMs + gcdLeadMs) is not null;
-        var arcaneCircleCd = ArcaneCircleCooldown(frame);
-
-        var ddRemaining = RemainingOnTarget(frame, target.ObjectId, DeathsDesignStatus);
-        var recentlyAppliedDd = FrameQuery.RecentlyUsedAction(frame, ShadowOfDeath.Key, 900)
-            || FrameQuery.RecentlyUsedAction(frame, WhorlOfDeath.Key, 900);
-        var enshrouded = HasStatus(frame, EnshroudedStatus) && gauge.LemureShroud > 0;
-        var hasExecutioner = HasStatus(frame, ExecutionerStatus);
-        var hasSoulReaver = HasStatus(frame, SoulReaverStatus);
-        var perfectioLeft = Remaining(frame, PerfectioParataStatus);
-
         var ctx = new ReaperGcdContext(
             frame,
+            context,
+            this,
             level,
-            in gauge,
+            gauge,
             target,
-            hostile,
             native,
-            distance,
-            withinMelee,
-            withinRanged,
-            moving,
-            saveTrashBurst,
-            packDying,
-            circleHits,
-            coneHits,
-            fightRemainingMs,
-            downtimeInMs,
-            fightEnding,
-            downtimeSoon,
-            nextGcdMs,
-            inBurst,
-            arcaneCircleCd,
-            ddRemaining,
-            recentlyAppliedDd,
-            enshrouded,
-            hasExecutioner,
-            hasSoulReaver,
-            perfectioLeft,
-            forecast);
-
+            mode);
         return ReaperGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
@@ -302,74 +289,40 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        _timeline.Refresh(timelineSource);
-        var nowMs = TimelineNowMs(frame);
-        var fightRemainingMs = _timeline.FightRemainingMs(nowMs);
-        var downtimeInMs = _timeline.NextDowntimeInMs(nowMs);
-        var fightEnding = fightRemainingMs <= FightEndDumpMs;
-        var downtimeSoon = downtimeInMs is > 0 and <= DowntimeDumpMs;
-        var downtimeBurstHold = downtimeInMs is > 0 and <= DowntimeBurstHoldMs;
-        var timelineBurstHold = IsTimelineBurstHeld(nowMs, fightRemainingMs);
-
-        var distance = FrameQuery.HitboxDistanceYalms(frame.Player, target);
-        var withinGeometryMelee = distance is <= MeleeRange;
-        var withinMelee = CanReach(frame, Slice, target, withinGeometryMelee);
-        var withinRanged = distance is <= RangedRange;
-        var hostile = ActionTarget.ForObjectId(target.ObjectId);
-        var saveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
-        var pack = MeasureTrashCached(frame, target);
-        var packDying = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
-        var circleHits = frame.AoeDisabled
-            ? 0
-            : TargetQuery.CountHostileInCircle(frame.Entities.Span, frame.Player.PositionYalms, CircleRadius);
-        var coneHits = frame.AoeDisabled
-            ? 0
-            : CountHostileInCone(frame, target, ConeRange, ConeHalfAngleRadians);
-
-        var arcaneCircleLeft = Remaining(frame, ArcaneCircleStatus);
-        var allyRaidBuffLeft = ReadRaidBuffRemainingCached(frame, target.ObjectId);
-        var inBurst = arcaneCircleLeft > 0
-            || allyRaidBuffLeft > 0
-            || _timeline.CurrentAllowedBurstEndMs(nowMs) is not null;
-        var arcaneCircleCd = ArcaneCircleCooldown(frame);
-        var ddRemaining = RemainingOnTarget(frame, target.ObjectId, DeathsDesignStatus);
-        var enshrouded = HasStatus(frame, EnshroudedStatus);
-        var hasReaverOrExecutioner = HasStatus(frame, SoulReaverStatus) || HasStatus(frame, ExecutionerStatus);
-        var hasPerfectio = HasStatus(frame, PerfectioParataStatus);
-        var nextAllowedBurst = _timeline.HasBurstWindows && !_timeline.IsBurstAllowed(nowMs)
-            ? _timeline.NextAllowedBurstInMs(nowMs)
-            : long.MaxValue;
-
         var ctx = new ReaperOgcdContext(
             frame,
             context,
+            this,
             level,
-            in gauge,
+            gauge,
             target,
-            hostile,
-            native,
-            distance,
-            withinMelee,
-            withinRanged,
-            packDying,
-            circleHits,
-            coneHits,
-            fightRemainingMs,
-            fightEnding,
-            downtimeSoon,
-            downtimeBurstHold,
-            timelineBurstHold,
-            arcaneCircleLeft,
-            inBurst,
-            arcaneCircleCd,
-            nextAllowedBurst,
-            ddRemaining,
-            enshrouded,
-            hasReaverOrExecutioner,
-            hasPerfectio);
-
+            native);
         return ReaperOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
+
+    internal AcrTimelineView RefreshTimeline()
+    {
+        _timeline.Refresh(timelineSource);
+        return _timeline;
+    }
+
+    internal long TimelineNowMs(ICombatFrame frame) => _tracker.TimelineNowMs(frame);
+
+    internal bool IsTimelineBurstHeld(long nowMs, long fightRemainingMs)
+    {
+        var timeline = RefreshTimeline();
+        if (!timeline.HasBurstWindows || timeline.IsBurstAllowed(nowMs))
+            return false;
+
+        var nextIn = timeline.NextAllowedBurstInMs(nowMs);
+        return nextIn <= 35_000 && (fightRemainingMs == long.MaxValue || fightRemainingMs > nextIn + 10_000);
+    }
+
+    internal DungeonPackMetrics MeasureTrashCached(ICombatFrame frame, in EntitySnapshot target) =>
+        FrameMemo.GetDungeonPack(ref _trashMemo, frame, in target);
+
+    internal long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong targetObjectId) =>
+        FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId, excludePlayerSource: true);
 
     internal static bool IsHarvestMoonReady(ICombatFrame frame, ulong? native, bool forecast)
     {
@@ -437,7 +390,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
         && (charges >= max || charges == max - 1 && action.Value.NextChargeRemainingMs is > 0 and { } next && next <= horizonMs);
 
-    private static int CountHostileInCone(ICombatFrame frame, EntitySnapshot target, float range, float halfAngleRadians)
+    internal static int CountHostileInCone(ICombatFrame frame, EntitySnapshot target, float range, float halfAngleRadians)
     {
         if (frame.Player.PositionYalms is not { } origin || target.PositionYalms is not { } targetPos)
             return 0;
@@ -468,28 +421,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         return TargetQuery.CountHostileInCircle(frame.Entities.Span, origin, CircleRadius) > 0;
     }
 
-    private long TimelineNowMs(ICombatFrame frame)
-    {
-        if (frame.Encounter.InCombat != true)
-            return 0;
-        if (frame.Encounter.CombatElapsedMs is { } elapsed)
-            return Math.Max(0, elapsed);
-
-        return _combatStartSampledAtMs != long.MinValue
-            ? Math.Max(0, frame.Header.SampledAtMs - _combatStartSampledAtMs)
-            : 0;
-    }
-
-    private bool IsTimelineBurstHeld(long nowMs, long fightRemainingMs)
-    {
-        if (!_timeline.HasBurstWindows || _timeline.IsBurstAllowed(nowMs))
-            return false;
-
-        var nextIn = _timeline.NextAllowedBurstInMs(nowMs);
-        return nextIn <= 35_000 && (fightRemainingMs == long.MaxValue || fightRemainingMs > nextIn + 10_000);
-    }
-
-    private static long ArcaneCircleCooldown(ICombatFrame frame) =>
+    internal static long ArcaneCircleCooldown(ICombatFrame frame) =>
         FrameQuery.Action(frame, ArcaneCircle.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }
             ? ms
             : ArcaneCircleRecastMs;
@@ -541,12 +473,6 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             && (enemy.IsHostile == true || FrameQuery.Action(frame, action.Key)?.NativeAcceptedTargetObjectId == enemy.ObjectId)
             && TargetQuery.CanReach(frame, action.Key, enemy.ObjectId, withinRange));
 
-    private DungeonPackMetrics MeasureTrashCached(ICombatFrame frame, in EntitySnapshot target) =>
-        FrameMemo.GetDungeonPack(ref _trashMemo, frame, in target);
-
-    private long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong targetObjectId) =>
-        FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId, excludePlayerSource: true);
-
     private static bool TryAttackTarget(ICombatFrame frame, EntitySnapshot? aimedAt, out EntitySnapshot target, out ulong? native)
     {
         if (aimedAt is not { } candidate)
@@ -565,7 +491,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;
 
-    private static long RemainingOnTarget(ICombatFrame frame, ulong targetObjectId, uint statusId) =>
+    internal static long RemainingOnTarget(ICombatFrame frame, ulong targetObjectId, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, targetObjectId, statusId) ?? 0;
 
     internal static ResolverResult GcdIntent(in ActionCatalogEntry action, ActionTarget hostile) =>
@@ -579,4 +505,20 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
 
     internal static ResolverResult SelfOgcd(in ActionCatalogEntry action) =>
         IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
+
+    private static ulong PackGcdMemoFlags(ICombatFrame frame, bool hasAimedAt, ICallbackContext? context)
+    {
+        var flags = (hasAimedAt ? 1UL : 0UL)
+            | (frame.AoeDisabled ? 1UL << 1 : 0UL)
+            | (frame.BurstDisabled ? 1UL << 2 : 0UL)
+            | (frame.HoldCasts ? 1UL << 3 : 0UL)
+            | (frame.IsProactiveAttack ? 1UL << 4 : 0UL)
+            | (frame.Player.IsMoving == true ? 1UL << 5 : 0UL)
+            | (frame.Encounter.InCombat == true ? 1UL << 6 : 0UL)
+            | (SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true) ? 1UL << 7 : 0UL)
+            | (SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoSoulsow, true) ? 1UL << 8 : 0UL)
+            | (SettingQuery.ReadBoolOrDefault(context, ReaperSettings.CountdownPull, true) ? 1UL << 9 : 0UL);
+        var gcdRem = (ulong)(uint)Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0) & 0xFFFFFUL;
+        return flags | (gcdRem << 10);
+    }
 }

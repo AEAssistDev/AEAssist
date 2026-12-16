@@ -7,7 +7,7 @@ using static AEAssist4.Jobs.Pictomancer.PictomancerJobFacts;
 
 namespace AEAssist.ACR.PictomancerAI;
 
-/// <summary>绘灵法师 oGCD 纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
+/// <summary>绘灵法师 oGCD 分层优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class PictomancerOgcdRules
 {
     /// <summary>战斗阶段 oGCD 优先级规则表。</summary>
@@ -22,17 +22,16 @@ internal static class PictomancerOgcdRules
         new("pct.ogcd.swiftcast", SwiftcastRule),
     ];
 
-    /// <summary>在给定单帧上下文中评估 oGCD 动作，并返回命中规则 ID。</summary>
-    public static ResolverResult Evaluate(in PictomancerContext ctx, out string? matchedRuleId)
-    {
-        if (!ctx.HasState || ctx.Frame.Encounter.InCombat != true || !ctx.HasTarget)
-        {
-            matchedRuleId = null;
-            return ResolverResult.NoDecision;
-        }
+    private static readonly PriorityPhase<PictomancerContext>[] Phases =
+    [
+        PriorityPhase<PictomancerContext>.Table(
+            static (in PictomancerContext ctx) => ctx.HasState && ctx.Frame.Encounter.InCombat == true && ctx.HasTarget,
+            Rules),
+    ];
 
-        return PriorityChain.Evaluate<PictomancerContext>(Rules, in ctx, out matchedRuleId);
-    }
+    /// <summary>在给定单帧上下文中评估 oGCD 动作，并返回命中规则 ID。</summary>
+    public static ResolverResult Evaluate(in PictomancerContext ctx, out string? matchedRuleId) =>
+        PriorityChain.EvaluatePhases<PictomancerContext>(Phases, in ctx, out matchedRuleId);
 
     private static ResolverResult StarryMuseRule(in PictomancerContext ctx)
     {

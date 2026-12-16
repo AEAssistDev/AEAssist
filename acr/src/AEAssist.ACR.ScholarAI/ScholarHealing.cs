@@ -72,7 +72,7 @@ internal static class ScholarHealing
         bool heal,
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0,
-        MotionStateTracker? motion = null)
+        bool isSoilSettled = true)
     {
         var mitigate = frame.AutoMitigationEnabled;
         if (!heal && !mitigate)
@@ -119,7 +119,7 @@ internal static class ScholarHealing
         if (mitigate && incomingParty && partyImpactMs <= 5_000 && partySeverity >= TimelineEventSeverity.Medium
             && Ready(frame, SacredSoil)
             && !HasSacredSoil(frame, self)
-            && IsSoilSettled(frame, motion))
+            && IsSoilSettled(frame, isSoilSettled))
         {
             var soilTarget = party.BestCenter(SacredSoilRadius, 100, 1)?.Position ?? frame.Player.PositionYalms;
             if (soilTarget is { } soilPos && Geometry.IsFinite(soilPos))
@@ -156,7 +156,7 @@ internal static class ScholarHealing
         if (mitigate && (heavyGroupHurt >= GroupSize || (hurt >= GroupSize && !hasActiveHot))
             && Ready(frame, SacredSoil)
             && !HasSacredSoil(frame, self)
-            && IsSoilSettled(frame, motion)
+            && IsSoilSettled(frame, isSoilSettled)
             && party.BestCenter(SacredSoilRadius, GroupAbilityHp, GroupSize) is { Position: { } groupSoilPos }
             && Geometry.IsFinite(groupSoilPos))
         {
@@ -293,7 +293,7 @@ internal static class ScholarHealing
         return null;
     }
 
-    private static bool IsSoilSettled(ICombatFrame frame, MotionStateTracker? motion)
+    private static bool IsSoilSettled(ICombatFrame frame, bool isSettled)
     {
         if (frame.Encounter.IsDungeon != true || frame.Encounter.InBossBattle == true)
             return true;
@@ -304,9 +304,7 @@ internal static class ScholarHealing
             return true;
         }
 
-        return motion is not null
-            ? motion.IsSettled(frame, 1_000)
-            : frame.Player.IsMoving != true;
+        return isSettled;
     }
 
     private static bool HasSacredSoil(ICombatFrame frame, ulong target, long afterMs = 0) =>

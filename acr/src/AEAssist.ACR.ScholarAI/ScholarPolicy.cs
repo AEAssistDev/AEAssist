@@ -9,13 +9,10 @@ namespace AEAssist.ACR.ScholarAI;
 /// <summary>先裁决紧急治疗、驱散与朝日小仙女补充，再把空余 GCD 与插槽交给输出策略，并零分配维护时间轴视图。</summary>
 internal sealed class ScholarPolicy
 {
-    private const long NeverMs = long.MinValue;
     private readonly ICombatTimeline? _timelineSource;
     private readonly AcrTimelineView _timeline = new();
     private readonly HealerPartySnapshot _party = new(HealRange);
-    private long _lastObservedSampledAtMs = NeverMs;
-    private long _combatStartSampledAtMs = NeverMs;
-    private string? _lastSubRuleId;
+    private readonly ScholarTracker _tracker = new();
 
     public ScholarPolicy(ICombatTimeline? timelineSource = null)
     {
@@ -28,33 +25,22 @@ internal sealed class ScholarPolicy
         _party.Invalidate();
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
-        _lastObservedSampledAtMs = NeverMs;
-        _combatStartSampledAtMs = NeverMs;
-        _lastSubRuleId = null;
+        _tracker.Reset();
     }
 
-    internal void SetSubRuleId(string? ruleId) => _lastSubRuleId = ruleId;
+    public void ObserveUpdate(ICombatFrame frame)
+    {
+        if (_tracker.ObserveUpdate(frame))
+            _timeline.Refresh(_timelineSource);
+    }
 
     public void ObserveFrame(ICombatFrame frame)
     {
-        var sampledAtMs = frame.Header.SampledAtMs;
-        if (_lastObservedSampledAtMs == sampledAtMs)
-            return;
-
-        _lastObservedSampledAtMs = sampledAtMs;
-        _timeline.Refresh(_timelineSource);
-        if (frame.Encounter.InCombat == true)
-        {
-            if (_combatStartSampledAtMs == NeverMs)
-                _combatStartSampledAtMs = sampledAtMs;
-        }
-        else
-        {
-            _combatStartSampledAtMs = NeverMs;
-        }
+        if (_tracker.ObserveFrame(frame))
+            _timeline.Refresh(_timelineSource);
     }
 
-    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion, out string? ruleId)
+    public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, out string? ruleId)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
@@ -69,30 +55,23 @@ internal sealed class ScholarPolicy
         var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Scholar;
-        var timelineNowMs = GetTimelineNowMs(frame);
 
         var ctx = new ScholarContext(
-            this,
             frame,
             level,
             _party,
             gauge,
             _timeline,
-            timelineNowMs,
-            motion,
+            _tracker.Snapshot(frame),
             heal,
             esuna,
             autoFairy,
             dungeonSaveBurst);
 
-        _lastSubRuleId = null;
-        var result = ScholarGcdRules.Evaluate(in ctx, out var matchedRuleId);
-        ruleId = _lastSubRuleId ?? matchedRuleId;
-        _lastSubRuleId = null;
-        return result;
+        return ScholarGcdRules.Evaluate(in ctx, out ruleId);
     }
 
-    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, MotionStateTracker? motion, out string? ruleId)
+    public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, out string? ruleId)
     {
         ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
@@ -105,40 +84,20 @@ internal sealed class ScholarPolicy
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
         var gauge = frame.JobGauge?.Scholar;
-        var timelineNowMs = GetTimelineNowMs(frame);
 
         var ctx = new ScholarContext(
-            this,
             frame,
             level,
             _party,
             gauge,
             _timeline,
-            timelineNowMs,
-            motion,
+            _tracker.Snapshot(frame),
             heal,
             esuna: false,
             autoFairy: false,
             dungeonSaveBurst);
 
-        _lastSubRuleId = null;
-        var result = ScholarOgcdRules.Evaluate(in ctx, out var matchedRuleId);
-        ruleId = _lastSubRuleId ?? matchedRuleId;
-        _lastSubRuleId = null;
-        return result;
-    }
-
-    private long GetTimelineNowMs(ICombatFrame frame)
-    {
-        if (frame.Encounter.InCombat != true)
-            return 0;
-
-        if (frame.Encounter.CombatElapsedMs is { } elapsed)
-            return Math.Max(0, elapsed);
-
-        return _combatStartSampledAtMs == NeverMs
-            ? 0
-            : Math.Max(0, frame.Header.SampledAtMs - _combatStartSampledAtMs);
+        return ScholarOgcdRules.Evaluate(in ctx, out ruleId);
     }
 
     internal static bool IsFairyMissing(ICombatFrame frame, byte level, ScholarGauge? gauge)
