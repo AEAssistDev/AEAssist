@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
 using AEAssist4.Simulation;
+#if WINDOWS
 using AEAssist4.Simulator.Automation;
+#endif
 
 [assembly: InternalsVisibleTo("AEAssist4.CombatRoutine.Tests")]
 
@@ -30,6 +32,12 @@ static class Program
         }
 
         var targetFolder = ParseStringOption(args, "folder");
+#if !WINDOWS
+        if (mode == SimulatorMode.UiTest || mode == SimulatorMode.None)
+            throw new PlatformNotSupportedException("Simulator window and UI test require Windows; use --headless-smoke or --combat-smoke on macOS.");
+        HeadlessSmokeCheck.Run(acrDirectory, level, skillSpeed, spellSpeed, criticalHit, directHit, determination, schedule, effectiveAcrDir);
+        return 0;
+#else
         if (mode == SimulatorMode.UiTest)
         {
             var uiOptions = UiTestOptions.Parse(args, name => ParseStringOption(args, name), effectiveAcrDir, targetFolder);
@@ -58,6 +66,7 @@ static class Program
         if (smoke && !window.SmokeSucceeded)
             throw new InvalidOperationException("Simulator smoke mode exited before rendering its first frame.");
         return 0;
+#endif
     }
 
     internal static SimulatorMode ParseMode(string[] args)
