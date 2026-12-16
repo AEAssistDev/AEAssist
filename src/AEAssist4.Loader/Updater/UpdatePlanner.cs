@@ -56,6 +56,11 @@ internal sealed record UpdateInspectionResult(
     UpdateCoreStatus Core,
     IReadOnlyList<UpdateOptionalModuleStatus> OptionalModules);
 
+// 独立发布通道的可选内容包（目录元数据 + 对应模块清单）。
+internal sealed record UpdateIndependentModuleSource(
+    UpdateCatalogModuleInfo Info,
+    UpdateManifest Manifest);
+
 // 更新计划与本地状态巡检器：按作用域生成互不干扰的文件变更集合。
 internal static class UpdatePlanner
 {
@@ -111,7 +116,8 @@ internal static class UpdatePlanner
     public static UpdatePlan CreateCorePlan(
         UpdateManifest manifest,
         RuntimeLayoutSnapshot layout,
-        UpdateState state)
+        UpdateState state,
+        IEnumerable<string>? extraOptionalModuleIds = null)
     {
         var plan = new UpdatePlan
         {
@@ -122,7 +128,7 @@ internal static class UpdatePlanner
 
         var effective = new List<UpdateFileEntry>(manifest.Files.Count);
         var skippedPackages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var optionalModules = UpdatePathRules.CollectOptionalModuleIds(manifest, state);
+        var optionalModules = UpdatePathRules.CollectOptionalModuleIds(manifest, state, extraOptionalModuleIds);
 
         foreach (var file in manifest.Files)
         {
@@ -240,15 +246,17 @@ internal static class UpdatePlanner
         return plan;
     }
 
-    // 对照所选版本清单巡检 Core 与每个可选内容包的本地状态与差异体积。
+    // 对照所选版本清单巡检 Core 与每个可选内容包的本地状态与差异体积；优先使用独立可选包通道。
     public static UpdateInspectionResult Inspect(
         UpdateManifest manifest,
         RuntimeLayoutSnapshot layout,
         UpdateState state,
         string? installedCoreVersion,
-        bool coreAppliedInSession)
+        bool coreAppliedInSession,
+        IReadOnlyList<UpdateIndependentModuleSource>? independentModules = null)
     {
-        var corePlan = CreateCorePlan(manifest, layout, state);
+        var extraIds = independentModules?.Select(static item => item.Info.Id);
+        var corePlan = CreateCorePlan(manifest, layout, state, extraIds);
         var hasCore = RuntimeLayout.HasInstalledCore(layout.RuntimeRoot);
         var targetVersion = manifest.ReleaseVersion ?? string.Empty;
 
@@ -274,66 +282,117 @@ internal static class UpdatePlanner
             corePlan.StaleManagedFiles.Count);
 
         var optionalStatuses = new List<UpdateOptionalModuleStatus>();
+        var covered = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (independentModules is not null)
+        {
+            foreach (var source in independentModules)
+            {
+                if (!covered.Add(source.Info.Id))
+                    continue;
+
+                optionalStatuses.Add(InspectOptionalModule(
+                    source.Manifest,
+                    layout,
+                    state,
+                    installedCoreVersion,
+                    source.Info.Id,
+                    source.Info.DisplayKey,
+                    source.Info.DefaultSelected,
+                    source.Info.Version,
+                    source.Info.FileCount,
+                    source.Info.SizeBytes));
+            }
+        }
+
         foreach (var entry in manifest.OptionalModules ?? [])
         {
-            var modulePlan = CreateOptionalModulePlan(manifest, layout, state, entry.Id);
-            var anyLocal = HasAnyLocalModuleFile(modulePlan, layout, state, entry.Id);
+            if (!covered.Add(entry.Id))
+                continue;
 
-            string? moduleInstalledVersion = null;
-            if (anyLocal)
-            {
-                if (state.ModuleVersions.TryGetValue(entry.Id, out var recorded) && !string.IsNullOrWhiteSpace(recorded))
-                {
-                    moduleInstalledVersion = recorded;
-                }
-                else if (modulePlan.IsEmpty && !string.IsNullOrWhiteSpace(targetVersion))
-                {
-                    moduleInstalledVersion = targetVersion;
-                }
-                else if (!string.IsNullOrWhiteSpace(installedCoreVersion))
-                {
-                    moduleInstalledVersion = installedCoreVersion;
-                }
-                else if (!string.IsNullOrWhiteSpace(state.ReleaseVersion))
-                {
-                    moduleInstalledVersion = state.ReleaseVersion;
-                }
-            }
-
-            OptionalModuleState moduleState;
-            if (!anyLocal)
-            {
-                moduleState = OptionalModuleState.NotInstalled;
-            }
-            else if (modulePlan.IsEmpty)
-            {
-                moduleState = OptionalModuleState.UpToDate;
-            }
-            else if (!string.IsNullOrWhiteSpace(moduleInstalledVersion)
-                && string.Equals(moduleInstalledVersion, targetVersion, StringComparison.Ordinal))
-            {
-                moduleState = OptionalModuleState.NeedsRepair;
-            }
-            else
-            {
-                moduleState = OptionalModuleState.UpdateAvailable;
-            }
-
-            optionalStatuses.Add(new UpdateOptionalModuleStatus(
+            optionalStatuses.Add(InspectOptionalModule(
+                manifest,
+                layout,
+                state,
+                installedCoreVersion,
                 entry.Id,
                 entry.DisplayKey,
                 entry.DefaultSelected,
-                moduleState,
-                moduleInstalledVersion,
                 targetVersion,
                 entry.FileCount,
-                entry.SizeBytes,
-                modulePlan.ToDownload.Count,
-                modulePlan.DownloadBytes,
-                modulePlan.StaleManagedFiles.Count));
+                entry.SizeBytes));
         }
 
         return new UpdateInspectionResult(coreStatus, optionalStatuses);
+    }
+
+    private static UpdateOptionalModuleStatus InspectOptionalModule(
+        UpdateManifest moduleManifest,
+        RuntimeLayoutSnapshot layout,
+        UpdateState state,
+        string? installedCoreVersion,
+        string moduleId,
+        string displayKey,
+        bool defaultSelected,
+        string targetVersion,
+        int fileCount,
+        long sizeBytes)
+    {
+        var modulePlan = CreateOptionalModulePlan(moduleManifest, layout, state, moduleId);
+        var anyLocal = HasAnyLocalModuleFile(modulePlan, layout, state, moduleId);
+
+        string? moduleInstalledVersion = null;
+        if (anyLocal)
+        {
+            if (state.ModuleVersions.TryGetValue(moduleId, out var recorded) && !string.IsNullOrWhiteSpace(recorded))
+            {
+                moduleInstalledVersion = recorded;
+            }
+            else if (modulePlan.IsEmpty && !string.IsNullOrWhiteSpace(targetVersion))
+            {
+                moduleInstalledVersion = targetVersion;
+            }
+            else if (!string.IsNullOrWhiteSpace(installedCoreVersion))
+            {
+                moduleInstalledVersion = installedCoreVersion;
+            }
+            else if (!string.IsNullOrWhiteSpace(state.ReleaseVersion))
+            {
+                moduleInstalledVersion = state.ReleaseVersion;
+            }
+        }
+
+        OptionalModuleState moduleState;
+        if (!anyLocal)
+        {
+            moduleState = OptionalModuleState.NotInstalled;
+        }
+        else if (modulePlan.IsEmpty)
+        {
+            moduleState = OptionalModuleState.UpToDate;
+        }
+        else if (!string.IsNullOrWhiteSpace(moduleInstalledVersion)
+            && string.Equals(moduleInstalledVersion, targetVersion, StringComparison.Ordinal))
+        {
+            moduleState = OptionalModuleState.NeedsRepair;
+        }
+        else
+        {
+            moduleState = OptionalModuleState.UpdateAvailable;
+        }
+
+        return new UpdateOptionalModuleStatus(
+            moduleId,
+            displayKey,
+            defaultSelected,
+            moduleState,
+            moduleInstalledVersion,
+            targetVersion,
+            fileCount,
+            sizeBytes,
+            modulePlan.ToDownload.Count,
+            modulePlan.DownloadBytes,
+            modulePlan.StaleManagedFiles.Count);
     }
 
     public static string MapTarget(RuntimeLayoutSnapshot layout, string path)

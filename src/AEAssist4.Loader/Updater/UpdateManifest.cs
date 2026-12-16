@@ -254,6 +254,45 @@ internal static class UpdateManifestParser
         return TryValidateLoaderPackage(manifest, out error);
     }
 
+    // 校验独立可选包（`modules/<id>/<version>/manifest.json`）：严禁携带 Loader 包或跨模块文件。
+    public static bool TryValidateIndependentModule(
+        UpdateManifest manifest,
+        string moduleId,
+        string expectedVersion,
+        out string? error)
+    {
+        error = null;
+        if (!string.Equals(manifest.ReleaseVersion, expectedVersion, StringComparison.Ordinal))
+        {
+            error = $"Module manifest declares '{manifest.ReleaseVersion}', expected '{expectedVersion}'.";
+            return false;
+        }
+
+        if (manifest.Loader is not null)
+        {
+            error = $"Module '{moduleId}' manifest must not include a loader package.";
+            return false;
+        }
+
+        if (manifest.Files.Count == 0)
+        {
+            error = $"Module '{moduleId}' manifest contains no files.";
+            return false;
+        }
+
+        foreach (var file in manifest.Files)
+        {
+            var resolved = file.Module ?? UpdatePathRules.GetModuleForPath(file.Path);
+            if (!string.Equals(resolved, moduleId, StringComparison.Ordinal))
+            {
+                error = $"Module '{moduleId}' manifest contains out-of-scope file '{file.Path}' (module '{resolved}').";
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private static bool TryValidateLoaderPackage(UpdateManifest manifest, out string? error)
     {
         error = null;
@@ -427,7 +466,7 @@ internal static class UpdateManifestParser
     }
 
     // 模块 id 用小写字母/数字/连字符，和清单里 `module` 字段的取值保持一致。
-    private static bool IsModuleId(string? value)
+    internal static bool IsModuleId(string? value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 32)
             return false;

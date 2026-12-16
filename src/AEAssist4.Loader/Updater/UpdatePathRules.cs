@@ -185,8 +185,11 @@ internal static class UpdatePathRules
         return null;
     }
 
-    // 统一汇总当前已知的可选内容包 ID（合并目标清单声明、本地已记录包版本及已启用列表，排除核心作用域）。
-    public static HashSet<string> CollectOptionalModuleIds(UpdateManifest? manifest, UpdateState? state)
+    // 统一汇总当前已知的可选内容包 ID（合并目标清单声明、独立模块频道、本地已记录包版本及已启用列表，排除核心作用域）。
+    public static HashSet<string> CollectOptionalModuleIds(
+        UpdateManifest? manifest,
+        UpdateState? state,
+        IEnumerable<string>? extraOptionalModuleIds = null)
     {
         var optionalIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -197,7 +200,8 @@ internal static class UpdatePathRules
 
             if (string.Equals(id, "core", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(id, "resources", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(id, "acr", StringComparison.OrdinalIgnoreCase))
+                || string.Equals(id, "acr", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(id, "loader", StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }
@@ -209,6 +213,12 @@ internal static class UpdatePathRules
         {
             foreach (var entry in manifestModules)
                 TryAdd(optionalIds, entry?.Id);
+        }
+
+        if (extraOptionalModuleIds is not null)
+        {
+            foreach (var id in extraOptionalModuleIds)
+                TryAdd(optionalIds, id);
         }
 
         if (state?.ModuleVersions is { Count: > 0 } moduleVersions)

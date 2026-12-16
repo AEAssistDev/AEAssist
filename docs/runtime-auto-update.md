@@ -44,10 +44,11 @@ Load config + runtime state
 ## 版本索引与版本目录
 
 - 默认索引 URL：`https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json`。
-- 每个版本一个完整目录：`<prefix>/<version>/`，其中包含该版本的 `manifest.json` 与全部文件；切换版本等于用目标版本的清单覆盖本地受管文件。
-- `versions.json` 只列最近的三个版本（发布工具滚动保留），`latest` 是最高版本；索引格式见 [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md)。
-- 版本号是严格的 `major.minor.patch`（如 `1.0.0`、`1.0.1`），由仓库根的 `version.json` 记录「下一次发布」的版本。
-- 下载 URL = 版本目录 + `files[].path`；只允许 `https://`（本机测试允许 `http://localhost`）。
+- 每个主版本一个完整目录：`<prefix>/<version>/`，其中包含该版本的 `manifest.json` 与主程序/内置 ACR 文件；切换主版本只切换 Core 与内置 ACR，不强制牵连独立可选包。
+- 每个独立发布的可选内容包（`timelines`、`timeline-skills`）使用独立频道目录：`<prefix>/modules/<id>/<modVersion>/`，由 `versions.json → modules.<id>` 索引，与主版本生命周期完全解耦（单独更新时无需修改 `version.json` 或发布新 Core）。若索引未列出 `modules.<id>`，Loader 自动回退到所选 Core 清单内的旧式 `optionalModules`。
+- `versions.json` 只列最近的三个主版本（发布工具滚动保留），`latest` 是最高版本；每个独立模块同样保留最近三个版本；索引格式见 [contracts/auto-update-manifest-v1.md](contracts/auto-update-manifest-v1.md)。
+- 版本号是严格的 `major.minor.patch`（如 `1.0.0`、`1.0.1`），由仓库根的 `version.json` 记录「下一次 Core 发布」的版本；独立模块版本由发布工具读取远端 `versions.json → modules.<id>` 后按内容指纹（`releaseId`）自动判定是否递增 patch。
+- 下载 URL = 对应清单目录 + `files[].path`；只允许 `https://`（本机测试允许 `http://localhost`）。
 - 单文件上限 512 MiB，全量上限 4 GiB；`sha256` 缺失或非法即拒绝。
 
 ## 安全与恢复
@@ -109,6 +110,21 @@ Copy-Item tools/AEAssist4.ReleaseTool/release.config.example.json config/local/r
 
 配置默认 `config/local/release.json`（已被 `.gitignore` 的 `config/local/` 忽略），也可用 `AEASSIST4_RELEASE_CONFIG` 或 CLI `--config <file>` 指定。首次发布或删除/重命名过资源文件后，先跑一次 `.\build-release.bat clean`，避免增量输出里残留旧文件。
 
+### 独立发布可选包（`timelines` / `timeline-skills`）
+
+如果只更新官方时间轴数据（`acr/config/timelines/_baseline`）或时间轴创作工具（`TimelineSkills`），无需发布新的 Core 版本，也无需改动或提交 `version.json`：
+
+```powershell
+.\publish-module.bat timelines           # 只校验并发布官方时间轴（不编译 Core / ACR）
+.\publish-module.bat timeline-skills     # 按需打包 TimelineSkills 冒烟并发布
+.\publish-module.bat all                 # 同时检查并发布变更的可选包
+.\publish-module.bat timelines -DryRun   # 仅对比云端差异，不上传
+```
+
+`publish-module.bat` 实际调用 `tools/publish-module.ps1`：跳过提交信息检查与 `version.json` 自增，按远端 `versions.json → modules.<id>` 比对内容 `releaseId`——内容无变化自动跳过，有变化则递增该模块的 patch 版本并上传到 `<prefix>/modules/<id>/<modVersion>/`，随后原子更新 `versions.json`（保留最近 3 个模块版本）。可用 `-ModuleVersion <x.y.z>` 显式指定版本号、`-Force` 强制发布、`-SkipBuild` 复用已有构建产物。
+
+全量发布（`publish-release.bat`）默认将主程序与可选包拆开：主版本 `<version>/manifest.json` 只含 Core + ACR（+ Loader 自举包），同时自动检查 `OssRelease/Timelines/_baseline` 与 `OssRelease/TimelineSkills` 是否相对云端有变更，仅在有变更时同步到 `modules/<id>/` 并随同一份 `versions.json` 生效；加 `-SkipModules`（或 CLI `--skip-modules`）可跳过自动同步，仅发布主程序。WPF GUI 顶部的「发布目标」下拉框同样支持在完整版、仅主程序与独立可选包之间切换。
+
 ### 本地分发 zip
 
 `build-release.bat` 最后一步会调用 `tools/package-local-bundle.ps1`，生成 `Output/<Configuration>/AEAssist4-<version>-win-x64.zip`（通常约 31 MB）：
@@ -138,6 +154,10 @@ dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --validate-only      #
 dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --dry-run            # 只对比云端
 dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish            # 发布并自增 version.json
 dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --config config/local/release.json
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --skip-modules                  # 仅发布主程序与 ACR，不同步可选包
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --validate-only --module timelines        # 单独校验官方时间轴清单
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --dry-run --module timeline-skills        # 仅对比时间轴工具云端差异
+dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --publish --module timelines              # 单独发布官方时间轴（不动 version.json）
 dotnet Output/Tools/ReleaseTool/AEAssist4.ReleaseTool.dll --delete-version 1.0.0 --config config/local/release.json  # 删除远端版本目录并从 versions.json 移除
 ```
 

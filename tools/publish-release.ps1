@@ -23,6 +23,8 @@ param(
     [string]$VersionFile = 'version.json',
     # 不弹结束提示框（CI / agent 调用）；也可用环境变量 AEASSIST4_RELEASE_NOPROMPT=1。
     [switch]$NoPrompt,
+    # 仅发布主程序与 ACR，不同步可选内容包到 modules/<id>/。
+    [switch]$SkipModules,
     # 兼容旧的 `publish-release.bat pause` 之类的多余参数：忽略。
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$Ignored = @()
@@ -229,7 +231,9 @@ try {
         $stage = '发布到 COS'
         $activeLog = $publishLog
         $code = Invoke-Logged -Title '发布到 COS (--publish)' -LogPath $publishLog -Action {
-            dotnet 'Output\Tools\ReleaseTool\AEAssist4.ReleaseTool.dll' --publish --config $configPath --version-file $VersionFile
+            $publishArgs = @('Output\Tools\ReleaseTool\AEAssist4.ReleaseTool.dll', '--publish', '--config', $configPath, '--version-file', $VersionFile)
+            if ($SkipModules) { $publishArgs += '--skip-modules' }
+            & dotnet @publishArgs
         }
         if ($code -ne 0) { throw "发布失败（退出码 $code）。version.json 未改动，可直接重试。" }
 

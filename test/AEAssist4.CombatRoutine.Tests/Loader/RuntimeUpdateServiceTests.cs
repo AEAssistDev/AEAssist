@@ -1483,6 +1483,220 @@ public sealed class RuntimeUpdateServiceTests
         }
     }
 
+    [Fact]
+    public async Task IndependentModuleChannelUpdatesAndUpdatesAllWithoutChangingCoreVersion()
+    {
+        using var temp = new TemporaryDirectory();
+        var coreBytesV6 = "core-v6"u8.ToArray();
+        var coreBytesV5 = "core-v5"u8.ToArray();
+        var tlBytesV6 = "timeline-v6"u8.ToArray();
+        var tlBytesV7 = "timeline-v7"u8.ToArray();
+
+        static string Hash(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+        var corePath = Path.Combine(temp.Path, "Core", "AEAssist4.dll");
+        var tlPath = Path.Combine(temp.Path, "Timelines", "_baseline", "m9s.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(corePath)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(tlPath)!);
+        File.WriteAllBytes(corePath, coreBytesV6);
+        File.WriteAllBytes(tlPath, tlBytesV6);
+
+        new UpdateStateStore(temp.Path).Save(new UpdateState
+        {
+            RuntimeRoot = temp.Path,
+            ReleaseVersion = "1.0.6",
+            ReleaseId = "1.0.6",
+            ManagedFiles = ["Core/AEAssist4.dll", "Timelines/_baseline/m9s.json"],
+            ModuleVersions = { ["timelines"] = "1.0.6" },
+            LocalFiles =
+            {
+                ["Core/AEAssist4.dll"] = new LocalFileStamp { Size = coreBytesV6.Length, Sha256 = Hash(coreBytesV6) },
+            },
+        });
+
+        var routes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["AEAssist4/Release/versions.json"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                latest = "1.0.6",
+                versions = new[]
+                {
+                    new { version = "1.0.6", releaseId = "1.0.6", fileCount = 1, totalBytes = coreBytesV6.Length },
+                    new { version = "1.0.5", releaseId = "1.0.5", fileCount = 1, totalBytes = coreBytesV5.Length },
+                },
+                modules = new Dictionary<string, object>
+                {
+                    ["timelines"] = new
+                    {
+                        version = "1.0.7",
+                        releaseId = "tl107",
+                        displayKey = "updater.optional.timelines",
+                        defaultSelected = true,
+                        fileCount = 1,
+                        sizeBytes = tlBytesV7.Length,
+                    },
+                },
+            }),
+            ["AEAssist4/Release/1.0.6/manifest.json"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                releaseVersion = "1.0.6",
+                releaseId = "1.0.6",
+                optionalModules = Array.Empty<object>(),
+                files = new[]
+                {
+                    new { path = "Core/AEAssist4.dll", module = "core", size = coreBytesV6.Length, sha256 = Hash(coreBytesV6) },
+                },
+            }),
+            ["AEAssist4/Release/1.0.5/manifest.json"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                releaseVersion = "1.0.5",
+                releaseId = "1.0.5",
+                optionalModules = Array.Empty<object>(),
+                files = new[]
+                {
+                    new { path = "Core/AEAssist4.dll", module = "core", size = coreBytesV5.Length, sha256 = Hash(coreBytesV5) },
+                },
+            }),
+            ["AEAssist4/Release/modules/timelines/1.0.7/manifest.json"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                releaseVersion = "1.0.7",
+                releaseId = "tl107",
+                optionalModules = new[]
+                {
+                    new { id = "timelines", displayKey = "updater.optional.timelines", defaultSelected = true, fileCount = 1, sizeBytes = tlBytesV7.Length },
+                },
+                files = new[]
+                {
+                    new { path = "Timelines/_baseline/m9s.json", module = "timelines", size = tlBytesV7.Length, sha256 = Hash(tlBytesV7) },
+                },
+            }),
+            ["AEAssist4/Release/1.0.6/Core/AEAssist4.dll"] = coreBytesV6,
+            ["AEAssist4/Release/1.0.5/Core/AEAssist4.dll"] = coreBytesV5,
+            ["AEAssist4/Release/modules/timelines/1.0.7/Timelines/_baseline/m9s.json"] = tlBytesV7,
+        };
+
+        var server = new MockReleaseHandler(routes, null);
+        var (plugin, framework, _, log) = CreateHostStubs(temp.Path);
+        using var service = new RuntimeUpdateService(plugin, framework, log, server, overrideAutoUpdate: true);
+
+        service.Start();
+        var ready = await WaitForAsync(service, s => s.Stage == UpdateStage.Ready && !s.IsLoadingManifest);
+        Assert.Equal(CoreModuleState.UpToDate, ready.Core!.State);
+        var tlStatus = Assert.Single(ready.OptionalModules);
+        Assert.Equal(OptionalModuleState.UpdateAvailable, tlStatus.State);
+        Assert.Equal("1.0.6", tlStatus.InstalledVersion);
+        Assert.Equal("1.0.7", tlStatus.TargetVersion);
+
+        // 切换 Core 目标版本为旧版，可选包依然锚定独立通道的 1.0.7。
+        service.SelectVersion("1.0.5");
+        var switched = await WaitForAsync(service, s => s.SelectedVersion == "1.0.5" && !s.IsLoadingManifest);
+        Assert.Equal(CoreModuleState.RollbackAvailable, switched.Core!.State);
+        Assert.Equal("1.0.7", switched.OptionalModules.Single().TargetVersion);
+
+        service.SelectVersion("1.0.6");
+        await WaitForAsync(service, s => s.SelectedVersion == "1.0.6" && !s.IsLoadingManifest);
+
+        service.InstallOrUpdateOptionalModule("timelines");
+        var afterMod = await WaitForAsync(
+            service,
+            s => s.ActiveOperation is null && s.OptionalModules.Single().State == OptionalModuleState.UpToDate);
+        Assert.Equal("1.0.7", afterMod.OptionalModules.Single().InstalledVersion);
+        Assert.Equal(tlBytesV7, File.ReadAllBytes(tlPath));
+
+        var savedState = new UpdateStateStore(temp.Path).Load();
+        Assert.Equal("1.0.6", savedState.ReleaseVersion);
+        Assert.Equal("1.0.7", savedState.ModuleVersions["timelines"]);
+
+        // 退回旧版内容后验证 UpdateAllInstalled 能跨通道升级。
+        File.WriteAllBytes(corePath, coreBytesV5);
+        File.WriteAllBytes(tlPath, tlBytesV6);
+        savedState.LocalFiles["Core/AEAssist4.dll"] = new LocalFileStamp { Size = coreBytesV5.Length, Sha256 = Hash(coreBytesV5) };
+        savedState.ReleaseVersion = "1.0.5";
+        savedState.ModuleVersions["timelines"] = "1.0.6";
+        new UpdateStateStore(temp.Path).Save(savedState);
+
+        service.Refresh();
+        await WaitForAsync(service, s => s.Stage == UpdateStage.Ready && !s.IsLoadingManifest && s.HasBatchUpdates);
+
+        service.UpdateAllInstalled();
+        await WaitForAsync(
+            service,
+            s => s.ActiveOperation is null
+                && s.HasPendingCoreLaunch
+                && s.OptionalModules.Single().State == OptionalModuleState.UpToDate);
+
+        Assert.Equal(coreBytesV6, File.ReadAllBytes(corePath));
+        Assert.Equal(tlBytesV7, File.ReadAllBytes(tlPath));
+    }
+
+    [Fact]
+    public async Task IndependentModuleManifestContainingCoreFileIsRejectedWhileCoreStaysLaunchable()
+    {
+        using var temp = new TemporaryDirectory();
+        var coreBytes = "core-v6"u8.ToArray();
+        static string Hash(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+        var routes = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["AEAssist4/Release/versions.json"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                latest = "1.0.6",
+                versions = new[]
+                {
+                    new { version = "1.0.6", releaseId = "1.0.6", fileCount = 1, totalBytes = coreBytes.Length },
+                },
+                modules = new Dictionary<string, object>
+                {
+                    ["timelines"] = new
+                    {
+                        version = "1.0.7",
+                        releaseId = "bad107",
+                        displayKey = "updater.optional.timelines",
+                        defaultSelected = true,
+                        fileCount = 1,
+                        sizeBytes = coreBytes.Length,
+                    },
+                },
+            }),
+            ["AEAssist4/Release/1.0.6/manifest.json"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                releaseVersion = "1.0.6",
+                releaseId = "1.0.6",
+                optionalModules = Array.Empty<object>(),
+                files = new[]
+                {
+                    new { path = "Core/AEAssist4.dll", module = "core", size = coreBytes.Length, sha256 = Hash(coreBytes) },
+                },
+            }),
+            ["AEAssist4/Release/modules/timelines/1.0.7/manifest.json"] = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                schemaVersion = 1,
+                releaseVersion = "1.0.7",
+                releaseId = "bad107",
+                files = new[]
+                {
+                    new { path = "Core/AEAssist4.dll", module = "core", size = coreBytes.Length, sha256 = Hash(coreBytes) },
+                },
+            }),
+        };
+
+        var server = new MockReleaseHandler(routes, null);
+        var (plugin, framework, _, log) = CreateHostStubs(temp.Path);
+        using var service = new RuntimeUpdateService(plugin, framework, log, server, overrideAutoUpdate: true);
+
+        service.Start();
+        var ready = await WaitForAsync(service, s => s.Stage == UpdateStage.Ready && !s.IsLoadingManifest);
+        Assert.NotNull(ready.Core);
+        Assert.Empty(ready.OptionalModules);
+        Assert.Contains("out-of-scope", ready.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
     private static (IDalamudPluginInterface Plugin, IFramework Framework, Channel<Action> Callbacks, IPluginLog Log) CreateHostStubs(string dir)
     {
         var plugin = DispatchProxyStub.Create<IDalamudPluginInterface>((method, _) => method.Name switch

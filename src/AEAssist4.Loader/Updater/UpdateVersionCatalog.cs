@@ -20,9 +20,17 @@ internal sealed class UpdateVersionCatalog
 
     public IReadOnlyList<UpdateVersionInfo> Versions { get; private init; } = [];
 
+    public IReadOnlyList<UpdateCatalogModuleInfo> Modules { get; private init; } = [];
+
     public bool TryGet(string version, out UpdateVersionInfo? info)
     {
         info = Versions.FirstOrDefault(item => string.Equals(item.Version, version, StringComparison.Ordinal));
+        return info is not null;
+    }
+
+    public bool TryGetModule(string moduleId, out UpdateCatalogModuleInfo? info)
+    {
+        info = Modules.FirstOrDefault(item => string.Equals(item.Id, moduleId, StringComparison.OrdinalIgnoreCase));
         return info is not null;
     }
 
@@ -106,9 +114,100 @@ internal sealed class UpdateVersionCatalog
             return false;
         }
 
-        catalog = new UpdateVersionCatalog { Latest = parsed.Latest!, Versions = ordered };
+        if (!TryParseModules(parsed.Modules, out var modules, out error))
+            return false;
+
+        catalog = new UpdateVersionCatalog { Latest = parsed.Latest!, Versions = ordered, Modules = modules };
         return true;
     }
+
+    private static bool TryParseModules(
+        Dictionary<string, UpdateCatalogModuleEntryDto>? rawModules,
+        out IReadOnlyList<UpdateCatalogModuleInfo> modules,
+        out string? error)
+    {
+        modules = [];
+        error = null;
+        if (rawModules is null || rawModules.Count == 0)
+            return true;
+
+        if (rawModules.Count > 64)
+        {
+            error = $"versions.json contains too many optional modules ({rawModules.Count} > 64).";
+            return false;
+        }
+
+        var collected = new List<UpdateCatalogModuleInfo>(rawModules.Count);
+        foreach (var pair in rawModules)
+        {
+            var id = pair.Key;
+            var entry = pair.Value;
+            if (!UpdateManifestParser.IsModuleId(id)
+                || string.Equals(id, "core", StringComparison.Ordinal)
+                || string.Equals(id, "resources", StringComparison.Ordinal)
+                || string.Equals(id, "acr", StringComparison.Ordinal)
+                || string.Equals(id, "loader", StringComparison.Ordinal))
+            {
+                error = $"versions.json contains an invalid optional module id '{id}'.";
+                return false;
+            }
+
+            if (entry is null || !UpdateVersionNumber.TryParse(entry.Version, out _))
+            {
+                error = $"versions.json module '{id}' has an invalid version '{entry?.Version}'.";
+                return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(entry.DisplayKey))
+            {
+                error = $"versions.json module '{id}' is missing 'displayKey'.";
+                return false;
+            }
+
+            if (entry.FileCount < 0 || entry.FileCount > UpdateManifestParser.MaxFileCount)
+            {
+                error = $"versions.json module '{id}' has an invalid fileCount ({entry.FileCount}).";
+                return false;
+            }
+
+            if (entry.SizeBytes < 0 || entry.SizeBytes > UpdateManifestParser.MaxTotalBytes)
+            {
+                error = $"versions.json module '{id}' has an invalid sizeBytes ({entry.SizeBytes}).";
+                return false;
+            }
+
+            if (entry.ReleaseId is not null && !UpdateManifestParser.TryValidateReleaseId(entry.ReleaseId, out error))
+                return false;
+
+            collected.Add(new UpdateCatalogModuleInfo
+            {
+                Id = id,
+                Version = entry.Version!,
+                ReleaseId = entry.ReleaseId,
+                DisplayKey = entry.DisplayKey!,
+                DefaultSelected = entry.DefaultSelected,
+                PublishedAtUtc = entry.PublishedAtUtc,
+                FileCount = entry.FileCount,
+                SizeBytes = entry.SizeBytes,
+            });
+        }
+
+        collected.Sort(static (left, right) =>
+        {
+            var rank = GetModuleSortRank(left.Id).CompareTo(GetModuleSortRank(right.Id));
+            return rank != 0 ? rank : string.CompareOrdinal(left.Id, right.Id);
+        });
+
+        modules = collected;
+        return true;
+    }
+
+    private static int GetModuleSortRank(string moduleId) => moduleId switch
+    {
+        "timelines" => 0,
+        "timeline-skills" => 1,
+        _ => 2,
+    };
 
     public static bool TryParse(Stream stream, out UpdateVersionCatalog? catalog, out string? error)
     {
@@ -164,6 +263,8 @@ internal sealed class UpdateVersionCatalog
         public string? Latest { get; init; }
 
         public List<UpdateVersionEntryDto>? Versions { get; init; }
+
+        public Dictionary<string, UpdateCatalogModuleEntryDto>? Modules { get; init; }
     }
 
     private sealed class UpdateVersionEntryDto
@@ -177,6 +278,23 @@ internal sealed class UpdateVersionCatalog
         public int FileCount { get; init; }
 
         public long TotalBytes { get; init; }
+    }
+
+    private sealed class UpdateCatalogModuleEntryDto
+    {
+        public string? Version { get; init; }
+
+        public string? ReleaseId { get; init; }
+
+        public string? DisplayKey { get; init; }
+
+        public bool DefaultSelected { get; init; }
+
+        public DateTimeOffset? PublishedAtUtc { get; init; }
+
+        public int FileCount { get; init; }
+
+        public long SizeBytes { get; init; }
     }
 }
 
@@ -192,6 +310,26 @@ internal sealed record UpdateVersionInfo
     public int FileCount { get; init; }
 
     public long TotalBytes { get; init; }
+}
+
+// `versions.json` 中独立发布可选内容包的索引项。
+internal sealed record UpdateCatalogModuleInfo
+{
+    public required string Id { get; init; }
+
+    public required string Version { get; init; }
+
+    public string? ReleaseId { get; init; }
+
+    public required string DisplayKey { get; init; }
+
+    public bool DefaultSelected { get; init; }
+
+    public DateTimeOffset? PublishedAtUtc { get; init; }
+
+    public int FileCount { get; init; }
+
+    public long SizeBytes { get; init; }
 }
 
 // 严格 `major.minor.patch`，与发布工具的版本规则一致；用于排序和 URL 安全校验。

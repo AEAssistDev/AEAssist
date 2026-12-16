@@ -244,6 +244,90 @@ public sealed class UpdatePlannerOptionalModulesTests
         Assert.DoesNotContain(plan.ToDownload, f => f.Path.StartsWith("Timelines/", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void InspectUsesIndependentModuleChannelAndCorePlanPreservesIndependentFiles()
+    {
+        using var temp = new TemporaryDirectory();
+        var layout = RuntimeLayout.ResolveForRoot(Path.Combine(temp.Path, "runtime"));
+        var coreBytes = "core-v6"u8.ToArray();
+        var tlOldBytes = "tl-v6"u8.ToArray();
+        var tlNewBytes = "tl-v7"u8.ToArray();
+
+        var coreTarget = UpdatePlanner.MapTarget(layout, "Core/AEAssist4.dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(coreTarget)!);
+        File.WriteAllBytes(coreTarget, coreBytes);
+
+        var tlTarget = UpdatePlanner.MapTarget(layout, "Timelines/_baseline/jobs/savage/war/m9s.job.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(tlTarget)!);
+        File.WriteAllBytes(tlTarget, tlOldBytes);
+
+        var coreSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(coreBytes));
+        var tlNewSha = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(tlNewBytes));
+
+        var coreManifest = new UpdateManifest
+        {
+            SchemaVersion = UpdateManifestParser.CurrentSchemaVersion,
+            ReleaseVersion = "1.0.6",
+            OptionalModules = [],
+            Files =
+            [
+                new UpdateFileEntry { Path = "Core/AEAssist4.dll", Module = "core", Size = coreBytes.Length, Sha256 = coreSha },
+            ],
+        };
+
+        var independentManifest = new UpdateManifest
+        {
+            SchemaVersion = UpdateManifestParser.CurrentSchemaVersion,
+            ReleaseVersion = "1.0.7",
+            Files =
+            [
+                new UpdateFileEntry
+                {
+                    Path = "Timelines/_baseline/jobs/savage/war/m9s.job.json",
+                    Module = "timelines",
+                    Size = tlNewBytes.Length,
+                    Sha256 = tlNewSha,
+                },
+            ],
+        };
+
+        var moduleInfo = new UpdateCatalogModuleInfo
+        {
+            Id = "timelines",
+            Version = "1.0.7",
+            ReleaseId = "tl107",
+            DisplayKey = "updater.optional.timelines",
+            DefaultSelected = true,
+            FileCount = 1,
+            SizeBytes = tlNewBytes.Length,
+        };
+
+        var state = new UpdateState
+        {
+            ReleaseVersion = "1.0.6",
+            ManagedFiles = ["Core/AEAssist4.dll", "Timelines/_baseline/jobs/savage/war/m9s.job.json"],
+            ModuleVersions = { ["timelines"] = "1.0.6" },
+        };
+
+        var corePlan = UpdatePlanner.CreateCorePlan(coreManifest, layout, state, ["timelines"]);
+        Assert.DoesNotContain("Timelines/_baseline/jobs/savage/war/m9s.job.json", corePlan.StaleManagedFiles);
+
+        var inspection = UpdatePlanner.Inspect(
+            coreManifest,
+            layout,
+            state,
+            installedCoreVersion: "1.0.6",
+            coreAppliedInSession: false,
+            independentModules: [new UpdateIndependentModuleSource(moduleInfo, independentManifest)]);
+
+        Assert.Equal(CoreModuleState.UpToDate, inspection.Core.State);
+        var timelinesStatus = Assert.Single(inspection.OptionalModules);
+        Assert.Equal("timelines", timelinesStatus.Id);
+        Assert.Equal(OptionalModuleState.UpdateAvailable, timelinesStatus.State);
+        Assert.Equal("1.0.6", timelinesStatus.InstalledVersion);
+        Assert.Equal("1.0.7", timelinesStatus.TargetVersion);
+    }
+
     private static UpdateManifest Manifest(params UpdateFileEntry[] files) => new()
     {
         SchemaVersion = UpdateManifestParser.CurrentSchemaVersion,

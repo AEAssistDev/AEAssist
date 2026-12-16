@@ -52,4 +52,53 @@ public sealed class UpdateVersionCatalogTests
         Assert.True(newer.CompareTo(older) > 0);
         Assert.False(UpdateVersionNumber.TryParse("1.0", out _));
     }
+
+    [Fact]
+    public void ParsesIndependentModulesDeterministicallyAndValidatesEntries()
+    {
+        const string json = """
+            {
+              "schemaVersion": 1,
+              "latest": "1.0.7",
+              "versions": [
+                { "version": "1.0.7", "fileCount": 10, "totalBytes": 100 }
+              ],
+              "modules": {
+                "timeline-skills": {
+                  "version": "1.0.9",
+                  "releaseId": "skills109",
+                  "displayKey": "updater.optional.timelineSkills",
+                  "defaultSelected": false,
+                  "fileCount": 20,
+                  "sizeBytes": 2048
+                },
+                "timelines": {
+                  "version": "1.0.8",
+                  "releaseId": "tl108",
+                  "displayKey": "updater.optional.timelines",
+                  "defaultSelected": true,
+                  "fileCount": 12,
+                  "sizeBytes": 1024
+                }
+              }
+            }
+            """;
+
+        Assert.True(UpdateVersionCatalog.TryParse(Encoding.UTF8.GetBytes(json), out var catalog, out var error), error);
+        Assert.NotNull(catalog);
+        Assert.Equal(["timelines", "timeline-skills"], catalog.Modules.Select(static m => m.Id));
+        Assert.True(catalog.TryGetModule("timelines", out var timelines));
+        Assert.Equal("1.0.8", timelines!.Version);
+        Assert.True(timelines.DefaultSelected);
+    }
+
+    [Theory]
+    [InlineData("""{ "schemaVersion": 1, "latest": "1.0.0", "versions": [{ "version": "1.0.0" }], "modules": { "core": { "version": "1.0.1", "displayKey": "x" } } }""")]
+    [InlineData("""{ "schemaVersion": 1, "latest": "1.0.0", "versions": [{ "version": "1.0.0" }], "modules": { "timelines": { "version": "bad", "displayKey": "x" } } }""")]
+    [InlineData("""{ "schemaVersion": 1, "latest": "1.0.0", "versions": [{ "version": "1.0.0" }], "modules": { "timelines": { "version": "1.0.1", "displayKey": "" } } }""")]
+    public void RejectsInvalidModuleEntries(string json)
+    {
+        Assert.False(UpdateVersionCatalog.TryParse(Encoding.UTF8.GetBytes(json), out _, out var error));
+        Assert.False(string.IsNullOrWhiteSpace(error));
+    }
 }

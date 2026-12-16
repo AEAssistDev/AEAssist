@@ -35,6 +35,11 @@ public sealed class CosReleasePublisher
 
     public string FileKey(string version, string relativePath) => ReleaseObjectKeys.FileKey(_prefix, version, relativePath);
 
+    public string ModuleManifestKey(string moduleId, string version) => ReleaseObjectKeys.ModuleManifestKey(_prefix, moduleId, version);
+
+    public string ModuleFileKey(string moduleId, string version, string relativePath)
+        => ReleaseObjectKeys.ModuleFileKey(_prefix, moduleId, version, relativePath);
+
     public ReleaseVersionIndex? TryGetIndex(out string? error)
     {
         error = null;
@@ -54,9 +59,14 @@ public sealed class CosReleasePublisher
     }
 
     public ReleaseManifest? TryGetRemoteManifest(string version, out string? error)
+        => TryGetRemoteManifestByKey(ManifestKey(version), out error);
+
+    public ReleaseManifest? TryGetRemoteModuleManifest(string moduleId, string version, out string? error)
+        => TryGetRemoteManifestByKey(ModuleManifestKey(moduleId, version), out error);
+
+    private ReleaseManifest? TryGetRemoteManifestByKey(string key, out string? error)
     {
         error = null;
-        var key = ManifestKey(version);
         try
         {
             if (!_cos.DoesObjectExist(new DoesObjectExistRequest(_bucket, key)))
@@ -82,30 +92,18 @@ public sealed class CosReleasePublisher
         IReadOnlyList<ReleaseVersionEntry> expiredVersions,
         bool keepStale,
         IProgress<ReleaseProgress> progress,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<ModulePublishItem>? moduleItems = null,
+        int keepModuleVersions = 3)
     {
         var version = versionEntry.Version;
-        var totalBytes = upload.Sum(file => file.Size);
-        var completed = 0;
-        long sentBytes = 0;
-
-        if (upload.Count > 0)
-        {
-            progress.Report(new ReleaseProgress("upload", $"Uploading {upload.Count} files to {version}", 0));
-            await Parallel.ForEachAsync(
-                upload,
-                new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
-                async (file, token) =>
-                {
-                    var localPath = resolveLocalPath(file.Path);
-                    await Task.Run(() => UploadFileWithRetry(FileKey(version, file.Path), localPath, token), token)
-                        .ConfigureAwait(false);
-                    var done = Interlocked.Increment(ref completed);
-                    var bytes = Interlocked.Add(ref sentBytes, file.Size);
-                    var fraction = totalBytes > 0 ? (double)bytes / totalBytes : -1;
-                    progress.Report(new ReleaseProgress("upload", $"{done}/{upload.Count} {file.Path}", fraction));
-                }).ConfigureAwait(false);
-        }
+        await UploadFileBatchAsync(
+            upload,
+            path => FileKey(version, path),
+            resolveLocalPath,
+            $"Uploading {upload.Count} files to {version}",
+            progress,
+            cancellationToken).ConfigureAwait(false);
 
         cancellationToken.ThrowIfCancellationRequested();
 
@@ -113,14 +111,14 @@ public sealed class CosReleasePublisher
         progress.Report(new ReleaseProgress("manifest", $"Uploading {version}/manifest.json"));
         UploadBytesWithRetry(ManifestKey(version), manifestBytes, "application/json", cancellationToken);
 
-        // 先发布 trimmed 索引，再删过期目录；这样任何时刻 Loader 都不会看到“索引里有、目录已删”的版本。
-        var indexBytes = Encoding.UTF8.GetBytes(index.Serialize());
-        progress.Report(new ReleaseProgress("index", "Uploading versions.json"));
-        UploadBytesWithRetry(IndexKey, indexBytes, "application/json", cancellationToken);
+        if (moduleItems is { Count: > 0 })
+        {
+            foreach (var item in moduleItems)
+                await UploadModuleStageAsync(item, progress, cancellationToken).ConfigureAwait(false);
+        }
 
-        var head = _cos.HeadObject(new HeadObjectRequest(_bucket, IndexKey));
-        if (head.size != indexBytes.Length)
-            throw new InvalidOperationException($"Index verification failed: remote size {head.size}, local {indexBytes.Length}.");
+        // 先发布 trimmed 索引，再删过期目录；这样任何时刻 Loader 都不会看到“索引里有、目录已删”的版本。
+        UploadAndVerifyIndex(index, progress, cancellationToken);
 
         foreach (var expired in expiredVersions)
         {
@@ -130,26 +128,193 @@ public sealed class CosReleasePublisher
         }
 
         if (!keepStale && delete.Count > 0)
-        {
-            progress.Report(new ReleaseProgress("cleanup", $"Deleting {delete.Count} stale files in {version}", 0));
-            for (var i = 0; i < delete.Count; i++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var key = FileKey(version, delete[i].Path);
-                try
-                {
-                    _cos.DeleteObject(new DeleteObjectRequest(_bucket, key));
-                }
-                catch (CosServerException ex)
-                {
-                    FileLog.Write($"Delete failed {key}: {ex.Message}");
-                }
+            DeleteStaleFiles(delete, path => FileKey(version, path), $"Deleting {delete.Count} stale files in {version}", progress, cancellationToken);
 
-                progress.Report(new ReleaseProgress("cleanup", $"{i + 1}/{delete.Count} {delete[i].Path}", (double)(i + 1) / delete.Count));
-            }
+        if (moduleItems is { Count: > 0 })
+        {
+            foreach (var item in moduleItems)
+                CleanupModulePostPublish(item, keepModuleVersions, keepStale, progress, cancellationToken);
         }
 
         progress.Report(new ReleaseProgress("done", $"Published {version} ({manifest.Files.Count} files)", 1));
+    }
+
+    // 单独发布一个或多个可选内容包：上传各自版本目录与清单 → 原子更新 versions.json → 清理旧版本/陈旧文件。
+    public async Task PublishModulesAsync(
+        IReadOnlyList<ModulePublishItem> modules,
+        ReleaseVersionIndex index,
+        int keepVersions,
+        bool keepStale,
+        IProgress<ReleaseProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(modules);
+        ArgumentNullException.ThrowIfNull(index);
+        if (modules.Count == 0)
+            return;
+
+        foreach (var item in modules)
+            await UploadModuleStageAsync(item, progress, cancellationToken).ConfigureAwait(false);
+
+        UploadAndVerifyIndex(index, progress, cancellationToken);
+
+        foreach (var item in modules)
+            CleanupModulePostPublish(item, keepVersions, keepStale, progress, cancellationToken);
+
+        var summary = string.Join(", ", modules.Select(static m => $"{m.ModuleId}@{m.Version}"));
+        progress.Report(new ReleaseProgress("done", $"Published module(s): {summary}", 1));
+    }
+
+    private async Task UploadModuleStageAsync(
+        ModulePublishItem item,
+        IProgress<ReleaseProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        await UploadFileBatchAsync(
+            item.Upload,
+            path => ModuleFileKey(item.ModuleId, item.Version, path),
+            item.ResolveLocalPath,
+            $"Uploading {item.Upload.Count} files to {item.ModuleId}/{item.Version}",
+            progress,
+            cancellationToken).ConfigureAwait(false);
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var manifestBytes = Encoding.UTF8.GetBytes(File.ReadAllText(item.LocalManifestPath));
+        progress.Report(new ReleaseProgress("manifest", $"Uploading modules/{item.ModuleId}/{item.Version}/manifest.json"));
+        UploadBytesWithRetry(ModuleManifestKey(item.ModuleId, item.Version), manifestBytes, "application/json", cancellationToken);
+    }
+
+    private async Task UploadFileBatchAsync(
+        IReadOnlyList<ReleaseFileEntry> upload,
+        Func<string, string> resolveKey,
+        Func<string, string> resolveLocalPath,
+        string startMessage,
+        IProgress<ReleaseProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        if (upload.Count == 0)
+            return;
+
+        var totalBytes = upload.Sum(static file => file.Size);
+        var completed = 0;
+        long sentBytes = 0;
+
+        progress.Report(new ReleaseProgress("upload", startMessage, 0));
+        await Parallel.ForEachAsync(
+            upload,
+            new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = cancellationToken },
+            async (file, token) =>
+            {
+                var localPath = resolveLocalPath(file.Path);
+                await Task.Run(() => UploadFileWithRetry(resolveKey(file.Path), localPath, token), token)
+                    .ConfigureAwait(false);
+                var done = Interlocked.Increment(ref completed);
+                var bytes = Interlocked.Add(ref sentBytes, file.Size);
+                var fraction = totalBytes > 0 ? (double)bytes / totalBytes : -1;
+                progress.Report(new ReleaseProgress("upload", $"{done}/{upload.Count} {file.Path}", fraction));
+            }).ConfigureAwait(false);
+    }
+
+    private void UploadAndVerifyIndex(
+        ReleaseVersionIndex index,
+        IProgress<ReleaseProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        var indexBytes = Encoding.UTF8.GetBytes(index.Serialize());
+        progress.Report(new ReleaseProgress("index", "Uploading versions.json"));
+        UploadBytesWithRetry(IndexKey, indexBytes, "application/json", cancellationToken);
+
+        var head = _cos.HeadObject(new HeadObjectRequest(_bucket, IndexKey));
+        if (head.size != indexBytes.Length)
+            throw new InvalidOperationException($"Index verification failed: remote size {head.size}, local {indexBytes.Length}.");
+    }
+
+    private void CleanupModulePostPublish(
+        ModulePublishItem item,
+        int keepVersions,
+        bool keepStale,
+        IProgress<ReleaseProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        if (keepVersions >= 1)
+            TrimModuleVersions(item.ModuleId, item.Version, keepVersions, progress, cancellationToken);
+
+        if (!keepStale && item.Delete.Count > 0)
+        {
+            DeleteStaleFiles(
+                item.Delete,
+                path => ModuleFileKey(item.ModuleId, item.Version, path),
+                $"Deleting {item.Delete.Count} stale files in {item.ModuleId}/{item.Version}",
+                progress,
+                cancellationToken);
+        }
+    }
+
+    private void DeleteStaleFiles(
+        IReadOnlyList<ReleaseFileEntry> delete,
+        Func<string, string> resolveKey,
+        string startMessage,
+        IProgress<ReleaseProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        progress.Report(new ReleaseProgress("cleanup", startMessage, 0));
+        for (var i = 0; i < delete.Count; i++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var key = resolveKey(delete[i].Path);
+            try
+            {
+                _cos.DeleteObject(new DeleteObjectRequest(_bucket, key));
+            }
+            catch (CosServerException ex)
+            {
+                FileLog.Write($"Delete failed {key}: {ex.Message}");
+            }
+
+            progress.Report(new ReleaseProgress("cleanup", $"{i + 1}/{delete.Count} {delete[i].Path}", (double)(i + 1) / delete.Count));
+        }
+    }
+
+    private void TrimModuleVersions(
+        string moduleId,
+        string activeVersion,
+        int keepVersions,
+        IProgress<ReleaseProgress> progress,
+        CancellationToken cancellationToken)
+    {
+        var rootPrefix = ReleaseObjectKeys.ModuleRootPrefix(_prefix, moduleId);
+        var keys = ListKeys(rootPrefix, cancellationToken);
+        var versions = new HashSet<ReleaseSemanticVersion>();
+        foreach (var key in keys)
+        {
+            if (!key.StartsWith(rootPrefix, StringComparison.Ordinal))
+                continue;
+
+            var remainder = key[rootPrefix.Length..];
+            var slash = remainder.IndexOf('/');
+            var segment = slash >= 0 ? remainder[..slash] : remainder;
+            if (ReleaseSemanticVersion.TryParse(segment, out var parsed))
+                versions.Add(parsed);
+        }
+
+        if (versions.Count <= keepVersions)
+            return;
+
+        var active = ReleaseSemanticVersion.Parse(activeVersion);
+        var ordered = versions.OrderByDescending(static v => v).ToList();
+        var retained = ordered.Take(keepVersions).ToHashSet();
+        retained.Add(active);
+
+        foreach (var oldVersion in ordered)
+        {
+            if (retained.Contains(oldVersion))
+                continue;
+
+            cancellationToken.ThrowIfCancellationRequested();
+            progress.Report(new ReleaseProgress("retention", $"Deleting expired module version {moduleId}/{oldVersion}"));
+            DeletePrefix(ReleaseObjectKeys.ModuleVersionPrefix(_prefix, moduleId, oldVersion.ToString()), cancellationToken);
+        }
     }
 
     // 删除某个已发布版本目录，并从 versions.json 移除该版本；用于清理误发布或损坏的版本。
@@ -176,8 +341,10 @@ public sealed class CosReleasePublisher
     }
 
     private void DeleteVersion(string version, CancellationToken cancellationToken)
+        => DeletePrefix(ReleaseObjectKeys.VersionPrefix(_prefix, version), cancellationToken);
+
+    private void DeletePrefix(string prefix, CancellationToken cancellationToken)
     {
-        var prefix = ReleaseObjectKeys.VersionPrefix(_prefix, version);
         var keys = ListKeys(prefix, cancellationToken);
         if (keys.Count == 0)
             return;
@@ -299,3 +466,13 @@ public sealed class CosReleasePublisher
         throw new InvalidOperationException($"Upload failed for {key}: {last?.Message}", last);
     }
 }
+
+// 单个独立可选包的 COS 发布单元。
+public sealed record ModulePublishItem(
+    string ModuleId,
+    string Version,
+    ReleaseManifest Manifest,
+    string LocalManifestPath,
+    IReadOnlyList<ReleaseFileEntry> Upload,
+    IReadOnlyList<ReleaseFileEntry> Delete,
+    Func<string, string> ResolveLocalPath);

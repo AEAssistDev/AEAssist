@@ -30,6 +30,24 @@ public static class ToolPaths
             ? Path.Combine(root, "Output", "Release", "ACR")
             : string.Empty;
 
+    public static string DefaultTimelinesDirectory()
+        => DetectRepoRoot() is { } root
+            ? Path.Combine(root, "acr", "config", "timelines", "_baseline")
+            : string.Empty;
+
+    public static string DefaultTimelineSkillsDirectory()
+        => DetectRepoRoot() is { } root
+            ? Path.Combine(root, "Output", "Release", "TimelineSkills")
+            : string.Empty;
+
+    public static string DefaultModuleDirectory(string moduleId)
+    {
+        var definition = AEAssist4.ReleaseTool.Core.ReleaseModuleCatalog.GetRequired(moduleId);
+        return DetectRepoRoot() is { } root
+            ? Path.GetFullPath(Path.Combine(root, definition.DefaultRelativeSourcePath.Replace('/', Path.DirectorySeparatorChar)))
+            : string.Empty;
+    }
+
     // 版本文件始终在仓库根 `version.json`，由发布工具在成功后自增，并随 git 提交。
     public static string DefaultVersionFile()
         => DetectRepoRoot() is { } root

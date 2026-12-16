@@ -46,11 +46,22 @@ public static partial class ReleaseManifestBuilder
             }
         }
 
-        var total = ossManifest.Files.Count + acrFiles.Count + ossLoaderFiles.Count;
+        var excludedOptionalModules = options.ExcludeOptionalModules
+            ? CollectOptionalModuleIds(ossManifest)
+            : null;
+        var ossFiles = excludedOptionalModules is null
+            ? ossManifest.Files
+            : ossManifest.Files.Where(entry =>
+            {
+                var module = entry.Module ?? ReleasePathRules.InferModule(entry.Path);
+                return module is null || !excludedOptionalModules.Contains(module);
+            }).ToList();
+
+        var total = ossFiles.Count + acrFiles.Count + ossLoaderFiles.Count;
         var completed = 0;
 
-        var files = new List<ReleaseFileEntry>(ossManifest.Files.Count + acrFiles.Count);
-        foreach (var entry in ossManifest.Files)
+        var files = new List<ReleaseFileEntry>(ossFiles.Count + acrFiles.Count);
+        foreach (var entry in ossFiles)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var error = ReleasePathRules.ValidateBundlePath(entry.Path, entry.Module);
@@ -151,7 +162,7 @@ public static partial class ReleaseManifestBuilder
             ContractVersion = ossManifest.ContractVersion,
             MinLoaderVersion = ossManifest.MinLoaderVersion,
             RuntimeIgnoredPaths = ossManifest.RuntimeIgnoredPaths,
-            OptionalModules = ossManifest.OptionalModules,
+            OptionalModules = options.ExcludeOptionalModules ? [] : ossManifest.OptionalModules,
             Loader = loaderPackage,
             ReleaseVersion = options.ReleaseVersion,
             ReleaseId = ReleaseId.Compute(loaderPackage is null ? files : files.Concat(loaderPackage.Files)),
@@ -173,6 +184,191 @@ public static partial class ReleaseManifestBuilder
                 })
                 .ToList(),
         };
+    }
+
+    // 为单个独立可选内容包（timelines / timeline-skills）构建专用的 schema v1 清单。
+    public static ReleaseModuleBuildResult BuildModule(
+        ReleaseModuleBuildOptions options,
+        IProgress<ReleaseBuildProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        var definition = ReleaseModuleCatalog.GetRequired(options.ModuleId);
+        if (!ReleaseVersionRegex().IsMatch(options.ReleaseVersion))
+            throw new InvalidDataException($"release version '{options.ReleaseVersion}' must match [0-9A-Za-z._-]{{1,64}}.");
+
+        var sourceDirectory = Path.GetFullPath(options.SourceDirectory);
+        if (!Directory.Exists(sourceDirectory))
+            throw new DirectoryNotFoundException($"Module '{definition.Id}' source directory not found: {sourceDirectory}");
+
+        var warnings = new List<string>();
+        var collected = definition.Id switch
+        {
+            ReleaseModuleCatalog.TimelinesId => EnumerateTimelinesFiles(sourceDirectory, warnings),
+            ReleaseModuleCatalog.TimelineSkillsId => EnumerateTimelineSkillsFiles(sourceDirectory, options.IncludePdb),
+            _ => throw new InvalidDataException($"Unsupported optional module '{definition.Id}'."),
+        };
+
+        if (collected.Count == 0)
+            throw new InvalidDataException($"Module '{definition.Id}' directory contains no publishable files: {sourceDirectory}");
+
+        var total = collected.Count;
+        var completed = 0;
+        var files = new List<ReleaseFileEntry>(total);
+
+        foreach (var item in collected)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var bundlePath = definition.BundlePrefix + item.RelativePosix;
+            var error = ReleasePathRules.ValidateBundlePath(bundlePath, definition.Id);
+            if (error is not null)
+                throw new InvalidDataException(error);
+
+            var info = new FileInfo(item.FullPath);
+            var sha256 = FileHasher.Sha256Hex(item.FullPath, cancellationToken);
+            files.Add(new ReleaseFileEntry
+            {
+                Path = bundlePath,
+                Module = definition.Id,
+                Size = info.Length,
+                Sha256 = sha256,
+            });
+            progress?.Report(new ReleaseBuildProgress(++completed, total, bundlePath));
+        }
+
+        files.Sort((a, b) => string.CompareOrdinal(a.Path, b.Path));
+        var duplicate = files
+            .GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault(g => g.Count() > 1);
+        if (duplicate is not null)
+            throw new InvalidDataException($"duplicate module manifest path '{duplicate.Key}'.");
+
+        var displayKey = string.IsNullOrWhiteSpace(options.DisplayKey) ? definition.DisplayKey : options.DisplayKey;
+        var defaultSelected = options.DefaultSelected ?? definition.DefaultSelected;
+        var totalBytes = files.Sum(static f => f.Size);
+
+        var manifest = new ReleaseManifest
+        {
+            SchemaVersion = 1,
+            ReleaseVersion = options.ReleaseVersion,
+            ReleaseId = ReleaseId.Compute(files),
+            RuntimeIgnoredPaths = ["Log/", "OnlineData/", "CombatRoutine/", "ACR/"],
+            OptionalModules =
+            [
+                new ReleaseOptionalModule
+                {
+                    Id = definition.Id,
+                    DisplayKey = displayKey,
+                    DefaultSelected = defaultSelected,
+                    FileCount = files.Count,
+                    SizeBytes = totalBytes,
+                },
+            ],
+            Loader = null,
+            Files = files,
+        };
+
+        return new ReleaseModuleBuildResult
+        {
+            ModuleId = definition.Id,
+            Manifest = manifest,
+            SourceDirectory = sourceDirectory,
+            Warnings = warnings,
+        };
+    }
+
+    private static HashSet<string> CollectOptionalModuleIds(ReleaseManifest ossManifest)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var module in ossManifest.OptionalModules ?? [])
+        {
+            if (ReleaseModuleCatalog.IsValidModuleId(module.Id))
+                ids.Add(module.Id);
+        }
+
+        foreach (var known in ReleaseModuleCatalog.All)
+            ids.Add(known.Id);
+
+        return ids;
+    }
+
+    private static List<ModuleSourceFile> EnumerateTimelinesFiles(string sourceDirectory, List<string> warnings)
+    {
+        var repoJson = Path.Combine(sourceDirectory, "timeline-repo.json");
+        if (!File.Exists(repoJson))
+            throw new FileNotFoundException($"Official baseline timeline manifest missing: {repoJson}", repoJson);
+
+        var encountersDir = Path.Combine(sourceDirectory, "encounters");
+        if (!Directory.Exists(encountersDir))
+            throw new DirectoryNotFoundException($"Official baseline encounters directory missing: {encountersDir}");
+
+        var encounterCount = Directory.EnumerateFiles(encountersDir, "*.encounter.json", SearchOption.AllDirectories).Count();
+        if (encounterCount < 1)
+            throw new InvalidDataException($"Official baseline timeline repository has no *.encounter.json files under {encountersDir}.");
+
+        var result = new List<ModuleSourceFile>
+        {
+            new("timeline-repo.json", repoJson),
+        };
+
+        foreach (var file in Directory.EnumerateFiles(encountersDir, "*", SearchOption.AllDirectories).OrderBy(static f => f, StringComparer.Ordinal))
+        {
+            var rel = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
+            result.Add(new ModuleSourceFile(rel, file));
+        }
+
+        var jobsDir = Path.Combine(sourceDirectory, "jobs");
+        var jobCount = 0;
+        if (Directory.Exists(jobsDir))
+        {
+            foreach (var file in Directory.EnumerateFiles(jobsDir, "*", SearchOption.AllDirectories).OrderBy(static f => f, StringComparer.Ordinal))
+            {
+                var rel = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
+                result.Add(new ModuleSourceFile(rel, file));
+                if (file.EndsWith(".job.json", StringComparison.OrdinalIgnoreCase))
+                    jobCount++;
+            }
+        }
+
+        if (jobCount < 1)
+            warnings.Add("Official baseline timeline repository ships encounters only (no *.job.json under jobs/).");
+
+        return result;
+    }
+
+    private static List<ModuleSourceFile> EnumerateTimelineSkillsFiles(string sourceDirectory, bool includePdb)
+    {
+        var openStudio = Path.Combine(sourceDirectory, "open-studio.bat");
+        var cliDll = Path.Combine(sourceDirectory, "cli", "AEAssist4.Timeline.Validator.dll");
+        if (!File.Exists(openStudio) || !File.Exists(cliDll))
+        {
+            throw new InvalidDataException(
+                $"TimelineSkills output is incomplete under '{sourceDirectory}'. Run tools/package-timeline-skills.ps1 first.");
+        }
+
+        var result = new List<ModuleSourceFile>();
+        foreach (var file in Directory.EnumerateFiles(sourceDirectory, "*", SearchOption.AllDirectories).OrderBy(static f => f, StringComparer.Ordinal))
+        {
+            var rel = Path.GetRelativePath(sourceDirectory, file).Replace('\\', '/');
+            var segments = rel.Split('/');
+            if (segments.Any(static s => string.Equals(s, "Log", StringComparison.OrdinalIgnoreCase)))
+                continue;
+
+            var ext = Path.GetExtension(file);
+            if (ext.Equals(".log", StringComparison.OrdinalIgnoreCase)
+                || ext.Equals(".xml", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!includePdb && ext.Equals(".pdb", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            result.Add(new ModuleSourceFile(rel, file));
+        }
+
+        return result;
     }
 
     private static List<AcrFile> EnumerateAcrFiles(
@@ -260,4 +456,6 @@ public static partial class ReleaseManifestBuilder
     private static partial Regex ReleaseVersionRegex();
 
     private readonly record struct AcrFile(string PackageName, string BundlePath, string FullPath, long Size);
+
+    private readonly record struct ModuleSourceFile(string RelativePosix, string FullPath);
 }

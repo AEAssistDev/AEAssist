@@ -38,6 +38,7 @@ internal sealed class RuntimeUpdateService : IDisposable
     private readonly CancellationTokenSource _shutdown = new();
     private readonly SemaphoreSlim _workflowGate = new(1, 1);
     private readonly ConcurrentDictionary<string, CachedManifest> _manifestCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, UpdateManifest> _moduleManifestCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _snapshotSync = new();
 
     private UpdateSnapshot _snapshot;
@@ -559,7 +560,10 @@ internal sealed class RuntimeUpdateService : IDisposable
         }
 
         if (clearCache)
+        {
             _manifestCache.Clear();
+            _moduleManifestCache.Clear();
+        }
 
         if (!_config.AutoUpdate)
         {
@@ -618,6 +622,9 @@ internal sealed class RuntimeUpdateService : IDisposable
             .FirstOrDefault(m => string.Equals(m.Id, moduleId, StringComparison.OrdinalIgnoreCase));
         if (fromSnapshot is not null)
             return Localization.Get(fromSnapshot.DisplayKey);
+
+        if (_catalog is not null && _catalog.TryGetModule(moduleId, out var catalogModule) && catalogModule is not null)
+            return Localization.Get(catalogModule.DisplayKey);
 
         if (_selectedVersion is not null && _manifestCache.TryGetValue(_selectedVersion, out var cached))
         {
@@ -825,6 +832,10 @@ internal sealed class RuntimeUpdateService : IDisposable
             if (_disposed || Volatile.Read(ref _activeOperationId) != opId)
                 return;
 
+            await PreloadIndependentModuleManifestsAsync(opId, indexUri, catalog, cancellationToken).ConfigureAwait(false);
+            if (_disposed || Volatile.Read(ref _activeOperationId) != opId)
+                return;
+
             await TryAutoUpdateLoaderAsync(opId, indexUri, catalog.Latest, latestCached, layout, cancellationToken).ConfigureAwait(false);
             if (_disposed || Volatile.Read(ref _activeOperationId) != opId)
                 return;
@@ -965,7 +976,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 return;
             }
 
-            var plan = UpdatePlanner.CreateCorePlan(cached.Manifest, layout, state);
+            var plan = UpdatePlanner.CreateCorePlan(cached.Manifest, layout, state, GetCatalogModuleIds());
             plan.ManifestETag = cached.ETag;
 
             foreach (var skipped in plan.SkippedExternalAcrPackages)
@@ -1101,14 +1112,32 @@ internal sealed class RuntimeUpdateService : IDisposable
             if (state.PendingModuleApply is not null)
                 _installer.RollbackModule(state, layout);
 
-            var cached = await EnsureManifestAsync(indexUri, version, cancellationToken).ConfigureAwait(false);
-            var moduleEntry = cached.Manifest.OptionalModules?
-                .FirstOrDefault(entry => string.Equals(entry.Id, moduleId, StringComparison.OrdinalIgnoreCase));
-            var displayName = moduleEntry is not null ? Localization.Get(moduleEntry.DisplayKey) : moduleId;
+            UpdateManifest targetManifest;
+            string targetVersion;
+            string displayName;
+            Uri fileBaseUri;
+
+            if (_catalog is not null && _catalog.TryGetModule(moduleId, out var catalogModule) && catalogModule is not null)
+            {
+                targetManifest = await EnsureModuleManifestAsync(indexUri, catalogModule, cancellationToken).ConfigureAwait(false);
+                targetVersion = catalogModule.Version;
+                displayName = Localization.Get(catalogModule.DisplayKey);
+                fileBaseUri = BuildModuleFileBaseUri(indexUri, catalogModule.Id, catalogModule.Version);
+            }
+            else
+            {
+                var cached = await EnsureManifestAsync(indexUri, version, cancellationToken).ConfigureAwait(false);
+                var moduleEntry = cached.Manifest.OptionalModules?
+                    .FirstOrDefault(entry => string.Equals(entry.Id, moduleId, StringComparison.OrdinalIgnoreCase));
+                targetManifest = cached.Manifest;
+                targetVersion = version;
+                displayName = moduleEntry is not null ? Localization.Get(moduleEntry.DisplayKey) : moduleId;
+                fileBaseUri = new Uri(new Uri(indexUri, "./"), version + "/");
+            }
 
             var plan = uninstall
-                ? UpdatePlanner.CreateOptionalModuleUninstallPlan(cached.Manifest, layout, state, moduleId)
-                : UpdatePlanner.CreateOptionalModulePlan(cached.Manifest, layout, state, moduleId);
+                ? UpdatePlanner.CreateOptionalModuleUninstallPlan(targetManifest, layout, state, moduleId)
+                : UpdatePlanner.CreateOptionalModulePlan(targetManifest, layout, state, moduleId);
 
             if (plan.IsEmpty)
             {
@@ -1120,7 +1149,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 }
                 else
                 {
-                    EnsureOptionalModuleMetadata(state, moduleId, version);
+                    EnsureOptionalModuleMetadata(state, moduleId, targetVersion);
                     notice = string.Format(Localization.Get("updater.notice.moduleUpToDate"), displayName);
                 }
 
@@ -1157,9 +1186,8 @@ internal sealed class RuntimeUpdateService : IDisposable
             _updateLog.Info(
                 uninstall
                     ? $"Uninstalling optional module '{moduleId}': {plan.StaleManagedFiles.Count} file(s)."
-                    : $"Updating optional module '{moduleId}' ({version}): {plan.ToDownload.Count} download(s), {plan.StaleManagedFiles.Count} stale file(s), {plan.DownloadBytes} byte(s).");
+                    : $"Updating optional module '{moduleId}' ({targetVersion}): {plan.ToDownload.Count} download(s), {plan.StaleManagedFiles.Count} stale file(s), {plan.DownloadBytes} byte(s).");
 
-            var fileBaseUri = new Uri(new Uri(indexUri, "./"), version + "/");
             var progress = new SyncProgress<UpdateProgress>(p => OnOperationProgress(opId, moduleId, displayName, p));
             var result = await _installer
                 .ApplyAsync(plan, state, _config, fileBaseUri, progress, cancellationToken)
@@ -1176,7 +1204,7 @@ internal sealed class RuntimeUpdateService : IDisposable
                 _activeOperation = null;
                 _statusNotice = uninstall
                     ? string.Format(Localization.Get("updater.notice.moduleUninstalled"), displayName)
-                    : string.Format(Localization.Get("updater.notice.moduleUpdated"), displayName, version);
+                    : string.Format(Localization.Get("updater.notice.moduleUpdated"), displayName, targetVersion);
             }
             PublishReady(layout, expectedOpId: opId);
         }
@@ -1224,7 +1252,7 @@ internal sealed class RuntimeUpdateService : IDisposable
             var fileBaseUri = new Uri(new Uri(indexUri, "./"), version + "/");
             var updatedCount = 0;
 
-            var corePlan = UpdatePlanner.CreateCorePlan(cached.Manifest, layout, state);
+            var corePlan = UpdatePlanner.CreateCorePlan(cached.Manifest, layout, state, GetCatalogModuleIds());
             corePlan.ManifestETag = cached.ETag;
             var coreBlockedByLoader = !corePlan.IsEmpty && cached.RequiresNewerLoader;
 
@@ -1271,14 +1299,39 @@ internal sealed class RuntimeUpdateService : IDisposable
                 updatedCount++;
             }
 
-            var inspection = UpdatePlanner.Inspect(cached.Manifest, layout, state, _installedVersion, _coreAppliedInSession);
+            var updatedIndependentDistinct = false;
+            if (_catalog is not null)
+            {
+                foreach (var catMod in _catalog.Modules)
+                    await EnsureModuleManifestAsync(indexUri, catMod, cancellationToken).ConfigureAwait(false);
+            }
+
+            var independentSources = CollectIndependentModuleSources(_catalog);
+            var inspection = UpdatePlanner.Inspect(cached.Manifest, layout, state, _installedVersion, _coreAppliedInSession, independentSources);
             foreach (var mod in inspection.OptionalModules)
             {
                 if (mod.State is not (OptionalModuleState.UpdateAvailable or OptionalModuleState.NeedsRepair))
                     continue;
 
                 cancellationToken.ThrowIfCancellationRequested();
-                var modPlan = UpdatePlanner.CreateOptionalModulePlan(cached.Manifest, layout, state, mod.Id);
+                UpdateManifest modSourceManifest;
+                Uri modFileBaseUri;
+                string modTargetVersion;
+
+                if (_catalog is not null && _catalog.TryGetModule(mod.Id, out var catMod) && catMod is not null)
+                {
+                    modSourceManifest = await EnsureModuleManifestAsync(indexUri, catMod, cancellationToken).ConfigureAwait(false);
+                    modFileBaseUri = BuildModuleFileBaseUri(indexUri, catMod.Id, catMod.Version);
+                    modTargetVersion = catMod.Version;
+                }
+                else
+                {
+                    modSourceManifest = cached.Manifest;
+                    modFileBaseUri = fileBaseUri;
+                    modTargetVersion = version;
+                }
+
+                var modPlan = UpdatePlanner.CreateOptionalModulePlan(modSourceManifest, layout, state, mod.Id);
                 if (modPlan.IsEmpty)
                     continue;
 
@@ -1302,7 +1355,9 @@ internal sealed class RuntimeUpdateService : IDisposable
                 PublishReady(layout, expectedOpId: opId);
 
                 var modProgress = new SyncProgress<UpdateProgress>(p => OnOperationProgress(opId, mod.Id, modName, p));
-                await _installer.ApplyAsync(modPlan, state, _config, fileBaseUri, modProgress, cancellationToken).ConfigureAwait(false);
+                await _installer.ApplyAsync(modPlan, state, _config, modFileBaseUri, modProgress, cancellationToken).ConfigureAwait(false);
+                if (!string.Equals(modTargetVersion, version, StringComparison.Ordinal))
+                    updatedIndependentDistinct = true;
                 updatedCount++;
             }
 
@@ -1324,11 +1379,15 @@ internal sealed class RuntimeUpdateService : IDisposable
                         $"{string.Format(Localization.Get("updater.notice.optionalUpdatedCoreBlocked"), updatedCount)} " +
                         $"{BuildLoaderReloadRequiredError(cached.RequiredLoaderVersion)}";
                 }
+                else if (updatedCount > 0)
+                {
+                    _statusNotice = updatedIndependentDistinct
+                        ? Localization.Get("updater.notice.allUpdatedIndependent")
+                        : string.Format(Localization.Get("updater.notice.allUpdated"), version);
+                }
                 else
                 {
-                    _statusNotice = updatedCount > 0
-                        ? string.Format(Localization.Get("updater.notice.allUpdated"), version)
-                        : Localization.Get("updater.notice.coreUpToDate");
+                    _statusNotice = Localization.Get("updater.notice.coreUpToDate");
                 }
             }
             PublishReady(layout, expectedOpId: opId);
@@ -1714,6 +1773,84 @@ internal sealed class RuntimeUpdateService : IDisposable
         return true;
     }
 
+    private async Task PreloadIndependentModuleManifestsAsync(
+        long opId,
+        Uri indexUri,
+        UpdateVersionCatalog catalog,
+        CancellationToken cancellationToken)
+    {
+        foreach (var moduleInfo in catalog.Modules)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                await EnsureModuleManifestAsync(indexUri, moduleInfo, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (!_disposed && Volatile.Read(ref _activeOperationId) == opId)
+            {
+                _updateLog.Error($"Failed to load independent module manifest '{moduleInfo.Id}@{moduleInfo.Version}': {ex.Message}");
+                lock (_snapshotSync)
+                {
+                    if (!_disposed && Volatile.Read(ref _activeOperationId) == opId && string.IsNullOrWhiteSpace(_errorMessage))
+                        _errorMessage = ex.Message;
+                }
+            }
+        }
+    }
+
+    private async Task<UpdateManifest> EnsureModuleManifestAsync(
+        Uri indexUri,
+        UpdateCatalogModuleInfo moduleInfo,
+        CancellationToken cancellationToken)
+    {
+        var cacheKey = $"{moduleInfo.Id}@{moduleInfo.Version}";
+        if (_moduleManifestCache.TryGetValue(cacheKey, out var cached))
+            return cached;
+
+        var manifestUri = BuildModuleManifestUri(indexUri, moduleInfo.Id, moduleInfo.Version);
+        var fetch = await _client.GetManifestAsync(manifestUri, null, cancellationToken).ConfigureAwait(false);
+        if (fetch.Body is null)
+            throw new UpdateException($"Module '{moduleInfo.Id}' manifest response did not include a body.");
+
+        if (!UpdateManifestParser.TryParse(fetch.Body, out var manifest, out var manifestError) || manifest is null)
+            throw new UpdateException(manifestError ?? $"Invalid module '{moduleInfo.Id}' manifest.");
+
+        if (!UpdateManifestParser.TryValidateIndependentModule(manifest, moduleInfo.Id, moduleInfo.Version, out var scopeError))
+            throw new UpdateException(scopeError ?? $"Invalid module '{moduleInfo.Id}' scope.");
+
+        _moduleManifestCache[cacheKey] = manifest;
+        return manifest;
+    }
+
+    private IReadOnlyList<UpdateIndependentModuleSource> CollectIndependentModuleSources(UpdateVersionCatalog? catalog)
+    {
+        if (catalog is null || catalog.Modules.Count == 0)
+            return [];
+
+        var list = new List<UpdateIndependentModuleSource>(catalog.Modules.Count);
+        foreach (var moduleInfo in catalog.Modules)
+        {
+            var cacheKey = $"{moduleInfo.Id}@{moduleInfo.Version}";
+            if (_moduleManifestCache.TryGetValue(cacheKey, out var manifest))
+                list.Add(new UpdateIndependentModuleSource(moduleInfo, manifest));
+        }
+
+        return list;
+    }
+
+    private IEnumerable<string>? GetCatalogModuleIds()
+        => _catalog?.Modules.Select(static module => module.Id);
+
+    private static Uri BuildModuleManifestUri(Uri indexUri, string moduleId, string version)
+        => new(new Uri(indexUri, "./"), $"modules/{moduleId}/{version}/manifest.json");
+
+    private static Uri BuildModuleFileBaseUri(Uri indexUri, string moduleId, string version)
+        => new(new Uri(indexUri, "./"), $"modules/{moduleId}/{version}/");
+
     private async Task<CachedManifest> EnsureManifestAsync(Uri indexUri, string version, CancellationToken cancellationToken)
     {
         if (_manifestCache.TryGetValue(version, out var cached))
@@ -1789,11 +1926,12 @@ internal sealed class RuntimeUpdateService : IDisposable
             return;
         }
 
-        var plan = UpdatePlanner.CreateCorePlan(cached.Manifest, layout, state);
+        var extraIds = GetCatalogModuleIds();
+        var plan = UpdatePlanner.CreateCorePlan(cached.Manifest, layout, state, extraIds);
         foreach (var pair in plan.LocalFiles)
             state.LocalFiles[pair.Key] = pair.Value;
 
-        var optionalIds = UpdatePathRules.CollectOptionalModuleIds(cached.Manifest, state);
+        var optionalIds = UpdatePathRules.CollectOptionalModuleIds(cached.Manifest, state, extraIds);
 
         var nextManaged = state.ManagedFiles
             .Where(path =>
@@ -1965,7 +2103,8 @@ internal sealed class RuntimeUpdateService : IDisposable
                 layout,
                 state,
                 installedVersion,
-                coreAppliedInSession);
+                coreAppliedInSession,
+                CollectIndependentModuleSources(catalog));
             coreStatus = inspection.Core;
             optionalStatuses = inspection.OptionalModules;
             requiresReloadForSelectedCore = cached.RequiresNewerLoader;

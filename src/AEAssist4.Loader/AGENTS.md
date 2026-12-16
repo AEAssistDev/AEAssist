@@ -28,7 +28,7 @@ Dalamud 插件入口，对 `AEAssist4` 零编译期依赖，以纯反射将 Core
 
 ## 运行时自动更新（`Updater/`）
 
-- 版本索引默认取 COS `.../AEAssist4/Release/versions.json`，契约见 [auto-update-manifest-v1.md](../../docs/contracts/auto-update-manifest-v1.md)，流程见 [runtime-auto-update.md](../../docs/runtime-auto-update.md)。
+- 版本索引默认取 COS `.../AEAssist4/Release/versions.json`，契约见 [auto-update-manifest-v1.md](../../docs/contracts/auto-update-manifest-v1.md)，流程见 [runtime-auto-update.md](../../docs/runtime-auto-update.md)。可选包优先走 `versions.json → modules.<id>` 独立频道（`modules/<id>/<version>/manifest.json`），缺省时回退到所选 Core 清单内的 `optionalModules`。
 - 启动先读索引与目标清单并停在管理窗口（默认选 `latest`，`selectedVersion` 记上次选择；不自动跳过窗口）；先自动执行只升不降的 `LoaderSelfUpdater`（Windows 占用走 `*.loader-old-*` 改名旁路），用户可在面板独立安装/更新/卸载 Core 与可选包后再确认加载 Core，失败保留窗口。
 - `RuntimeLayout.Resolve` 为运行时根唯一判定点（可写就地更新，否则 `{PluginConfigDir}/Runtime`），Core 固定落 `{运行时根}/Core`；仅替换/删除当前作用域受 `runtime-state.json` 管理的文件，含 `.acr-source.json` 的外部 ACR 整包跳过，官方时间轴只管 `Timelines/_baseline/`。
 - 事务回滚：Core 写 `pendingApply`（备份至 `{ConfigDir}/RuntimeBackup/<releaseId>`，加载确认后清理），可选包写 `pendingModuleApply`（应用后即刻清理），崩溃残留由 `Rollback`/`RollbackModule` 恢复。

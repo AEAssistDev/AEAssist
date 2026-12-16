@@ -1,9 +1,10 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace AEAssist4.ReleaseTool.Core;
 
-// `versions.json`：Loader 的版本目录。保留最近 N 个完整版本，`latest` 始终是最高版本。
+// `versions.json`：Loader 的版本目录。保留最近 N 个完整版本，`latest` 始终是最高版本；`modules` 记录独立发布的可选包频道。
 public sealed class ReleaseVersionIndex
 {
     public int SchemaVersion { get; init; } = 1;
@@ -11,6 +12,9 @@ public sealed class ReleaseVersionIndex
     public string Latest { get; set; } = string.Empty;
 
     public List<ReleaseVersionEntry> Versions { get; set; } = [];
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, ReleaseModuleIndexEntry>? Modules { get; set; }
 
     public void Normalize()
     {
@@ -31,6 +35,56 @@ public sealed class ReleaseVersionIndex
             ReleaseSemanticVersion.Parse(right.Version).CompareTo(ReleaseSemanticVersion.Parse(left.Version)));
         Versions = valid;
         Latest = valid.Count > 0 ? valid[0].Version : string.Empty;
+
+        if (Modules is null || Modules.Count == 0)
+        {
+            Modules = null;
+            return;
+        }
+
+        var validModules = new SortedDictionary<string, ReleaseModuleIndexEntry>(StringComparer.Ordinal);
+        foreach (var pair in Modules)
+        {
+            if (!ReleaseModuleCatalog.IsValidModuleId(pair.Key) || pair.Value is null)
+                continue;
+            if (!ReleaseSemanticVersion.TryParse(pair.Value.Version, out var modVersion))
+                continue;
+            if (string.IsNullOrWhiteSpace(pair.Value.DisplayKey))
+                continue;
+
+            pair.Value.Version = modVersion.ToString();
+            validModules[pair.Key] = pair.Value;
+        }
+
+        Modules = validModules.Count > 0
+            ? new Dictionary<string, ReleaseModuleIndexEntry>(validModules, StringComparer.Ordinal)
+            : null;
+    }
+
+    public bool TryGetModule(string moduleId, out ReleaseModuleIndexEntry? entry)
+    {
+        entry = null;
+        if (Modules is null || string.IsNullOrWhiteSpace(moduleId))
+            return false;
+
+        return Modules.TryGetValue(moduleId, out entry) && entry is not null;
+    }
+
+    public ReleaseModuleIndexEntry UpsertModule(string moduleId, ReleaseModuleIndexEntry entry)
+    {
+        if (!ReleaseModuleCatalog.IsValidModuleId(moduleId))
+            throw new InvalidDataException($"Invalid optional module id '{moduleId}'.");
+        ArgumentNullException.ThrowIfNull(entry);
+        if (!ReleaseSemanticVersion.TryParse(entry.Version, out var version))
+            throw new InvalidDataException($"Invalid module release version '{entry.Version}'.");
+        if (string.IsNullOrWhiteSpace(entry.DisplayKey))
+            throw new InvalidDataException($"Optional module '{moduleId}' is missing displayKey.");
+
+        entry.Version = version.ToString();
+        Modules ??= new Dictionary<string, ReleaseModuleIndexEntry>(StringComparer.Ordinal);
+        Modules[moduleId] = entry;
+        Normalize();
+        return entry;
     }
 
     public ReleaseVersionEntry Upsert(ReleaseVersionEntry entry)
@@ -115,4 +169,22 @@ public sealed class ReleaseVersionEntry
     public int FileCount { get; set; }
 
     public long TotalBytes { get; set; }
+}
+
+// 独立发布可选包在 `versions.json` 的频道记录。
+public sealed class ReleaseModuleIndexEntry
+{
+    public string Version { get; set; } = string.Empty;
+
+    public string ReleaseId { get; set; } = string.Empty;
+
+    public string DisplayKey { get; set; } = string.Empty;
+
+    public bool DefaultSelected { get; set; }
+
+    public DateTimeOffset PublishedAtUtc { get; set; }
+
+    public int FileCount { get; set; }
+
+    public long SizeBytes { get; set; }
 }

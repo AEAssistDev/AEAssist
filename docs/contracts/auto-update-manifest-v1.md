@@ -5,7 +5,8 @@ Loader 与发布工具共用同一份 JSON；本文件是**现行公开契约**�
 ## 位置与传输
 
 - 版本索引：`https://aeassist-4-1257185819.cos.ap-hongkong.myqcloud.com/AEAssist4/Release/versions.json`。
-- 每个版本一个独立前缀：`<prefix>/<version>/`，其中 `<prefix>/<version>/manifest.json` 是该版本的清单，文件 URL = 清单地址所在目录 + `files[].path`。
+- 每个主版本一个独立前缀：`<prefix>/<version>/`，其中 `<prefix>/<version>/manifest.json` 是该版本的清单，文件 URL = 清单地址所在目录 + `files[].path`。
+- 每个独立发布的可选内容包使用单独前缀：`<prefix>/modules/<id>/<version>/`，其中 `<prefix>/modules/<id>/<version>/manifest.json` 是该包的独立清单，文件 URL = 模块清单所在目录 + `files[].path`。
 - 版本号必须是 `major.minor.patch`（`1.0.0`、`1.0.1`），排序按数字段比较。
 - 仅 HTTPS；`path` 以 `/` 分隔，不得以 `/` 开头、不得含 `..`、`:`、`\`、空段。Loader 下载 URL 逐段 URL 编码。
 - `Content-Type` 建议 `application/json`；Loader 接受任意内容类型但限制索引 256 KiB、单版本清单 8 MiB。
@@ -31,7 +32,18 @@ Loader 与发布工具共用同一份 JSON；本文件是**现行公开契约**�
       "fileCount": 494,
       "totalBytes": 149000000
     }
-  ]
+  ],
+  "modules": {
+    "timelines": {
+      "version": "1.0.8",
+      "releaseId": "8f2a1c3d4e5f6a7b",
+      "displayKey": "updater.optional.timelines",
+      "defaultSelected": true,
+      "publishedAtUtc": "2026-12-16T06:30:00Z",
+      "fileCount": 118,
+      "sizeBytes": 4327922
+    }
+  }
 }
 ```
 
@@ -43,8 +55,17 @@ Loader 与发布工具共用同一份 JSON；本文件是**现行公开契约**�
 | `versions[].releaseId` | 否 | 版本内清单的发布标识，仅诊断。 |
 | `versions[].publishedAtUtc` | 否 | ISO-8601 UTC 时间，仅诊断。 |
 | `versions[].fileCount` / `totalBytes` | 否 | 列表展示用；Loader 不以此计算下载量。 |
+| `modules` | 否 | 可选内容包独立频道字典（加法扩展，旧版 Loader 忽略）；键为小写 `[a-z0-9-]` 模块 ID（不可为 `core`/`resources`/`acr`/`loader`）。 |
+| `modules.<id>.version` | 是 | 该可选包当前最新版本号，严格 `major.minor.patch`。 |
+| `modules.<id>.releaseId` | 否 | 内容指纹；内容不变时发布工具跳过上传与递增。 |
+| `modules.<id>.displayKey` | 是 | Loader 文案键，取 `Updater/loader-loc.json`。 |
+| `modules.<id>.defaultSelected` | 否 | 首次安装时的推荐标记。 |
+| `modules.<id>.publishedAtUtc` | 否 | ISO-8601 UTC 时间，仅诊断。 |
+| `modules.<id>.fileCount` / `sizeBytes` | 否 | 列表展示规模；Loader 下载以模块清单内 `files[]` 为准。 |
 
-发布工具滚动保留最近 3 个版本，因此线上 `versions.json` 通常只有 3 项；更旧的版本目录会被删除。
+发布工具滚动保留最近 3 个主版本以及每个独立模块最近的 3 个版本；更旧的版本目录会被删除。
+
+当 `versions.json` 中存在 `modules.<id>` 时，Loader 优先拉取 `<prefix>/modules/<id>/<version>/manifest.json` 巡检与下载该可选包（且要求清单仅含该模块自身文件、不可包含 `loader`）；缺失该键时回退到所选 Core 版本清单内的 `optionalModules`（完全兼容旧版索引）。
 
 ## 版本清单 `manifest.json`
 
@@ -127,10 +148,10 @@ Loader 与发布工具共用同一份 JSON；本文件是**现行公开契约**�
 
 发布工具按以下顺序写 COS，保证任意时刻索引引用的版本都已完整存在：
 
-1. 上传 `<version>/` 下 `files` 中新增/变化的普通对象（4 并发，单个失败重试 3 次）。
-2. 上传 `<version>/manifest.json`。
-3. 上传新的 `versions.json`（原子切换点，已 trim 到最近 3 个版本）。
-4. 删除被 trim 掉的旧版本目录。
-5. 删除本版本目录内不再被清单引用的陈旧文件（`--keep-stale` 可跳过）。
+1. 上传 `<version>/` 下 `files` 中新增/变化的普通对象（4 并发，单个失败重试 3 次）；若本次同步了独立可选包，先上传 `modules/<id>/<modVer>/` 下变更文件与 `modules/<id>/<modVer>/manifest.json`。
+2. 上传 `<version>/manifest.json`（仅独立模块发布时跳过此步）。
+3. 上传新的 `versions.json`（原子切换点，主版本与独立模块均已就绪后才切换索引）。
+4. 删除被 trim 掉的旧主版本目录与旧模块版本目录（各保留最近 3 个）。
+5. 删除本版本目录（及本次发布的模块版本目录）内不再被清单引用的陈旧文件（`--keep-stale` 可跳过）。
 
-Loader 只读 `versions.json` 与选中版本的 `manifest.json`，因此中途失败不会看到半成品版本；已上传但未被索引/清单引用的对象可被下次发布清理。
+Loader 只读 `versions.json`、选中主版本的 `manifest.json` 与 `modules.<id>` 对应的模块清单，因此中途失败不会看到半成品版本；已上传但未被索引/清单引用的对象可被下次发布清理。

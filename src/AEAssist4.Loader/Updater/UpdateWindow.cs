@@ -805,7 +805,24 @@ internal sealed class UpdateWindow
     {
         var size = UpdateManifestParser.FormatSize(module.TotalBytes);
         if (module.State == OptionalModuleState.NotInstalled)
-            return string.Format(_loc.Get("updater.optional.metaNotInstalled"), size, module.TotalFiles);
+        {
+            return !string.IsNullOrWhiteSpace(module.TargetVersion)
+                ? string.Format(_loc.Get("updater.optional.metaNotInstalledVersioned"), module.TargetVersion, size, module.TotalFiles)
+                : string.Format(_loc.Get("updater.optional.metaNotInstalled"), size, module.TotalFiles);
+        }
+
+        if (module.State == OptionalModuleState.UpdateAvailable
+            && !string.IsNullOrWhiteSpace(module.InstalledVersion)
+            && !string.IsNullOrWhiteSpace(module.TargetVersion)
+            && !string.Equals(module.InstalledVersion, module.TargetVersion, StringComparison.Ordinal))
+        {
+            return string.Format(
+                _loc.Get("updater.optional.metaInstalledUpdate"),
+                module.InstalledVersion,
+                module.TargetVersion,
+                size,
+                module.TotalFiles);
+        }
 
         return !string.IsNullOrWhiteSpace(module.InstalledVersion)
             ? string.Format(_loc.Get("updater.optional.metaInstalled"), module.InstalledVersion, size, module.TotalFiles)
