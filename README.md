@@ -97,6 +97,8 @@ dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64 -p:EnableWindowsTarge
 
 时间轴数据不在构建产物内，需从推送版复制 `Timelines/` 到 `Output/Debug/AEAssist4/`，或在插件可选内容页下载官方时间轴数据。
 
+**模拟器一键启动（macOS）**　在仓库根目录执行 `bash scripts/ae-mac-simulator.sh`，脚本自动侦测 XIV on Mac 的 Dalamud 版本，准备 x64 .NET、按 Dalamud 子模块提交编译 cimgui、编译 ACR 与模拟器，并以 Rosetta 启动窗口模式；首次运行需联网下载 .NET、CMake 与 gc-cimgui，之后增量运行。`bash scripts/ae-mac-simulator.sh --rebuild` 强制重编 cimgui 与 ACR。
+
 **已知限制**
 
 - 时间轴 Studio 可在 macOS 原生运行（arm64）：以 `-p:PlatformTarget=AnyCPU` 构建 Validator 后，`dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll studio --timelines-dir <Timelines目录> --acr-dir Output/Debug/ACR`。注意增量构建会保留旧 x64 产物，需 `-t:Rebuild`
