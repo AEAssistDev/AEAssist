@@ -209,9 +209,10 @@ public sealed class CombatScheduler
         IRotationCallbackHost rotation,
         ActionIntent intent,
         FrozenSubmission frozen,
-        bool requiresDeadTarget)
+        bool requiresDeadTarget,
+        bool isFriendlyTarget = false)
     {
-        var result = SubmitCustomHotkeyActionCore(template, ownerSession, epoch, source, frame, rotation, intent, frozen, requiresDeadTarget);
+        var result = SubmitCustomHotkeyActionCore(template, ownerSession, epoch, source, frame, rotation, intent, frozen, requiresDeadTarget, isFriendlyTarget);
         _diagnostics.LogRequestRejected(template.SourceKey, template.ActionKey.Value, result.Outcome, result.Reason, frame.Header.SampledAtMs);
         return result;
     }
@@ -225,14 +226,15 @@ public sealed class CombatScheduler
         IRotationCallbackHost rotation,
         ActionIntent intent,
         FrozenSubmission frozen,
-        bool requiresDeadTarget)
+        bool requiresDeadTarget,
+        bool isFriendlyTarget)
     {
         if (_stopped) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
         if (!ReferenceEquals(rotation, _resolvers.Owner) && _priority.Session != rotation.SessionKey)
             _priority.Session = rotation.SessionKey;
         if (epoch != _epoch)
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
-        return _priority.SubmitCustomAction(template, ownerSession, epoch, source, frame, rotation, intent, frozen, requiresDeadTarget);
+        return _priority.SubmitCustomAction(template, ownerSession, epoch, source, frame, rotation, intent, frozen, requiresDeadTarget, isFriendlyTarget);
     }
 
     internal PriorityRequestResult CancelPriorityRequest(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
@@ -691,7 +693,7 @@ public sealed class CombatScheduler
         }
 
         // High：比常规 resolver 更优先的插队动作（选择时已按窗口过滤）。
-        var high = _priority.Queue.Select(PriorityClass.High, LastWindow, _callbackFrame, castGate);
+        var high = _priority.Queue.Select(PriorityClass.High, LastWindow, _callbackFrame, castGate, host, hostState.NowMs, _actions);
         if (high is not null)
             return new(high.Intent, DecisionSource.HighRequest, high, false);
 
@@ -743,7 +745,7 @@ public sealed class CombatScheduler
         IActionExecutionHost host, IRotationCallbackHost? rotation, CastSubmissionGate castGate, out FrameDecision decision)
     {
         // Forced：外部强制动作，赢过一切（选择时已按窗口过滤）；InterruptPlan 策略下立即打断激活中的 plan。
-        var forced = _priority.Queue.Select(PriorityClass.Forced, LastWindow, _callbackFrame, castGate, host, hostState.NowMs);
+        var forced = _priority.Queue.Select(PriorityClass.Forced, LastWindow, _callbackFrame, castGate, host, hostState.NowMs, _actions);
         if (forced is not null)
         {
             if (forced.Template.InterruptionPolicy == PriorityInterruptionPolicy.InterruptPlan)
@@ -1011,7 +1013,9 @@ public sealed class CombatScheduler
         var castTimeMs = decision.FrozenAction?.ExpectedCastTimeMs;
         if (decision.PrioritySource is not null || castGate.IsRestricted)
             castTimeMs ??= _actions?.GetCastTimeMs(frozen.ActualId);
-        if (castGate.IsRestricted && decision.PrioritySource?.IsCustomHotkey != true && castGate.Blocks(intent.Kind,
+        if (decision.PrioritySource?.IsCustomHotkey == true)
+            castTimeMs ??= decision.PrioritySource.Frozen.ExpectedCastTimeMs;
+        if (castGate.IsRestricted && castGate.Blocks(intent.Kind,
             castTimeMs ?? FrameQuery.Action(_callbackFrame, intent.ActionKey)?.CastTimeMs, intent.ActionKey, frozen.ActualId))
         {
             castDeferred = true;
@@ -1025,8 +1029,11 @@ public sealed class CombatScheduler
             if (rejection != ContractErrorCode.None)
                 return Fail(rejection, intent);
         }
-        // 手动候选在同一调用栈内已实时验证，暂时不可用时选择器会继续看其他动作。
-        var liveError = manual ? ContractErrorCode.None : host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
+        // 手动候选在同一调用栈内已实时验证，暂时不可用时选择器会继续看其他动作；
+        // 自定义热键仍在提交阶段经 ValidateLive 复核（正常通过时不产生冗余诊断副作用）。
+        var liveError = decision.Source == DecisionSource.ManualAction
+            ? ContractErrorCode.None
+            : host.ValidateLive(intent, frozen.ActualId, frozen.Target.Value);
         if (liveError != ContractErrorCode.None)
             return Fail(liveError, intent);
         _submittedThisFrame = true;
