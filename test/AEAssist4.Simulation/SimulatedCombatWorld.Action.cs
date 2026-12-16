@@ -425,7 +425,7 @@ public sealed partial class SimulatedCombatWorld
                 ApplyGaugeEffect(rule.Effect);
         }
 
-        var potency = ResolvePotency(spec, castGauge);
+        var potency = ApplyPositionalEvaluation(actionId, statusTarget, ResolvePotency(spec, castGauge));
         var hits = ResolveHits(spec, castGauge);
         var damageMultiplier = DamageMultiplierFor(statusTarget);
         var guaranteedHit = spec.GuaranteedCriticalDirectHit
