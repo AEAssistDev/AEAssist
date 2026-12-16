@@ -350,6 +350,13 @@ public sealed partial class CombatRoutineService
             return ContractErrorCode.StaleSession;
         if (FrameworkActionDecision.IsTankStance(intent.ActionKey) && _actions.CheckActionChange(actual) != actual)
             return ContractErrorCode.ActionUnavailable;
+        if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
+            && _rotation?.Rotation.ActionCatalog is { } catalog
+            && catalog.TryGetEntry(intent.ActionKey, out var catalogEntry)
+            && catalogEntry.AoeReplacementId != 0
+            && !catalogEntry.HasOffensiveAoe(actual)
+            && catalogEntry.HasOffensiveAoe(_actions.CheckActionChange(actual)))
+            return ContractErrorCode.ActionUnavailable;
         // 窗口已由 CombatScheduler.Submit 判定，此处不重复检查以避免覆盖 plan 第三插物理上限。
         // 道具/药水直接检查背包持有与复唱；缺任一立即失败并由 plan 按跳过处理。
         if (intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion)
