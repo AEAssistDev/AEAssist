@@ -63,9 +63,9 @@ All job timing, burst control, and conditional logic live in `scripts/*.cs` (`IT
 
 ### 3. Update When `.encounter.json` Changes
 
-When the encounter schedule updates (new offsets, added/removed mechanics, updated `phaseGraph`):
-1. Run `audit-mechanics` + `parse-job` / `inspect` to verify every `OnMechanic(...)` binding resolves cleanly against the updated schedule (`TLPL*` diagnostics flag missing `eventId`s or out-of-range `(phaseId, actionId, occurrence)` anchors).
-2. Recompute or auto-sync `encounterHash` in `.job.json` (Studio's `Auto-sync encounterHash` option updates it automatically on Validate/Save, or run `generate-job` to a temp path and copy the updated `encounterHash`).
+When the encounter schedule updates (new offsets, added/removed mechanics, updated `phaseGraph`, or updated encounter sensor `scripts[]`):
+1. Run `sync-encounter` (`SyncEncounterCommand`) against the updated `.encounter.json` to cascade the new `encounterHash` to dependent `.job.json` manifests and run the L1–L3 breakage guard (catches broken `OnMechanic` bindings, missing phases, or invalidated capability/variable references before committing or deploying).
+2. Run `audit-mechanics` + `parse-job` / `inspect` to verify every `OnMechanic(...)` binding resolves cleanly against the updated schedule (`TLPL*` diagnostics flag missing `eventId`s or out-of-range `(phaseId, actionId, occurrence)` anchors; `TLEN*` / `L2-*-ENCOUNTER-VARIABLE*` flag broken encounter sensor variables).
 3. Review `uncoveredEvents` in `inspect` / `parse-job` / HTML Gantt and add `OnMechanic(...)` watches to the corresponding phase script.
 
 ### 4. Re-Verify & Deploy

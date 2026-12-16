@@ -10,6 +10,7 @@ public sealed class CompiledTimelineScript : IDisposable
 {
     private TimelineScriptLoadContext? _alc;
     private ITimelineJobScript[] _scripts;
+    private ITimelineEncounterScript[] _encounterScripts;
     private bool _disposed;
 
     internal CompiledTimelineScript(
@@ -20,15 +21,43 @@ public sealed class CompiledTimelineScript : IDisposable
         IReadOnlyList<TimelineScriptDiagnostic> warnings,
         string cacheDllPath,
         bool fromCache)
+        : this(
+            TimelineScriptKind.Job,
+            alc,
+            scripts,
+            [],
+            metadata,
+            staticMetadata,
+            warnings,
+            cacheDllPath,
+            fromCache)
     {
+    }
+
+    internal CompiledTimelineScript(
+        TimelineScriptKind kind,
+        TimelineScriptLoadContext alc,
+        ITimelineJobScript[] scripts,
+        ITimelineEncounterScript[] encounterScripts,
+        TimelineScriptMetadata metadata,
+        TimelineScriptStaticMetadata staticMetadata,
+        IReadOnlyList<TimelineScriptDiagnostic> warnings,
+        string cacheDllPath,
+        bool fromCache)
+    {
+        Kind = kind;
         _alc = alc;
         _scripts = scripts;
+        _encounterScripts = encounterScripts;
         Metadata = metadata;
         StaticMetadata = staticMetadata;
         Warnings = warnings;
         CacheDllPath = cacheDllPath;
         FromCache = fromCache;
     }
+
+    /// <summary>脚本种类（职业脚本或副本感知脚本）。</summary>
+    public TimelineScriptKind Kind { get; }
 
     /// <summary>脚本元信息（源码哈希、路径与导出类名）。</summary>
     public TimelineScriptMetadata Metadata { get; }
@@ -45,8 +74,11 @@ public sealed class CompiledTimelineScript : IDisposable
     /// <summary>本次装载是否命中了内容哈希磁盘缓存。</summary>
     public bool FromCache { get; }
 
-    /// <summary>已实例化的脚本对象列表（释放后为空）。</summary>
+    /// <summary>已实例化的职业时间轴脚本对象列表（副本脚本或释放后为空）。</summary>
     public IReadOnlyList<ITimelineJobScript> Scripts => _scripts;
+
+    /// <summary>已实例化的副本感知脚本对象列表（职业脚本或释放后为空）。</summary>
+    public IReadOnlyList<ITimelineEncounterScript> EncounterScripts => _encounterScripts;
 
     /// <summary>创建指向底层 <see cref="TimelineScriptLoadContext"/> 的弱引用，供卸载回归验证使用。</summary>
     public WeakReference CreateLoadContextWeakReference() => new(_alc);
@@ -60,6 +92,8 @@ public sealed class CompiledTimelineScript : IDisposable
 
         Array.Clear(_scripts);
         _scripts = [];
+        Array.Clear(_encounterScripts);
+        _encounterScripts = [];
 
         var alc = _alc;
         _alc = null;

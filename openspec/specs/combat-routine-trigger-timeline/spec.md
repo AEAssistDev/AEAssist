@@ -2,18 +2,18 @@
 
 ## Purpose
 
-规定阶段感知职业应对脚本（`ITimelineJobScript`）、确定性静态分析与计划提取（`TimelineScriptPlanExtractor`）、每帧重入的监听调度推进，以及归当次战斗 run 所有的运行期标志与整数状态。
+规定阶段感知职业对策脚本（`ITimelineJobScript`）、确定性静态分析与计划提取（`TimelineScriptPlanExtractor`）、每帧重入的监听调度推进，以及归当次战斗 run 所有的运行期标志与整数状态。
 
 ## Requirements
 
-### Requirement: 职业应对轴采用轻量清单与受控阶段脚本
-职业应对轴 SHALL 以轻量元数据清单（仅声明 `schemaVersion`、`kind`、`id`、`title`、`territoryId`、`acrId`、`encounterId`、`encounterHash` 与非空相对 `.cs` 路径列表 `scripts[]` 等受控顶层字段）关联受控 C# 脚本，并由宿主在可回收隔离上下文中经 `ITimelineJobScript` 装载。脚本 SHALL 仅在 `Configure(ITimelineJobPlan)` 中使用以 `plan` 为根的平坦配置语句声明阶段（`Phases`）、运行期标志/整数（`DeclareFlag`/`DeclareInt`）、阶段爆发窗（`AllowBurstWindow`/`HoldBurstWindow`）与终端动作完整的监听链（`OnMechanic`/`OnPhaseEnter`/`AtPhaseTime`/`OnStatusApplied`/`OnBossCast`/`OnCombatEvent`/`OnPhaseFrame`）。
+### Requirement: 职业对策轴采用轻量清单与受控阶段脚本
+职业对策轴 SHALL 以轻量元数据清单（仅声明 `schemaVersion`、`kind`、`id`、`title`、`territoryId`、`acrId`、`encounterId`、`encounterHash` 与非空相对 `.cs` 路径列表 `scripts[]` 等受控顶层字段）关联受控 C# 脚本，并由宿主在可回收隔离上下文中经 `ITimelineJobScript` 装载。脚本 SHALL 仅在 `Configure(ITimelineJobPlan)` 中使用以 `plan` 为根的平坦配置语句声明阶段（`Phases`）、运行期标志/整数（`DeclareFlag`/`DeclareInt`）、阶段爆发窗（`AllowBurstWindow`/`HoldBurstWindow`）与终端动作完整的监听链（`OnMechanic`/`OnPhaseEnter`/`AtPhaseTime`/`OnStatusApplied`/`OnBossCast`/`OnCombatEvent`/`OnPhaseFrame`）。
 
 `.Run` 与 `.Poll` 传入的回调（`TimelineActionCallback` / `TimelinePollingCallback`）SHALL 仅引用当前编译程序集内的方法组，禁止内联 Lambda 或匿名方法；所有注册与上下文标识符（阶段、事件、命令、参数、设置变更、热键、确认动作键、命名事实、标志与整数名）SHALL 为编译期非空常量字符串。外部 JSON 包含遗留行为树字段、未知顶层字段或违反静态形状/安全规则的脚本时 SHALL 在加载期整份拒绝。
 
 #### Scenario: 未知顶层字段或遗留节点树
 - **WHEN** 外部职业 JSON 包含 `root`、`variables`、`rules`、`mitigationPlan`、`burstPlan`、`schedule` 或未在顶层白名单内的字段
-- **THEN** 文档校验在加载期失败，回退到无职业应对轴，职业循环照常运行
+- **THEN** 文档校验在加载期失败，回退到无职业对策轴，职业循环照常运行
 
 #### Scenario: 脚本形状违规拒绝加载
 - **WHEN** `Configure(ITimelineJobPlan)` 包含条件分支、循环、未终止的监听链、内联 Lambda 或非常量字符串标识符
@@ -44,7 +44,7 @@
 - **THEN** 全部由 `DeclareFlag`/`DeclareInt` 声明的状态回到声明默认值
 
 ### Requirement: 发布时间点原子，失败保留上一份
-计划提取与绑定 SHALL 在加载期一次性完成全部脚本配置干跑、阶段声明校验、`OnMechanic`（按 `eventId`、`(phaseId, eventId)` 或 `(phaseId, actionId, occurrence)`）解析、阶段爆发窗向参考战斗时间的投影以及静态标志/整数声明校验；**全部通过之后**才替换当前生效计划与爆发时段。任一阶段存在错误诊断时 SHALL 保持上一份发布与状态不变，调用方据此把"当前职业应对轴"退回空。
+计划提取与绑定 SHALL 在加载期一次性完成全部脚本配置干跑、阶段声明校验、`OnMechanic`（按 `eventId`、`(phaseId, eventId)` 或 `(phaseId, actionId, occurrence)`）解析、阶段爆发窗向参考战斗时间的投影以及静态标志/整数声明校验；**全部通过之后**才替换当前生效计划与爆发时段。任一阶段存在错误诊断时 SHALL 保持上一份发布与状态不变，调用方据此把"当前职业对策轴"退回空。
 
 #### Scenario: 坏发布之后
 - **WHEN** 一份结构非法的发布（如包含未声明阶段或无法解析的 `OnMechanic`）被拒绝
@@ -92,6 +92,28 @@ run SHALL 在"战斗相关"（`InCombat` 为真，或倒计时进行中）时激
 #### Scenario: 脚本异常触发熔断而不拖垮声明式时间轴
 - **WHEN** 已加载的职业 C# 脚本在回调中连续 3 帧抛出异常
 - **THEN** 宿主记录告警并跳闸停用脚本执行，声明式副本时间轴与 ACR 循环继续正常执行
+
+### Requirement: 副本感知脚本编译提取与帧内求值顺序
+当 `.encounter.json` 声明 `scripts[]` 时，编译器与静态分析器 SHALL 按 `TimelineScriptKind.Encounter` 模式执行：`TimelineScriptCompiler.ComputeSourceHash` 仅在 `Encounter` 模式下追加 `"kind:encounter"` 区分缓存哈希（保持既有 `Job` 源码哈希与 `.meta.json` 不变）；`TimelineScriptSecurityAnalyzer`（`sec-v5`）校验至少存在一个带公共无参构造函数的 `public sealed class` 实现 `ITimelineEncounterScript`；`TimelineScriptShapeAnalyzer`（`shape-v2`）校验 `Configure(ITimelineEncounterPlan)` 平坦流式形状（`TLSC001`）、每条监听链以 `.SetVariable` 或 `.Observe` 收尾（`TLSC002`）、`.Observe` 仅接受同程序集内方法组（`TLSC003`），以及阶段、`DeclareVariable`（含 `defaultValue` 与全部 `allowedValues`）、`DeclareFlag`/`DeclareInt`、`.SetVariable` 与 `ITimelineEncounterContext` 读写标识均为编译期非空常量字符串（`TLSC004`）。
+
+`TimelineEncounterPlanExtractor` SHALL 干跑 `Configure` 并校验 `TLEN001`–`TLEN008`：
+- `TLEN001`：脚本非 `TimelineScriptKind.Encounter`、无实例或 `Configure` 抛出异常；
+- `TLEN002` / `TLEN003`：`Phases(...)` 缺失/为空或含空白/重复阶段 ID；
+- `TLEN004`：阶段 ID 与配套 `schedule.phaseGraph` 不兼容（无 `phaseGraph` 时仅允许 `*`/`global`，有 `phaseGraph` 时须为 `*` 或存在于 `phaseGraph.Phases`）；
+- `TLEN005`：监听 `phaseId` 未在 `Phases(...)` 声明（除非已声明 `*`）、缺失终端动作或触发参数非法（如 `StatusId == 0`、`MinStacks < 1`、`MinRemainingMs < 0`、`CastActionId == 0`、`Occurrence < 0`）；
+- `TLEN006`：状态声明非法（空名称、占用 `EncounterPhaseTracker` 保留前缀 `done_`、跨变量/标志/整数重名、`defaultValue` 或 `allowedValues` 含空白项、或总状态数 `> 256`）；
+- `TLEN007`：直连 `.SetVariable` 或回调传递 `HandlerEffects` 读写未声明的变量、标志或整数；
+- `TLEN008`：直连 `.SetVariable` 或回调传递 `HandlerEffects.VariablesWritten` 写入的值超出对应变量已声明的 `AllowedValues` 离散值域。
+
+在运行时每战斗帧中，宿主 SHALL 按以下帧内顺序推进：先由 `EncounterSensorHost` 基于当前帧 `CombatFrame` 与上一刻阶段快照求值副本感知脚本并产出变量表，随后将变量表（与 `EncounterPhaseTracker` 自动维护的 `done_<phaseId>` 合并，外部显式变量优先）传入 `EncounterPhaseTracker.Tick` 求值 `TimelinePhaseTriggerKind.Variable` 等转移边，最后再由 `TimelineInterpreter` 与 `TimelineScriptHost` 基于更新后的 `TimelinePhaseState` 推进职业对策监听与回调。
+
+#### Scenario: 副本感知脚本违反 TLEN 规则或占用保留前缀
+- **WHEN** 副本感知脚本声明以 `done_` 开头的变量、总状态数超过 256、或通过 `.SetVariable` / `.Observe` 辅助方法写入未声明变量或超出 `AllowedValues` 的值
+- **THEN** `TimelineEncounterPlanExtractor` 产出对应 `TLEN006` / `TLEN007` / `TLEN008` 错误并拒绝生成 `TimelineCompiledEncounterPlan`
+
+#### Scenario: 帧内副本感知变量先于阶段状态机求值
+- **WHEN** 同一战斗帧内副本感知脚本响应当前帧事件或读条并把已声明变量更新为目标值
+- **THEN** `EncounterSensorHost` 在该帧 `EncounterPhaseTracker.Tick` 之前执行，使依赖 `TimelinePhaseTriggerKind.Variable` 的阶段转移在当帧立即生效而不滞后一帧
 
 ### Requirement: 职业策略意图与来源证据可区分
 职业策略中每个针对机制的响应意图 SHALL 可追溯到需求来源、适用职业/场景、依赖的可观测事实、期望行为及证据置信状态；报告 SHALL 标明该意图属于已核实、类别级推断还是逐条复核。历史轴中的旧时间、动作、触发 ID 或阶段归属 SHALL NOT 自动成为现行策略事实。历史轴的需求分类 MAY 先采用已有聚合数据，但无法关联到具体旧轴节点的意图 SHALL 明确标为类别级推断；不得把聚合统计伪装为逐条机制佐证。来源信息缺失或证据相互冲突时，工具 SHALL 将该项标记为待验证，不得以推测值静默生成可发布策略。

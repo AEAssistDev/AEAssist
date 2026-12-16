@@ -37,6 +37,12 @@ public static class TimelineL4Validator
         var metrics = new Dictionary<string, double>(StringComparer.Ordinal);
         var origin = jobOrigin ?? "<l4>";
 
+        var hasEncounterScripts = context.EncounterScriptPaths.Count > 0 || context.ResolvedEncounterScriptSources.Count > 0;
+        if (hasEncounterScripts)
+        {
+            ValidateEncounterScripts(context, "<encounter>", findings, metrics);
+        }
+
         if (context.JobRoot is null || string.IsNullOrWhiteSpace(context.AcrId))
             return (findings, metrics);
 
@@ -495,6 +501,282 @@ public static class TimelineL4Validator
 
             host.EndFrame();
             host.ClearBufferedOutputs();
+        }
+    }
+
+    private static void ValidateEncounterScripts(
+        ParsedValidationContext context,
+        string origin,
+        List<ValidationFinding> findings,
+        Dictionary<string, double> metrics)
+    {
+        var sources = context.ResolvedEncounterScriptSources;
+        if (sources.Count == 0)
+            return;
+
+        string? ownTempCacheDir = null;
+        var cacheDir = context.SharedEncounterScriptCacheDir;
+        if (string.IsNullOrWhiteSpace(cacheDir))
+        {
+            ownTempCacheDir = Path.Combine(Path.GetTempPath(), "ae-l4-enc-cache-" + Guid.NewGuid().ToString("N"));
+            cacheDir = ownTempCacheDir;
+        }
+
+        try
+        {
+            bool compileSuccess;
+            IReadOnlyList<TimelineScriptDiagnostic> compileDiags;
+
+            if (context.EncounterScriptCompileAttempted && context.SharedEncounterScriptCacheDir is not null)
+            {
+                compileDiags = context.EncounterScriptCompileDiagnostics;
+                compileSuccess = context.EncounterScriptCompileSucceeded;
+            }
+            else
+            {
+                var preCompile = TimelineScriptCompiler.CompileOrLoadFromCache(
+                    sources,
+                    cacheDir,
+                    TimelineScriptKind.Encounter,
+                    bypassCache: true);
+                compileDiags = preCompile.Diagnostics;
+                compileSuccess = preCompile.Success && preCompile.Compiled is not null;
+                preCompile.Compiled?.Dispose();
+            }
+
+            EmitL4CompileDiagnostics(compileDiags, findings);
+            if (!compileSuccess)
+                return;
+
+            var alcWeakRef = RunEncounterSyntheticPlaybackAndDispose(
+                sources,
+                cacheDir,
+                context.Schedule,
+                origin,
+                findings,
+                metrics);
+
+            if (alcWeakRef is not null)
+            {
+                for (var attempt = 0; attempt < 12 && alcWeakRef.IsAlive; attempt++)
+                {
+                    GC.Collect();
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect();
+                }
+
+                var unloaded = alcWeakRef.IsAlive ? 0.0 : 1.0;
+                metrics["l4EncounterAlcUnloaded"] = unloaded;
+                metrics["l4AlcUnloaded"] = unloaded;
+                if (alcWeakRef.IsAlive)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L4,
+                        ValidationSeverity.Error,
+                        "L4-ALC-UNLOAD-FAILED",
+                        "Encounter TimelineScriptLoadContext remained alive after Dispose and GC.",
+                        origin));
+                }
+            }
+        }
+        finally
+        {
+            if (ownTempCacheDir is not null && Directory.Exists(ownTempCacheDir))
+            {
+                try { Directory.Delete(ownTempCacheDir, recursive: true); }
+                catch { }
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference? RunEncounterSyntheticPlaybackAndDispose(
+        IReadOnlyList<TimelineScriptSource> sources,
+        string cacheDir,
+        TimelineSchedule? schedule,
+        string origin,
+        List<ValidationFinding> findings,
+        Dictionary<string, double> metrics)
+    {
+        var loadResult = TimelineScriptCompiler.CompileOrLoadFromCache(
+            sources,
+            cacheDir,
+            TimelineScriptKind.Encounter,
+            bypassCache: false);
+        if (!loadResult.Success || loadResult.Compiled is null)
+        {
+            EmitL4CompileDiagnostics(loadResult.Diagnostics, findings);
+            return null;
+        }
+
+        var compiled = loadResult.Compiled;
+        WeakReference alcWeakRef = compiled.CreateLoadContextWeakReference();
+        try
+        {
+            if (compiled.Metadata.ScriptClassNames.Count == 0 || compiled.EncounterScripts.Count == 0)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L4,
+                    ValidationSeverity.Error,
+                    "L4-SCRIPT-MISSING-CLASS",
+                    "Compiled encounter script assembly contains no public sealed ITimelineEncounterScript class.",
+                    origin));
+                return alcWeakRef;
+            }
+
+            var extraction = TimelineEncounterPlanExtractor.Extract(compiled, schedule);
+            if (!extraction.Success || extraction.Plan is null)
+            {
+                foreach (var pd in extraction.Diagnostics)
+                {
+                    if (pd.Severity == TimelinePlanDiagnosticSeverity.Error)
+                    {
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L4,
+                            ValidationSeverity.Error,
+                            pd.Code,
+                            pd.Message,
+                            $"{pd.FilePath}:{Math.Max(1, pd.StartLine)}"));
+                    }
+                }
+                return alcWeakRef;
+            }
+
+            var encounterPlan = extraction.Plan;
+            var hostWarnings = new List<string>();
+            using var host = new EncounterSensorHost(
+                encounterPlan,
+                schedule,
+                logInfo: static _ => { },
+                logWarning: msg => hostWarnings.Add(msg));
+
+            metrics["l4EncounterScriptCount"] = compiled.EncounterScripts.Count;
+
+            var party = new PartyMemberSnapshot[]
+            {
+                new(1, 1, JobId.Bard, 100, 95_000, 100_000, 10_000, 10_000, false) { Role = JobRole.RangedDps, IsTargetable = true },
+                new(2, 2, JobId.Warrior, 100, 72_000, 100_000, 10_000, 10_000, false) { Role = JobRole.Tank, IsTargetable = true },
+                new(3, 3, JobId.WhiteMage, 100, 88_000, 100_000, 10_000, 10_000, false) { Role = JobRole.Healer, IsTargetable = true },
+            };
+            var entities = new EntitySnapshot[]
+            {
+                new(10, 9001, CombatEntityCategory.Hostile, new Vector3(0, 0, 2.5f), 1f, 0f, false, false, null, null, true, true, false, true, 8_500_000, 10_000_000, null, null, 1, true) { IsBoss = true },
+            };
+            var statuses = new StatusSnapshot[]
+            {
+                new(1001, 2, 10, 8_000, 0),
+            };
+
+            var phases = CollectSyntheticEncounterPhases(encounterPlan, schedule);
+            var observeCallbacks = new List<TimelineEncounterSensorCallback>();
+            foreach (var s in encounterPlan.Sensors)
+            {
+                if (s.ObserveCallback is not null)
+                    observeCallbacks.Add(s.ObserveCallback);
+            }
+
+            ExecuteEncounterSyntheticBurst(host, WarmupFrames, phases, party, entities, statuses, observeCallbacks);
+            host.ResetState();
+            hostWarnings.Clear();
+
+            var startTicks = Stopwatch.GetTimestamp();
+            ExecuteEncounterSyntheticBurst(host, MeasuredFrames, phases, party, entities, statuses, observeCallbacks);
+            var elapsedTicks = Stopwatch.GetTimestamp() - startTicks;
+            var avgFrameMs = (elapsedTicks * 1000.0 / Stopwatch.Frequency) / MeasuredFrames;
+            metrics["l4EncounterAvgFrameMs"] = avgFrameMs;
+            if (!metrics.ContainsKey("l4AvgFrameMs"))
+                metrics["l4AvgFrameMs"] = avgFrameMs;
+
+            if (host.IsTripped)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L4,
+                    ValidationSeverity.Error,
+                    "L4-RUNTIME-EXCEPTION",
+                    $"Encounter sensor circuit breaker tripped during synthetic playback: {host.TripReason}.",
+                    origin));
+            }
+
+            foreach (var warn in hostWarnings)
+            {
+                if (warn.Contains(" threw ", StringComparison.Ordinal))
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L4,
+                        ValidationSeverity.Error,
+                        "L4-RUNTIME-EXCEPTION",
+                        warn,
+                        origin));
+                }
+            }
+
+            if (avgFrameMs >= MaxAverageFrameMs)
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L4,
+                    ValidationSeverity.Error,
+                    "L4-FRAME-TIME-EXCEEDED",
+                    $"Average encounter sensor frame time {avgFrameMs:F4}ms exceeds L4 gate (< {MaxAverageFrameMs:F2}ms).",
+                    origin));
+            }
+
+            return alcWeakRef;
+        }
+        finally
+        {
+            compiled.Dispose();
+        }
+    }
+
+    private static string[] CollectSyntheticEncounterPhases(TimelineCompiledEncounterPlan encounterPlan, TimelineSchedule? schedule)
+    {
+        var phases = encounterPlan.DeclaredPhases
+            .Where(static p => !string.IsNullOrWhiteSpace(p) && p != "*")
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (phases.Length > 0)
+            return phases;
+
+        if (schedule?.PhaseGraph is { Phases.Count: > 0 } graph)
+            return graph.Phases.Select(static p => p.Id).ToArray();
+
+        return ["p1"];
+    }
+
+    private static void ExecuteEncounterSyntheticBurst(
+        EncounterSensorHost host,
+        int frameCount,
+        string[] phases,
+        PartyMemberSnapshot[] party,
+        EntitySnapshot[] entities,
+        StatusSnapshot[] statuses,
+        List<TimelineEncounterSensorCallback> observeCallbacks)
+    {
+        var baseFrame = default(CombatFrame) with
+        {
+            Player = new PlayerSnapshot(1, JobId.Bard, 100, Vector3.Zero, 0f, 95_000, 100_000, 10_000, 10_000, CurrentTargetObjectId: 10),
+            CurrentTarget = new CurrentTargetSnapshot(10),
+            Party = party,
+            Entities = entities,
+            Statuses = statuses,
+        };
+
+        for (var i = 0; i < frameCount; i++)
+        {
+            var elapsedMs = i * 100L;
+            var phaseIdx = (i * phases.Length) / Math.Max(1, frameCount);
+            var phaseId = phases[Math.Clamp(phaseIdx, 0, phases.Length - 1)];
+            var phaseState = new TimelinePhaseState(phaseId, elapsedMs, phaseIdx);
+            var frame = baseFrame with
+            {
+                Header = new CombatFrameHeader(10_000 + elapsedMs, 1, 1),
+                Encounter = new EncounterSnapshot(true, elapsedMs, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
+            };
+
+            host.BeginFrame(in frame, phaseState, null);
+            for (var o = 0; o < observeCallbacks.Count; o++)
+                host.InvokeObserve(observeCallbacks[o], in frame);
+            host.EndFrame();
         }
     }
 }

@@ -2,15 +2,15 @@
 
 外部时间轴归宿主管理，由 `RuntimePathLayout.ResolveTimelinesDirectory` 定位：主目录为 `{RuntimeRoot}/Timelines/`（开发布局为 `Output/<Config>/Timelines/`），若主目录与开发同级目录均不存在且旧式 `{pluginConfigDir}/Timelines/` 已存在，则兼容读取该旧目录；新建时间轴默认落入 `{RuntimeRoot}/Timelines/`。`Timelines/` 下按仓库分子目录，官方仓库固定为 `_baseline`，第三方仓库用自己的 id，规范见 [contracts/timeline-repository-v1.md](contracts/timeline-repository-v1.md)。
 
-结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，副本轴 `schedule` 解析器为 `TimelineScheduleReader`，受控脚本编译与静态计划提取归 `AEAssist4.Timeline.Scripting`，宿主运行时由 `EncounterTimelineLoader`、`TimelineSessionCoordinator`、`TimelineScriptHost`、`TimelineInterpreter` 与 `EncounterPhaseTracker` 驱动，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
+结构与字段由共享校验器 `TimelineDocumentValidator`（`src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelineDocumentValidator.cs`）定义，副本轴 `schedule` 解析器为 `TimelineScheduleReader`，受控脚本编译与静态计划提取归 `AEAssist4.Timeline.Scripting`，宿主运行时由 `EncounterTimelineLoader`、`TimelineSessionCoordinator`、`EncounterSensorHost`、`TimelineScriptHost`、`TimelineInterpreter` 与 `EncounterPhaseTracker` 驱动，行为契约见 `openspec/specs/combat-routine-trigger-timeline/spec.md` 与 `combat-routine-encounter-timeline/spec.md`。
 
-文档为统一 schema 4（直切版本，拒绝 v3 及更早版本），分为纯副本轴（`.encounter.json`）与绑定它的受控 C# 职业应对轴（`.job.json` + `.cs` 脚本）。
+文档为统一 schema 4（直切版本，拒绝 v3 及更早版本），分为纯副本轴（`.encounter.json`）与绑定它的受控 C# 职业对策轴（`.job.json` + `.cs` 脚本）。
 
 ## 目录与选中
 
 - 仓库层：`{TimelinesRoot}/<repo>/`，`_baseline` 为官方仓库，第三方仓库用各自 id；目录与清单规则见 [timeline-repository-v1.md](contracts/timeline-repository-v1.md)。
 - 副本轴：`{TimelinesRoot}/<repo>/encounters/{territoryId|default|category}/*.encounter.json`。分类子目录（如 `savage`、`extreme`、`ultimate`）按文件顶层 `territoryId` 自动匹配。
-- 职业应对轴：`{TimelinesRoot}/<repo>/jobs/{territoryId|default|category}/{acrId}/*.job.json`，按 `encounterId` 关联**同仓库**的 `encounters/`，找不到再回退官方 `_baseline/` 与旧式扁平布局，并校验 `encounterHash`（16 位小写 SHA-256）。分类子目录下通过 `.job.json` 或配套 `.encounter.json` 的 `territoryId` 匹配副本区域。
+- 职业对策轴：`{TimelinesRoot}/<repo>/jobs/{territoryId|default|category}/{acrId}/*.job.json`，按 `encounterId` 关联**同仓库**的 `encounters/`，找不到再回退官方 `_baseline/` 与旧式扁平布局，并校验 `encounterHash`（16 位小写 SHA-256）。分类子目录下通过 `.job.json` 或配套 `.encounter.json` 的 `territoryId` 匹配副本区域。
 - 归属由顶层 `acrId` 决定，不依赖文件名；候选展示名官方用文件名、第三方用 `<文件名>@<仓库id>`。同场景多份候选在面板下拉临时选择（不落盘），官方候选排最前。
 - 加载仅发生在换 rotation、换场景或用户切换候选时。副本轴 `schedule`（含脚本投影出的 `ProjectedBurstWindows`）发布为 `ICombatTimeline.Current`，阶段状态机快照发布为 `ICombatTimeline.PhaseState`，ACR 下一帧读取生效。
 
@@ -23,9 +23,10 @@
 | `schemaVersion` | 是 | 必须为 `4` |
 | `kind` | 否 | `"encounter"` |
 | `schedule` | 是 | 副本环境轴（含可选 `phaseGraph` 与 `events`），格式见 [contracts/fight-schedule.md](contracts/fight-schedule.md) |
+| `scripts` | 否 | 可选非空相对路径 `.cs` 副本感知脚本数组（须位于时间轴目录内，禁止 `..` 穿越与重复） |
 | `id` / `title` / `territoryId` / `contentId` / `encounter` / `zone` / `patch` / `layout` / `evidence` / `unresolved` | 否 | 副本元数据与区号匹配字段 |
 
-### 职业应对轴清单（`.job.json`，`kind: "job"`）
+### 职业对策轴清单（`.job.json`，`kind: "job"`）
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
@@ -79,10 +80,34 @@ public interface ITimelineJobScript
 - 回调上下文提供只读帧辅助（`PhaseState`、`Schedule`、`CombatElapsedMs`、`TryGetFact`）与受控读写接口（`GetFlag`/`SetFlag`、`GetInt`/`SetInt`、`InvokeCommand` 3 重载、`ApplyMutation`、`InvokeHotkey`、`HoldBurst`/`ReleaseBurst`、限流 `LogInfo`/`LogWarning`）。
 - `TimelineFrameQuery` 提供零分配只读扩展：`HasPlayerStatus`、`HasPartyStatus`、`HasBossStatus`、`HasTargetableEnemy`、`CountInjuredParty`。
 
+## 可选副本感知脚本契约（`ITimelineEncounterScript`）
+
+`.encounter.json` 可选通过 `scripts[]` 声明至少一个带公共无参构造函数的 `public sealed class` 实现 `ITimelineEncounterScript`（仅编译于 `TimelineScriptKind.Encounter` 模式，严格职业无关，不暴露命令、设置变更、热键、命名事实或爆发控制）：
+
+```csharp
+public interface ITimelineEncounterScript
+{
+    void Configure(ITimelineEncounterPlan plan);
+}
+```
+
+### `ITimelineEncounterPlan`、`ITimelineEncounterSensorBuilder` 与 `ITimelineEncounterContext`
+
+- **状态与阶段声明**：`Phases(params string[] phaseIds)`、`DeclareVariable(string name, string defaultValue, params string[] allowedValues)`（`AllowedValues` 自动包含 `defaultValue` 并保序去重；`done_` 前缀保留给 `EncounterPhaseTracker`，禁止占用；`Variables + Flags + Ints <= 256`）、`DeclareFlag(string name, bool defaultValue = false)`、`DeclareInt(string name, long defaultValue = 0)`。
+- **感知监听链**：`OnPhaseEnter`、`OnBossCast`、`OnStatusApplied`、`OnCombatEvent`、`OnPhaseFrame` 返回 `ITimelineEncounterSensorBuilder`；可附加 `.Note(text)`，并以 `.SetVariable(variableName, value)` 或 `.Observe(TimelineEncounterSensorCallback)` 两种终端动作之一收尾。
+- **运行时上下文（`ITimelineEncounterContext`）**：仅暴露只读 `PhaseState`、`Schedule`、`CombatElapsedMs`，受控状态读写 `GetVariable`/`SetVariable`、`GetFlag`/`SetFlag`、`GetInt`/`SetInt`，以及限流日志 `LogInfo`/`LogWarning`。
+
+### 编译、静态提取（`TLEN001`–`TLEN008`）与独立熔断器
+
+- `TimelineScriptCompiler` 在 `TimelineScriptKind.Encounter` 模式下对源码哈希追加 `"kind:encounter"`（不影响 `Job` 缓存哈希），经 `TimelineScriptSecurityAnalyzer`（`sec-v5`）与 `TimelineScriptShapeAnalyzer`（`shape-v2`，`TLSC001`–`TLSC004`）校验，并由 `TimelineEncounterPlanExtractor` 干跑 `Configure` 校验 `TLEN001`–`TLEN008`：
+  - `TLEN001`–`TLEN005`：脚本种类/实例/`Configure` 异常、`Phases` 非空唯一且与 `schedule.phaseGraph` 兼容、监听阶段与触发参数合法（`StatusId > 0`、`MinStacks >= 1`、`MinRemainingMs >= 0`、`CastActionId > 0`、`Occurrence >= 0`）。
+  - `TLEN006`–`TLEN008`：状态名非空/不重名/禁用 `done_` 前缀/总数 `<= 256`、直连 `.SetVariable` 与传递 `HandlerEffects` 均仅读写已声明状态、且写入变量值必须属于声明时的 `AllowedValues`。
+- **帧内顺序与熔断隔离**：每帧由 `EncounterSensorHost` 先于 `EncounterPhaseTracker.Tick` 求值并产出离散变量，使 `TimelinePhaseTriggerKind.Variable` 在当帧生效；`EncounterSensorHost` 独立持有异常（1 次初始化 / 连续 3 次回调）与耗时（连续 5 帧 `> 1.0ms`）熔断器，跳闸后仅停用副本感知脚本，副本 `TimelineSchedule`、`EncounterPhaseTracker` 与 `TimelineScriptHost` 职业对策脚本照常运行。
+
 ## 编译沙箱、静态形状规则与熔断器
 
 - **安全分析（`TimelineScriptSecurityAnalyzer`，`sec-v5`）**：仅暴露白名单 BCL 与 `Contracts` 引用，禁用 `unsafe`、指针、`DllImport`/`LibraryImport`/`UnmanagedCallersOnly`、`System.IO.*`、`System.Net.*`、`System.Reflection.*`、`System.Threading.*`、`System.Diagnostics.Process`、`System.Runtime.InteropServices.*`、`System.Environment`、`System.AppDomain`、`System.GC` 及 `System.Delegate` 成员。
-- **形状分析（`TimelineScriptShapeAnalyzer`，`shape-v1`）**：
+- **形状分析（`TimelineScriptShapeAnalyzer`，`shape-v2`）**：
   - `TLSC001`：`Configure(ITimelineJobPlan)` 仅允许 `const` 局部变量与以 `plan` 为根的平坦链式配置语句，禁止分支、循环、`try`、Lambda 等控制流。
   - `TLSC002`：所有监听链必须以合法终端动作收尾。
   - `TLSC003`：`.Run(...)` 与 `.Poll(...)` 只接受本编译程序集内的方法组，拒绝 Lambda、匿名方法与显式委托构造。

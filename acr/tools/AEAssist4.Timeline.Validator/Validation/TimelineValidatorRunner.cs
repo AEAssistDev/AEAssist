@@ -146,8 +146,16 @@ public static class TimelineValidatorRunner
                 || requestedLevels.Contains(ValidationLevel.L4)
                 || requestedLevels.Contains(ValidationLevel.L5));
 
+        var needsEncounterScriptCompile = canContinue
+            && context.ResolvedEncounterScriptSources.Count > 0
+            && (requestedLevels.Contains(ValidationLevel.L2)
+                || requestedLevels.Contains(ValidationLevel.L4)
+                || requestedLevels.Contains(ValidationLevel.L5));
+
         string? sharedCacheDir = null;
+        string? sharedEncounterCacheDir = null;
         CompiledTimelineScript? ownedCompiled = null;
+        CompiledTimelineScript? ownedEncounterCompiled = null;
 
         try
         {
@@ -157,6 +165,13 @@ public static class TimelineValidatorRunner
                 context = CompileAndExtractContext(context, sharedCacheDir, request.CompiledScriptOverride);
                 if (request.CompiledScriptOverride is null)
                     ownedCompiled = context.CompiledScript;
+            }
+
+            if (needsEncounterScriptCompile)
+            {
+                sharedEncounterCacheDir = Path.Combine(Path.GetTempPath(), "ae-val-enc-cache-" + Guid.NewGuid().ToString("N"));
+                context = CompileAndExtractEncounterContext(context, sharedEncounterCacheDir);
+                ownedEncounterCompiled = context.CompiledEncounterScript;
             }
 
             TimelinePublication? publication = null;
@@ -238,9 +253,15 @@ public static class TimelineValidatorRunner
         finally
         {
             ownedCompiled?.Dispose();
+            ownedEncounterCompiled?.Dispose();
             if (sharedCacheDir is not null && Directory.Exists(sharedCacheDir))
             {
                 try { Directory.Delete(sharedCacheDir, recursive: true); }
+                catch { }
+            }
+            if (sharedEncounterCacheDir is not null && Directory.Exists(sharedEncounterCacheDir))
+            {
+                try { Directory.Delete(sharedEncounterCacheDir, recursive: true); }
                 catch { }
             }
         }
@@ -334,6 +355,56 @@ public static class TimelineValidatorRunner
             ScriptCompileAttempted = true,
             ScriptCompileSucceeded = true,
             SharedScriptCacheDir = cacheDir,
+        };
+    }
+
+    /// <summary>编译一次副本感知脚本并提取 <see cref="TimelineCompiledEncounterPlan"/>，供跨级别共享。</summary>
+    internal static ParsedValidationContext CompileAndExtractEncounterContext(
+        ParsedValidationContext context,
+        string cacheDir)
+    {
+        if (context.ResolvedEncounterScriptSources.Count == 0)
+        {
+            return context with
+            {
+                EncounterScriptCompileAttempted = true,
+                EncounterScriptCompileSucceeded = false,
+                SharedEncounterScriptCacheDir = cacheDir,
+            };
+        }
+
+        Directory.CreateDirectory(cacheDir);
+        var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(
+            context.ResolvedEncounterScriptSources,
+            cacheDir,
+            TimelineScriptKind.Encounter,
+            bypassCache: false);
+
+        if (!compileResult.Success || compileResult.Compiled is null)
+        {
+            compileResult.Compiled?.Dispose();
+            return context with
+            {
+                CompiledEncounterScript = null,
+                EncounterPlan = null,
+                EncounterScriptCompileDiagnostics = compileResult.Diagnostics,
+                EncounterPlanExtractionDiagnostics = [],
+                EncounterScriptCompileAttempted = true,
+                EncounterScriptCompileSucceeded = false,
+                SharedEncounterScriptCacheDir = cacheDir,
+            };
+        }
+
+        var planExtraction = TimelineEncounterPlanExtractor.Extract(compileResult.Compiled, context.Schedule);
+        return context with
+        {
+            CompiledEncounterScript = compileResult.Compiled,
+            EncounterPlan = planExtraction.Plan,
+            EncounterScriptCompileDiagnostics = compileResult.Diagnostics,
+            EncounterPlanExtractionDiagnostics = planExtraction.Diagnostics,
+            EncounterScriptCompileAttempted = true,
+            EncounterScriptCompileSucceeded = true,
+            SharedEncounterScriptCacheDir = cacheDir,
         };
     }
 

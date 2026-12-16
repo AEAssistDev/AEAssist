@@ -43,6 +43,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     private string? _appliedTimelineOverride;
     private string? _activeTimelineName;
     private TimelineScriptHost? _scriptHost;
+    private EncounterSensorHost? _encounterSensorHost;
     private bool _timelineReloadRequested;
     private string? _activeTimelineFilePath;
     private EncounterTimelineLoadOutcome _lastTimelineOutcome;
@@ -176,8 +177,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
             else if (pendingScriptMount is { } mount && _dispatcher is { } frameworkDispatcher)
             {
                 _scriptCompileCoordinator ??= new AsyncScriptCompileCoordinator(frameworkDispatcher);
-                _scriptCompileCoordinator.Start(mount.Request, (generation, outcome) =>
-                    CompleteAsyncScriptCompile(generation, mount, timeline, outcome));
+                _scriptCompileCoordinator.Start(mount.JobRequest, mount.EncounterRequest, (generation, jobOutcome, encounterOutcome) =>
+                    CompleteAsyncScriptCompile(generation, mount, timeline, jobOutcome, encounterOutcome));
             }
 
             _lastObservedPhaseState = _activeTimeline is null ? default : timeline.PhaseState;
@@ -197,7 +198,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
         // 命名事实由 ACR 在上一帧的 OnUpdate 里写（它在时间轴之后跑），所以这里拿到的是上一帧的值。
         var run = timeline.RunGeneration;
         var scriptHost = _scriptHost;
-        timeline.Tick(frame, active.Rotation.FactSource, scriptHost);
+        var encounterSensorHost = _encounterSensorHost;
+        timeline.Tick(frame, active.Rotation.FactSource, scriptHost, encounterSensorHost);
         _scopeHoldsBurst = timeline.ScopeHoldsBurst;
         if (timeline.RunGeneration != run || timeline.RunGeneration != _lastObservedRunGeneration)
         {
@@ -262,6 +264,8 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 _scriptTripRecorded = true;
             }
         }
+
+        encounterSensorHost?.EndFrame();
     }
 
     public void ResetSession()
@@ -462,15 +466,18 @@ public sealed class TimelineSessionCoordinator : IDisposable
             _activeTimelineName = candidate.Name;
             _lastTimelineDiagnostic = null;
 
-            if (result.PendingScriptCompile is { } pendingRequest)
+            if (result.PendingScriptCompile is not null || result.PendingEncounterScriptCompile is not null)
             {
                 pendingScriptMount = new PendingScriptMount(
                     rotation.SessionKey,
                     territoryId,
                     candidate.Name,
-                    pendingRequest,
+                    _activeTimelineFilePath,
+                    result.PendingScriptCompile,
+                    result.PendingEncounterScriptCompile,
                     external.Schedule,
                     external.ScriptPaths,
+                    external.EncounterScriptPaths,
                     mutationKeys,
                     commandNames,
                     hotkeyKeys,
@@ -478,22 +485,35 @@ public sealed class TimelineSessionCoordinator : IDisposable
                     factNames,
                     commandSpecs);
             }
-            else if (result.CompiledScript is not null || result.ScriptInitFailureReason is not null)
+            else
             {
-                _scriptHost = CreateScriptHost(
-                    external.Schedule,
-                    external.JobPlan,
-                    mutationKeys,
-                    commandNames,
-                    hotkeyKeys,
-                    commandSpecs,
-                    result.CompiledScript,
-                    result.ScriptInitFailureReason);
+                if (result.CompiledScript is not null || result.ScriptInitFailureReason is not null)
+                {
+                    _scriptHost = CreateScriptHost(
+                        external.Schedule,
+                        external.JobPlan,
+                        mutationKeys,
+                        commandNames,
+                        hotkeyKeys,
+                        commandSpecs,
+                        result.CompiledScript,
+                        result.ScriptInitFailureReason);
+                }
+
+                if (result.CompiledEncounterScript is not null || result.EncounterScriptInitFailureReason is not null)
+                {
+                    _encounterSensorHost = CreateEncounterSensorHost(
+                        external.Schedule,
+                        external.EncounterPlan,
+                        result.CompiledEncounterScript,
+                        result.EncounterScriptInitFailureReason);
+                }
             }
             return external;
         }
 
         result.CompiledScript?.Dispose();
+        result.CompiledEncounterScript?.Dispose();
 
         // 静默处理的话：文件写坏、引用写错、schema 版本不对，作者看到的只是"时间轴没生效"。
         // 数据从包里搬出来之后"忘了放"会变成常态，至少要留下一条能查的日志。
@@ -507,9 +527,13 @@ public sealed class TimelineSessionCoordinator : IDisposable
         long generation,
         PendingScriptMount mount,
         TimelineInterpreter timeline,
-        TimelineScriptCompileOutcome outcome)
+        TimelineScriptCompileOutcome? jobOutcome,
+        TimelineScriptCompileOutcome? encounterOutcome)
     {
-        EncounterTimelineLoader.EmitScriptWarnings(outcome.Warnings);
+        if (encounterOutcome is not null)
+            EncounterTimelineLoader.EmitScriptWarnings(encounterOutcome.Warnings);
+        if (jobOutcome is not null)
+            EncounterTimelineLoader.EmitScriptWarnings(jobOutcome.Warnings);
 
         if (_disposed
             || _scriptCompileCoordinator is null
@@ -517,101 +541,157 @@ public sealed class TimelineSessionCoordinator : IDisposable
             || _activeTimeline is null
             || _timelineOwner != mount.SessionKey
             || _lastTerritoryId != mount.TerritoryId
-            || !string.Equals(_activeTimelineFilePath, mount.Request.TimelineFilePath, StringComparison.OrdinalIgnoreCase))
+            || !string.Equals(_activeTimelineFilePath, mount.ActiveTimelineFilePath, StringComparison.OrdinalIgnoreCase))
         {
-            outcome.CompiledScript?.Dispose();
+            jobOutcome?.CompiledScript?.Dispose();
+            encounterOutcome?.CompiledScript?.Dispose();
             return;
         }
 
-        if (outcome.FailureOutcome != EncounterTimelineLoadOutcome.None)
+        if (encounterOutcome is { FailureOutcome: not EncounterTimelineLoadOutcome.None })
         {
-            FailAsyncMount(mount, timeline, outcome.FailureOutcome, outcome.FailureDiagnostic);
+            jobOutcome?.CompiledScript?.Dispose();
+            FailAsyncMount(mount, timeline, encounterOutcome.FailureOutcome, encounterOutcome.FailureDiagnostic);
             return;
         }
 
-        if (outcome.ScriptInitFailureReason is not null)
+        if (jobOutcome is { FailureOutcome: not EncounterTimelineLoadOutcome.None })
         {
-            DisposeTimelineScriptHostOnly();
+            encounterOutcome?.CompiledScript?.Dispose();
+            FailAsyncMount(mount, timeline, jobOutcome.FailureOutcome, jobOutcome.FailureDiagnostic);
+            return;
+        }
+
+        CompiledTimelineScript? compiledEncounterScript = null;
+        TimelineCompiledEncounterPlan? encounterPlan = null;
+        string? encounterInitFailure = null;
+        if (encounterOutcome is not null)
+        {
+            if (encounterOutcome.ScriptInitFailureReason is not null)
+            {
+                encounterInitFailure = encounterOutcome.ScriptInitFailureReason;
+            }
+            else if (encounterOutcome.CompiledScript is { } compiledEncounter)
+            {
+                var encExtraction = TimelineEncounterPlanExtractor.Extract(compiledEncounter, mount.Schedule);
+                EncounterTimelineLoader.EmitPlanWarnings(encExtraction.Diagnostics);
+                if (!encExtraction.Success || encExtraction.Plan is null)
+                {
+                    compiledEncounter.Dispose();
+                    jobOutcome?.CompiledScript?.Dispose();
+                    FailAsyncMount(
+                        mount,
+                        timeline,
+                        EncounterTimelineLoadOutcome.InvalidJson,
+                        EncounterTimelineLoader.FormatPlanDiagnostics(encExtraction.Diagnostics));
+                    return;
+                }
+
+                compiledEncounterScript = compiledEncounter;
+                encounterPlan = encExtraction.Plan;
+            }
+        }
+
+        CompiledTimelineScript? compiledJobScript = null;
+        TimelineCompiledJobPlan? jobPlan = null;
+        string? jobInitFailure = null;
+        if (jobOutcome is not null)
+        {
+            if (jobOutcome.ScriptInitFailureReason is not null)
+            {
+                jobInitFailure = jobOutcome.ScriptInitFailureReason;
+            }
+            else if (jobOutcome.CompiledScript is { } compiledJob)
+            {
+                var extraction = TimelineScriptPlanExtractor.Extract(compiledJob, mount.Schedule);
+                EncounterTimelineLoader.EmitPlanWarnings(extraction.Diagnostics);
+                if (!extraction.Success || extraction.Plan is null)
+                {
+                    compiledJob.Dispose();
+                    compiledEncounterScript?.Dispose();
+                    FailAsyncMount(
+                        mount,
+                        timeline,
+                        EncounterTimelineLoadOutcome.InvalidJson,
+                        EncounterTimelineLoader.FormatPlanDiagnostics(extraction.Diagnostics));
+                    return;
+                }
+
+                if (!EncounterTimelineLoader.ValidateJobPlanReferences(
+                        extraction.Plan,
+                        mount.MutationKeys,
+                        mount.CommandNames,
+                        mount.CommandSpecs,
+                        mount.HotkeyKeys,
+                        mount.ActionKeys,
+                        mount.FactNames,
+                        out var refDiagnostic))
+                {
+                    compiledJob.Dispose();
+                    compiledEncounterScript?.Dispose();
+                    FailAsyncMount(mount, timeline, EncounterTimelineLoadOutcome.InvalidReference, refDiagnostic);
+                    return;
+                }
+
+                compiledJobScript = compiledJob;
+                jobPlan = extraction.Plan;
+            }
+        }
+
+        var updatedSchedule = mount.Schedule is not null && jobPlan is not null && jobPlan.ProjectedBurstWindows.Count > 0
+            ? mount.Schedule.WithBurstWindows(jobPlan.ProjectedBurstWindows)
+            : mount.Schedule;
+
+        var updatedPublication = new TimelinePublication(
+            mount.SessionKey,
+            updatedSchedule,
+            mount.ScriptPaths,
+            jobPlan,
+            compiledJobScript,
+            mount.EncounterScriptPaths,
+            encounterPlan,
+            compiledEncounterScript);
+
+        var rejection = timeline.Publish(updatedPublication, mount.SessionKey);
+        if (rejection != TimelineRejectionReason.None)
+        {
+            compiledJobScript?.Dispose();
+            compiledEncounterScript?.Dispose();
+            FailAsyncMount(
+                mount,
+                timeline,
+                EncounterTimelineLoadOutcome.InvalidReference,
+                $"Runtime rejected timeline: {rejection}");
+            return;
+        }
+
+        _activeTimeline = updatedPublication;
+        _timelineSnapshot?.Set(updatedSchedule);
+        _lastObservedRunGeneration = timeline.RunGeneration;
+        _lastObservedPhaseState = timeline.PhaseState;
+
+        DisposeTimelineScriptHostOnly();
+        if (compiledJobScript is not null || jobInitFailure is not null)
+        {
             _scriptHost = CreateScriptHost(
-                mount.Schedule,
-                jobPlan: null,
+                updatedSchedule,
+                jobPlan,
                 mount.MutationKeys,
                 mount.CommandNames,
                 mount.HotkeyKeys,
                 mount.CommandSpecs,
-                compiledScript: null,
-                initFailureReason: outcome.ScriptInitFailureReason);
-            return;
+                compiledJobScript,
+                jobInitFailure);
         }
 
-        if (outcome.CompiledScript is { } compiledScript)
+        DisposeEncounterSensorHostOnly();
+        if (compiledEncounterScript is not null || encounterInitFailure is not null)
         {
-            var extraction = TimelineScriptPlanExtractor.Extract(compiledScript, mount.Schedule);
-            EncounterTimelineLoader.EmitPlanWarnings(extraction.Diagnostics);
-            if (!extraction.Success || extraction.Plan is null)
-            {
-                compiledScript.Dispose();
-                FailAsyncMount(
-                    mount,
-                    timeline,
-                    EncounterTimelineLoadOutcome.InvalidJson,
-                    EncounterTimelineLoader.FormatPlanDiagnostics(extraction.Diagnostics));
-                return;
-            }
-
-            if (!EncounterTimelineLoader.ValidateJobPlanReferences(
-                    extraction.Plan,
-                    mount.MutationKeys,
-                    mount.CommandNames,
-                    mount.CommandSpecs,
-                    mount.HotkeyKeys,
-                    mount.ActionKeys,
-                    mount.FactNames,
-                    out var refDiagnostic))
-            {
-                compiledScript.Dispose();
-                FailAsyncMount(mount, timeline, EncounterTimelineLoadOutcome.InvalidReference, refDiagnostic);
-                return;
-            }
-
-            var updatedSchedule = mount.Schedule is not null && extraction.Plan.ProjectedBurstWindows.Count > 0
-                ? mount.Schedule.WithBurstWindows(extraction.Plan.ProjectedBurstWindows)
-                : mount.Schedule;
-
-            var updatedPublication = new TimelinePublication(
-                mount.SessionKey,
+            _encounterSensorHost = CreateEncounterSensorHost(
                 updatedSchedule,
-                mount.ScriptPaths,
-                extraction.Plan,
-                compiledScript);
-
-            var rejection = timeline.Publish(updatedPublication, mount.SessionKey);
-            if (rejection != TimelineRejectionReason.None)
-            {
-                compiledScript.Dispose();
-                FailAsyncMount(
-                    mount,
-                    timeline,
-                    EncounterTimelineLoadOutcome.InvalidReference,
-                    $"Runtime rejected timeline: {rejection}");
-                return;
-            }
-
-            _activeTimeline = updatedPublication;
-            _timelineSnapshot?.Set(updatedSchedule);
-            _lastObservedRunGeneration = timeline.RunGeneration;
-            _lastObservedPhaseState = timeline.PhaseState;
-
-            DisposeTimelineScriptHostOnly();
-            _scriptHost = CreateScriptHost(
-                updatedSchedule,
-                extraction.Plan,
-                mount.MutationKeys,
-                mount.CommandNames,
-                mount.HotkeyKeys,
-                mount.CommandSpecs,
-                compiledScript,
-                initFailureReason: null);
+                encounterPlan,
+                compiledEncounterScript,
+                encounterInitFailure);
         }
     }
 
@@ -621,8 +701,9 @@ public sealed class TimelineSessionCoordinator : IDisposable
         EncounterTimelineLoadOutcome failureOutcome,
         string failureDiagnostic)
     {
-        CoreLogger.Warning($"Timeline '{mount.CandidateName}' failed to load ({failureOutcome}): {failureDiagnostic} [{mount.Request.TimelineFilePath}]");
+        CoreLogger.Warning($"Timeline '{mount.CandidateName}' failed to load ({failureOutcome}): {failureDiagnostic} [{mount.ActiveTimelineFilePath}]");
         DisposeTimelineScriptHostOnly();
+        DisposeEncounterSensorHostOnly();
         _timelineHoldsBurst = false;
         _scopeHoldsBurst = false;
         _timelineHoldsInterrupt = false;
@@ -655,6 +736,17 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 hotkeyKeys,
                 commandSpecs: commandSpecs);
 
+    private static EncounterSensorHost CreateEncounterSensorHost(
+        TimelineSchedule? schedule,
+        TimelineCompiledEncounterPlan? encounterPlan,
+        CompiledTimelineScript? compiledEncounterScript,
+        string? initFailureReason)
+        => compiledEncounterScript is not null
+            ? new EncounterSensorHost(compiledEncounterScript, encounterPlan, schedule)
+            : EncounterSensorHost.CreateTripped(
+                initFailureReason ?? "encounter sensor initialization failed",
+                schedule);
+
     // 场景与 acrId 过滤已经由 FindCandidates 做完；这里只处理"仍有多份"：用户选过就用他选的，
     // 没选过（或选的那份在当前场景里不存在）就取排在最前的那份，结果是确定的。
     private TimelineCandidate? PickTimelineCandidate()
@@ -676,6 +768,7 @@ public sealed class TimelineSessionCoordinator : IDisposable
     {
         _scriptCompileCoordinator?.CancelPending();
         DisposeTimelineScriptHostOnly();
+        DisposeEncounterSensorHostOnly();
     }
 
     private void DisposeTimelineScriptHostOnly()
@@ -685,13 +778,23 @@ public sealed class TimelineSessionCoordinator : IDisposable
         host?.Dispose();
     }
 
+    private void DisposeEncounterSensorHostOnly()
+    {
+        var host = _encounterSensorHost;
+        _encounterSensorHost = null;
+        host?.Dispose();
+    }
+
     private sealed record PendingScriptMount(
         PackageSessionKey SessionKey,
         uint TerritoryId,
         string CandidateName,
-        TimelineScriptCompileRequest Request,
+        string ActiveTimelineFilePath,
+        TimelineScriptCompileRequest? JobRequest,
+        TimelineScriptCompileRequest? EncounterRequest,
         TimelineSchedule? Schedule,
         string[]? ScriptPaths,
+        string[]? EncounterScriptPaths,
         HashSet<string> MutationKeys,
         HashSet<string> CommandNames,
         HashSet<string> HotkeyKeys,
@@ -724,8 +827,9 @@ public sealed class TimelineSessionCoordinator : IDisposable
         }
 
         public void Start(
-            TimelineScriptCompileRequest request,
-            Action<long, TimelineScriptCompileOutcome> onCompleted)
+            TimelineScriptCompileRequest? jobRequest,
+            TimelineScriptCompileRequest? encounterRequest,
+            Action<long, TimelineScriptCompileOutcome?, TimelineScriptCompileOutcome?> onCompleted)
         {
             CancelPending();
             if (_disposed)
@@ -741,40 +845,60 @@ public sealed class TimelineSessionCoordinator : IDisposable
                 if (token.IsCancellationRequested)
                     return;
 
-                TimelineScriptCompileOutcome outcome;
-                try
-                {
-                    outcome = EncounterTimelineLoader.CompilePreparedScripts(request, token);
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception ex)
-                {
-                    outcome = new TimelineScriptCompileOutcome(
-                        null,
-                        null,
-                        EncounterTimelineLoadOutcome.InvalidJson,
-                        $"Timeline script compilation failed: {ex.Message}",
-                        []);
-                }
+                TimelineScriptCompileOutcome? encounterOutcome = null;
+                if (encounterRequest is not null)
+                    encounterOutcome = CompileSafely(encounterRequest, token);
 
                 if (token.IsCancellationRequested)
                 {
-                    outcome.CompiledScript?.Dispose();
+                    encounterOutcome?.CompiledScript?.Dispose();
+                    return;
+                }
+
+                TimelineScriptCompileOutcome? jobOutcome = null;
+                if (jobRequest is not null)
+                    jobOutcome = CompileSafely(jobRequest, token);
+
+                if (token.IsCancellationRequested)
+                {
+                    encounterOutcome?.CompiledScript?.Dispose();
+                    jobOutcome?.CompiledScript?.Dispose();
                     return;
                 }
 
                 try
                 {
-                    dispatcher.Post(() => onCompleted(generation, outcome));
+                    dispatcher.Post(() => onCompleted(generation, jobOutcome, encounterOutcome));
                 }
                 catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
                 {
-                    outcome.CompiledScript?.Dispose();
+                    encounterOutcome?.CompiledScript?.Dispose();
+                    jobOutcome?.CompiledScript?.Dispose();
                 }
             }, CancellationToken.None);
+        }
+
+        private static TimelineScriptCompileOutcome? CompileSafely(
+            TimelineScriptCompileRequest request,
+            CancellationToken token)
+        {
+            try
+            {
+                return EncounterTimelineLoader.CompilePreparedScripts(request, token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return new TimelineScriptCompileOutcome(
+                    null,
+                    null,
+                    EncounterTimelineLoadOutcome.InvalidJson,
+                    $"Timeline script compilation failed: {ex.Message}",
+                    []);
+            }
         }
 
         public void Dispose()

@@ -60,18 +60,27 @@ dotnet $CliDll analyze-encounter `
   [--names specs/<category>/<encounter-id>.names.json] `
   --out artifacts/timeline-gen/analysis/<encounter-id>.analysis.json
 
-# 2. YOU write specs/<category>/<encounter-id>.phases.json (schema below)
-#    and, only when a mechanic has no game-data name, <encounter-id>.names.json
+# 2. YOU write either a C# phase spec script specs/<category>/<encounter-id>.phases.cs (preferred)
+#    or JSON specs/<category>/<encounter-id>.phases.json, plus <encounter-id>.names.json when needed
 
 # 3. mechanical compose: split events per fight at each phase boundary, re-anchor offsets
 #    to the new phase, recompose sync points/windows, run L1+L2 before writing
 dotnet $CliDll compose-encounter `
   --analysis artifacts/timeline-gen/analysis/<encounter-id>.analysis.json `
-  --phase-spec specs/<category>/<encounter-id>.phases.json `
+  --phase-script specs/<category>/<encounter-id>.phases.cs `
   --out <encounter-id>.encounter.json
+# Or with JSON spec:
+#   --phase-spec specs/<category>/<encounter-id>.phases.json
 ```
 
 `analyze-encounter` accepts the same sampling options as `generate-encounter` (`--encounter`, `--reports`, `--realm`, `--cache-dir`, `--resample`, `--lumina-json`/`--lumina-dir`, `--credentials`). Cache files require `cacheSchemaVersion >= 2` (which captures the 3rd `Friendlies/Casts` stream filtered to `DefensiveActionCatalog`); pass `--resample` (with valid FFLogs credentials) to re-fetch and upgrade legacy v0/v1 caches. On v2 logs, `compose-encounter` and `generate-encounter` default to `PlayerResponseAnchored` 4-signal distillation (keeping Arm's Length/Surecast knockbacks, Provoke/Shirk tank swaps, mitigated/lethal raidwides & tankbusters, multi-hit bursts collapsed within `<= 2500ms`, tail enrages, and `keepActions[]`) while keeping all events for phase anchors/syncPoints/expectedDurationMs and assigning stable IDs `{phaseId}_{actionId}_{occurrence}`. `--names` takes an optional author-written name override map (`{"11475": "家长会·风", "_source": "evidence"}`) that replaces the `unknown_<hex>` placeholders FFLogs emits for abilities the game's Action sheet does not contain — never invent a name, only fill one you can source from a hand-written timeline, a guide, or the fight's own act structure. It reports `events`, `bosses`, `candidates` and `unresolved` counts; candidates are hints (`boss-hp-depleted`, `ability-cast`, `untargetable`), never a finished phase list.
+
+#### C# Phase Spec DSL (`--phase-script <slug>.phases.cs`)
+
+Prefer `--phase-script <slug>.phases.cs` when authoring complex phase graphs. `PhaseSpecScriptCompiler` compiles scripts implementing `IEncounterPhaseSpecScript` against `EncounterPhaseSpecBuilder` and `TriggerSpec` helpers:
+- `TriggerSpec.Retire(entityDataId, bnpcNameId, hpPercent)` / `TriggerSpec.GuardedRetire(...)`: builds `all(hp-below, targetable-changed:false)` (and optional time gate) with matching actor filters so retirements do not drift or match the wrong actor.
+- `TriggerSpec.PacketWithFallback(packetTrigger, fallbackCastOrEffect)`: wraps packet-only triggers (`headmarker`, `tether`, `map-effect`, `director-update`, `action-timeline`) inside `any(packet, fallback)` to satisfy `L2-PACKET-ONLY-TRIGGER-NO-FALLBACK`.
+- Standard `TriggerSpec` factories cover `CastStart`/`CastFinish`, `Effect`, `StatusGained`/`StatusLost`, `HpBelow`, `ActorSpawn`/`ActorDespawn`, `Targetable`, `VoiceLine`, `Time`, `Variable`, `Any`, and `All`.
 
 Rules for the phase spec you author:
 
@@ -162,6 +171,14 @@ Useful options:
 2. Model boss phase transitions explicitly using `schedule.phaseGraph` (`initialPhaseId`, `phases[]`, `transitions[]`, `syncPoints[]`) instead of flattening conditional phases into fixed timestamps.
 3. Mark potentially skipped tail mechanics with `"skippable": true`.
 4. Never put job-specific actions, `burstWindows`, or mitigation commands into `.encounter.json` — those belong in `.job.json`.
+
+### Optional Encounter Sensor Scripts (`scripts[]`)
+
+When `schedule.phaseGraph` requires `TimelinePhaseTriggerKind.Variable` transitions driven by multi-signal boss/mechanic state, `.encounter.json` may declare an optional relative `scripts[]` array (e.g. `"scripts": ["scripts/EncounterSensor.cs"]`, no `..` traversal) implementing `ITimelineEncounterScript`:
+
+- **Strictly job-agnostic**: `ITimelineEncounterPlan` and `ITimelineEncounterContext` expose only `Phases`, `DeclareVariable(name, defaultValue, params allowedValues)`, `DeclareFlag`, `DeclareInt`, `OnPhaseEnter` / `OnBossCast` / `OnStatusApplied` / `OnCombatEvent` / `OnPhaseFrame`, and terminal `.SetVariable(name, value)` / `.Observe(MethodGroup)` (zero job commands, mutations, hotkeys, or burst controls).
+- **Rules & bounds**: `done_` is reserved by `EncounterPhaseTracker` (`TLEN006`), total `Variables + Flags + Ints <= 256`, all identifiers/values must be compile-time constants (`TLSC004`), and writes must target declared names and `AllowedValues` (`TLEN007`–`TLEN008`).
+- **Runtime isolation**: `EncounterSensorHost` evaluates sensors before `EncounterPhaseTracker.Tick` each frame and uses an independent circuit breaker (tripping disables only sensor script callbacks while `TimelineSchedule` and job scripts continue).
 
 ## Inspect & Verify
 

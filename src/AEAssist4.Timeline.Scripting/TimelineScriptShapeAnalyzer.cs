@@ -44,6 +44,21 @@ public static class TimelineScriptShapeAnalyzer
         nameof(ITimelineCommandConfirmBuilder.Confirm),
     };
 
+    private static readonly HashSet<string> EncounterWatchStarterMethods = new(StringComparer.Ordinal)
+    {
+        nameof(ITimelineEncounterPlan.OnPhaseEnter),
+        nameof(ITimelineEncounterPlan.OnBossCast),
+        nameof(ITimelineEncounterPlan.OnStatusApplied),
+        nameof(ITimelineEncounterPlan.OnCombatEvent),
+        nameof(ITimelineEncounterPlan.OnPhaseFrame),
+    };
+
+    private static readonly HashSet<string> EncounterTerminalMethods = new(StringComparer.Ordinal)
+    {
+        nameof(ITimelineEncounterSensorBuilder.SetVariable),
+        nameof(ITimelineEncounterSensorBuilder.Observe),
+    };
+
     private static readonly HashSet<string> TimelineValueFactoryMethods = new(StringComparer.Ordinal)
     {
         nameof(TimelineValue.FromBool),
@@ -59,6 +74,15 @@ public static class TimelineScriptShapeAnalyzer
         IReadOnlyList<string> scriptClassNames,
         IReadOnlyDictionary<string, string>? fullPathToRelativePath = null,
         CancellationToken cancellationToken = default)
+        => Analyze(compilation, scriptClassNames, TimelineScriptKind.Job, fullPathToRelativePath, cancellationToken);
+
+    /// <summary>按指定脚本种类分析编译单元并输出 <c>TLSC001</c>–<c>TLSC004</c> 诊断及静态形状/副作用元数据。</summary>
+    public static (IReadOnlyList<TimelineScriptDiagnostic> Diagnostics, TimelineScriptStaticMetadata StaticMetadata) Analyze(
+        CSharpCompilation compilation,
+        IReadOnlyList<string> scriptClassNames,
+        TimelineScriptKind kind,
+        IReadOnlyDictionary<string, string>? fullPathToRelativePath = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         ArgumentNullException.ThrowIfNull(scriptClassNames);
@@ -70,7 +94,7 @@ public static class TimelineScriptShapeAnalyzer
         var classMetadataMap = new Dictionary<string, TimelineScriptClassStaticMetadata>(StringComparer.Ordinal);
         var discoveredHandlers = new Dictionary<string, IMethodSymbol>(StringComparer.Ordinal);
 
-        // 1. 全程序集扫描 TLSC003（Run/Poll 方法组）与 TLSC004（全部受控标识符须为编译期非空常量字符串）。
+        // 1. 全程序集扫描 TLSC003（Run/Poll/Observe 方法组）与 TLSC004（全部受控标识符须为编译期非空常量字符串）。
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,6 +108,7 @@ public static class TimelineScriptShapeAnalyzer
                     compilation,
                     semanticModel,
                     invocation,
+                    kind,
                     symbols,
                     discoveredHandlers,
                     diagnostics,
@@ -91,7 +116,7 @@ public static class TimelineScriptShapeAnalyzer
             }
         }
 
-        // 2. 分析每个 ITimelineJobScript 实现类的 Configure(ITimelineJobPlan) 形状（TLSC001/TLSC002）并提取顺序注册范围。
+        // 2. 分析每个脚本实现类的 Configure 形状（TLSC001/TLSC002）并提取顺序注册范围。
         var sortedClassNames = scriptClassNames.Distinct(StringComparer.Ordinal).OrderBy(static c => c, StringComparer.Ordinal).ToArray();
         foreach (var className in sortedClassNames)
         {
@@ -104,6 +129,7 @@ public static class TimelineScriptShapeAnalyzer
                 compilation,
                 typeSymbol,
                 className,
+                kind,
                 symbols,
                 fullPathToRelativePath,
                 diagnostics,
@@ -158,27 +184,38 @@ public static class TimelineScriptShapeAnalyzer
         CSharpCompilation compilation,
         INamedTypeSymbol typeSymbol,
         string className,
+        TimelineScriptKind kind,
         ContractSymbols symbols,
         IReadOnlyDictionary<string, string>? fullPathToRelativePath,
         List<TimelineScriptDiagnostic> diagnostics,
         HashSet<(string FilePath, int Start, string Code)> seenLocations,
         CancellationToken cancellationToken)
     {
+        var targetConfigureMethod = kind == TimelineScriptKind.Encounter
+            ? symbols.EncounterConfigureMethod
+            : symbols.ConfigureMethod;
+        var targetPlanInterface = kind == TimelineScriptKind.Encounter
+            ? symbols.EncounterPlanInterface
+            : symbols.JobPlanInterface;
+        var planDisplayName = kind == TimelineScriptKind.Encounter
+            ? "ITimelineEncounterPlan"
+            : "ITimelineJobPlan";
+
         IMethodSymbol? configureImpl = null;
-        if (symbols.ConfigureMethod is not null)
-            configureImpl = typeSymbol.FindImplementationForInterfaceMember(symbols.ConfigureMethod) as IMethodSymbol;
+        if (targetConfigureMethod is not null)
+            configureImpl = typeSymbol.FindImplementationForInterfaceMember(targetConfigureMethod) as IMethodSymbol;
 
         configureImpl ??= typeSymbol.GetMembers("Configure")
             .OfType<IMethodSymbol>()
             .FirstOrDefault(m => m.Parameters.Length == 1
-                && SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, symbols.JobPlanInterface));
+                && SymbolEqualityComparer.Default.Equals(m.Parameters[0].Type, targetPlanInterface));
 
         if (configureImpl is null || configureImpl.DeclaringSyntaxReferences.Length == 0)
-            return new TimelineScriptClassStaticMetadata(className, null, [], [], [], []);
+            return new TimelineScriptClassStaticMetadata(className, null, [], [], [], [], kind == TimelineScriptKind.Encounter ? [] : null);
 
         var syntaxRef = configureImpl.DeclaringSyntaxReferences[0];
         if (syntaxRef.GetSyntax(cancellationToken) is not MethodDeclarationSyntax methodDecl)
-            return new TimelineScriptClassStaticMetadata(className, null, [], [], [], []);
+            return new TimelineScriptClassStaticMetadata(className, null, [], [], [], [], kind == TimelineScriptKind.Encounter ? [] : null);
 
         var semanticModel = compilation.GetSemanticModel(methodDecl.SyntaxTree);
         var planParamSymbol = configureImpl.Parameters[0];
@@ -188,6 +225,7 @@ public static class TimelineScriptShapeAnalyzer
         var intSpans = new List<TimelineSourceSpan>();
         var burstSpans = new List<TimelineSourceSpan>();
         var registrationSpans = new List<TimelineSourceSpan>();
+        var variableSpans = kind == TimelineScriptKind.Encounter ? new List<TimelineSourceSpan>() : null;
 
         if (methodDecl.ExpressionBody is { } exprBody)
         {
@@ -196,6 +234,8 @@ public static class TimelineScriptShapeAnalyzer
                 exprBody.Expression,
                 semanticModel,
                 planParamSymbol,
+                kind,
+                planDisplayName,
                 symbols,
                 fullPathToRelativePath,
                 ref phasesSpan,
@@ -203,6 +243,7 @@ public static class TimelineScriptShapeAnalyzer
                 intSpans,
                 burstSpans,
                 registrationSpans,
+                variableSpans,
                 diagnostics,
                 seenLocations);
         }
@@ -214,7 +255,7 @@ public static class TimelineScriptShapeAnalyzer
                 switch (stmt)
                 {
                     case LocalDeclarationStatementSyntax localDecl when localDecl.IsConst:
-                        ValidateConstDeclaration(localDecl, semanticModel, diagnostics, seenLocations);
+                        ValidateConstDeclaration(localDecl, planDisplayName, semanticModel, diagnostics, seenLocations);
                         break;
 
                     case ExpressionStatementSyntax exprStmt:
@@ -223,6 +264,8 @@ public static class TimelineScriptShapeAnalyzer
                             exprStmt,
                             semanticModel,
                             planParamSymbol,
+                            kind,
+                            planDisplayName,
                             symbols,
                             fullPathToRelativePath,
                             ref phasesSpan,
@@ -230,6 +273,7 @@ public static class TimelineScriptShapeAnalyzer
                             intSpans,
                             burstSpans,
                             registrationSpans,
+                            variableSpans,
                             diagnostics,
                             seenLocations);
                         break;
@@ -238,7 +282,7 @@ public static class TimelineScriptShapeAnalyzer
                         Report(
                             stmt.GetLocation(),
                             "TLSC001",
-                            "Configure(ITimelineJobPlan) may contain only const local declarations and expression statements rooted on the 'plan' parameter.",
+                            $"Configure({planDisplayName}) may contain only const local declarations and expression statements rooted on the 'plan' parameter.",
                             diagnostics,
                             seenLocations);
                         break;
@@ -252,11 +296,13 @@ public static class TimelineScriptShapeAnalyzer
             flagSpans,
             intSpans,
             burstSpans,
-            registrationSpans);
+            registrationSpans,
+            variableSpans);
     }
 
     private static void ValidateConstDeclaration(
         LocalDeclarationStatementSyntax localDecl,
+        string planDisplayName,
         SemanticModel semanticModel,
         List<TimelineScriptDiagnostic> diagnostics,
         HashSet<(string FilePath, int Start, string Code)> seenLocations)
@@ -273,7 +319,7 @@ public static class TimelineScriptShapeAnalyzer
                     Report(
                         node.GetLocation(),
                         "TLSC001",
-                        "Constant declarations in Configure(ITimelineJobPlan) must not contain invocations, conditionals, or lambdas.",
+                        $"Constant declarations in Configure({planDisplayName}) must not contain invocations, conditionals, or lambdas.",
                         diagnostics,
                         seenLocations);
                     return;
@@ -285,7 +331,7 @@ public static class TimelineScriptShapeAnalyzer
                 Report(
                     variable.Initializer.Value.GetLocation(),
                     "TLSC001",
-                    "Local declarations in Configure(ITimelineJobPlan) must evaluate to compile-time constants.",
+                    $"Local declarations in Configure({planDisplayName}) must evaluate to compile-time constants.",
                     diagnostics,
                     seenLocations);
             }
@@ -297,6 +343,8 @@ public static class TimelineScriptShapeAnalyzer
         SyntaxNode statementNode,
         SemanticModel semanticModel,
         IParameterSymbol planParamSymbol,
+        TimelineScriptKind kind,
+        string planDisplayName,
         ContractSymbols symbols,
         IReadOnlyDictionary<string, string>? fullPathToRelativePath,
         ref TimelineSourceSpan? phasesSpan,
@@ -304,6 +352,7 @@ public static class TimelineScriptShapeAnalyzer
         List<TimelineSourceSpan> intSpans,
         List<TimelineSourceSpan> burstSpans,
         List<TimelineSourceSpan> registrationSpans,
+        List<TimelineSourceSpan>? variableSpans,
         List<TimelineScriptDiagnostic> diagnostics,
         HashSet<(string FilePath, int Start, string Code)> seenLocations)
     {
@@ -324,7 +373,7 @@ public static class TimelineScriptShapeAnalyzer
             Report(
                 expr.GetLocation(),
                 "TLSC001",
-                "Statements in Configure(ITimelineJobPlan) must be fluent call chains rooted directly on the 'plan' parameter.",
+                $"Statements in Configure({planDisplayName}) must be fluent call chains rooted directly on the 'plan' parameter.",
                 diagnostics,
                 seenLocations);
             return;
@@ -336,16 +385,20 @@ public static class TimelineScriptShapeAnalyzer
         for (var i = 0; i < chain.Count; i++)
         {
             var (inv, method) = chain[i];
-            var isRunOrPoll = method is not null
-                && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.WatchBuilderInterface)
-                && method.Name is nameof(ITimelineWatchBuilder.Run) or nameof(ITimelineWatchBuilder.Poll);
+            var isMethodGroupArg = method is not null
+                && ((kind == TimelineScriptKind.Job
+                        && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.WatchBuilderInterface)
+                        && method.Name is nameof(ITimelineWatchBuilder.Run) or nameof(ITimelineWatchBuilder.Poll))
+                    || (kind == TimelineScriptKind.Encounter
+                        && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.EncounterSensorBuilderInterface)
+                        && method.Name == nameof(ITimelineEncounterSensorBuilder.Observe)));
 
             foreach (var arg in inv.ArgumentList.Arguments)
             {
-                if (isRunOrPoll)
-                    continue; // Run/Poll 参数交给 TLSC003 专项校验。
+                if (isMethodGroupArg)
+                    continue; // Run/Poll/Observe 参数交给 TLSC003 专项校验。
 
-                ValidateConfigureArgumentExpression(arg.Expression, semanticModel, symbols, diagnostics, seenLocations);
+                ValidateConfigureArgumentExpression(arg.Expression, planDisplayName, semanticModel, symbols, diagnostics, seenLocations);
             }
         }
 
@@ -358,7 +411,7 @@ public static class TimelineScriptShapeAnalyzer
                 continue;
 
             var invSpan = ToSourceSpan(inv.GetLocation(), fullPathToRelativePath);
-            if (SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.JobPlanInterface))
+            if (kind == TimelineScriptKind.Job && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.JobPlanInterface))
             {
                 switch (method.Name)
                 {
@@ -381,26 +434,68 @@ public static class TimelineScriptShapeAnalyzer
                         break;
                 }
             }
+            else if (kind == TimelineScriptKind.Encounter && SymbolEqualityComparer.Default.Equals(method.ContainingType, symbols.EncounterPlanInterface))
+            {
+                switch (method.Name)
+                {
+                    case nameof(ITimelineEncounterPlan.Phases):
+                        phasesSpan ??= invSpan;
+                        break;
+                    case nameof(ITimelineEncounterPlan.DeclareVariable):
+                        variableSpans?.Add(invSpan);
+                        break;
+                    case nameof(ITimelineEncounterPlan.DeclareFlag):
+                        flagSpans.Add(invSpan);
+                        break;
+                    case nameof(ITimelineEncounterPlan.DeclareInt):
+                        intSpans.Add(invSpan);
+                        break;
+                    default:
+                        if (EncounterWatchStarterMethods.Contains(method.Name))
+                            hasWatchStarter = true;
+                        break;
+                }
+            }
         }
 
         if (hasWatchStarter)
         {
             var outer = chain[^1];
             var outerMethod = outer.Method;
-            var isTerminated = outerMethod is not null
-                && (SymbolEqualityComparer.Default.Equals(outerMethod.ContainingType, symbols.WatchBuilderInterface)
-                    || SymbolEqualityComparer.Default.Equals(outerMethod.ContainingType, symbols.ConfirmBuilderInterface))
-                && TerminalWatchMethods.Contains(outerMethod.Name);
-
-            if (!isTerminated)
+            if (kind == TimelineScriptKind.Encounter)
             {
-                Report(
-                    outer.Invocation.GetLocation(),
-                    "TLSC002",
-                    "Every plan.On* or plan.AtPhaseTime watch chain must terminate with a terminal action (UseCommand, ApplyMutation, UseHotkey, HoldBurst, ReleaseBurst, Run, Poll, or Confirm).",
-                    diagnostics,
-                    seenLocations);
-                return;
+                var isTerminated = outerMethod is not null
+                    && SymbolEqualityComparer.Default.Equals(outerMethod.ContainingType, symbols.EncounterSensorBuilderInterface)
+                    && EncounterTerminalMethods.Contains(outerMethod.Name);
+
+                if (!isTerminated)
+                {
+                    Report(
+                        outer.Invocation.GetLocation(),
+                        "TLSC002",
+                        "Every plan.On* encounter sensor chain must terminate with SetVariable or Observe.",
+                        diagnostics,
+                        seenLocations);
+                    return;
+                }
+            }
+            else
+            {
+                var isTerminated = outerMethod is not null
+                    && (SymbolEqualityComparer.Default.Equals(outerMethod.ContainingType, symbols.WatchBuilderInterface)
+                        || SymbolEqualityComparer.Default.Equals(outerMethod.ContainingType, symbols.ConfirmBuilderInterface))
+                    && TerminalWatchMethods.Contains(outerMethod.Name);
+
+                if (!isTerminated)
+                {
+                    Report(
+                        outer.Invocation.GetLocation(),
+                        "TLSC002",
+                        "Every plan.On* or plan.AtPhaseTime watch chain must terminate with a terminal action (UseCommand, ApplyMutation, UseHotkey, HoldBurst, ReleaseBurst, Run, Poll, or Confirm).",
+                        diagnostics,
+                        seenLocations);
+                    return;
+                }
             }
 
             registrationSpans.Add(statementSpan);
@@ -409,6 +504,7 @@ public static class TimelineScriptShapeAnalyzer
 
     private static void ValidateConfigureArgumentExpression(
         ExpressionSyntax argExpr,
+        string planDisplayName,
         SemanticModel semanticModel,
         ContractSymbols symbols,
         List<TimelineScriptDiagnostic> diagnostics,
@@ -419,19 +515,19 @@ public static class TimelineScriptShapeAnalyzer
             switch (node)
             {
                 case ConditionalExpressionSyntax:
-                    Report(node.GetLocation(), "TLSC001", "Conditional expressions (?:) are forbidden in Configure(ITimelineJobPlan).", diagnostics, seenLocations);
+                    Report(node.GetLocation(), "TLSC001", $"Conditional expressions (?:) are forbidden in Configure({planDisplayName}).", diagnostics, seenLocations);
                     return;
 
                 case SwitchExpressionSyntax:
-                    Report(node.GetLocation(), "TLSC001", "Switch expressions are forbidden in Configure(ITimelineJobPlan).", diagnostics, seenLocations);
+                    Report(node.GetLocation(), "TLSC001", $"Switch expressions are forbidden in Configure({planDisplayName}).", diagnostics, seenLocations);
                     return;
 
                 case AssignmentExpressionSyntax:
-                    Report(node.GetLocation(), "TLSC001", "Assignments are forbidden in Configure(ITimelineJobPlan).", diagnostics, seenLocations);
+                    Report(node.GetLocation(), "TLSC001", $"Assignments are forbidden in Configure({planDisplayName}).", diagnostics, seenLocations);
                     return;
 
                 case AnonymousFunctionExpressionSyntax:
-                    Report(node.GetLocation(), "TLSC001", "Lambdas and anonymous methods are forbidden in Configure(ITimelineJobPlan).", diagnostics, seenLocations);
+                    Report(node.GetLocation(), "TLSC001", $"Lambdas and anonymous methods are forbidden in Configure({planDisplayName}).", diagnostics, seenLocations);
                     return;
 
                 case InvocationExpressionSyntax nestedInv:
@@ -444,7 +540,7 @@ public static class TimelineScriptShapeAnalyzer
                         Report(
                             nestedInv.GetLocation(),
                             "TLSC001",
-                            "Non-'plan' method invocations (other than TimelineValue.From* factories) are forbidden in Configure(ITimelineJobPlan).",
+                            $"Non-'plan' method invocations (other than TimelineValue.From* factories) are forbidden in Configure({planDisplayName}).",
                             diagnostics,
                             seenLocations);
                         return;
@@ -458,6 +554,7 @@ public static class TimelineScriptShapeAnalyzer
         CSharpCompilation compilation,
         SemanticModel semanticModel,
         InvocationExpressionSyntax invocation,
+        TimelineScriptKind kind,
         ContractSymbols symbols,
         Dictionary<string, IMethodSymbol> discoveredHandlers,
         List<TimelineScriptDiagnostic> diagnostics,
@@ -471,6 +568,81 @@ public static class TimelineScriptShapeAnalyzer
         if (owner is null)
             return;
 
+        if (kind == TimelineScriptKind.Encounter)
+        {
+            var isEncounterPlan = SymbolEqualityComparer.Default.Equals(owner, symbols.EncounterPlanInterface);
+            var isEncounterSensorBuilder = SymbolEqualityComparer.Default.Equals(owner, symbols.EncounterSensorBuilderInterface);
+            var isEncounterContext = SymbolEqualityComparer.Default.Equals(owner, symbols.EncounterContextInterface);
+
+            if (!isEncounterPlan && !isEncounterSensorBuilder && !isEncounterContext)
+                return;
+
+            // TLSC003: Observe 方法组检查。
+            if (isEncounterSensorBuilder && method.Name == nameof(ITimelineEncounterSensorBuilder.Observe))
+            {
+                InspectMethodGroupArgument(compilation, semanticModel, invocation, method, discoveredHandlers, diagnostics, seenLocations);
+                return;
+            }
+
+            // TLSC004: 校验副本感知脚本受控标识符与变量值参数为编译期非空常量。
+            if (isEncounterPlan)
+            {
+                switch (method.Name)
+                {
+                    case nameof(ITimelineEncounterPlan.Phases):
+                        ValidateStringParamsArray(invocation, method, "phaseIds", semanticModel, diagnostics, seenLocations);
+                        break;
+
+                    case nameof(ITimelineEncounterPlan.DeclareVariable):
+                        ValidateConstantStringParameter(invocation, method, "name", semanticModel, diagnostics, seenLocations);
+                        ValidateConstantStringParameter(invocation, method, "defaultValue", semanticModel, diagnostics, seenLocations);
+                        ValidateOptionalConstantStringParamsArray(invocation, method, "allowedValues", semanticModel, diagnostics, seenLocations);
+                        break;
+
+                    case nameof(ITimelineEncounterPlan.DeclareFlag):
+                    case nameof(ITimelineEncounterPlan.DeclareInt):
+                        ValidateConstantStringParameter(invocation, method, "name", semanticModel, diagnostics, seenLocations);
+                        break;
+
+                    case nameof(ITimelineEncounterPlan.OnPhaseEnter):
+                    case nameof(ITimelineEncounterPlan.OnBossCast):
+                    case nameof(ITimelineEncounterPlan.OnStatusApplied):
+                    case nameof(ITimelineEncounterPlan.OnCombatEvent):
+                    case nameof(ITimelineEncounterPlan.OnPhaseFrame):
+                        ValidateConstantStringParameter(invocation, method, "phaseId", semanticModel, diagnostics, seenLocations);
+                        break;
+                }
+            }
+            else if (isEncounterSensorBuilder)
+            {
+                if (method.Name == nameof(ITimelineEncounterSensorBuilder.SetVariable))
+                {
+                    ValidateConstantStringParameter(invocation, method, "variableName", semanticModel, diagnostics, seenLocations);
+                    ValidateConstantStringParameter(invocation, method, "value", semanticModel, diagnostics, seenLocations);
+                }
+            }
+            else if (isEncounterContext)
+            {
+                switch (method.Name)
+                {
+                    case nameof(ITimelineEncounterContext.GetVariable):
+                    case nameof(ITimelineEncounterContext.GetFlag):
+                    case nameof(ITimelineEncounterContext.SetFlag):
+                    case nameof(ITimelineEncounterContext.GetInt):
+                    case nameof(ITimelineEncounterContext.SetInt):
+                        ValidateConstantStringParameter(invocation, method, "name", semanticModel, diagnostics, seenLocations);
+                        break;
+
+                    case nameof(ITimelineEncounterContext.SetVariable):
+                        ValidateConstantStringParameter(invocation, method, "name", semanticModel, diagnostics, seenLocations);
+                        ValidateConstantStringParameter(invocation, method, "value", semanticModel, diagnostics, seenLocations);
+                        break;
+                }
+            }
+
+            return;
+        }
+
         var isJobPlan = SymbolEqualityComparer.Default.Equals(owner, symbols.JobPlanInterface);
         var isWatchBuilder = SymbolEqualityComparer.Default.Equals(owner, symbols.WatchBuilderInterface);
         var isConfirmBuilder = SymbolEqualityComparer.Default.Equals(owner, symbols.ConfirmBuilderInterface);
@@ -482,39 +654,7 @@ public static class TimelineScriptShapeAnalyzer
         // TLSC003: Run / Poll 方法组检查。
         if (isWatchBuilder && method.Name is nameof(ITimelineWatchBuilder.Run) or nameof(ITimelineWatchBuilder.Poll))
         {
-            if (invocation.ArgumentList.Arguments.Count == 1)
-            {
-                var argExpr = invocation.ArgumentList.Arguments[0].Expression;
-                if (argExpr is not (IdentifierNameSyntax or MemberAccessExpressionSyntax))
-                {
-                    Report(
-                        argExpr.GetLocation(),
-                        "TLSC003",
-                        $"{method.Name}(...) requires a method group declared in the timeline script assembly; inline lambdas, anonymous methods, and delegate creations are forbidden.",
-                        diagnostics,
-                        seenLocations);
-                }
-                else
-                {
-                    var targetSymbol = semanticModel.GetSymbolInfo(argExpr).Symbol as IMethodSymbol;
-                    if (targetSymbol is null
-                        || !SymbolEqualityComparer.Default.Equals(targetSymbol.ContainingAssembly, compilation.Assembly)
-                        || targetSymbol.DeclaringSyntaxReferences.Length == 0)
-                    {
-                        Report(
-                            argExpr.GetLocation(),
-                            "TLSC003",
-                            $"{method.Name}(...) must reference a method declared inside the compiled timeline script assembly.",
-                            diagnostics,
-                            seenLocations);
-                    }
-                    else
-                    {
-                        var key = BuildHandlerKey(targetSymbol.OriginalDefinition);
-                        discoveredHandlers.TryAdd(key, targetSymbol.OriginalDefinition);
-                    }
-                }
-            }
+            InspectMethodGroupArgument(compilation, semanticModel, invocation, method, discoveredHandlers, diagnostics, seenLocations);
             return;
         }
 
@@ -597,6 +737,48 @@ public static class TimelineScriptShapeAnalyzer
         }
     }
 
+    private static void InspectMethodGroupArgument(
+        CSharpCompilation compilation,
+        SemanticModel semanticModel,
+        InvocationExpressionSyntax invocation,
+        IMethodSymbol method,
+        Dictionary<string, IMethodSymbol> discoveredHandlers,
+        List<TimelineScriptDiagnostic> diagnostics,
+        HashSet<(string FilePath, int Start, string Code)> seenLocations)
+    {
+        if (invocation.ArgumentList.Arguments.Count != 1)
+            return;
+
+        var argExpr = invocation.ArgumentList.Arguments[0].Expression;
+        if (argExpr is not (IdentifierNameSyntax or MemberAccessExpressionSyntax))
+        {
+            Report(
+                argExpr.GetLocation(),
+                "TLSC003",
+                $"{method.Name}(...) requires a method group declared in the timeline script assembly; inline lambdas, anonymous methods, and delegate creations are forbidden.",
+                diagnostics,
+                seenLocations);
+            return;
+        }
+
+        var targetSymbol = semanticModel.GetSymbolInfo(argExpr).Symbol as IMethodSymbol;
+        if (targetSymbol is null
+            || !SymbolEqualityComparer.Default.Equals(targetSymbol.ContainingAssembly, compilation.Assembly)
+            || targetSymbol.DeclaringSyntaxReferences.Length == 0)
+        {
+            Report(
+                argExpr.GetLocation(),
+                "TLSC003",
+                $"{method.Name}(...) must reference a method declared inside the compiled timeline script assembly.",
+                diagnostics,
+                seenLocations);
+            return;
+        }
+
+        var key = BuildHandlerKey(targetSymbol.OriginalDefinition);
+        discoveredHandlers.TryAdd(key, targetSymbol.OriginalDefinition);
+    }
+
     private static void ValidateCommandCallIdentifiers(
         InvocationExpressionSyntax invocation,
         IMethodSymbol method,
@@ -628,6 +810,22 @@ public static class TimelineScriptShapeAnalyzer
                     seenLocations);
             }
         }
+    }
+
+    private static void ValidateOptionalConstantStringParamsArray(
+        InvocationExpressionSyntax invocation,
+        IMethodSymbol method,
+        string paramName,
+        SemanticModel semanticModel,
+        List<TimelineScriptDiagnostic> diagnostics,
+        HashSet<(string FilePath, int Start, string Code)> seenLocations)
+    {
+        var paramIndex = FindParameterIndex(method, paramName);
+        if (paramIndex < 0)
+            return;
+
+        foreach (var elem in EnumerateParamsElements(invocation, method, paramIndex))
+            CheckConstantNonEmptyString(elem, paramName, semanticModel, diagnostics, seenLocations);
     }
 
     private static void ValidateStringParamsArray(
@@ -732,6 +930,8 @@ public static class TimelineScriptShapeAnalyzer
         var intsRead = new HashSet<string>(StringComparer.Ordinal);
         var intsWritten = new HashSet<string>(StringComparer.Ordinal);
         var flagsCleared = new HashSet<string>(StringComparer.Ordinal);
+        var variablesRead = new HashSet<string>(StringComparer.Ordinal);
+        var variablesWritten = new HashSet<ExtractedVariableWrite>();
         var callsHoldBurst = false;
         var callsReleaseBurst = false;
 
@@ -756,7 +956,8 @@ public static class TimelineScriptShapeAnalyzer
                     if (called is null)
                         continue;
 
-                    if (SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface))
+                    if (SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface)
+                        || SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.EncounterContextInterface))
                     {
                         CollectContextEffect(
                             invocation,
@@ -772,6 +973,8 @@ public static class TimelineScriptShapeAnalyzer
                             flagsCleared,
                             intsRead,
                             intsWritten,
+                            variablesRead,
+                            variablesWritten,
                             ref callsHoldBurst,
                             ref callsReleaseBurst);
                     }
@@ -798,6 +1001,11 @@ public static class TimelineScriptShapeAnalyzer
                     .ToArray()))
             .ToArray();
 
+        var variableWriteList = variablesWritten
+            .OrderBy(static v => v.Name, StringComparer.Ordinal)
+            .ThenBy(static v => v.Value, StringComparer.Ordinal)
+            .ToArray();
+
         var effects = new ExtractedHandlerEffects(
             commandList,
             SortSet(mutations),
@@ -810,7 +1018,9 @@ public static class TimelineScriptShapeAnalyzer
             callsHoldBurst,
             callsReleaseBurst,
             SortSet(onceGuardFlags),
-            SortSet(flagsCleared));
+            SortSet(flagsCleared),
+            SortSet(variablesRead),
+            variableWriteList);
 
         return new TimelineHandlerStaticMetadata(handlerKey, handlerSpan, effects);
     }
@@ -852,9 +1062,57 @@ public static class TimelineScriptShapeAnalyzer
         HashSet<string> flagsCleared,
         HashSet<string> intsRead,
         HashSet<string> intsWritten,
+        HashSet<string> variablesRead,
+        HashSet<ExtractedVariableWrite> variablesWritten,
         ref bool callsHoldBurst,
         ref bool callsReleaseBurst)
     {
+        if (SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.EncounterContextInterface))
+        {
+            switch (called.Name)
+            {
+                case nameof(ITimelineEncounterContext.GetVariable):
+                    if (TryGetConstantStringParam(invocation, called, "name", semanticModel, out var varR))
+                        variablesRead.Add(varR);
+                    break;
+
+                case nameof(ITimelineEncounterContext.SetVariable):
+                    if (TryGetConstantStringParam(invocation, called, "name", semanticModel, out var varW)
+                        && TryGetConstantStringParam(invocation, called, "value", semanticModel, out var varVal))
+                    {
+                        variablesWritten.Add(new ExtractedVariableWrite(varW, varVal));
+                    }
+                    break;
+
+                case nameof(ITimelineEncounterContext.GetFlag):
+                    if (TryGetConstantStringParam(invocation, called, "name", semanticModel, out var encFlagR))
+                        flagsRead.Add(encFlagR);
+                    break;
+
+                case nameof(ITimelineEncounterContext.SetFlag):
+                    if (TryGetConstantStringParam(invocation, called, "name", semanticModel, out var encFlagW))
+                    {
+                        flagsWritten.Add(encFlagW);
+                        var valueExpr = FindArgumentExpression(invocation, called, "value");
+                        var constVal = valueExpr is not null ? semanticModel.GetConstantValue(valueExpr) : default;
+                        if (!constVal.HasValue || constVal.Value is not true)
+                            flagsCleared.Add(encFlagW);
+                    }
+                    break;
+
+                case nameof(ITimelineEncounterContext.GetInt):
+                    if (TryGetConstantStringParam(invocation, called, "name", semanticModel, out var encIntR))
+                        intsRead.Add(encIntR);
+                    break;
+
+                case nameof(ITimelineEncounterContext.SetInt):
+                    if (TryGetConstantStringParam(invocation, called, "name", semanticModel, out var encIntW))
+                        intsWritten.Add(encIntW);
+                    break;
+            }
+            return;
+        }
+
         switch (called.Name)
         {
             case nameof(ITimelineJobContext.InvokeCommand):
@@ -1054,6 +1312,11 @@ public static class TimelineScriptShapeAnalyzer
                     return true;
                 }
             }
+            else if (SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.EncounterContextInterface))
+            {
+                if (called.Name is nameof(ITimelineEncounterContext.SetVariable))
+                    return true;
+            }
             else if (called.ContainingType is not null
                      && !string.Equals(called.ContainingType.ContainingNamespace?.ToDisplayString(), "System", StringComparison.Ordinal))
             {
@@ -1095,7 +1358,8 @@ public static class TimelineScriptShapeAnalyzer
 
         var called = ResolveMethodSymbol(semanticModel, inv);
         if (called is null
-            || !SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface)
+            || (!SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface)
+                && !SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.EncounterContextInterface))
             || !string.Equals(called.Name, nameof(ITimelineJobContext.GetFlag), StringComparison.Ordinal))
         {
             return false;
@@ -1119,7 +1383,8 @@ public static class TimelineScriptShapeAnalyzer
 
         var called = ResolveMethodSymbol(semanticModel, inv);
         if (called is null
-            || !SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface)
+            || (!SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.JobContextInterface)
+                && !SymbolEqualityComparer.Default.Equals(called.ContainingType, symbols.EncounterContextInterface))
             || !string.Equals(called.Name, nameof(ITimelineJobContext.SetFlag), StringComparison.Ordinal))
         {
             return false;
@@ -1355,12 +1620,19 @@ public static class TimelineScriptShapeAnalyzer
         INamedTypeSymbol? WatchBuilderInterface,
         INamedTypeSymbol? ConfirmBuilderInterface,
         INamedTypeSymbol? JobContextInterface,
+        INamedTypeSymbol? EncounterScriptInterface,
+        IMethodSymbol? EncounterConfigureMethod,
+        INamedTypeSymbol? EncounterPlanInterface,
+        INamedTypeSymbol? EncounterSensorBuilderInterface,
+        INamedTypeSymbol? EncounterContextInterface,
         INamedTypeSymbol? TimelineValueType)
     {
         public static ContractSymbols Resolve(CSharpCompilation compilation)
         {
             var jobScript = compilation.GetTypeByMetadataName(typeof(ITimelineJobScript).FullName!);
             var configure = jobScript?.GetMembers(nameof(ITimelineJobScript.Configure)).OfType<IMethodSymbol>().FirstOrDefault();
+            var encounterScript = compilation.GetTypeByMetadataName(typeof(ITimelineEncounterScript).FullName!);
+            var encounterConfigure = encounterScript?.GetMembers(nameof(ITimelineEncounterScript.Configure)).OfType<IMethodSymbol>().FirstOrDefault();
             return new ContractSymbols(
                 jobScript,
                 configure,
@@ -1368,6 +1640,11 @@ public static class TimelineScriptShapeAnalyzer
                 compilation.GetTypeByMetadataName(typeof(ITimelineWatchBuilder).FullName!),
                 compilation.GetTypeByMetadataName(typeof(ITimelineCommandConfirmBuilder).FullName!),
                 compilation.GetTypeByMetadataName(typeof(ITimelineJobContext).FullName!),
+                encounterScript,
+                encounterConfigure,
+                compilation.GetTypeByMetadataName(typeof(ITimelineEncounterPlan).FullName!),
+                compilation.GetTypeByMetadataName(typeof(ITimelineEncounterSensorBuilder).FullName!),
+                compilation.GetTypeByMetadataName(typeof(ITimelineEncounterContext).FullName!),
                 compilation.GetTypeByMetadataName(typeof(TimelineValue).FullName!));
         }
     }

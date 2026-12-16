@@ -15,14 +15,15 @@
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/ICombatTimeline.cs` | `ICombatTimeline` | ACR 只读门面：`TimelineSchedule? Current` 与 `TimelinePhaseState PhaseState` |
 | `src/AEAssist4.CombatRoutine.Contracts/CombatFrame/Events.cs` | `CombatEventKind` / `CombatEvent` | 战斗事件种类（含 `CastFinished`、`Headmarker`、`Tether`、`TetherBroken`、`MapEffect`、`DirectorUpdate`、`PlayActionTimeline`、`EventObjectState`、`EventObjectAnimation`、`NpcYell`）与可选 `AuxiliaryValue` |
 | `src/AEAssist4.CombatRoutine.Contracts/Timeline/TimelinePhaseGraph.cs` | `TimelinePhaseGraph` | 阶段图模型：`TimelinePhase`（含可选 `ExpectedDurationMs`）、`TimelinePhaseScript`、`TimelinePhaseTrigger`（含 `TimelineCastStage` 与扩展触发器）、`TimelinePhaseTransition`、`TimelinePhaseSyncPoint` |
-| `src/AEAssist4/Modules/CombatRoutine/Timeline/EncounterTimelineLoader.cs` | `EncounterTimelineLoader` | 宿主侧加载副本轴并经 `TimelineResponseWindows.Bind` 绑定同目录应对轴 |
+| `src/AEAssist4/Modules/CombatRoutine/Timeline/EncounterTimelineLoader.cs` | `EncounterTimelineLoader` | 宿主侧加载副本轴并经 `TimelineResponseWindows.Bind` 绑定应对轴 |
+| `src/AEAssist4/Modules/CombatRoutine/Timeline/EncounterSensorHost.cs` | `EncounterSensorHost` | 宿主侧独立托管可选副本感知脚本（`ITimelineEncounterScript`）并执行独立熔断隔离 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineService.cs` | `CombatTimelineService` | Core 内当前快照的唯一写入面 |
 | `src/AEAssist4/Modules/CombatRoutine/Timeline/CombatTimelineProvider.cs` | `CombatTimelineProvider` | 向 ACR 暴露 `ICombatTimeline` |
 | `acr/src/AEAssist4.ACR.Common/AcrTimelineView.cs` | `AcrTimelineView` | ACR 共享只读时间轴视图：封装 `ICombatTimeline` 与 `CombatTimeline.FromSchedule`，按引用对比零分配刷新 |
 | `test/AEAssist4.Simulation/Schedules/FightScheduleFile.cs` | `FightScheduleFile` | 解析整份文档（含 `layout`、`phaseGraph`、`evidence`、`unresolved`）并构建 `FightSchedule` |
 | `test/AEAssist4.Simulation/FightSchedule.cs` | `FightSchedule` | 模拟世界窗口表与 `Timeline` 本体 |
 | `test/AEAssist4.Simulation/FightSchedules.cs` | `FightSchedules` | 注册表：`LoadDirectory` / `Register` / `Resolve` / `TryGetFile` |
-| `acr/tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`、生成 `.encounter.json`/`.job.json` 与 `verify-acr`，退出码 0/1/2 |
+| `acr/tools/AEAssist4.Timeline.Validator/Program.cs` | `Program` | 离线校验 `--file` / `--dir`、生成/同步 `.encounter.json`/`.job.json` 与 `verify-acr`，退出码 0/1/2 |
 
 顶层 `evidence` 与 `unresolved` 复用 `test/AEAssist4.Simulation/Profiles/` 下的 `MechanicsEvidence` 与 `MechanicsUnresolved`。
 
@@ -42,6 +43,7 @@
 | `schedule.burstWindows` | — | **禁止出现**；爆发时段属于应对轴，副本轴声明该字段直接报错 |
 | `schedule.events[]` | object[] | 可选，全局机制事件表（`TimelineEncounterEvent`），按 `offsetMs` 升序 |
 | `schedule.phaseGraph` | object | 可选，阶段图定义（`{ initialPhaseId, phases[] }`，运行时由 `EncounterPhaseTracker` 推进并校准时钟）；缺省解析为 `null` |
+| `scripts[]` | string[] | 可选（`.encounter.json` 专用），受控副本感知 `.cs` 相对路径列表，格式与限制见 [combat-routine-timeline-format.md](../combat-routine-timeline-format.md) |
 | `layout` | object | 可选，仅 Simulation 侧使用：`{ dummyHost?, tracks[] }`。每条 track 为 `{ targetId, keyframes: [[atMs, x, z], ...] }`，`targetId` 与 `dummyHost` 必须在 `schedule.targets` 中声明，`atMs ≥ 0` 严格升序，阶梯保持（早于首帧取首帧）；缺省保持原点 |
 | `evidence[]` | object[] | 必填且至少 1 条；`kind` ∈ `fflogs\|code\|probe\|external` |
 | `unresolved[]` | object[] | 必填（可为空数组）；每条 `id` 唯一，`question`/`currentDefault`/`probe` 非空 |
@@ -124,6 +126,12 @@ Timelines/_baseline/                            官方仓库，其余子目录�
 - `FightSchedules.LoadDirectory(path)` 按文件名 ordinal 顺序加载 `*.json` 并注册。
 - `FightSchedules.Register` 幂等：同 `id` 且总长、窗口、目标、黑名单、爆发时段完全一致为 no-op，内容不同或与内置预设名（`free`/`none`/`demo`/`immune`/`mix1..mix8`/`death-burst`/`death-song`/`death-empty`）冲突时抛异常。
 - `FightSchedules.Resolve` 优先匹配内置名，再查小写化后的文件注册表；`TryGetFile` 仅查文件注册表。
+
+## 离线阶段规格 DSL、副本感知边界与级联同步
+
+- **离线阶段规格 C# DSL（`compose-encounter --phase-script`）**：`AEAssist4.Timeline.Validator` 支持使用强类型 C# 阶段规格脚本（`*.phases.cs`）替代手写 `*.phases.json`。`PhaseSpecScriptCompiler` 编译并执行实现 `IEncounterPhaseSpecScript` 的脚本，通过 `EncounterPhaseSpecBuilder` 声明阶段与锚点，并借助 `TriggerSpec` 工厂方法（如 `TriggerSpec.Retire`、`TriggerSpec.GuardedRetire`、`TriggerSpec.PacketWithFallback` 等）构建防漏退场组合与带技能回退的封包触发器，由 `compose-encounter` 结合 `analyze-encounter` 分析结果机械合成为 `.encounter.json` 并执行 L1+L2 校验。
+- **可选副本感知脚本边界（`scripts[]`）**：`.encounter.json` 可选携带 `scripts[]` 指向受控 `ITimelineEncounterScript` 脚本（仅编译于 `TimelineScriptKind.Encounter` 模式）。脚本严格职业无关，仅用于声明有限离散变量（`DeclareVariable`）并在 `EncounterSensorHost` 中响应战斗帧更新变量供 `TimelinePhaseTriggerKind.Variable` 求值；不得包含职业技能、命令、设置变更、热键或爆发时段。
+- **级联哈希同步（`sync-encounter`）**：修改 `.encounter.json` 的 `schedule`（含 `phaseGraph`）后，`TimelineScheduleHash.Of(schedule)` 随之改变。通过 `AEAssist4.Timeline.Validator` 的 `sync-encounter` 子命令（`SyncEncounterCommand`）可级联更新引用该 `encounterId` 的 `.job.json` 中的 `encounterHash`，并执行 L1–L3 校验拦截失效的阶段或机制引用。
 
 ## 相关测试
 

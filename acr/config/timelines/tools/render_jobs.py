@@ -43,7 +43,7 @@ def render(enc_path):
         for ev in ph.get('events') or []:
             ev_by_id[ev['id']] = ev
 
-    lines = [f"# {enc['title']}（{slug}）应对轴", '']
+    lines = [f"# {enc['title']}（{slug}）职业对策轴", '']
     lines.append(f"- 版本：{enc.get('patch')}　区域 {enc.get('zone')}　副本 ID {enc.get('territoryId')}")
     lines.append(f"- 时长：{mmss(enc['schedule']['lengthMs'])}　事件：{len(ev_by_id)}")
     lines.append('- 数据：FFLogs 采样 + 国服游戏数据补全；自动排轴初稿，人工复核后可用 `deploy` 下发。')

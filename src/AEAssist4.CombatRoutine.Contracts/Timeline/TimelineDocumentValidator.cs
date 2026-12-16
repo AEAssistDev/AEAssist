@@ -32,7 +32,7 @@ public static class TimelineDocumentValidator
         "unresolved",
     ];
 
-    /// <summary>纯副本轴（encounter）文档允许的顶层字段白名单。</summary>
+    /// <summary>副本轴（encounter）文档允许的顶层字段白名单。</summary>
     private static readonly IReadOnlyList<string> EncounterDocumentTopLevelProperties =
     [
         "schemaVersion",
@@ -46,6 +46,7 @@ public static class TimelineDocumentValidator
         "patch",
         "layout",
         "schedule",
+        "scripts",
         "evidence",
         "unresolved",
     ];
@@ -134,7 +135,7 @@ public static class TimelineDocumentValidator
         var hasSchedule = root.TryGetProperty("schedule", out var scheduleElement);
         var hasScripts = root.TryGetProperty("scripts", out var scriptsElement);
 
-        var isJobDocument = docKind == "job" || (docKind is null && (hasAcrId || hasScripts));
+        var isJobDocument = docKind == "job" || (docKind is null && (hasAcrId || (!hasSchedule && hasScripts)));
         var isEncounterDocument = docKind == "encounter" || (!isJobDocument && hasSchedule);
 
         if (!isJobDocument && !isEncounterDocument)
@@ -149,6 +150,8 @@ public static class TimelineDocumentValidator
             if (!hasSchedule)
                 throw new FormatException($"{origin}: encounter document requires top-level schedule.");
             TimelineScheduleReader.Read(scheduleElement, origin);
+            if (hasScripts)
+                ValidateScripts(scriptsElement, origin);
             return;
         }
 

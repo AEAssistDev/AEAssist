@@ -25,7 +25,7 @@ public static class TimelineRepositoryLayout
     /// <summary>副本轴子目录名。</summary>
     public const string EncountersFolderName = "encounters";
 
-    /// <summary>职业应对轴子目录名。</summary>
+    /// <summary>职业对策轴子目录名。</summary>
     public const string JobsFolderName = "jobs";
 
     /// <summary>与旧式扁平布局或工具目录冲突、不允许作为仓库 id 的名称（大小写不敏感）。</summary>

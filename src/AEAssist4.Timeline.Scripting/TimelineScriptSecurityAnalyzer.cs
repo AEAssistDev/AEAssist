@@ -10,7 +10,7 @@ namespace AEAssist4.Timeline.Scripting;
 /// 受控时间轴 C# 脚本的编译期安全扫描器：
 /// 基于 Roslyn <see cref="CSharpSyntaxWalker"/> 与 <see cref="SemanticModel"/>，结合安全命名空间白名单与显式黑名单，
 /// 阻断不安全代码、本机互操作/初始化特性、危险命名空间/类型及反射调用，并强制要求至少存在一个带公共无参构造函数的
-/// <c>public sealed class</c> 实现 <see cref="ITimelineJobScript"/>。
+/// <c>public sealed class</c> 实现目标脚本契约接口（<see cref="ITimelineJobScript"/> 或 <see cref="ITimelineEncounterScript"/>）。
 /// </summary>
 public static class TimelineScriptSecurityAnalyzer
 {
@@ -120,21 +120,39 @@ public static class TimelineScriptSecurityAnalyzer
     public static (IReadOnlyList<TimelineScriptDiagnostic> Diagnostics, IReadOnlyList<string> ScriptClassNames) Analyze(
         CSharpCompilation compilation,
         CancellationToken cancellationToken = default)
+        => Analyze(compilation, TimelineScriptKind.Job, cancellationToken);
+
+    /// <summary>按指定脚本种类分析编译单元并产出安全诊断与按序号排序的合法脚本实现类名列表。</summary>
+    public static (IReadOnlyList<TimelineScriptDiagnostic> Diagnostics, IReadOnlyList<string> ScriptClassNames) Analyze(
+        CSharpCompilation compilation,
+        TimelineScriptKind kind,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(compilation);
         cancellationToken.ThrowIfCancellationRequested();
 
+        var targetInterfaceType = kind == TimelineScriptKind.Encounter
+            ? typeof(ITimelineEncounterScript)
+            : typeof(ITimelineJobScript);
         var diagnostics = new List<TimelineScriptDiagnostic>();
         var scriptClassNames = new List<string>();
         var seenLocations = new HashSet<(string FilePath, int Start, string Code)>();
-        var scriptInterface = compilation.GetTypeByMetadataName(typeof(ITimelineJobScript).FullName!);
+        var scriptInterface = compilation.GetTypeByMetadataName(targetInterfaceType.FullName!);
         var userNamespaces = CollectUserDeclaredNamespaces(compilation, cancellationToken);
 
         foreach (var tree in compilation.SyntaxTrees)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var semanticModel = compilation.GetSemanticModel(tree);
-            var walker = new SecurityWalker(compilation, semanticModel, scriptInterface, userNamespaces, diagnostics, scriptClassNames, seenLocations);
+            var walker = new SecurityWalker(
+                compilation,
+                semanticModel,
+                scriptInterface,
+                targetInterfaceType,
+                userNamespaces,
+                diagnostics,
+                scriptClassNames,
+                seenLocations);
             walker.Visit(tree.GetRoot(cancellationToken));
         }
 
@@ -146,7 +164,7 @@ public static class TimelineScriptSecurityAnalyzer
             diagnostics.Add(new TimelineScriptDiagnostic(
                 TimelineScriptDiagnosticSeverity.Error,
                 "SEC008",
-                "Timeline script must declare at least one public sealed class implementing ITimelineJobScript with a public parameterless constructor.",
+                $"Timeline script must declare at least one public sealed class implementing {targetInterfaceType.Name} with a public parameterless constructor.",
                 firstFile,
                 1,
                 1));
@@ -221,6 +239,7 @@ public static class TimelineScriptSecurityAnalyzer
         CSharpCompilation compilation,
         SemanticModel semanticModel,
         INamedTypeSymbol? scriptInterface,
+        Type targetInterfaceType,
         HashSet<string> userNamespaces,
         List<TimelineScriptDiagnostic> diagnostics,
         List<string> scriptClassNames,
@@ -450,14 +469,14 @@ public static class TimelineScriptSecurityAnalyzer
             if (!IsEffectivelyPublic(symbol))
             {
                 Report(node.Identifier.GetLocation(), "SEC007",
-                    $"Timeline script type '{symbol.Name}' implementing ITimelineJobScript must be public.");
+                    $"Timeline script type '{symbol.Name}' implementing {targetInterfaceType.Name} must be public.");
                 valid = false;
             }
 
             if (symbol.TypeKind != TypeKind.Class || !symbol.IsSealed || symbol.IsAbstract || symbol.IsGenericType)
             {
                 Report(node.Identifier.GetLocation(), "SEC007",
-                    $"Timeline script type '{symbol.Name}' implementing ITimelineJobScript must be a non-abstract, non-generic sealed class.");
+                    $"Timeline script type '{symbol.Name}' implementing {targetInterfaceType.Name} must be a non-abstract, non-generic sealed class.");
                 valid = false;
             }
 
@@ -581,7 +600,7 @@ public static class TimelineScriptSecurityAnalyzer
 
             foreach (var iface in symbol.AllInterfaces)
             {
-                if (string.Equals(iface.ToDisplayString(), typeof(ITimelineJobScript).FullName, StringComparison.Ordinal))
+                if (string.Equals(iface.ToDisplayString(), targetInterfaceType.FullName, StringComparison.Ordinal))
                     return true;
             }
             return false;

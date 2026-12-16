@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 再生成 acr/config/timelines 下的副本轴与职业应对轴。
+# 再生成 acr/config/timelines 下的副本轴与职业对策轴。
 # 前置：仓库根执行；config/local/fflogs.json（FFLogs OAuth）；artifacts/timeline-gen/lumina.json
 #      （由 `lumina-export` 生成的国服游戏数据导出，缺失时只能保留 FFLogs 英文技能名）。
 set -euo pipefail
@@ -32,7 +32,7 @@ done
 echo "== 4/6 归档副本轴 =="
 python "$TOOLS/stage.py"
 
-echo "== 5/6 职业应对轴（8 职业） =="
+echo "== 5/6 职业对策轴（8 职业） =="
 python "$TOOLS/genjobs.py" "$GEN"/final/*.encounter.json
 
 echo "== 6/6 攻略来源回填 + 全量复检 =="

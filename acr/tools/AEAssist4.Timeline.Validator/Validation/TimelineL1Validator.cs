@@ -41,6 +41,33 @@ public sealed record ParsedValidationContext(
 
     /// <summary>供 L4 复用的共享脚本磁盘缓存目录（避免重复 Roslyn 编译）。</summary>
     public string? SharedScriptCacheDir { get; init; }
+
+    /// <summary>副本轴清单中声明的相对感知脚本路径集合。</summary>
+    public IReadOnlyList<string> EncounterScriptPaths { get; init; } = [];
+
+    /// <summary>已完成路径与存在性校验的副本感知脚本源码集合。</summary>
+    public IReadOnlyList<TimelineScriptSource> ResolvedEncounterScriptSources { get; init; } = [];
+
+    /// <summary>共享编译后的副本感知脚本实例（可由 Runner 统一释放）。</summary>
+    public CompiledTimelineScript? CompiledEncounterScript { get; init; }
+
+    /// <summary>确定性提取出的阶段感知副本感知计划。</summary>
+    public TimelineCompiledEncounterPlan? EncounterPlan { get; init; }
+
+    /// <summary>副本感知脚本编译与安全分析诊断列表。</summary>
+    public IReadOnlyList<TimelineScriptDiagnostic> EncounterScriptCompileDiagnostics { get; init; } = [];
+
+    /// <summary>副本感知计划提取诊断列表。</summary>
+    public IReadOnlyList<TimelinePlanDiagnostic> EncounterPlanExtractionDiagnostics { get; init; } = [];
+
+    /// <summary>是否已尝试编译副本感知脚本。</summary>
+    public bool EncounterScriptCompileAttempted { get; init; }
+
+    /// <summary>副本感知脚本编译是否成功。</summary>
+    public bool EncounterScriptCompileSucceeded { get; init; }
+
+    /// <summary>供 L4 复用的副本感知脚本共享缓存目录。</summary>
+    public string? SharedEncounterScriptCacheDir { get; init; }
 }
 
 /// <summary>
@@ -66,6 +93,8 @@ public static class TimelineL1Validator
         string? acrId = null;
         var scriptPaths = new List<string>();
         var resolvedSources = new List<TimelineScriptSource>();
+        var encScriptPaths = new List<string>();
+        var resolvedEncSources = new List<TimelineScriptSource>();
 
         if (encounterJson is not null)
         {
@@ -80,9 +109,38 @@ public static class TimelineL1Validator
 
                 if (encRoot.Value.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String)
                     encounterId = idEl.GetString();
+
+                if (encRoot.Value.TryGetProperty("scripts", out var encScriptsEl) && encScriptsEl.ValueKind == JsonValueKind.Array)
+                {
+                    ResolveScriptSources(
+                        encScriptsEl,
+                        encounterOrigin,
+                        origin,
+                        scriptOverrides,
+                        encScriptPaths,
+                        resolvedEncSources,
+                        findings,
+                        ".encounter.json");
+                }
             }
             catch (Exception ex) when (ex is JsonException or FormatException)
             {
+                if (ex is FormatException
+                    && encRoot is { ValueKind: JsonValueKind.Object } errRoot
+                    && errRoot.TryGetProperty("scripts", out var errScriptsEl)
+                    && errScriptsEl.ValueKind == JsonValueKind.Array)
+                {
+                    ResolveScriptSources(
+                        errScriptsEl,
+                        encounterOrigin,
+                        origin,
+                        scriptOverrides,
+                        encScriptPaths,
+                        resolvedEncSources,
+                        findings,
+                        ".encounter.json");
+                }
+
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L1,
                     ValidationSeverity.Error,
@@ -154,9 +212,21 @@ public static class TimelineL1Validator
                     }
                 }
 
-                if (!isEncounterOnly && root.TryGetProperty("scripts", out var scriptsEl) && scriptsEl.ValueKind == JsonValueKind.Array)
+                if (isEncounterOnly && root.TryGetProperty("scripts", out var encInlineScriptsEl) && encInlineScriptsEl.ValueKind == JsonValueKind.Array)
                 {
-                    ResolveScriptSources(scriptsEl, jobOrigin, origin, scriptOverrides, scriptPaths, resolvedSources, findings);
+                    ResolveScriptSources(
+                        encInlineScriptsEl,
+                        jobOrigin,
+                        origin,
+                        scriptOverrides,
+                        encScriptPaths,
+                        resolvedEncSources,
+                        findings,
+                        ".encounter.json");
+                }
+                else if (!isEncounterOnly && root.TryGetProperty("scripts", out var scriptsEl) && scriptsEl.ValueKind == JsonValueKind.Array)
+                {
+                    ResolveScriptSources(scriptsEl, jobOrigin, origin, scriptOverrides, scriptPaths, resolvedSources, findings, ".job.json");
                 }
             }
             catch (Exception ex) when (ex is JsonException or FormatException)
@@ -175,6 +245,8 @@ public static class TimelineL1Validator
             ScriptPaths = scriptPaths,
             ScriptOverrides = scriptOverrides,
             ResolvedScriptSources = resolvedSources,
+            EncounterScriptPaths = encScriptPaths,
+            ResolvedEncounterScriptSources = resolvedEncSources,
         };
 
         return (findings, context);
@@ -182,12 +254,13 @@ public static class TimelineL1Validator
 
     private static void ResolveScriptSources(
         JsonElement scriptsEl,
-        string? jobOrigin,
+        string? documentOrigin,
         string origin,
         IReadOnlyList<(string RelativePath, string Content)>? scriptOverrides,
         List<string> scriptPaths,
         List<TimelineScriptSource> resolvedSources,
-        List<ValidationFinding> findings)
+        List<ValidationFinding> findings,
+        string documentKindLabel)
     {
         var overrideMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (scriptOverrides is not null)
@@ -199,16 +272,16 @@ public static class TimelineL1Validator
             }
         }
 
-        string? fullJobDir = null;
-        string? jobDirWithSep = null;
-        if (!string.IsNullOrWhiteSpace(jobOrigin) && File.Exists(jobOrigin))
+        string? fullDocDir = null;
+        string? docDirWithSep = null;
+        if (!string.IsNullOrWhiteSpace(documentOrigin) && File.Exists(documentOrigin))
         {
-            fullJobDir = Path.GetDirectoryName(Path.GetFullPath(jobOrigin));
-            if (!string.IsNullOrEmpty(fullJobDir))
+            fullDocDir = Path.GetDirectoryName(Path.GetFullPath(documentOrigin));
+            if (!string.IsNullOrEmpty(fullDocDir))
             {
-                jobDirWithSep = fullJobDir.EndsWith(Path.DirectorySeparatorChar)
-                    ? fullJobDir
-                    : fullJobDir + Path.DirectorySeparatorChar;
+                docDirWithSep = fullDocDir.EndsWith(Path.DirectorySeparatorChar)
+                    ? fullDocDir
+                    : fullDocDir + Path.DirectorySeparatorChar;
             }
         }
 
@@ -232,26 +305,26 @@ public static class TimelineL1Validator
 
             if (overrideMap.TryGetValue(normalized, out var overrideContent))
             {
-                var displayFullPath = fullJobDir is not null
-                    ? Path.GetFullPath(Path.Combine(fullJobDir, normalized))
+                var displayFullPath = fullDocDir is not null
+                    ? Path.GetFullPath(Path.Combine(fullDocDir, normalized))
                     : normalized;
                 resolvedSources.Add(new TimelineScriptSource(normalized, displayFullPath, overrideContent));
                 continue;
             }
 
-            if (fullJobDir is null || jobDirWithSep is null)
+            if (fullDocDir is null || docDirWithSep is null)
             {
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L1,
                     ValidationSeverity.Error,
                     "L1-SCRIPT-NOT-FOUND",
-                    $"Referenced script '{normalized}' could not be resolved without an on-disk .job.json or ScriptOverrides.",
+                    $"Referenced script '{normalized}' could not be resolved without an on-disk {documentKindLabel} or ScriptOverrides.",
                     origin));
                 continue;
             }
 
-            var fullPath = Path.GetFullPath(Path.Combine(fullJobDir, normalized));
-            if (!fullPath.StartsWith(jobDirWithSep, StringComparison.OrdinalIgnoreCase))
+            var fullPath = Path.GetFullPath(Path.Combine(fullDocDir, normalized));
+            if (!fullPath.StartsWith(docDirWithSep, StringComparison.OrdinalIgnoreCase))
             {
                 findings.Add(new ValidationFinding(
                     ValidationLevel.L1,

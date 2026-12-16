@@ -25,6 +25,7 @@ internal static class Program
     private static readonly HashSet<string> StudioBooleanFlags = new(StringComparer.Ordinal) { "no-open" };
     private static readonly HashSet<string> EvalBardBooleanFlags = new(StringComparer.Ordinal) { "fail-below-baseline" };
     private static readonly HashSet<string> EncounterSampleBooleanFlags = new(StringComparer.Ordinal) { "resample" };
+    private static readonly HashSet<string> SyncEncounterBooleanFlags = new(StringComparer.Ordinal) { "dry-run" };
 
     private const string Usage = """
         usage:
@@ -41,7 +42,8 @@ internal static class Program
           AEAssist4.Timeline.Validator replay-encounter --encounter <path> --oracle <path> --cache-dir <dir> [--set training|holdout|confirmation] [--json <report.json>] [--drop-first-cast <actionId>]
           AEAssist4.Timeline.Validator generate-encounter [--encounter <id>] [--reports <url|code:fight,...>] [--cache-dir <dir>] [--resample] --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
           AEAssist4.Timeline.Validator analyze-encounter [--encounter <id>] [--reports <url|code:fight,...>] --cache-dir <dir> [--resample] --out <out.analysis.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--lumina-json <path>] [--lumina-dir <dir>] [--credentials <path>] [--realm global|cn]
-          AEAssist4.Timeline.Validator compose-encounter --analysis <in.analysis.json> --phase-spec <phases.json> --out <out.encounter.json> [--id <id>] [--title <title>] [--territory-id <uint>] [--patch <p>]
+          AEAssist4.Timeline.Validator compose-encounter --analysis <in.analysis.json> (--phase-spec <phases.json|phases.cs> | --phase-script <phases.cs>) --out <out.encounter.json> [--emit-phase-json <phases.json>] [--id <id>] [--title <title>] [--territory-id <uint>] [--patch <p>]
+          AEAssist4.Timeline.Validator sync-encounter --encounter <file.encounter.json> [--jobs-dir <dir>] [--capabilities <dir>] [--acr-dir <dir>] [--dry-run] [--json <report.json>]
           AEAssist4.Timeline.Validator generate-job --encounter-file <in.encounter.json> --profile <name|path> --out <out.job.json> [--job-casts <casts.json>]
           AEAssist4.Timeline.Validator parse-job --encounter <enc.json> --job <job.json> [--profile <name|path>] [--acr-dir <dir>] [--capabilities <dir>] [--out <plan.json>]
           AEAssist4.Timeline.Validator audit-mechanics --encounter-file <in.encounter.json> --out <report.json>
@@ -67,6 +69,7 @@ internal static class Program
                 "generate-encounter" => await RunGenerateEncounterAsync(args[1..]),
                 "analyze-encounter" => await RunAnalyzeEncounterAsync(args[1..]),
                 "compose-encounter" => RunComposeEncounter(args[1..]),
+                "sync-encounter" => RunSyncEncounter(args[1..]),
                 "generate-job" => RunGenerateJob(args[1..]),
                 "parse-job" => RunParseJob(args[1..]),
                 "audit-mechanics" => RunAuditMechanics(args[1..]),
@@ -392,17 +395,41 @@ internal static class Program
         }
 
         if (!opts.TryGetValue("analysis", out var analysisPath) || string.IsNullOrWhiteSpace(analysisPath)
-            || !opts.TryGetValue("phase-spec", out var specPath) || string.IsNullOrWhiteSpace(specPath)
             || !opts.TryGetValue("out", out var outPath) || string.IsNullOrWhiteSpace(outPath))
         {
-            Console.Error.WriteLine("error: compose-encounter requires --analysis, --phase-spec and --out.");
+            Console.Error.WriteLine("error: compose-encounter requires --analysis, (--phase-spec | --phase-script), and --out.");
+            return 2;
+        }
+
+        var hasSpec = opts.TryGetValue("phase-spec", out var specPath) && !string.IsNullOrWhiteSpace(specPath);
+        var hasScript = opts.TryGetValue("phase-script", out var scriptPath) && !string.IsNullOrWhiteSpace(scriptPath);
+        if (hasSpec && hasScript)
+        {
+            Console.Error.WriteLine("error: compose-encounter cannot specify both --phase-spec and --phase-script.");
+            return 2;
+        }
+
+        if (!hasSpec && !hasScript)
+        {
+            Console.Error.WriteLine("error: compose-encounter requires --phase-spec <phases.json|phases.cs> or --phase-script <phases.cs>.");
             return 2;
         }
 
         try
         {
             var analysis = EncounterAuthoringJson.Deserialize<EncounterAnalysisDocument>(File.ReadAllText(analysisPath));
-            var spec = EncounterAuthoringJson.Deserialize<EncounterPhaseSpecDocument>(File.ReadAllText(specPath));
+            var useScript = hasScript || specPath!.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+            var spec = useScript
+                ? PhaseSpecScriptCompiler.CompileAndBuild(hasScript ? scriptPath! : specPath!)
+                : EncounterAuthoringJson.Deserialize<EncounterPhaseSpecDocument>(File.ReadAllText(specPath!));
+
+            if (opts.TryGetValue("emit-phase-json", out var emitPhaseJsonPath) && !string.IsNullOrWhiteSpace(emitPhaseJsonPath))
+            {
+                var emitDir = Path.GetDirectoryName(Path.GetFullPath(emitPhaseJsonPath));
+                if (!string.IsNullOrEmpty(emitDir))
+                    Directory.CreateDirectory(emitDir);
+                File.WriteAllText(emitPhaseJsonPath, EncounterAuthoringJson.Serialize(spec));
+            }
 
             uint? territoryOverride = opts.TryGetValue("territory-id", out var tidStr) && uint.TryParse(tidStr, NumberStyles.Integer, CultureInfo.InvariantCulture, out var tid)
                 ? tid
@@ -443,7 +470,96 @@ internal static class Program
                 + $"lengthMs={result.Schedule.LengthMs}, warnings={findings.Count - errors}, unresolved={result.Unresolved.Count})");
             return errors == 0 ? 0 : 1;
         }
-        catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or JsonException)
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException or IOException or JsonException or ArgumentException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 1;
+        }
+    }
+
+    private static int RunSyncEncounter(string[] args)
+    {
+        if (!TryParseOptions(args, out var opts, out var err, SyncEncounterBooleanFlags))
+        {
+            Console.Error.WriteLine(err);
+            return 2;
+        }
+
+        opts.TryGetValue("encounter", out var encPath);
+        if (string.IsNullOrWhiteSpace(encPath))
+            opts.TryGetValue("encounter-file", out encPath);
+
+        if (string.IsNullOrWhiteSpace(encPath))
+        {
+            Console.Error.WriteLine("error: sync-encounter requires --encounter <file.encounter.json>.");
+            return 2;
+        }
+
+        if (!File.Exists(encPath))
+        {
+            Console.Error.WriteLine($"error: encounter file not found: {encPath}");
+            return 2;
+        }
+
+        opts.TryGetValue("jobs-dir", out var jobsDir);
+        if (!string.IsNullOrWhiteSpace(jobsDir) && !Directory.Exists(jobsDir))
+        {
+            Console.Error.WriteLine($"error: jobs directory not found: {jobsDir}");
+            return 2;
+        }
+
+        opts.TryGetValue("capabilities", out var capabilitiesPath);
+        opts.TryGetValue("acr-dir", out var acrDir);
+        opts.TryGetValue("json", out var jsonPath);
+        var dryRun = opts.TryGetValue("dry-run", out var dryRunVal)
+            && !string.Equals(dryRunVal, "false", StringComparison.OrdinalIgnoreCase);
+
+        try
+        {
+            var (exitCode, report) = SyncEncounterCommand.Run(new SyncEncounterOptions
+            {
+                EncounterPath = encPath,
+                JobsDirectory = jobsDir,
+                CapabilitiesPath = capabilitiesPath,
+                AcrDirectory = acrDir,
+                DryRun = dryRun,
+                JsonReportPath = jsonPath,
+            });
+
+            if (report is not null)
+            {
+                foreach (var diag in report.EncounterDiagnostics)
+                {
+                    var prefix = diag.Severity == "error" ? "ERR " : "WARN";
+                    Console.WriteLine($"{prefix} [{diag.Level}/{diag.Code}] {diag.Message}{(diag.Location is null ? string.Empty : $" ({diag.Location})")}");
+                }
+
+                foreach (var job in report.Jobs)
+                {
+                    var tag = job.Outcome switch
+                    {
+                        SyncJobOutcome.AlreadyUpToDate => "OK  ",
+                        SyncJobOutcome.Updated => job.WrittenToDisk ? "UPD " : "DRY ",
+                        _ => "FAIL",
+                    };
+                    Console.WriteLine($"{tag} {job.JobPath} ({job.AcrId ?? "<unknown>"}) outcome={job.Outcome}");
+                    foreach (var e in job.Errors)
+                        Console.WriteLine($"  ERR  [{e.Level}/{e.Code}] {e.Message}{(e.Location is null ? string.Empty : $" ({e.Location})")}");
+                    foreach (var w in job.Warnings)
+                        Console.WriteLine($"  WARN [{w.Level}/{w.Code}] {w.Message}{(w.Location is null ? string.Empty : $" ({w.Location})")}");
+                }
+
+                Console.WriteLine(report.Summary);
+            }
+
+            return exitCode;
+        }
+        catch (Exception ex) when (ex is ArgumentException or FileNotFoundException or DirectoryNotFoundException)
+        {
+            Console.Error.WriteLine($"error: {ex.Message}");
+            return 2;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException or InvalidOperationException or JsonException)
         {
             Console.Error.WriteLine($"error: {ex.Message}");
             return 1;

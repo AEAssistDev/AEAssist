@@ -37,13 +37,15 @@ public static class TimelineScriptCompiler
     };
 
     /// <summary>计算给定源码集合的内容指纹哈希（64 位小写十六进制 SHA-256）。</summary>
-    public static string ComputeSourceHash(IReadOnlyList<TimelineScriptSource> sources)
+    public static string ComputeSourceHash(IReadOnlyList<TimelineScriptSource> sources, TimelineScriptKind kind = TimelineScriptKind.Job)
     {
         ArgumentNullException.ThrowIfNull(sources);
 
         using var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         AppendLengthPrefixedUtf8(sha, TimelineScriptSecurityAnalyzer.SecurityRuleVersion);
         AppendLengthPrefixedUtf8(sha, TimelineScriptShapeAnalyzer.ShapeRuleVersion);
+        if (kind != TimelineScriptKind.Job)
+            AppendLengthPrefixedUtf8(sha, "kind:encounter");
         AppendLengthPrefixedUtf8(sha, typeof(ITimelineJobScript).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
         AppendLengthPrefixedUtf8(sha, typeof(IJobDefinition).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
         AppendLengthPrefixedUtf8(sha, typeof(TimelineScriptCompiler).Assembly.ManifestModule.ModuleVersionId.ToString("N"));
@@ -58,10 +60,28 @@ public static class TimelineScriptCompiler
         return Convert.ToHexStringLower(sha.GetHashAndReset());
     }
 
-    /// <summary>编译或从内容哈希缓存加载一组时间轴 C# 脚本。</summary>
+    /// <summary>编译或从内容哈希缓存加载一组职业时间轴 C# 脚本。</summary>
     public static TimelineScriptCompileResult CompileOrLoadFromCache(
         IReadOnlyList<TimelineScriptSource> sources,
         string cacheDirectory,
+        string? coreAssemblyDirectory = null,
+        bool bypassCache = false,
+        Func<Assembly, string>? assemblyLocationSelector = null,
+        CancellationToken cancellationToken = default)
+        => CompileOrLoadFromCache(
+            sources,
+            cacheDirectory,
+            TimelineScriptKind.Job,
+            coreAssemblyDirectory,
+            bypassCache,
+            assemblyLocationSelector,
+            cancellationToken);
+
+    /// <summary>按指定脚本种类编译或从内容哈希缓存加载一组时间轴 C# 脚本。</summary>
+    public static TimelineScriptCompileResult CompileOrLoadFromCache(
+        IReadOnlyList<TimelineScriptSource> sources,
+        string cacheDirectory,
+        TimelineScriptKind kind,
         string? coreAssemblyDirectory = null,
         bool bypassCache = false,
         Func<Assembly, string>? assemblyLocationSelector = null,
@@ -75,7 +95,7 @@ public static class TimelineScriptCompiler
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var sourceHash = ComputeSourceHash(sources);
+        var sourceHash = ComputeSourceHash(sources, kind);
         var cacheDllPath = Path.Combine(cacheDirectory, sourceHash + ".dll");
         var cachePdbPath = Path.Combine(cacheDirectory, sourceHash + ".pdb");
         var cacheShaPath = cacheDllPath + ".sha256";
@@ -87,6 +107,7 @@ public static class TimelineScriptCompiler
         {
             var cacheResult = TryLoadFromCache(
                 sources,
+                kind,
                 cacheDirectory,
                 cacheDllPath,
                 cachePdbPath,
@@ -104,6 +125,7 @@ public static class TimelineScriptCompiler
 
         return CompileFresh(
             sources,
+            kind,
             cacheDirectory,
             cacheDllPath,
             cachePdbPath,
@@ -119,6 +141,7 @@ public static class TimelineScriptCompiler
 
     private static TimelineScriptCompileResult? TryLoadFromCache(
         IReadOnlyList<TimelineScriptSource> sources,
+        TimelineScriptKind kind,
         string cacheDirectory,
         string cacheDllPath,
         string cachePdbPath,
@@ -167,7 +190,7 @@ public static class TimelineScriptCompiler
                 ? alc.LoadFromStream(peStream, pdbStream)
                 : alc.LoadFromStream(peStream);
 
-            var classNames = DiscoverScriptClassNames(assembly);
+            var classNames = DiscoverScriptClassNames(assembly, kind);
             if (classNames.Length == 0)
             {
                 alc.Unload();
@@ -181,6 +204,7 @@ public static class TimelineScriptCompiler
                     sources,
                     classNames,
                     sourceHash,
+                    kind,
                     coreAssemblyDirectory,
                     assemblyLocationSelector,
                     cancellationToken);
@@ -193,7 +217,7 @@ public static class TimelineScriptCompiler
                 TryWriteMetaAtomic(cacheDirectory, cacheMetaPath, cacheMetaShaPath, SerializeStaticMetadata(staticMetadata));
             }
 
-            var instances = InstantiateScripts(assembly, classNames, cacheDllPath, cancellationToken, out var initError);
+            var (jobInstances, encounterInstances) = InstantiateScripts(assembly, classNames, kind, cacheDllPath, cancellationToken, out var initError);
             if (initError is not null)
             {
                 alc.Unload();
@@ -201,7 +225,7 @@ public static class TimelineScriptCompiler
             }
 
             var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNames);
-            var compiled = new CompiledTimelineScript(alc, instances, metadata, staticMetadata, [], cacheDllPath, fromCache: true);
+            var compiled = new CompiledTimelineScript(kind, alc, jobInstances, encounterInstances, metadata, staticMetadata, [], cacheDllPath, fromCache: true);
             return new TimelineScriptCompileResult(true, compiled, [], sourceHash, FromCache: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -225,6 +249,7 @@ public static class TimelineScriptCompiler
 
     private static TimelineScriptCompileResult CompileFresh(
         IReadOnlyList<TimelineScriptSource> sources,
+        TimelineScriptKind kind,
         string cacheDirectory,
         string cacheDllPath,
         string cachePdbPath,
@@ -267,13 +292,14 @@ public static class TimelineScriptCompiler
                 diagnostics.Add(ToScriptDiagnostic(d));
         }
 
-        var (securityDiagnostics, classNames) = TimelineScriptSecurityAnalyzer.Analyze(compilation, cancellationToken);
+        var (securityDiagnostics, classNames) = TimelineScriptSecurityAnalyzer.Analyze(compilation, kind, cancellationToken);
         diagnostics.AddRange(securityDiagnostics);
 
         var pathMap = BuildPathMap(sources);
         var (shapeDiagnostics, staticMetadata) = TimelineScriptShapeAnalyzer.Analyze(
             compilation,
             classNames,
+            kind,
             pathMap,
             cancellationToken);
         diagnostics.AddRange(shapeDiagnostics);
@@ -330,7 +356,7 @@ public static class TimelineScriptCompiler
 
             var classNameArray = classNames.ToArray();
             Array.Sort(classNameArray, StringComparer.Ordinal);
-            var instances = InstantiateScripts(assembly, classNameArray, sources[0].FullPath, cancellationToken, out var initError);
+            var (jobInstances, encounterInstances) = InstantiateScripts(assembly, classNameArray, kind, sources[0].FullPath, cancellationToken, out var initError);
             if (initError is not null)
             {
                 alc.Unload();
@@ -340,7 +366,7 @@ public static class TimelineScriptCompiler
 
             var warnings = CollectWarnings(diagnostics);
             var metadata = new TimelineScriptMetadata(sourceHash, relativePaths, classNameArray);
-            var compiled = new CompiledTimelineScript(alc, instances, metadata, staticMetadata, warnings, cacheDllPath, fromCache: false);
+            var compiled = new CompiledTimelineScript(kind, alc, jobInstances, encounterInstances, metadata, staticMetadata, warnings, cacheDllPath, fromCache: false);
             return new TimelineScriptCompileResult(true, compiled, diagnostics, sourceHash, FromCache: false);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -389,6 +415,7 @@ public static class TimelineScriptCompiler
         IReadOnlyList<TimelineScriptSource> sources,
         string[] classNames,
         string sourceHash,
+        TimelineScriptKind kind,
         string? coreAssemblyDirectory,
         Func<Assembly, string>? assemblyLocationSelector,
         CancellationToken cancellationToken)
@@ -400,6 +427,7 @@ public static class TimelineScriptCompiler
             var (shapeDiags, staticMeta) = TimelineScriptShapeAnalyzer.Analyze(
                 compilation,
                 classNames,
+                kind,
                 BuildPathMap(sources),
                 cancellationToken);
             for (var i = 0; i < shapeDiags.Count; i++)
@@ -453,11 +481,13 @@ public static class TimelineScriptCompiler
         return map;
     }
 
-    private static string[] DiscoverScriptClassNames(Assembly assembly)
+    private static string[] DiscoverScriptClassNames(Assembly assembly, TimelineScriptKind kind)
     {
         var exported = assembly.GetExportedTypes();
         var list = new List<string>();
-        var scriptType = typeof(ITimelineJobScript);
+        var scriptType = kind == TimelineScriptKind.Encounter
+            ? typeof(ITimelineEncounterScript)
+            : typeof(ITimelineJobScript);
         for (var i = 0; i < exported.Length; i++)
         {
             var type = exported[i];
@@ -473,14 +503,16 @@ public static class TimelineScriptCompiler
         return list.ToArray();
     }
 
-    private static ITimelineJobScript[] InstantiateScripts(
+    private static (ITimelineJobScript[] JobScripts, ITimelineEncounterScript[] EncounterScripts) InstantiateScripts(
         Assembly assembly,
         string[] classNames,
+        TimelineScriptKind kind,
         string diagnosticPath,
         CancellationToken cancellationToken,
         out TimelineScriptDiagnostic? error)
     {
-        var instances = new ITimelineJobScript[classNames.Length];
+        var jobInstances = kind == TimelineScriptKind.Job ? new ITimelineJobScript[classNames.Length] : [];
+        var encounterInstances = kind == TimelineScriptKind.Encounter ? new ITimelineEncounterScript[classNames.Length] : [];
         for (var i = 0; i < classNames.Length; i++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -488,18 +520,37 @@ public static class TimelineScriptCompiler
             try
             {
                 var type = assembly.GetType(className, throwOnError: true)!;
-                if (Activator.CreateInstance(type) is not ITimelineJobScript instance)
+                var created = Activator.CreateInstance(type);
+                if (kind == TimelineScriptKind.Encounter)
                 {
-                    error = new TimelineScriptDiagnostic(
-                        TimelineScriptDiagnosticSeverity.Error,
-                        "SCRIPT-INIT",
-                        $"Class '{className}' does not implement ITimelineJobScript.",
-                        diagnosticPath,
-                        1,
-                        1);
-                    return [];
+                    if (created is not ITimelineEncounterScript encounterInstance)
+                    {
+                        error = new TimelineScriptDiagnostic(
+                            TimelineScriptDiagnosticSeverity.Error,
+                            "SCRIPT-INIT",
+                            $"Class '{className}' does not implement ITimelineEncounterScript.",
+                            diagnosticPath,
+                            1,
+                            1);
+                        return ([], []);
+                    }
+                    encounterInstances[i] = encounterInstance;
                 }
-                instances[i] = instance;
+                else
+                {
+                    if (created is not ITimelineJobScript jobInstance)
+                    {
+                        error = new TimelineScriptDiagnostic(
+                            TimelineScriptDiagnosticSeverity.Error,
+                            "SCRIPT-INIT",
+                            $"Class '{className}' does not implement ITimelineJobScript.",
+                            diagnosticPath,
+                            1,
+                            1);
+                        return ([], []);
+                    }
+                    jobInstances[i] = jobInstance;
+                }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -515,12 +566,12 @@ public static class TimelineScriptCompiler
                     diagnosticPath,
                     1,
                     1);
-                return [];
+                return ([], []);
             }
         }
 
         error = null;
-        return instances;
+        return (jobInstances, encounterInstances);
     }
 
     private static void TryWriteCacheAtomic(

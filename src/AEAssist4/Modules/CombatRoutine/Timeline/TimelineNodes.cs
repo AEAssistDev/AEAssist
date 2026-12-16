@@ -17,4 +17,10 @@ public sealed record TimelinePublication(
     // 从已编译脚本提取并校验的阶段感知职业时间轴计划。
     TimelineCompiledJobPlan? JobPlan = null,
     // 已编译并装载进可回收 ALC 的脚本集合（供宿主构造运行时脚本宿主）。
-    CompiledTimelineScript? CompiledScript = null);
+    CompiledTimelineScript? CompiledScript = null,
+    // 关联的副本机制感知 C# 脚本相对路径数组；无脚本时为 null 或空数组。
+    string[]? EncounterScriptPaths = null,
+    // 从已编译副本感知脚本提取并校验的阶段感知副本感知计划。
+    TimelineCompiledEncounterPlan? EncounterPlan = null,
+    // 已编译并装载进可回收 ALC 的副本感知脚本集合（供宿主构造运行时感知宿主）。
+    CompiledTimelineScript? CompiledEncounterScript = null);

@@ -20,73 +20,129 @@ public static class TimelineL2Validator
     {
         var findings = new List<ValidationFinding>();
         TimelinePublication? publication = null;
+        var effectiveContext = context;
+        CompiledTimelineScript? standaloneEncounterCompiled = null;
+        string? standaloneEncounterCacheDir = null;
 
-        if (context.Schedule?.PhaseGraph is { } graph)
+        try
         {
-            ValidatePhaseGraphReachability(graph, findings);
-            ValidateInescapableCycles(graph, findings);
-            ValidateDuplicateTransitions(graph, findings);
-            ValidateOverlappingSyncPoints(graph, findings);
-            ValidatePacketOnlyTriggerFallbacks(graph, findings);
-        }
-
-        if (context.JobRoot is not null && !string.IsNullOrWhiteSpace(context.AcrId))
-        {
-            var origin = jobOrigin ?? "<job>";
-            var sessionKey = PackageSessionKey.Create(context.AcrId);
-
-            CompiledTimelineScript? standaloneCompiled = null;
-            string? standaloneCacheDir = null;
-            var effectiveContext = context;
-
-            try
+            if (!effectiveContext.EncounterScriptCompileAttempted && effectiveContext.ResolvedEncounterScriptSources.Count > 0)
             {
-                if (!context.ScriptCompileAttempted && context.ResolvedScriptSources.Count > 0)
+                standaloneEncounterCacheDir = Path.Combine(Path.GetTempPath(), "ae-l2-enc-cache-" + Guid.NewGuid().ToString("N"));
+                effectiveContext = TimelineValidatorRunner.CompileAndExtractEncounterContext(effectiveContext, standaloneEncounterCacheDir);
+                standaloneEncounterCompiled = effectiveContext.CompiledEncounterScript;
+            }
+
+            if (effectiveContext.EncounterScriptCompileAttempted)
+            {
+                EmitScriptDiagnostics(effectiveContext.EncounterScriptCompileDiagnostics, findings);
+                EmitPlanDiagnostics(effectiveContext.EncounterPlanExtractionDiagnostics, findings);
+            }
+
+                if (effectiveContext.Schedule?.PhaseGraph is { } graph)
                 {
-                    standaloneCacheDir = Path.Combine(Path.GetTempPath(), "ae-l2-cache-" + Guid.NewGuid().ToString("N"));
-                    effectiveContext = TimelineValidatorRunner.CompileAndExtractContext(context, standaloneCacheDir, compiledOverride: null);
-                    standaloneCompiled = effectiveContext.CompiledScript;
+                    ValidatePhaseGraphReachability(graph, findings);
+                    ValidateInescapableCycles(graph, findings);
+                    ValidateDuplicateTransitions(graph, findings);
+                    ValidateOverlappingSyncPoints(graph, findings);
+                    ValidatePacketOnlyTriggerFallbacks(graph, findings);
+                    if (effectiveContext.EncounterPlan is { } encPlan)
+                        ValidateEncounterVariables(graph, encPlan, findings);
                 }
 
-                EmitScriptDiagnostics(effectiveContext.ScriptCompileDiagnostics, findings);
-                EmitPlanDiagnostics(effectiveContext.PlanExtractionDiagnostics, findings);
-
-                if (effectiveContext.JobPlan is { } jobPlan)
+                if (effectiveContext.JobRoot is null && effectiveContext.EncounterPlan is { } standaloneEncPlan)
                 {
-                    publication = new TimelinePublication(
-                        sessionKey,
+                    var encOrigin = "<encounter>";
+                    var encSession = PackageSessionKey.Create("encounter");
+                    var encPublication = new TimelinePublication(
+                        encSession,
                         effectiveContext.Schedule,
-                        effectiveContext.ScriptPaths.ToArray(),
-                        jobPlan,
-                        effectiveContext.CompiledScript);
-
-                    var canPublishToInterpreter = effectiveContext.Schedule is not null
-                        || jobPlan.Watches.All(static w => w.Kind != TimelineWatchKind.Mechanic);
-
-                    if (canPublishToInterpreter)
+                        EncounterScriptPaths: effectiveContext.EncounterScriptPaths.ToArray(),
+                        EncounterPlan: standaloneEncPlan,
+                        CompiledEncounterScript: effectiveContext.CompiledEncounterScript);
+                    var interpreter = new TimelineInterpreter();
+                    var rejection = interpreter.Publish(encPublication, encSession);
+                    if (rejection != TimelineRejectionReason.None)
                     {
-                        var interpreter = new TimelineInterpreter();
-                        var rejection = interpreter.Publish(publication, sessionKey);
-                        if (rejection != TimelineRejectionReason.None)
+                        findings.Add(new ValidationFinding(
+                            ValidationLevel.L2,
+                            ValidationSeverity.Error,
+                            "L2-INTERPRETER-REJECT",
+                            $"TimelineInterpreter.Publish rejected encounter plan with reason '{rejection}'.",
+                            encOrigin));
+                    }
+                }
+
+                if (effectiveContext.JobRoot is not null && !string.IsNullOrWhiteSpace(effectiveContext.AcrId))
+            {
+                var origin = jobOrigin ?? "<job>";
+                var sessionKey = PackageSessionKey.Create(effectiveContext.AcrId);
+
+                CompiledTimelineScript? standaloneCompiled = null;
+                string? standaloneCacheDir = null;
+                var jobContext = effectiveContext;
+
+                try
+                {
+                    if (!jobContext.ScriptCompileAttempted && jobContext.ResolvedScriptSources.Count > 0)
+                    {
+                        standaloneCacheDir = Path.Combine(Path.GetTempPath(), "ae-l2-cache-" + Guid.NewGuid().ToString("N"));
+                        jobContext = TimelineValidatorRunner.CompileAndExtractContext(jobContext, standaloneCacheDir, compiledOverride: null);
+                        standaloneCompiled = jobContext.CompiledScript;
+                    }
+
+                    EmitScriptDiagnostics(jobContext.ScriptCompileDiagnostics, findings);
+                    EmitPlanDiagnostics(jobContext.PlanExtractionDiagnostics, findings);
+
+                    if (jobContext.JobPlan is { } jobPlan)
+                    {
+                        publication = new TimelinePublication(
+                            sessionKey,
+                            jobContext.Schedule,
+                            jobContext.ScriptPaths.ToArray(),
+                            jobPlan,
+                            jobContext.CompiledScript,
+                            jobContext.EncounterScriptPaths.ToArray(),
+                            jobContext.EncounterPlan,
+                            jobContext.CompiledEncounterScript);
+
+                        var canPublishToInterpreter = jobContext.Schedule is not null
+                            || jobPlan.Watches.All(static w => w.Kind != TimelineWatchKind.Mechanic);
+
+                        if (canPublishToInterpreter)
                         {
-                            findings.Add(new ValidationFinding(
-                                ValidationLevel.L2,
-                                ValidationSeverity.Error,
-                                "L2-INTERPRETER-REJECT",
-                                $"TimelineInterpreter.Publish rejected job plan with reason '{rejection}' (limits: watches<={TimelineLimits.WatchCapacity}, actions<={TimelineLimits.ActionCapacity}, state<={TimelineLimits.StateCapacity}).",
-                                origin));
+                            var interpreter = new TimelineInterpreter();
+                            var rejection = interpreter.Publish(publication, sessionKey);
+                            if (rejection != TimelineRejectionReason.None)
+                            {
+                                findings.Add(new ValidationFinding(
+                                    ValidationLevel.L2,
+                                    ValidationSeverity.Error,
+                                    "L2-INTERPRETER-REJECT",
+                                    $"TimelineInterpreter.Publish rejected job plan with reason '{rejection}' (limits: watches<={TimelineLimits.WatchCapacity}, actions<={TimelineLimits.ActionCapacity}, state<={TimelineLimits.StateCapacity}).",
+                                    origin));
+                            }
                         }
                     }
                 }
-            }
-            finally
-            {
-                standaloneCompiled?.Dispose();
-                if (standaloneCacheDir is not null && Directory.Exists(standaloneCacheDir))
+                finally
                 {
-                    try { Directory.Delete(standaloneCacheDir, recursive: true); }
-                    catch { }
+                    standaloneCompiled?.Dispose();
+                    if (standaloneCacheDir is not null && Directory.Exists(standaloneCacheDir))
+                    {
+                        try { Directory.Delete(standaloneCacheDir, recursive: true); }
+                        catch { }
+                    }
                 }
+            }
+        }
+        finally
+        {
+            standaloneEncounterCompiled?.Dispose();
+            if (standaloneEncounterCacheDir is not null && Directory.Exists(standaloneEncounterCacheDir))
+            {
+                try { Directory.Delete(standaloneEncounterCacheDir, recursive: true); }
+                catch { }
             }
         }
 
@@ -436,6 +492,68 @@ public static class TimelineL2Validator
         }
 
         return false;
+    }
+
+    private static void ValidateEncounterVariables(
+        TimelinePhaseGraph graph,
+        TimelineCompiledEncounterPlan encounterPlan,
+        List<ValidationFinding> findings)
+    {
+        var variablesByName = new Dictionary<string, TimelineDeclaredVariable>(encounterPlan.Variables.Count, StringComparer.Ordinal);
+        foreach (var v in encounterPlan.Variables)
+            variablesByName[v.Name] = v;
+
+        foreach (var phase in graph.Phases)
+        {
+            if (phase.EntryTrigger is not null)
+                ValidateTriggerVariables(phase.Id, phase.EntryTrigger, variablesByName, findings);
+
+            foreach (var tr in phase.Transitions)
+                ValidateTriggerVariables(phase.Id, tr.Trigger, variablesByName, findings);
+
+            foreach (var sp in phase.SyncPoints)
+                ValidateTriggerVariables(phase.Id, sp.Trigger, variablesByName, findings);
+        }
+    }
+
+    private static void ValidateTriggerVariables(
+        string phaseId,
+        TimelinePhaseTrigger trigger,
+        Dictionary<string, TimelineDeclaredVariable> variablesByName,
+        List<ValidationFinding> findings)
+    {
+        if (trigger.Kind == TimelinePhaseTriggerKind.Variable)
+        {
+            var varName = trigger.VariableName;
+            if (varName is not null && varName.StartsWith("done_", StringComparison.Ordinal))
+                return;
+
+            if (string.IsNullOrWhiteSpace(varName) || !variablesByName.TryGetValue(varName, out var declared))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-UNDECLARED-ENCOUNTER-VARIABLE",
+                    $"Phase '{phaseId}' references undeclared encounter variable '{varName ?? "<empty>"}' in trigger '{trigger.Describe()}'.",
+                    phaseId));
+                return;
+            }
+
+            if (trigger.VariableValue is not null
+                && !declared.AllowedValues.Contains(trigger.VariableValue, StringComparer.Ordinal))
+            {
+                findings.Add(new ValidationFinding(
+                    ValidationLevel.L2,
+                    ValidationSeverity.Error,
+                    "L2-INVALID-ENCOUNTER-VARIABLE-VALUE",
+                    $"Phase '{phaseId}' references variable '{varName}' with value '{trigger.VariableValue}', which is outside declared AllowedValues [{string.Join(", ", declared.AllowedValues)}].",
+                    phaseId));
+            }
+            return;
+        }
+
+        foreach (var child in trigger.Children)
+            ValidateTriggerVariables(phaseId, child, variablesByName, findings);
     }
 
     private static string BuildTriggerIdentityKey(TimelinePhaseTrigger trigger)

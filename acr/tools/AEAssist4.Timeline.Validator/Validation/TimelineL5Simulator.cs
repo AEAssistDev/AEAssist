@@ -147,6 +147,7 @@ public static class TimelineL5Simulator
                 jobJson: null,
                 effectiveContext.EncounterId,
                 effectiveContext.ResolvedScriptSources,
+                effectiveContext.ResolvedEncounterScriptSources,
                 jobOrigin: jobOrigin,
                 captureTimeline: false);
 
@@ -165,6 +166,7 @@ public static class TimelineL5Simulator
                     jobJson,
                     effectiveContext.EncounterId,
                     effectiveContext.ResolvedScriptSources,
+                    effectiveContext.ResolvedEncounterScriptSources,
                     jobOrigin: jobOrigin,
                     captureTimeline: true);
 
@@ -306,7 +308,8 @@ public static class TimelineL5Simulator
                     Events = new CombatEventBatch(1000 + elapsed, 1000 + elapsed, new EventLoss(EventLossKind.Complete, null), synthEvents),
                 };
 
-                var state = tracker.Tick(in frame);
+                var synthVars = driver.BuildSynthVariables(tracker.CurrentState.PhaseId, tracker.CurrentState.PhaseElapsedMs);
+                var state = tracker.Tick(in frame, synthVars);
                 if (state.PhaseId is not null)
                     visited.Add(state.PhaseId);
             }
@@ -336,6 +339,7 @@ public static class TimelineL5Simulator
         string? jobJson,
         string? encounterId,
         IReadOnlyList<TimelineScriptSource> resolvedScriptSources,
+        IReadOnlyList<TimelineScriptSource> resolvedEncounterScriptSources,
         string? jobOrigin,
         bool captureTimeline)
     {
@@ -345,7 +349,7 @@ public static class TimelineL5Simulator
         try
         {
             if (captureTimeline && jobJson is not null)
-                StageTimelineFiles(tempConfigDir, pkg.Info.RotationId.Value, encounterJson, jobJson, encounterId, resolvedScriptSources, jobOrigin);
+                StageTimelineFiles(tempConfigDir, pkg.Info.RotationId.Value, encounterJson, jobJson, encounterId, resolvedScriptSources, resolvedEncounterScriptSources, jobOrigin);
 
             var world = new SimulatedCombatWorld();
             var role = InferJobRole(pkg.PrimaryJob);
@@ -455,6 +459,20 @@ public static class TimelineL5Simulator
 
                 if (!string.IsNullOrEmpty(voiceText))
                     interpreter.NotifyVoiceLine(voiceText);
+
+                var synthVars = driver.BuildSynthVariables(currentPhaseId, currentPhaseElapsed);
+                if (synthVars is not null && interpreter.Variables is Dictionary<string, TimelineValue> interpVars)
+                {
+                    foreach (var (varName, varVal) in synthVars)
+                    {
+                        if (!interpVars.TryGetValue(varName, out var existing)
+                            || existing.Kind != varVal.Kind
+                            || !string.Equals(existing.Utf8String, varVal.Utf8String, StringComparison.Ordinal))
+                        {
+                            interpVars[varName] = varVal;
+                        }
+                    }
+                }
 
                 world.Advance(StepMs);
                 host.MockFramework.TriggerFrame();
@@ -723,6 +741,7 @@ public static class TimelineL5Simulator
         string jobJson,
         string? encounterId,
         IReadOnlyList<TimelineScriptSource> resolvedScriptSources,
+        IReadOnlyList<TimelineScriptSource> resolvedEncounterScriptSources,
         string? jobOrigin)
     {
         var timelinesRoot = Path.Combine(tempConfigDir, EncounterTimelineLoader.TimelinesFolderName);
@@ -737,6 +756,25 @@ public static class TimelineL5Simulator
             var encName = string.IsNullOrWhiteSpace(encounterId) ? "encounter" : encounterId;
             File.WriteAllText(Path.Combine(encDir, $"{encName}.encounter.json"), encounterJson);
             File.WriteAllText(Path.Combine(targetJobDir, $"{encName}.job.json"), jobJson);
+
+            if (resolvedEncounterScriptSources.Count > 0)
+            {
+                var encDirWithSep = encDir.EndsWith(Path.DirectorySeparatorChar) ? encDir : encDir + Path.DirectorySeparatorChar;
+                foreach (var source in resolvedEncounterScriptSources)
+                {
+                    if (!TimelineDocumentValidator.TryValidateRelativeScriptPath(source.RelativePath, out var normalized, out _))
+                        continue;
+
+                    var dstPath = Path.GetFullPath(Path.Combine(encDir, normalized));
+                    if (!dstPath.StartsWith(encDirWithSep, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    var dstDir = Path.GetDirectoryName(dstPath);
+                    if (!string.IsNullOrEmpty(dstDir))
+                        Directory.CreateDirectory(dstDir);
+                    File.WriteAllText(dstPath, source.SourceText);
+                }
+            }
         }
         else
         {
@@ -1296,6 +1334,59 @@ public static class TimelineL5Simulator
             }
 
             return [];
+        }
+
+        public IReadOnlyDictionary<string, TimelineValue>? BuildSynthVariables(string? phaseId, long phaseElapsed)
+        {
+            if (phaseId is null || !_phasesById.TryGetValue(phaseId, out var phase) || phase.Transitions.Count == 0)
+                return null;
+
+            _ = EnsureVisitTracked(phaseId);
+
+            var chosenIdx = ResolveChosenTransitionIndex(phase);
+            if (chosenIdx < 0 || chosenIdx >= phase.Transitions.Count)
+                return null;
+
+            var tr = phase.Transitions[chosenIdx];
+            Dictionary<string, TimelineValue>? vars = null;
+            CollectSynthVariables(tr.Trigger, ref vars);
+            if (vars is null || vars.Count == 0)
+                return null;
+
+            var triggerAt = Math.Max(500L, EstimateTriggerOffset(phase) + _traj.PerturbMs + tr.EntryOffsetMs);
+            return phaseElapsed >= triggerAt ? vars : null;
+        }
+
+        private static void CollectSynthVariables(
+            TimelinePhaseTrigger trigger,
+            ref Dictionary<string, TimelineValue>? vars)
+        {
+            switch (trigger.Kind)
+            {
+                case TimelinePhaseTriggerKind.Variable:
+                    if (!string.IsNullOrWhiteSpace(trigger.VariableName)
+                        && !trigger.VariableName.StartsWith("done_", StringComparison.Ordinal))
+                    {
+                        vars ??= new Dictionary<string, TimelineValue>(StringComparer.Ordinal);
+                        vars[trigger.VariableName] = TimelineValue.FromUtf8String(trigger.VariableValue ?? string.Empty);
+                    }
+                    break;
+
+                case TimelinePhaseTriggerKind.All:
+                    foreach (var child in trigger.Children)
+                        CollectSynthVariables(child, ref vars);
+                    break;
+
+                case TimelinePhaseTriggerKind.Any:
+                    foreach (var child in trigger.Children)
+                    {
+                        var beforeCount = vars?.Count ?? 0;
+                        CollectSynthVariables(child, ref vars);
+                        if ((vars?.Count ?? 0) > beforeCount)
+                            break;
+                    }
+                    break;
+            }
         }
 
         private int ResolveChosenTransitionIndex(TimelinePhase phase)

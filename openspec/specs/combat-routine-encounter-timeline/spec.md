@@ -9,13 +9,13 @@
 ### Requirement: 外部时间轴数据加载
 宿主 SHALL 从 `Timelines/` 加载 schema v4 外部时间轴数据。`Timelines/` SHALL 按仓库分目录（`Timelines/<repo>/`，官方仓库固定 `_baseline`，规范见 `docs/contracts/timeline-repository-v1.md`），每个仓库内支持双布局：
 1. 双文件职业轴：`<repo>/jobs/{territoryId|分类}/{acrId}/*.job.json`（回退 `<repo>/jobs/default/{acrId}/`）及其 `scripts[]` 引用的相对 `.cs` 脚本，按 `encounterId` 关联**同仓库**的 `<repo>/encounters/{territoryId|分类}/*.encounter.json`（回退 `encounters/default/`），找不到再回退官方 `_baseline/` 与旧式扁平布局，并校验 `encounterHash`；
-2. 独立副本轴：`<repo>/encounters/{territoryId|分类}/*.encounter.json`（回退 `encounters/default/`）。
+2. 独立副本轴：`<repo>/encounters/{territoryId|分类}/*.encounter.json`（回退 `encounters/default/`），除必填 `schedule` 外 MAY 可选声明 `scripts[]` 指向受控副本机制感知 `.cs` 脚本。
 
 宿主 SHALL 只加载带合法 `timeline-repo.json` 的仓库；`_baseline` 目录名 SHALL 仅限 `official: true` 且清单 `id == "_baseline"` 的官方仓库，第三方声明该 id 或占用该目录名 SHALL 整仓拒绝。候选显示名 SHALL 在跨仓库时唯一（第三方为 `<文件名>@<仓库id>`），官方候选 SHALL 排在最前。
 
 时间轴数据 SHALL 归主工程所有，SHALL NOT 位于 ACR 包目录内，也 SHALL NOT 随包分发。
 
-每份文档 SHALL 在顶层声明 `schemaVersion: 4`（拒绝 v3 及更早版本）；职业应对轴 `.job.json` SHALL 仅声明轻量元数据清单（`schemaVersion`、`kind`、`id`、`title`、`territoryId`、`acrId`、`encounterId`、`encounterHash` 与非空相对 `.cs` 路径列表 `scripts[]` 等受控顶层字段，并拒绝遗留节点树字段或未知顶层字段）；`schedule` 按 `docs/contracts/fight-schedule.md` 的 schema 4 校验。宿主 SHALL 按 **场景 → `acrId` → 用户选择** 的顺序挑一份：扫场景与分类目录、只读每份 JSON 的顶层身份字段、留下 `acrId` 匹配的作为候选并按显示名排序；候选为空则本场景没有职业应对轴，候选一份则用它，候选多份则用用户在本会话里的临时选择、没有临时选择就取排在最前的那份。**文件名 SHALL NOT 参与识别**（显示名只是给用户看的标签与临时选择的键）。
+每份文档 SHALL 在顶层声明 `schemaVersion: 4`（拒绝 v3 及更早版本）；职业对策轴 `.job.json` SHALL 仅声明轻量元数据清单（`schemaVersion`、`kind`、`id`、`title`、`territoryId`、`acrId`、`encounterId`、`encounterHash` 与非空相对 `.cs` 路径列表 `scripts[]` 等受控顶层字段，并拒绝遗留节点树字段或未知顶层字段）；`schedule` 按 `docs/contracts/fight-schedule.md` 的 schema 4 校验。宿主 SHALL 按 **场景 → `acrId` → 用户选择** 的顺序挑一份：扫场景与分类目录、只读每份 JSON 的顶层身份字段、留下 `acrId` 匹配的作为候选并按显示名排序；候选为空则本场景没有职业对策轴，候选一份则用它，候选多份则用用户在本会话里的临时选择、没有临时选择就取排在最前的那份。**文件名 SHALL NOT 参与识别**（显示名只是给用户看的标签与临时选择的键）。
 
 若文档声明了 `scripts[]` 相对 `.cs` 路径，宿主 SHALL 在加载期校验路径位于当前时间轴目录内（拒绝 `..` 路径穿越与绝对路径），经 `TimelineScriptCompiler`、`TimelineScriptSecurityAnalyzer` 与 `TimelineScriptShapeAnalyzer` 编译并校验安全性与静态注册形状（禁用 `unsafe`、指针、`DllImport`、`System.IO` / `System.Net` / `System.Reflection` / `System.Threading` / `System.Diagnostics.Process` 等黑名单 API，禁用内联 Lambda 与 `Configure` 内条件/循环分支），按源码/契约/Roslyn/安全与形状规则 SHA-256 哈希在 `Timelines/.cache/{hash}.dll` 与 `{hash}.meta.json`（附 `.meta.json.sha256`）缓存，并通过 `LoadFromStream` 装入可回收 `TimelineScriptLoadContext`。
 
@@ -53,7 +53,7 @@
 
 #### Scenario: 时间轴引用未声明的 mutation
 - **WHEN** 职业脚本的注册链或处理函数引用 `ApplyMutation("unknown.key")` 但当前 Rotation 未声明该 mutation
-- **THEN** 宿主在加载期拒绝该时间轴，记录诊断，回退到 `default/` 或没有职业应对轴
+- **THEN** 宿主在加载期拒绝该时间轴，记录诊断，回退到 `default/` 或没有职业对策轴
 
 #### Scenario: 时间轴的动作或事实引用未声明
 - **WHEN** 职业脚本中的 `.Confirm` 动作键或 `TryGetFact` 命名事实不在当前 Rotation 的 catalog 或 facts 声明内（含辅助处理方法内的传递引用）
@@ -78,7 +78,7 @@
 
 #### Scenario: 职业轴清单缺少 scripts 或包含遗留节点树字段
 - **WHEN** `.job.json` 缺少非空 `scripts[]`，或包含 `root`、`variables`、`rules`、`mitigationPlan`、`burstPlan`、`jobResponse` 等遗留字段
-- **THEN** 宿主在加载期拒绝该职业轴清单，回退到无职业应对轴，职业循环照常运行
+- **THEN** 宿主在加载期拒绝该职业轴清单，回退到无职业对策轴，职业循环照常运行
 
 #### Scenario: ACR 包里不再有时间轴数据
 - **WHEN** 检查任一个 ACR 包目录
@@ -192,3 +192,26 @@ Contracts SHALL 提供 `HotkeyInvocationAction(string HotkeyKey)` 这一触发�
 #### Scenario: 启用新增阶段约束或触发器字段改变指纹并拒绝非法载荷
 - **WHEN** 副本轴声明正数 `expectedDurationMs`、`stage: "finish"`、`yellId` 或 `status-changed` / `actor-despawn` / `headmarker` / `tether` / `map-effect` / `director-update` / `action-timeline`
 - **THEN** `TimelineScheduleReader` 与 `TimelineDocumentValidator` 接受合法文档并产出区别于旧轴的确定性哈希；若关键 ID 为零、`expectedDurationMs <= 0` 或必填组合缺失，则抛 `FormatException` 拒绝加载
+
+### Requirement: 副本轴可选受控感知脚本与独立熔断隔离
+独立副本机制轴 `.encounter.json` MAY 可选声明非空相对 `.cs` 路径列表 `scripts[]`（路径安全性由 `TimelineDocumentValidator` 按当前时间轴目录约束校验，禁止 `..` 穿越、绝对路径与重复项）。副本感知脚本 SHALL 实现 `ITimelineEncounterScript`（`Configure(ITimelineEncounterPlan)`）并保持严格职业无关：`ITimelineEncounterPlan` 与 `ITimelineEncounterContext` SHALL NOT 暴露任何命令（`Command`）、设置变更（`Mutation`）、热键（`Hotkey`）、命名事实（`Fact`）或爆发控制（`Burst`）接口。
+
+脚本通过 `DeclareVariable(name, defaultValue, params allowedValues)` 声明归属单次战斗 run 的离散有限字符串变量（`AllowedValues` 保留 `defaultValue` 首位并按声明顺序去重；`done_` 前缀保留给 `EncounterPhaseTracker` 内部已访问阶段标记，不得占用；变量、标志与整数状态总数上限为 256），并可通过 `DeclareFlag` / `DeclareInt` 声明辅助运行期状态。当 `.encounter.json` 的 `schedule.phaseGraph` 使用 `TimelinePhaseTriggerKind.Variable` 触发器时，非 `done_` 前缀的外部变量引用 SHALL 命中本副本感知脚本已声明的 `DeclareVariable` 变量名且目标值命中其 `AllowedValues`；引用未声明变量或越界值时，加载/离线校验 SHALL 拒绝并报告 `L2-UNDECLARED-ENCOUNTER-VARIABLE` 或 `L2-INVALID-ENCOUNTER-VARIABLE-VALUE`。
+
+运行时宿主 SHALL 在独立于职业脚本宿主（`TimelineScriptHost`）的 `EncounterSensorHost` 中托管副本感知脚本并配置独立异常（初始化 1 次 / 回调连续 3 次）与耗时（连续 5 帧 `> 1.0ms`）熔断器。`EncounterSensorHost` 跳闸时 SHALL 仅停用副本感知脚本回调执行（已声明变量停止由脚本更新）；`TimelineSchedule`、`EncounterPhaseTracker` 以及当前生效的职业对策轴脚本（`TimelineScriptHost`）SHALL 继续正常执行。
+
+#### Scenario: 副本轴可选受控感知脚本驱动变量阶段转移
+- **WHEN** `.encounter.json` 声明 `scripts[]` 指向合法 `ITimelineEncounterScript`，脚本通过 `DeclareVariable("pattern", "unknown", "in", "out")` 声明离散变量并在监听链中经 `.SetVariable` 或 `.Observe` 写入 `"in"`，且 `schedule.phaseGraph` 存在匹配 `Variable("pattern", "in")` 的转移边
+- **THEN** 宿主以 `TimelineScriptKind.Encounter` 编译并提取 `TimelineCompiledEncounterPlan`，帧内由 `EncounterSensorHost` 更新变量后驱动 `EncounterPhaseTracker` 触发对应阶段转移
+
+#### Scenario: 阶段图 Variable 触发器引用未声明变量或越界值
+- **WHEN** `schedule.phaseGraph` 中的 `TimelinePhaseTriggerKind.Variable` 引用了副本感知脚本未声明的变量名，或目标值不在该变量 `AllowedValues` 内
+- **THEN** 校验/加载阶段拒绝该配置并报告 `L2-UNDECLARED-ENCOUNTER-VARIABLE` 或 `L2-INVALID-ENCOUNTER-VARIABLE-VALUE`
+
+#### Scenario: EncounterSensorHost 熔断不影响副本轴与职业对策脚本
+- **WHEN** 已加载的副本感知脚本因回调连续异常或连续超帧预算导致 `EncounterSensorHost` 熔断跳闸
+- **THEN** 宿主记录告警并仅停用副本感知脚本回调，`TimelineSchedule`、`EncounterPhaseTracker` 与 `TimelineScriptHost` 中的职业对策脚本继续正常运行
+
+#### Scenario: 副本感知脚本尝试访问职业控制或黑名单 API
+- **WHEN** 副本感知脚本在源码中引用命令/设置变更/热键/爆发控制接口或 `System.IO`、`unsafe`、`Task.Run` 等黑名单 API
+- **THEN** 契约编译期或 `TimelineScriptSecurityAnalyzer` 拒绝加载该脚本，副本机制轴其余部分与职业循环不受影响

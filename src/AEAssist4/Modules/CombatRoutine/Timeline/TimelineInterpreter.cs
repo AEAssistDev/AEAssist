@@ -39,6 +39,19 @@ public sealed class TimelineInterpreter(
     private int[] _watchMatchCountThisVisit = [];
     private bool[] _watchPollingActive = [];
 
+    // 副本机制感知器与阶段分桶（Publish 时一次性构造，稳态 Tick 只读数组下标）。
+    private TimelineCompiledEncounterSensor[] _encounterSensors = [];
+    private Dictionary<string, int[]> _phaseEncounterSensorBuckets = new(StringComparer.Ordinal);
+    private int[] _wildcardEncounterSensorIndices = [];
+    private TimelineDeclaredVariable[] _encounterVariables = [];
+    private TimelineDeclaredFlag[] _encounterFlags = [];
+    private TimelineDeclaredInt[] _encounterInts = [];
+
+    // 感知器运行态（与 _encounterSensors 等长）。
+    private bool[] _sensorCompletedThisVisit = [];
+    private bool[] _sensorPrevConditionMet = [];
+    private int[] _sensorMatchCountThisVisit = [];
+
     // 在途命令确认槽位（固定容量，零分配）。
     private readonly PendingConfirmSlot[] _pendingConfirms = new PendingConfirmSlot[TimelineLimits.PendingConfirmCapacity];
 
@@ -118,6 +131,45 @@ public sealed class TimelineInterpreter(
         var schedule = publication.Schedule;
         var hasPhaseGraph = schedule?.PhaseGraph is not null;
         var jobPlan = publication.JobPlan;
+        var encounterPlan = publication.EncounterPlan;
+
+        TimelineCompiledEncounterSensor[] compiledSensors = [];
+        Dictionary<string, int[]> phaseSensorBuckets;
+        int[] wildcardSensors;
+        TimelineDeclaredVariable[] encounterVariables = [];
+        TimelineDeclaredFlag[] encounterFlags = [];
+        TimelineDeclaredInt[] encounterInts = [];
+
+        if (encounterPlan is not null)
+        {
+            if (encounterPlan.Sensors.Count > _watchCapacity
+                || encounterPlan.Variables.Count + encounterPlan.Flags.Count + encounterPlan.Ints.Count > _stateCapacity)
+            {
+                return TimelineRejectionReason.CapacityExceeded;
+            }
+
+            if (!ValidateEncounterStateDeclarations(encounterPlan.Variables, encounterPlan.Flags, encounterPlan.Ints))
+                return TimelineRejectionReason.InvalidValue;
+
+            compiledSensors = new TimelineCompiledEncounterSensor[encounterPlan.Sensors.Count];
+            for (var i = 0; i < encounterPlan.Sensors.Count; i++)
+            {
+                var sensor = encounterPlan.Sensors[i];
+                if (!ValidateEncounterSensor(sensor))
+                    return TimelineRejectionReason.InvalidValue;
+                compiledSensors[i] = sensor;
+            }
+
+            phaseSensorBuckets = BuildPhaseIndexBuckets(compiledSensors, static s => s.PhaseId, schedule?.PhaseGraph, out wildcardSensors);
+            encounterVariables = encounterPlan.Variables.ToArray();
+            encounterFlags = encounterPlan.Flags.ToArray();
+            encounterInts = encounterPlan.Ints.ToArray();
+        }
+        else
+        {
+            phaseSensorBuckets = new Dictionary<string, int[]>(StringComparer.Ordinal);
+            wildcardSensors = [];
+        }
 
         if (jobPlan is null)
         {
@@ -135,6 +187,15 @@ public sealed class TimelineInterpreter(
             _watchPrevConditionMet = [];
             _watchMatchCountThisVisit = [];
             _watchPollingActive = [];
+            _encounterSensors = compiledSensors;
+            _phaseEncounterSensorBuckets = phaseSensorBuckets;
+            _wildcardEncounterSensorIndices = wildcardSensors;
+            _encounterVariables = encounterVariables;
+            _encounterFlags = encounterFlags;
+            _encounterInts = encounterInts;
+            _sensorCompletedThisVisit = compiledSensors.Length > 0 ? new bool[compiledSensors.Length] : [];
+            _sensorPrevConditionMet = compiledSensors.Length > 0 ? new bool[compiledSensors.Length] : [];
+            _sensorMatchCountThisVisit = compiledSensors.Length > 0 ? new int[compiledSensors.Length] : [];
             _dispatched = new TimelineTriggerAction[_actionCapacity];
             _ownerSessionKey = currentSessionKey;
             _phaseTracker.SetGraph(schedule?.PhaseGraph);
@@ -179,7 +240,7 @@ public sealed class TimelineInterpreter(
             prebuiltActions[i] = BuildPrebuiltAction(w);
         }
 
-        var phaseWatchBuckets = BuildPhaseWatchBuckets(compiledWatches, schedule?.PhaseGraph, out var wildcardWatches);
+        var phaseWatchBuckets = BuildPhaseIndexBuckets(compiledWatches, static w => w.PhaseId, schedule?.PhaseGraph, out var wildcardWatches);
         var phaseBurstBuckets = BuildPhaseBurstBuckets(jobPlan.PhaseBurstWindows, schedule?.PhaseGraph, out var wildcardBursts);
 
         // 所有校验与预编译均已通过：执行原子切换。
@@ -197,6 +258,15 @@ public sealed class TimelineInterpreter(
         _watchPrevConditionMet = new bool[compiledWatches.Length];
         _watchMatchCountThisVisit = new int[compiledWatches.Length];
         _watchPollingActive = new bool[compiledWatches.Length];
+        _encounterSensors = compiledSensors;
+        _phaseEncounterSensorBuckets = phaseSensorBuckets;
+        _wildcardEncounterSensorIndices = wildcardSensors;
+        _encounterVariables = encounterVariables;
+        _encounterFlags = encounterFlags;
+        _encounterInts = encounterInts;
+        _sensorCompletedThisVisit = compiledSensors.Length > 0 ? new bool[compiledSensors.Length] : [];
+        _sensorPrevConditionMet = compiledSensors.Length > 0 ? new bool[compiledSensors.Length] : [];
+        _sensorMatchCountThisVisit = compiledSensors.Length > 0 ? new int[compiledSensors.Length] : [];
         _dispatched = new TimelineTriggerAction[_actionCapacity];
         _ownerSessionKey = currentSessionKey;
         _phaseTracker.SetGraph(schedule?.PhaseGraph);
@@ -221,6 +291,15 @@ public sealed class TimelineInterpreter(
         _watchPrevConditionMet = [];
         _watchMatchCountThisVisit = [];
         _watchPollingActive = [];
+        _encounterSensors = [];
+        _phaseEncounterSensorBuckets = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        _wildcardEncounterSensorIndices = [];
+        _encounterVariables = [];
+        _encounterFlags = [];
+        _encounterInts = [];
+        _sensorCompletedThisVisit = [];
+        _sensorPrevConditionMet = [];
+        _sensorMatchCountThisVisit = [];
         _dispatched = [];
         _ownerSessionKey = default;
         _phaseTracker.SetGraph(null);
@@ -233,7 +312,11 @@ public sealed class TimelineInterpreter(
     /// <summary>
     /// 推进一帧。战斗相关（在战斗中或倒计时进行中）时自动启动；脱战或会话切换时自动复位。
     /// </summary>
-    public void Tick(in CombatFrame frame, ITimelineFactSource? facts = null, TimelineScriptHost? scriptHost = null)
+    public void Tick(
+        in CombatFrame frame,
+        ITimelineFactSource? facts = null,
+        TimelineScriptHost? scriptHost = null,
+        EncounterSensorHost? encounterSensorHost = null)
     {
         if (!_hasPublication)
             return;
@@ -241,7 +324,11 @@ public sealed class TimelineInterpreter(
         if (!IsCombatRelevant(in frame))
         {
             if (_running)
+            {
                 ResetRun();
+                scriptHost?.SyncRun(_runGeneration);
+                encounterSensorHost?.SyncRun(_runGeneration, _variableValues);
+            }
             return;
         }
 
@@ -255,6 +342,7 @@ public sealed class TimelineInterpreter(
         _running = true;
 
         scriptHost?.SyncRun(_runGeneration);
+        encounterSensorHost?.SyncRun(_runGeneration, _variableValues);
 
         var nowMs = frame.Header.SampledAtMs;
         var inCombat = frame.Encounter.InCombat == true;
@@ -264,13 +352,30 @@ public sealed class TimelineInterpreter(
             _combatStartMs = nowMs;
         }
 
+        if (inCombat)
+        {
+            var prePhaseState = _phaseTracker.CurrentState;
+            encounterSensorHost?.BeginFrame(in frame, prePhaseState, _variableValues);
+
+            if (_hadCombatPhaseEntry)
+            {
+                var preEffectivePhaseId = _hasPhaseGraph ? (prePhaseState.PhaseId ?? string.Empty) : "global";
+                EvaluateEncounterSensors(
+                    preEffectivePhaseId,
+                    in frame,
+                    includeOnPhaseEnter: false,
+                    includeNonEnter: true,
+                    encounterSensorHost);
+            }
+        }
+
         var phaseState = _phaseTracker.Tick(in frame, _variableValues);
         var effectivePhaseId = _hasPhaseGraph ? (phaseState.PhaseId ?? string.Empty) : "global";
         var phaseElapsedMs = _hasPhaseGraph
             ? phaseState.PhaseElapsedMs
             : (inCombat ? Math.Max(0L, nowMs - _combatStartMs) : 0L);
 
-        // 1. 阶段进入 / 重入切换时复位当前阶段监听项的单次访问状态。
+        // 1. 阶段进入 / 重入切换时复位当前阶段监听项与感知器的单次访问状态，并触发 OnPhaseEnter 感知器。
         if (inCombat)
         {
             var phaseEntered = !_hadCombatPhaseEntry
@@ -281,7 +386,18 @@ public sealed class TimelineInterpreter(
                 _hadCombatPhaseEntry = true;
                 _lastObservedTransitionCount = phaseState.TransitionCount;
                 ResetPhaseVisitState(effectivePhaseId, resetWildcardPrevCondition: isInitialCombatEntry);
+                ResetEncounterSensorVisitState(effectivePhaseId, resetWildcardPrevCondition: isInitialCombatEntry);
+
+                encounterSensorHost?.UpdatePhaseState(phaseState);
+                EvaluateEncounterSensors(
+                    effectivePhaseId,
+                    in frame,
+                    includeOnPhaseEnter: true,
+                    includeNonEnter: isInitialCombatEntry,
+                    encounterSensorHost);
             }
+
+            encounterSensorHost?.EndFrame();
         }
 
         // 2. 在评估新触发之前先结算在途动态爆发暂缓与命令确认（阶段边界优先于超时判定）。
@@ -344,6 +460,19 @@ public sealed class TimelineInterpreter(
         }
     }
 
+    private void ResetEncounterSensorVisitState(string effectivePhaseId, bool resetWildcardPrevCondition)
+    {
+        var sensorIndices = ResolvePhaseEncounterSensorIndices(effectivePhaseId);
+        for (var i = 0; i < sensorIndices.Length; i++)
+        {
+            var idx = sensorIndices[i];
+            _sensorCompletedThisVisit[idx] = false;
+            _sensorMatchCountThisVisit[idx] = 0;
+            if (_encounterSensors[idx].PhaseId != "*" || resetWildcardPrevCondition)
+                _sensorPrevConditionMet[idx] = false;
+        }
+    }
+
     private int[] ResolvePhaseWatchIndices(string effectivePhaseId)
     {
         if (!string.IsNullOrEmpty(effectivePhaseId)
@@ -353,6 +482,140 @@ public sealed class TimelineInterpreter(
         }
 
         return _wildcardWatchIndices;
+    }
+
+    private int[] ResolvePhaseEncounterSensorIndices(string effectivePhaseId)
+    {
+        if (!string.IsNullOrEmpty(effectivePhaseId)
+            && _phaseEncounterSensorBuckets.TryGetValue(effectivePhaseId, out var bucket))
+        {
+            return bucket;
+        }
+
+        return _wildcardEncounterSensorIndices;
+    }
+
+    private void EvaluateEncounterSensors(
+        string effectivePhaseId,
+        in CombatFrame frame,
+        bool includeOnPhaseEnter,
+        bool includeNonEnter,
+        EncounterSensorHost? encounterSensorHost)
+    {
+        var sensorIndices = ResolvePhaseEncounterSensorIndices(effectivePhaseId);
+        for (var i = 0; i < sensorIndices.Length; i++)
+        {
+            var idx = sensorIndices[i];
+            var sensor = _encounterSensors[idx];
+            if (sensor.Kind == TimelineWatchKind.PhaseEnter)
+            {
+                if (!includeOnPhaseEnter || _sensorCompletedThisVisit[idx])
+                    continue;
+
+                _sensorCompletedThisVisit[idx] = true;
+                ExecuteEncounterSensorAction(sensor, in frame, encounterSensorHost);
+                continue;
+            }
+
+            if (!includeNonEnter)
+                continue;
+
+            EvaluateNonEnterEncounterSensor(idx, sensor, in frame, encounterSensorHost);
+        }
+    }
+
+    private void EvaluateNonEnterEncounterSensor(
+        int idx,
+        TimelineCompiledEncounterSensor sensor,
+        in CombatFrame frame,
+        EncounterSensorHost? encounterSensorHost)
+    {
+        switch (sensor.Kind)
+        {
+            case TimelineWatchKind.PhaseFrame:
+                ExecuteEncounterSensorAction(sensor, in frame, encounterSensorHost);
+                return;
+
+            case TimelineWatchKind.StatusApplied:
+            {
+                var currMet = HasScopedStatus(in frame, sensor.StatusScope, sensor.StatusId, sensor.MinStacks, sensor.MinRemainingMs);
+                var prevMet = _sensorPrevConditionMet[idx];
+                _sensorPrevConditionMet[idx] = currMet;
+
+                var edge = (!prevMet && currMet) || HasStatusAppliedEvent(in frame, sensor.StatusScope, sensor.StatusId, sensor.MinStacks);
+                if (edge)
+                    ExecuteEncounterSensorAction(sensor, in frame, encounterSensorHost);
+                return;
+            }
+
+            case TimelineWatchKind.BossCast:
+            {
+                var matches = CountBossCastMatches(in frame, sensor.CastActionId, sensor.CastStage);
+                var triggered = false;
+                if (sensor.Occurrence == 0)
+                {
+                    triggered = matches > 0;
+                }
+                else if (!_sensorCompletedThisVisit[idx] && matches > 0)
+                {
+                    _sensorMatchCountThisVisit[idx] += matches;
+                    if (_sensorMatchCountThisVisit[idx] >= sensor.Occurrence)
+                    {
+                        _sensorCompletedThisVisit[idx] = true;
+                        triggered = true;
+                    }
+                }
+
+                if (triggered)
+                    ExecuteEncounterSensorAction(sensor, in frame, encounterSensorHost);
+                return;
+            }
+
+            case TimelineWatchKind.CombatEvent:
+            {
+                var matches = CountCombatEventMatches(in frame, sensor.EventKind, sensor.CombatEventActionId, sensor.ActorDataId);
+                var triggered = false;
+                if (sensor.Occurrence == 0)
+                {
+                    triggered = matches > 0;
+                }
+                else if (!_sensorCompletedThisVisit[idx] && matches > 0)
+                {
+                    _sensorMatchCountThisVisit[idx] += matches;
+                    if (_sensorMatchCountThisVisit[idx] >= sensor.Occurrence)
+                    {
+                        _sensorCompletedThisVisit[idx] = true;
+                        triggered = true;
+                    }
+                }
+
+                if (triggered)
+                    ExecuteEncounterSensorAction(sensor, in frame, encounterSensorHost);
+                return;
+            }
+        }
+    }
+
+    private void ExecuteEncounterSensorAction(
+        TimelineCompiledEncounterSensor sensor,
+        in CombatFrame frame,
+        EncounterSensorHost? encounterSensorHost)
+    {
+        switch (sensor.ActionKind)
+        {
+            case TimelineEncounterSensorActionKind.SetVariable:
+                if (sensor.VariableName is { } varName && sensor.VariableValue is { } varValue)
+                {
+                    _variableValues[varName] = TimelineValue.FromUtf8String(varValue);
+                    encounterSensorHost?.ApplyDeclarativeVariable(varName, varValue);
+                }
+                return;
+
+            case TimelineEncounterSensorActionKind.Observe:
+                if (encounterSensorHost is not null && sensor.ObserveCallback is { } cb)
+                    encounterSensorHost.InvokeObserve(cb, in frame);
+                return;
+        }
     }
 
     private bool EvaluateStaticBurstHold(string effectivePhaseId, long phaseElapsedMs)
@@ -460,11 +723,11 @@ public sealed class TimelineInterpreter(
 
             case TimelineWatchKind.StatusApplied:
             {
-                var currMet = HasScopedStatus(in frame, watch);
+                var currMet = HasScopedStatus(in frame, watch.StatusScope, watch.StatusId, watch.MinStacks, watch.MinRemainingMs);
                 var prevMet = _watchPrevConditionMet[idx];
                 _watchPrevConditionMet[idx] = currMet;
 
-                var edge = (!prevMet && currMet) || HasStatusAppliedEvent(in frame, watch);
+                var edge = (!prevMet && currMet) || HasStatusAppliedEvent(in frame, watch.StatusScope, watch.StatusId, watch.MinStacks);
                 if (watch.ActionKind == TimelineWatchActionKind.Poll)
                 {
                     if (edge)
@@ -481,7 +744,7 @@ public sealed class TimelineInterpreter(
 
             case TimelineWatchKind.BossCast:
             {
-                var matches = CountBossCastMatches(in frame, watch);
+                var matches = CountBossCastMatches(in frame, watch.CastActionId, watch.CastStage);
                 var triggered = false;
                 if (watch.Occurrence == 0)
                 {
@@ -513,7 +776,7 @@ public sealed class TimelineInterpreter(
 
             case TimelineWatchKind.CombatEvent:
             {
-                var matches = CountCombatEventMatches(in frame, watch);
+                var matches = CountCombatEventMatches(in frame, watch.EventKind, watch.CombatEventActionId, watch.ActorDataId);
                 var triggered = false;
                 if (watch.Occurrence == 0)
                 {
@@ -708,17 +971,22 @@ public sealed class TimelineInterpreter(
         }
     }
 
-    private static bool HasScopedStatus(in CombatFrame frame, TimelineCompiledWatch watch)
+    private static bool HasScopedStatus(
+        in CombatFrame frame,
+        TimelineStatusScope statusScope,
+        uint statusId,
+        int minStacks,
+        long minRemainingMs)
     {
-        switch (watch.StatusScope)
+        switch (statusScope)
         {
             case TimelineStatusScope.Player:
-                return HasStatusOnTarget(in frame, frame.Player.ObjectId, watch.StatusId, watch.MinStacks, watch.MinRemainingMs);
+                return HasStatusOnTarget(in frame, frame.Player.ObjectId, statusId, minStacks, minRemainingMs);
 
             case TimelineStatusScope.CurrentTarget:
                 return frame.CurrentTarget.ObjectId is { } targetId
                     && targetId != 0
-                    && HasStatusOnTarget(in frame, targetId, watch.StatusId, watch.MinStacks, watch.MinRemainingMs);
+                    && HasStatusOnTarget(in frame, targetId, statusId, minStacks, minRemainingMs);
 
             case TimelineStatusScope.Boss:
             {
@@ -727,7 +995,7 @@ public sealed class TimelineInterpreter(
                 {
                     ref readonly var entity = ref entities[i];
                     if (entity.IsBoss == true
-                        && HasStatusOnTarget(in frame, entity.ObjectId, watch.StatusId, watch.MinStacks, watch.MinRemainingMs))
+                        && HasStatusOnTarget(in frame, entity.ObjectId, statusId, minStacks, minRemainingMs))
                     {
                         return true;
                     }
@@ -738,7 +1006,7 @@ public sealed class TimelineInterpreter(
             case TimelineStatusScope.AnyParty:
             {
                 var playerId = frame.Player.ObjectId;
-                if (HasStatusOnTarget(in frame, playerId, watch.StatusId, watch.MinStacks, watch.MinRemainingMs))
+                if (HasStatusOnTarget(in frame, playerId, statusId, minStacks, minRemainingMs))
                     return true;
 
                 var party = frame.Party.Span;
@@ -747,7 +1015,7 @@ public sealed class TimelineInterpreter(
                     var memberId = party[i].ObjectId;
                     if (memberId != 0
                         && memberId != playerId
-                        && HasStatusOnTarget(in frame, memberId, watch.StatusId, watch.MinStacks, watch.MinRemainingMs))
+                        && HasStatusOnTarget(in frame, memberId, statusId, minStacks, minRemainingMs))
                     {
                         return true;
                     }
@@ -760,22 +1028,26 @@ public sealed class TimelineInterpreter(
         }
     }
 
-    private static bool HasStatusAppliedEvent(in CombatFrame frame, TimelineCompiledWatch watch)
+    private static bool HasStatusAppliedEvent(
+        in CombatFrame frame,
+        TimelineStatusScope statusScope,
+        uint statusId,
+        int minStacks)
     {
         var events = frame.Events.Events.Span;
         for (var i = 0; i < events.Length; i++)
         {
             ref readonly var ev = ref events[i];
-            if (ev.Kind != CombatEventKind.StatusApplied || ev.ActionId != watch.StatusId)
+            if (ev.Kind != CombatEventKind.StatusApplied || ev.ActionId != statusId)
                 continue;
-            if (watch.MinStacks > 1 && ev.AuxiliaryValue < watch.MinStacks)
+            if (minStacks > 1 && ev.AuxiliaryValue < minStacks)
                 continue;
 
             var targetId = ev.TargetObjectId ?? ev.ActorObjectId;
             if (targetId == 0)
                 continue;
 
-            if (MatchesStatusScopeTarget(in frame, targetId, watch.StatusScope))
+            if (MatchesStatusScopeTarget(in frame, targetId, statusScope))
                 return true;
         }
         return false;
@@ -870,17 +1142,17 @@ public sealed class TimelineInterpreter(
         return true;
     }
 
-    private int CountBossCastMatches(in CombatFrame frame, TimelineCompiledWatch watch)
+    private int CountBossCastMatches(in CombatFrame frame, uint castActionId, TimelineCastStage castStage)
     {
         var events = frame.Events.Events.Span;
-        if (watch.CastStage == TimelineCastStage.Finish)
+        if (castStage == TimelineCastStage.Finish)
         {
             var finished = 0;
             for (var i = 0; i < events.Length; i++)
             {
                 ref readonly var ev = ref events[i];
                 if (ev.Kind == CombatEventKind.CastFinished
-                    && ev.ActionId == watch.CastActionId
+                    && ev.ActionId == castActionId
                     && IsBossActor(in frame, ev.ActorObjectId))
                 {
                     finished++;
@@ -894,7 +1166,7 @@ public sealed class TimelineInterpreter(
         {
             ref readonly var ev = ref events[i];
             if (ev.Kind == CombatEventKind.CastStarted
-                && ev.ActionId == watch.CastActionId
+                && ev.ActionId == castActionId
                 && IsBossActor(in frame, ev.ActorObjectId))
             {
                 observed++;
@@ -905,9 +1177,9 @@ public sealed class TimelineInterpreter(
         for (var i = 0; i < entities.Length; i++)
         {
             ref readonly var entity = ref entities[i];
-            if (entity.IsBoss != true || entity.IsCasting != true || entity.CastActionId != watch.CastActionId)
+            if (entity.IsBoss != true || entity.IsCasting != true || entity.CastActionId != castActionId)
                 continue;
-            if (_prevBossCasts.Contains((entity.ObjectId, watch.CastActionId)))
+            if (_prevBossCasts.Contains((entity.ObjectId, castActionId)))
                 continue;
 
             var seenInEvents = false;
@@ -916,7 +1188,7 @@ public sealed class TimelineInterpreter(
                 ref readonly var ev = ref events[e];
                 if (ev.Kind == CombatEventKind.CastStarted
                     && ev.ActorObjectId == entity.ObjectId
-                    && ev.ActionId == watch.CastActionId)
+                    && ev.ActionId == castActionId)
                 {
                     seenInEvents = true;
                     break;
@@ -938,18 +1210,22 @@ public sealed class TimelineInterpreter(
         return frame.Entities.IsEmpty;
     }
 
-    private static int CountCombatEventMatches(in CombatFrame frame, TimelineCompiledWatch watch)
+    private static int CountCombatEventMatches(
+        in CombatFrame frame,
+        CombatEventKind eventKind,
+        uint combatEventActionId,
+        uint? actorDataId)
     {
         var events = frame.Events.Events.Span;
         var count = 0;
         for (var i = 0; i < events.Length; i++)
         {
             ref readonly var ev = ref events[i];
-            if (ev.Kind != watch.EventKind)
+            if (ev.Kind != eventKind)
                 continue;
-            if (watch.CombatEventActionId != 0 && ev.ActionId != watch.CombatEventActionId)
+            if (combatEventActionId != 0 && ev.ActionId != combatEventActionId)
                 continue;
-            if (watch.ActorDataId is { } dataId)
+            if (actorDataId is { } dataId)
             {
                 if (!FrameQuery.TryFindEntity(frame, ev.ActorObjectId, out var actor) || actor.DataId != dataId)
                     continue;
@@ -1032,12 +1308,126 @@ public sealed class TimelineInterpreter(
             Array.Clear(_watchMatchCountThisVisit);
         if (_watchPollingActive.Length > 0)
             Array.Clear(_watchPollingActive);
+        if (_sensorCompletedThisVisit.Length > 0)
+            Array.Clear(_sensorCompletedThisVisit);
+        if (_sensorPrevConditionMet.Length > 0)
+            Array.Clear(_sensorPrevConditionMet);
+        if (_sensorMatchCountThisVisit.Length > 0)
+            Array.Clear(_sensorMatchCountThisVisit);
 
         _variableValues.Clear();
+        for (var i = 0; i < _encounterFlags.Length; i++)
+            _variableValues[_encounterFlags[i].Name] = TimelineValue.FromBool(_encounterFlags[i].DefaultValue);
+        for (var i = 0; i < _encounterInts.Length; i++)
+            _variableValues[_encounterInts[i].Name] = TimelineValue.FromInt64(_encounterInts[i].DefaultValue);
+        for (var i = 0; i < _encounterVariables.Length; i++)
+            _variableValues[_encounterVariables[i].Name] = TimelineValue.FromUtf8String(_encounterVariables[i].DefaultValue);
         for (var i = 0; i < _flags.Length; i++)
             _variableValues[_flags[i].Name] = TimelineValue.FromBool(_flags[i].DefaultValue);
         for (var i = 0; i < _ints.Length; i++)
             _variableValues[_ints[i].Name] = TimelineValue.FromInt64(_ints[i].DefaultValue);
+    }
+
+    private static bool ValidateEncounterStateDeclarations(
+        IReadOnlyList<TimelineDeclaredVariable> variables,
+        IReadOnlyList<TimelineDeclaredFlag> flags,
+        IReadOnlyList<TimelineDeclaredInt> ints)
+    {
+        var seen = new HashSet<string>(variables.Count + flags.Count + ints.Count, StringComparer.Ordinal);
+        for (var i = 0; i < variables.Count; i++)
+        {
+            var v = variables[i];
+            if (string.IsNullOrWhiteSpace(v.Name)
+                || !seen.Add(v.Name)
+                || string.IsNullOrWhiteSpace(v.DefaultValue))
+            {
+                return false;
+            }
+
+            var hasDefaultInAllowed = false;
+            for (var a = 0; a < v.AllowedValues.Count; a++)
+            {
+                if (string.IsNullOrWhiteSpace(v.AllowedValues[a]))
+                    return false;
+                if (string.Equals(v.AllowedValues[a], v.DefaultValue, StringComparison.Ordinal))
+                    hasDefaultInAllowed = true;
+            }
+            if (!hasDefaultInAllowed)
+                return false;
+        }
+        for (var i = 0; i < flags.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(flags[i].Name) || !seen.Add(flags[i].Name))
+                return false;
+        }
+        for (var i = 0; i < ints.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(ints[i].Name) || !seen.Add(ints[i].Name))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool ValidateEncounterSensor(TimelineCompiledEncounterSensor sensor)
+    {
+        if (string.IsNullOrWhiteSpace(sensor.PhaseId)
+            || !Enum.IsDefined(sensor.Kind)
+            || !Enum.IsDefined(sensor.ActionKind))
+        {
+            return false;
+        }
+
+        switch (sensor.Kind)
+        {
+            case TimelineWatchKind.PhaseEnter:
+            case TimelineWatchKind.PhaseFrame:
+                break;
+
+            case TimelineWatchKind.StatusApplied:
+                if (sensor.StatusId == 0
+                    || !Enum.IsDefined(sensor.StatusScope)
+                    || sensor.MinStacks < 1
+                    || sensor.MinRemainingMs < 0)
+                {
+                    return false;
+                }
+                break;
+
+            case TimelineWatchKind.BossCast:
+                if (sensor.CastActionId == 0
+                    || !Enum.IsDefined(sensor.CastStage)
+                    || sensor.Occurrence < 0)
+                {
+                    return false;
+                }
+                break;
+
+            case TimelineWatchKind.CombatEvent:
+                if (sensor.Occurrence < 0)
+                    return false;
+                break;
+
+            default:
+                return false;
+        }
+
+        switch (sensor.ActionKind)
+        {
+            case TimelineEncounterSensorActionKind.SetVariable:
+                if (string.IsNullOrWhiteSpace(sensor.VariableName) || string.IsNullOrWhiteSpace(sensor.VariableValue))
+                    return false;
+                break;
+
+            case TimelineEncounterSensorActionKind.Observe:
+                if (sensor.ObserveCallback is null)
+                    return false;
+                break;
+
+            default:
+                return false;
+        }
+
+        return true;
     }
 
     private static bool ValidateStateDeclarations(
@@ -1197,10 +1587,11 @@ public sealed class TimelineInterpreter(
         }
     }
 
-    private static Dictionary<string, int[]> BuildPhaseWatchBuckets(
-        TimelineCompiledWatch[] watches,
+    private static Dictionary<string, int[]> BuildPhaseIndexBuckets<T>(
+        T[] items,
+        Func<T, string> phaseSelector,
         TimelinePhaseGraph? phaseGraph,
-        out int[] wildcardWatchIndices)
+        out int[] wildcardIndices)
     {
         var allPhaseIds = new HashSet<string>(StringComparer.Ordinal);
         if (phaseGraph is not null)
@@ -1214,24 +1605,25 @@ public sealed class TimelineInterpreter(
         }
 
         var wildcardList = new List<int>();
-        for (var i = 0; i < watches.Length; i++)
+        for (var i = 0; i < items.Length; i++)
         {
-            var phaseId = watches[i].PhaseId;
+            var phaseId = phaseSelector(items[i]);
             if (phaseId == "*")
                 wildcardList.Add(i);
             else
                 allPhaseIds.Add(phaseId);
         }
 
-        wildcardWatchIndices = wildcardList.ToArray();
+        wildcardIndices = wildcardList.ToArray();
 
         var buckets = new Dictionary<string, int[]>(allPhaseIds.Count, StringComparer.Ordinal);
         foreach (var phaseId in allPhaseIds)
         {
             var list = new List<int>();
-            for (var i = 0; i < watches.Length; i++)
+            for (var i = 0; i < items.Length; i++)
             {
-                if (watches[i].PhaseId == "*" || string.Equals(watches[i].PhaseId, phaseId, StringComparison.Ordinal))
+                var itemPhaseId = phaseSelector(items[i]);
+                if (itemPhaseId == "*" || string.Equals(itemPhaseId, phaseId, StringComparison.Ordinal))
                     list.Add(i);
             }
             buckets[phaseId] = list.ToArray();

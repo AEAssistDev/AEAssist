@@ -69,7 +69,7 @@
 ## `WORLD` 探针行与量谱字段查询
 
 - **`WORLD` 骨架**：职业中立格式原语统一在 `JobProbeLines`（`src/AEAssist4.Jobs/JobProbeLines.cs`），行首 `WORLD <kind> | t=<ms>`，`AppendGauge` 仅输出 `gauge=<Kind>`。`WorldProbe` 在首帧或量谱种类变化时输出种类行；若同帧职业定义 tracker 已输出 `gauge` 通道则不重复补打。
-- **量谱字段查询**：`IJobClient.TryReadTimelineField` 按字段名从 `JobGaugePayload` 读取整数值（未识别或载荷缺失时返回 `false`），供 `CombatFramePublisher` 量谱上界钳位诊断回退与职业契约测试使用；职业应对轴 C# 脚本（`ITimelineJobScript`）则在回调内直接读取强类型 `frame.JobGauge` 或通过 `context.TryGetFact` 读取 ACR 发布的命名事实。
+- **量谱字段查询**：`IJobClient.TryReadTimelineField` 按字段名从 `JobGaugePayload` 读取整数值（未识别或载荷缺失时返回 `false`），供 `CombatFramePublisher` 量谱上界钳位诊断回退与职业契约测试使用；职业对策轴 C# 脚本（`ITimelineJobScript`）则在回调内直接读取强类型 `frame.JobGauge` 或通过 `context.TryGetFact` 读取 ACR 发布的命名事实。
 
 ## 宿主边界
 

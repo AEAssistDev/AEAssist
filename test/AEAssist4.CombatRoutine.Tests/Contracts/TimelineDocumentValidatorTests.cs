@@ -657,4 +657,99 @@ public sealed class TimelineDocumentValidatorTests
         var mapEvent = new CombatEvent(CombatEventKind.MapEffect, 0, 0x00020001u, 600, 1, 2, AuxiliaryValue: 12u);
         Assert.Equal(12u, mapEvent.AuxiliaryValue);
     }
+
+    [Fact]
+    public void AcceptsEncounterDocumentWithOptionalScriptsAndPreservesScheduleHash()
+    {
+        const string withoutScripts = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "id": "m2s",
+              "schedule": {
+                "lengthMs": 120000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1" },
+                    { "id": "p2" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        const string withScriptsExplicit = """
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "id": "m2s",
+              "schedule": {
+                "lengthMs": 120000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1" },
+                    { "id": "p2" }
+                  ]
+                }
+              },
+              "scripts": [ "scripts/EncounterSensors.cs" ]
+            }
+            """;
+
+        const string withScriptsImplicitKind = """
+            {
+              "schemaVersion": 4,
+              "id": "m2s",
+              "schedule": {
+                "lengthMs": 120000,
+                "phaseGraph": {
+                  "initialPhaseId": "p1",
+                  "phases": [
+                    { "id": "p1" },
+                    { "id": "p2" }
+                  ]
+                }
+              },
+              "scripts": [ "scripts/EncounterSensors.cs" ]
+            }
+            """;
+
+        TimelineDocumentValidator.Validate(withoutScripts, "m2s.encounter.json", requireAcrId: false);
+        TimelineDocumentValidator.Validate(withScriptsExplicit, "m2s.encounter.json", requireAcrId: false);
+        TimelineDocumentValidator.Validate(withScriptsImplicitKind, "m2s.encounter.json", requireAcrId: false);
+
+        Assert.Throws<FormatException>(() =>
+            TimelineDocumentValidator.Validate(withScriptsExplicit, "m2s.encounter.json", requireAcrId: true));
+
+        using var baseDoc = JsonDocument.Parse(withoutScripts);
+        using var scriptDoc = JsonDocument.Parse(withScriptsExplicit);
+        var baseSchedule = TimelineScheduleReader.Read(baseDoc.RootElement.GetProperty("schedule"), "base");
+        var scriptSchedule = TimelineScheduleReader.Read(scriptDoc.RootElement.GetProperty("schedule"), "scripted");
+        Assert.Equal(TimelineScheduleHash.Of(baseSchedule), TimelineScheduleHash.Of(scriptSchedule));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""[ "../outside.cs" ]""")]
+    [InlineData("""[ "/abs/sensor.cs" ]""")]
+    [InlineData("""[ "C:\\abs\\sensor.cs" ]""")]
+    [InlineData("""[ "scripts/sensor.txt" ]""")]
+    [InlineData("""[ "scripts/a.cs", "scripts/a.cs" ]""")]
+    [InlineData("""123""")]
+    public void RejectsEncounterDocumentWithInvalidScriptsPayload(string scriptsJson)
+    {
+        var json = $$"""
+            {
+              "schemaVersion": 4,
+              "kind": "encounter",
+              "schedule": { "lengthMs": 60000 },
+              "scripts": {{scriptsJson}}
+            }
+            """;
+
+        Assert.Throws<FormatException>(() =>
+            TimelineDocumentValidator.Validate(json, "bad-encounter-scripts.encounter.json", requireAcrId: false));
+    }
 }

@@ -30,7 +30,8 @@ public sealed record TimelineScriptCompileRequest(
     string TimelineFilePath,
     IReadOnlyList<TimelineScriptSource> Sources,
     string CacheDirectory,
-    string? CoreAssemblyDirectory);
+    string? CoreAssemblyDirectory,
+    TimelineScriptKind Kind = TimelineScriptKind.Job);
 
 /// <summary>后台或同步脚本编译的结果摘要（不直接写日志，交由框架线程统一输出）。</summary>
 internal sealed record TimelineScriptCompileOutcome(
@@ -48,7 +49,11 @@ public sealed record EncounterTimelineLoadResult(
     string Diagnostic,
     CompiledTimelineScript? CompiledScript = null,
     string? ScriptInitFailureReason = null,
-    TimelineScriptCompileRequest? PendingScriptCompile = null);
+    TimelineScriptCompileRequest? PendingScriptCompile = null,
+    CompiledTimelineScript? CompiledEncounterScript = null,
+    string? EncounterScriptInitFailureReason = null,
+    TimelineScriptCompileRequest? PendingEncounterScriptCompile = null,
+    string? EncounterFilePath = null);
 
 /// <summary>
 /// 某个场景下的一份候选时间轴：文件路径 + 它自己声明的 <c>acrId</c> + 显示名（文件名去扩展名）。
@@ -450,6 +455,8 @@ public sealed class EncounterTimelineLoader
 
         TimelineSchedule? schedule = null;
         string[]? scriptPaths = null;
+        string[]? encounterScriptPaths = null;
+        string? encounterFilePath = null;
         bool isEncounterOnly;
 
         using (document)
@@ -464,7 +471,7 @@ public sealed class EncounterTimelineLoader
 
             isEncounterOnly = docKind == "encounter"
                 || filePath.EndsWith(".encounter.json", StringComparison.OrdinalIgnoreCase)
-                || (docKind is null && !root.TryGetProperty("acrId", out _) && !root.TryGetProperty("scripts", out _) && root.TryGetProperty("schedule", out _));
+                || (docKind is null && !root.TryGetProperty("acrId", out _) && root.TryGetProperty("schedule", out _));
 
             if (isEncounterOnly)
             {
@@ -472,6 +479,8 @@ public sealed class EncounterTimelineLoader
                 {
                     TimelineDocumentValidator.Validate(root, filePath, requireAcrId: false);
                     schedule = TimelineScheduleReader.Read(root.GetProperty("schedule"), filePath);
+                    encounterFilePath = filePath;
+                    encounterScriptPaths = ReadScriptPaths(root);
                 }
                 catch (FormatException ex)
                 {
@@ -490,8 +499,17 @@ public sealed class EncounterTimelineLoader
                 }
 
                 var encounterId = root.GetProperty("encounterId").GetString()!;
-                if (!TryResolveEncounterSchedule(filePath, encounterId, out schedule, out var encOutcome, out var encDiagnostic))
+                if (!TryResolveEncounterSchedule(
+                        filePath,
+                        encounterId,
+                        out schedule,
+                        out encounterFilePath,
+                        out encounterScriptPaths,
+                        out var encOutcome,
+                        out var encDiagnostic))
+                {
                     return new(encOutcome, null, filePath, encDiagnostic);
+                }
 
                 var actualHash = TimelineScheduleHash.Of(schedule!);
                 var declaredHash = root.GetProperty("encounterHash").GetString();
@@ -504,18 +522,7 @@ public sealed class EncounterTimelineLoader
                         $"Encounter hash mismatch for '{encounterId}': expected '{declaredHash ?? "<missing>"}', actual '{actualHash}'.");
                 }
 
-                var scriptsEl = root.GetProperty("scripts");
-                var list = new List<string>(scriptsEl.GetArrayLength());
-                foreach (var entry in scriptsEl.EnumerateArray())
-                {
-                    if (entry.ValueKind == JsonValueKind.String
-                        && entry.GetString() is { } raw
-                        && TimelineDocumentValidator.TryValidateRelativeScriptPath(raw, out var normalized, out _))
-                    {
-                        list.Add(normalized);
-                    }
-                }
-                scriptPaths = list.ToArray();
+                scriptPaths = ReadScriptPaths(root);
             }
         }
 
@@ -543,83 +550,199 @@ public sealed class EncounterTimelineLoader
             }
         }
 
-        if (isEncounterOnly || scriptPaths is not { Length: > 0 })
+        var hasJobScripts = !isEncounterOnly && scriptPaths is { Length: > 0 };
+        var hasEncounterScripts = encounterScriptPaths is { Length: > 0 };
+
+        if (!hasJobScripts && !hasEncounterScripts)
         {
             return new(
                 EncounterTimelineLoadOutcome.Loaded,
-                new TimelinePublication(sessionKey, schedule, scriptPaths),
+                new TimelinePublication(sessionKey, schedule, scriptPaths, EncounterScriptPaths: encounterScriptPaths),
                 filePath,
                 "Loaded.");
         }
 
-        if (!TryPrepareScriptCompileRequest(
-                filePath,
-                scriptPaths,
-                out var compileRequest,
-                out var scriptOutcome,
-                out var scriptDiagnostic))
+        TimelineScriptCompileRequest? encounterCompileRequest = null;
+        if (hasEncounterScripts)
         {
-            return new(scriptOutcome, null, filePath, scriptDiagnostic);
+            if (!TryPrepareScriptCompileRequest(
+                    encounterFilePath!,
+                    encounterScriptPaths!,
+                    TimelineScriptKind.Encounter,
+                    out encounterCompileRequest,
+                    out var encScriptOutcome,
+                    out var encScriptDiagnostic))
+            {
+                return new(encScriptOutcome, null, filePath, encScriptDiagnostic);
+            }
+        }
+
+        TimelineScriptCompileRequest? jobCompileRequest = null;
+        if (hasJobScripts)
+        {
+            if (!TryPrepareScriptCompileRequest(
+                    filePath,
+                    scriptPaths!,
+                    TimelineScriptKind.Job,
+                    out jobCompileRequest,
+                    out var scriptOutcome,
+                    out var scriptDiagnostic))
+            {
+                return new(scriptOutcome, null, filePath, scriptDiagnostic);
+            }
         }
 
         if (!compileScripts)
         {
-            var provisional = new TimelinePublication(sessionKey, schedule, scriptPaths);
-            return new(EncounterTimelineLoadOutcome.Loaded, provisional, filePath, "Loaded.", null, null, compileRequest);
-        }
-
-        var compiledOutcome = CompilePreparedScripts(compileRequest!);
-        EmitScriptWarnings(compiledOutcome.Warnings);
-        if (compiledOutcome.FailureOutcome != EncounterTimelineLoadOutcome.None)
-            return new(compiledOutcome.FailureOutcome, null, filePath, compiledOutcome.FailureDiagnostic);
-
-        if (compiledOutcome.ScriptInitFailureReason is not null)
-        {
-            var fallback = new TimelinePublication(sessionKey, schedule, scriptPaths);
+            var provisional = new TimelinePublication(
+                sessionKey,
+                schedule,
+                scriptPaths,
+                EncounterScriptPaths: encounterScriptPaths);
             return new(
                 EncounterTimelineLoadOutcome.Loaded,
-                fallback,
+                provisional,
                 filePath,
                 "Loaded.",
                 null,
-                compiledOutcome.ScriptInitFailureReason,
-                null);
+                null,
+                jobCompileRequest,
+                null,
+                null,
+                encounterCompileRequest,
+                encounterFilePath);
         }
 
-        var compiledScript = compiledOutcome.CompiledScript!;
-        var extraction = TimelineScriptPlanExtractor.Extract(compiledScript, schedule);
-        EmitPlanWarnings(extraction.Diagnostics);
-        if (!extraction.Success || extraction.Plan is null)
+        CompiledTimelineScript? compiledEncounterScript = null;
+        TimelineCompiledEncounterPlan? encounterPlan = null;
+        string? encounterInitFailure = null;
+        if (encounterCompileRequest is not null)
         {
-            compiledScript.Dispose();
-            return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, FormatPlanDiagnostics(extraction.Diagnostics));
+            var encOutcome = CompilePreparedScripts(encounterCompileRequest);
+            EmitScriptWarnings(encOutcome.Warnings);
+            if (encOutcome.FailureOutcome != EncounterTimelineLoadOutcome.None)
+                return new(encOutcome.FailureOutcome, null, filePath, encOutcome.FailureDiagnostic);
+
+            if (encOutcome.ScriptInitFailureReason is not null)
+            {
+                encounterInitFailure = encOutcome.ScriptInitFailureReason;
+            }
+            else
+            {
+                compiledEncounterScript = encOutcome.CompiledScript!;
+                var encExtraction = TimelineEncounterPlanExtractor.Extract(compiledEncounterScript, schedule);
+                EmitPlanWarnings(encExtraction.Diagnostics);
+                if (!encExtraction.Success || encExtraction.Plan is null)
+                {
+                    compiledEncounterScript.Dispose();
+                    return new(
+                        EncounterTimelineLoadOutcome.InvalidJson,
+                        null,
+                        filePath,
+                        FormatPlanDiagnostics(encExtraction.Diagnostics));
+                }
+
+                encounterPlan = encExtraction.Plan;
+            }
         }
 
-        if (!ValidateJobPlanReferences(
-                extraction.Plan,
-                mutationKeys,
-                commandNames,
-                commandSpecs,
-                hotkeyKeys,
-                actionKeys,
-                factNames,
-                out var refDiagnostic))
+        CompiledTimelineScript? compiledScript = null;
+        TimelineCompiledJobPlan? jobPlan = null;
+        string? jobInitFailure = null;
+        if (jobCompileRequest is not null)
         {
-            compiledScript.Dispose();
-            return new(EncounterTimelineLoadOutcome.InvalidReference, null, filePath, refDiagnostic);
+            var compiledOutcome = CompilePreparedScripts(jobCompileRequest);
+            EmitScriptWarnings(compiledOutcome.Warnings);
+            if (compiledOutcome.FailureOutcome != EncounterTimelineLoadOutcome.None)
+            {
+                compiledEncounterScript?.Dispose();
+                return new(compiledOutcome.FailureOutcome, null, filePath, compiledOutcome.FailureDiagnostic);
+            }
+
+            if (compiledOutcome.ScriptInitFailureReason is not null)
+            {
+                jobInitFailure = compiledOutcome.ScriptInitFailureReason;
+            }
+            else
+            {
+                compiledScript = compiledOutcome.CompiledScript!;
+                var extraction = TimelineScriptPlanExtractor.Extract(compiledScript, schedule);
+                EmitPlanWarnings(extraction.Diagnostics);
+                if (!extraction.Success || extraction.Plan is null)
+                {
+                    compiledScript.Dispose();
+                    compiledEncounterScript?.Dispose();
+                    return new(EncounterTimelineLoadOutcome.InvalidJson, null, filePath, FormatPlanDiagnostics(extraction.Diagnostics));
+                }
+
+                if (!ValidateJobPlanReferences(
+                        extraction.Plan,
+                        mutationKeys,
+                        commandNames,
+                        commandSpecs,
+                        hotkeyKeys,
+                        actionKeys,
+                        factNames,
+                        out var refDiagnostic))
+                {
+                    compiledScript.Dispose();
+                    compiledEncounterScript?.Dispose();
+                    return new(EncounterTimelineLoadOutcome.InvalidReference, null, filePath, refDiagnostic);
+                }
+
+                jobPlan = extraction.Plan;
+            }
         }
 
-        var mergedSchedule = schedule is not null && extraction.Plan.ProjectedBurstWindows.Count > 0
-            ? schedule.WithBurstWindows(extraction.Plan.ProjectedBurstWindows)
+        var mergedSchedule = schedule is not null && jobPlan is not null && jobPlan.ProjectedBurstWindows.Count > 0
+            ? schedule.WithBurstWindows(jobPlan.ProjectedBurstWindows)
             : schedule;
 
-        var publication = new TimelinePublication(sessionKey, mergedSchedule, scriptPaths, extraction.Plan, compiledScript);
-        return new(EncounterTimelineLoadOutcome.Loaded, publication, filePath, "Loaded.", compiledScript, null, null);
+        var publication = new TimelinePublication(
+            sessionKey,
+            mergedSchedule,
+            scriptPaths,
+            jobPlan,
+            compiledScript,
+            encounterScriptPaths,
+            encounterPlan,
+            compiledEncounterScript);
+        return new(
+            EncounterTimelineLoadOutcome.Loaded,
+            publication,
+            filePath,
+            "Loaded.",
+            compiledScript,
+            jobInitFailure,
+            null,
+            compiledEncounterScript,
+            encounterInitFailure,
+            null,
+            encounterFilePath);
+    }
+
+    private static string[]? ReadScriptPaths(JsonElement root)
+    {
+        if (!root.TryGetProperty("scripts", out var scriptsEl) || scriptsEl.ValueKind != JsonValueKind.Array)
+            return null;
+
+        var list = new List<string>(scriptsEl.GetArrayLength());
+        foreach (var entry in scriptsEl.EnumerateArray())
+        {
+            if (entry.ValueKind == JsonValueKind.String
+                && entry.GetString() is { } raw
+                && TimelineDocumentValidator.TryValidateRelativeScriptPath(raw, out var normalized, out _))
+            {
+                list.Add(normalized);
+            }
+        }
+        return list.ToArray();
     }
 
     private bool TryPrepareScriptCompileRequest(
         string timelineFilePath,
         string[] scriptPaths,
+        TimelineScriptKind kind,
         out TimelineScriptCompileRequest? compileRequest,
         out EncounterTimelineLoadOutcome failureOutcome,
         out string failureDiagnostic)
@@ -685,7 +808,7 @@ public sealed class EncounterTimelineLoader
             : Path.Combine(timelineDir, ".cache");
 
         var coreDir = ResolveCoreAssemblyDirectory();
-        compileRequest = new TimelineScriptCompileRequest(timelineFilePath, sources, cacheDir, coreDir);
+        compileRequest = new TimelineScriptCompileRequest(timelineFilePath, sources, cacheDir, coreDir, kind);
         return true;
     }
 
@@ -697,6 +820,7 @@ public sealed class EncounterTimelineLoader
         var compileResult = TimelineScriptCompiler.CompileOrLoadFromCache(
             request.Sources,
             request.CacheDirectory,
+            request.Kind,
             request.CoreAssemblyDirectory,
             cancellationToken: cancellationToken);
 
@@ -1091,10 +1215,14 @@ public sealed class EncounterTimelineLoader
         string jobFilePath,
         string encounterId,
         out TimelineSchedule? schedule,
+        out string? encounterFilePath,
+        out string[]? encounterScriptPaths,
         out EncounterTimelineLoadOutcome outcome,
         out string diagnostic)
     {
         schedule = null;
+        encounterFilePath = null;
+        encounterScriptPaths = null;
         outcome = EncounterTimelineLoadOutcome.None;
         diagnostic = string.Empty;
 
@@ -1119,6 +1247,8 @@ public sealed class EncounterTimelineLoader
             using var doc = JsonDocument.Parse(encounterJson);
             TimelineDocumentValidator.Validate(doc.RootElement, encounterPath, requireAcrId: false);
             schedule = TimelineScheduleReader.Read(doc.RootElement.GetProperty("schedule"), encounterPath);
+            encounterFilePath = encounterPath;
+            encounterScriptPaths = ReadScriptPaths(doc.RootElement);
             return true;
         }
         catch (Exception ex) when (IsShapeError(ex))

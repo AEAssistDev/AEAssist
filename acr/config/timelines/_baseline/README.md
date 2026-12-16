@@ -1,9 +1,9 @@
-# 时间轴数据：副本轴与职业应对轴
+# 时间轴数据：副本轴与职业对策轴
 
 本目录是 AEAssist4 的**官方基线时间轴仓库**（`_baseline`），随发布包分发；分两棵树：
 
 - `encounters/` —— **副本轴**（`schema v4` `.encounter.json`）：Boss 的技能节拍、读条/生效偏移、严重度、阶段图、判定同步点。
-- `jobs/` —— **职业应对轴**（`schema v4` `.job.json` + 阶段化 `scripts/*.cs`）：精简 `.job.json` 清单绑定 `acrId`、`encounterId`、`encounterHash` 与 `scripts[]`，由实现 `ITimelineJobScript` 的阶段脚本声明爆发允许/禁止窗、`OnMechanic` 减伤监听及条件反应分支，并通过 `unresolved` 记录待人工确认项。
+- `jobs/` —— **职业对策轴**（`schema v4` `.job.json` + 阶段化 `scripts/*.cs`）：精简 `.job.json` 清单绑定 `acrId`、`encounterId`、`encounterHash` 与 `scripts[]`，由实现 `ITimelineJobScript` 的阶段脚本声明爆发允许/禁止窗、`OnMechanic` 减伤监听及条件反应分支，并通过 `unresolved` 记录待人工确认项。
 - `guides/` —— **职业攻略**：`ai.<job>.md`，记录该职业的减伤/辅助技能表、爆发口径与公开攻略来源；`.job.json` 的 `evidence[kind=job-guide]` 引用同一批来源。
 - `fights.json` / `fights.tsv` —— 本目录数据覆盖的副本目录（FFLogs encounter id、副本 ID、区域、版本、分类）。
 
@@ -17,7 +17,7 @@ FF7.4 起全部高难（零式 + 极神）与全版本绝本：
 | 极神 `extreme/` | 7.4 / 7.5 讨伐战 | 格莱杨拉波尔歼殛战 `ex74`、恩欧歼殛战 `ex75` |
 | 绝本 `ultimate/` | 4.1–7.5 | 巴哈姆特绝境战 `ucob`、究极神兵绝境战 `uwu`、亚历山大绝境战 `tea`、幻想龙诗绝境战 `dsr`、欧米茄绝境验证战 `top`、光暗未来绝境战 `fru`、妖星乱舞绝境战 `dmad` |
 
-职业应对轴覆盖全部 21 个高难标准战斗职业 ACR：坦克 `ai.war` / `ai.pld` / `ai.drk` / `ai.gnb`、治疗 `ai.whm` / `ai.sch` / `ai.ast` / `ai.sge`、近战 `ai.mnk` / `ai.drg` / `ai.nin` / `ai.sam` / `ai.rpr` / `ai.vpr`、远敏 `ai.bard` / `ai.mch` / `ai.dnc`、法系 `ai.blm` / `ai.smn` / `ai.rdm` / `ai.pct`（青魔 `ai.blu` 与驯兽师 `ai.bst` 为限职不入高难基线）。基线仓库包含 **13 份 v2 蒸馏副本轴 + 273 份职业应对轴（13 × 21）+ 8 份职业攻略 + 13 份可读报告**；职业应对轴采用精简 `.job.json` + `scripts/<slug>/P*.cs`（`uwu/ai.bard` 保留首创试点 `scripts/P*.cs` 布局，`ITimelineJobScript`）按「`generate-job` 脚手架 / `audit-mechanics` + 人工/AI 精修脚本 + `parse-job` / L1–L5 校验」流程维护。
+职业对策轴覆盖全部 21 个高难标准战斗职业 ACR：坦克 `ai.war` / `ai.pld` / `ai.drk` / `ai.gnb`、治疗 `ai.whm` / `ai.sch` / `ai.ast` / `ai.sge`、近战 `ai.mnk` / `ai.drg` / `ai.nin` / `ai.sam` / `ai.rpr` / `ai.vpr`、远敏 `ai.bard` / `ai.mch` / `ai.dnc`、法系 `ai.blm` / `ai.smn` / `ai.rdm` / `ai.pct`（青魔 `ai.blu` 与驯兽师 `ai.bst` 为限职不入高难基线）。基线仓库包含 **13 份 v2 蒸馏副本轴 + 273 份职业对策轴（13 × 21）+ 8 份职业攻略 + 13 份可读报告**；职业对策轴采用精简 `.job.json` + `scripts/<slug>/P*.cs`（`uwu/ai.bard` 保留首创试点 `scripts/P*.cs` 布局，`ITimelineJobScript`）按「`generate-job` 脚手架 / `audit-mechanics` + 人工/AI 精修脚本 + `parse-job` / L1–L5 校验」流程维护。
 
 ## 文件命名与布局
 
@@ -43,7 +43,7 @@ acr/config/timelines/README.md  仓库模型与第三方仓库规则
 2. **阶段规格撰写（`specs/<分类>/<slug>.phases.json`）**：人工/AI 依据副本机制语义编写阶段名、每阶段 `rationale`、`start` 锚点与 `transitions[]` 触发条件。
 3. **机械合成与校验（`compose-encounter`）**：按每场日志各自边界切段、重排阶段内偏移并合成 `syncPoints`，通过 L1+L2 校验后落盘至 `encounters/`。
 4. **独立日志回放（`replay-encounter` / `replay-baselines.py`）**：对照 `specs/<分类>/<slug>.replay.json` 回放原始日志与单次漏读条轨迹，校验阶段顺序一致且入段/时钟误差 `<= 500ms`。
-5. **职业应对轴生成与脚本精修（`audit-mechanics` + `generate-job` + `parse-job`）**：由 `generate-job` 依据 `job-profiles/*.json` 与副本轴生成精简 `.job.json` 及按阶段组拆分的 `scripts/P*.cs`（`ITimelineJobScript`），结合 `guides/*.md` 攻略来源印证与 `audit-mechanics` 补齐关键机制监听，再用 `parse-job` / `inspect` 与 L1–L5 校验。
+5. **职业对策轴生成与脚本精修（`audit-mechanics` + `generate-job` + `parse-job`）**：由 `generate-job` 依据 `job-profiles/*.json` 与副本轴生成精简 `.job.json` 及按阶段组拆分的 `scripts/P*.cs`（`ITimelineJobScript`），结合 `guides/*.md` 攻略来源印证与 `audit-mechanics` 补齐关键机制监听，再用 `parse-job` / `inspect` 与 L1–L5 校验。
 
 ## 校验
 
@@ -54,7 +54,7 @@ dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll val
 dotnet exec Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll validate --level=all --encounter <enc> --job <job> --acr-dir Output/Release/ACR
 ```
 
-交付口径：全部 13 份副本轴通过 **L1 + L2 + 独立阶段回放**（阶段顺序一致且误差 `<= 500ms`）；职业应对轴（`.job.json` + `scripts/*.cs`）须通过 **L1 + L2 + L3 + L4**（含 ACR 时运行 **L5** 多路径仿真）。
+交付口径：全部 13 份副本轴通过 **L1 + L2 + 独立阶段回放**（阶段顺序一致且误差 `<= 500ms`）；职业对策轴（`.job.json` + `scripts/*.cs`）须通过 **L1 + L2 + L3 + L4**（含 ACR 时运行 **L5** 多路径仿真）。
 
 ## 已知限制
 

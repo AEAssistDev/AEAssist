@@ -1,6 +1,6 @@
 # 时间轴仓库
 
-本目录存放 AEAssist4 的**高难时间轴数据**，并按「仓库」分目录发布：每个直接子目录就是一个时间轴仓库，各自包含副本轴、职业应对轴与相关文档。
+本目录存放 AEAssist4 的**高难时间轴数据**，并按「仓库」分目录发布：每个直接子目录就是一个时间轴仓库，各自包含副本轴、职业对策轴与相关文档。
 
 ```
 acr/config/timelines/          # 源码侧（本仓库）
@@ -58,7 +58,7 @@ Timelines/
 
 ## 官方基线数据
 
-官方数据（13 份副本轴 + 8 份职业攻略 + 13 份可读报告；职业应对轴采用精简 `.job.json` + 阶段化 `scripts/*.cs` `ITimelineJobScript` 架构）的覆盖范围、数据来源、生成流程、校验口径与已知限制见 [`_baseline/README.md`](_baseline/README.md)。再生成与回放脚本见 [`tools/`](tools/README.md)。
+官方数据（13 份副本轴 + 8 份职业攻略 + 13 份可读报告；职业对策轴采用精简 `.job.json` + 阶段化 `scripts/*.cs` `ITimelineJobScript` 架构）的覆盖范围、数据来源、生成流程、校验口径与已知限制见 [`_baseline/README.md`](_baseline/README.md)。再生成与回放脚本见 [`tools/`](tools/README.md)。
 
 校验与解析：
 
