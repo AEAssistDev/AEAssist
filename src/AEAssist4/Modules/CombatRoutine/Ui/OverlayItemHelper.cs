@@ -4,7 +4,7 @@ using AEAssist4.Framework.Windows;
 
 namespace AEAssist4.CombatRoutine.Ui;
 
-// 主题主色预设定义。
+// 主题主色预设定义（外观页固定色板，宿主设置不再配置预设色）。
 internal readonly record struct AccentColorPreset(
     string Key,
     string LabelKey,

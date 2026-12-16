@@ -38,6 +38,7 @@ internal sealed class ConfigWindow
     private readonly WaymarkPeerDiscoveryService _waymarkPeers;
     private readonly CombatLogToolsLauncher _logTools;
     private readonly RuntimePathLayout? _pathLayout;
+    private readonly IOverlayStyleForceApplier _overlayStyleForceApplier;
 
     public ConfigWindow(
         Configuration configuration,
@@ -51,6 +52,7 @@ internal sealed class ConfigWindow
         DebugRpcState debugRpcState,
         ILocalization localization,
         WaymarkPeerDiscoveryService waymarkPeers,
+        IOverlayStyleForceApplier overlayStyleForceApplier,
         CombatLogToolsLauncher? logTools = null,
         RuntimePathLayout? pathLayout = null)
     {
@@ -67,6 +69,7 @@ internal sealed class ConfigWindow
         _waymarkPeers = waymarkPeers;
         _logTools = logTools ?? new CombatLogToolsLauncher();
         _pathLayout = pathLayout;
+        _overlayStyleForceApplier = overlayStyleForceApplier;
     }
 
     /// <summary>画在主窗口右侧内容区里；滚动、毛玻璃由外层容器负责。</summary>
@@ -77,6 +80,7 @@ internal sealed class ConfigWindow
         // 一节一张卡片，和其余页面同一套排版。
         Section("##cfg-language", _drawLanguage ??= DrawLanguageSection);
         Section("##cfg-appearance", _drawAppearance ??= DrawAppearanceSection);
+        Section("##cfg-overlay-style", _drawOverlayStyle ??= DrawOverlayStyleSection);
         Section("##cfg-potion", _drawPotion ??= DrawPotionSection);
         Section("##cfg-debug-rpc", _drawDebugRpc ??= DrawDebugRpcSection);
         Section("##cfg-probe", _drawProbe ??= DrawProbeSection);
@@ -86,6 +90,7 @@ internal sealed class ConfigWindow
 
     private Action? _drawLanguage;
     private Action? _drawAppearance;
+    private Action? _drawOverlayStyle;
     private Action? _drawPotion;
     private Action? _drawDebugRpc;
     private Action? _drawProbe;
@@ -211,6 +216,85 @@ internal sealed class ConfigWindow
             _configuration.DockIconSize = Configuration.DefaultDockIconSize;
             _configuration.Save(_pluginInterface);
         }
+    }
+
+    // ACR 外观样式：外观页「恢复默认样式」与新建 ACR 从这里取值；刷新按钮会覆盖当前已加载的 ACR。
+    // 已有 ACR 单独配置的外观属于它自己，改这里不会回头覆盖。滑杆松手才落盘。
+
+    private void DrawOverlayStyleSection()
+    {
+        var defaults = _configuration.OverlayStyle ??= new OverlayStyleDefaults();
+        defaults.Normalize(); // 钳回合法区间，坏值不进入绘制与比较。
+        UiText.Label(App.Loc("config.overlay_style_section")); // ACR外观样式
+        UiText.Wrapped(App.Loc("config.overlay_style_hint")); // 外观页「恢复默认样式」时使用设置值；各 ACR 已单独配置的外观不受影响。
+
+        // 默认主色：RGB 取色器，与浮层外观页的主色是同一个字段。
+        var accent = defaults.AccentColor;
+        var color = new Vector3((float)accent[0], (float)accent[1], (float)accent[2]);
+        if (UiInput.Color(App.Loc("combat.overlay_accent"), ref color)) // 主色
+            defaults.AccentColor = [color.X, color.Y, color.Z];
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            _configuration.Save(_pluginInterface);
+
+        // 尺寸与背景：区间与浮层外观页共用 OverlayLayoutLimits，不会写歪。
+        var iconSize = defaults.IconSize;
+        if (UiInput.SliderFloat(App.Loc("combat.hub_icon_size"), ref iconSize,
+                OverlayLayoutLimits.MinIconSize, OverlayLayoutLimits.MaxIconSize, "%.0f")) // 热键图标尺寸
+            defaults.IconSize = iconSize;
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            _configuration.Save(_pluginInterface);
+
+        var pillHeight = defaults.PillHeight;
+        if (UiInput.SliderFloat(App.Loc("combat.hub_pill_height"), ref pillHeight,
+                OverlayLayoutLimits.MinPillHeight, OverlayLayoutLimits.MaxPillHeight, "%.0f")) // 开关胶囊高度
+            defaults.PillHeight = pillHeight;
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            _configuration.Save(_pluginInterface);
+
+        var itemSpacing = defaults.ItemSpacing;
+        if (UiInput.SliderFloat(App.Loc("combat.hub_item_spacing"), ref itemSpacing,
+                OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing, "%.0f")) // 浮层项间距
+            defaults.ItemSpacing = itemSpacing;
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            _configuration.Save(_pluginInterface);
+
+        var paneAlpha = (float)defaults.PaneAlpha;
+        if (UiInput.SliderFloat(App.Loc("combat.overlay_alpha"), ref paneAlpha,
+                (float)OverlayLayoutLimits.MinAlpha, (float)OverlayLayoutLimits.MaxAlpha, "%.2f")) // 背景不透明度
+            defaults.PaneAlpha = paneAlpha;
+        if (ImGui.IsItemDeactivatedAfterEdit())
+            _configuration.Save(_pluginInterface);
+
+        // 三个行为开关的默认值；与浮层外观页同名，首次加载的新 ACR 直接套用。
+        if (ConfigCheckbox.Draw(App.Loc("combat.hub_hide_title_when_locked"), defaults.HideTitleWhenLocked, enabled => // 锁定时隐藏标题栏
+                defaults.HideTitleWhenLocked = enabled))
+            _configuration.Save(_pluginInterface);
+        if (ConfigCheckbox.Draw(App.Loc("combat.hub_pane_titles"), defaults.PaneTitles, enabled => // 显示浮层标题
+                defaults.PaneTitles = enabled))
+            _configuration.Save(_pluginInterface);
+        ImGui.SameLine(); // 显示浮层标题与鼠标穿透同一行
+        if (ConfigCheckbox.Draw(App.Loc("combat.overlay_clickthrough"), defaults.Clickthrough, enabled => // 鼠标穿透
+                defaults.Clickthrough = enabled))
+            _configuration.Save(_pluginInterface);
+        UiTooltip.ForLast(App.Loc("combat.overlay_clickthrough_hint")); // 穿透开着时浮层按钮点不动…
+
+        if (ScaledButton.Draw($"{App.Loc("config.overlay_style_reset")}##cfg-style-reset")) // 恢复内置默认
+        {
+            defaults.AccentColor = OverlayLayoutLimits.DefaultAccentColor();
+            defaults.IconSize = OverlayLayoutLimits.DefaultIconSize;
+            defaults.PillHeight = OverlayLayoutLimits.DefaultPillHeight;
+            defaults.ItemSpacing = OverlayLayoutLimits.DefaultItemSpacing;
+            defaults.PaneAlpha = OverlayLayoutLimits.DefaultPaneAlpha;
+            defaults.HideTitleWhenLocked = OverlayLayoutLimits.DefaultHideTitleWhenLocked;
+            defaults.PaneTitles = OverlayLayoutLimits.DefaultPaneTitles;
+            defaults.Clickthrough = false;
+            _configuration.Save(_pluginInterface);
+        }
+
+        // 显式覆盖：把上面这套默认值回填到当前已加载的每个 ACR，走会话自己的落盘路径。
+        ImGui.SameLine(); // 与「恢复内置默认」同一行
+        if (ScaledButton.Draw($"{App.Loc("config.overlay_style_force_all")}##cfg-style-force-all")) // 刷新全部 ACR 外观配置
+            _overlayStyleForceApplier.ForceApplyAll(defaults);
     }
 
     // 一条不透明度滑杆（按百分比显示）：拖动时当帧生效，松手才落盘。返回这一帧值是否变了。

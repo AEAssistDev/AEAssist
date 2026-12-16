@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework.Windows;
 using AEAssist4.Framework.Services;
 
@@ -154,9 +155,12 @@ public sealed partial class RotationUiService
             }, revision);
             return true;
         }
+        // 没有存档时的新值取自宿主设置里的默认样式；用户在外观页调过的值一律保留存档原样。
+        private OverlayStyleDefaults? StyleDefaults => _ownerService?._configuration?.OverlayStyle;
+
         // 首次 reconcile 收敛到这一处：`Panes` 与 `_standalonePanels` 是声明面，存档为 null 时各自拿到默认值。
         private OverlayLayout MigrateOverlay()
-            => OverlayLayoutReconcile.Apply(null, Panes, Owner, _standalonePanels);
+            => OverlayLayoutReconcile.Apply(null, Panes, Owner, _standalonePanels, StyleDefaults);
 
         [SuppressMessage("AEAssist4", "AEAS0010",
     Justification = "Result is read only after IsCompletedSuccessfully, so the call never blocks.")]
