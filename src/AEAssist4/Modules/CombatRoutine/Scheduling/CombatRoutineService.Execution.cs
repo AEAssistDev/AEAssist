@@ -1,10 +1,13 @@
 using AEAssist4.Actions;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Framework.Automation;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
+using AEAssist4.Jobs;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ContractExecutionResult = AEAssist4.CombatRoutine.Contracts.ActionExecutionResult;
+using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
 
 namespace AEAssist4.CombatRoutine;
 
@@ -13,9 +16,13 @@ namespace AEAssist4.CombatRoutine;
 public sealed partial class CombatRoutineService
 {
     private const uint SprintId = 3;
+    private const string CustomHotkeyKeyPrefix = "host.custom-hotkey.";
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
     private const int CodePathRequestPriority = 100;
+
+    internal static bool IsCustomHotkeyKey(ActionCatalogKey key) =>
+        key.Value is not null && key.Value.StartsWith(CustomHotkeyKeyPrefix, StringComparison.Ordinal);
 
     private PendingQueuedGcd? _pendingQueuedGcd;
     private TrackedQueuedGcd? _trackedQueuedGcd;
@@ -112,6 +119,83 @@ public sealed partial class CombatRoutineService
 
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey)
         => SubmitPriorityRequest(template, sourceKind, sourceKey, allowIdleOgcd: false);
+
+    public PriorityRequestResult SubmitCustomHotkeyAction(CustomHotkeyDefinition hotkey)
+    {
+        if (_rotation is null || hotkey is null || hotkey.ActionId == 0)
+            return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
+
+        var frame = _activeTimelineFrame ?? _execution.LastFrame;
+        if (frame.Header.RuntimeSessionId == 0 || frame.Player.ObjectId == 0)
+            return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
+
+        var actualId = _actions.CheckActionChange(hotkey.ActionId);
+        if (actualId == 0)
+            actualId = hotkey.ActionId;
+
+        var actionInfo = _data?.GetActionTargetInfo(actualId) ?? FallbackActionTargetInfo(in frame, actualId);
+        var resolution = CustomHotkeyTargetResolver.Resolve(
+            in frame,
+            hotkey,
+            actionInfo,
+            _targets?.FocusTargetObjectId,
+            _targets?.MouseOverTargetObjectId);
+        if (!resolution.Succeeded || resolution.Target is not { } frozenTarget)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.InvalidTarget);
+
+        var isGcd = actionInfo?.IsGcd
+            ?? (_actions.RecastGroup(actualId) == MemApiAction.GcdCooldownGroup - 1 || RaiseActionIds.Contains(actualId));
+        var actionKey = new ActionCatalogKey($"{CustomHotkeyKeyPrefix}{actualId}");
+        var actionKind = isGcd ? Contracts.ActionKind.Gcd : Contracts.ActionKind.Ogcd;
+        var lane = isGcd ? ActionLane.Gcd : ActionLane.Ogcd;
+        var intentTarget = frozenTarget.Kind == ResolvedActionTargetKind.Location
+            ? ActionTarget.ForLocation(frozenTarget.Location)
+            : ActionTarget.ForObjectId(frozenTarget.ObjectId);
+        var intent = new ActionIntent(actionKey, actionKind, lane, intentTarget, Source: hotkey.Key)
+        {
+            AllowIdleOgcd = !isGcd,
+        };
+        var frozen = new FrozenSubmission(ContractErrorCode.None, actualId, frozenTarget)
+        {
+            ExpectedCastTimeMs = _actions.GetCastTimeMs(actualId),
+        };
+        var template = CodePathRequest(hotkey.Key, intent);
+        return _execution.SubmitCustomHotkeyAction(
+            template,
+            _rotation.SessionKey,
+            _execution.Epoch,
+            new(_rotation.Identity, InvocationKind.Hotkey, hotkey.Key),
+            frame,
+            _rotation.Rotation,
+            intent,
+            frozen,
+            requiresDeadTarget: actionInfo?.CanTargetDead == true);
+    }
+
+    private ActionTargetInfo? FallbackActionTargetInfo(in CombatFrame frame, uint actualId)
+    {
+        if (frame.Player.JobId is { } job && JobCatalog.For(job) is { } definition)
+        {
+            var actions = definition.World.Actions;
+            for (var i = 0; i < actions.Count; i++)
+            {
+                var spec = actions[i];
+                if (spec.ActionId != actualId && spec.CanonicalId != actualId)
+                    continue;
+
+                return new ActionTargetInfo(
+                    IsGcd: spec.Kind == SimulatedActionKind.Gcd,
+                    TargetArea: false,
+                    CanTargetSelf: spec.RangeYalms == 0,
+                    CanTargetHostile: spec.RangeYalms > 0 && !spec.RequiresDeadPartyMember,
+                    CanTargetParty: spec.RequiresDeadPartyMember,
+                    CanTargetAlly: spec.RequiresDeadPartyMember || spec.RequiresDeadPlayer,
+                    CanTargetDead: spec.RequiresDeadPartyMember || spec.RequiresDeadPlayer);
+            }
+        }
+
+        return null;
+    }
 
     // 命令转成强制请求时保留显式的空闲许可；普通模板仍须等待插槽，不改变公开契约。
     private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd)
@@ -296,16 +380,23 @@ public sealed partial class CombatRoutineService
             _probe.ObserveBlocked(ContractErrorCode.ItemUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
             return ContractErrorCode.ItemUnavailable;
         }
+        var isCustomHotkey = IsCustomHotkeyKey(intent.ActionKey);
         var frameworkRaise = FrameworkActionDecision.IsRaise(intent.ActionKey);
         var frameworkInterrupt = FrameworkInterruptDecision.OwnsKey(intent.ActionKey);
+        var customTargetInfo = isCustomHotkey ? _data?.GetActionTargetInfo(actual) : null;
         var compatibility = FrameQuery.Action(_execution.LastFrame, intent.ActionKey)?.TargetCompatibility;
         var deadPartyMember = compatibility == ActionTargetCompatibility.DeadPartyMember;
-        var targetsDead = frameworkRaise || deadPartyMember;
-        var friendlyTarget = compatibility == ActionTargetCompatibility.Friendly
-            && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
+        var targetsDead = frameworkRaise || deadPartyMember
+            || (isCustomHotkey && (RaiseActionIds.Contains(actual) || customTargetInfo?.CanTargetDead == true));
+        var friendlyTarget = isCustomHotkey
+            ? customTargetInfo is { CanTargetHostile: false } info && (info.CanTargetParty || info.CanTargetAlly)
+                && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId
+            : compatibility == ActionTargetCompatibility.Friendly
+                && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
         // 自身中心的拉怪 AoE 锁定玩家，不能把施法者当作迷宫小怪校验。
         var dungeonTrashTarget = intent.DungeonTrash && compatibility != ActionTargetCompatibility.Self;
-        var checkExplicitTarget = targetsDead || frameworkInterrupt || dungeonTrashTarget;
+        var checkExplicitTarget = targetsDead || frameworkInterrupt || dungeonTrashTarget
+            || (isCustomHotkey && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId);
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
             && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
             return ReportUnavailableAction(intent, actual, target, checkExplicitTarget);

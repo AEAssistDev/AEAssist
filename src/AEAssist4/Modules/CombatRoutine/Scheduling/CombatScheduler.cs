@@ -200,6 +200,41 @@ public sealed class CombatScheduler
         return _priority.SubmitCore(template, ownerSession, epoch, source, ApplyActionToggles(frame), host, rotation, allowIdleOgcd);
     }
 
+    internal PriorityRequestResult SubmitCustomHotkeyAction(
+        PriorityRequestTemplate template,
+        PackageSessionKey ownerSession,
+        long epoch,
+        InvocationIdentity source,
+        CombatFrame frame,
+        IRotationCallbackHost rotation,
+        ActionIntent intent,
+        FrozenSubmission frozen,
+        bool requiresDeadTarget)
+    {
+        var result = SubmitCustomHotkeyActionCore(template, ownerSession, epoch, source, frame, rotation, intent, frozen, requiresDeadTarget);
+        _diagnostics.LogRequestRejected(template.SourceKey, template.ActionKey.Value, result.Outcome, result.Reason, frame.Header.SampledAtMs);
+        return result;
+    }
+
+    private PriorityRequestResult SubmitCustomHotkeyActionCore(
+        PriorityRequestTemplate template,
+        PackageSessionKey ownerSession,
+        long epoch,
+        InvocationIdentity source,
+        CombatFrame frame,
+        IRotationCallbackHost rotation,
+        ActionIntent intent,
+        FrozenSubmission frozen,
+        bool requiresDeadTarget)
+    {
+        if (_stopped) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
+        if (!ReferenceEquals(rotation, _resolvers.Owner) && _priority.Session != rotation.SessionKey)
+            _priority.Session = rotation.SessionKey;
+        if (epoch != _epoch)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
+        return _priority.SubmitCustomAction(template, ownerSession, epoch, source, frame, rotation, intent, frozen, requiresDeadTarget);
+    }
+
     internal PriorityRequestResult CancelPriorityRequest(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
         => _priority.Cancel(requestId, ownerSession, nowMs);
 
@@ -708,7 +743,7 @@ public sealed class CombatScheduler
         IActionExecutionHost host, IRotationCallbackHost? rotation, CastSubmissionGate castGate, out FrameDecision decision)
     {
         // Forced：外部强制动作，赢过一切（选择时已按窗口过滤）；InterruptPlan 策略下立即打断激活中的 plan。
-        var forced = _priority.Queue.Select(PriorityClass.Forced, LastWindow, _callbackFrame, castGate);
+        var forced = _priority.Queue.Select(PriorityClass.Forced, LastWindow, _callbackFrame, castGate, host, hostState.NowMs);
         if (forced is not null)
         {
             if (forced.Template.InterruptionPolicy == PriorityInterruptionPolicy.InterruptPlan)
@@ -952,7 +987,7 @@ public sealed class CombatScheduler
         // 请求门在调用前关闭，因此 host 重入也不能在同一 frame 发起第二次游戏请求。
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
-        var manual = decision.Source == DecisionSource.ManualAction;
+        var manual = decision.Source == DecisionSource.ManualAction || decision.PrioritySource?.IsCustomHotkey == true;
         var toggleRejection = manual ? ContractErrorCode.None : CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog);
         if (toggleRejection != ContractErrorCode.None)
             return Fail(toggleRejection, intent);
@@ -976,7 +1011,7 @@ public sealed class CombatScheduler
         var castTimeMs = decision.FrozenAction?.ExpectedCastTimeMs;
         if (decision.PrioritySource is not null || castGate.IsRestricted)
             castTimeMs ??= _actions?.GetCastTimeMs(frozen.ActualId);
-        if (castGate.IsRestricted && castGate.Blocks(intent.Kind,
+        if (castGate.IsRestricted && decision.PrioritySource?.IsCustomHotkey != true && castGate.Blocks(intent.Kind,
             castTimeMs ?? FrameQuery.Action(_callbackFrame, intent.ActionKey)?.CastTimeMs, intent.ActionKey, frozen.ActualId))
         {
             castDeferred = true;

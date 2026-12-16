@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Windows;
 
 namespace AEAssist4.CombatRoutine.Ui;
@@ -43,8 +44,10 @@ internal static class OverlayItemHelper
         return null;
     }
 
-    internal static string OverlayItemLabel(IRotationUiSession ui, string itemKey)
+    internal static string OverlayItemLabel(IRotationUiSession ui, string itemKey, IMemApiData? data = null)
     {
+        if (FindCustomHotkey(ui, itemKey) is { } custom)
+            return CustomHotkeyActionCatalog.ResolveDisplayName(custom, data);
         if (FrameworkCombatToggle.FindOverlayToggle(itemKey, ui.Definition.Controls, ui.Definition.Hotkeys) is { } toggle)
             return App.Loc(toggle.LabelKey); // 框架开关标签
         foreach (var control in ui.Definition.Controls)
@@ -54,6 +57,15 @@ internal static class OverlayItemHelper
             if (string.Equals(hotkey.Key, itemKey, StringComparison.Ordinal))
                 return App.Loc(hotkey.LabelKey); // 热键标签（由 ACR 声明）
         return itemKey;
+    }
+
+    internal static CustomHotkeyDefinition? FindCustomHotkey(IRotationUiSession ui, string key)
+    {
+        var customHotkeys = ui.CustomHotkeys;
+        for (var i = 0; i < customHotkeys.Count; i++)
+            if (string.Equals(customHotkeys[i].Key, key, StringComparison.Ordinal))
+                return customHotkeys[i];
+        return null;
     }
 
     internal static IReadOnlyList<OverlayPaneLayout> OtherPanes(OverlayLayout layout, string paneKey)

@@ -22,6 +22,8 @@ internal sealed record PendingPriorityRequest(
 {
     public bool RequiresBurst { get; init; }
     public bool IsOffensiveAoe { get; init; }
+    public bool IsCustomHotkey { get; init; }
+    public bool RequiresDeadTarget { get; init; }
 }
 
 // 优先级请求队列：有界存储、选择与过期，历史有界保留。
@@ -78,16 +80,36 @@ internal sealed class PriorityRequestQueue
     }
 
     // 选择：lane 升序 → 类别内 priority 降序 → 创建序（FIFO）→ id；仅放行当前窗口允许的请求。
-    public PendingPriorityRequest? Select(PriorityClass priorityClass, ExecutionWindow window, ICombatFrame? frame = null,
-        CastSubmissionGate castGate = default)
+    public PendingPriorityRequest? Select(
+        PriorityClass priorityClass,
+        ExecutionWindow window,
+        ICombatFrame? frame = null,
+        CastSubmissionGate castGate = default,
+        IActionExecutionHost? customHotkeyHost = null,
+        long nowMs = 0)
     {
         PendingPriorityRequest? selected = null;
         for (var index = 0; index < _requests.Count; index++)
         {
             var candidate = _requests[index];
             if (candidate.Template.PriorityClass != priorityClass || !ExecutionWindowGates.Allows(candidate.Intent, window)
-                || frame is not null && castGate.Blocks(frame, candidate.Intent))
+                || (frame is not null && !candidate.IsCustomHotkey && castGate.Blocks(frame, candidate.Intent)))
                 continue;
+            if (candidate.IsCustomHotkey && customHotkeyHost is not null && candidate.Frozen.Target is { } target)
+            {
+                var validation = customHotkeyHost.ValidateLive(candidate.Intent, candidate.Frozen.ActualId, target);
+                if (validation is ContractErrorCode.ActionUnavailable or ContractErrorCode.OutOfRange
+                    or ContractErrorCode.LineOfSightBlocked or ContractErrorCode.WindowUnavailable)
+                {
+                    continue;
+                }
+                if (validation != ContractErrorCode.None)
+                {
+                    TerminalAt(index, PriorityRequestHistoryState.ValidationBlocked, validation, nowMs);
+                    index--;
+                    continue;
+                }
+            }
             if (selected is null || Compare(candidate, selected) < 0)
                 selected = candidate;
         }
