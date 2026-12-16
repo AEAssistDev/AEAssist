@@ -466,6 +466,123 @@ public sealed class ReaperCombatRunTests
         Assert.Equal(ResolverOutcome.NoDecision, pull(pullFrame, ctx).Outcome);
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0xE0000000UL)]
+    public void SoulsowStatusWithMissingOrSentinelSourceStillBlocksPullAndTriggersHarvestMoon(ulong? sourceObjectId)
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var pull = frozen.ResolverHandlers["Pull:reaper-pull"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 脱战持有 SoulsowStatus（RemainingMs == 0 且 SourceObjectId 为 null 或 0xE0000000）时，无论快照解析为播魂种或收获月，Pull 都不得提交。
+        var pullUnmorphed = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: false,
+            dutyState: DutyState.InProgress,
+            isBetweenAreas: false,
+            statuses: [new StatusSnapshot(1, SoulsowStatus, sourceObjectId, 0, 1)]);
+        Assert.Equal(ResolverOutcome.NoDecision, pull(pullUnmorphed, ctx).Outcome);
+
+        var pullMorphed = pullUnmorphed with
+        {
+            ActionStates = pullUnmorphed.ActionStates.ToArray().Select(state => state.CanonicalId == SoulsowId
+                ? state with { ResolvedId = HarvestMoonId, IsUsable = true }
+                : state).ToArray()
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, pull(pullMorphed, ctx).Outcome);
+
+        // 2. 战斗中远离近战（12y）且 SoulsowStatus 缺失来源时，仍应正确识别并打出收获月。
+        var combatFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 12f,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, sourceObjectId, 0, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: state => state.CanonicalId is PerfectioId or PlentifulHarvestId or CommunioId
+                ? state with { IsUsable = false }
+                : state);
+        var combatResult = gcd(combatFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, combatResult.Outcome);
+        Assert.Equal("harvest-moon", combatResult.Intent.ActionKey.Value);
+        Assert.Equal(ActionTarget.ForObjectId(Enemy), combatResult.Intent.Target);
+    }
+
+    [Fact]
+    public void PullSkipsSoulsowWhenRecentlySubmittedBeforeStatusArrives()
+    {
+        var frozen = FreezeReaperRotation();
+        var pull = frozen.ResolverHandlers["Pull:reaper-pull"];
+        var ctx = new ResolverContext(1, default);
+
+        var baseFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: false,
+            dutyState: DutyState.InProgress,
+            isBetweenAreas: false);
+
+        var recentSoulsow = new ExecutionHistoryEntry(
+            Sequence: 1,
+            AttemptId: new(1, 1),
+            RequestId: null,
+            ActionKey: new("soulsow"),
+            ActualId: SoulsowId,
+            ActorObjectId: 1,
+            TargetObjectId: 1,
+            TargetLocationYalms: null,
+            OccurredAtMs: baseFrame.Header.SampledAtMs - 500,
+            State: ExecutionHistoryState.Submitted,
+            Evidence: ExecutionEvidenceKind.RequestAccepted);
+
+        var frameWithHistory = baseFrame with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { recentSoulsow })
+        };
+
+        Assert.Equal(ResolverOutcome.NoDecision, pull(frameWithHistory, ctx).Outcome);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OutOfCombatWithPermanentSoulsowStatusAndAutoSoulsowNeverAttemptsSoulsowOrHarvestMoon(bool proactiveAttack)
+    {
+        var world = World(100);
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null, CountdownRemainingMs = null, DutyState = DutyState.InProgress });
+        world.SetEntities([Self()]);
+        world.SetCurrentTarget(null);
+        world.SetUserTargetObservation(TargetObservationOrigin.User, 0, null);
+        // 模拟世界中 RemainingMs = null 表示永不过期的常驻状态，避免 Advance(100) 将 0ms 状态自动清除。
+        world.SetStatuses([new(world.Player.ObjectId, SoulsowStatus, world.Player.ObjectId, null, 1)]);
+
+        var attempts = InRotation(world, (host, combat, loaded) =>
+        {
+            loaded.Ui.SetControl("auto-soulsow", SettingValue.FromBool(true));
+            loaded.Ui.PublishFrame();
+            combat.IsAoeEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsProactiveAttackEnabled = proactiveAttack;
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < 2_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            return combat.Snapshot.Attempts.ToArray();
+        });
+
+        Assert.Empty(attempts);
+    }
+
     [Fact]
     public void PullDoesNotTriggerSoulsowWhenDutyCompleteOrBetweenAreas()
     {
