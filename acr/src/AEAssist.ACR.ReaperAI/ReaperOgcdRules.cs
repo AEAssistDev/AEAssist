@@ -38,7 +38,11 @@ internal static class ReaperOgcdRules
             EnshroudedRules),
         PriorityPhase<ReaperOgcdContext>.Table(null, BurstUtilityRules),
         PriorityPhase<ReaperOgcdContext>.Table(
-            static (in ReaperOgcdContext ctx) => !ctx.Enshrouded && !ctx.HasReaverOrExecutioner && !ctx.HasPerfectio,
+            static (in ReaperOgcdContext ctx) =>
+                !ctx.Enshrouded
+                && !ctx.HasReaverOrExecutioner
+                && !ctx.HasPerfectio
+                && !ctx.PendingSoulOrShroudTransition,
             SoulAndShroudRules),
     ];
 

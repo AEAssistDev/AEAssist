@@ -73,6 +73,8 @@ internal readonly ref struct ReaperGcdContext(
     public bool HasExecutioner => ReaperPolicy.HasStatus(Frame, ExecutionerStatus);
     public bool HasSoulReaver => ReaperPolicy.HasStatus(Frame, SoulReaverStatus);
     public bool IsPostComboLocked => Enshrouded || HasExecutioner || HasSoulReaver;
+    public bool PendingEnshroud => !Enshrouded && ReaperPolicy.IsEnshroudPending(Frame);
+    public bool PendingReaverOrExecutioner => !HasExecutioner && !HasSoulReaver && ReaperPolicy.IsReaverOrExecutionerPending(Frame);
     public long PerfectioLeft => ReaperPolicy.Remaining(Frame, PerfectioParataStatus);
 }
 
@@ -146,6 +148,11 @@ internal readonly ref struct ReaperOgcdContext(
     public bool HasReaverOrExecutioner =>
         ReaperPolicy.HasStatus(Frame, SoulReaverStatus)
         || ReaperPolicy.HasStatus(Frame, ExecutionerStatus);
+
+    public bool PendingSoulOrShroudTransition =>
+        !Enshrouded
+        && !HasReaverOrExecutioner
+        && (ReaperPolicy.IsEnshroudPending(Frame) || ReaperPolicy.IsReaverOrExecutionerPending(Frame));
 
     public bool HasPerfectio => ReaperPolicy.HasStatus(Frame, PerfectioParataStatus);
 }

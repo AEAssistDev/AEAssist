@@ -1174,6 +1174,239 @@ public sealed class ReaperCombatRunTests
         Assert.Equal("potion", allowed.Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void PendingGluttonyAndEnshroudAndBloodStalkBlockOverlappingSoulShroudOgcdsAndNormalGcdsUntilEffectLands()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        static ActionStateSnapshot DisableBurstGcds(ActionStateSnapshot s) =>
+            s.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId or CommunioId
+                ? s with { IsUsable = false }
+                : s;
+
+        // 1. 50 红释放暴食进入冷却后（状态与量谱尚未来包）：禁止再交红刀，同时暂缓常规 GCD 防顶掉处刑人；处刑人落地后立刻恢复。
+        var pendingGluttonyFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId switch
+                {
+                    GluttonyId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 60_000, CooldownRemainingMs = 59_400 },
+                    ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 120_000, CooldownRemainingMs = 105_000 },
+                    _ => s
+                };
+            });
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(pendingGluttonyFrame, ctx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(pendingGluttonyFrame, ctx).Outcome);
+
+        var landedExecutionerFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 15_000, 1),
+                new StatusSnapshot(1, ExecutionerStatus, 1, 30_000, 2),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId switch
+                {
+                    GluttonyId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 60_000, CooldownRemainingMs = 59_200 },
+                    ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 120_000, CooldownRemainingMs = 105_000 },
+                    _ => s
+                };
+            });
+        var execGcd = gcd(landedExecutionerFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, execGcd.Outcome);
+        Assert.Equal("executioners-gibbet", execGcd.Intent.ActionKey.Value);
+
+        // 2. 夜游魂衣刚释放但 EnshroudedStatus 尚未落地：禁止在 50+ 红下抢交红刀/暴食，不阻断神秘环；落地后立即进收割循环。
+        var pendingEnshroudBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(80, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId switch
+                {
+                    EnshroudId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 5_000, CooldownRemainingMs = 4_400 },
+                    ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 },
+                    _ => s
+                };
+            });
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(pendingEnshroudBase, ctx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(pendingEnshroudBase, ctx).Outcome);
+
+        var landedEnshroudFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(80, 0, 0, 5, 30_000),
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 30_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId switch
+                {
+                    EnshroudId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 5_000, CooldownRemainingMs = 4_200 },
+                    ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 },
+                    _ => s
+                };
+            });
+        var enshroudGcd = gcd(landedEnshroudFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, enshroudGcd.Outcome);
+        Assert.Equal("void-reaping", enshroudGcd.Intent.ActionKey.Value);
+
+        var pendingEnshroudWithArcaneCircle = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(80, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId == EnshroudId
+                    ? s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 5_000, CooldownRemainingMs = 4_400 }
+                    : s;
+            });
+        var acResult = ogcd(pendingEnshroudWithArcaneCircle, ctx);
+        Assert.Equal(ResolverOutcome.Execute, acResult.Outcome);
+        Assert.Equal("arcane-circle", acResult.Intent.ActionKey.Value);
+
+        // 3. 红刀（或绞决爪）刚释放但妖异之镰尚未落地：禁止同时补夜游魂衣或暴食；一旦后续已打出绞决（消费完妖异之镰）立即解除宽限。
+        var pendingBloodStalk = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId switch
+                {
+                    ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_000 },
+                    BloodStalkId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 1_000, CooldownRemainingMs = 400 },
+                    _ => s
+                };
+            });
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(pendingBloodStalk, ctx).Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(pendingBloodStalk, ctx).Outcome);
+
+        var bloodStalkHistory = new ExecutionHistoryEntry(
+            Sequence: 10,
+            AttemptId: new(1, 10),
+            RequestId: null,
+            ActionKey: new("blood-stalk"),
+            ActualId: BloodStalkId,
+            ActorObjectId: 1,
+            TargetObjectId: Enemy,
+            TargetLocationYalms: null,
+            OccurredAtMs: pendingBloodStalk.Header.SampledAtMs - 1_200,
+            State: ExecutionHistoryState.Confirmed,
+            Evidence: ExecutionEvidenceKind.ActionEffect);
+        var gibbetFollowUp = new ExecutionHistoryEntry(
+            Sequence: 11,
+            AttemptId: new(1, 11),
+            RequestId: null,
+            ActionKey: new("gibbet"),
+            ActualId: GibbetId,
+            ActorObjectId: 1,
+            TargetObjectId: Enemy,
+            TargetLocationYalms: null,
+            OccurredAtMs: pendingBloodStalk.Header.SampledAtMs - 600,
+            State: ExecutionHistoryState.Confirmed,
+            Evidence: ExecutionEvidenceKind.ActionEffect);
+
+        var afterGibbetFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId == ArcaneCircleId
+                    ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_000 }
+                    : s;
+            }) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { bloodStalkHistory, gibbetFollowUp })
+        };
+        var enshroudAfterGibbet = ogcd(afterGibbetFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, enshroudAfterGibbet.Outcome);
+        Assert.Equal("enshroud", enshroudAfterGibbet.Intent.ActionKey.Value);
+
+        // 4. 若提交被服务器拒绝（且冷却未起转），不得阻塞后续正常判定。
+        var rejectedBloodStalk = new ExecutionHistoryEntry(
+            Sequence: 12,
+            AttemptId: new(1, 12),
+            RequestId: null,
+            ActionKey: new("blood-stalk"),
+            ActualId: BloodStalkId,
+            ActorObjectId: 1,
+            TargetObjectId: Enemy,
+            TargetLocationYalms: null,
+            OccurredAtMs: afterGibbetFrame.Header.SampledAtMs - 200,
+            State: ExecutionHistoryState.Rejected,
+            Evidence: ExecutionEvidenceKind.ActionEffect);
+        var afterRejectedFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: state =>
+            {
+                var s = DisableBurstGcds(state);
+                return s.CanonicalId == ArcaneCircleId
+                    ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_000 }
+                    : s;
+            }) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { rejectedBloodStalk })
+        };
+        var enshroudAfterReject = ogcd(afterRejectedFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, enshroudAfterReject.Outcome);
+        Assert.Equal("enshroud", enshroudAfterReject.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DualEnshroudedAndSoulReaverWithBlockedReapingsBreaksDeadlockViaNormalCombo()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        var conflictedFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 5, 25_000),
+            distance: 2.5f,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 25_000, 1),
+                new StatusSnapshot(1, SoulReaverStatus, 1, 25_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: state => state.CanonicalId is VoidReapingId or CrossReapingId or GrimReapingId
+                or GibbetId or GallowsId or GuillotineId or HarvestMoonId or PerfectioId or PlentifulHarvestId
+                ? state with { IsUsable = false }
+                : state);
+
+        var result = gcd(conflictedFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+        Assert.Equal("slice", result.Intent.ActionKey.Value);
+    }
+
     private static FrozenRotation FreezeReaperRotation()
     {
         var packageDir = PackageDirectory();
