@@ -1,4 +1,6 @@
+#if WINDOWS
 using System.Drawing;
+#endif
 using System.Numerics;
 using AEAssist4.Config;
 using AEAssist4.Framework.MemApi;
@@ -82,6 +84,12 @@ internal sealed class GlIconProvider : IMemApiIcon, IDisposable
             return false;
         }
 
+#if !WINDOWS
+        // macOS 无 System.Drawing.Common，跳过 PNG 文件图标，程序化图标不受影响。
+        _missingPaths.Add(path);
+        textureWrap = null;
+        return false;
+#else
         try
         {
             using var stream = embedded
@@ -110,6 +118,7 @@ internal sealed class GlIconProvider : IMemApiIcon, IDisposable
             textureWrap = null;
             return false;
         }
+#endif
     }
 
     public uint GetJobIconIdByJob(byte jobId) => (uint)jobId + 62000;

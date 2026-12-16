@@ -263,7 +263,7 @@ public class SimulatorWindow : GameWindow
                 _pressedKeys.Contains(Keys.LeftControl) || _pressedKeys.Contains(Keys.RightControl),
                 _pressedKeys.Contains(Keys.LeftShift) || _pressedKeys.Contains(Keys.RightShift),
                 _pressedKeys.Contains(Keys.LeftAlt) || _pressedKeys.Contains(Keys.RightAlt),
-                false,
+                _pressedKeys.Contains(Keys.LeftSuper) || _pressedKeys.Contains(Keys.RightSuper),
                 wheelH: wheelX,
                 deltaSeconds: deltaSeconds
             );

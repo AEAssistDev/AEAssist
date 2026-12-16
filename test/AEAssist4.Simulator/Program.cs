@@ -33,10 +33,9 @@ static class Program
 
         var targetFolder = ParseStringOption(args, "folder");
 #if !WINDOWS
-        if (mode == SimulatorMode.UiTest || mode == SimulatorMode.None)
-            throw new PlatformNotSupportedException("Simulator window and UI test require Windows; use --headless-smoke or --combat-smoke on macOS.");
-        HeadlessSmokeCheck.Run(acrDirectory, level, skillSpeed, spellSpeed, criticalHit, directHit, determination, schedule, effectiveAcrDir);
-        return 0;
+        // macOS: 視窗模式經 Rosetta + 自編 cimgui 可運行（見 README macOS 指引），僅 UI test 仍需 Windows。
+        if (mode == SimulatorMode.UiTest)
+            throw new PlatformNotSupportedException("Simulator UI test requires Windows; window, --headless-smoke and --combat-smoke are available on macOS.");
 #else
         if (mode == SimulatorMode.UiTest)
         {
@@ -45,6 +44,7 @@ static class Program
             runner.Run();
             return runner.Passed ? 0 : 1;
         }
+#endif
 
         var smoke = args.Contains("--smoke", StringComparer.OrdinalIgnoreCase)
             || mode is not SimulatorMode.None
@@ -66,7 +66,6 @@ static class Program
         if (smoke && !window.SmokeSucceeded)
             throw new InvalidOperationException("Simulator smoke mode exited before rendering its first frame.");
         return 0;
-#endif
     }
 
     internal static SimulatorMode ParseMode(string[] args)

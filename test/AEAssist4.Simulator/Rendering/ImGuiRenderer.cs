@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Dalamud.Bindings.ImGui;
@@ -56,6 +58,14 @@ public unsafe class ImGuiRenderer : IDisposable
         var io = ImGui.GetIO();
         ApplyDisplaySize(io, windowSize, framebufferSize);
         ApplyIniFilename(io);
+        if (OperatingSystem.IsMacOS())
+        {
+            // macOS: GLFW 後端沒有剪貼簿與 Cmd 快捷鍵支援，用 pbpaste/pbcopy 接上，
+            // 並開啟 Mac 行為讓 Cmd+C/V/X/A 在 InputText 裡生效。
+            io.ConfigMacOSXBehaviors = true;
+            io.GetClipboardTextFn = (void*)(delegate* unmanaged[Cdecl]<void*, byte*>)&GetClipboardTextMac;
+            io.SetClipboardTextFn = (void*)(delegate* unmanaged[Cdecl]<void*, byte*, void>)&SetClipboardTextMac;
+        }
 
         // 强制使用较宽图集，使完整 CJK 字形范围落在单张纹理页内。
         // Dalamud 的 cimgui 在高度超过 4096 时会拆分为多页 4k 图集，而下文仅上传第 0 页，因此保持单页。
@@ -128,6 +138,65 @@ public unsafe class ImGuiRenderer : IDisposable
         io.IniFilename = (byte*)_iniFilenameHandle.AddrOfPinnedObject();
     }
 
+    private static IntPtr _clipboardBuffer;
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static byte* GetClipboardTextMac(void* userData)
+    {
+        try
+        {
+            using var process = Process.Start(new ProcessStartInfo("pbpaste")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+            });
+            using var ms = new MemoryStream();
+            process!.StandardOutput.BaseStream.CopyTo(ms);
+            process.WaitForExit();
+            var bytes = ms.ToArray();
+            if (_clipboardBuffer != IntPtr.Zero)
+                Marshal.FreeHGlobal(_clipboardBuffer);
+            _clipboardBuffer = Marshal.AllocHGlobal(bytes.Length + 1);
+            Marshal.Copy(bytes, 0, _clipboardBuffer, bytes.Length);
+            Marshal.WriteByte(_clipboardBuffer, bytes.Length, 0);
+            return (byte*)_clipboardBuffer;
+        }
+        catch
+        {
+            if (_clipboardBuffer == IntPtr.Zero)
+            {
+                _clipboardBuffer = Marshal.AllocHGlobal(1);
+                Marshal.WriteByte(_clipboardBuffer, 0);
+            }
+            return (byte*)_clipboardBuffer;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]
+    private static void SetClipboardTextMac(void* userData, byte* text)
+    {
+        try
+        {
+            var length = 0;
+            while (text[length] != 0)
+                length++;
+            var bytes = new byte[length];
+            Marshal.Copy((IntPtr)text, bytes, 0, length);
+            using var process = Process.Start(new ProcessStartInfo("pbcopy")
+            {
+                RedirectStandardInput = true,
+                UseShellExecute = false,
+            });
+            process!.StandardInput.BaseStream.Write(bytes, 0, bytes.Length);
+            process.StandardInput.Close();
+            process.WaitForExit();
+        }
+        catch
+        {
+            // 剪貼簿失敗不影響模擬器運行。
+        }
+    }
+
     private static void AddFonts(ImGuiIOPtr io)
     {
         // 按优先级查找支持中文的字体：
@@ -141,6 +210,11 @@ public unsafe class ImGuiRenderer : IDisposable
             Path.Combine(appData, @"XIVLauncher\dalamudAssets\dev\UIRes\NotoSansCJKsc-Medium.otf"),
             Path.Combine(appData, @"XIVLauncherCN\dalamudAssets\dev\UIRes\NotoSansCJK-Regular.ttc"),
             Path.Combine(appData, @"XIVLauncher\dalamudAssets\dev\UIRes\NotoSansCJK-Regular.ttc"),
+            Path.Combine(appData, "XIV on Mac/dalamudAssets/dev/UIRes/NotoSansCJKsc-Medium.otf"),
+            Path.Combine(appData, "XIV on Mac/dalamudAssets/dev/UIRes/NotoSansCJK-Regular.ttc"),
+            "/System/Library/Fonts/Hiragino Sans GB.ttc",
+            "/System/Library/Fonts/STHeiti Medium.ttc",
+            "/System/Library/Fonts/PingFang.ttc",
             @"C:\Windows\Fonts\msyh.ttc",
             @"C:\Windows\Fonts\simhei.ttf",
         };

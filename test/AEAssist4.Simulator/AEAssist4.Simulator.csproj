@@ -61,9 +61,12 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <Compile Remove="SimulatorWindow.cs" />
-    <Compile Remove="MockKeyboardPanel.cs" />
-    <Compile Remove="Rendering\**\*.cs" />
-    <Compile Remove="Automation\**\*.cs" />
+    <Compile Remove="Automation\UiTest*.cs" />
+    <Compile Remove="Automation\Suites\**\*.cs" />
+    <Compile Remove="Automation\ScreenshotVerifier.cs" />
+    <Compile Remove="Automation\UiLocator.cs" />
+    <Compile Remove="Automation\SyntheticInputDriver.cs" />
+    <Compile Remove="Automation\FrameCapture.cs" />
+    <Compile Remove="Automation\OffscreenFramebuffer.cs" />
   </ItemGroup>
 </Project>

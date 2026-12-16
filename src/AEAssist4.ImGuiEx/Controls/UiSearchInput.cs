@@ -45,7 +45,11 @@ public static class UiSearchInput
         using var idScope = ImRaii.PushId(id);
 
         ImGui.SetNextItemWidth(inputW);
+#if WINDOWS
         if (ImGui.InputTextWithHint("##search-input", hint, ref query, maxLength))
+#else
+        if (IslandSearchBox.InputTextWithHintNative("##search-input", hint, ref query, maxLength))
+#endif
             changed = true;
         if (UiAutomationProbe.Enabled)
             UiAutomationProbe.RecordLastItem(UiWidgetRole.TextInput, id, valueText: query);
