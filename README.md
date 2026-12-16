@@ -86,17 +86,11 @@ dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --combat-smoke --folder=Ba
 
 用 `git clone` 取得源码，不要用 ZIP（ZIP 内路径为反斜线，macOS Finder 解压会产生含反斜线的文件名）。
 
-构建前需改一处路径：`Directory.Build.props` 的 `DalamudDevPath` 默认指向 XIVLauncherCN，改为 XIV on Mac 的 Dalamud 目录（版本号依实际安装为准）：
-
-```
-$(HOME)/Library/Application Support/XIV on Mac/dalamud/Hooks/15.0.4.3
-```
-
-依次构建宿主和 ACR（macOS 需加 `-p:EnableWindowsTargeting=true`；ACR 加 `-p:GenerateTimelineApiDocs=false`，因 Timeline Validator 为 Windows 目标工具，在 macOS 执行会崩溃，它仅生成时间轴 API 文档）：
+依次构建宿主和 ACR。`DalamudDevPath` 默认指向 XIVLauncherCN，macOS 用命令行参数指定 XIV on Mac 的 Dalamud 目录（版本号依实际安装为准），无需修改 `Directory.Build.props`，也不会误提交本地路径。macOS 需加 `-p:EnableWindowsTargeting=true`；ACR 加 `-p:GenerateTimelineApiDocs=false`，因 Timeline Validator 为 Windows 目标工具，在 macOS 执行会崩溃，它仅生成时间轴 API 文档：
 
 ```bash
-dotnet build AEAssist4.sln -c Debug -p:Platform=x64 -p:EnableWindowsTargeting=true
-dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64 -p:EnableWindowsTargeting=true -p:GenerateTimelineApiDocs=false
+dotnet build AEAssist4.sln -c Debug -p:Platform=x64 -p:EnableWindowsTargeting=true -p:DalamudDevPath="$HOME/Library/Application Support/XIV on Mac/dalamud/Hooks/15.0.4.3"
+dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64 -p:EnableWindowsTargeting=true -p:GenerateTimelineApiDocs=false -p:DalamudDevPath="$HOME/Library/Application Support/XIV on Mac/dalamud/Hooks/15.0.4.3"
 ```
 
 游戏内加载：`/xlsettings` → Experimental → Dev Plugin Locations，加入 Loader 的 Wine 路径 `Z:\Users\<用户>\<仓库路径>\Output\Debug\AEAssist4\AEAssist4.Loader.dll`；并将 `~/Library/Application Support/XIV on Mac/pluginConfigs/AEAssist4.Loader/loader.config.json` 的 `autoUpdate` 设为 `false`，避免推送版覆盖自编版。
@@ -107,7 +101,7 @@ dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64 -p:EnableWindowsTarge
 
 - 离线模拟器为 WPF（WindowsDesktop），macOS 无法运行，请在游戏内木桩测试
 - 时间轴编辑器 Studio 需 dotnet 执行环境，Wine 内需另行放置 Windows 版 dotnet
-- 更新源码时先 `git stash` 暂存本地路径修改，`git pull` 后 `git stash pop` 还原，再重新构建
+- 更新源码时 `git pull` 后重新构建即可，本地无路径修改需要暂存
 
 ## 开发指南
 
