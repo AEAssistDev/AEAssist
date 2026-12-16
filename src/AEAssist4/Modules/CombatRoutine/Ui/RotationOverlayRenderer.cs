@@ -80,7 +80,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         RotationManager? rotationManager = null,
         HotkeyCapture? hotkeyCapture = null,
         RuntimePathLayout? pathLayout = null,
-        HostWindowSwitchboard? hostWindows = null)
+        HostWindowSwitchboard? hostWindows = null,
+        Configuration? configuration = null)
     {
         _ui = ui;
         _dispatcher = dispatcher;
@@ -92,7 +93,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _rotationManager = rotationManager;
         _pathLayout = pathLayout;
         _skin = new HotkeyIconSkin(icons);
-        _hubWindow = new AcrHubWindow(dispatcher, hotkeyCapture, _skin, clock);
+        _hubWindow = new AcrHubWindow(dispatcher, hotkeyCapture, _skin, clock,
+            configuration is null ? null : () => configuration.OverlayStyle);
         Func<OverlayLayout, bool> applyLayout = mutated => _ui.Current is { } session && ApplyImmediateLayout(session, mutated);
         _drawer = new SettingsDrawer(dispatcher, clock, BuildLayout, applyLayout, _hubWindow, hostWindows);
         _capsule = new StatusCapsule(combatRoutine, _drawer, BuildLayout, applyLayout);

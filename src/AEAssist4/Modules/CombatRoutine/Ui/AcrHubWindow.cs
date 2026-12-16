@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Services;
 using AEAssist4.Framework.Windows;
@@ -28,6 +29,7 @@ internal sealed class AcrHubWindow
     private readonly HotkeyCapture? _hotkeyCapture;
     private readonly HotkeyIconSkin _skin;
     private readonly IClock? _clock;
+    private readonly Func<OverlayStyleDefaults?> _styleDefaults;
     private readonly CustomUiTabContext _customUiTabContext = new();
     private readonly AcrPanelContext _inlinePanelContext = new(isPoppedOut: false);
     private int _selectedNavIndex = DefaultNavIndex;
@@ -36,12 +38,15 @@ internal sealed class AcrHubWindow
     private int _lastHotkeyPageFrame = -1;
     private bool _previewPillOn = true;
 
-    public AcrHubWindow(IBindingDispatcher dispatcher, HotkeyCapture? hotkeyCapture, HotkeyIconSkin skin, IClock? clock = null)
+    public AcrHubWindow(IBindingDispatcher dispatcher, HotkeyCapture? hotkeyCapture, HotkeyIconSkin skin, IClock? clock = null,
+        Func<OverlayStyleDefaults?>? styleDefaults = null)
     {
         _dispatcher = dispatcher;
         _hotkeyCapture = hotkeyCapture;
         _skin = skin;
         _clock = clock;
+        // 宿主样式是运行时可改的偏好，取函数而不是建窗时的一次性快照；为空时回退内置默认。
+        _styleDefaults = styleDefaults ?? (static () => null);
     }
 
     // 导航条目描述符（纯数据，便于无头测试）。
@@ -706,11 +711,12 @@ internal sealed class AcrHubWindow
             ContentsAction = () =>
             {
                 UiText.Disabled(App.Loc("combat.hub_style_presets")); // 主题色预设
-                for (var i = 0; i < OverlayItemHelper.AccentPresets.Length; i++)
+                var presets = OverlayItemHelper.AccentPresets;
+                for (var i = 0; i < presets.Length; i++)
                 {
                     if (i > 0)
                         ImGui.SameLine();
-                    var preset = OverlayItemHelper.AccentPresets[i];
+                    var preset = presets[i];
                     var presetLabel = App.Loc(preset.LabelKey); // 预设色名称
                     // 色块上的字按底色亮度选深色或白色，琥珀、翠绿这类亮色上才看得清。
                     var swatch = UiColors.ReadableFill(preset.ToVector4(), out var swatchInk);
@@ -783,7 +789,7 @@ internal sealed class AcrHubWindow
 
                 UiLayout.Spacer();
                 if (ScaledButton.Draw(App.Loc("combat.hub_reset_style"))) // 恢复默认样式
-                    applyLayout(OverlayLayoutEdit.ResetStyle(session.OverlayLayout));
+                    applyLayout(OverlayLayoutEdit.ResetStyle(session.OverlayLayout, _styleDefaults()));
 
                 UiLayout.SameLine(() =>
                 {
