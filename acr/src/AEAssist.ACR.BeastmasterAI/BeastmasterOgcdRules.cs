@@ -86,21 +86,18 @@ internal static class BeastmasterOgcdRules
 
     private static ResolverResult PotionRule(in BeastmasterOgcdContext ctx)
     {
-        if (ctx.Frame.BurstDisabled
-            || !SettingQuery.ReadBoolOrDefault(ctx.ResolverContext, BeastmasterSettings.Potion, false)
-            || !FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+        if (!SettingQuery.ReadBoolOrDefault(ctx.ResolverContext, BeastmasterSettings.Potion, false)
+            || ctx.Target is not { } target)
         {
             return ResolverResult.NoDecision;
         }
-
-        if (ctx.Target is not { } target || (target.IsBoss != true && target.IsDummy != true))
-            return ResolverResult.NoDecision;
 
         var withinMelee = FrameQuery.HitboxDistanceYalms(ctx.Frame.Player, target) is <= MeleeRange;
         if (!CanReach(ctx.Frame, Smash, target, withinMelee))
             return ResolverResult.NoDecision;
 
-        return ctx.Raid.RemainingMs > ProcMarginMs || PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+        return (ctx.Raid.RemainingMs > ProcMarginMs || PartyBurstWindow.Phase(ctx.Frame) is <= 22_000)
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in target, ctx.FightRemainingMs, ctx.DowntimeInMs)
             ? IntentBuild.Potion(Potion.Key)
             : ResolverResult.NoDecision;
     }

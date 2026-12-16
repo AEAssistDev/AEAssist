@@ -376,7 +376,7 @@ public sealed partial class PictomancerCombatRunTests
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null,
         Action<IRotationCallbackHost, long>? inspectRotation = null, bool startsOutOfCombat = false,
-        TimelineSchedule? timeline = null, bool enableProactiveAttack = false)
+        TimelineSchedule? timeline = null, bool enableProactiveAttack = false, Action<IRotationUiSession>? configure = null)
     {
         var world = new SimulatedCombatWorld();
         world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.Pictomancer, Level = 100, Role = JobRole.MagicDps });
@@ -390,6 +390,11 @@ public sealed partial class PictomancerCombatRunTests
         });
         var jobWorld = JobCatalog.For(JobId.Pictomancer)!.World;
         world.DeclareRange(jobWorld.ActionsForLevel(level));
+        if (jobWorld.Potion is { } potion)
+        {
+            world.Declare(potion);
+            world.SetPotionItemId(potion.ActionId);
+        }
         world.DeclareDamageModifiers(jobWorld.DamageModifiers.ToArray());
         if (enemyCount > 0)
         {
@@ -444,6 +449,12 @@ public sealed partial class PictomancerCombatRunTests
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
             host.MockFramework.TriggerFrame();
+            if (configure is not null)
+            {
+                var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+                configure(ui);
+                ui.PublishFrame();
+            }
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = !dutyTargeting;

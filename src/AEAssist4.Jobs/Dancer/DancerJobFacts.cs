@@ -6,7 +6,7 @@ public static class DancerJobFacts
     /// <summary>
     /// 这份舞者事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "c52806a4652fc3a88a534365f86c73ae2af1fe1541873b219bffcf93b0fc3c92";
+    public const string FactsHash = "fce422b210fc26d2f29969199d119e9c758aa68e15ea400e87a5903724a4fc92";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;

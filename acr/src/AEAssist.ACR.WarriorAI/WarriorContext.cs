@@ -58,7 +58,7 @@ internal readonly ref struct WarriorGcdContext
     public long TimelineNowMs => WarriorPolicy.TimelineNowMs(Frame);
     public long EffectiveNowMs => TimelineNowMs + GcdLeadMs;
     public long FightRemainingMs => Timeline?.FightRemainingMs(EffectiveNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(EffectiveNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, EffectiveNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -92,8 +92,10 @@ internal readonly ref struct WarriorGcdContext
         SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.DungeonSaveBurst, true) && Pack.IsDyingPack();
 
     public bool HoldNonExpiringRend =>
-        Frame.Player.IsMoving == true
-        && SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.HoldOnslaughtWhileMoving, true);
+        (Frame.Player.IsMoving == true
+            && SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.HoldOnslaughtWhileMoving, true))
+        || Frame.WorldHints.IsDashSafe == false
+        || Frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement;
 
     public bool InfuriateNeedsRoom => NeedsInfuriateRoom(Frame, Beast, InfuriateCapHorizon(Level, GcdMs));
     public bool RoomBeforeRelease => !HoldBurstForDyingTrash && NeedsRoomBeforeRelease(Frame, Level, Beast, GcdMs);
@@ -194,7 +196,7 @@ internal readonly ref struct WarriorOgcdContext
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => WarriorPolicy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, TimelineNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 

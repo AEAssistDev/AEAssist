@@ -612,6 +612,133 @@ public sealed class WarriorCombatRunTests
     }
 
     [Fact]
+    public void PotionEndToEndUsesStrengthPotionInTwoMinuteBurstLandsMedicatedAndEnforcesGuards()
+    {
+        var pack = JobCatalog.For(JobId.Warrior)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World();
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 120_000 });
+        world.SetStatuses([new(world.Player.ObjectId, WarriorJobFacts.TempestStatus, world.Player.ObjectId, 40_000, 1)]);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var attempts = Run(world, 8_000, ("potion", true));
+        var used = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+        Assert.Equal(potion.ActionId, used.ActualId);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+        Assert.True(medicatedMs > 0);
+
+        InRotation(World(), (_, loaded) =>
+        {
+            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            var rotation = loaded.Rotation;
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Encounter = default(EncounterSnapshot) with
+                {
+                    InCombat = true,
+                    CombatElapsedMs = 122_000,
+                    IsDutyStarted = true
+                },
+                Statuses = new[] { new StatusSnapshot(1, WarriorJobFacts.ReleaseStatus, 1, 15_000, 3) },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.Kind == ActionKind.Potion
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 0L, false))
+            };
+
+            var weaveReady = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 1_600 }
+            };
+            var allowed = rotation.Resolve(weaveReady, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+            Assert.Equal(ActionKind.Potion, allowed.Intent.Kind);
+
+            var shortWindow = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 700 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(shortWindow, ogcdKey, 2).Outcome);
+
+            var medicatedFrame = weaveReady with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.ReleaseStatus, 1, 15_000, 3),
+                    new StatusSnapshot(1, SimulatedPotions.MedicatedStatusId, 1, 28_000, 1)
+                }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(medicatedFrame, ogcdKey, 3).Outcome);
+
+            var potionEntry = catalog.Entries.Single(e => e.Kind == ActionKind.Potion);
+            var recentPotionFrame = weaveReady with
+            {
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, potionEntry.Key, 49234, 1, 1, null, 500, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(recentPotionFrame, ogcdKey, 4).Outcome);
+
+            var imminentDowntime = weaveReady with
+            {
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 10_000 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(imminentDowntime, ogcdKey, 5).Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void OnslaughtAndNonExpiringRendRespectWorldHintsDashSafety()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var gcdKey = rotation.ResolverRegistrations.Last(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 20_000, 1),
+                    new StatusSnapshot(1, WarriorJobFacts.RendReadyStatus, 1, 20_000, 1),
+                    new StatusSnapshot(Enemy, 141, 2, 15_000, 1)
+                },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == WarriorActions.Onslaught.CanonicalId
+                        ? ((byte)3, (byte)3, 0L, true)
+                        : entry.CanonicalId is 31 or 25753
+                            ? ((byte)1, (byte)1, 0L, true)
+                            : ((byte)1, (byte)1, 0L, false))
+            };
+
+            Assert.Equal(ResolverOutcome.NoDecision,
+                rotation.Resolve(baseFrame with { WorldHints = new WorldHints { IsDashSafe = false } }, ogcdKey, 1).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision,
+                rotation.Resolve(baseFrame with { WorldHints = new WorldHints { ImminentSpecialMode = WorldSpecialMode.NoMovement } }, ogcdKey, 2).Outcome);
+            Assert.Equal("onslaught", rotation.Resolve(baseFrame, ogcdKey, 3).Intent.ActionKey.Value);
+
+            var rendBlocked = rotation.Resolve(baseFrame with { WorldHints = new WorldHints { IsDashSafe = false } }, gcdKey, 4);
+            Assert.Equal("heavy-swing", rendBlocked.Intent.ActionKey.Value);
+            var rendAllowed = rotation.Resolve(baseFrame, gcdKey, 5);
+            Assert.Equal("primal-rend", rendAllowed.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
     public void FrameworkBurstCanResumeInnerReleaseWithoutRestartingTheRotation()
     {
         const int enableAtMs = 10_000;

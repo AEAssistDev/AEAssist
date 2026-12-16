@@ -169,7 +169,9 @@ internal static class SummonerGcdRules
     private static ResolverResult UrgentRuinIV(in SummonerContext ctx)
     {
         var furtherRuinLeft = Remaining(ctx.Frame, FurtherRuinStatus);
-        var procUrgentBeforeDowntime = ctx.NextDowntimeInMs is > 0 and <= DowntimeDumpMs && furtherRuinLeft is > 0 and <= 18_000;
+        var procUrgentBeforeDowntime = furtherRuinLeft > 0
+            && (ctx.Policy.NoTargetBeforeProcExpires(ctx.NowMs, furtherRuinLeft, ctx.Frame.ExecutionWindow.GcdRemainingMs ?? 0)
+                || (ctx.NextDowntimeInMs is > 0 and <= DowntimeDumpMs && furtherRuinLeft <= 25_000));
         return (furtherRuinLeft is > 0 and <= UrgentProcMs || procUrgentBeforeDowntime)
             && Ready(ctx.Frame, RuinIV, ctx.NativeTarget, ctx.Forecast)
             ? Hit(RuinIV)

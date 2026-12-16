@@ -37,12 +37,12 @@ public static class BardActionTable
     public const float DefaultAnimationLockMs = SimulatedActionTiming.DefaultAnimationLockMs;
 
     // ── 药水（4级巧力之宝药，item 49235）──────────────────────────────────────────────
-    // 客户端 sqpack + wiki 核对：ilvl 770；HQ 灵巧 +10%（上限 541）、NQ +8%；持续 30 秒；
-    // 状态 49「强化药」；复唱 NQ 300 秒、HQ 270 秒。按 HQ 建模为 ×1.10 定时增伤（见 `BardDamageModifiers`），动画锁 1.5 秒。
+    // 客户端 sqpack + wiki + FFLogs 实测核对：ilvl 770；HQ 灵巧 +10%（上限 541）、NQ +8%；持续 30 秒；
+    // 状态 49「强化药」；复唱 NQ 300 秒、HQ 270 秒。按 HQ 建模为 ×1.10 定时增伤（见 `BardDamageModifiers`），动画锁 0.8 秒。
     /// <summary>药水物品 id：4级巧力之宝药（与 `MockMemApiData.DexterityPotionItemId` 同一瓶）。</summary>
     public const uint BardPotionItemId = 49235;
-    /// <summary>药水动画锁毫秒：喝药占手 1.5 秒。裸 `Item()` 的默认锁是 0，这一条必须显式声明。</summary>
-    public const float BardPotionAnimationLockMs = 1_500f;
+    /// <summary>药水动画锁毫秒：喝药占手 0.8 秒（与 7.58 FFLogs 实测双插窗口一致）。裸 `Item()` 的默认锁是 0，这一条必须显式声明。</summary>
+    public const float BardPotionAnimationLockMs = 800f;
     /// <summary>药水复唱毫秒：HQ 口径 4 分 30 秒（NQ 是 5 分钟）；不是 `ItemRecastMs` 的通用占位值。</summary>
     public const float BardPotionRecastMs = 270_000f;
     /// <summary>药水授予的状态 id：49「强化药」（真机 Status 表）。</summary>

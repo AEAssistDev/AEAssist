@@ -81,10 +81,10 @@ internal static class WarriorOgcdRules
 
     private static ResolverResult OgcdPotion(in WarriorOgcdContext ctx)
     {
-        if (!ctx.Frame.BurstDisabled && ctx.Melee && ctx.Releasing && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+        if (ctx.Melee && ctx.Releasing
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
             && SettingQuery.ReadBoolOrDefault(ctx.Context, WarriorSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }
@@ -129,6 +129,10 @@ internal static class WarriorOgcdRules
     private static ResolverResult OgcdOnslaught(in WarriorOgcdContext ctx)
     {
         // 团辅中或终战前倾泻猛攻，停手前防充能停转，平时给下一轮团辅蓄层。
+        if (ctx.Frame.WorldHints.IsDashSafe == false
+            || ctx.Frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
+            return ResolverResult.NoDecision;
+
         var holdOnslaughtMoving = ctx.Frame.Player.IsMoving == true
             && SettingQuery.ReadBoolOrDefault(ctx.Context, WarriorSettings.HoldOnslaughtWhileMoving, true);
         var onslaught = FrameQuery.Action(ctx.Frame, Onslaught.Key);

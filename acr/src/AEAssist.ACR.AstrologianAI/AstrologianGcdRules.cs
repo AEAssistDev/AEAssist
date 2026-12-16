@@ -98,6 +98,7 @@ internal static class AstrologianGcdRules
             ctx.Timeline,
             ctx.TimelineNowMs,
             ctx.SaveDungeonBurst,
+            ctx.Potion,
             out var ogcdRuleId);
         var idle = raw.Outcome == ResolverOutcome.Execute
             ? ResolverResult.Execute(raw.Intent with { AllowIdleOgcd = true })

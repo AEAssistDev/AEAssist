@@ -17,7 +17,8 @@ internal readonly ref struct ScholarContext
         bool heal,
         bool esuna,
         bool autoFairy,
-        bool dungeonSaveBurst)
+        bool dungeonSaveBurst,
+        bool potion = false)
     {
         Frame = frame;
         Level = level;
@@ -29,6 +30,7 @@ internal readonly ref struct ScholarContext
         Esuna = esuna;
         AutoFairy = autoFairy;
         DungeonSaveBurst = dungeonSaveBurst;
+        Potion = potion;
     }
 
     public ICombatFrame Frame { get; }
@@ -43,4 +45,5 @@ internal readonly ref struct ScholarContext
     public bool Esuna { get; }
     public bool AutoFairy { get; }
     public bool DungeonSaveBurst { get; }
+    public bool Potion { get; }
 }

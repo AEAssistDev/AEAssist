@@ -25,8 +25,8 @@ internal static class NinjaOgcdRules
         new("nin.ogcd.pre-dokumori-ninki", OgcdPreDokumoriNinki),
         new("nin.ogcd.tenri-jindo", OgcdTenriJindo),
         new("nin.ogcd.mug", OgcdMug),
-        new("nin.ogcd.trick-attack", OgcdTrickAttack),
         new("nin.ogcd.potion", OgcdPotion),
+        new("nin.ogcd.trick-attack", OgcdTrickAttack),
         new("nin.ogcd.kassatsu", OgcdKassatsu),
         new("nin.ogcd.ten-chi-jin", OgcdTenChiJin),
         new("nin.ogcd.bunshin", OgcdBunshin),
@@ -167,11 +167,13 @@ internal static class NinjaOgcdRules
     // 5. 双数分钟爆发药（可选开关）。
     private static ResolverResult OgcdPotion(in NinjaOgcdContext ctx)
     {
-        if (ctx.BurstAllowed && !ctx.HoldLongTrashBurst && ctx.MeleeReachable && ctx.InBurst
-            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+        if (SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.Potion, false)
+            && ctx.BurstAllowed
+            && !ctx.HoldLongTrashBurst
+            && ctx.MeleeReachable
+            && ctx.InBurst
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
-            && SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }

@@ -231,13 +231,11 @@ internal static class ReaperOgcdRules
     }
 
     private static bool ShouldDrinkPotion(in ReaperOgcdContext ctx) =>
-        !ctx.Frame.BurstDisabled
+        SettingQuery.ReadBoolOrDefault(ctx.Context, ReaperSettings.Potion, false)
         && ctx.WithinMelee
-        && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
-        && SettingQuery.ReadBoolOrDefault(ctx.Context, ReaperSettings.Potion, false)
         && (ctx.ArcaneCircleLeft > 12_000
             || (ctx.InBurst
                 && ctx.Frame.Encounter.CombatElapsedMs is >= 0 and { } ms
                 && (ms % RaidBuffQuery.CycleMs) is <= 25_000 or >= 115_000))
-        && FrameQuery.ActionReady(ctx.Frame, Potion.Key);
+        && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs);
 }

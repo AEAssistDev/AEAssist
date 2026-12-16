@@ -12,12 +12,12 @@ internal static class DragoonOgcdRules
     private const long UrgentProcMs = 4_500;
     private const long StardiverMinGcdRemainingMs = 1_200;
 
-    /// <summary>爆发药与团辅开启阶段 oGCD 优先级规则表。</summary>
+    /// <summary>团辅开启与爆发药阶段 oGCD 优先级规则表。</summary>
     internal static readonly PriorityRule<DragoonOgcdContext>[] BurstBuffRules =
     [
-        new("drg.ogcd.potion", BurstPotion),
         new("drg.ogcd.lance-charge", LanceChargeBurst),
         new("drg.ogcd.battle-litany", BattleLitanyBurst),
+        new("drg.ogcd.potion", BurstPotion),
         new("drg.ogcd.geirskogul", GeirskogulBurst),
     ];
 
@@ -74,17 +74,17 @@ internal static class DragoonOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 2. 爆发药（可选开关，双数分钟战斗连祷窗开启）。
+    // 4. 爆发药（可选开关，双数分钟战斗连祷窗开启，不抢占团辅头与坠星冲单插）。
     private static ResolverResult BurstPotion(in DragoonOgcdContext ctx)
     {
         if (SettingQuery.ReadBoolOrDefault(ctx.Context, DragoonSettings.Potion, false)
-            && !ctx.Frame.BurstDisabled
             && !ctx.HoldLongTrashBurst
             && !ctx.OpenerWaitingPowerSurge
             && !ctx.LitanyBurstHold
             && !ctx.DowntimeBurstHold
+            && !ctx.StardiverSingleWeaveBusy
             && (ctx.BattleLitanyLeft > 0 || (ctx.Level >= BattleLitanyLevel && !ctx.OpenerEarlyForLitany && ctx.BattleLitanyCd <= 2_500))
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
             return IntentBuild.Potion(Potion.Key);
 
         return ResolverResult.NoDecision;

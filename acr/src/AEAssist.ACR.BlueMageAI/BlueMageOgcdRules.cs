@@ -18,6 +18,7 @@ internal static class BlueMageOgcdRules
     /// <summary>常规战斗能力技优先级表。</summary>
     internal static readonly PriorityRule<BlueMageOgcdContext>[] CombatOgcdRules =
     [
+        new("blu.ogcd.potion", BurstPotionRule),
         new("blu.ogcd.major-120s", Major120sRule),
         new("blu.ogcd.surpanakha", SurpanakhaRule),
         new("blu.ogcd.mid-primals", MidPrimalsRule),
@@ -51,6 +52,27 @@ internal static class BlueMageOgcdRules
         && Ready(ctx.Frame, Surpanakha)
             ? IntentBuild.Ogcd(Surpanakha.Key, target: ActionTarget.Self)
             : ResolverResult.NoDecision;
+
+    // 1b. 爆发药：在月之笛爆发前夕或狂战士化/大爆发期间使用意力药（仅首领与木桩）。
+    private static ResolverResult BurstPotionRule(in BlueMageOgcdContext ctx)
+    {
+        if (ctx.HoldBurst || ctx.TimelineBurstHold || ctx.DowntimeBurstHold
+            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, BlueMageSettings.Potion, false))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var inBurstWindow = ctx.WaxingLeft > 0
+            || ctx.HoldForMoonFlute
+            || (!ctx.MoonFluteAvailable && ctx.SpendMajorBurst && !ctx.FightEnding);
+        if (!inBurstWindow)
+            return ResolverResult.NoDecision;
+
+        var target = ctx.Target;
+        return BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in target, ctx.FightRemainingMs, ctx.NextDowntimeInMs)
+            ? IntentBuild.Potion(Potion.Key)
+            : ResolverResult.NoDecision;
+    }
 
     // 2. 120s 超级爆发能力技（月下彼岸花 / 如意大旋风 / 咕噜咕噜 / 终有一死）。
     private static ResolverResult Major120sRule(in BlueMageOgcdContext ctx)

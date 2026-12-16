@@ -434,7 +434,7 @@ public sealed class CombatRoutineServiceWindowTests
     [InlineData(16527u, 600f)]  // 赤魔法师：交剑（原地技能保持 600ms）
     [InlineData(25835u, 800f)]  // 召唤师：深红旋风
     [InlineData(18325u, 800f)]  // 青魔法师：正义飞踢
-    [InlineData(49235u, 1500f)] // 诗人：4级巧力之宝药
+    [InlineData(49235u, 800f)]  // 诗人：4级巧力之宝药
     public void JobCatalogExposesIntrinsicAnimationLockForMovementAndSpecialActions(uint actionId, float expectedLockMs)
     {
         Assert.True(JobCatalog.TryGetAnimationLockMs(actionId, out var lockMs));

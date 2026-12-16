@@ -125,13 +125,12 @@ internal static class MonkOgcdRules
     // 3. 偶数分钟爆发药（红莲+金兰期间对 Boss/训练假人）
     private static ResolverResult OgcdPotion(in MonkOgcdContext ctx)
     {
-        if (!ctx.Frame.BurstDisabled
+        if (SettingQuery.ReadBoolOrDefault(ctx.Context, MonkSettings.Potion, false)
+            && !ctx.HoldLongTrashBurst
             && ctx.MeleeReachable
             && (ctx.RofActive || ctx.BrotherhoodActive)
-            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
             && PartyBurstWindow.Phase(ctx.Frame) is <= 25_000
-            && SettingQuery.ReadBoolOrDefault(ctx.Context, MonkSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }

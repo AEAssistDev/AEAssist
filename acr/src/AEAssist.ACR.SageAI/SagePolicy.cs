@@ -50,6 +50,7 @@ internal sealed class SagePolicy
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var esuna = SettingQuery.ReadBoolOrDefault(context, SageSettings.Esuna, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
+        var potion = SettingQuery.ReadBoolOrDefault(context, SageSettings.Potion, false);
         var gauge = frame.JobGauge?.Sage;
 
         var ctx = new SageContext(
@@ -62,7 +63,8 @@ internal sealed class SagePolicy
             heal,
             autoKardia,
             esuna,
-            dungeonSaveBurst);
+            dungeonSaveBurst,
+            potion);
 
         return SageGcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -80,6 +82,7 @@ internal sealed class SagePolicy
         var heal = SettingQuery.ReadBoolOrDefault(context, SageSettings.Heal, true);
         var autoKardia = SettingQuery.ReadBoolOrDefault(context, SageSettings.AutoKardia, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, SageSettings.DungeonSaveBurst, true);
+        var potion = SettingQuery.ReadBoolOrDefault(context, SageSettings.Potion, false);
         var gauge = frame.JobGauge?.Sage;
 
         var ctx = new SageContext(
@@ -92,7 +95,8 @@ internal sealed class SagePolicy
             heal,
             autoKardia,
             esuna: false,
-            dungeonSaveBurst);
+            dungeonSaveBurst,
+            potion);
 
         return SageOgcdRules.Evaluate(in ctx, out ruleId);
     }

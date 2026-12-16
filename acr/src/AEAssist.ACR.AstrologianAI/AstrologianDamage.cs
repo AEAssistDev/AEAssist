@@ -67,6 +67,10 @@ internal static class AstrologianDamage
 
     private static readonly PriorityRule<OgcdContext>[] OgcdRules =
     [
+        new("ast.ogcd.potion", static (in OgcdContext ctx) =>
+            ctx.ShouldPotion
+                ? IntentBuild.Potion(Potion.Key)
+                : ResolverResult.NoDecision),
         new("ast.ogcd.divination", static (in OgcdContext ctx) =>
             ctx.ShouldDivination
                 ? IntentBuild.Ogcd(Divination.Key, target: ActionTarget.Self)
@@ -152,6 +156,7 @@ internal static class AstrologianDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool saveDungeonBurst,
+        bool usePotion,
         out string? ruleId)
     {
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
@@ -162,6 +167,7 @@ internal static class AstrologianDamage
             timeline,
             timelineNowMs,
             saveDungeonBurst,
+            usePotion,
             hasTarget,
             target,
             nativeTarget);
@@ -517,6 +523,7 @@ internal static class AstrologianDamage
             AcrTimelineView timeline,
             long timelineNowMs,
             bool saveDungeonBurst,
+            bool usePotion,
             bool hasTarget,
             EntitySnapshot target,
             ulong? nativeTarget)
@@ -527,6 +534,7 @@ internal static class AstrologianDamage
             Timeline = timeline;
             TimelineNowMs = timelineNowMs;
             SaveDungeonBurst = saveDungeonBurst;
+            UsePotion = usePotion;
             HasTarget = hasTarget;
             Target = target;
             NativeTarget = nativeTarget;
@@ -538,6 +546,7 @@ internal static class AstrologianDamage
         public AcrTimelineView Timeline { get; }
         public long TimelineNowMs { get; }
         public bool SaveDungeonBurst { get; }
+        public bool UsePotion { get; }
         public bool HasTarget { get; }
         public EntitySnapshot Target { get; }
         public ulong? NativeTarget { get; }
@@ -604,6 +613,29 @@ internal static class AstrologianDamage
             {
                 var openerDelay = OpenerReady ? 0 : OpenerDivinationMs - (Frame.Encounter.CombatElapsedMs ?? 0);
                 return AstrologianStar.Preplace(Frame, Timeline, TimelineNowMs, Math.Max(DivinationCd, openerDelay));
+            }
+        }
+
+        public bool ShouldPotion
+        {
+            get
+            {
+                if (!UsePotion || HoldDungeonBurst || !Timeline.IsBurstAllowed(TimelineNowMs))
+                    return false;
+
+                var divinationReadyOrSoon = DivinationActive
+                    || (FrameQuery.Action(Frame, Divination.Key) is { IsUnlocked: true }
+                        && (DivinationReady || DivinationCd <= 5_000));
+                if (!divinationReadyOrSoon)
+                    return false;
+
+                var inTwoMinutePhase = PartyBurstWindow.Phase(Frame) is null or <= 22_000
+                    || PartyBurstWindow.Phase(Frame, 3_000) <= 22_000;
+                if (!inTwoMinutePhase)
+                    return false;
+
+                var target = Target;
+                return BurstPotionGuard.CanUse(Frame, Potion.Key, in target, FightRemainingMs, NextDowntimeInMs);
             }
         }
 

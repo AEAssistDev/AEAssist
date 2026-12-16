@@ -7,7 +7,7 @@ public static class WhiteMageJobFacts
     /// 这份白魔法师事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// Fidelity 的 <c>EveryJobDefinitionExposesAFactsHashMatchingItsOwnFacts</c> 负责离线对账。
     /// </summary>
-    public const string FactsHash = "eeacf3cc36a22091daa0ddcdec61718474e23a64487853e3647cee334be940b4";
+    public const string FactsHash = "8194cbed3fda74702a58789a91b036b6a225dc93640ebb50e4411cef9a3f8456";
 
     public const byte LilyLevel = 52;
     public const byte BloodLilyLevel = 74;

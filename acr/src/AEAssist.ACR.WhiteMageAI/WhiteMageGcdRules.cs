@@ -96,6 +96,7 @@ internal static class WhiteMageGcdRules
             ctx.Timeline,
             ctx.TimelineNowMs,
             ctx.DungeonSaveBurst,
+            ctx.Potion,
             out var ogcdRuleId);
         var idle = raw.Outcome == ResolverOutcome.Execute
             ? ResolverResult.Execute(raw.Intent with { AllowIdleOgcd = true })

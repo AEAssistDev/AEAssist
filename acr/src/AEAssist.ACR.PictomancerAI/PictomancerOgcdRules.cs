@@ -14,6 +14,7 @@ internal static class PictomancerOgcdRules
     public static readonly PriorityRule<PictomancerContext>[] Rules =
     [
         new("pct.ogcd.starry-muse", StarryMuseRule),
+        new("pct.ogcd.potion", BurstPotion),
         new("pct.ogcd.capping-creature-muse", CappingCreatureMuse),
         new("pct.ogcd.subtractive-palette", SubtractivePalette),
         new("pct.ogcd.portrait", PortraitRule),
@@ -42,6 +43,25 @@ internal static class PictomancerOgcdRules
             && (ctx.Frame.ExecutionWindow.SecondHalfOpen || ctx.Frame.ExecutionWindow.CanSubmitIdleOgcd)
             ? Ability(StarryMuse, allowIdle: true)
             : ResolverResult.NoDecision;
+    }
+
+    // 1.5. 爆发药（可选开关，双数分钟星空爆发窗口开启）。
+    private static ResolverResult BurstPotion(in PictomancerContext ctx)
+    {
+        if (SettingQuery.ReadBoolOrDefault(ctx.ResolverContext, PictomancerSettings.Potion, false)
+            && !ctx.HoldDungeonBurst
+            && !ctx.TimelineBurstHold
+            && !ctx.DowntimeBurstHold
+            && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+            && (ctx.StarryLeft > 0
+                || ctx.InHighBuff
+                || (ctx.Level < 70 && ctx.HasSubtracting))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.NextDowntimeInMs))
+        {
+            return IntentBuild.Potion(Potion.Key);
+        }
+
+        return ResolverResult.NoDecision;
     }
 
     // 满层或即将溢出生物构想时优先消耗，避免停机恢复期后持续卡层数。

@@ -347,9 +347,8 @@ internal readonly ref struct MachinistContext
             var holdCapForImminentSupport = support.HasPartyCoordination
                 && !support.InSupportWindow
                 && support.TimeToNextSupportMs is > 0 and <= 5_000;
-            var summonNow = (!holdCapForImminentSupport && Gauge.Battery == MachinistJobFacts.GaugeMax)
-                || EffectiveRemainingMs <= DowntimeQueenDumpMs
-                || (burst && burstWindowReady);
+            var summonNow = EffectiveRemainingMs <= DowntimeQueenDumpMs
+                || (!holdCapForImminentSupport && (Gauge.Battery == MachinistJobFacts.GaugeMax || (burst && burstWindowReady)));
             return new(true, summonNow);
         }
     }

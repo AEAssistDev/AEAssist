@@ -17,6 +17,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     internal const long DowntimeHeatMinMs = 3_500;
     internal const long ChargeShotNearCapMs = 3_500;
     internal const long ChargeShotPoolWindowMs = 30_000;
+    internal const long TwoTargetChargeShotPoolWindowMs = 50_000;
     internal const long DrillNearCapMs = 4_000;
     internal const long DrillPoolWindowMs = 22_000;
     internal const long ReassembleDungeonNearCapMs = 10_000;
@@ -343,8 +344,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             return MachinistActions.Anchor;
         }
 
-        if (drillReady && !holdDrillForDungeon && !deferForImminentSupport
-            && (attack.Level < MachinistJobFacts.AirAnchorLevel || drillState?.CurrentCharges >= 2))
+        if (drillReady && !holdDrillForDungeon
+            && (attack.Level < MachinistJobFacts.AirAnchorLevel
+                ? !deferForImminentSupport
+                : drillState?.CurrentCharges >= 2))
         {
             return MachinistActions.Drill;
         }
@@ -374,7 +377,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (deferForImminentSupport)
             return null;
 
-        // 2 层钻头在不触及满层溢出的前提下，将第 1 层顺延进即将到来的 2m 团辅窗。
+        // 2 层钻头在不触及满层溢出的前提下，将第 1 层顺延进即将到来的 2m 团辅窗（仅当第 2 层不会在团辅前提前满溢时保留）。
         if (support.HasPartyCoordination
             && attack.Level >= MachinistJobFacts.EnhancedDrillLevel
             && !reassembled
@@ -382,7 +385,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && effectiveRemainingMs > DowntimeAbilityDumpMs
             && support.TimeToNextSupportMs is > 0 and <= DrillPoolWindowMs
             && drillState is { CurrentCharges: 1, NextChargeRemainingMs: { } nextDrillMs }
-            && nextDrillMs > (forecastMs ?? 0) + DrillNearCapMs)
+            && nextDrillMs > (forecastMs ?? 0) + DrillNearCapMs
+            && nextDrillMs > (forecastMs ?? 0) + support.TimeToNextSupportMs - DrillNearCapMs)
         {
             return null;
         }
@@ -524,8 +528,15 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (!support.HasPartyCoordination)
             return !ctx.PoolForWildfire || charges is not 1;
 
+        var poolWindowMs = ChargeShotPoolWindowMs;
+        if (ctx.Frame.Player.PositionYalms is { } playerPos
+            && TargetQuery.CountHostileInCircle(ctx.Frame.Entities.Span, playerPos, MachinistJobFacts.WeaponRangeYalms) == 2)
+        {
+            poolWindowMs = TwoTargetChargeShotPoolWindowMs;
+        }
+
         if (ctx.WildfireUp || ctx.IsOverheated || support.InSupportWindow
-            || support.TimeToNextSupportMs > ChargeShotPoolWindowMs
+            || support.TimeToNextSupportMs > poolWindowMs
             || ctx.EffectiveRemainingMs <= DowntimeAbilityDumpMs)
         {
             return true;

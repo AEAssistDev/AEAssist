@@ -14,6 +14,7 @@ internal static class SummonerOgcdRules
     public static readonly PriorityRule<SummonerContext>[] Rules =
     [
         new("smn.ogcd.searing-light", SearingLightRule),
+        new("smn.ogcd.potion", BurstPotion),
         new("smn.ogcd.demi-ogcd", DemiOgcd),
         new("smn.ogcd.searing-flash", SearingFlashRule),
         new("smn.ogcd.mountain-buster", MountainBusterRule),
@@ -42,6 +43,26 @@ internal static class SummonerOgcdRules
         && (ctx.Frame.ExecutionWindow.SecondHalfOpen || ctx.Frame.ExecutionWindow.CanSubmitIdleOgcd)
             ? SelfOgcd(SearingLight, allowIdle: true)
             : ResolverResult.NoDecision;
+
+    // 1.5. 爆发药（可选开关，双数分钟灼热之光或烈日巴哈姆特窗口开启）。
+    private static ResolverResult BurstPotion(in SummonerContext ctx)
+    {
+        if (SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SummonerSettings.Potion, false)
+            && !ctx.HoldLongBurst
+            && !ctx.TimelineBurstHold
+            && !ctx.DowntimeBurstHold
+            && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+            && (Remaining(ctx.Frame, SearingLightStatus) > 0
+                || ctx.Gauge.SummonRemainingMs > 0
+                || ctx.Policy.GetRaidBuffRemainingMs(ctx.Frame, ctx.Target.ObjectId) > 0
+                || ctx.Level < SearingLightLevel)
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.NextDowntimeInMs))
+        {
+            return IntentBuild.Potion(Potion.Key);
+        }
+
+        return ResolverResult.NoDecision;
+    }
 
     // 2. 亚灵神迸发与核爆 / 苏生之炎。
     private static ResolverResult DemiOgcd(in SummonerContext ctx)

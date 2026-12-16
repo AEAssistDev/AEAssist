@@ -1218,6 +1218,7 @@ public sealed class WhiteMageCombatRunTests
             Assert.True(ui.ContractSettings["moving_lily"].Bool);
             Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.False(ui.ContractSettings["delay_caress"].Bool);
+            Assert.False(ui.ContractSettings["potion"].Bool);
             return true;
         });
 
@@ -1321,6 +1322,89 @@ public sealed class WhiteMageCombatRunTests
         world.Advance(400);
         Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
         Assert.InRange(medicatedMs, 29_000, 30_000);
+    }
+
+    [Fact]
+    public void OptInPotionFiresInTwoMinutePresenceWindowAndRespectsWeaveRoom()
+    {
+        var pack = JobCatalog.For(JobId.WhiteMage)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+
+        var defaultWorld = World();
+        defaultWorld.SetEncounter(defaultWorld.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        defaultWorld.Declare(potion);
+        defaultWorld.SetPotionItemId(potion.ActionId);
+        defaultWorld.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        var defaultRun = Run(defaultWorld, 8_000);
+        Assert.DoesNotContain(defaultRun, a => a.ActualId == potion.ActionId);
+
+        var enabledWorld = World();
+        enabledWorld.SetEncounter(enabledWorld.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        enabledWorld.Declare(potion);
+        enabledWorld.SetPotionItemId(potion.ActionId);
+        enabledWorld.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+
+        var enabledRun = InRotation(enabledWorld, mitigate: false, heal: true, (host, combat, _) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            ui.PublishFrame();
+            host.MockFramework.TriggerFrame();
+
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 8_000; elapsed += 100)
+            {
+                enabledWorld.Advance(100);
+                enabledWorld.SetEncounter(enabledWorld.Encounter with { CombatElapsedMs = enabledWorld.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, enabledWorld.LastFailureActionId);
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        });
+
+        Assert.Contains(enabledRun, a => a.ActualId == potion.ActionId);
+        Assert.True(enabledWorld.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)enabledWorld.Player.ObjectId, out _));
+
+        InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var baseFrame = default(CombatFrame) with
+            {
+                Header = new(1_000, 1, 1),
+                Encounter = new EncounterSnapshot(true, 1_000, null, 1, 1, DutyState.InProgress, 0, false, true, false, null),
+                Player = new PlayerSnapshot(1, JobId.WhiteMage, 100, Vector3.Zero, 0f, 100, 100, 10_000, 10_000,
+                    false, false, null, null, false, true, Enemy) { HitboxRadiusYalms = 0.5f },
+                CurrentTarget = new(Enemy),
+                Entities = new[] { Self().Snapshot, Hostile(Enemy, 3, dummy: true).Snapshot },
+                JobGauge = new JobGaugePayload(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(0, 0, 20_000) },
+                ActionStates = BuildLevel100States(rotation.ActionCatalog)
+            };
+
+            var tightWindow = baseFrame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+            var tightResult = rotation.Resolve(tightWindow, ogcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual("potion", tightResult.Intent.ActionKey.Value);
+
+            var openWindow = baseFrame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 1_200, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+            var openResult = rotation.Resolve(openWindow, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, openResult.Outcome);
+            Assert.Equal("potion", openResult.Intent.ActionKey.Value);
+            return true;
+        });
     }
 
     private static WhiteMageGauge Gauge(SimulatedCombatWorld world)

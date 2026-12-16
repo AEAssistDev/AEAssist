@@ -905,7 +905,31 @@ public sealed class RedMageCombatRunTests
         Assert.False(dungeonValues["custom-opener"]);
         Assert.True(dungeonValues["hold-displacement-moving"]);
         Assert.True(dungeonValues["dungeon-save-burst"]);
+        Assert.False(dungeonValues["potion"]);
         Assert.False(dungeonValues["heal"]);
+    }
+
+    [Fact]
+    public void PotionToggleUsesIntelligencePotionInOpenerAndSustainedBurstAndDefaultsOff()
+    {
+        var defaultAttempts = Run(100, enemyCount: 1, duration: 25_000);
+        Assert.DoesNotContain(defaultAttempts, a => a.ActionKind == ActionKind.Potion);
+
+        var openerPotionUsed = false;
+        var openerAttempts = Run(100, enemyCount: 1, duration: 48_000, countdownMs: 15_000, expectCompletedOpener: true,
+            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            inspect: world => openerPotionUsed = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
+        Assert.Contains(openerAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
+        Assert.Contains(openerAttempts, a => a.ActualId == ResolutionId);
+        Assert.True(openerPotionUsed);
+
+        var sustainedPotionUsed = false;
+        var sustainedAttempts = Run(100, enemyCount: 1, duration: 25_000,
+            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            inspect: world => sustainedPotionUsed = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
+        Assert.Contains(sustainedAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
+        Assert.Contains(sustainedAttempts, a => a.ActualId == EmboldenId);
+        Assert.True(sustainedPotionUsed);
     }
 
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
@@ -1071,6 +1095,11 @@ public sealed class RedMageCombatRunTests
             SyncedLevel = level < 100 ? level : null
         });
         world.DeclareRange(redMagePack.World.ActionsForLevel(level));
+        if (redMagePack.World.Potion is { } potion)
+        {
+            world.Declare(potion);
+            world.SetPotionItemId(potion.ActionId);
+        }
         world.DeclareDamageModifiers([.. redMagePack.World.DamageModifiers]);
         world.SetGauge(redMagePack.World.CreateGaugeModel().GetPayload());
         if (enemyCount > 0)

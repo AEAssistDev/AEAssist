@@ -192,6 +192,7 @@ internal static class ScholarHealing
             if (mitigate && tank.Hp <= SingleGcdHp && Ready(frame, Protraction) && !HasStatus(frame, tank.Id, ProtractionStatus))
                 return IntentBuild.Ogcd(Protraction.Key, target: tank.Target(frame));
             if (heal && !seraphActive && gauge is { FairyGauge: >= 20 } && Ready(frame, Aetherpact)
+                && !HasStatus(frame, self, FeyUnionCasterStatus)
                 && !HasStatus(frame, tank.Id, FeyUnionTargetStatus))
                 return IntentBuild.Ogcd(Aetherpact.Key, target: tank.Target(frame));
         }
@@ -309,7 +310,8 @@ internal static class ScholarHealing
 
     private static bool HasSacredSoil(ICombatFrame frame, ulong target, long afterMs = 0) =>
         HasStatus(frame, target, SacredSoilStatus, afterMs)
-        || HasStatus(frame, target, SacredSoilAuraStatus, afterMs);
+        || HasStatus(frame, target, SacredSoilAuraStatus, afterMs)
+        || HasStatus(frame, target, SacredSoilCasterStatus, afterMs);
 
     private static bool CanPairRecitation(ICombatFrame frame, ulong self, ActionCatalogEntry followUp) =>
         Ready(frame, Recitation)

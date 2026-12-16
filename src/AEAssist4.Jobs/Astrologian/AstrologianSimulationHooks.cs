@@ -144,13 +144,6 @@ internal sealed class AstrologianSimulationHooks : IJobSimulationHooks
             return;
         }
 
-        // 离线模拟世界缺少每 3 秒 +200 MP 的自然回蓝，醒梦额外补偿 +3850 MP；状态与 MpPerTick 走动作表声明。
-        if (actionId == LucidDreamingId)
-        {
-            mutator.ModifyMp(3850);
-            return;
-        }
-
         if ((actionId == Helios.CanonicalId || actionId == AspectedHelios.CanonicalId || actionId == HeliosConjunctionId)
             && world.HasPlayerStatus(HoroscopeStatus))
         {

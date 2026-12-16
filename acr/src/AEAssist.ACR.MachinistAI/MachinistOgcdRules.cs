@@ -58,6 +58,7 @@ internal static class MachinistOgcdRules
     [
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.channel-guard", ChannelGuardRule),
         PriorityPhase<MachinistContext>.Table(CanEvaluateCombat, WildfireFollowupAndBarrelRules),
+        PriorityPhase<MachinistContext>.Rule("mch.ogcd.potion", BurstPotionRule, CanEvaluateCombat),
         PriorityPhase<MachinistContext>.Table(CanEvaluateQueen, QueenAndReassembleRules),
         PriorityPhase<MachinistContext>.Table(CanEvaluateWildfireAndHypercharge, WildfireAndHyperchargeRules),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.reassemble", ReassembleRule, CanEvaluateReassemble),
@@ -85,6 +86,30 @@ internal static class MachinistOgcdRules
         && !ctx.FreeHeat && !ctx.OgcdFullMetal && Ready(ctx.Frame, MachinistActions.Barrel)
             ? Self(MachinistActions.Barrel)
             : ResolverResult.NoDecision;
+
+    private static ResolverResult BurstPotionRule(in MachinistContext ctx)
+    {
+        if (!ctx.Burst || ctx.SaveDyingTrash || !ctx.TimelineBurstAllowed
+            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, MachinistSettings.Potion, false))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var support = ctx.SupportWindow;
+        var inBurstWindow = ctx.WildfireReady
+            || ctx.WildfireUp
+            || ctx.OgcdFullMetal
+            || support.InSupportWindow
+            || (support.HasPartyCoordination && support.TimeToNextSupportMs is >= 0 and <= 5_000)
+            || (!support.HasPartyCoordination && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000);
+        if (!inBurstWindow)
+            return ResolverResult.NoDecision;
+
+        var target = ctx.Attack.Target;
+        return BurstPotionGuard.CanUse(ctx.Frame, MachinistActions.Potion.Key, in target, ctx.FightRemainingMs, ctx.NextDowntimeInMs)
+            ? IntentBuild.Potion(MachinistActions.Potion.Key)
+            : ResolverResult.NoDecision;
+    }
 
     private static ResolverResult AutomatonQueenRule(in MachinistContext ctx) =>
         ctx.QueenDispatch.SummonNow

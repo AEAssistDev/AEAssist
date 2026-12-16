@@ -21,6 +21,7 @@ internal static class DancerOgcdRules
     private static readonly PriorityRule<DancerOgcdContext>[] TechnicalAndDevilmentRules =
     [
         new("dnc.ogcd.devilment", DevilmentRule),
+        new("dnc.ogcd.potion", BurstPotionRule),
     ];
 
     private static readonly PriorityRule<DancerOgcdContext>[] FanAndFlourishRules =
@@ -93,6 +94,24 @@ internal static class DancerOgcdRules
 
         var canDevilment = ctx.Level < TechnicalStepLevel || ctx.Frame.AoeDisabled || ctx.TechBuffLeft > 0 || ctx.RawTechCd > 95_000;
         return canDevilment ? SelfOgcd(Devilment) : ResolverResult.NoDecision;
+    }
+
+    // 2b. 爆发药：在技巧舞步前夕或双数分钟爆发窗内使用巧力药（仅首领与木桩）。
+    private static ResolverResult BurstPotionRule(in DancerOgcdContext ctx)
+    {
+        if (ctx.TimelineBurstHold || ctx.DowntimeBurstHold || ctx.SaveDying
+            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, DancerSettings.Potion, false))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (!ctx.TechReadySoon && !ctx.InBurst)
+            return ResolverResult.NoDecision;
+
+        var target = ctx.Target;
+        return BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in target, ctx.FightRemainingMs, ctx.NextDowntimeInMs)
+            ? IntentBuild.Potion(Potion.Key)
+            : ResolverResult.NoDecision;
     }
 
     // 3. 百花争艳会覆盖已有的扇舞·急预备，先消耗可用的触发。

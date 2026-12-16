@@ -951,6 +951,114 @@ public sealed class DragoonCombatRunTests
         Assert.Equal(new[] { "mit.party.feint", "util.true_north", "util.anti_kb" }, result.Item2);
     }
 
+    [Fact]
+    public void BurstPotionUsesStrengthPotionInBurstLandsMedicatedNoDoubleDrinkAndRespectsWeaveAndStardiver()
+    {
+        var pack = JobCatalog.For(JobId.Dragoon)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World();
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var (attempts, sawMedicated) = InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            var loaded = Assert.IsType<LoadedRotation>(App.Resolve<RotationManager>().Snapshot.CurrentRotation);
+            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+
+            var medicated = false;
+            for (var elapsed = 0; elapsed < 25_000; elapsed += 100)
+            {
+                world.Advance(100);
+                if (world.Encounter.InCombat == true && world.Encounter.CombatElapsedMs is not null)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                if (world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var remaining)
+                    && remaining > 0)
+                {
+                    medicated = true;
+                }
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return (combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray(), medicated);
+        });
+
+        var potionAttempt = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+        Assert.Equal(potion.ActionId, potionAttempt.ActualId);
+        Assert.True(sawMedicated, "Expected Medicated (49) status to land after drinking Strength potion.");
+
+        var litany = Assert.Single(attempts, a => a.ActualId == BattleLitanyId);
+        Assert.True(litany.SubmittedAtMs <= potionAttempt.SubmittedAtMs,
+            $"Expected Battle Litany ({litany.SubmittedAtMs}ms) not to be delayed by Potion ({potionAttempt.SubmittedAtMs}ms).");
+
+        // Verify short weave room (< 800ms), OpenerWaitingPowerSurge, and StardiverSingleWeaveBusy block Potion
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true)
+        });
+        var dummyEntity = new EntitySnapshot(
+            7, 7, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+            false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null, IsDummy: true);
+
+        static ActionStateSnapshot PotionOnlyReady(ActionStateSnapshot s) =>
+            s.ActionKey.Value == "potion"
+                ? s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 }
+                : s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 };
+
+        var readyBase = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 120_000, combatElapsedMs: 120_000, canSubmitGcd: false, canSubmitOgcd: true,
+            entities: [dummyEntity],
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1), new(1, BattleLitanyStatus, 1, 18_000, 1)],
+            actionOverride: PotionOnlyReady);
+
+        var shortWeaveFrame = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { GcdRemainingMs = 700 }
+        };
+        frozen.Update?.Invoke(shortWeaveFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](shortWeaveFrame, potionCtx).Outcome);
+
+        var sufficientWeaveFrame = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { GcdRemainingMs = 1_200 }
+        };
+        frozen.Update?.Invoke(sufficientWeaveFrame, lifecycleCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](sufficientWeaveFrame, potionCtx);
+        Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+        Assert.Equal("potion", allowed.Intent.ActionKey.Value);
+
+        var waitingPowerSurgeFrame = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, false, 0),
+            inCombat: true, nowMs: 6_000, combatElapsedMs: 6_000, canSubmitGcd: false, canSubmitOgcd: true,
+            entities: [dummyEntity],
+            statuses: [new(1, BattleLitanyStatus, 1, 18_000, 1)],
+            actionOverride: PotionOnlyReady);
+        frozen.Update?.Invoke(waitingPowerSurgeFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](waitingPowerSurgeFrame, potionCtx).Outcome);
+
+        var stardiverBusyBase = BuildResolverFrame(frozen.ActionCatalog, new DragoonGauge(0, 0, true, 15_000),
+            inCombat: true, nowMs: 120_000, combatElapsedMs: 120_000, canSubmitGcd: false, canSubmitOgcd: true,
+            entities: [dummyEntity],
+            statuses: [new(1, PowerSurgeStatus, 1, 20_000, 1), new(1, BattleLitanyStatus, 1, 18_000, 1)],
+            confirmedWeaveCount: 1,
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "potion" => s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 },
+                "stardiver" => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 29_500 },
+                _ => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+            });
+        frozen.Update?.Invoke(stardiverBusyBase, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:dragoon-ogcd"](stardiverBusyBase, potionCtx).Outcome);
+    }
+
     private static FrozenRotation LoadFrozenRotation()
     {
         var assemblyPath = Path.Combine(PackageDirectory(), "DragoonAI.dll");

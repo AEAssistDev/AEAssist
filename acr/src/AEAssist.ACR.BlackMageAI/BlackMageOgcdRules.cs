@@ -18,6 +18,7 @@ internal static class BlackMageOgcdRules
         new("blm.ogcd.manafont", ManafontRule),
         new("blm.ogcd.transpose-aoe", TransposeAoe),
         new("blm.ogcd.ley-lines", LeyLinesRule),
+        new("blm.ogcd.potion", BurstPotion),
         new("blm.ogcd.amplifier", AmplifierRule),
         new("blm.ogcd.triplecast", TriplecastRule),
         new("blm.ogcd.swiftcast", SwiftcastRule),
@@ -108,6 +109,27 @@ internal static class BlackMageOgcdRules
         }
 
         return llOpen ? SelfOgcd(LeyLines) : ResolverResult.NoDecision;
+    }
+
+    // 2.5. 爆发药（可选开关，双数分钟黑魔纹/魔泉/团辅窗口开启）。
+    private static ResolverResult BurstPotion(in BlackMageContext ctx)
+    {
+        if (ctx.HasTarget
+            && ctx.InCombat
+            && SettingQuery.ReadBoolOrDefault(ctx.ResolverContext, BlackMageSettings.Potion, false)
+            && !ctx.IsUntimedDungeonBossFinish
+            && !ctx.TimelineBurstHold
+            && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+            && (ctx.LeyLinesActive
+                || ctx.InHighBuff
+                || FrameQuery.RecentlyUsedAction(ctx.Frame, Manafont.Key, 15_000)
+                || (ctx.Level < LeyLinesLevel && ctx.Gauge.InAstralFire))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.NextDowntimeInMs))
+        {
+            return IntentBuild.Potion(Potion.Key);
+        }
+
+        return ResolverResult.NoDecision;
     }
 
     // 3. 详述：非满层通晓且处于星极火/灵极冰时卡 CD 释放；濒死小怪波次避免溢层浪费。

@@ -57,6 +57,7 @@ internal sealed class WhiteMagePolicy
         var esuna = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Esuna, true);
         var movingLily = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.MovingLily, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DungeonSaveBurst, true);
+        var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
         var lilies = frame.JobGauge?.WhiteMage;
         var timelineNowMs = _tracker.CaptureSnapshot().TimelineNowMs(frame);
         // 关闭移动蓝花后，移动时仅满蓝花可用于攒血百合。输出侧仍检查血百合是否已满。
@@ -75,7 +76,8 @@ internal sealed class WhiteMagePolicy
             delayCaress,
             esuna,
             allowLilyForDamage,
-            dungeonSaveBurst);
+            dungeonSaveBurst,
+            potion);
 
         return WhiteMageGcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -94,6 +96,7 @@ internal sealed class WhiteMagePolicy
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DungeonSaveBurst, true);
+        var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
 
         var ctx = new WhiteMageContext(
             Healing,
@@ -107,7 +110,8 @@ internal sealed class WhiteMagePolicy
             delayCaress,
             esuna: false,
             allowLilyForDamage: false,
-            dungeonSaveBurst);
+            dungeonSaveBurst,
+            potion);
 
         return WhiteMageOgcdRules.Evaluate(in ctx, out ruleId);
     }

@@ -124,6 +124,10 @@ internal static class SageDamage
 
     private static readonly PriorityRule<OgcdContext>[] OgcdRules =
     [
+        new("sge.ogcd.potion", static (in ctx) =>
+            ctx.ShouldPotion
+                ? IntentBuild.Potion(Potion.Key)
+                : ResolverResult.NoDecision),
         new("sge.ogcd.psyche", static (in ctx) =>
             ctx.ShouldCastPsyche
                 ? IntentBuild.Ogcd(Psyche.Key, target: ctx.PrimaryTarget)
@@ -164,9 +168,10 @@ internal static class SageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool dungeonSaveBurst,
+        bool usePotion,
         out string? ruleId)
     {
-        if (level < PsycheLevel || frame.BurstDisabled || !Ready(frame, Psyche))
+        if (frame.BurstDisabled)
         {
             ruleId = null;
             return ResolverResult.NoDecision;
@@ -178,7 +183,7 @@ internal static class SageDamage
             return ResolverResult.NoDecision;
         }
 
-        var ctx = new OgcdContext(frame, timeline, timelineNowMs, dungeonSaveBurst, target, nativeTarget);
+        var ctx = new OgcdContext(frame, level, timeline, timelineNowMs, dungeonSaveBurst, usePotion, target, nativeTarget);
         return PriorityChain.Evaluate(OgcdRules, in ctx, out ruleId);
     }
 
@@ -692,34 +697,81 @@ internal static class SageDamage
     private readonly ref struct OgcdContext
     {
         public readonly ICombatFrame Frame;
+        public readonly byte Level;
         public readonly AcrTimelineView Timeline;
         public readonly long TimelineNowMs;
         public readonly bool DungeonSaveBurst;
+        public readonly bool UsePotion;
         public readonly EntitySnapshot Target;
         public readonly ulong? NativeTarget;
 
         public OgcdContext(
             ICombatFrame frame,
+            byte level,
             AcrTimelineView timeline,
             long timelineNowMs,
             bool dungeonSaveBurst,
+            bool usePotion,
             EntitySnapshot target,
             ulong? nativeTarget)
         {
             Frame = frame;
+            Level = level;
             Timeline = timeline;
             TimelineNowMs = timelineNowMs;
             DungeonSaveBurst = dungeonSaveBurst;
+            UsePotion = usePotion;
             Target = target;
             NativeTarget = nativeTarget;
         }
 
         public ActionTarget PrimaryTarget => ActionTarget.ForObjectId(Target.ObjectId);
 
+        public bool ShouldPotion
+        {
+            get
+            {
+                if (!UsePotion || Frame.BurstDisabled || !Timeline.IsBurstAllowed(TimelineNowMs))
+                    return false;
+
+                var target = Target;
+                if (DungeonSaveBurst && DungeonTrashQuery.Measure(Frame, in target).IsDyingPack())
+                    return false;
+
+                var inTwoMinutePhase = PartyBurstWindow.Phase(Frame) is null or <= 22_000
+                    || PartyBurstWindow.Phase(Frame, 3_000) <= 22_000;
+                if (!inTwoMinutePhase)
+                    return false;
+
+                var hasPartySupport = RaidBuffQuery.ActiveRemainingMs(Frame, target.ObjectId) > 0;
+                var inTimelineBurst = Timeline.HasBurstWindows
+                    && Timeline.CurrentAllowedBurstEndMs(TimelineNowMs) is not null;
+                var psycheReadyOrSoon = Level >= PsycheLevel
+                    && FrameQuery.Action(Frame, Psyche.Key) is { IsUnlocked: true } psyche
+                    && (Ready(Frame, Psyche) || psyche.CooldownRemainingMs <= 5_000);
+                var phlegmaReadyOrSoon = Level >= PhlegmaLevel
+                    && FrameQuery.Action(Frame, Phlegma.Key) is { IsUnlocked: true } phlegma
+                    && (phlegma.CurrentCharges > 0 || phlegma.NextChargeRemainingMs <= 5_000);
+
+                if (!hasPartySupport && !inTimelineBurst && !psycheReadyOrSoon && !phlegmaReadyOrSoon)
+                    return false;
+
+                return BurstPotionGuard.CanUse(
+                    Frame,
+                    Potion.Key,
+                    in target,
+                    Timeline.FightRemainingMs(TimelineNowMs),
+                    Timeline.NextDowntimeInMs(TimelineNowMs));
+            }
+        }
+
         public bool ShouldCastPsyche
         {
             get
             {
+                if (Level < PsycheLevel || !Ready(Frame, Psyche))
+                    return false;
+
                 var target = Target;
                 if (DungeonSaveBurst && DungeonTrashQuery.Measure(Frame, in target).IsDyingPack())
                     return false;

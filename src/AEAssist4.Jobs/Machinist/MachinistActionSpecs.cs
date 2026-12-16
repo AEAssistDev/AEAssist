@@ -167,15 +167,21 @@ public static class MachinistActionSpecs
             Ability(GaussRound, GaussRoundLevel, ChargeShotRecastMs, DoubleCheckGroup, shotCharges) with { Potency = BasicChargeShotPotency },
             Ability(Ricochet, RicochetLevel, ChargeShotRecastMs, CheckmateGroup, shotCharges) with
             {
-                Potency = BasicChargeShotPotency
+                Potency = BasicChargeShotPotency,
+                AoeRadiusYalms = 5f,
+                AoeSecondaryPotencyMultiplier = RicochetSplashMultiplier
             },
             Upgrade(Ability(DoubleCheck, ChargeShotMasteryLevel, ChargeShotRecastMs, DoubleCheckGroup, shotCharges) with
             {
-                Potency = ChargeShotPotency
+                Potency = ChargeShotPotency,
+                AoeRadiusYalms = 5f,
+                AoeSecondaryPotencyMultiplier = RicochetSplashMultiplier
             }, GaussRound),
             Upgrade(Ability(Checkmate, ChargeShotMasteryLevel, ChargeShotRecastMs, CheckmateGroup, shotCharges) with
             {
-                Potency = ChargeShotPotency
+                Potency = ChargeShotPotency,
+                AoeRadiusYalms = 5f,
+                AoeSecondaryPotencyMultiplier = RicochetSplashMultiplier
             }, Ricochet)
         ];
 

@@ -53,7 +53,7 @@ public sealed class BlueMageJobWorld : IJobWorld
         {
             if (!string.Equals(entry.Key.Value, catalogKey, StringComparison.Ordinal))
                 continue;
-            actionId = entry.CanonicalId;
+            actionId = entry.CanonicalId == 0 ? null : entry.CanonicalId;
             return true;
         }
 

@@ -33,11 +33,12 @@ public static class WhiteMageActions
     public static readonly ActionCatalogEntry Caress = Ogcd("divine-caress", 37011, Self);
     public static readonly ActionCatalogEntry AetherialShift = Ogcd("aetherial-shift", 37008, Self);
     public static readonly ActionCatalogEntry Surecast = Ogcd("surecast", 7559, Self);
+    public static readonly ActionCatalogEntry Potion = new(new("potion"), ActionKind.Potion, 0, Self, false);
 
     public static readonly ActionCatalog Catalog = new([
         Filler, Dot, Holy, GlareIV, Misery, Cure, CureII, CureIII, Regen, Medica, MedicaII, Solace, Rapture,
         Esuna, Presence, Assize, Benediction, Tetra, Benison, Aquaveil, Asylum, Bell, Plenary, Temperance, Caress,
-        AetherialShift, Surecast
+        AetherialShift, Surecast, Potion
     ]);
 
     private static ActionCatalogEntry Gcd(string key, uint id, ActionTargetCompatibility target, bool replace = false) =>

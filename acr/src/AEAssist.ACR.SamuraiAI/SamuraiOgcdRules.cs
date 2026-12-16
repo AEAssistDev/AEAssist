@@ -84,16 +84,15 @@ internal static class SamuraiOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 2. 刚力爆发药（可选开关，偶数分钟或自身爆发窗内，需双插余裕防卡读条后摇）。
+    // 2. 刚力爆发药（可选开关，偶数分钟或自身爆发窗内，留足 800ms 织入窗防卡 GCD）。
     private static ResolverResult BurstPotion(in SamuraiContext ctx)
     {
-        if (!ctx.Frame.BurstDisabled && ctx.MeleeReach && ctx.HasFugetsu && ctx.DowntimeInMs > 15_000
+        if (SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.Potion, false)
+            && ctx.MeleeReach
+            && ctx.HasFugetsu
             && (ctx.InOwnBurst || ctx.Raid.RemainingMs > ProcMarginMs)
-            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
-            && ctx.Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
-            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }

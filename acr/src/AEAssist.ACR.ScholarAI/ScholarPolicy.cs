@@ -54,6 +54,7 @@ internal sealed class ScholarPolicy
         var esuna = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Esuna, true);
         var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(
@@ -66,7 +67,8 @@ internal sealed class ScholarPolicy
             heal,
             esuna,
             autoFairy,
-            dungeonSaveBurst);
+            dungeonSaveBurst,
+            potion);
 
         return ScholarGcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -83,6 +85,7 @@ internal sealed class ScholarPolicy
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(
@@ -95,7 +98,8 @@ internal sealed class ScholarPolicy
             heal,
             esuna: false,
             autoFairy: false,
-            dungeonSaveBurst);
+            dungeonSaveBurst,
+            potion);
 
         return ScholarOgcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -118,6 +122,7 @@ internal sealed class ScholarPolicy
     internal static bool CanCast(ICombatFrame frame, ActionCatalogEntry entry) =>
         Ready(frame, entry) && (!FrameQuery.CannotHardcast(frame)
             || FrameQuery.Action(frame, entry.Key) is { CastTimeMs: 0 }
+            || ((entry == Adloquium || entry == Succor) && HasStatus(frame, frame.Player.ObjectId, SeraphismStatus))
             || HasStatus(frame, frame.Player.ObjectId, SwiftcastStatus));
 
     internal static bool TryLevel(ICombatFrame frame, out byte level) =>

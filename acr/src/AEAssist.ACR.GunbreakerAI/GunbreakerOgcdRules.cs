@@ -95,10 +95,10 @@ internal static class GunbreakerOgcdRules
     // 3. 爆发药（开启开关、偶数分钟无情窗口、Boss/训练假人目标）。
     private static ResolverResult OgcdPotion(in GunbreakerOgcdContext ctx)
     {
-        if (!ctx.Frame.BurstDisabled && ctx.Melee && ctx.InNoMercy && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+        if (ctx.Melee && ctx.InNoMercy
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
             && SettingQuery.ReadBoolOrDefault(ctx.Context, GunbreakerSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }

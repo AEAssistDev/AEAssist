@@ -91,6 +91,8 @@ internal static class WhiteMageDamage
 
     private static readonly PriorityRule<OgcdContext>[] OgcdRules =
     [
+        new("whm.ogcd.potion", static (in OgcdContext ctx) =>
+            ctx.ShouldPotion ? IntentBuild.Potion(Potion.Key) : ResolverResult.NoDecision),
         new("whm.ogcd.presence", static (in OgcdContext ctx) =>
             ctx.ShouldPresence ? IntentBuild.Ogcd(Presence.Key, target: ActionTarget.Self) : ResolverResult.NoDecision),
         new("whm.ogcd.assize", static (in OgcdContext ctx) =>
@@ -129,10 +131,11 @@ internal static class WhiteMageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool dungeonSaveBurst,
+        bool usePotion,
         out string? ruleId)
     {
         var hasTarget = AttackTarget(frame, out var target, out _);
-        var ctx = new OgcdContext(frame, level, timeline, timelineNowMs, dungeonSaveBurst, hasTarget, target);
+        var ctx = new OgcdContext(frame, level, timeline, timelineNowMs, dungeonSaveBurst, usePotion, hasTarget, target);
         return PriorityChain.Evaluate(OgcdRules, in ctx, out ruleId);
     }
 
@@ -658,6 +661,7 @@ internal static class WhiteMageDamage
             AcrTimelineView timeline,
             long timelineNowMs,
             bool dungeonSaveBurst,
+            bool usePotion,
             bool hasTarget,
             EntitySnapshot target)
         {
@@ -666,6 +670,7 @@ internal static class WhiteMageDamage
             Timeline = timeline;
             TimelineNowMs = timelineNowMs;
             DungeonSaveBurst = dungeonSaveBurst;
+            UsePotion = usePotion;
             HasTarget = hasTarget;
             Target = target;
         }
@@ -675,6 +680,7 @@ internal static class WhiteMageDamage
         public AcrTimelineView Timeline { get; }
         public long TimelineNowMs { get; }
         public bool DungeonSaveBurst { get; }
+        public bool UsePotion { get; }
         public bool HasTarget { get; }
         public EntitySnapshot Target { get; }
 
@@ -693,6 +699,35 @@ internal static class WhiteMageDamage
 
                 return TryFindDungeonTrashHostile(Frame, out var fallbackTarget)
                     && DungeonTrashQuery.Measure(Frame, in fallbackTarget).IsDyingPack();
+            }
+        }
+
+        public bool ShouldPotion
+        {
+            get
+            {
+                if (!UsePotion || !HasTarget || SaveBurstOnDyingTrash || !Timeline.IsBurstAllowed(TimelineNowMs))
+                    return false;
+
+                var self = Frame.Player.ObjectId;
+                var presenceReadyOrSoon = HasStatus(Frame, self, PresenceStatus)
+                    || (FrameQuery.Action(Frame, Presence.Key) is { IsUnlocked: true } presenceState
+                        && (Ready(Frame, Presence) || presenceState.CooldownRemainingMs <= 5_000));
+                if (!presenceReadyOrSoon)
+                    return false;
+
+                var inTwoMinutePhase = PartyBurstWindow.Phase(Frame) is null or <= 22_000
+                    || PartyBurstWindow.Phase(Frame, 3_000) <= 22_000;
+                if (!inTwoMinutePhase)
+                    return false;
+
+                var target = Target;
+                return BurstPotionGuard.CanUse(
+                    Frame,
+                    Potion.Key,
+                    in target,
+                    Timeline.FightRemainingMs(TimelineNowMs),
+                    Timeline.NextDowntimeInMs(TimelineNowMs));
             }
         }
 

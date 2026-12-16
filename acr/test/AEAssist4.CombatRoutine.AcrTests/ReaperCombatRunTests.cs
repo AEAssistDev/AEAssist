@@ -1101,6 +1101,79 @@ public sealed class ReaperCombatRunTests
         Assert.Equal("shadow-of-death", gcd(dyingFrame, highEndCtx).Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void BurstPotionUsesStrengthPotionInBurstLandsMedicatedNoDoubleDrinkAndRespectsWeaveRoom()
+    {
+        var pack = JobCatalog.For(JobId.Reaper)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World(100);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var medicatedObserved = false;
+        var attempts = InRotation(world, (host, combat, loaded) =>
+        {
+            loaded.Ui.SetControl("potion", SettingValue.FromBool(true));
+            loaded.Ui.PublishFrame();
+            combat.IsAoeEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < 25_000; elapsed += 100)
+            {
+                world.Advance(100);
+                if (world.Encounter.InCombat == true && world.Encounter.CombatElapsedMs is not null)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                if (world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var rem) && rem > 0)
+                    medicatedObserved = true;
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            Assert.DoesNotContain(combat.Snapshot.Attempts,
+                attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
+            return combat.Snapshot.Attempts
+                .Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted)
+                .ToArray();
+        });
+
+        var potionAttempt = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+        Assert.Equal(potion.ActionId, potionAttempt.ActualId);
+        Assert.True(medicatedObserved, "Expected Medicated (49) status to land after drinking Strength potion.");
+
+        var frozen = FreezeReaperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true)
+        });
+        var readyBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            isDummy: true,
+            statuses: [new(1, ArcaneCircleStatus, 1, 18_000, 1)],
+            actionOverride: s => s.ActionKey.Value == "potion"
+                ? s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 }
+                : s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 });
+
+        var shortWeave = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 700 }
+        };
+        frozen.Update?.Invoke(shortWeave, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:reaper-ogcd"](shortWeave, potionCtx).Outcome);
+
+        var sufficientWeave = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 1_200 }
+        };
+        frozen.Update?.Invoke(sufficientWeave, lifecycleCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:reaper-ogcd"](sufficientWeave, potionCtx);
+        Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+        Assert.Equal("potion", allowed.Intent.ActionKey.Value);
+    }
+
     private static FrozenRotation FreezeReaperRotation()
     {
         var packageDir = PackageDirectory();

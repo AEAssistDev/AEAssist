@@ -154,14 +154,12 @@ internal static class ViperOgcdRules
     // 6. 灵巧爆发药（双数分钟祖灵入窗前启用）。
     private static ResolverResult BurstPotion(in ViperContext ctx)
     {
-        if (!ctx.Frame.BurstDisabled
+        if (SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.Potion, false)
+            && ctx.HasTarget
             && ctx.MeleeReach
             && (ctx.ReadyToReawakenMs > 0 || (ctx.ReawakenedMs > 0 && ctx.Gauge.AnguineTribute == ctx.MaxTribute))
-            && ctx.HasTarget
-            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
-            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }

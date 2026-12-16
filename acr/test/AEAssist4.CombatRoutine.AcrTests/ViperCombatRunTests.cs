@@ -1148,6 +1148,58 @@ public sealed class ViperCombatRunTests
         });
     }
 
+    [Fact]
+    public void BurstPotionUsesDexterityPotionInBurstLandsMedicatedNoDoubleDrinkAndRespectsWeaveRoom()
+    {
+        var pack = JobCatalog.For(JobId.Viper)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World(100);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var medicatedObserved = false;
+        var attempts = RunWithTimeline(world, null, 25_000, (scenario, _) =>
+        {
+            if (scenario.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)scenario.Player.ObjectId, out var rem) && rem > 0)
+                medicatedObserved = true;
+        }, potion: true);
+
+        var potionAttempt = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+        Assert.Equal(potion.ActionId, potionAttempt.ActualId);
+        Assert.True(medicatedObserved, "Expected Medicated (49) status to land after drinking Dexterity potion.");
+
+        var frozen = FreezeViperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true)
+        });
+        var readyBase = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            isDummy: true,
+            statuses: [new(1, ReadyToReawakenStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value == "potion"
+                ? s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 }
+                : s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 });
+
+        var shortWeave = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 700 }
+        };
+        frozen.Update?.Invoke(shortWeave, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:viper-ogcd"](shortWeave, potionCtx).Outcome);
+
+        var sufficientWeave = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 1_200 }
+        };
+        frozen.Update?.Invoke(sufficientWeave, lifecycleCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:viper-ogcd"](sufficientWeave, potionCtx);
+        Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+        Assert.Equal("potion", allowed.Intent.ActionKey.Value);
+    }
+
     private static uint ResolveCommandActionId(LoadedRotation loaded, CombatFrame frame, string commandName)
     {
         var result = loaded.Rotation.InvokeNamedCommand(frame, commandName, 1);
@@ -1185,11 +1237,13 @@ public sealed class ViperCombatRunTests
         RunWithTimeline(world, null, duration, beforeFrame);
 
     private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
-        Action<SimulatedCombatWorld, int>? beforeFrame, bool? countdownPull = null) =>
+        Action<SimulatedCombatWorld, int>? beforeFrame, bool? countdownPull = null, bool? potion = null) =>
         InRotation(world, (host, loaded) =>
         {
             if (countdownPull is { } enabled)
                 Assert.True(loaded.Ui.SetControl("countdown-pull", SettingValue.FromBool(enabled)));
+            if (potion is { } potionEnabled)
+                Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(potionEnabled)));
             loaded.Ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;

@@ -672,6 +672,67 @@ public sealed class BlueMageCombatRunTests
         Assert.Equal(576, goblinWorld.TotalPotency, 1);
     }
 
+    [Fact]
+    public void PotionSettingIsOptInAndConsumesIntelligencePotionInMoonFluteWithWeaveRoom()
+    {
+        var defaultWorld = CreateBlueMageWorld(80);
+        defaultWorld.Declare(SimulatedPotions.Intelligence);
+        defaultWorld.SetPotionItemId(SimulatedPotions.IntelligencePotionItemId);
+        var defaultRun = Run(defaultWorld, 20_000, potion: false);
+        Assert.DoesNotContain(defaultRun, static a => a.ActualId == SimulatedPotions.IntelligencePotionItemId);
+
+        var enabledWorld = CreateBlueMageWorld(80);
+        enabledWorld.Declare(SimulatedPotions.Intelligence);
+        enabledWorld.SetPotionItemId(SimulatedPotions.IntelligencePotionItemId);
+        var enabledRun = Run(enabledWorld, 20_000, potion: true);
+        Assert.Equal(1, enabledRun.Count(static a => a.ActualId == SimulatedPotions.IntelligencePotionItemId));
+        Assert.True(enabledWorld.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)enabledWorld.Player.ObjectId, out _));
+
+        // Direct weave-room check on loaded oGCD resolver: 600ms remaining blocks potion, 1200ms allows it.
+        var builtDir = BuiltPackageDirectory();
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(builtDir, PackageAssembly));
+        var packageType = asm.GetTypes().Single(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var frozen = package.CreateRotation(info.RotationId).Freeze();
+        var ogcdKey = frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
+        var ogcdHandler = frozen.ResolverHandlers[ogcdKey];
+
+        var sim = CreateBlueMageWorld(80);
+        sim.Declare(SimulatedPotions.Intelligence);
+        sim.SetPotionItemId(SimulatedPotions.IntelligencePotionItemId);
+        sim.SetEncounter(sim.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        sim.SetStatuses([new StatusSnapshot(sim.Player.ObjectId, WaxingNocturneStatus, sim.Player.ObjectId, 14_000, 1)]);
+        var publisher = new CombatFramePublisher(sim, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true),
+        });
+
+        ResolverResult tightResult = ResolverResult.NoDecision;
+        ResolverResult openResult = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var openWindow = new ExecutionWindow(
+                GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 1_200, GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
+                WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
+                ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
+                RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
+                CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false);
+            var tightWindow = openWindow with { GcdRemainingMs = 600 };
+            tightResult = ogcdHandler(frame with { ExecutionWindow = tightWindow }, potionCtx);
+            openResult = ogcdHandler(frame with { ExecutionWindow = openWindow }, potionCtx);
+        }));
+
+        Assert.NotEqual("potion", tightResult.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, openResult.Outcome);
+        Assert.Equal("potion", openResult.Intent.ActionKey.Value);
+    }
+
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
     {
         public CombatFrameHeader Header => inner.Header;
@@ -737,7 +798,8 @@ public sealed class BlueMageCombatRunTests
         bool heal = true,
         bool burstEnabled = true,
         bool aoeEnabled = true,
-        ICombatTimeline? timeline = null) =>
+        ICombatTimeline? timeline = null,
+        bool potion = false) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             combat.IsBurstEnabled = burstEnabled;
@@ -754,14 +816,15 @@ public sealed class BlueMageCombatRunTests
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        }, timeline);
+        }, timeline, potion);
 
     private static T InRotation<T>(
         SimulatedCombatWorld world,
         bool mitigate,
         bool heal,
         Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run,
-        ICombatTimeline? timeline = null)
+        ICombatTimeline? timeline = null,
+        bool potion = false)
     {
         var builtDir = BuiltPackageDirectory();
         using var directory = new TemporaryDirectory();
@@ -798,6 +861,7 @@ public sealed class BlueMageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            Assert.True(ui.SetControl("potion", SettingValue.FromBool(potion)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

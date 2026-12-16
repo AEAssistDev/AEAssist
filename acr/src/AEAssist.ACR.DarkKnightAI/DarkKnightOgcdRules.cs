@@ -97,12 +97,11 @@ internal static class DarkKnightOgcdRules
 
     private static ResolverResult OgcdPotion(in DarkKnightOgcdContext ctx)
     {
-        if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
+        if (ctx.HasUptime && !ctx.NeedInitialDarkside
             && ctx.Melee && (ctx.InOwnBurst || ctx.Raid.RemainingMs > 0)
-            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
             && SettingQuery.ReadBoolOrDefault(ctx.Context, DarkKnightSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }
