@@ -43,6 +43,8 @@
   "automation.variant_dungeon": "特殊迷宫探索",
   "automation.variant_dungeon.enabled": "自动使用多变技能",
   "automation.variant_dungeon.help": "在特殊迷宫探索中启用轮换时自动使用已勾选的多变技能。新配置默认关闭，开启后按下方规则生效。",
+  "automation.variant_dungeon.search_hint": "搜索多变技能名称…",
+  "automation.variant_dungeon.no_matches": "没有匹配的多变技能。",
   "automation.variant_dungeon.cure_threshold": "目标生命不高于（%）时使用",
   "automation.variant_dungeon.cure_party": "可治疗队友",
   "automation.variant_dungeon.cure_help": "开启时在小队中选择生命百分比最低且低于阈值的目标；关闭后只对自己使用。",

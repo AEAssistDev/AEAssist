@@ -16,24 +16,34 @@ namespace AEAssist4.Automation;
 internal sealed class AutomationModule(Configuration configuration, IDalamudPluginInterface pluginInterface, IMemApiData data, IMemApiAction? actions = null) : IModule
 {
     private string _searchQuery = string.Empty;
+    private string _variantSearchQuery = string.Empty;
 
     public ModuleInfo Info { get; } = new("automation", "module.automation", ModuleOrder.Automation); // 自动
 
     public void DrawContent()
     {
         var settings = configuration.DutyActions;
-        UiText.Label(App.Loc("automation.occult_crescent")); // 蜃景幻界新月岛
+        var changed = false;
+        using (var occult = ImRaii.TreeNode(App.Loc("automation.occult_crescent"), ImGuiTreeNodeFlags.DefaultOpen)) // 蜃景幻界新月岛
+        {
+            if (occult)
+                changed |= DrawOccultSection(settings);
+        }
+        UiLayout.Divider();
+        using (var variant = ImRaii.TreeNode(App.Loc("automation.variant_dungeon"), ImGuiTreeNodeFlags.DefaultOpen)) // 特殊迷宫探索
+        {
+            if (variant)
+                changed |= DrawVariantSection(settings);
+        }
+        if (changed)
+            configuration.Save(pluginInterface);
+    }
+
+    private bool DrawOccultSection(DutyActionSettings settings)
+    {
         var changed = ConfigCheckbox.Draw(App.Loc("automation.occult_crescent.enabled"), settings.AutoUseOccultCrescentActions,
             enabled => settings.AutoUseOccultCrescentActions = enabled); // 自动使用辅助技能
         UiText.Wrapped(App.Loc("automation.occult_crescent.help")); // 战斗循环启用时自动使用当前辅助职业的技能。新配置默认勾选所有技能和变招。
-
-        UiLayout.Spacer();
-        UiText.Label(App.Loc("automation.variant_dungeon")); // 特殊迷宫探索
-        changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.enabled"), settings.AutoUseVariantActions,
-            enabled => settings.AutoUseVariantActions = enabled); // 自动使用多变技能
-        UiText.Wrapped(App.Loc("automation.variant_dungeon.help")); // 在特殊迷宫探索中自动使用已勾选的多变技能
-        using (UiLayout.Disabled(!settings.AutoUseVariantActions))
-            changed |= DrawVariantActions(settings);
 
         UiLayout.Spacer();
         _ = UiSearchInput.Draw("##AutomationPhantomSearch", App.Loc("automation.search_hint"), ref _searchQuery, 64, logicalWidth: 260f); // 搜索辅助职业或技能名称
@@ -69,15 +79,33 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
         if (shownCount == 0)
             UiText.Disabled(App.Loc("automation.no_matches")); // 没有匹配的辅助职业
 
-        if (changed)
-            configuration.Save(pluginInterface);
+        return changed;
+    }
+
+    private bool DrawVariantSection(DutyActionSettings settings)
+    {
+        var changed = ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.enabled"), settings.AutoUseVariantActions,
+            enabled => settings.AutoUseVariantActions = enabled); // 自动使用多变技能
+        UiText.Wrapped(App.Loc("automation.variant_dungeon.help")); // 在特殊迷宫探索中自动使用已勾选的多变技能
+        UiLayout.Spacer();
+        _ = UiSearchInput.Draw("##AutomationVariantSearch", App.Loc("automation.variant_dungeon.search_hint"),
+            ref _variantSearchQuery, 64, logicalWidth: 260f);
+        UiLayout.Spacer();
+        using (UiLayout.Disabled(!settings.AutoUseVariantActions))
+            changed |= DrawVariantActions(settings);
+        return changed;
     }
 
     private bool DrawVariantActions(DutyActionSettings settings)
     {
         var changed = false;
+        var query = _variantSearchQuery.Trim();
+        var shownCount = 0;
         foreach (var action in VariantActionCatalog.UiActions)
         {
+            if (!VariantActionMatchesQuery(action, query))
+                continue;
+            shownCount++;
             using var actionId = ImRaii.PushId((int)action.ActionId);
             var name = data.GetActionName(action.ActionId);
             changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.ActionId}" : name,
@@ -98,7 +126,17 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
             }
             UiLayout.Spacer();
         }
+        if (shownCount == 0)
+            UiText.Disabled(App.Loc("automation.variant_dungeon.no_matches"));
         return changed;
+    }
+
+    private bool VariantActionMatchesQuery(VariantActionInfo action, string query)
+    {
+        if (query.Length == 0)
+            return true;
+        var name = data.GetActionName(action.ActionId);
+        return !string.IsNullOrWhiteSpace(name) && name.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool DrawVariantOptions(VariantActionInfo action, DutyActionSettings settings)

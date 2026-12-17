@@ -43,6 +43,8 @@
   "automation.variant_dungeon": "V&C Dungeons",
   "automation.variant_dungeon.enabled": "Use variant actions automatically",
   "automation.variant_dungeon.help": "Automatically uses enabled variant actions while the rotation is enabled in V&C dungeons. Off by default for new configurations; the rules below apply once enabled.",
+  "automation.variant_dungeon.search_hint": "Search variant actions...",
+  "automation.variant_dungeon.no_matches": "No matching variant actions.",
   "automation.variant_dungeon.cure_threshold": "Use Cure when target HP is at most (%)",
   "automation.variant_dungeon.cure_party": "Heal party members",
   "automation.variant_dungeon.cure_help": "When enabled, picks the lowest-HP party member below the threshold; when disabled, heals only self.",
