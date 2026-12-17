@@ -797,6 +797,63 @@ public sealed class CombatRoutineServiceWindowTests
         Assert.False(cast.Value.IsMountOrEventItem);
     }
 
+    [Fact]
+    public void EarlierActionEffectSuppressesFalseManualOrOtherCancelWhenCastbarDisappearsEarly()
+    {
+        var world = new SimulatedCombatWorld();
+        const uint castSpellId = 3577u;
+        const ulong enemyId = 7UL;
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        var enemy = CombatRoutineServiceFixture.Enemy(enemyId, 100) with { InCombat = true, PositionYalms = new(1, 0, 0) };
+        world.SetEntities([new(player, "Player"), new(enemy, "Boss")]);
+        world.SetCurrentTarget(enemyId);
+        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+
+        BattleCastRead? activeCast = new BattleCastRead(castSpellId, 1, enemyId, false);
+        long? castRemainingMs = 1_000;
+        CombatEvent[]? injectedEvents = null;
+
+        var actions = WrapWorldActionWithCast(world, () => activeCast, _ => true);
+        var source = new OverrideSnapshotSource(world, () => activeCast, () => castRemainingMs, () => false, () => injectedEvents);
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true }
+        };
+        var plugins = CreateBmrPlugins(() => false, () => false, () => 0, () => float.MaxValue);
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            actions, auras, CombatRoutineServiceStubs.Client(), source, config, plugins,
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras));
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        // 帧 1：开始读条（预计结束时刻 t+1000ms）。
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Null(service.Snapshot.Verdicts.LastCastCancel);
+
+        // 帧 2：读条栏仍在，但服务器 ActionEffect 已先到。
+        injectedEvents =
+        [
+            new CombatEvent(CombatEventKind.ActionEffect, world.Player.ObjectId, castSpellId, world.MonotonicTimeMs + 100, 2, 1, enemyId)
+        ];
+        castRemainingMs = 500;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Null(service.Snapshot.Verdicts.LastCastCancel);
+
+        // 帧 3：读条栏在预计结束前消失且本帧已无事件 -> 不得误判为 ManualOrOther 断条。
+        injectedEvents = null;
+        activeCast = null;
+        castRemainingMs = null;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Null(service.Snapshot.Verdicts.LastCastCancel);
+    }
+
     private static IMemApiAction WrapWorldActionWithCast(
         SimulatedCombatWorld world,
         Func<BattleCastRead?> readCast,
@@ -841,7 +898,8 @@ public sealed class CombatRoutineServiceWindowTests
         SimulatedCombatWorld inner,
         Func<BattleCastRead?> readCast,
         Func<long?> readCastRemaining,
-        Func<bool> readMoving) : ICombatFrameSnapshotSource
+        Func<bool> readMoving,
+        Func<CombatEvent[]?>? extraEvents = null) : ICombatFrameSnapshotSource
     {
         public long MonotonicTimeMs => inner.MonotonicTimeMs;
         public CombatFrameHeader ReadHeader(long sampledAtMs) => inner.ReadHeader(sampledAtMs);
@@ -873,7 +931,16 @@ public sealed class CombatRoutineServiceWindowTests
         public bool TryCopyEnemyList(Span<EnemyListEntry> destination, out int count) => inner.TryCopyEnemyList(destination, out count);
         public void OnPublished() => inner.OnPublished();
         public int CopyEvents(long windowStartMs, long windowEndMs, Span<CombatEvent> destination, out EventLoss loss)
-            => inner.CopyEvents(windowStartMs, windowEndMs, destination, out loss);
+        {
+            var count = inner.CopyEvents(windowStartMs, windowEndMs, destination, out loss);
+            if (extraEvents?.Invoke() is { } extra)
+            {
+                var toCopy = Math.Min(extra.Length, destination.Length - count);
+                extra.AsSpan(0, toCopy).CopyTo(destination[count..]);
+                count += toCopy;
+            }
+            return count;
+        }
         public bool TryReadLiveEntity(ulong objectId, out EntitySnapshot entity) => inner.TryReadLiveEntity(objectId, out entity);
     }
 
