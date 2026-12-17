@@ -48,8 +48,7 @@ public sealed class MemApiActionStateTests
         });
         var source = new MemApiCombatFrameSnapshotSource(
             clientState: client, playerState: null!, objectTable: objects, partyList: null!, targetManager: targets,
-            condition: null!, jobGauges: null!, countdown: null!,
-            duty: DispatchProxyStub.Create<IMemApiDuty>((_, _) => false), actions: actions, combat: null!,
+            condition: null!, jobGauges: null!, countdown: null!, duty: null!, actions: actions, combat: null!,
             target: null!, potions: null!, clock: null!, data: null!);
         ActionSamplerEntry entry = new(new("tool"), canonicalId, (byte)ContractActionKind.Gcd,
             (byte)ActionTargetCompatibility.Hostile, RequiresReplacementResolution: true);

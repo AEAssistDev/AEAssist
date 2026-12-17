@@ -535,8 +535,7 @@ public sealed class RuntimePerfGateTests
 
         var source = new MemApiCombatFrameSnapshotSource(
             clientState: null!, playerState: null!, objectTable: table, partyList: party, targetManager: null!,
-            condition: null!, jobGauges: null!, countdown: null!,
-            duty: DispatchProxyStub.Create<IMemApiDuty>((_, _) => false), actions: null!, combat: combat,
+            condition: null!, jobGauges: null!, countdown: null!, duty: null!, actions: null!, combat: combat,
             target: target, potions: null!, clock: null!, data: data);
 
         var entityBuffer = new EntitySnapshot[256];
@@ -603,8 +602,7 @@ public sealed class RuntimePerfGateTests
 
         var source = new MemApiCombatFrameSnapshotSource(
             clientState: client, playerState: null!, objectTable: table, partyList: party, targetManager: null!,
-            condition: condition, jobGauges: null!, countdown: countdown,
-            duty: DispatchProxyStub.Create<IMemApiDuty>((_, _) => false), actions: null!,
+            condition: condition, jobGauges: null!, countdown: countdown, duty: null!, actions: null!,
             combat: combat, target: null!, potions: null!, clock: null!, data: null!);
 
         source.SetIdleSampling(true);
