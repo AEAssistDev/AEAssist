@@ -7,7 +7,7 @@
 - **路径模板**：`{LogDirectory}/combats/{yyyyMMdd_HHmmss}_T{territoryId}_{jobCode}_{seq:D4}.jsonl`（`CombatLogSession.BeginFight`；`LogDirectory` 由 `RuntimePathLayout.ResolveLogDirectory` 解析）。
 - **滚动保留**：默认保留最近 `50` 份 `.jsonl`（`CombatLogSession.DefaultMaxRetainedFiles`），新建时清理最旧文件；文件以 `FileShare.ReadWrite | FileShare.Delete` 打开，支持战斗进行中读取或打包。
 - **异步写入与丢弃计数**：`CombatLogWriter` 使用容量 `16384` 的有界 `Channel`（`BoundedChannelFullMode.DropWrite`），批刷新上限 `256` 条或 `250ms`；队列满时丢弃事件并累计，在下一次写出前插入 `log.dropped` 提示记录。
-- **打包脚本入口**：`CombatLogToolsLauncher.LaunchPackRecentLogs` 定位并调用 `pack-combat-logs.bat`（`--log-dir <dir> --count <N> --select --no-pause`）将近期战斗日志与主日志打成 `.zip`。
+- **打包脚本入口**：`CombatLogToolsLauncher.LaunchPackRecentLogs` 定位并调用 `pack-combat-logs.bat`（`--log-dir <dir> --count <N> --select --no-pause`）将近期战斗日志与主日志打成 `.zip`；可通过界面按钮（默认 10 场）或聊天命令 `/ae log [3-100]`（默认 `10`）触发。
 
 ## 记录信封（Envelope）
 
