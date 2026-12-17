@@ -445,11 +445,9 @@ public sealed unsafe class CombatEventCaptureTests
                 ? readActionSequence() : DispatchProxyStub.Default(method.ReturnType))
             : null;
 
-        var duty = DispatchProxyStub.Create<IMemApiDuty>((_, _) => false);
-
         return new MemApiCombatFrameSnapshotSource(
             clientState: null!, playerState: null!, objectTable: table, partyList: party, targetManager: null!,
-            condition: null!, jobGauges: null!, countdown: null!, duty: duty, actions: actions!, combat: combat,
+            condition: null!, jobGauges: null!, countdown: null!, duty: null!, actions: actions!, combat: combat,
             target: target, potions: null!, clock: clock, data: data, eventCapture: capture);
     }
 
