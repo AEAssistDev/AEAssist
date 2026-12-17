@@ -15,7 +15,6 @@ namespace AEAssist4.CombatRoutine;
 // IActionExecutionHost / IManualActionExecutionHost 的冻结、实时校验与动作提交。
 public sealed partial class CombatRoutineService
 {
-    private const uint SprintId = 3;
     private const string CustomHotkeyKeyPrefix = "host.custom-hotkey.";
     // 代码路径的动作意图统一包装成 forced 请求再进调度：策略由宿主封闭，作者不在回调返回值里覆盖。
     private const long CodePathRequestTtlMs = 3_000;
@@ -133,7 +132,7 @@ public sealed partial class CombatRoutineService
         if (actualId == 0)
             actualId = hotkey.ActionId;
 
-        var actionInfo = _data?.GetActionTargetInfo(actualId) ?? FallbackActionTargetInfo(in frame, actualId);
+        var actionInfo = ResolveCustomActionTargetInfo(in frame, actualId);
         var resolution = CustomHotkeyTargetResolver.Resolve(
             in frame,
             hotkey,
@@ -159,6 +158,8 @@ public sealed partial class CombatRoutineService
         {
             ExpectedCastTimeMs = _actions.GetCastTimeMs(actualId),
         };
+        var requiresDeadTarget = actionInfo?.CanTargetDead == true || RaiseActionIds.Contains(actualId);
+        var isFriendlyTarget = actionInfo is { CanTargetHostile: false } info && (info.CanTargetParty || info.CanTargetAlly);
         var template = CodePathRequest(hotkey.Key, intent);
         return _execution.SubmitCustomHotkeyAction(
             template,
@@ -169,8 +170,12 @@ public sealed partial class CombatRoutineService
             _rotation.Rotation,
             intent,
             frozen,
-            requiresDeadTarget: actionInfo?.CanTargetDead == true);
+            requiresDeadTarget,
+            isFriendlyTarget);
     }
+
+    private ActionTargetInfo? ResolveCustomActionTargetInfo(in CombatFrame frame, uint actualId)
+        => _data?.GetActionTargetInfo(actualId) ?? FallbackActionTargetInfo(in frame, actualId);
 
     private ActionTargetInfo? FallbackActionTargetInfo(in CombatFrame frame, uint actualId)
     {
@@ -183,15 +188,29 @@ public sealed partial class CombatRoutineService
                 if (spec.ActionId != actualId && spec.CanonicalId != actualId)
                     continue;
 
+                var requiresDead = spec.RequiresDeadPartyMember || spec.RequiresDeadPlayer || RaiseActionIds.Contains(actualId);
+                var friendlyOnly = requiresDead || spec.DispelsTargetStatus;
                 return new ActionTargetInfo(
                     IsGcd: spec.Kind == SimulatedActionKind.Gcd,
                     TargetArea: false,
-                    CanTargetSelf: spec.RangeYalms == 0,
-                    CanTargetHostile: spec.RangeYalms > 0 && !spec.RequiresDeadPartyMember,
-                    CanTargetParty: spec.RequiresDeadPartyMember,
-                    CanTargetAlly: spec.RequiresDeadPartyMember || spec.RequiresDeadPlayer,
-                    CanTargetDead: spec.RequiresDeadPartyMember || spec.RequiresDeadPlayer);
+                    CanTargetSelf: spec.RangeYalms == 0 || spec.DispelsTargetStatus,
+                    CanTargetHostile: spec.RangeYalms > 0 && !friendlyOnly,
+                    CanTargetParty: friendlyOnly,
+                    CanTargetAlly: friendlyOnly,
+                    CanTargetDead: requiresDead);
             }
+        }
+
+        if (RaiseActionIds.Contains(actualId))
+        {
+            return new ActionTargetInfo(
+                IsGcd: true,
+                TargetArea: false,
+                CanTargetSelf: false,
+                CanTargetHostile: false,
+                CanTargetParty: true,
+                CanTargetAlly: true,
+                CanTargetDead: true);
         }
 
         return null;
@@ -211,7 +230,7 @@ public sealed partial class CombatRoutineService
     {
         var id = request.Kind switch
         {
-            UtilityKind.Sprint => SprintId,
+            UtilityKind.Sprint => SharedCombatFacts.SprintActionId,
             _ => 0u
         };
         if (id == 0)
@@ -342,7 +361,20 @@ public sealed partial class CombatRoutineService
         };
     }
 
+    ContractErrorCode IActionExecutionHost.ValidateCustomHotkeyCandidate(PendingPriorityRequest candidate)
+        => candidate.Frozen.Target is { } target
+            ? ValidateActionLive(candidate.Intent, candidate.Frozen.ActualId, target, candidate, recordDiagnostics: false)
+            : ContractErrorCode.InvalidTarget;
+
     ContractErrorCode IActionExecutionHost.ValidateLive(ActionIntent intent, uint actual, ResolvedActionTarget target)
+        => ValidateActionLive(intent, actual, target, customHotkeyCandidate: null, recordDiagnostics: true);
+
+    private ContractErrorCode ValidateActionLive(
+        ActionIntent intent,
+        uint actual,
+        ResolvedActionTarget target,
+        PendingPriorityRequest? customHotkeyCandidate,
+        bool recordDiagnostics)
     {
         if (DutyActionAutomation.OwnsKey(intent.ActionKey))
             return _dutyActions.Validate(_execution.LastFrame, intent.ActionKey, actual, target, _source);
@@ -366,7 +398,7 @@ public sealed partial class CombatRoutineService
                 return ContractErrorCode.None;
             // ItemUnavailable 一个码盖住了"背包里没有"和"正在复唱"两件事，处理方式却完全不同
             // （前者要换物品，后者只要等）。日志里必须分得开。
-            if (_itemNotUsableGate.ShouldLog((int)actual, _execution.LastFrame.Header.SampledAtMs, 2_000, out var itemSuppressed))
+            if (recordDiagnostics && _itemNotUsableGate.ShouldLog((int)actual, _execution.LastFrame.Header.SampledAtMs, 2_000, out var itemSuppressed))
             {
                 CoreLogger.Warning($"ACR item not usable: id={actual} owned={item.Owned} recastMs={item.RecastRemainingMs:F0} action={intent.ActionKey.Value} suppressed={itemSuppressed}");
                 if (CombatLog.IsActive)
@@ -384,19 +416,23 @@ public sealed partial class CombatRoutineService
                         CombatLog.Field("suppressed", itemSuppressed));
                 }
             }
-            _probe.ObserveBlocked(ContractErrorCode.ItemUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
+            if (recordDiagnostics)
+                _probe.ObserveBlocked(ContractErrorCode.ItemUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.Ok);
             return ContractErrorCode.ItemUnavailable;
         }
-        var isCustomHotkey = IsCustomHotkeyKey(intent.ActionKey);
+        var frame = _execution.LastFrame;
+        var isCustomHotkey = customHotkeyCandidate is not null || IsCustomHotkeyKey(intent.ActionKey);
         var frameworkRaise = FrameworkActionDecision.IsRaise(intent.ActionKey);
         var frameworkInterrupt = FrameworkInterruptDecision.OwnsKey(intent.ActionKey);
-        var customTargetInfo = isCustomHotkey ? _data?.GetActionTargetInfo(actual) : null;
-        var compatibility = FrameQuery.Action(_execution.LastFrame, intent.ActionKey)?.TargetCompatibility;
+        var customTargetInfo = isCustomHotkey ? ResolveCustomActionTargetInfo(in frame, actual) : null;
+        var compatibility = FrameQuery.Action(frame, intent.ActionKey)?.TargetCompatibility;
         var deadPartyMember = compatibility == ActionTargetCompatibility.DeadPartyMember;
         var targetsDead = frameworkRaise || deadPartyMember
-            || (isCustomHotkey && (RaiseActionIds.Contains(actual) || customTargetInfo?.CanTargetDead == true));
+            || (isCustomHotkey && (customHotkeyCandidate?.RequiresDeadTarget == true
+                || RaiseActionIds.Contains(actual) || customTargetInfo?.CanTargetDead == true));
         var friendlyTarget = isCustomHotkey
-            ? customTargetInfo is { CanTargetHostile: false } info && (info.CanTargetParty || info.CanTargetAlly)
+            ? (customHotkeyCandidate?.IsFriendlyCustomTarget == true
+                || (customTargetInfo is { CanTargetHostile: false } info && (info.CanTargetParty || info.CanTargetAlly)))
                 && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId
             : compatibility == ActionTargetCompatibility.Friendly
                 && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId;
@@ -406,10 +442,13 @@ public sealed partial class CombatRoutineService
             || (isCustomHotkey && target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId != _execution.LastFrame.Player.ObjectId);
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
             && !friendlyTarget && !IsActionPlayable(intent, actual, target, checkExplicitTarget))
-            return ReportUnavailableAction(intent, actual, target, checkExplicitTarget);
+            return recordDiagnostics
+                ? ReportUnavailableAction(intent, actual, target, checkExplicitTarget)
+                : ContractErrorCode.ActionUnavailable;
         if (target.Kind == ResolvedActionTargetKind.ObjectId && target.ObjectId == 0)
         {
-            _probe.ObserveBlocked(ContractErrorCode.InvalidTarget, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
+            if (recordDiagnostics)
+                _probe.ObserveBlocked(ContractErrorCode.InvalidTarget, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
             return ContractErrorCode.InvalidTarget;
         }
         // 拆成两条早返回以满足 live 变量的定值分析（CS0165）。
@@ -422,13 +461,15 @@ public sealed partial class CombatRoutineService
                 || (dungeonTrashTarget && !TargetSelection.IsDungeonTrash(live))
                 || (deadPartyMember && !ActionTargetResolver.IsDeadPartyMember(_execution.LastFrame, live)))
             {
-                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
+                if (recordDiagnostics)
+                    _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
                 return ContractErrorCode.TargetUnavailable;
             }
             // 核对锁定时的 DataId，防止槽位回收后复用同 ObjectId 误击其他目标（不重解析）。
             if (target.FrozenDataId is { } expectedDataId && live.DataId != expectedDataId)
             {
-                _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
+                if (recordDiagnostics)
+                    _probe.ObserveBlocked(ContractErrorCode.TargetUnavailable, intent, actual, target, _execution.LastFrame, Framework.MemApi.ActionRangeCheck.TargetUnresolved, ProbeRotationSettings);
                 return ContractErrorCode.TargetUnavailable;
             }
         }
@@ -441,16 +482,21 @@ public sealed partial class CombatRoutineService
                 var blockedCode = rangeCheck == Framework.MemApi.ActionRangeCheck.LineOfSightBlocked
                     ? ContractErrorCode.LineOfSightBlocked
                     : ContractErrorCode.OutOfRange;
-                // 视线被挡是游戏给的权威答案，记一小段：下一帧的选择不再挑它。
-                // 超距不记——那是"正在靠近"的正常状态，记了会形成"靠近→被排除→没有目标→不动"的自锁。
-                if (blockedCode == ContractErrorCode.LineOfSightBlocked)
-                    _rejections.Observe(target.ObjectId, _execution.LastFrame.Header.SampledAtMs);
-                _probe.ObserveBlocked(blockedCode, intent, actual, target, _execution.LastFrame, rangeCheck, ProbeRotationSettings);
+                if (recordDiagnostics)
+                {
+                    // 视线被挡是游戏给的权威答案，记一小段：下一帧的选择不再挑它。
+                    // 超距不记——那是"正在靠近"的正常状态，记了会形成"靠近→被排除→没有目标→不动"的自锁。
+                    if (blockedCode == ContractErrorCode.LineOfSightBlocked)
+                        _rejections.Observe(target.ObjectId, _execution.LastFrame.Header.SampledAtMs);
+                    _probe.ObserveBlocked(blockedCode, intent, actual, target, _execution.LastFrame, rangeCheck, ProbeRotationSettings);
+                }
             }
             // 先记录友方目标的射程与视线，再向原生入口查询该队友的动作可用性。
             if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok && friendlyTarget
                 && !IsActionPlayable(intent, actual, target, checkExplicitTarget: true))
-                return ReportUnavailableAction(intent, actual, target, checkExplicitTarget: true);
+                return recordDiagnostics
+                    ? ReportUnavailableAction(intent, actual, target, checkExplicitTarget: true)
+                    : ContractErrorCode.ActionUnavailable;
             return rangeCheck switch
             {
                 Framework.MemApi.ActionRangeCheck.Ok => ContractErrorCode.None,

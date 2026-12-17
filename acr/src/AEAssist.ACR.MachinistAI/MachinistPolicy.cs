@@ -7,6 +7,7 @@ namespace AEAssist.ACR.MachinistAI;
 /// <summary>机工士策略调度与共享前瞻查询：装配追踪器、单帧缓存、AoE 建议复核与 GCD/oGCD 规则链。</summary>
 internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 {
+    internal static readonly ActionCatalogKey FlamethrowerKey = new("flamethrower");
     internal const long WildfireHeatReserveMs = 20_000;
     internal const long HeatSequenceMs = MachinistJobFacts.OverheatStacks * MachinistJobFacts.BlazingGcdMs;
     internal const long DowntimeQueenDumpMs = 14_000;
@@ -17,6 +18,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     internal const long DowntimeHeatMinMs = 3_500;
     internal const long ChargeShotNearCapMs = 3_500;
     internal const long ChargeShotPoolWindowMs = 30_000;
+    internal const long TwoTargetChargeShotPoolWindowMs = 50_000;
     internal const long DrillNearCapMs = 4_000;
     internal const long DrillPoolWindowMs = 22_000;
     internal const long ReassembleDungeonNearCapMs = 10_000;
@@ -112,7 +114,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     /// <summary>评估当前帧 GCD 动作并输出命中规则标识。</summary>
     internal ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? ruleId)
     {
-        if (!ChannelGuard.IsChanneling(frame, ChannelGuard.MachinistFlamethrowerStatus)
+        if (!ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)
             && frame.ExecutionWindow.PrePullOpenMs is not > 0
             && frame.ExecutionWindow.CanSubmitGcd)
         {
@@ -343,8 +345,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             return MachinistActions.Anchor;
         }
 
-        if (drillReady && !holdDrillForDungeon && !deferForImminentSupport
-            && (attack.Level < MachinistJobFacts.AirAnchorLevel || drillState?.CurrentCharges >= 2))
+        if (drillReady && !holdDrillForDungeon
+            && (attack.Level < MachinistJobFacts.AirAnchorLevel
+                ? !deferForImminentSupport
+                : drillState?.CurrentCharges >= 2))
         {
             return MachinistActions.Drill;
         }
@@ -374,7 +378,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (deferForImminentSupport)
             return null;
 
-        // 2 层钻头在不触及满层溢出的前提下，将第 1 层顺延进即将到来的 2m 团辅窗。
+        // 2 层钻头在不触及满层溢出的前提下，将第 1 层顺延进即将到来的 2m 团辅窗（仅当第 2 层不会在团辅前提前满溢时保留）。
         if (support.HasPartyCoordination
             && attack.Level >= MachinistJobFacts.EnhancedDrillLevel
             && !reassembled
@@ -382,7 +386,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && effectiveRemainingMs > DowntimeAbilityDumpMs
             && support.TimeToNextSupportMs is > 0 and <= DrillPoolWindowMs
             && drillState is { CurrentCharges: 1, NextChargeRemainingMs: { } nextDrillMs }
-            && nextDrillMs > (forecastMs ?? 0) + DrillNearCapMs)
+            && nextDrillMs > (forecastMs ?? 0) + DrillNearCapMs
+            && nextDrillMs > (forecastMs ?? 0) + support.TimeToNextSupportMs - DrillNearCapMs)
         {
             return null;
         }
@@ -487,15 +492,12 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     internal static bool ReadyForGcd(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget, long? forecastMs) =>
         forecastMs is { } at ? ReadyBy(frame, entry, at, nativeTarget) : Ready(frame, entry, nativeTarget);
 
-    internal static bool CanUseSpread(ICombatFrame frame, bool reassembled)
+    internal static bool CanUseSpread(ICombatFrame frame, bool effectiveReassembled)
     {
         if (IsBaseSpread(frame))
             return true;
 
-        // 整备请求到状态出现之间也先拦住霰弹枪。
-        var applicationWindowMs = (frame.ExecutionWindow.WeaveLockBudgetMs ?? 600)
-            + (frame.ExecutionWindow.EstimatedLatencyMs ?? 0) + (frame.ExecutionWindow.SafetyMarginMs ?? 0);
-        return !reassembled && !FrameQuery.RecentlyUsedAction(frame, MachinistActions.Reassemble.Key, applicationWindowMs);
+        return !effectiveReassembled;
     }
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget = null) =>
@@ -524,8 +526,15 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (!support.HasPartyCoordination)
             return !ctx.PoolForWildfire || charges is not 1;
 
+        var poolWindowMs = ChargeShotPoolWindowMs;
+        if (ctx.Frame.Player.PositionYalms is { } playerPos
+            && TargetQuery.CountHostileInCircle(ctx.Frame.Entities.Span, playerPos, MachinistJobFacts.WeaponRangeYalms) == 2)
+        {
+            poolWindowMs = TwoTargetChargeShotPoolWindowMs;
+        }
+
         if (ctx.WildfireUp || ctx.IsOverheated || support.InSupportWindow
-            || support.TimeToNextSupportMs > ChargeShotPoolWindowMs
+            || support.TimeToNextSupportMs > poolWindowMs
             || ctx.EffectiveRemainingMs <= DowntimeAbilityDumpMs)
         {
             return true;

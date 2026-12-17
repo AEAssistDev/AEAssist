@@ -71,6 +71,13 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     // 待落地状态缓冲：`WorldEvent.SourceOrdinal` 指向本数组下标且单调递增，陈旧事件通过 `Pending = false` 忽略。
     private StatusLanding[] _landings = new StatusLanding[InitialLandingCapacity];
     private int _landingCount;
+    private ActionEffectLanding[] _effectLandings = new ActionEffectLanding[InitialLandingCapacity];
+    private int _effectLandingCount;
+
+    /// <summary>
+    /// 玩家动作从结算到战果落地（MP/量谱/连击/ActionEffect 事件）的模拟延迟毫秒数；默认 0 保持即时结算。
+    /// </summary>
+    public long EffectLandDelayMs { get; set; } = 0;
 
     /// <summary>
     /// 是否记录诊断日志（<see cref="DamageLog"/>、<see cref="UseLog"/>、<see cref="QueuedFires"/>）。
@@ -108,6 +115,10 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private long _dotTickPhaseMs;
     // 职业中立的 DoT 节拍回落常量（须保留 const，供反射校验测试读取）。
     private const long DotTickIntervalMs = SimulatedActionTiming.DefaultDotTickMs;
+    // 自然回蓝每 3 秒跳量：战斗中 +200 MP，脱战 +600 MP。
+    private const uint CombatPassiveMpPerTick = 200u;
+    private const uint OutOfCombatPassiveMpPerTick = 600u;
+    private bool _passiveMpRegenEnabled = true;
 
     private uint _territoryId = 1;
     private ulong _runtimeSessionId = 1;
@@ -122,6 +133,7 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
 
     // 动作机制的状态：复唱组（定长表）、动画锁、咏唱、道具复唱、动作序号。
     private float _animationLockMs;
+    private float? _defaultAnimationLockOverrideMs;
     private uint _castingActionId;
     private long _castRemainingMs;
     private uint _comboActionId;
@@ -146,6 +158,8 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private CombatEvent? _pendingAction;
     private CombatEvent[] _pendingFrameEvents = new CombatEvent[PendingFrameEventCapacity];
     private int _pendingFrameEventCount;
+    private bool _copiedPendingAction;
+    private int _copiedFrameEventCount;
     private ulong _worldCombatEventSequence;
     private readonly NpcCastRuntime[] _npcCasts = new NpcCastRuntime[MaxNpcCasts];
     private int _npcCastCount;

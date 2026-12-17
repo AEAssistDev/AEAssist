@@ -797,6 +797,7 @@ public sealed class SageCombatRunTests
             Assert.True(ui.ContractSettings["esuna"].Bool);
             Assert.True(ui.ContractSettings["auto_kardia"].Bool);
             Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.False(ui.ContractSettings["potion"].Bool);
 
             // P-10：空设置字典（未声明设置键）下求值不抛 SettingAccessException。
             rotation.SettingsValues = null;
@@ -817,6 +818,255 @@ public sealed class SageCombatRunTests
             {
                 ExecutionWindow = new ExecutionWindow(0, 2500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
             }, ogcdKey, combat.Snapshot.Epoch).Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void OptInPotionFiresInTwoMinuteBurstWindowAndRespectsWeaveRoom()
+    {
+        var pack = JobCatalog.For(JobId.Sage)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+
+        var defaultWorld = World();
+        defaultWorld.SetEncounter(defaultWorld.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        defaultWorld.Declare(potion);
+        defaultWorld.SetPotionItemId(potion.ActionId);
+        defaultWorld.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+        var defaultRun = Run(defaultWorld, 8_000);
+        Assert.DoesNotContain(defaultRun, a => a.ActualId == potion.ActionId);
+
+        var enabledWorld = World();
+        enabledWorld.SetEncounter(enabledWorld.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        enabledWorld.Declare(potion);
+        enabledWorld.SetPotionItemId(potion.ActionId);
+        enabledWorld.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
+
+        var enabledRun = InRotation(enabledWorld, mitigate: false, heal: true, autoKardia: false, (host, combat, _) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            ui.PublishFrame();
+            host.MockFramework.TriggerFrame();
+
+            combat.IsBurstEnabled = true;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 8_000; elapsed += 100)
+            {
+                enabledWorld.Advance(100);
+                enabledWorld.SetEncounter(enabledWorld.Encounter with { CombatElapsedMs = enabledWorld.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            Assert.Equal(0u, enabledWorld.LastFailureActionId);
+            return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
+        });
+
+        Assert.Contains(enabledRun, a => a.ActualId == potion.ActionId);
+        Assert.True(enabledWorld.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)enabledWorld.Player.ObjectId, out _));
+
+        InRotation(World(), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            Assert.True(ui.SetControl("potion", SettingValue.FromBool(true)));
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var baseFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: Array.Empty<PartyMemberSnapshot>(),
+                enemies: [Hostile(Enemy, 3, dummy: true).Snapshot],
+                statuses: Array.Empty<StatusSnapshot>(),
+                gauge: new SageGauge(1, 0, false, 15_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true,
+                onCooldownActionKeys: ["psyche", "rhizomata"]);
+
+            var tightWindow = baseFrame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 500, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+            var tightResult = rotation.Resolve(tightWindow, ogcdKey, combat.Snapshot.Epoch);
+            Assert.NotEqual("potion", tightResult.Intent.ActionKey.Value);
+
+            var openWindow = baseFrame with
+            {
+                ExecutionWindow = new ExecutionWindow(0, 2_500, 1_200, 1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, false, true, false, false, false)
+            };
+            var openResult = rotation.Resolve(openWindow, ogcdKey, combat.Snapshot.Epoch);
+            Assert.Equal(ResolverOutcome.Execute, openResult.Outcome);
+            Assert.Equal("potion", openResult.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void LowMpEukrasiaFallsBackToToxikonAndEukrasiaSubmissionGuardsRequeue()
+    {
+        var tank = Ally(FirstAlly, 2, 100, 5);
+        InRotation(World(100, tank), mitigate: false, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+
+            // 均衡激活但 MP < 400：打 0 蓝箭毒避免 GcdPhases 死锁返回 NoDecision。
+            var lowMpEukrasiaFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 200,
+                isMoving: false,
+                allies: [tank],
+                enemies: [Hostile(Enemy, 10, dummy: true).Snapshot],
+                statuses: [new StatusSnapshot(1, SageJobFacts.EukrasiaStatus, 1, 30_000, 1)],
+                gauge: new SageGauge(0, 2, true, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false);
+            var fallback = rotation.Resolve(lowMpEukrasiaFrame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, fallback.Outcome);
+            Assert.Equal(SageActions.Toxikon.Key, fallback.Intent.ActionKey);
+
+            // 未激活均衡且 MP < 400：不进入均衡。
+            var lowMpNoEukrasiaFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 200,
+                isMoving: false,
+                allies: [tank],
+                enemies: [Hostile(Enemy, 10, dummy: true).Snapshot],
+                statuses: [],
+                gauge: new SageGauge(0, 0, false, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false);
+            var noEnter = rotation.Resolve(lowMpNoEukrasiaFrame, gcdKey, epoch);
+            Assert.NotEqual(SageActions.Eukrasia.Key, noEnter.Intent.ActionKey);
+
+            // 均衡刚提交（1200ms 内未落地）：不重复入队均衡；打出均衡变招后立即解除。
+            var pendingEukrasia = new ExecutionHistoryEntry(
+                1, new AttemptId(1, 1), null, SageActions.Eukrasia.Key, SageActions.Eukrasia.CanonicalId,
+                1, 1, null, 300, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+            var eukrasiaPendingFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: [tank],
+                enemies: [Hostile(Enemy, 10, dummy: true).Snapshot],
+                statuses: [],
+                gauge: new SageGauge(0, 0, false, 15_000),
+                canSubmitGcd: true,
+                canSubmitOgcd: false) with
+            {
+                Header = new(500, 1, 1),
+                ExecutionHistory = new(new[] { pendingEukrasia })
+            };
+            var requeueGuard = rotation.Resolve(eukrasiaPendingFrame, gcdKey, epoch);
+            Assert.NotEqual(SageActions.Eukrasia.Key, requeueGuard.Intent.ActionKey);
+
+            var consumedEukrasia = new ExecutionHistoryEntry(
+                2, new AttemptId(1, 2), null, SageActions.EukrasianDosis.Key, 24314u,
+                1, Enemy, null, 450, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect);
+            var afterFollowUp = eukrasiaPendingFrame with
+            {
+                ExecutionHistory = new(new[] { pendingEukrasia, consumedEukrasia })
+            };
+            var allowAgain = rotation.Resolve(afterFollowUp, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, allowAgain.Outcome);
+            Assert.Equal(SageActions.Eukrasia.Key, allowAgain.Intent.ActionKey);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void AddersgallInFlightDeductionAndKeracholeTaurocholeOverlapGuardsWork()
+    {
+        var hurtTank = Ally(FirstAlly, 2, 45, 5);
+        InRotation(World(100, hurtTank), mitigate: true, heal: true, autoKardia: false, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+
+            // 1. 坚角清汁在途（2 豆）：阻断白牛清汁减伤叠层，改走灵橡清汁。
+            var pendingKerachole = new ExecutionHistoryEntry(
+                1, new AttemptId(1, 1), null, SageActions.Kerachole.Key, SageActions.Kerachole.CanonicalId,
+                1, 1, null, 300, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+            var keracholePendingFrame = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: [hurtTank],
+                enemies: [Hostile(Enemy, 10, dummy: true).Snapshot],
+                statuses: [],
+                gauge: new SageGauge(2, 0, false, 15_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true) with
+            {
+                Header = new(500, 1, 1),
+                ExecutionHistory = new(new[] { pendingKerachole })
+            };
+            var afterKerachole = rotation.Resolve(keracholePendingFrame, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, afterKerachole.Outcome);
+            Assert.Equal(SageActions.Druochole.Key, afterKerachole.Intent.ActionKey);
+
+            // 2. 1 豆在途（绿帽已提交未确认）：不再超支蛇胆，改用非蛇胆能力技或不交蛇胆。
+            var pendingIxochole = new ExecutionHistoryEntry(
+                1, new AttemptId(1, 1), null, SageActions.Ixochole.Key, SageActions.Ixochole.CanonicalId,
+                1, 1, null, 300, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+            var oneGallInFlight = BuildResolveFrame(
+                rotation.ActionCatalog,
+                playerMp: 10_000,
+                isMoving: false,
+                allies: [hurtTank],
+                enemies: [Hostile(Enemy, 10, dummy: true).Snapshot],
+                statuses: [],
+                gauge: new SageGauge(1, 0, false, 15_000),
+                canSubmitGcd: false,
+                canSubmitOgcd: true,
+                onCooldownActionKeys: ["haima", "krasis", "rhizomata"]) with
+            {
+                Header = new(500, 1, 1),
+                ExecutionHistory = new(new[] { pendingIxochole })
+            };
+            var blockedOverspend = rotation.Resolve(oneGallInFlight, ogcdKey, epoch);
+            Assert.NotEqual(SageActions.Taurochole.Key, blockedOverspend.Intent.ActionKey);
+            Assert.NotEqual(SageActions.Druochole.Key, blockedOverspend.Intent.ActionKey);
+
+            // 3. 2 豆时灵橡清汁合法双插不被阻塞。
+            var pendingDruochole = new ExecutionHistoryEntry(
+                1, new AttemptId(1, 1), null, SageActions.Druochole.Key, SageActions.Druochole.CanonicalId,
+                1, hurtTank.ObjectId, null, 300, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+            var twoGallDoubleWeave = oneGallInFlight with
+            {
+                JobGauge = new(JobGaugeKind.Sage, 1, null) { Sage = new SageGauge(2, 0, false, 15_000) },
+                ExecutionHistory = new(new[] { pendingDruochole })
+            };
+            var doubleWeave = rotation.Resolve(twoGallDoubleWeave, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, doubleWeave.Outcome);
+            Assert.True(doubleWeave.Intent.ActionKey == SageActions.Taurochole.Key
+                || doubleWeave.Intent.ActionKey == SageActions.Druochole.Key);
+
+            // 4. 已 Confirmed 的蛇胆消费不再重复扣减。
+            var confirmedIxochole = pendingIxochole with
+            {
+                Sequence = 2,
+                OccurredAtMs = 400,
+                State = ExecutionHistoryState.Confirmed,
+                Evidence = ExecutionEvidenceKind.ActionEffect
+            };
+            var confirmedFrame = oneGallInFlight with
+            {
+                ExecutionHistory = new(new[] { pendingIxochole, confirmedIxochole })
+            };
+            var afterConfirmed = rotation.Resolve(confirmedFrame, ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, afterConfirmed.Outcome);
+            Assert.Equal(SageActions.Taurochole.Key, afterConfirmed.Intent.ActionKey);
             return true;
         });
     }

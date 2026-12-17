@@ -163,6 +163,7 @@ public sealed class PaladinCombatRunTests
         Assert.InRange(interventionMs, 7_000, 8_000);
 
         // 2. 只有全蚀斩接日珥斩连击命中才恢复 1000 MP，裸打日珥斩不回蓝。
+        world.SetPassiveMpRegen(false);
         world.SetPlayer(world.Player with { CurrentMp = 5_000 });
         Use(world, PaladinActions.Prominence.CanonicalId, self: true);
         Assert.Equal(5_000u, world.Player.CurrentMp);
@@ -279,8 +280,11 @@ public sealed class PaladinCombatRunTests
             Assert.Equal(7384u, pull.ActualId);
             Assert.InRange(pull.SubmittedAtMs, 2500, 3999);
         }
-        else
+        else if (cancelled)
             Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);
+        else
+            // 最后 100ms 开怪窗口（PullWindowOpen）允许无预拉抢开，仅验证 100ms 之前保持静默。
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 3_900);
     }
 
     [Theory]
@@ -348,6 +352,122 @@ public sealed class PaladinCombatRunTests
         }
         else
             Assert.DoesNotContain(attempts, a => a.ActionKind == ActionKind.Potion);
+    }
+
+    [Fact]
+    public void PotionEndToEndUsesStrengthPotionInTwoMinuteBurstLandsMedicatedAndEnforcesGuards()
+    {
+        var pack = JobCatalog.For(JobId.Paladin)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World();
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 120_000 });
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var attempts = Run(world, 8_000, ("potion", true));
+        var used = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+        Assert.Equal(potion.ActionId, used.ActualId);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+        Assert.True(medicatedMs > 0);
+
+        InRotation(World(), (_, loaded) =>
+        {
+            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            var rotation = loaded.Rotation;
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Encounter = default(EncounterSnapshot) with
+                {
+                    InCombat = true,
+                    CombatElapsedMs = 122_000,
+                    IsDutyStarted = true
+                },
+                Statuses = new[] { new StatusSnapshot(1, PaladinJobFacts.FightOrFlightStatus, 1, 15_000, 1) },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.Kind == ActionKind.Potion
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 0L, false))
+            };
+
+            var weaveReady = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 1_600 }
+            };
+            var allowed = rotation.Resolve(weaveReady, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+            Assert.Equal(ActionKind.Potion, allowed.Intent.Kind);
+
+            var shortWindow = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 700 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(shortWindow, ogcdKey, 2).Outcome);
+
+            var medicatedFrame = weaveReady with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, PaladinJobFacts.FightOrFlightStatus, 1, 15_000, 1),
+                    new StatusSnapshot(1, SimulatedPotions.MedicatedStatusId, 1, 28_000, 1)
+                }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(medicatedFrame, ogcdKey, 3).Outcome);
+
+            var potionEntry = catalog.Entries.Single(e => e.Kind == ActionKind.Potion);
+            var recentPotionFrame = weaveReady with
+            {
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, potionEntry.Key, 49234, 1, 1, null, 500, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(recentPotionFrame, ogcdKey, 4).Outcome);
+
+            var imminentDowntime = weaveReady with
+            {
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 10_000 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(imminentDowntime, ogcdKey, 5).Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void InterveneRespectsWorldHintsDashSafetyAndNoMovement()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var frame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Statuses = new[] { new StatusSnapshot(1, PaladinJobFacts.FightOrFlightStatus, 1, 15_000, 1) },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == PaladinActions.Intervene.CanonicalId
+                        ? ((byte)2, (byte)2, 0L, true)
+                        : ((byte)1, (byte)1, 0L, false))
+            };
+
+            Assert.Equal(ResolverOutcome.NoDecision,
+                rotation.Resolve(frame with { WorldHints = new WorldHints { IsDashSafe = false } }, ogcdKey, 1).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision,
+                rotation.Resolve(frame with { WorldHints = new WorldHints { ImminentSpecialMode = WorldSpecialMode.NoMovement } }, ogcdKey, 2).Outcome);
+
+            var safe = rotation.Resolve(frame, ogcdKey, 3);
+            Assert.Equal(ResolverOutcome.Execute, safe.Outcome);
+            Assert.Equal("intervene", safe.Intent.ActionKey.Value);
+            return true;
+        });
     }
 
     [Fact]
@@ -1219,6 +1339,183 @@ public sealed class PaladinCombatRunTests
 
             var ogcd = rotation.Resolve(ogcdSpy, ogcdKey, 1);
             Assert.Equal(ResolverOutcome.NoDecision, ogcd.Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PendingBurstChannelAndSheltronInterventionGuardsWorkAsExpected()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var gcdKey = rotation.ResolverRegistrations.Last(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                JobGauge = new(JobGaugeKind.Paladin, 1, null) { Paladin = new(100) },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is 16459 or 25748 or 25749 or 25750
+                        ? ((byte)1, (byte)1, 30_000L, false)
+                        : ((byte)1, (byte)1, 0L, true))
+            };
+
+            // 1. 战逃反应与安魂/君临待落地期间阻断 GcdFillerSpenders / GcdCombo / GcdRangedFallback。
+            var recentFof = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 1,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = PaladinActions.FightOrFlight.Key,
+                ActualId = PaladinActions.FightOrFlight.CanonicalId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var pendingFof = baseFrame with
+            {
+                Statuses = new[] { new StatusSnapshot(1, PaladinJobFacts.AtonementReadyStatus, 1, 20_000, 1) },
+                ExecutionHistory = new ExecutionHistory(new[] { recentFof })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingFof, gcdKey, 1).Outcome);
+
+            var landedFof = pendingFof with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, PaladinJobFacts.FightOrFlightStatus, 1, 20_000, 1),
+                    new StatusSnapshot(1, PaladinJobFacts.AtonementReadyStatus, 1, 20_000, 1)
+                }
+            };
+            var afterFof = rotation.Resolve(landedFof, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, afterFof.Outcome);
+            Assert.Equal(PaladinActions.Atonement.Key, afterFof.Intent.ActionKey);
+
+            var recentReq = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 2,
+                ActorObjectId = 1,
+                TargetObjectId = Enemy,
+                ActionKey = PaladinActions.Requiescat.Key,
+                ActualId = PaladinActions.ImperatorId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var pendingReq = baseFrame with
+            {
+                ExecutionHistory = new ExecutionHistory(new[] { recentReq })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingReq, gcdKey, 1).Outcome);
+
+            var landedReq = pendingReq with
+            {
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is 25748 or 25749 or 25750
+                        ? ((byte)1, (byte)1, 30_000L, false)
+                        : ((byte)1, (byte)1, 0L, true)),
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, PaladinJobFacts.RequiescatStatus, 1, 30_000, 4),
+                    new StatusSnapshot(1, PaladinJobFacts.ConfiteorReadyStatus, 1, 30_000, 1)
+                }
+            };
+            var confiteor = rotation.Resolve(landedReq, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, confiteor.Outcome);
+            Assert.Equal(PaladinActions.Confiteor.Key, confiteor.Intent.ActionKey);
+
+            // 2. 武装戍卫刚提交尚未落地时，HoldIfChannelingOrStarting 与减伤入口立即挂起。
+            var recentPassage = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 3,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = PaladinActions.PassageOfArms.Key,
+                ActualId = PaladinActions.PassageOfArms.CanonicalId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var startingPassage = baseFrame with
+            {
+                ExecutionHistory = new ExecutionHistory(new[] { recentPassage })
+            };
+            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(startingPassage, gcdKey, 1).Outcome);
+            Assert.Equal(ResolverOutcome.StopLane, rotation.Resolve(startingPassage, ogcdKey, 1).Outcome);
+            Assert.Null(rotation.ResolveMitigation(startingPassage, new MitigationRequest(Enemy, 1_000, 2_500), 1));
+            Assert.Null(rotation.ResolveTankBusterMitigation(startingPassage, new MitigationRequest(Enemy, 1_000, 2_500), 1));
+
+            // 3. 神圣领域提交防抖阻断同窗重复自保。
+            var recentHallowed = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 4,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = PaladinActions.HallowedGround.Key,
+                ActualId = PaladinActions.HallowedGround.CanonicalId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var criticalHallowed = BuildFrame(catalog, hp: 10, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AutoMitigationEnabled = true,
+                JobGauge = new(JobGaugeKind.Paladin, 1, null) { Paladin = new(100) },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == PaladinActions.HallowedGround.CanonicalId
+                    || entry.CanonicalId == PaladinActions.Sheltron.CanonicalId
+                    || entry.CanonicalId == PaladinActions.Bulwark.CanonicalId
+                    || entry.CanonicalId == PaladinActions.Rampart.CanonicalId
+                    || entry.CanonicalId == PaladinActions.Sentinel.CanonicalId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false)),
+                ExecutionHistory = new ExecutionHistory(new[] { recentHallowed })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(criticalHallowed, ogcdKey, 1).Outcome);
+
+            // 4. 忠义 < 100 且刚提交圣盾阵时，阻止干预；忠义为 100 时放行干预。
+            var ally = new PartyMemberSnapshot(2, 20, JobId.WhiteMage, 100, 40, 100, 10_000, 10_000, false)
+            {
+                Role = JobRole.Healer,
+                PositionYalms = new Vector3(5, 0, 0),
+                HitboxRadiusYalms = 0.5f,
+                IsTargetable = true
+            };
+            var recentSheltron = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 5,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = PaladinActions.Sheltron.Key,
+                ActualId = PaladinActions.HolySheltronId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var interventionStates = BuildActionStates(catalog, entry =>
+                entry.CanonicalId == PaladinActions.Intervention.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false));
+            var blockedIntervention = baseFrame with
+            {
+                AutoMitigationEnabled = true,
+                JobGauge = new(JobGaugeKind.Paladin, 1, null) { Paladin = new(50) },
+                Party = new[] { ally },
+                ActionStates = interventionStates,
+                ExecutionHistory = new ExecutionHistory(new[] { recentSheltron })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(blockedIntervention, ogcdKey, 1).Outcome);
+            Assert.Null(rotation.ResolveTankBusterMitigation(
+                blockedIntervention,
+                new MitigationRequest(Enemy, 1_000, 2_500) { TargetObjectId = ally.ObjectId },
+                1));
+
+            var allowedIntervention = blockedIntervention with
+            {
+                JobGauge = new(JobGaugeKind.Paladin, 1, null) { Paladin = new(100) }
+            };
+            var intervention = rotation.Resolve(allowedIntervention, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, intervention.Outcome);
+            Assert.Equal(PaladinActions.Intervention.Key, intervention.Intent.ActionKey);
+            Assert.Equal(ActionTarget.ForObjectId(ally.ObjectId), intervention.Intent.Target);
             return true;
         });
     }

@@ -67,6 +67,10 @@ internal static class AstrologianDamage
 
     private static readonly PriorityRule<OgcdContext>[] OgcdRules =
     [
+        new("ast.ogcd.potion", static (in OgcdContext ctx) =>
+            ctx.ShouldPotion
+                ? IntentBuild.Potion(Potion.Key)
+                : ResolverResult.NoDecision),
         new("ast.ogcd.divination", static (in OgcdContext ctx) =>
             ctx.ShouldDivination
                 ? IntentBuild.Ogcd(Divination.Key, target: ActionTarget.Self)
@@ -152,6 +156,7 @@ internal static class AstrologianDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool saveDungeonBurst,
+        bool usePotion,
         out string? ruleId)
     {
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
@@ -162,6 +167,7 @@ internal static class AstrologianDamage
             timeline,
             timelineNowMs,
             saveDungeonBurst,
+            usePotion,
             hasTarget,
             target,
             nativeTarget);
@@ -173,6 +179,7 @@ internal static class AstrologianDamage
         ICombatFrame frame,
         bool hasAstralDamage,
         bool divinationActive,
+        bool divinationInFlight,
         bool divinationPending,
         bool hasPartySupport,
         long nextBurstInMs,
@@ -184,6 +191,8 @@ internal static class AstrologianDamage
             return false;
         if (fightRemainingMs <= FightEndDumpMs || nextDowntimeInMs <= DowntimeDumpMs)
             return false;
+        if (divinationInFlight)
+            return true;
         // 保留太阳神之衡和王冠之领主到下次占卜，起手已持牌也要等占卜。
         // 仅为可预期的占卜延后抽卡，终战和停手前仍及时用掉。
         if (hasAstralDamage)
@@ -246,6 +255,7 @@ internal static class AstrologianDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool divinationActive,
+        bool divinationInFlight,
         bool hasPartySupport,
         long nextBurstInMs,
         long fightRemainingMs,
@@ -253,6 +263,9 @@ internal static class AstrologianDamage
     {
         if (fightRemainingMs <= 2_500 || nextDowntimeInMs <= 2_500 || starRemaining <= 2_000)
             return true;
+
+        if (divinationInFlight)
+            return false;
 
         // 若未来 8s 内有时间轴/读条团伤且巨星在伤害落地后仍不会过期，则留到吃伤后再炸掉这口 720 威力群抬。
         if (!divinationActive
@@ -502,6 +515,7 @@ internal static class AstrologianDamage
 
         public bool ShouldRefreshMovementDot =>
             CannotHardcast
+            && !IsLightspeedPending(Frame)
             && !CanCastFiller
             && MaintainPrimaryDot
             && DotRemainingMs <= DotMovementRefreshMs
@@ -517,6 +531,7 @@ internal static class AstrologianDamage
             AcrTimelineView timeline,
             long timelineNowMs,
             bool saveDungeonBurst,
+            bool usePotion,
             bool hasTarget,
             EntitySnapshot target,
             ulong? nativeTarget)
@@ -527,6 +542,7 @@ internal static class AstrologianDamage
             Timeline = timeline;
             TimelineNowMs = timelineNowMs;
             SaveDungeonBurst = saveDungeonBurst;
+            UsePotion = usePotion;
             HasTarget = hasTarget;
             Target = target;
             NativeTarget = nativeTarget;
@@ -538,6 +554,7 @@ internal static class AstrologianDamage
         public AcrTimelineView Timeline { get; }
         public long TimelineNowMs { get; }
         public bool SaveDungeonBurst { get; }
+        public bool UsePotion { get; }
         public bool HasTarget { get; }
         public EntitySnapshot Target { get; }
         public ulong? NativeTarget { get; }
@@ -566,13 +583,14 @@ internal static class AstrologianDamage
             ? 0L
             : (FrameQuery.Action(Frame, Divination.Key)?.CooldownRemainingMs ?? long.MaxValue);
         private bool DivinationActive => HasStatus(Frame, SelfId, DivinationStatus);
+        private bool DivinationInFlight => IsDivinationInFlight(Frame);
         private bool OpenerReady =>
             Target is not ({ IsBoss: true } or { IsDummy: true })
             || Frame.Encounter.CombatElapsedMs is not (>= 0 and < OpenerDivinationMs);
         private bool DivinationPending =>
             !Frame.BurstDisabled
             && !DivinationActive
-            && DivinationReady
+            && (DivinationReady || DivinationInFlight)
             && Timeline.IsBurstAllowed(TimelineNowMs)
             && FightRemainingMs > 5_000
             && NextDowntimeInMs > 5_000;
@@ -607,10 +625,34 @@ internal static class AstrologianDamage
             }
         }
 
+        public bool ShouldPotion
+        {
+            get
+            {
+                if (!UsePotion || HoldDungeonBurst || !Timeline.IsBurstAllowed(TimelineNowMs))
+                    return false;
+
+                var divinationReadyOrSoon = DivinationActive
+                    || (FrameQuery.Action(Frame, Divination.Key) is { IsUnlocked: true }
+                        && (DivinationReady || DivinationCd <= 5_000));
+                if (!divinationReadyOrSoon)
+                    return false;
+
+                var inTwoMinutePhase = PartyBurstWindow.Phase(Frame) is null or <= 22_000
+                    || PartyBurstWindow.Phase(Frame, 3_000) <= 22_000;
+                if (!inTwoMinutePhase)
+                    return false;
+
+                var target = Target;
+                return BurstPotionGuard.CanUse(Frame, Potion.Key, in target, FightRemainingMs, NextDowntimeInMs);
+            }
+        }
+
         public bool ShouldDivination =>
             !Frame.BurstDisabled
             && !HoldDungeonBurst
             && !DivinationActive
+            && !DivinationInFlight
             && DivinationReady
             && Timeline.IsBurstAllowed(TimelineNowMs)
             && FightRemainingMs > 5_000
@@ -624,6 +666,7 @@ internal static class AstrologianDamage
                 if (!Ready(Frame, Lightspeed)
                     || HoldDungeonBurst
                     || HasStatus(Frame, SelfId, LightspeedStatus)
+                    || PendingEffectQuery.IsActionOnDebounce(Frame, Lightspeed.Key, 1_500)
                     || FightRemainingMs <= 4_000)
                 {
                     return false;
@@ -653,6 +696,7 @@ internal static class AstrologianDamage
                     Frame,
                     DivinationCd < long.MaxValue && (gauge is { Card1: AstrologianCard.Balance } or { CrownCard: AstrologianCard.Lord }),
                     DivinationActive,
+                    DivinationInFlight,
                     DivinationPending,
                     HasPartySupport,
                     NextBurstInMs,
@@ -679,6 +723,7 @@ internal static class AstrologianDamage
                         Timeline,
                         TimelineNowMs,
                         DivinationActive,
+                        DivinationInFlight,
                         HasPartySupport,
                         NextBurstInMs,
                         FightRemainingMs,

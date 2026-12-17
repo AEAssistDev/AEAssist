@@ -64,12 +64,13 @@ public static class AstrologianActions
     public static readonly ActionCatalogEntry Exaltation = Ogcd("exaltation", 25873, Friendly);
     public static readonly ActionCatalogEntry Microcosmos = Ogcd("microcosmos", 25875, Self);
     public static readonly ActionCatalogEntry Surecast = Ogcd("surecast", 7559, Self);
+    public static readonly ActionCatalogEntry Potion = new(new("potion"), ActionKind.Potion, 0, Self, false);
 
     public static readonly ActionCatalog Catalog = new([
         Filler, Dot, Gravity, Benefic, BeneficII, AspectedBenefic, Helios, AspectedHelios, Macrocosmos, Esuna,
         Lightspeed, EssentialDignity, Synastry, Divination, Oracle, AstralDraw, PlayI, PlayII, PlayIII, MinorArcana,
         CollectiveUnconscious, CelestialOpposition, EarthlyStar, StellarDetonation, CelestialIntersection,
-        Horoscope, NeutralSect, SunSign, Exaltation, Microcosmos, Surecast
+        Horoscope, NeutralSect, SunSign, Exaltation, Microcosmos, Surecast, Potion
     ]);
 
     private static ActionCatalogEntry Gcd(string key, uint id, ActionTargetCompatibility target, bool replace = false) =>

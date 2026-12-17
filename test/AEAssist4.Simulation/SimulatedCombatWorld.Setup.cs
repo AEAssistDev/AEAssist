@@ -136,6 +136,7 @@ public sealed partial class SimulatedCombatWorld
         CombatElapsedMs = 0;
         PotencyInSupportWindow = 0;
         _dotTickPhaseMs = 0;
+        _passiveMpRegenEnabled = true;
         ResetParty();
         _schedule = FightSchedule.Free;
         _window = FightWindow.None;
@@ -152,6 +153,7 @@ public sealed partial class SimulatedCombatWorld
         _gcdDurationOverrideMs = null;
         _skillSpeed = null;
         _spellSpeed = null;
+        _defaultAnimationLockOverrideMs = null;
         _dotSpeedMultiplier = 1.0;
         _potionItemId = 0;
         _nextExclusiveRecastGroup = (ushort)(_timing.GcdRecastGroup + 1);
@@ -164,6 +166,8 @@ public sealed partial class SimulatedCombatWorld
         _comboExpiresAtMs = 0;
         _pendingAction = null;
         _pendingFrameEventCount = 0;
+        _copiedPendingAction = false;
+        _copiedFrameEventCount = 0;
         _npcCastCount = 0;
         _npcCastGeneration = 0;
         ClearQueue();
@@ -593,6 +597,14 @@ public sealed partial class SimulatedCombatWorld
         RefreshSpeedDerivedScalars();
     }
 
+    /// <summary>覆盖离线模拟中默认动画锁（仅作用于使用 <see cref="SimulatedActionTiming.DefaultAnimationLockMs"/> 的常规动作，不影响药水/长后摇技能；传 null 恢复默认 600ms）。</summary>
+    public void SetDefaultAnimationLockMs(float? animationLockMs)
+    {
+        if (animationLockMs is { } ms && (!float.IsFinite(ms) || ms < 0f))
+            throw new ArgumentOutOfRangeException(nameof(animationLockMs), "动画锁不能为负数或非有限数");
+        _defaultAnimationLockOverrideMs = animationLockMs;
+    }
+
     /// <summary>按满级咏唱速度改写读条时长、基准 GCD 与法系/治疗 DoT 速度倍率；null = 恢复无修正。</summary>
     public void SetSpellSpeed(uint? spellSpeed)
     {
@@ -625,6 +637,12 @@ public sealed partial class SimulatedCombatWorld
         job is JobId.Conjurer or JobId.WhiteMage or JobId.Scholar or JobId.Astrologian or JobId.Sage
             or JobId.Thaumaturge or JobId.BlackMage or JobId.Arcanist or JobId.Summoner
             or JobId.RedMage or JobId.Pictomancer or JobId.BlueMage;
+
+    /// <summary>当前是否启用自然回蓝跳。</summary>
+    public bool PassiveMpRegenEnabled => _passiveMpRegenEnabled;
+
+    /// <summary>启用或关闭自然回蓝跳（战斗中 200 MP / 3s，脱战 600 MP / 3s），默认启用。</summary>
+    public void SetPassiveMpRegen(bool enabled) => _passiveMpRegenEnabled = enabled;
 
     /// <summary>声明"宿主按用户配置解析出的爆发药物品 id"；0 = 用户没配（于是药水条目报不可用）。</summary>
     public void SetPotionItemId(uint itemId) => _potionItemId = itemId;

@@ -117,6 +117,82 @@ public sealed class WarriorCombatRunTests
         Assert.Equal(expected, attempts.Count(a => a.ActualId == 7386));
     }
 
+    [Fact]
+    public void SoloHighEndDummyUsesInfuriateAndOnslaughtProactivelyDuringTwoMinuteWindow()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var dummy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                InCombat = true,
+                IsDummy = true
+            };
+            var soloParty = new PartyMemberSnapshot[]
+            {
+                new(1, 1, JobId.Warrior, 100, 100, 100, 10_000, 10_000, false)
+            };
+            var statuses = new StatusSnapshot[]
+            {
+                new(1, WarriorJobFacts.TempestStatus, 1, 40_000, 1),
+                new(1, WarriorJobFacts.ReleaseStatus, 1, 12_000, 3)
+            };
+
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [dummy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Party = soloParty,
+                Statuses = statuses,
+                Encounter = default(EncounterSnapshot) with
+                {
+                    InCombat = true,
+                    CombatElapsedMs = 10_000,
+                    IsHighEndDuty = true,
+                    IsDutyStarted = true,
+                    DutyState = DutyState.InProgress
+                },
+                JobGauge = new(JobGaugeKind.Warrior, 1, null) { Warrior = new(0) }
+            };
+
+            // 战嚎与猛攻各仅有 1 层且远未到溢出临界时，高难模式或 7.0 木桩讨伐战（1191）单人木桩在双数分钟窗口仍主动交出。
+            var highEndModeFrame = baseFrame with
+            {
+                Encounter = baseFrame.Encounter with { DutyMode = CombatDutyMode.HighEnd }
+            };
+            var stoneSkySeaFrame = baseFrame with
+            {
+                Header = baseFrame.Header with { TerritoryId = 1191 },
+                Encounter = baseFrame.Encounter with { DutyMode = CombatDutyMode.Auto }
+            };
+
+            foreach (var soloHighEndFrame in new[] { highEndModeFrame, stoneSkySeaFrame })
+            {
+                var infuriateFrame = soloHighEndFrame with
+                {
+                    ActionStates = BuildActionStates(catalog, entry => entry.CanonicalId == 52
+                        ? ((byte)1, (byte)2, 50_000L, true)
+                        : ((byte)1, (byte)1, 30_000L, false))
+                };
+                var infuriateResult = rotation.Resolve(infuriateFrame, ogcdKey, 1);
+                Assert.Equal(ResolverOutcome.Execute, infuriateResult.Outcome);
+                Assert.Equal("infuriate", infuriateResult.Intent.ActionKey.Value);
+
+                var onslaughtFrame = soloHighEndFrame with
+                {
+                    ActionStates = BuildActionStates(catalog, entry => entry.CanonicalId == 7386
+                        ? ((byte)1, (byte)3, 25_000L, true)
+                        : ((byte)1, (byte)1, 30_000L, false))
+                };
+                var onslaughtResult = rotation.Resolve(onslaughtFrame, ogcdKey, 1);
+                Assert.Equal(ResolverOutcome.Execute, onslaughtResult.Outcome);
+                Assert.Equal("onslaught", onslaughtResult.Intent.ActionKey.Value);
+            }
+            return true;
+        });
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -326,8 +402,11 @@ public sealed class WarriorCombatRunTests
             Assert.Equal(46u, pull.ActualId);
             Assert.InRange(pull.SubmittedAtMs, 3500, 3999);
         }
-        else
+        else if (cancelled)
             Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 4000);
+        else
+            // 最后 100ms 开怪窗口（PullWindowOpen）允许无预拉抢开，仅验证 100ms 之前保持静默。
+            Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 3_900);
     }
 
     [Theory]
@@ -609,6 +688,133 @@ public sealed class WarriorCombatRunTests
         }
         else
             Assert.DoesNotContain(attempts, a => a.ActionKind == ActionKind.Potion);
+    }
+
+    [Fact]
+    public void PotionEndToEndUsesStrengthPotionInTwoMinuteBurstLandsMedicatedAndEnforcesGuards()
+    {
+        var pack = JobCatalog.For(JobId.Warrior)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World();
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = 120_000 });
+        world.SetStatuses([new(world.Player.ObjectId, WarriorJobFacts.TempestStatus, world.Player.ObjectId, 40_000, 1)]);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var attempts = Run(world, 8_000, ("potion", true));
+        var used = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+        Assert.Equal(potion.ActionId, used.ActualId);
+        Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+        Assert.True(medicatedMs > 0);
+
+        InRotation(World(), (_, loaded) =>
+        {
+            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            var rotation = loaded.Rotation;
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Encounter = default(EncounterSnapshot) with
+                {
+                    InCombat = true,
+                    CombatElapsedMs = 122_000,
+                    IsDutyStarted = true
+                },
+                Statuses = new[] { new StatusSnapshot(1, WarriorJobFacts.ReleaseStatus, 1, 15_000, 3) },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.Kind == ActionKind.Potion
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 0L, false))
+            };
+
+            var weaveReady = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 1_600 }
+            };
+            var allowed = rotation.Resolve(weaveReady, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+            Assert.Equal(ActionKind.Potion, allowed.Intent.Kind);
+
+            var shortWindow = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 700 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(shortWindow, ogcdKey, 2).Outcome);
+
+            var medicatedFrame = weaveReady with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.ReleaseStatus, 1, 15_000, 3),
+                    new StatusSnapshot(1, SimulatedPotions.MedicatedStatusId, 1, 28_000, 1)
+                }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(medicatedFrame, ogcdKey, 3).Outcome);
+
+            var potionEntry = catalog.Entries.Single(e => e.Kind == ActionKind.Potion);
+            var recentPotionFrame = weaveReady with
+            {
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, potionEntry.Key, 49234, 1, 1, null, 500, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(recentPotionFrame, ogcdKey, 4).Outcome);
+
+            var imminentDowntime = weaveReady with
+            {
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 10_000 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(imminentDowntime, ogcdKey, 5).Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void OnslaughtAndNonExpiringRendRespectWorldHintsDashSafety()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var gcdKey = rotation.ResolverRegistrations.Last(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 20_000, 1),
+                    new StatusSnapshot(1, WarriorJobFacts.RendReadyStatus, 1, 20_000, 1),
+                    new StatusSnapshot(Enemy, 141, 2, 15_000, 1)
+                },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == WarriorActions.Onslaught.CanonicalId
+                        ? ((byte)3, (byte)3, 0L, true)
+                        : entry.CanonicalId is 31 or 25753
+                            ? ((byte)1, (byte)1, 0L, true)
+                            : ((byte)1, (byte)1, 0L, false))
+            };
+
+            Assert.Equal(ResolverOutcome.NoDecision,
+                rotation.Resolve(baseFrame with { WorldHints = new WorldHints { IsDashSafe = false } }, ogcdKey, 1).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision,
+                rotation.Resolve(baseFrame with { WorldHints = new WorldHints { ImminentSpecialMode = WorldSpecialMode.NoMovement } }, ogcdKey, 2).Outcome);
+            Assert.Equal("onslaught", rotation.Resolve(baseFrame, ogcdKey, 3).Intent.ActionKey.Value);
+
+            var rendBlocked = rotation.Resolve(baseFrame with { WorldHints = new WorldHints { IsDashSafe = false } }, gcdKey, 4);
+            Assert.Equal("heavy-swing", rendBlocked.Intent.ActionKey.Value);
+            var rendAllowed = rotation.Resolve(baseFrame, gcdKey, 5);
+            Assert.Equal("primal-rend", rendAllowed.Intent.ActionKey.Value);
+            return true;
+        });
     }
 
     [Fact]
@@ -1706,6 +1912,145 @@ public sealed class WarriorCombatRunTests
 
             var ogcd = rotation.Resolve(ogcdSpy, ogcdKey, 1);
             Assert.Equal(ResolverOutcome.NoDecision, ogcd.Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PendingBurstInfuriateHolmgangAndShakeItOffGuardsWorkAsExpected()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var gcdKey = rotation.ResolverRegistrations.Last(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Statuses = new[] { new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 30_000, 1) }
+            };
+
+            // 1. 战嚎 2 层防抖：刚提交战嚎且混沌状态未落地时，禁止立即交出第二层。
+            var recentInfuriate = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 1,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = WarriorActions.Infuriate.Key,
+                ActualId = WarriorActions.Infuriate.CanonicalId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var twoChargeInfuriateFrame = baseFrame with
+            {
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == WarriorActions.Infuriate.CanonicalId
+                        ? ((byte)1, (byte)2, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false)),
+                ExecutionHistory = new ExecutionHistory(new[] { recentInfuriate })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(twoChargeInfuriateFrame, ogcdKey, 1).Outcome);
+
+            // 2. 原初的解放/狂暴 P-12 守卫：状态落地前阻止普通裂石与连击，落地后立即释放免费裂石。
+            var recentRelease = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 2,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = WarriorActions.Burst.Key,
+                ActualId = WarriorActions.InnerReleaseId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var pendingReleaseGcd = baseFrame with
+            {
+                JobGauge = new(JobGaugeKind.Warrior, 1, null) { Warrior = new(60) },
+                ExecutionHistory = new ExecutionHistory(new[] { recentRelease })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingReleaseGcd, gcdKey, 1).Outcome);
+
+            var landedReleaseGcd = pendingReleaseGcd with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 30_000, 1),
+                    new StatusSnapshot(1, WarriorJobFacts.ReleaseStatus, 1, 15_000, 3)
+                }
+            };
+            var freeFellCleave = rotation.Resolve(landedReleaseGcd, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, freeFellCleave.Outcome);
+            Assert.Equal(WarriorActions.SingleSpender.Key, freeFellCleave.Intent.ActionKey);
+
+            // 3. 战嚎 P-12 守卫：原初的混沌状态落地前阻止普通裂石与连击，落地后立即释放狂魂。
+            var pendingChaosGcd = baseFrame with
+            {
+                JobGauge = new(JobGaugeKind.Warrior, 1, null) { Warrior = new(60) },
+                ExecutionHistory = new ExecutionHistory(new[] { recentInfuriate })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingChaosGcd, gcdKey, 1).Outcome);
+
+            var landedChaosGcd = pendingChaosGcd with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 30_000, 1),
+                    new StatusSnapshot(1, WarriorJobFacts.NascentChaosStatus, 1, 30_000, 1)
+                }
+            };
+            var innerChaos = rotation.Resolve(landedChaosGcd, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, innerChaos.Outcome);
+            Assert.Equal(WarriorActions.InnerChaos.Key, innerChaos.Intent.ActionKey);
+
+            // 4. 死斗自保防抖：刚提交死斗且状态未落地前阻断重复自保。
+            var recentHolmgang = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 3,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = WarriorActions.Holmgang.Key,
+                ActualId = WarriorActions.Holmgang.CanonicalId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var criticalHolmgang = BuildFrame(catalog, hp: 10, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AutoMitigationEnabled = true,
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is 43 or 40 or 7531 or 44
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false)),
+                ExecutionHistory = new ExecutionHistory(new[] { recentHolmgang })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(criticalHolmgang, ogcdKey, 1).Outcome);
+
+            // 5. 摆脱不得剥离刚提交尚未落地的原初的血气/复仇/战栗。
+            var shakeOnlyStates = BuildActionStates(catalog, entry =>
+                entry.CanonicalId == WarriorActions.Shake.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false));
+            var raidRequest = new MitigationRequest(Enemy, 1_000, 2_500);
+            foreach (var mitAction in new[] { WarriorActions.Intuition, WarriorActions.Vengeance, WarriorActions.Thrill })
+            {
+                var recentSelfMit = default(ExecutionHistoryEntry) with
+                {
+                    Sequence = 4,
+                    ActorObjectId = 1,
+                    TargetObjectId = 1,
+                    ActionKey = mitAction.Key,
+                    ActualId = mitAction.CanonicalId,
+                    OccurredAtMs = 500,
+                    State = ExecutionHistoryState.Submitted
+                };
+                var shakeGuardFrame = baseFrame with
+                {
+                    ActionStates = shakeOnlyStates,
+                    ExecutionHistory = new ExecutionHistory(new[] { recentSelfMit })
+                };
+                Assert.Null(rotation.ResolveMitigation(shakeGuardFrame, raidRequest, 1));
+            }
+
             return true;
         });
     }

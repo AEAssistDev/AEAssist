@@ -19,7 +19,8 @@ internal readonly ref struct WhiteMageContext
         bool delayCaress,
         bool esuna,
         bool allowLilyForDamage,
-        bool dungeonSaveBurst)
+        bool dungeonSaveBurst,
+        bool potion = false)
     {
         Healing = healing;
         Frame = frame;
@@ -33,6 +34,7 @@ internal readonly ref struct WhiteMageContext
         Esuna = esuna;
         AllowLilyForDamage = allowLilyForDamage;
         DungeonSaveBurst = dungeonSaveBurst;
+        Potion = potion;
     }
 
     public WhiteMageHealing Healing { get; }
@@ -47,4 +49,5 @@ internal readonly ref struct WhiteMageContext
     public bool Esuna { get; }
     public bool AllowLilyForDamage { get; }
     public bool DungeonSaveBurst { get; }
+    public bool Potion { get; }
 }

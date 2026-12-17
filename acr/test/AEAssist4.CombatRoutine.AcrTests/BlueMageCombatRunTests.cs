@@ -294,6 +294,34 @@ public sealed class BlueMageCombatRunTests
         frozen.Update?.Invoke(pullFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Pull:blue-mage-pull"](pullFrame, emptyResolverCtx).Outcome);
 
+        // 1b. 开怪准备窗 Fallback：PullWindowOpen = true 且 PrePullOpenMs 非 > 0 时，跳过 PickPrecombatGcd 直接放行起手攻击。
+        var outOfCombatDummy = new EntitySnapshot[]
+        {
+            new(Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(3f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, false, 100_000, 100_000, 0, 0, null, IsDummy: true)
+        };
+        var precombatIdleFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: false,
+            canSubmitGcd: true, canSubmitOgcd: false, entities: outOfCombatDummy);
+        frozen.Update?.Invoke(precombatIdleFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blue-mage-gcd"](precombatIdleFrame, emptyResolverCtx).Outcome);
+
+        var activeCountdownFrame = precombatIdleFrame with
+        {
+            Encounter = precombatIdleFrame.Encounter with { CountdownRemainingMs = 100 },
+            ExecutionWindow = precombatIdleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+        };
+        frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:blue-mage-gcd"](activeCountdownFrame, emptyResolverCtx).Outcome);
+
+        var pullWindowFrame = precombatIdleFrame with
+        {
+            ExecutionWindow = precombatIdleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+        };
+        frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
+        var pullWindowGcd = frozen.ResolverHandlers["Gcd:blue-mage-gcd"](pullWindowFrame, emptyResolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, pullWindowGcd.Outcome);
+        Assert.Contains(pullWindowGcd.Intent.ActionKey.Value, new[] { "whistle", "bristle", "breath-of-magic", "moon-flute", "sonic-boom" });
+
         // 2. P-06 / P-13: 移动且近战可打瞬发哥布林乱拳时，oGCD（含复唱期前瞻）不应恐慌抢交即刻咏唱；超近战距且无瞬发 GCD 时由 Always 空闲通道触发即刻。
         var movingMeleeOgcdFrame = BuildResolverFrame(frozen.ActionCatalog, inCombat: true,
             canSubmitGcd: false, canSubmitOgcd: true, moving: true, distanceYalms: 2f,
@@ -672,6 +700,175 @@ public sealed class BlueMageCombatRunTests
         Assert.Equal(576, goblinWorld.TotalPotency, 1);
     }
 
+    [Fact]
+    public void PotionSettingIsOptInAndConsumesIntelligencePotionInMoonFluteWithWeaveRoom()
+    {
+        var defaultWorld = CreateBlueMageWorld(80);
+        defaultWorld.Declare(SimulatedPotions.Intelligence);
+        defaultWorld.SetPotionItemId(SimulatedPotions.IntelligencePotionItemId);
+        var defaultRun = Run(defaultWorld, 20_000, potion: false);
+        Assert.DoesNotContain(defaultRun, static a => a.ActualId == SimulatedPotions.IntelligencePotionItemId);
+
+        var enabledWorld = CreateBlueMageWorld(80);
+        enabledWorld.Declare(SimulatedPotions.Intelligence);
+        enabledWorld.SetPotionItemId(SimulatedPotions.IntelligencePotionItemId);
+        var enabledRun = Run(enabledWorld, 20_000, potion: true);
+        Assert.Equal(1, enabledRun.Count(static a => a.ActualId == SimulatedPotions.IntelligencePotionItemId));
+        Assert.True(enabledWorld.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)enabledWorld.Player.ObjectId, out _));
+
+        // Direct weave-room check on loaded oGCD resolver: 600ms remaining blocks potion, 1200ms allows it.
+        var builtDir = BuiltPackageDirectory();
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(builtDir, PackageAssembly));
+        var packageType = asm.GetTypes().Single(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var frozen = package.CreateRotation(info.RotationId).Freeze();
+        var ogcdKey = frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
+        var ogcdHandler = frozen.ResolverHandlers[ogcdKey];
+
+        var sim = CreateBlueMageWorld(80);
+        sim.Declare(SimulatedPotions.Intelligence);
+        sim.SetPotionItemId(SimulatedPotions.IntelligencePotionItemId);
+        sim.SetEncounter(sim.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        sim.SetStatuses([new StatusSnapshot(sim.Player.ObjectId, WaxingNocturneStatus, sim.Player.ObjectId, 14_000, 1)]);
+        var publisher = new CombatFramePublisher(sim, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true),
+        });
+
+        ResolverResult tightResult = ResolverResult.NoDecision;
+        ResolverResult openResult = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var openWindow = new ExecutionWindow(
+                GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 1_200, GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
+                WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
+                ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
+                RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
+                CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false);
+            var tightWindow = openWindow with { GcdRemainingMs = 600 };
+            tightResult = ogcdHandler(frame with { ExecutionWindow = tightWindow }, potionCtx);
+            openResult = ogcdHandler(frame with { ExecutionWindow = openWindow }, potionCtx);
+        }));
+
+        Assert.NotEqual("potion", tightResult.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, openResult.Outcome);
+        Assert.Equal("potion", openResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SurpanakhaPhantomFlurryAndSwiftcastPendingGuardsPreventInterruptions()
+    {
+        var builtDir = BuiltPackageDirectory();
+        var asm = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(builtDir, PackageAssembly));
+        var packageType = asm.GetTypes().Single(static t => typeof(IRoutinePackage).IsAssignableFrom(t) && !t.IsAbstract && !t.IsInterface);
+        var package = (IRoutinePackage)Activator.CreateInstance(packageType)!;
+        var info = Assert.Single(package.GetRotations());
+        var frozen = package.CreateRotation(info.RotationId).Freeze();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var ogcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+        var emptyCtx = new ResolverContext(1, default);
+
+        var sim = CreateBlueMageWorld(80);
+        sim.SetEncounter(sim.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+        var publisher = new CombatFramePublisher(sim, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        var openWindow = new ExecutionWindow(
+            GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 0, GcdQueueOpenMs: 500,
+            AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
+            WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
+            ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
+            RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
+            CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false);
+
+        // 1. Surpanakha recently submitted before SurpanakhaFuryStatus lands (on 1s recast) -> holds oGCD & GCD against Swiftcast/filler.
+        ResolverResult ogcdUnderSurpanakha = ResolverResult.NoDecision;
+        ResolverResult gcdUnderSurpanakha = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var states = frame.ActionStates.ToArray();
+            for (var i = 0; i < states.Length; i++)
+            {
+                if (states[i].ActionKey.Value == "surpanakha")
+                    states[i] = states[i] with { IsUsable = false, IsOffCooldown = false, CurrentCharges = 3, MaximumCharges = 4, CooldownRemainingMs = 500 };
+            }
+            var surpFrame = frame with
+            {
+                ExecutionWindow = openWindow,
+                ActionStates = states,
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new(1, 1), null, new("surpanakha"), SurpanakhaId,
+                        sim.Player.ObjectId, sim.Player.ObjectId, null, frame.Header.SampledAtMs - 200,
+                        ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            ogcdUnderSurpanakha = ogcdHandler(surpFrame, emptyCtx);
+            gcdUnderSurpanakha = gcdHandler(surpFrame, emptyCtx);
+        }));
+        Assert.Equal(ResolverOutcome.StopLane, ogcdUnderSurpanakha.Outcome);
+        Assert.Equal(ResolverOutcome.NoDecision, gcdUnderSurpanakha.Outcome);
+
+        // 2. Phantom Flurry starting -> ChannelGuard stops both GCD and oGCD lanes.
+        ResolverResult gcdUnderPhantom = ResolverResult.NoDecision;
+        ResolverResult ogcdUnderPhantom = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var phantomFrame = frame with
+            {
+                ExecutionWindow = openWindow,
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(2, new(1, 2), null, new("phantom-flurry"), 23288u,
+                        sim.Player.ObjectId, sim.Player.ObjectId, null, frame.Header.SampledAtMs - 200,
+                        ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            gcdUnderPhantom = gcdHandler(phantomFrame, emptyCtx);
+            ogcdUnderPhantom = ogcdHandler(phantomFrame, emptyCtx);
+        }));
+        Assert.Equal(ResolverOutcome.StopLane, gcdUnderPhantom.Outcome);
+        Assert.Equal(ResolverOutcome.StopLane, ogcdUnderPhantom.Outcome);
+
+        // 3. Swiftcast recently submitted before SwiftcastStatus lands -> holds Goblin Punch (moving) and Sonic Boom (stationary).
+        ResolverResult movingGcdUnderSwift = ResolverResult.NoDecision;
+        ResolverResult stationaryGcdUnderSwift = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var swiftHistory = new ExecutionHistory(new[]
+            {
+                new ExecutionHistoryEntry(3, new(1, 3), null, new("swiftcast"), 7561u,
+                    sim.Player.ObjectId, sim.Player.ObjectId, null, frame.Header.SampledAtMs - 200,
+                    ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+            });
+            var states = frame.ActionStates.ToArray();
+            for (var i = 0; i < states.Length; i++)
+            {
+                var k = states[i].ActionKey.Value;
+                if (k is not ("goblin-punch" or "sonic-boom" or "water-cannon"))
+                    states[i] = states[i] with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 };
+            }
+            var baseSwiftFrame = frame with
+            {
+                ExecutionWindow = openWindow,
+                ActionStates = states,
+                ExecutionHistory = swiftHistory
+            };
+            stationaryGcdUnderSwift = gcdHandler(baseSwiftFrame, emptyCtx);
+            var movingSwiftFrame = baseSwiftFrame with { Player = baseSwiftFrame.Player with { IsMoving = true } };
+            movingGcdUnderSwift = gcdHandler(movingSwiftFrame, emptyCtx);
+        }));
+        Assert.NotEqual("sonic-boom", stationaryGcdUnderSwift.Intent.ActionKey.Value);
+        Assert.NotEqual("goblin-punch", movingGcdUnderSwift.Intent.ActionKey.Value);
+    }
+
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
     {
         public CombatFrameHeader Header => inner.Header;
@@ -737,7 +934,8 @@ public sealed class BlueMageCombatRunTests
         bool heal = true,
         bool burstEnabled = true,
         bool aoeEnabled = true,
-        ICombatTimeline? timeline = null) =>
+        ICombatTimeline? timeline = null,
+        bool potion = false) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             combat.IsBurstEnabled = burstEnabled;
@@ -754,14 +952,15 @@ public sealed class BlueMageCombatRunTests
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts, attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        }, timeline);
+        }, timeline, potion);
 
     private static T InRotation<T>(
         SimulatedCombatWorld world,
         bool mitigate,
         bool heal,
         Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run,
-        ICombatTimeline? timeline = null)
+        ICombatTimeline? timeline = null,
+        bool potion = false)
     {
         var builtDir = BuiltPackageDirectory();
         using var directory = new TemporaryDirectory();
@@ -798,6 +997,7 @@ public sealed class BlueMageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             if (!heal)
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            Assert.True(ui.SetControl("potion", SettingValue.FromBool(potion)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

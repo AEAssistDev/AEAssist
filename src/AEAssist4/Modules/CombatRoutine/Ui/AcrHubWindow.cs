@@ -39,7 +39,9 @@ internal sealed class AcrHubWindow
     private bool _hotkeyPageSeen;
     private int _lastHotkeyPageFrame = -1;
     private bool _previewPillOn = true;
+    private bool _customCatalogLoaded;
     private PackageSessionKey _customCatalogSessionKey;
+    private RotationIdentity? _customCatalogRotationIdentity;
     private IReadOnlyList<JobActionInfo> _customJobActions = [];
     private string _customActionSearch = string.Empty;
     private string? _customFilteredQuery;
@@ -130,7 +132,9 @@ internal sealed class AcrHubWindow
         _hotkeyPageSeen = false;
         _lastHotkeyPageFrame = -1;
         _hotkeyCapture?.Cancel();
+        _customCatalogLoaded = false;
         _customCatalogSessionKey = default;
+        _customCatalogRotationIdentity = null;
         _customJobActions = [];
         _customActionSearch = string.Empty;
         _customFilteredQuery = null;
@@ -639,10 +643,17 @@ internal sealed class AcrHubWindow
 
     private void EnsureCustomJobActions(IRotationUiSession session, LoadedRotation? rotation)
     {
-        if (_customCatalogSessionKey == session.SessionKey && (_customJobActions.Count > 0 || rotation is null))
+        var rotationIdentity = rotation?.Identity;
+        if (_customCatalogLoaded
+            && _customCatalogSessionKey == session.SessionKey
+            && _customCatalogRotationIdentity == rotationIdentity)
+        {
             return;
+        }
 
+        _customCatalogLoaded = true;
         _customCatalogSessionKey = session.SessionKey;
+        _customCatalogRotationIdentity = rotationIdentity;
         _customJobActions = CustomHotkeyActionCatalog.GetActionsForRotation(
             rotation?.SupportedJobs ?? [],
             session.Catalog,

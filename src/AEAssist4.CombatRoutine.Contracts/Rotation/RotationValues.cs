@@ -213,9 +213,11 @@ public enum WeaveTiming : byte
 public enum ConfirmPolicy : byte
 {
     /// <summary>等待服务器回包确认（默认；缺少证据按超时/拒绝处理）。</summary>
-    AwaitServer,
+    AwaitServer = 0,
     /// <summary>不等服务器：提交成功当帧即算确认（极特殊 oGCD；由作者显式声明）。</summary>
-    FireAndForget
+    FireAndForget = 1,
+    /// <summary>客户端接受请求即确认（无需等待服务器 ActionEffect；如宠物指令等）。</summary>
+    LocalDispatch = 2
 }
 
 /// <summary>提交动作的意图值。</summary>
@@ -323,6 +325,8 @@ public readonly record struct ExecutionWindow(
     /// <summary>GCD 空闲、无在途动作且没有倒计时限制时，可提交显式声明的能力技。</summary>
     public bool CanSubmitIdleOgcd => OgcdQueueOpen && !ClosedForCycle && GcdRemainingMs == 0
         && SubmittedReservations == 0 && PrePullOpenMs is not > 0;
+    /// <summary>当前是否处于开怪准备窗口。</summary>
+    public bool PullWindowOpen { get; init; }
 }
 
 // ─────────────────────────── 动作执行与结果 ───────────────────────────
@@ -381,6 +385,18 @@ public readonly record struct ActionAttempt(
 
     /// <summary>提交时刻毫秒（帧时间轴），用于判定 GCD 预留在途时长。</summary>
     public long SubmittedAtMs { get; init; }
+
+    /// <summary>该次尝试的确认策略。</summary>
+    public ConfirmPolicy ConfirmPolicy { get; init; } = ConfirmPolicy.AwaitServer;
+
+    /// <summary>是否已收到客户端分发确认（RequestAccepted）。</summary>
+    public bool IsLocallyDispatched { get; init; }
+
+    /// <summary>收到客户端分发确认的战斗毫秒时刻。</summary>
+    public long LocallyDispatchedAtMs { get; init; }
+
+    /// <summary>提交时冻结的预计咏唱时长（毫秒；0 表示瞬发动作）。</summary>
+    public long ExpectedCastTimeMs { get; init; }
 }
 
 /// <summary>动作执行错误码。</summary>

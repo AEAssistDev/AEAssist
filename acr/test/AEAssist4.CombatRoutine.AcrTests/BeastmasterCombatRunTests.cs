@@ -557,6 +557,102 @@ public sealed class BeastmasterCombatRunTests
             AEAssist4.Framework.MemApi.ResolvedActionTarget.ForObjectId(techWorld.Player.ObjectId)).Succeeded);
     }
 
+    [Fact]
+    public void PotionSettingIsOptInAndConsumesStrengthPotionWithWeaveRoom()
+    {
+        var defaultWorld = World(50);
+        defaultWorld.Declare(SimulatedPotions.Strength);
+        defaultWorld.SetPotionItemId(SimulatedPotions.StrengthPotionItemId);
+        defaultWorld.SetEncounter(defaultWorld.Encounter with { InCombat = true, CombatElapsedMs = 8_000 });
+        var defaultRun = Run(defaultWorld, 15_000, ("potion", false));
+        Assert.DoesNotContain(defaultRun, static a => a.ActualId == SimulatedPotions.StrengthPotionItemId);
+
+        var enabledWorld = World(50);
+        enabledWorld.Declare(SimulatedPotions.Strength);
+        enabledWorld.SetPotionItemId(SimulatedPotions.StrengthPotionItemId);
+        enabledWorld.SetEncounter(enabledWorld.Encounter with { InCombat = true, CombatElapsedMs = 8_000 });
+        var enabledRun = Run(enabledWorld, 15_000, ("potion", true));
+        Assert.Equal(1, enabledRun.Count(static a => a.ActualId == SimulatedPotions.StrengthPotionItemId));
+        Assert.True(enabledWorld.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)enabledWorld.Player.ObjectId, out _));
+
+        // Direct weave-room check on loaded oGCD resolver: 600ms remaining blocks potion, 1200ms allows it.
+        var (_, _, frozen, _) = LoadPackageAndExport();
+        var ogcdKey = frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
+        var ogcdHandler = frozen.ResolverHandlers[ogcdKey];
+
+        var sim = World(50);
+        sim.Declare(SimulatedPotions.Strength);
+        sim.SetPotionItemId(SimulatedPotions.StrengthPotionItemId);
+        sim.SetEncounter(sim.Encounter with { InCombat = true, CombatElapsedMs = 8_000 });
+        var publisher = new CombatFramePublisher(sim, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+
+        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true),
+        });
+
+        ResolverResult tightResult = ResolverResult.NoDecision;
+        ResolverResult openResult = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var openWindow = new ExecutionWindow(
+                GcdCycle: 1, GcdDurationMs: 2_500, GcdRemainingMs: 1_200, GcdQueueOpenMs: 500,
+                AnimationLockRemainingMs: 0, EstimatedLatencyMs: 0, SafetyMarginMs: 0,
+                WeaveLockBudgetMs: 600, WeavesThatFit: 2, AllowedWeaves: 2,
+                ConfirmedWeaveCount: 0, SubmittedWeaveReservations: 0, SubmittedReservations: 0,
+                RemainingWeaveCapacity: 2, CanSubmitGcd: true, OgcdQueueOpen: true,
+                CanSubmitOgcd: true, SecondHalfOpen: false, ClosedForCycle: false);
+            var tightWindow = openWindow with { GcdRemainingMs = 600 };
+            tightResult = ogcdHandler(frame with { ExecutionWindow = tightWindow }, potionCtx);
+            openResult = ogcdHandler(frame with { ExecutionWindow = openWindow }, potionCtx);
+        }));
+
+        Assert.NotEqual("potion", tightResult.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, openResult.Outcome);
+        Assert.Equal("potion", openResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SignatureMoveAndBorrowPendingGuardsHoldAxesAndSmashUntilStatusesLand()
+    {
+        var (_, _, frozen, _) = LoadPackageAndExport();
+        var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // 1. SignatureMove recently submitted before affinity lands -> InstinctualAxeRule stops lane so stale affinity is not used.
+        var sigFrame = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(150, 0, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0)) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[]
+            {
+                new ExecutionHistoryEntry(1, new(1, 1), null, new("signature-move"), SignatureMoveId,
+                    1, Enemy, null, 4_800, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+            })
+        };
+        frozen.Update?.Invoke(sigFrame, lifecycleCtx);
+        var sigGcd = gcdHandler(sigFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.StopLane, sigGcd.Outcome);
+
+        // 2. Borrow recently submitted before Instinct status lands -> holds SmashRule so BeastTech is not skipped.
+        var borrowFrame = BuildScenarioFrame(
+            frozen.ActionCatalog,
+            new BeastmasterGauge(0, 0, 0, 1, 0, BeastmasterAffinity.None, 0, 0, 0)) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[]
+            {
+                new ExecutionHistoryEntry(2, new(1, 2), null, new("borrow"), BorrowId,
+                    1, 1, null, 4_800, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+            })
+        };
+        frozen.Update?.Invoke(borrowFrame, lifecycleCtx);
+        var borrowGcd = gcdHandler(borrowFrame, resolverCtx);
+        Assert.NotEqual("smash", borrowGcd.Intent.ActionKey.Value);
+    }
+
     private static string PackageSourceDir =>
         Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", PackageFolder);
 

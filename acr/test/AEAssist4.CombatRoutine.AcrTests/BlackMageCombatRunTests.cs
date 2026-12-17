@@ -313,6 +313,180 @@ public sealed class BlackMageCombatRunTests
         Assert.Equal("paradox", decision.Intent.ActionKey.Value);
     }
 
+    [Fact]
+    public void BlizzardIVAndFreezeDelayedHeartsAndMpDoNotDoubleCastAfterSlidecastOrInstant()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // 1. UI3 Blizzard IV slidecast finishes (400ms -> not casting), both UH and MP delayed -> no 2nd Blizzard IV; leaves via Fire III.
+        var castingB4 = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 3, 0, 0, 0, 12_000, false, true, false, true),
+            mp: 200, inCombat: true, nowMs: 5_000, canSubmitGcd: false);
+        castingB4 = castingB4 with
+        {
+            Player = castingB4.Player with { IsCasting = true, CastActionId = 3576u, CastRemainingMs = 400 }
+        };
+        frozen.Update?.Invoke(castingB4, lifecycleCtx);
+
+        var delayedAfterB4 = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 3, 0, 0, 0, 11_500, false, true, false, true),
+            mp: 200, inCombat: true, nowMs: 5_450, canSubmitGcd: true);
+        frozen.Update?.Invoke(delayedAfterB4, lifecycleCtx);
+        var afterB4 = frozen.ResolverHandlers["Gcd:blackmage-gcd"](delayedAfterB4, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, afterB4.Outcome);
+        Assert.Equal("fire-iii", afterB4.Intent.ActionKey.Value);
+
+        // 2. UI3 AoE Freeze ActionEffect lands with delayed UH=0 and MP=200 -> no 2nd Freeze; Transpose AoE fires on oGCD.
+        var aoePack = BuildHostilePack(3, inCombat: true);
+        var freezeEffectFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 3, 0, 0, 0, 11_500, false, true, false, true),
+            mp: 200, inCombat: true, nowMs: 8_000, canSubmitGcd: true, canSubmitOgcd: true, entities: aoePack);
+        freezeEffectFrame = freezeEffectFrame with
+        {
+            Events = new CombatEventBatch(7_900, 8_000, new EventLoss(EventLossKind.Complete, null),
+                new[] { new CombatEvent(CombatEventKind.ActionEffect, 1, 159u, 8_000, 0, 1, 7) })
+        };
+        frozen.Update?.Invoke(freezeEffectFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:blackmage-gcd"](freezeEffectFrame, resolverCtx), "freeze");
+        var transposeAoe = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](freezeEffectFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transposeAoe.Outcome);
+        Assert.Equal("transpose", transposeAoe.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void CancelledBlizzardIVDoesNotSetIceMpOrHeartsPending()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var castingB4 = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 3, 0, 0, 0, 12_000, false, true, false, true),
+            mp: 200, inCombat: true, nowMs: 5_000, canSubmitGcd: false);
+        castingB4 = castingB4 with
+        {
+            Player = castingB4.Player with { IsCasting = true, CastActionId = 3576u, CastRemainingMs = 400 }
+        };
+        frozen.Update?.Invoke(castingB4, lifecycleCtx);
+
+        var cancelledFrame = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 3, 0, 0, 0, 11_600, false, true, false, true),
+            mp: 200, inCombat: true, nowMs: 5_300, canSubmitGcd: true);
+        cancelledFrame = cancelledFrame with
+        {
+            Events = new CombatEventBatch(5_000, 5_300, new EventLoss(EventLossKind.Complete, null),
+                new[] { new CombatEvent(CombatEventKind.CastCancelled, 1, 3576u, 5_250, 0, 2) })
+        };
+        frozen.Update?.Invoke(cancelledFrame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](cancelledFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("blizzard-iv", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void LowLevelIceMpSpellsAndElementTransitionsDoNotDoubleCastBeforeUpdate()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // 1. Lv20 UI1 Blizzard finishes at 7500 MP -> EffectiveIceMp = 10000 -> no 2nd Blizzard, Transpose fires on oGCD.
+        var castingBlizz = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 12_000, false, true, false, true),
+            mp: 7_500, inCombat: true, nowMs: 5_000, canSubmitGcd: false, level: 20);
+        castingBlizz = castingBlizz with
+        {
+            Player = castingBlizz.Player with { IsCasting = true, CastActionId = 142u, CastRemainingMs = 300 }
+        };
+        frozen.Update?.Invoke(castingBlizz, lifecycleCtx);
+
+        var delayedBlizz = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 11_600, false, true, false, true),
+            mp: 7_500, inCombat: true, nowMs: 5_350, canSubmitGcd: true, canSubmitOgcd: true, level: 20);
+        frozen.Update?.Invoke(delayedBlizz, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:blackmage-gcd"](delayedBlizz, resolverCtx), "blizzard");
+        var transposeLow = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](delayedBlizz, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, transposeLow.Outcome);
+        Assert.Equal("transpose", transposeLow.Intent.ActionKey.Value);
+
+        // 2. Lv20 AoE UI1 Blizzard II finishes at 7500 MP -> no 2nd Blizzard II.
+        var aoePack = BuildHostilePack(3, inCombat: true);
+        var castingB2 = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 12_000, false, true, false, true),
+            mp: 7_500, inCombat: true, nowMs: 8_000, canSubmitGcd: false, entities: aoePack, level: 20);
+        castingB2 = castingB2 with
+        {
+            Player = castingB2.Player with { IsCasting = true, CastActionId = 25793u, CastRemainingMs = 300 }
+        };
+        frozen.Update?.Invoke(castingB2, lifecycleCtx);
+
+        var delayedB2 = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 1, 0, 0, 0, 11_600, false, true, false, true),
+            mp: 7_500, inCombat: true, nowMs: 8_350, canSubmitGcd: true, entities: aoePack, level: 20);
+        frozen.Update?.Invoke(delayedB2, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:blackmage-gcd"](delayedB2, resolverCtx), "blizzard-ii");
+
+        // 3. AF3 Blizzard III slidecast completes while gauge still shows AF3 -> does not start a 2nd Blizzard III.
+        var castingB3 = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 0, 3, 0, 0, 10_000, false, false, true, true),
+            mp: 0, inCombat: true, nowMs: 12_000, canSubmitGcd: false);
+        castingB3 = castingB3 with
+        {
+            Player = castingB3.Player with { IsCasting = true, CastActionId = 154u, CastRemainingMs = 300 }
+        };
+        frozen.Update?.Invoke(castingB3, lifecycleCtx);
+
+        var delayedB3 = BuildResolverFrame(frozen.ActionCatalog,
+            new BlackMageGauge(0, 0, 3, 0, 0, 9_600, false, false, true, true),
+            mp: 0, inCombat: true, nowMs: 12_350, canSubmitGcd: true);
+        frozen.Update?.Invoke(delayedB3, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:blackmage-gcd"](delayedB3, resolverCtx), "blizzard-iii");
+    }
+
+    [Fact]
+    public void TriplecastSwiftcastMutualAndLeyLinesTwoChargeDebounceWork()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var afGauge = new BlackMageGauge(3, 0, 3, 0, 0, 15_000, false, false, true, true);
+
+        // 1. Two-charge Ley Lines recently submitted -> does not double-cast Ley Lines before status lands.
+        var llHistory = new ExecutionHistoryEntry(
+            1, new(1, 1), null, new("ley-lines"), 3573u, 1, 1, null, 4_700,
+            ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+        var llFrame = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 8_000, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => s.ActionKey.Value == "ley-lines"
+                ? s with { CurrentCharges = 2, MaximumCharges = 2 }
+                : s) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { llHistory })
+        };
+        frozen.Update?.Invoke(llFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](llFrame, resolverCtx), "ley-lines");
+
+        // 2. Triplecast recently submitted -> blocks both Triplecast (2nd charge) and Swiftcast while moving.
+        var tripleHistory = new ExecutionHistoryEntry(
+            2, new(1, 2), null, new("triplecast"), 7421u, 1, 1, null, 4_700,
+            ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+        var moveFrame = BuildResolverFrame(frozen.ActionCatalog, afGauge, mp: 8_000, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true, moving: true,
+            actionOverride: s => s.ActionKey.Value == "triplecast"
+                ? s with { CurrentCharges = 2, MaximumCharges = 2 }
+                : s) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { tripleHistory })
+        };
+        frozen.Update?.Invoke(moveFrame, lifecycleCtx);
+        var moveOgcd = frozen.ResolverHandlers["Ogcd:blackmage-ogcd"](moveFrame, resolverCtx);
+        AssertNotAction(moveOgcd, "triplecast");
+        AssertNotAction(moveOgcd, "swiftcast");
+    }
+
     [Theory]
     [InlineData(6400u, "xenoglossy")]
     [InlineData(800u, "despair")]
@@ -711,6 +885,128 @@ public sealed class BlackMageCombatRunTests
         var decision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](frame, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
         Assert.Equal("fire-iv", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PullWindowOpenWithoutCountdownPullUnblocksOpeningAttack()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["countdown-pull"] = SettingValue.FromBool(false)
+        });
+        var emptyGauge = new BlackMageGauge(0, 0, 0, 0, 0, 0, false, false, false, false);
+        var dummy = new EntitySnapshot[]
+        {
+            new(7, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, false, 10_000_000, 10_000_000, 0, 0, null, IsDummy: true)
+        };
+        var gcd = frozen.ResolverHandlers["Gcd:blackmage-gcd"];
+
+        var idleFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, mp: 10_000, inCombat: false, targetInCombat: false, entities: dummy);
+        frozen.Update?.Invoke(idleFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
+
+        var activeCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+        };
+        frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
+
+        var pullWindowFrame = idleFrame with
+        {
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+        };
+        frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
+        var decision = gcd(pullWindowFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("fire-iii", decision.Intent.ActionKey.Value);
+
+        var zeroCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+        };
+        frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
+        var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
+        Assert.Equal("fire-iii", zeroDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SoloDummyPolyglotBurstHandlesHighEndPartyBurstWindowAndCasualOwnBurst()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new BlackMageGauge(2, 0, 3, 0, 0, 20_000, false, false, true, true);
+        var dummy = new EntitySnapshot[]
+        {
+            new(7, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 10_000_000, 10_000_000, 0, 0, null, IsDummy: true)
+        };
+        var soloParty = new PartyMemberSnapshot[]
+        {
+            new(1, 1, JobId.BlackMage, 100, 100_000, 100_000, 10_000, 10_000, false)
+        };
+        static ActionStateSnapshot AmpOnCooldown(ActionStateSnapshot state) =>
+            state.ActionKey.Value == "amplifier"
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 120_000, CooldownRemainingMs = 60_000 }
+                : state;
+
+        // 1. 高难单人木桩（HighEnd 模式与 7.0 木桩讨伐战 1191）：由 PartyBurstWindow 在双数分钟窗口放行通晓，非爆发窗口保持留层。
+        var highEndBase = BuildResolverFrame(frozen.ActionCatalog, gauge, mp: 8_000, inCombat: true,
+            combatElapsedMs: 12_000, entities: dummy, actionOverride: AmpOnCooldown) with
+        {
+            Party = soloParty
+        };
+        var highEndInBurst = highEndBase with
+        {
+            Encounter = highEndBase.Encounter with { DutyMode = CombatDutyMode.HighEnd }
+        };
+        frozen.Update?.Invoke(highEndInBurst, lifecycleCtx);
+        Assert.Equal("xenoglossy", frozen.ResolverHandlers["Gcd:blackmage-gcd"](highEndInBurst, resolverCtx).Intent.ActionKey.Value);
+
+        var stoneSkySeaInBurst = highEndBase with
+        {
+            Header = highEndBase.Header with { TerritoryId = 1191 },
+            Encounter = highEndBase.Encounter with { DutyMode = CombatDutyMode.Auto }
+        };
+        frozen.Update?.Invoke(stoneSkySeaInBurst, lifecycleCtx);
+        Assert.Equal("xenoglossy", frozen.ResolverHandlers["Gcd:blackmage-gcd"](stoneSkySeaInBurst, resolverCtx).Intent.ActionKey.Value);
+
+        var highEndOutBurst = highEndInBurst with
+        {
+            Encounter = highEndInBurst.Encounter with { CombatElapsedMs = 60_000 }
+        };
+        frozen.Update?.Invoke(highEndOutBurst, lifecycleCtx);
+        Assert.Equal("fire-iv", frozen.ResolverHandlers["Gcd:blackmage-gcd"](highEndOutBurst, resolverCtx).Intent.ActionKey.Value);
+
+        // 2. 日常单人木桩：无团辅队友且非高难时，开场与黑魔纹内倾泻通晓，窗外保留。
+        var casualOpening = highEndInBurst with
+        {
+            Encounter = highEndInBurst.Encounter with { IsHighEndDuty = false, CombatElapsedMs = 5_000 }
+        };
+        frozen.Update?.Invoke(casualOpening, lifecycleCtx);
+        Assert.Equal("xenoglossy", frozen.ResolverHandlers["Gcd:blackmage-gcd"](casualOpening, resolverCtx).Intent.ActionKey.Value);
+
+        var casualLeyLines = casualOpening with
+        {
+            Encounter = casualOpening.Encounter with { CombatElapsedMs = 45_000 },
+            Statuses = new StatusSnapshot[] { new(1, 737, 1, 20_000, 1) }
+        };
+        frozen.Update?.Invoke(casualLeyLines, lifecycleCtx);
+        Assert.Equal("xenoglossy", frozen.ResolverHandlers["Gcd:blackmage-gcd"](casualLeyLines, resolverCtx).Intent.ActionKey.Value);
+
+        var casualOutsideBurst = casualOpening with
+        {
+            Encounter = casualOpening.Encounter with { CombatElapsedMs = 60_000 }
+        };
+        frozen.Update?.Invoke(casualOutsideBurst, lifecycleCtx);
+        Assert.Equal("fire-iv", frozen.ResolverHandlers["Gcd:blackmage-gcd"](casualOutsideBurst, resolverCtx).Intent.ActionKey.Value);
     }
 
     [Fact]
@@ -1299,7 +1595,9 @@ public sealed class BlackMageCombatRunTests
         Assert.Contains("mut.countdown_pull.on", dungeon.MutationKeys);
         Assert.Contains("mut.auto_umbral_soul.on", dungeon.MutationKeys);
         Assert.Contains("mut.dungeon_save_burst.on", dungeon.MutationKeys);
+        Assert.Contains("mut.potion.off", dungeon.MutationKeys);
         Assert.True(mutations["mut.dungeon_save_burst.on"].Value.Bool);
+        Assert.False(mutations["mut.potion.off"].Value.Bool);
 
         // 验证对应高难预设（dungeon-save-burst = false）时，残血小怪不再扣留魔泉与高震雷。
         var lifecycleCtx = new LifecycleContext(1, default);
@@ -1356,6 +1654,22 @@ public sealed class BlackMageCombatRunTests
         frozen.Update?.Invoke(movingFrame, lifecycleCtx);
         var movingDecision = frozen.ResolverHandlers["Gcd:blackmage-gcd"](movingFrame, resolverCtx);
         AssertNotAction(movingDecision, "fire-iii");
+    }
+
+    [Fact]
+    public void PotionToggleUsesIntelligencePotionDuringBurstAndDefaultsOff()
+    {
+        var defaultAttempts = Run(100, enemyCount: 1, duration: 20_000, countdownMs: 4_000);
+        Assert.DoesNotContain(defaultAttempts, a => a.ActionKind == ActionKind.Potion);
+
+        var medicatedStatusLanded = false;
+        var potionAttempts = Run(100, enemyCount: 1, duration: 25_000, countdownMs: 4_000,
+            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            inspect: world => medicatedStatusLanded = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
+
+        Assert.Contains(potionAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
+        Assert.Contains(potionAttempts, a => a.ActualId == 3573);
+        Assert.True(medicatedStatusLanded);
     }
 
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
@@ -1541,7 +1855,7 @@ public sealed class BlackMageCombatRunTests
     private static ActionAttempt[] Run(byte level, int enemyCount, int duration, int? countdownMs = null,
         bool disableAoe = false, bool dutyTargeting = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null, TimelineSchedule? timeline = null,
-        bool startsOutOfCombat = false, bool proactiveAttack = false)
+        bool startsOutOfCombat = false, bool proactiveAttack = false, Action<IRotationUiSession>? configure = null)
     {
         var pack = JobCatalog.For(JobId.BlackMage)!;
         var world = new SimulatedCombatWorld();
@@ -1558,6 +1872,11 @@ public sealed class BlackMageCombatRunTests
         });
         var jobWorld = pack.World;
         world.DeclareRange(jobWorld.ActionsForLevel(level));
+        if (jobWorld.Potion is { } potion)
+        {
+            world.Declare(potion);
+            world.SetPotionItemId(potion.ActionId);
+        }
         world.DeclareDamageModifiers([.. jobWorld.DamageModifiers]);
         if (enemyCount > 0)
         {
@@ -1616,6 +1935,12 @@ public sealed class BlackMageCombatRunTests
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
             host.MockFramework.TriggerFrame();
+            if (configure is not null)
+            {
+                var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+                configure(ui);
+                ui.PublishFrame();
+            }
             combat.IsEnabled = true;
             if (proactiveAttack)
                 combat.IsProactiveAttackEnabled = true;

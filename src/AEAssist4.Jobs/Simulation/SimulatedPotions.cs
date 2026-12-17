@@ -14,8 +14,8 @@ public static class SimulatedPotions
     /// <summary>HQ 宝药复唱时长（毫秒，4 分 30 秒）。</summary>
     public const float PotionRecastMs = 270_000f;
 
-    /// <summary>喝药动画锁（毫秒）。</summary>
-    public const float PotionAnimationLockMs = 1_500f;
+    /// <summary>喝药动画锁（毫秒；按国服 7.58 FFLogs Enc 102 实测双插众数对齐 800ms 档）。</summary>
+    public const float PotionAnimationLockMs = 800f;
 
     /// <summary>「强化药」模拟增伤倍率。</summary>
     public const float MedicatedDamageMultiplier = 1.10f;

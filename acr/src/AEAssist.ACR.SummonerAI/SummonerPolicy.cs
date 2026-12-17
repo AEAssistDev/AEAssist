@@ -165,6 +165,9 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
 
     internal long TimelineNowMs(ICombatFrame frame) => _tracker.TimelineNowMs(frame);
 
+    internal bool IsAetherflowSpendPending(ICombatFrame frame, int currentStacks) =>
+        _tracker.IsAetherflowSpendPending(frame, currentStacks);
+
     internal bool IsTimelineBurstHeld(long nowMs, long fightRemainingMs)
     {
         if (!_timeline.HasBurstWindows || _timeline.IsBurstAllowed(nowMs))
@@ -178,6 +181,55 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         if (!IsTimelineBurstHeld(nowMs, fightRemainingMs))
             return rawSearingCd;
         return Math.Max(rawSearingCd, _timeline.NextAllowedBurstInMs(nowMs));
+    }
+
+    internal bool NoTargetBeforeProcExpires(long nowMs, long remainingMs, long gcdRemainingMs)
+    {
+        if (remainingMs <= 0)
+            return false;
+
+        var schedule = _timeline.HasFacts ? timelineSource?.Current : null;
+        if (schedule is null)
+            return false;
+
+        var nextGcdInMs = Math.Max(0L, gcdRemainingMs) + NormalRecastMs;
+        if (nextGcdInMs >= remainingMs)
+            return true;
+
+        var segments = schedule.Segments;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var seg = segments[i];
+            if ((seg.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable
+                    | TimelineWindowFlags.ActionLocked | TimelineWindowFlags.PlayerDead)) == 0)
+            {
+                continue;
+            }
+
+            if (seg.StartMs - nowMs <= nextGcdInMs && seg.EndMs - nowMs >= remainingMs - 500)
+                return true;
+        }
+
+        var targets = schedule.Targets;
+        if (targets.Count == 0)
+            return false;
+
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            if (target.SpawnMs - nowMs >= remainingMs || target.DespawnMs - nowMs <= nextGcdInMs)
+                continue;
+            var intervals = target.Targetable;
+            if (intervals.Count == 0)
+                return false;
+            for (var j = 0; j < intervals.Count; j++)
+            {
+                if (intervals[j].StartMs - nowMs < remainingMs - 500 && intervals[j].EndMs - nowMs > nextGcdInMs)
+                    return false;
+            }
+        }
+
+        return true;
     }
 
     internal DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)

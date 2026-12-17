@@ -55,7 +55,8 @@ internal readonly ref struct DancerGcdContext
     public bool IsCombatOrEngaged =>
         Frame.Encounter.InCombat == true
         || Frame.IsProactiveAttack
-        || FrameQuery.IsCurrentTargetInCombat(Frame);
+        || FrameQuery.IsCurrentTargetInCombat(Frame)
+        || (Frame.ExecutionWindow.PullWindowOpen && Frame.ExecutionWindow.PrePullOpenMs is not > 0);
 
     public bool AutoPartner => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPartner, true);
     public bool AutoPreDance => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPreDance, false);
@@ -73,7 +74,18 @@ internal readonly ref struct DancerGcdContext
     public bool InBurst =>
         Remaining(Frame, TechnicalFinishStatus) > NextGcdMs
         || Remaining(Frame, DevilmentStatus) > NextGcdMs
+        || IsDevilmentStarfallPending
         || Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > NextGcdMs;
+
+    public bool IsFlourishPending =>
+        Level >= FinishingMoveLevel
+        && FinishingMoveLeft <= NextGcdMs
+        && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Flourish.Key, TransitionGraceMs, FinishingMoveFollowUpIds);
+
+    public bool IsDevilmentStarfallPending =>
+        Level >= StarfallDanceLevel
+        && StarfallLeft <= NextGcdMs
+        && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Devilment.Key, TransitionGraceMs, StarfallFollowUpIds);
 
     public long TechCd => Policy.EffectiveTechnicalCooldown(TechnicalCooldown(Frame), NowMs, FightRemainingMs);
     public bool TargetInFinishRange => IsInFinishRange(Frame, in Target);
@@ -82,6 +94,7 @@ internal readonly ref struct DancerGcdContext
     public bool SaveDying => Policy.IsDyingDungeonPackOrBoss(Frame, in Target, SaveBurst, FightRemainingMs);
 
     public long ImprovisationLeft => Remaining(Frame, ImprovisationStatus);
+    public byte EffectiveFeathers => (byte)Math.Max(0, Gauge.Feathers - PendingSubmittedFeatherCost(Frame));
     public long StarfallLeft => Remaining(Frame, FlourishingStarfallStatus);
     public long TillanaLeft => Remaining(Frame, FlourishingFinishStatus);
     public long DawnLeft => DanceOfTheDawnRemaining(Frame);
@@ -139,6 +152,7 @@ internal readonly ref struct DancerOgcdContext
     public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.DungeonSaveBurst, true);
 
     public long ImprovisationLeft => Remaining(Frame, ImprovisationStatus);
+    public byte EffectiveFeathers => (byte)Math.Max(0, Gauge.Feathers - PendingSubmittedFeatherCost(Frame));
     public bool CanRunCombatTargetOgcd => HasTarget && (!AllowIdle || Frame.ExecutionWindow.CanSubmitOgcd);
     public long NowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Policy.Timeline.FightRemainingMs(NowMs);

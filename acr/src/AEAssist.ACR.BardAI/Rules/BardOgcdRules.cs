@@ -80,10 +80,11 @@ public static class BardOgcdRules
     // 1. 倒计时预拉期间禁止提交任何战歌、爆发或伤害能力技。
     private static ResolverResult PrePullGuard(in BardContext ctx) => ResolverResult.StopLane;
 
-    // 2. 爆发药：响应手动/时间轴爆发药触发，或在开启自动爆发药时对齐双团辅（或单开猛者）且受 2000ms 防重交保护。
+    // 2. 爆发药：响应手动/时间轴爆发药触发，或在开启自动爆发药时对齐双团辅（或单开猛者）且受 2000ms 防重交与织入窗口保护。
     private static ResolverResult BurstPotion(in BardContext ctx)
     {
         if (ctx.HasPotionBuff
+            || !BurstPotionGuard.HasWeaveRoom(ctx.Frame.ExecutionWindow)
             || ctx.Runtime.IsPotionOnHold(ctx.SampledAtMs)
             || FrameQuery.RecentlyUsedAction(ctx.Frame, BardActions.PotionKey, BardRuntimeState.PotionHoldMs))
         {
@@ -258,7 +259,9 @@ public static class BardOgcdRules
             || ctx.CooldownRemainingMs(BardAction.RadiantFinale) > 5_000;
 
         if (!ctx.HasBarrage
+            && !ctx.IsBarragePending
             && ctx.ResonantArrowRemainingMs == 0
+            && !(ctx.InFullBurst && ctx.HasPotionBuff && ctx.RagingRemainingMs >= 14_500 && IsHeartbreakAtMaxCharges(in ctx))
             && ctx.NextDowntimeInMs > 3_500
             && ctx.FightRemainingMs > 2_500
             && ctx.IsReady(BardAction.Barrage)
@@ -294,7 +297,7 @@ public static class BardOgcdRules
         if (ctx.FightRemainingMs > 5_000 && ctx.BurstHeadPending)
             return ResolverResult.NoDecision;
 
-        if (ctx.ActiveSong == BardSong.MagesBallad && IsHeartbreakAtMaxCharges(in ctx))
+        if ((ctx.ActiveSong == BardSong.MagesBallad || ctx.InFullBurst) && IsHeartbreakAtMaxCharges(in ctx))
             return ResolverResult.NoDecision;
 
         return ctx.Ogcd(BardAction.EmpyrealArrow, ActionTarget.ForObjectId(ctx.Targets.Primary.ObjectId));
@@ -306,11 +309,12 @@ public static class BardOgcdRules
         if (!ctx.IsReady(BardAction.Sidewinder))
             return ResolverResult.NoDecision;
 
+        var holdForMaxHeartbreak = IsHeartbreakAtMaxCharges(in ctx);
         var holdForImminentBurst = !ctx.BurstBlocked
             && ctx.FightRemainingMs > 8_000
             && (ctx.BurstHeadPending || (ctx.RagingRemainingMs == 0 && ctx.TimeToNextBurstMs is > 0 and <= SidewinderHoldForBurstMs));
 
-        return holdForImminentBurst
+        return holdForMaxHeartbreak || holdForImminentBurst
             ? ResolverResult.NoDecision
             : ctx.Ogcd(BardAction.Sidewinder, ActionTarget.ForObjectId(ctx.Targets.Primary.ObjectId));
     }
@@ -334,7 +338,9 @@ public static class BardOgcdRules
         var nextChargeMs = state?.NextChargeRemainingMs ?? long.MaxValue;
 
         var preventOvercap = charges >= maxCharges
-            || (charges >= maxCharges - 1 && nextChargeMs <= HeartbreakNearCapMs);
+            || (charges >= maxCharges - 1
+                && nextChargeMs <= HeartbreakNearCapMs
+                && ctx.TimeToNextBurstMs > 18_000);
         if (preventOvercap)
             return ctx.Ogcd(action, ActionTarget.ForObjectId(ctx.Targets.Primary.ObjectId));
 

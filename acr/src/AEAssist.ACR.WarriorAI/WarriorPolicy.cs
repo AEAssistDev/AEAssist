@@ -10,6 +10,9 @@ namespace AEAssist.ACR.WarriorAI;
 internal sealed class WarriorPolicy
 {
     internal const long ProcMarginMs = 250;
+    internal const long NascentChaosDurationMs = 30_000;
+    internal static readonly uint[] ChaosFollowUpIds = [InnerChaos.CanonicalId, ChaoticCyclone.CanonicalId];
+    internal static readonly uint[] SpenderFollowUpIds = [SingleSpender.CanonicalId, FellCleaveId, AreaSpender.CanonicalId, DecimateId];
     // 解放的三次消耗在 15 秒窗口内额外回转 15 秒战嚎。
     private const long ReleaseChargeHorizonMs = ReleaseDurationMs + ReleaseStacks * InfuriateReductionMs;
 
@@ -189,6 +192,22 @@ internal sealed class WarriorPolicy
     internal static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
         action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
         && (charges >= max || charges == max - 1 && action.Value.NextChargeRemainingMs is > 0 and { } next && next <= horizon);
+
+    internal static long ResolveDowntimeInMs(
+        AcrTimelineView? timeline,
+        long timelineNowMs,
+        long fightRemainingMs,
+        ICombatFrame frame)
+    {
+        var timelineDowntime = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        if (timelineDowntime < long.MaxValue)
+            return timelineDowntime;
+
+        return fightRemainingMs == long.MaxValue
+            && frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var worldDowntime }
+            ? worldDowntime
+            : long.MaxValue;
+    }
 
     internal static long GcdDuration(ICombatFrame frame) =>
         frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2500;

@@ -51,7 +51,7 @@ internal static class DarkKnightGcdRules
         ctx.DeliriumNewStacks > 0 || ctx.DeliriumOldStacks > 0 || HasStatus(ctx.Frame, ScornStatus);
 
     private static bool CanEvaluateBloodSpender(in DarkKnightGcdContext ctx) =>
-        ctx.Blood >= BloodCost && ctx.DeliriumNewStacks == 0;
+        ctx.Blood >= BloodCost && ctx.DeliriumNewStacks == 0 && !ctx.DeliriumPending;
 
     private static ResolverResult GcdCountdownPull(in DarkKnightGcdContext ctx)
     {
@@ -114,10 +114,15 @@ internal static class DarkKnightGcdRules
 
     private static ResolverResult GcdBloodSpender(in DarkKnightGcdContext ctx)
     {
+        if (ctx.DeliriumPending)
+            return ResolverResult.NoDecision;
+
         if (ctx.Blood >= BloodCost && ctx.DeliriumNewStacks == 0
             && ctx.BloodSpender is { } spender
             && (ctx.ComboBloodOverflow || ctx.BloodWeaponOverflow || ctx.RoomBeforeBurst || ctx.DumpBeforeFightEnd
-                || (!ctx.HoldBurstForDyingTrash && ctx.Raid.RemainingMs > ProcMarginMs && (!ctx.ExpectedSoon || ctx.Raid.RemainingMs > 0))))
+                || (!ctx.HoldBurstForDyingTrash
+                    && ((ctx.Raid.RemainingMs > ProcMarginMs && (!ctx.ExpectedSoon || ctx.Raid.RemainingMs > 0))
+                        || ctx.SoloCasualBurst))))
         {
             return WeaponSkill(spender, ctx.Hostile);
         }
@@ -126,10 +131,10 @@ internal static class DarkKnightGcdRules
     }
 
     private static ResolverResult GcdCombo(in DarkKnightGcdContext ctx) =>
-        ctx.Combo is { } comboAction ? WeaponSkill(comboAction, ctx.Hostile) : ResolverResult.NoDecision;
+        !ctx.DeliriumPending && ctx.Combo is { } comboAction ? WeaponSkill(comboAction, ctx.Hostile) : ResolverResult.NoDecision;
 
     private static ResolverResult GcdRangedFallback(in DarkKnightGcdContext ctx) =>
-        ReadyOnTarget(ctx.Frame, Unmend, ctx.Target, ctx.WithinRangedReach)
+        !ctx.DeliriumPending && ReadyOnTarget(ctx.Frame, Unmend, ctx.Target, ctx.WithinRangedReach)
             ? IntentBuild.Gcd(Unmend.Key, ctx.Hostile)
             : ResolverResult.NoDecision;
 }

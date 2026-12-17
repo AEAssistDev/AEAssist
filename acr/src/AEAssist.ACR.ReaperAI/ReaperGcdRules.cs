@@ -44,10 +44,10 @@ internal static class ReaperGcdRules
             static (in ReaperGcdContext ctx) => ctx.Enshrouded,
             EnshroudRules),
         PriorityPhase<ReaperGcdContext>.Table(
-            static (in ReaperGcdContext ctx) => !ctx.Enshrouded,
+            static (in ReaperGcdContext ctx) => !ctx.Enshrouded && !ctx.PendingEnshroud && !ctx.PendingReaverOrExecutioner,
             SoulReaverAndHarvestRules),
         PriorityPhase<ReaperGcdContext>.Table(
-            static (in ReaperGcdContext ctx) => !ctx.IsPostComboLocked,
+            static (in ReaperGcdContext ctx) => !ctx.IsPostComboLocked && !ctx.PendingEnshroud && !ctx.PendingReaverOrExecutioner,
             ComboAndHarpeRules),
     ];
 
@@ -125,7 +125,7 @@ internal static class ReaperGcdRules
             }
         }
 
-        return PickRangedFallback(in ctx, allowHardcastHarpe: false, allowHarvestMoon: !ctx.PackDying);
+        return PickEnshroudFallback(in ctx, !reserveLastStackForCommunio && (ctx.HasSoulReaver || ctx.HasExecutioner), VoidReaping.Key);
     }
 
     // 2. 处刑人连段（暴食 96+）：不可被其他战技打断，超距时仅允许远程魔法或等待，禁止穿透普通战技。
@@ -284,13 +284,14 @@ internal static class ReaperGcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 8. 收获月（800 威力瞬发）：爆发窗、双目标顺劈、终战/停手前或脱离近战时施放；始终以 Hostile 的 HarvestMoon 键校验与提交。
+    // 8. 收获月（800 威力瞬发）：爆发窗、双目标顺劈、终战/停手前或脱离近战时施放；起手 0..3s 未挂死亡烙印前走近战位优先补烙印，始终以 Hostile 的 HarvestMoon 键校验与提交。
     private static ResolverResult GcdHarvestMoon(in ReaperGcdContext ctx)
     {
         if (ctx.IsPostComboLocked)
             return ResolverResult.NoDecision;
 
         if (!ctx.PackDying && ReaperPolicy.HasStatus(ctx.Frame, SoulsowStatus) && !ctx.Frame.AoeDisabled
+            && !ShouldHoldOpeningHarvestMoon(in ctx)
             && (ctx.InBurst || ctx.FightEnding || ctx.DowntimeSoon || !ctx.WithinMelee || ctx.CircleHits >= 2)
             && ReaperPolicy.IsHarvestMoonReady(ctx.Frame, ctx.Native, ctx.Forecast)
             && ReaperPolicy.CanReach(ctx.Frame, HarvestMoon, ctx.Target, ctx.WithinRanged))
@@ -300,6 +301,15 @@ internal static class ReaperGcdRules
 
         return ResolverResult.NoDecision;
     }
+
+    private static bool ShouldHoldOpeningHarvestMoon(in ReaperGcdContext ctx) =>
+        !ctx.WithinMelee
+        && ctx.DdRemaining == 0
+        && !ctx.RecentlyAppliedDd
+        && ctx.NowMs < 3_000
+        && !ctx.FightEnding
+        && !ctx.DowntimeSoon
+        && ctx.CircleHits < 2;
 
     // 9. 灵魂切割 / 灵魂钐割（+50 灵魂）：防溢出同时在 2 分钟爆发前短暂留 1 层；4 人本小怪双充能满层/临溢出交 1 留 1。
     private static ResolverResult GcdSoulGenerator(in ReaperGcdContext ctx)
@@ -345,7 +355,7 @@ internal static class ReaperGcdRules
         if (ctx.IsPostComboLocked)
             return ResolverResult.NoDecision;
 
-        return PickRangedFallback(in ctx, allowHardcastHarpe: true, allowHarvestMoon: !ctx.PackDying);
+        return PickRangedFallback(in ctx, allowHardcastHarpe: true, allowHarvestMoon: !ctx.PackDying && !ShouldHoldOpeningHarvestMoon(in ctx));
     }
 
     private static bool PreferGuillotine(ICombatFrame frame, byte level, bool withinMelee, int coneHits)
@@ -413,7 +423,27 @@ internal static class ReaperGcdRules
             return ReaperPolicy.GcdIntent(PlentifulHarvest, ctx.Hostile);
         }
 
-        return PickRangedFallback(in ctx, allowHardcastHarpe: false, allowHarvestMoon: !ctx.PackDying);
+        return PickEnshroudFallback(in ctx, ReaperPolicy.HasStatus(ctx.Frame, EnshroudedStatus), Gibbet.Key);
+    }
+
+    // 兜底防死锁：若因异常状态叠加（如魂衣与妖异之镰共存）导致近战可达时消耗技仍全部不可用，回退常规战技打破死锁。
+    private static ResolverResult PickEnshroudFallback(
+        in ReaperGcdContext ctx,
+        bool canBreakDeadlock,
+        ActionCatalogKey reachabilityKey)
+    {
+        if (PickRangedFallback(in ctx, allowHardcastHarpe: false, allowHarvestMoon: !ctx.PackDying) is { Outcome: ResolverOutcome.Execute } ranged)
+            return ranged;
+
+        if (canBreakDeadlock
+            && ctx.WithinMelee
+            && TargetQuery.IsReachableOrUnknown(ctx.Frame, reachabilityKey, ctx.Target.ObjectId)
+            && (PickCombo(in ctx) ?? PickDeathsDesign(in ctx)) is { } breakLock)
+        {
+            return ReaperPolicy.GcdIntent(breakLock, ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
     }
 
     private static ResolverResult PickRangedFallback(

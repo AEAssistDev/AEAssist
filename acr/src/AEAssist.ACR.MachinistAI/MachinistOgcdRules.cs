@@ -58,6 +58,7 @@ internal static class MachinistOgcdRules
     [
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.channel-guard", ChannelGuardRule),
         PriorityPhase<MachinistContext>.Table(CanEvaluateCombat, WildfireFollowupAndBarrelRules),
+        PriorityPhase<MachinistContext>.Rule("mch.ogcd.potion", BurstPotionRule, CanEvaluateCombat),
         PriorityPhase<MachinistContext>.Table(CanEvaluateQueen, QueenAndReassembleRules),
         PriorityPhase<MachinistContext>.Table(CanEvaluateWildfireAndHypercharge, WildfireAndHyperchargeRules),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.reassemble", ReassembleRule, CanEvaluateReassemble),
@@ -69,7 +70,7 @@ internal static class MachinistOgcdRules
         PriorityChain.EvaluatePhases<MachinistContext>(Phases, in ctx, out matchedRuleId);
 
     private static ResolverResult ChannelGuardRule(in MachinistContext ctx) =>
-        ChannelGuard.HoldIfChanneling(ctx.Frame, ChannelGuard.MachinistFlamethrowerStatus)
+        ChannelGuard.HoldIfChannelingOrStarting(ctx.Frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)
         ?? ResolverResult.NoDecision;
 
     // 野火一经确认，下一格必须接超荷，不能让刚退场的人偶或其他能力技拆开这对插入；
@@ -86,6 +87,30 @@ internal static class MachinistOgcdRules
             ? Self(MachinistActions.Barrel)
             : ResolverResult.NoDecision;
 
+    private static ResolverResult BurstPotionRule(in MachinistContext ctx)
+    {
+        if (!ctx.Burst || ctx.SaveDyingTrash || !ctx.TimelineBurstAllowed
+            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, MachinistSettings.Potion, false))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var support = ctx.SupportWindow;
+        var inBurstWindow = ctx.WildfireReady
+            || ctx.WildfireUp
+            || ctx.OgcdFullMetal
+            || support.InSupportWindow
+            || (support.HasPartyCoordination && support.TimeToNextSupportMs is >= 0 and <= 5_000)
+            || (!support.HasPartyCoordination && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000);
+        if (!inBurstWindow)
+            return ResolverResult.NoDecision;
+
+        var target = ctx.Attack.Target;
+        return BurstPotionGuard.CanUse(ctx.Frame, MachinistActions.Potion.Key, in target, ctx.FightRemainingMs, ctx.NextDowntimeInMs)
+            ? IntentBuild.Potion(MachinistActions.Potion.Key)
+            : ResolverResult.NoDecision;
+    }
+
     private static ResolverResult AutomatonQueenRule(in MachinistContext ctx) =>
         ctx.QueenDispatch.SummonNow
             ? Self(MachinistActions.Robot)
@@ -100,6 +125,7 @@ internal static class MachinistOgcdRules
     // 野火可把一层钻头留作第六发，但不能把空气锚、飞锯和掘地预备压到过热之后。
     private static ResolverResult WildfireRule(in MachinistContext ctx) =>
         ctx.PairWithWildfire && !ctx.ComboDuringHeat
+        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, MachinistActions.Wildfire.Key, 1_500)
         && !FixedToolReadyBy(ctx.Frame, ctx.Attack.NativeTarget, ctx.Coverage.IsPack, ctx.HeatDeadlineMs)
             ? IntentBuild.Ogcd(MachinistActions.Wildfire.Key)
             : ResolverResult.NoDecision;

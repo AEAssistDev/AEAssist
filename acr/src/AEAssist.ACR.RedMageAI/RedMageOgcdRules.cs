@@ -16,6 +16,7 @@ internal static class RedMageOgcdRules
         new("rdm.ogcd.embolden", EmboldenRule),
         new("rdm.ogcd.second-blade-weave", SecondBladeWeave),
         new("rdm.ogcd.manafication", ManaficationRule),
+        new("rdm.ogcd.potion", BurstPotion),
         new("rdm.ogcd.sustained-short-cd", SustainedShortCd),
         new("rdm.ogcd.vice-of-thorns", ViceOfThornsRule),
         new("rdm.ogcd.prefulgence", PrefulgenceRule),
@@ -78,12 +79,39 @@ internal static class RedMageOgcdRules
     // 2. 魔元化：单窗口常规开启或双决断第三剑后与鼓励对齐，禁爆发/停手/道中残血保留。
     private static ResolverResult ManaficationRule(in RedMageContext ctx)
     {
-        if (ctx.SecondBladeEmboldenHold || !ctx.CanAttemptManafication)
+        if (ctx.SecondBladeEmboldenHold
+            || !ctx.CanAttemptManafication
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Manafication.Key, 1_500))
             return ResolverResult.NoDecision;
 
         return ctx.ReadySelf(Manafication)
             ? SelfAbility(Manafication)
             : ResolverResult.NoDecision;
+    }
+
+    // 2.2. 爆发药（可选开关，双数分钟鼓励/魔元化爆发窗口开启，不抢占第二剑单插与第三剑魔元化）。
+    private static ResolverResult BurstPotion(in RedMageContext ctx)
+    {
+        if (!ctx.SecondBladeEmboldenHold
+            && !ctx.HoldForPairedManafication
+            && !ctx.HoldDungeonBurst
+            && !ctx.TimelineBurstHold
+            && !ctx.DowntimeBurstHold
+            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, RedMageSettings.Potion, false)
+            && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
+            && (ctx.EmboldenLeftMs > 0
+                || ctx.ManaficationRange
+                || ctx.Swordplay > 0
+                || ctx.RaidBuffLeftMs > 0
+                || (ctx.InCombo && ctx.EmboldenCdMs > 0)
+                || ctx.Level < EmboldenLevel))
+        {
+            var target = ctx.Target;
+            if (BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in target, ctx.FightRemainingMs, ctx.NextDowntimeInMs))
+                return IntentBuild.Potion(Potion.Key);
+        }
+
+        return ResolverResult.NoDecision;
     }
 
     // 2.5. 持续战斗 30s 后优先消化短 CD（飞刺/六分反击），但不抢第三剑双插或即将过期的触发。
@@ -159,6 +187,9 @@ internal static class RedMageOgcdRules
 
         var reserveThirdBladeDoubleWeave = IsReserveThirdBladeDoubleWeave(in ctx);
         var canShift = ctx.Sustained && !ctx.InCombo && ctx.Swordplay == 0 && !ctx.Dualcast && !ctx.Accel
+            && !ctx.DualcastPending
+            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Acceleration.Key, 1_500)
+            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Swiftcast.Key, 1_500)
             && !RedMagePolicy.HasStatus(ctx.Frame, GrandImpactReadyStatus) && !ctx.Swift && !ctx.DowntimeImminent
             && !reserveThirdBladeDoubleWeave
             && !ctx.HoldDungeonBurst
@@ -190,6 +221,10 @@ internal static class RedMageOgcdRules
             || ctx.HoldDungeonBurst
             || ctx.Level < AccelerationLevel
             || ctx.Accel
+            || ctx.Swift
+            || ctx.DualcastPending
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Acceleration.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Swiftcast.Key, 1_500)
             || RedMagePolicy.HasStatus(ctx.Frame, GrandImpactReadyStatus)
             || ctx.Dualcast
             || !ctx.ReadySelf(Acceleration))
@@ -294,6 +329,9 @@ internal static class RedMageOgcdRules
             || ctx.Level < SwiftcastLevel
             || ctx.Dualcast
             || ctx.Accel
+            || ctx.DualcastPending
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Swiftcast.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Acceleration.Key, 1_500)
             || RedMagePolicy.HasStatus(ctx.Frame, GrandImpactReadyStatus)
             || ctx.ManaStacks >= ManaStacksCap
             || ctx.Combo != 0

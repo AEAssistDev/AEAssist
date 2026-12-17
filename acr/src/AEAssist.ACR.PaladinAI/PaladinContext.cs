@@ -50,7 +50,7 @@ internal readonly ref struct PaladinGcdContext
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => PaladinPolicy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, TimelineNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
     public long FightOrFlightRemainingMs => Remaining(Frame, FightOrFlightStatus);
@@ -64,6 +64,17 @@ internal readonly ref struct PaladinGcdContext
         || HasStatus(Frame, ConfiteorReadyStatus)
         || HasStatus(Frame, BladeOfHonorReadyStatus)
         || FrameQuery.RecentlyUsedAction(Frame, FightOrFlight.Key, 20_000);
+
+    public bool FightOrFlightPending =>
+        FightOrFlightRemainingMs <= 0
+        && PendingEffectQuery.IsTransitionPending(Frame, FightOrFlight.Key, 1_500);
+
+    public bool RequiescatPending =>
+        RequiescatStacks == 0
+        && !HasStatus(Frame, ConfiteorReadyStatus)
+        && PendingEffectQuery.IsTransitionPending(Frame, Requiescat.Key, 1_500);
+
+    public bool BurstTransitionPending => FightOrFlightPending || RequiescatPending;
 
     public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
 }
@@ -116,7 +127,7 @@ internal readonly ref struct PaladinOgcdContext
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => PaladinPolicy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, TimelineNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
     public long FightOrFlightRemainingMs => Remaining(Frame, FightOrFlightStatus);
@@ -131,6 +142,17 @@ internal readonly ref struct PaladinOgcdContext
         || HasStatus(Frame, ConfiteorReadyStatus)
         || HasStatus(Frame, BladeOfHonorReadyStatus)
         || FrameQuery.RecentlyUsedAction(Frame, FightOrFlight.Key, 20_000);
+
+    public bool FightOrFlightPending =>
+        FightOrFlightRemainingMs <= 0
+        && PendingEffectQuery.IsTransitionPending(Frame, FightOrFlight.Key, 1_500);
+
+    public bool RequiescatPending =>
+        RequiescatStacks == 0
+        && !HasStatus(Frame, ConfiteorReadyStatus)
+        && PendingEffectQuery.IsTransitionPending(Frame, Requiescat.Key, 1_500);
+
+    public bool BurstTransitionPending => FightOrFlightPending || RequiescatPending;
 
     public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
     public bool IsSettled => Motion?.IsSettled(Frame, 1_000) ?? (Frame.Player.IsMoving != true);

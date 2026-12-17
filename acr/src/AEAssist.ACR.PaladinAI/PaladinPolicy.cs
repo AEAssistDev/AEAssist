@@ -124,6 +124,22 @@ internal sealed class PaladinPolicy
         action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
         && (charges >= max || charges == max - 1 && action.Value.NextChargeRemainingMs is > 0 and { } next && next <= horizon);
 
+    internal static long ResolveDowntimeInMs(
+        AcrTimelineView? timeline,
+        long timelineNowMs,
+        long fightRemainingMs,
+        ICombatFrame frame)
+    {
+        var timelineDowntime = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        if (timelineDowntime < long.MaxValue)
+            return timelineDowntime;
+
+        return fightRemainingMs == long.MaxValue
+            && frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var worldDowntime }
+            ? worldDowntime
+            : long.MaxValue;
+    }
+
     internal static long GcdDuration(ICombatFrame frame) =>
         frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2500;
 

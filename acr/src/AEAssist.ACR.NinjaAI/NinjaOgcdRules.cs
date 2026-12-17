@@ -25,10 +25,11 @@ internal static class NinjaOgcdRules
         new("nin.ogcd.pre-dokumori-ninki", OgcdPreDokumoriNinki),
         new("nin.ogcd.tenri-jindo", OgcdTenriJindo),
         new("nin.ogcd.mug", OgcdMug),
-        new("nin.ogcd.trick-attack", OgcdTrickAttack),
         new("nin.ogcd.potion", OgcdPotion),
+        new("nin.ogcd.trick-attack", OgcdTrickAttack),
         new("nin.ogcd.kassatsu", OgcdKassatsu),
         new("nin.ogcd.ten-chi-jin", OgcdTenChiJin),
+        new("nin.ogcd.burst-ninki", OgcdBurstPriorityNinki),
         new("nin.ogcd.bunshin", OgcdBunshin),
         new("nin.ogcd.assassinate", OgcdAssassinate),
     ];
@@ -115,7 +116,7 @@ internal static class NinjaOgcdRules
     // 1. 预防夺取/介毒之术 +40 忍气溢出：若忍气 > 60 且即将施放夺取/介毒之术，先泄一次忍气。
     private static ResolverResult OgcdPreDokumoriNinki(in NinjaOgcdContext ctx)
     {
-        if (ctx.Ninki > NinkiCap - 40
+        if (ctx.EffectiveNinki > NinkiCap - 40
             && ctx.Level >= NinkiMasteryLevel
             && ctx.DokumoriCd <= ctx.GcdMs
             && ctx.BurstAllowed
@@ -155,6 +156,8 @@ internal static class NinjaOgcdRules
     private static ResolverResult OgcdTrickAttack(in NinjaOgcdContext ctx)
     {
         if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldShortTrashBurst
+            && !ctx.IsMeisuiPending
+            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, TrickAttack.Key, NinjaPolicy.TransitionGraceMs)
             && (ctx.ShadowWalker > 0 || NinjaPolicy.HasStatus(ctx.Frame, HideStatus))
             && NinjaPolicy.ReadyOnTarget(ctx.Frame, TrickAttack, ctx.Target, ctx.WithinMeleeRange))
         {
@@ -167,11 +170,13 @@ internal static class NinjaOgcdRules
     // 5. 双数分钟爆发药（可选开关）。
     private static ResolverResult OgcdPotion(in NinjaOgcdContext ctx)
     {
-        if (ctx.BurstAllowed && !ctx.HoldLongTrashBurst && ctx.MeleeReachable && ctx.InBurst
-            && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+        if (SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.Potion, false)
+            && ctx.BurstAllowed
+            && !ctx.HoldLongTrashBurst
+            && ctx.MeleeReachable
+            && ctx.InBurst
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
-            && SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }
@@ -186,6 +191,7 @@ internal static class NinjaOgcdRules
         var kassatsuRange = kassatsuGoal is MudraGoal.Hyosho or MudraGoal.Fuma ? NinjutsuLongReach : RangedReach;
         if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldShortTrashBurst
             && ctx.Level >= KassatsuLevel
+            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Kassatsu.Key, NinjaPolicy.TransitionGraceMs)
             && ctx.Target is { } kassatsuTarget
             && TargetQuery.CanReach(ctx.Frame, Ninjutsu.Key, kassatsuTarget.ObjectId, ctx.Distance <= kassatsuRange)
             && TargetQuery.IsReachableOrUnknown(ctx.Frame, kassatsuRange > RangedReach ? HellfrogMedium.Key : ThrowingDagger.Key, kassatsuTarget.ObjectId)
@@ -206,6 +212,8 @@ internal static class NinjaOgcdRules
             && ctx.Frame.Player.IsMoving != true
             && (!ctx.Pack.IsDungeonTrash || NinjaPolicy.IsSettledForDoton(ctx.Frame, ctx.Motion))
             && !NinjaPolicy.HasStatus(ctx.Frame, KassatsuStatus)
+            && !NinjaPolicy.IsKassatsuPending(ctx.Frame)
+            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, TenChiJin.Key, NinjaPolicy.TransitionGraceMs)
             && (ctx.InBurst || ctx.KunaiCd > 15_000 || ctx.DumpBeforeFightEnd)
             && ctx.Target is { } tcjTarget
             && TargetQuery.CanReach(ctx.Frame, ThrowingDagger.Key, tcjTarget.ObjectId, ctx.Distance is <= RangedReach)
@@ -217,14 +225,34 @@ internal static class NinjaOgcdRules
         return ResolverResult.NoDecision;
     }
 
+    // 7b. 爆发期内优先打出秘技（是生灭法 / 虾蟆仙）与命水，防止分身之术抢占忍气或将秘技/命水挤出百雷铳窗口。
+    private static ResolverResult OgcdBurstPriorityNinki(in NinjaOgcdContext ctx)
+    {
+        if (!ctx.InBurst)
+            return ResolverResult.NoDecision;
+
+        if (ctx.HasHigi
+            && ctx.EffectiveNinki >= NinkiCost
+            && TryPickNinkiSpender(in ctx, out var higiSpender))
+        {
+            return higiSpender;
+        }
+
+        if (CanUseMeisui(in ctx))
+            return NinjaPolicy.SelfOgcd(Meisui);
+
+        return ResolverResult.NoDecision;
+    }
+
     // 8. 分身之术（90s 冷却，消耗 50 忍气）。
     private static ResolverResult OgcdBunshin(in NinjaOgcdContext ctx)
     {
         if (ctx.BurstAllowed && !ctx.HoldBurstForRaid && !ctx.HoldLongTrashBurst
             && ctx.Level >= BunshinLevel
-            && ctx.Ninki >= NinkiCost
+            && ctx.EffectiveNinki >= NinkiCost
+            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Bunshin.Key, NinjaPolicy.TransitionGraceMs)
             && (ctx.MeleeReachable || ctx.SelfHits > 0)
-            && (ctx.InBurst || ctx.KunaiCd > 15_000 || ctx.Ninki >= 80 || ctx.DumpBeforeFightEnd)
+            && (ctx.InBurst || ctx.KunaiCd > 15_000 || ctx.EffectiveNinki >= 80 || ctx.DumpBeforeFightEnd)
             && NinjaPolicy.Ready(ctx.Frame, Bunshin))
         {
             return NinjaPolicy.SelfOgcd(Bunshin);
@@ -248,34 +276,32 @@ internal static class NinjaOgcdRules
     }
 
     // 10. 命水（120s 冷却）：将富余忍隐转化为 +50 忍气与命水增益（不抢百雷铳所需的忍隐，且防忍气溢出）。
-    private static ResolverResult OgcdMeisui(in NinjaOgcdContext ctx)
-    {
-        if (ctx.Level >= MeisuiLevel
-            && !ctx.HoldLongTrashBurst
-            && ctx.ShadowWalker > 0
-            && ctx.Ninki <= NinkiCap - 50
-            && (ctx.KunaiCd > 14_000 || ctx.DumpBeforeFightEnd)
-            && NinjaPolicy.Ready(ctx.Frame, Meisui))
-        {
-            return NinjaPolicy.SelfOgcd(Meisui);
-        }
+    private static ResolverResult OgcdMeisui(in NinjaOgcdContext ctx) =>
+        CanUseMeisui(in ctx) ? NinjaPolicy.SelfOgcd(Meisui) : ResolverResult.NoDecision;
 
-        return ResolverResult.NoDecision;
-    }
+    private static bool CanUseMeisui(in NinjaOgcdContext ctx) =>
+        ctx.Level >= MeisuiLevel
+        && !ctx.HoldLongTrashBurst
+        && !ctx.IsTrickAttackPending
+        && !ctx.IsMeisuiPending
+        && ctx.ShadowWalker > 0
+        && ctx.EffectiveNinki <= NinkiCap - 50
+        && (ctx.KunaiCd > 14_000 || ctx.DumpBeforeFightEnd)
+        && NinjaPolicy.Ready(ctx.Frame, Meisui);
 
     // 11. 忍气消费（是生灭法 / 通灵之术·虾蟆仙 / 六道轮回 / 通灵之术·大虾蟆）。
     private static ResolverResult OgcdNinkiSpender(in NinjaOgcdContext ctx)
     {
-        if (ctx.Ninki < NinkiCost)
+        if (ctx.EffectiveNinki < NinkiCost)
             return ResolverResult.NoDecision;
 
         var spendNow = ctx.InBurst
             || ctx.HasMeisui
             || ctx.HasHigi
-            || ctx.Ninki >= 85
+            || ctx.EffectiveNinki >= 85
             || ctx.DumpBeforeFightEnd
             || ctx.DowntimeSoon
-            || (!ctx.ExpectedSoon && ctx.Level >= MeisuiLevel && !ctx.HoldLongTrashBurst && ctx.ShadowWalker > 0 && ctx.KunaiCd > 14_000 && NinjaPolicy.Ready(ctx.Frame, Meisui))
+            || (!ctx.ExpectedSoon && ctx.Level >= MeisuiLevel && !ctx.HoldLongTrashBurst && !ctx.IsTrickAttackPending && ctx.ShadowWalker > 0 && ctx.KunaiCd > 14_000 && NinjaPolicy.Ready(ctx.Frame, Meisui))
             || (!ctx.ExpectedSoon && (ctx.Level < BunshinLevel || ctx.BunshinCd > 6_000) && ctx.KunaiCd > 10_000);
         if (spendNow && TryPickNinkiSpender(in ctx, out var spender))
             return spender;

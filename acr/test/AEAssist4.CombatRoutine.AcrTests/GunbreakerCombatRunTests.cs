@@ -327,6 +327,111 @@ public sealed class GunbreakerCombatRunTests
         Assert.Equal(300f * 1.10f, world.TotalRatedPotency - ratedBefore, precision: 2);
     }
 
+    [Theory]
+    [InlineData(true, true, 120_000, true)]
+    [InlineData(true, true, 300_000, false)]
+    [InlineData(false, true, 120_000, false)]
+    [InlineData(true, false, 120_000, false)]
+    public void PotionRequiresAnOptInConfiguredItemAndEvenMinuteBurst(bool enabled, bool configured, long elapsed, bool expected)
+    {
+        var pack = JobCatalog.For(JobId.Gunbreaker)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World();
+        world.SetEncounter(world.Encounter with { CombatElapsedMs = elapsed });
+        if (configured)
+        {
+            world.Declare(potion);
+            world.SetPotionItemId(potion.ActionId);
+        }
+
+        var attempts = Run(world, 8_000, ("potion", enabled));
+        if (expected)
+        {
+            var used = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+            var noMercy = Assert.Single(attempts, a => a.ActualId == NoMercyId);
+            Assert.Equal(potion.ActionId, used.ActualId);
+            Assert.True(used.SubmittedAtMs > noMercy.SubmittedAtMs);
+            Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out var medicatedMs));
+            Assert.True(medicatedMs > 0);
+        }
+        else
+        {
+            Assert.DoesNotContain(attempts, a => a.ActionKind == ActionKind.Potion);
+        }
+    }
+
+    [Fact]
+    public void PotionEnforcesWeaveRoomAntiDoubleDrinkAndDowntimeGuards()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            var rotation = loaded.Rotation;
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                Encounter = default(EncounterSnapshot) with
+                {
+                    InCombat = true,
+                    CombatElapsedMs = 122_000,
+                    IsDutyStarted = true
+                },
+                Statuses = new[] { new StatusSnapshot(1, NoMercyStatus, 1, 15_000, 1) },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.Kind == ActionKind.Potion
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 0L, false))
+            };
+
+            var weaveReady = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 1_600 }
+            };
+            var allowed = rotation.Resolve(weaveReady, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+            Assert.Equal(ActionKind.Potion, allowed.Intent.Kind);
+
+            var shortWindow = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 700 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(shortWindow, ogcdKey, 2).Outcome);
+
+            var medicatedFrame = weaveReady with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, NoMercyStatus, 1, 15_000, 1),
+                    new StatusSnapshot(1, SimulatedPotions.MedicatedStatusId, 1, 28_000, 1)
+                }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(medicatedFrame, ogcdKey, 3).Outcome);
+
+            var potionEntry = catalog.Entries.Single(e => e.Kind == ActionKind.Potion);
+            var recentPotionFrame = weaveReady with
+            {
+                ExecutionHistory = new ExecutionHistory(new[]
+                {
+                    new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, potionEntry.Key, 49234, 1, 1, null, 500, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(recentPotionFrame, ogcdKey, 4).Outcome);
+
+            var imminentDowntime = weaveReady with
+            {
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 10_000 }
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(imminentDowntime, ogcdKey, 5).Outcome);
+            return true;
+        });
+    }
+
     [Fact]
     public void StandardizedCommandsAndSpecsAreRegisteredAndExecutable()
     {
@@ -1118,6 +1223,145 @@ public sealed class GunbreakerCombatRunTests
 
             var ogcd = rotation.Resolve(ogcdSpy, ogcdKey, 1);
             Assert.Equal(ResolverOutcome.NoDecision, ogcd.Outcome);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PendingBurstContinuationWeaveReserveAndSuperbolideGuardsWorkAsExpected()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var gcdKey = rotation.ResolverRegistrations.Last(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                CurrentTarget = new(Enemy),
+                JobGauge = new(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new(3, 0) }
+            };
+
+            // 1. 无情待落地期间：阻止 GCD 晶壤消费/连击，并阻断血壤/弓形冲波/危险领域抢跑。
+            var recentNoMercy = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 1,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = AEAssist4.Jobs.Gunbreaker.GunbreakerActions.NoMercy.Key,
+                ActualId = NoMercyId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var pendingNoMercyStates = BuildActionStates(catalog, entry =>
+                entry.CanonicalId is NoMercyId or DoubleDownId or GnashingFangId
+                    ? ((byte)1, (byte)1, 30_000L, false)
+                    : ((byte)1, (byte)1, 0L, true));
+            var pendingNoMercyFrame = baseFrame with
+            {
+                Player = baseFrame.Player with { Combo = new ComboSnapshot(BrutalShellId, 20_000) },
+                ActionStates = pendingNoMercyStates,
+                ExecutionHistory = new ExecutionHistory(new[] { recentNoMercy })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingNoMercyFrame, gcdKey, 1).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingNoMercyFrame, ogcdKey, 1).Outcome);
+
+            // 2. 血壤待落地期间：阻止提前打晶壤消费/连击，且不重交血壤。
+            var recentBloodfest = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 2,
+                ActorObjectId = 1,
+                TargetObjectId = Enemy,
+                ActionKey = AEAssist4.Jobs.Gunbreaker.GunbreakerActions.Bloodfest.Key,
+                ActualId = BloodfestId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var pendingBloodfestFrame = baseFrame with
+            {
+                Player = baseFrame.Player with { Combo = new ComboSnapshot(BrutalShellId, 20_000) },
+                Statuses = new[] { new StatusSnapshot(1, NoMercyStatus, 1, 20_000, 1) },
+                ActionStates = pendingNoMercyStates,
+                ExecutionHistory = new ExecutionHistory(new[] { recentBloodfest })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingBloodfestFrame, gcdKey, 1).Outcome);
+
+            var bloodfestOnlyStates = BuildActionStates(catalog, entry =>
+                entry.CanonicalId == BloodfestId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false));
+            Assert.Equal(ResolverOutcome.NoDecision,
+                rotation.Resolve(pendingBloodfestFrame with { ActionStates = bloodfestOnlyStates }, ogcdKey, 1).Outcome);
+
+            // 3. 续剑单插保留：仅剩 1 个插槽且爆发击刚提交尚未收到 ReadyToBlast 时，挂起非紧急 oGCD，但紧急超火流星照常放行；状态落地后立刻接超高速。
+            var recentBurstStrike = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 3,
+                ActorObjectId = 1,
+                TargetObjectId = Enemy,
+                ActionKey = AEAssist4.Jobs.Gunbreaker.GunbreakerActions.BurstStrike.Key,
+                ActualId = BurstStrikeId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var singleWeaveReserveFrame = baseFrame with
+            {
+                ExecutionWindow = baseFrame.ExecutionWindow with
+                {
+                    CanSubmitGcd = false,
+                    RemainingWeaveCapacity = 1
+                },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is DangerZoneId or HeartOfStoneId or HypervelocityId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false)),
+                ExecutionHistory = new ExecutionHistory(new[] { recentBurstStrike })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(singleWeaveReserveFrame, ogcdKey, 1).Outcome);
+
+            var emergencySuperbolideFrame = singleWeaveReserveFrame with
+            {
+                AutoMitigationEnabled = true,
+                Player = singleWeaveReserveFrame.Player with { CurrentHp = 10 },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is SuperbolideId or DangerZoneId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false))
+            };
+            var emergencyResult = rotation.Resolve(emergencySuperbolideFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, emergencyResult.Outcome);
+            Assert.Equal(AEAssist4.Jobs.Gunbreaker.GunbreakerActions.Superbolide.Key, emergencyResult.Intent.ActionKey);
+
+            var continuationReadyFrame = singleWeaveReserveFrame with
+            {
+                Statuses = new[] { new StatusSnapshot(1, ReadyToBlastStatus, 1, 10_000, 1) }
+            };
+            var continuationResult = rotation.Resolve(continuationReadyFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, continuationResult.Outcome);
+            Assert.Equal(AEAssist4.Jobs.Gunbreaker.GunbreakerActions.Hypervelocity.Key, continuationResult.Intent.ActionKey);
+
+            // 4. 超火流星提交防抖：状态落地前阻断重交与长减伤叠加。
+            var recentSuperbolide = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 4,
+                ActorObjectId = 1,
+                TargetObjectId = 1,
+                ActionKey = AEAssist4.Jobs.Gunbreaker.GunbreakerActions.Superbolide.Key,
+                ActualId = SuperbolideId,
+                OccurredAtMs = 500,
+                State = ExecutionHistoryState.Submitted
+            };
+            var pendingSuperbolideFrame = BuildFrame(catalog, hp: 10, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AutoMitigationEnabled = true,
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId is SuperbolideId or CamouflageId or RampartId or NebulaId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false)),
+                ExecutionHistory = new ExecutionHistory(new[] { recentSuperbolide })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingSuperbolideFrame, ogcdKey, 1).Outcome);
             return true;
         });
     }

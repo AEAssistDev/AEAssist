@@ -17,7 +17,8 @@ internal readonly ref struct SageContext
         bool heal,
         bool autoKardia,
         bool esuna,
-        bool dungeonSaveBurst)
+        bool dungeonSaveBurst,
+        bool potion = false)
     {
         Frame = frame;
         Level = level;
@@ -29,6 +30,7 @@ internal readonly ref struct SageContext
         AutoKardia = autoKardia;
         Esuna = esuna;
         DungeonSaveBurst = dungeonSaveBurst;
+        Potion = potion;
     }
 
     public ICombatFrame Frame { get; }
@@ -42,4 +44,5 @@ internal readonly ref struct SageContext
     public bool AutoKardia { get; }
     public bool Esuna { get; }
     public bool DungeonSaveBurst { get; }
+    public bool Potion { get; }
 }

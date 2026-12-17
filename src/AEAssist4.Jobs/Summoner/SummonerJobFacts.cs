@@ -8,7 +8,7 @@ public static class SummonerJobFacts
     /// <summary>
     /// 这份召唤师事实与动作表的稳定哈希：等于 <see cref="ComputeFactsHash"/> 的输出，以编译期常量提交。
     /// </summary>
-    public const string FactsHash = "23ab3b59f4a72176352e5cbcd4b6ee6c12b204dc8ba7a598c95b7bf9bf635860";
+    public const string FactsHash = "c8597494d26f1c5a66dda760e3b2d105dcd27b19e600e0fd87305b72abf52c38";
 
     public const byte MinLevel = 1;
     public const byte MaxLevel = 100;
@@ -99,7 +99,7 @@ public static class SummonerJobFacts
     public const int RadiantAegisDurationMs = 30_000;
     public const int RadiantAegisRecastMs = 60_000;
     public const int EnergyDrainRecastMs = 60_000;
-    public const int FurtherRuinDurationMs = 30_000;
+    public const int FurtherRuinDurationMs = 60_000;
     public const int AddleDurationMs = 10_000;
     public const int EnhancedAddleDurationMs = 15_000;
     public const int AddleRecastMs = 90_000;

@@ -84,7 +84,12 @@ internal readonly ref struct BlackMageContext
         }
         else if (!isOgcd && IsPrecombat)
         {
-            if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
+            if (frame.ExecutionWindow.PullWindowOpen && frame.ExecutionWindow.PrePullOpenMs is not > 0)
+            {
+                hasTarget = BlackMagePolicy.TryAttackTarget(frame, aimedAt, out target, out nativeTarget);
+                precombatGcdBlocked = false;
+            }
+            else if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown)
             {
                 precombatGcdBlocked = true;
             }
@@ -211,7 +216,15 @@ internal readonly ref struct BlackMageContext
     public bool Cleave2 => HasTarget && CircleHits >= 2;
     public bool AoeOrCleave => Aoe || (Cleave2 && Level >= FlareStarLevel);
 
-    public long RaidBuffLeftMs => HasTarget ? Policy.GetRaidBuffRemainingMs(Frame, Target.ObjectId) : 0;
+    public bool IsOpening => Frame.Encounter.CombatElapsedMs is >= 0 and < 12_000;
+    public bool HasMedicated => (FrameQuery.OwnedStatusRemaining(Frame, Frame.Player.ObjectId, BurstPotionGuard.MedicatedStatusId) ?? 0) > 0;
+    public bool InOwnBurst => LeyLinesActive
+        || HasMedicated
+        || FrameQuery.RecentlyUsedAction(Frame, Manafont.Key, 15_000);
+    public PartyBurstWindow Raid => HasTarget
+        ? Policy.ReadPartyBurst(Frame, in _target, Timeline, NowMs, InOwnBurst)
+        : default;
+    public long RaidBuffLeftMs => Raid.RemainingMs;
     public bool InHighBuff => RaidBuffLeftMs > 0;
     public bool DotBlacklisted => HasTarget && Timeline.IsDotBlacklisted(Target.DataId);
 
@@ -260,12 +273,16 @@ internal readonly ref struct BlackMageContext
         && (CircleHits >= 2 ? PackAvgHpPercent <= 30 : TargetHpPercent <= 25);
 
     public bool IceMpPending => TrackerSnapshot.IsIceMpPending(Frame, in _gauge);
-    public bool TransposePending => TrackerSnapshot.IsTransposeEffectPending(Frame, Level, in _gauge, IceMpPending);
+    public bool IceHeartsPending => TrackerSnapshot.IsIceHeartsPending(Frame, in _gauge);
+    public uint PendingIceMpGain => TrackerSnapshot.GetPendingIceMpGain(Frame, in _gauge);
+    public uint? EffectiveIceMp => Mp is { } rawMp ? Math.Min(MaxMp, rawMp + PendingIceMpGain) : null;
+    public bool ElementTransitionPending => TrackerSnapshot.IsElementTransitionPending(Frame, in _gauge);
+    public bool TransposePending => TrackerSnapshot.IsTransposeEffectPending(Frame, Level, in _gauge, IceMpPending, EffectiveIceMp);
 
     public bool IceReadyToLeave =>
         Gauge.UmbralIceStacks >= ElementStackCap
-        && (Level < BlizzardIVLevel || Gauge.UmbralHearts >= UmbralHeartCap)
-        && (Mp >= 9_000 || IceMpPending);
+        && (Level < BlizzardIVLevel || Gauge.UmbralHearts >= UmbralHeartCap || IceHeartsPending)
+        && (EffectiveIceMp >= 9_000 || IceMpPending);
 
     public bool ShouldAoETranspose =>
         HasTarget
@@ -369,7 +386,11 @@ internal readonly ref struct BlackMageContext
                 if (Gauge.InUmbralIce
                     && (TransposePending
                         || ((IceReadyToLeave || (!PrecombatEngaging && (FightEnding || GcdDowntimeImminent)))
-                            && Cleave2 && ShouldAoETranspose)))
+                            && Cleave2 && ShouldAoETranspose)
+                        || (Level >= TransposeLevel
+                            && Level < BlizzardIIILevel
+                            && EffectiveIceMp >= 9_000
+                            && BlackMagePolicy.Ready(Frame, Transpose))))
                     return true;
             }
 

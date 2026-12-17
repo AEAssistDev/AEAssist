@@ -88,10 +88,15 @@ internal static class RedMageGcdRules
         CanEvaluateStandardGcd(in ctx)
         && ctx.EvalMode != GcdEvalMode.ForecastLosslessInstant
         && !ctx.CannotHardcast
+        && !ctx.InstantBuffPending
+        && !ctx.ManaficationPending
         && !CanUseFightEndingReprise(in ctx);
 
     private static bool CanEvaluateMovementFallback(in RedMageContext ctx) =>
-        CanEvaluateStandardGcd(in ctx) && ctx.EvalMode != GcdEvalMode.ForecastLosslessInstant;
+        CanEvaluateStandardGcd(in ctx)
+        && ctx.EvalMode != GcdEvalMode.ForecastLosslessInstant
+        && !ctx.InstantBuffPending
+        && !ctx.ManaficationPending;
 
     private static bool CanUseFightEndingReprise(in RedMageContext ctx) =>
         ctx.FightEnding
@@ -145,7 +150,8 @@ internal static class RedMageGcdRules
     private static ResolverResult Precombat(in RedMageContext ctx)
     {
         var frame = ctx.Frame;
-        if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown || ctx.Target.InCombat != true)
+        if (!ctx.PullWindowFallback
+            && (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown || ctx.Target.InCombat != true))
             return ResolverResult.NoDecision;
 
         var level = ctx.Level;

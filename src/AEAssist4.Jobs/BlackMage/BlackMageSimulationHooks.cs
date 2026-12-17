@@ -65,6 +65,9 @@ internal sealed class BlackMageSimulationHooks : IJobSimulationHooks
         return null;
     }
 
+    public bool AllowPassiveMpRegen(ISimulatedWorldView world) =>
+        Read(world, AstralFireSlot) == 0 && Read(world, UmbralIceSlot) == 0;
+
     public int? AdjustPotency(uint id, int basePotency, ISimulatedWorldView world)
     {
         if (basePotency <= 0)

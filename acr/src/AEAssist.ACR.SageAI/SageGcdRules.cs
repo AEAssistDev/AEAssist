@@ -70,6 +70,7 @@ internal static class SageGcdRules
             ctx.Timeline,
             ctx.TimelineNowMs,
             ctx.DungeonSaveBurst,
+            ctx.Potion,
             out var rawRuleId);
         var idleCandidate = rawResult.Outcome == ResolverOutcome.Execute
             ? ResolverResult.Execute(rawResult.Intent with { AllowIdleOgcd = true })

@@ -93,6 +93,54 @@ public sealed class RedMageCombatRunTests
         Assert.Contains(gcds, x => x.ActualId == GrandImpactId);
     }
 
+    [Fact]
+    public void PullWindowOpenWithoutCountdownPullUnblocksOpeningAttack()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["countdown-pull"] = SettingValue.FromBool(false)
+        });
+        var dummy = new EntitySnapshot[]
+        {
+            new(Dummy, 1, CombatEntityCategory.Hostile, new Vector3(0, 0, 5f), 0.5f, 0f,
+                false, false, null, null, true, true, false, false, 10_000_000, 10_000_000, 0, 0, null, IsDummy: true)
+        };
+        var gcd = frozen.ResolverHandlers["Gcd:redmage-gcd"];
+
+        var idleFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(0, 0, 0), inCombat: false, entities: dummy);
+        frozen.Update?.Invoke(idleFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
+
+        var activeCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+        };
+        frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
+
+        var pullWindowFrame = idleFrame with
+        {
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+        };
+        frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
+        var decision = gcd(pullWindowFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("jolt-iii", decision.Intent.ActionKey.Value);
+
+        var zeroCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+        };
+        frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
+        var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
+        Assert.Equal("jolt-iii", zeroDecision.Intent.ActionKey.Value);
+    }
+
     [Theory]
     [InlineData(true, false, 1, 2)]
     [InlineData(false, true, 2, 1)]
@@ -873,6 +921,93 @@ public sealed class RedMageCombatRunTests
     }
 
     [Fact]
+    public void AccelerationRespectsSwiftcastAndMutualDebounceAndManaficationHoldsJolt()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // 1. Swiftcast active -> AccelerationRule does not stack Acceleration on top of Swiftcast while moving.
+        var swiftMovingFrame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[] { new(1, SwiftcastStatus, 1, 10_000, 1) },
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "engagement" or "displacement" or "corps-a-corps"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frozen.Update?.Invoke(swiftMovingFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:redmage-ogcd"](swiftMovingFrame, resolverCtx), "acceleration");
+
+        // 2. Acceleration recently submitted (2 charges) -> blocks duplicate Acceleration and mutual Swiftcast.
+        var accelHistory = new ExecutionHistoryEntry(
+            1, new(1, 1), null, new("acceleration"), 7518u, 1, 1, null, 4_700,
+            ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+        var accelPendingOgcd = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, nowMs: 5_000, moving: true, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "acceleration" => s with { CurrentCharges = 2, MaximumCharges = 2 },
+                "fleche" or "contre-sixte" or "embolden" or "manafication"
+                    or "engagement" or "displacement" or "corps-a-corps"
+                    => s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 },
+                _ => s
+            }) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { accelHistory })
+        };
+        frozen.Update?.Invoke(accelPendingOgcd, lifecycleCtx);
+        var ogcdPending = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](accelPendingOgcd, resolverCtx);
+        AssertNotAction(ogcdPending, "acceleration");
+        AssertNotAction(ogcdPending, "swiftcast");
+
+        // 3. Manafication recently submitted -> GCD holds Jolt until Magicked Swordplay / Manafication lands.
+        var manaficationHistory = new ExecutionHistoryEntry(
+            2, new(1, 2), null, new("manafication"), ManaficationId, 1, 1, null, 4_700,
+            ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+        var manaPendingGcd = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, nowMs: 5_000, canSubmitGcd: true, canSubmitOgcd: false) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { manaficationHistory })
+        };
+        frozen.Update?.Invoke(manaPendingGcd, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:redmage-gcd"](manaPendingGcd, resolverCtx), "jolt-iii");
+    }
+
+    [Fact]
+    public void DualcastPendingSurvivesSlidecastAndBlocksIdleOgcdAndShortGcdReJolt()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var castingJolt = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, nowMs: 5_000, canSubmitGcd: false, moving: false);
+        castingJolt = castingJolt with
+        {
+            Player = castingJolt.Player with { IsCasting = true, CastActionId = JoltIIIId, CastRemainingMs = 250 }
+        };
+        frozen.Update?.Invoke(castingJolt, lifecycleCtx);
+
+        // Slidecast completes while moving, Dualcast status delayed, GcdRemainingMs <= 150, IdleOgcd open.
+        var slidecastDone = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, nowMs: 5_300, canSubmitGcd: true, canSubmitOgcd: false, ogcdQueueOpen: true, moving: true,
+            actionOverride: s => s.ActionKey.Value is "fleche" or "contre-sixte" or "embolden" or "manafication"
+                or "engagement" or "displacement" or "corps-a-corps"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s);
+        slidecastDone = slidecastDone with
+        {
+            ExecutionWindow = slidecastDone.ExecutionWindow with { GcdRemainingMs = 100 }
+        };
+        frozen.Update?.Invoke(slidecastDone, lifecycleCtx);
+
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Gcd:redmage-gcd"](slidecastDone, resolverCtx).Outcome);
+        var idleOgcd = frozen.ResolverHandlers["Always:redmage-idle-ogcd"](slidecastDone, resolverCtx);
+        AssertNotAction(idleOgcd, "acceleration");
+        AssertNotAction(idleOgcd, "swiftcast");
+    }
+
+    [Fact]
     public void DualPresetsAndSettingsIsolateHighEndDungeonAndMovementHold()
     {
         var frozen = LoadFrozenRotation();
@@ -905,7 +1040,31 @@ public sealed class RedMageCombatRunTests
         Assert.False(dungeonValues["custom-opener"]);
         Assert.True(dungeonValues["hold-displacement-moving"]);
         Assert.True(dungeonValues["dungeon-save-burst"]);
+        Assert.False(dungeonValues["potion"]);
         Assert.False(dungeonValues["heal"]);
+    }
+
+    [Fact]
+    public void PotionToggleUsesIntelligencePotionInOpenerAndSustainedBurstAndDefaultsOff()
+    {
+        var defaultAttempts = Run(100, enemyCount: 1, duration: 25_000);
+        Assert.DoesNotContain(defaultAttempts, a => a.ActionKind == ActionKind.Potion);
+
+        var openerPotionUsed = false;
+        var openerAttempts = Run(100, enemyCount: 1, duration: 48_000, countdownMs: 15_000, expectCompletedOpener: true,
+            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            inspect: world => openerPotionUsed = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
+        Assert.Contains(openerAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
+        Assert.Contains(openerAttempts, a => a.ActualId == ResolutionId);
+        Assert.True(openerPotionUsed);
+
+        var sustainedPotionUsed = false;
+        var sustainedAttempts = Run(100, enemyCount: 1, duration: 25_000,
+            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            inspect: world => sustainedPotionUsed = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
+        Assert.Contains(sustainedAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
+        Assert.Contains(sustainedAttempts, a => a.ActualId == EmboldenId);
+        Assert.True(sustainedPotionUsed);
     }
 
     private sealed class ReachabilitySpyFrame(CombatFrame inner, Func<ActionCatalogKey, ulong, bool?> reachability) : ICombatFrame
@@ -1071,6 +1230,11 @@ public sealed class RedMageCombatRunTests
             SyncedLevel = level < 100 ? level : null
         });
         world.DeclareRange(redMagePack.World.ActionsForLevel(level));
+        if (redMagePack.World.Potion is { } potion)
+        {
+            world.Declare(potion);
+            world.SetPotionItemId(potion.ActionId);
+        }
         world.DeclareDamageModifiers([.. redMagePack.World.DamageModifiers]);
         world.SetGauge(redMagePack.World.CreateGaugeModel().GetPayload());
         if (enemyCount > 0)

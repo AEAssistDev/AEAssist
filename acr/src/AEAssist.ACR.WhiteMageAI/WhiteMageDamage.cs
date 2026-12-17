@@ -25,6 +25,7 @@ internal static class WhiteMageDamage
     private const int DyingTrashHpPercent = 5;
     private const int DyingDungeonTargetHpPercent = 25;
     private const uint LucidDreamingStatus = 1204;
+    private static readonly uint[] GlareIVFollowUpIds = [GlareIV.CanonicalId];
 
     private static readonly PriorityRule<GcdContext>[] NoTargetGcdRules =
     [
@@ -91,6 +92,8 @@ internal static class WhiteMageDamage
 
     private static readonly PriorityRule<OgcdContext>[] OgcdRules =
     [
+        new("whm.ogcd.potion", static (in OgcdContext ctx) =>
+            ctx.ShouldPotion ? IntentBuild.Potion(Potion.Key) : ResolverResult.NoDecision),
         new("whm.ogcd.presence", static (in OgcdContext ctx) =>
             ctx.ShouldPresence ? IntentBuild.Ogcd(Presence.Key, target: ActionTarget.Self) : ResolverResult.NoDecision),
         new("whm.ogcd.assize", static (in OgcdContext ctx) =>
@@ -129,10 +132,11 @@ internal static class WhiteMageDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool dungeonSaveBurst,
+        bool usePotion,
         out string? ruleId)
     {
         var hasTarget = AttackTarget(frame, out var target, out _);
-        var ctx = new OgcdContext(frame, level, timeline, timelineNowMs, dungeonSaveBurst, hasTarget, target);
+        var ctx = new OgcdContext(frame, level, timeline, timelineNowMs, dungeonSaveBurst, usePotion, hasTarget, target);
         return PriorityChain.Evaluate(OgcdRules, in ctx, out ruleId);
     }
 
@@ -452,6 +456,10 @@ internal static class WhiteMageDamage
         private long NextDowntimeInMs => Timeline.NextDowntimeInMs(TimelineNowMs);
         private bool BloodFull => Gauge is { BloodLily: >= LilyCap };
         private StatusSnapshot? SacredSight => FrameQuery.Status(Frame, SelfId, SacredSightStatus);
+        private bool IsPresenceSacredSightPending =>
+            Level >= SacredSightLevel
+            && SacredSight is null
+            && PendingEffectQuery.IsTransitionPending(Frame, Presence.Key, 1_500, GlareIVFollowUpIds);
         private SimulatedActionSpec? FillerSpec => WhiteMageActionTable.Resolve(Filler, Level);
 
         public float HolyPotency
@@ -549,6 +557,7 @@ internal static class WhiteMageDamage
 
         public bool ShouldRefreshPrimaryDot =>
             MaintainPrimaryDot
+            && (!IsPresenceSacredSightPending || DotRemainingMs == 0)
             && DotRemainingMs <= DotRefreshMs + GcdLeadMs
             && CanCastOnTarget(Frame, Dot, NativeTarget);
 
@@ -599,13 +608,13 @@ internal static class WhiteMageDamage
             }
         }
 
-        public bool CanCastFiller => !ConserveMpForDot && CanCastOnTarget(Frame, Filler, NativeTarget);
+        public bool CanCastFiller => !IsPresenceSacredSightPending && !ConserveMpForDot && CanCastOnTarget(Frame, Filler, NativeTarget);
 
         public bool ShouldSpendLilyForBloodState
         {
             get
             {
-                if (!AllowLilyForDamage || Level < BloodLilyLevel || BloodFull || Gauge is not { Lily: > 0 } lilies)
+                if (IsPresenceSacredSightPending || !AllowLilyForDamage || Level < BloodLilyLevel || BloodFull || Gauge is not { Lily: > 0 } lilies)
                     return false;
 
                 if (CannotHardcast && !CanHoly && !CanCastFiller)
@@ -622,7 +631,8 @@ internal static class WhiteMageDamage
         }
 
         public bool ShouldRefreshMovementDot =>
-            CannotHardcast
+            !IsPresenceSacredSightPending
+            && CannotHardcast
             && MaintainPrimaryDot
             && DotRemainingMs <= DotMovementRefreshMs + GcdLeadMs
             && CanCastOnTarget(Frame, Dot, NativeTarget);
@@ -635,7 +645,7 @@ internal static class WhiteMageDamage
                     return true;
 
                 var target = Target;
-                var hasAlternativeGcd = CanCastFiller || CanHoly || ShouldRefreshPrimaryDot || ShouldRefreshMovementDot || GlareValue > 0;
+                var hasAlternativeGcd = CanCastFiller || CanHoly || ShouldRefreshPrimaryDot || ShouldRefreshMovementDot || GlareValue > 0 || IsPresenceSacredSightPending;
                 return ShouldHoldMisery(Frame, in target, Gauge, Timeline, TimelineNowMs, GcdMs, GcdLeadMs, CanHoly, hasAlternativeGcd);
             }
         }
@@ -658,6 +668,7 @@ internal static class WhiteMageDamage
             AcrTimelineView timeline,
             long timelineNowMs,
             bool dungeonSaveBurst,
+            bool usePotion,
             bool hasTarget,
             EntitySnapshot target)
         {
@@ -666,6 +677,7 @@ internal static class WhiteMageDamage
             Timeline = timeline;
             TimelineNowMs = timelineNowMs;
             DungeonSaveBurst = dungeonSaveBurst;
+            UsePotion = usePotion;
             HasTarget = hasTarget;
             Target = target;
         }
@@ -675,6 +687,7 @@ internal static class WhiteMageDamage
         public AcrTimelineView Timeline { get; }
         public long TimelineNowMs { get; }
         public bool DungeonSaveBurst { get; }
+        public bool UsePotion { get; }
         public bool HasTarget { get; }
         public EntitySnapshot Target { get; }
 
@@ -696,11 +709,41 @@ internal static class WhiteMageDamage
             }
         }
 
+        public bool ShouldPotion
+        {
+            get
+            {
+                if (!UsePotion || !HasTarget || SaveBurstOnDyingTrash || !Timeline.IsBurstAllowed(TimelineNowMs))
+                    return false;
+
+                var self = Frame.Player.ObjectId;
+                var presenceReadyOrSoon = HasStatus(Frame, self, PresenceStatus)
+                    || (FrameQuery.Action(Frame, Presence.Key) is { IsUnlocked: true } presenceState
+                        && (Ready(Frame, Presence) || presenceState.CooldownRemainingMs <= 5_000));
+                if (!presenceReadyOrSoon)
+                    return false;
+
+                var inTwoMinutePhase = PartyBurstWindow.Phase(Frame) is null or <= 22_000
+                    || PartyBurstWindow.Phase(Frame, 3_000) <= 22_000;
+                if (!inTwoMinutePhase)
+                    return false;
+
+                var target = Target;
+                return BurstPotionGuard.CanUse(
+                    Frame,
+                    Potion.Key,
+                    in target,
+                    Timeline.FightRemainingMs(TimelineNowMs),
+                    Timeline.NextDowntimeInMs(TimelineNowMs));
+            }
+        }
+
         public bool ShouldPresence =>
             !Frame.BurstDisabled
             && HasTarget
             && Ready(Frame, Presence)
             && !HasStatus(Frame, Frame.Player.ObjectId, SacredSightStatus)
+            && !PendingEffectQuery.IsActionOnDebounce(Frame, Presence.Key, 1_500)
             && Timeline.IsBurstAllowed(TimelineNowMs)
             && Timeline.FightRemainingMs(TimelineNowMs) > 2000
             && Timeline.NextDowntimeInMs(TimelineNowMs) > 2500

@@ -16,6 +16,14 @@ internal readonly ref struct GunbreakerGcdContext(
     byte level,
     EntitySnapshot? target)
 {
+    private static readonly uint[] BloodfestFollowUpIds =
+    [
+        ReignOfBeasts.CanonicalId,
+        DoubleDown.CanonicalId,
+        GnashingFang.CanonicalId,
+        BurstStrike.CanonicalId,
+        FatedCircle.CanonicalId
+    ];
     public readonly ICombatFrame Frame = frame;
     public readonly IResolverContext Context = context;
     public readonly GunbreakerPolicy Policy = policy;
@@ -39,7 +47,7 @@ internal readonly ref struct GunbreakerGcdContext(
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => GunbreakerPolicy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, TimelineNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -55,6 +63,15 @@ internal readonly ref struct GunbreakerGcdContext(
         || ReadyToReignMs > 0
         || AmmoStep > 0
         || FrameQuery.RecentlyUsedAction(Frame, NoMercy.Key, 20_000);
+
+    public bool NoMercyPending => !InNoMercy
+        && PendingEffectQuery.IsTransitionPending(Frame, NoMercy.Key, 1_500);
+
+    public bool BloodfestPending => BloodfestLeftMs <= 0
+        && ReadyToReignMs <= 0
+        && PendingEffectQuery.IsTransitionPending(Frame, Bloodfest.Key, 1_500, BloodfestFollowUpIds);
+
+    public bool BurstTransitionPending => NoMercyPending || BloodfestPending;
 
     public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
     public bool ExpectedSoon => !DumpBeforeFightEnd && Raid.ExpectedSoon(GcdMs);
@@ -104,6 +121,28 @@ internal readonly ref struct GunbreakerOgcdContext(
     EntitySnapshot? target,
     bool isSettled)
 {
+    private static readonly uint[] BloodfestFollowUpIds =
+    [
+        ReignOfBeasts.CanonicalId,
+        DoubleDown.CanonicalId,
+        GnashingFang.CanonicalId,
+        BurstStrike.CanonicalId,
+        FatedCircle.CanonicalId
+    ];
+    private static readonly uint[] ContinuationFollowUpIds =
+    [
+        JugularRip.CanonicalId,
+        AbdomenTear.CanonicalId,
+        EyeGouge.CanonicalId,
+        Hypervelocity.CanonicalId,
+        FatedBrand.CanonicalId
+    ];
+    private static readonly ActionCatalogKey[] ContinuationTriggerKeysLv96 =
+        [GnashingFang.Key, SavageClaw.Key, WickedTalon.Key, BurstStrike.Key, FatedCircle.Key];
+    private static readonly ActionCatalogKey[] ContinuationTriggerKeysLv86 =
+        [GnashingFang.Key, SavageClaw.Key, WickedTalon.Key, BurstStrike.Key];
+    private static readonly ActionCatalogKey[] ContinuationTriggerKeysLv70 =
+        [GnashingFang.Key, SavageClaw.Key, WickedTalon.Key];
     public readonly ICombatFrame Frame = frame;
     public readonly IResolverContext Context = context;
     public readonly GunbreakerPolicy Policy = policy;
@@ -124,7 +163,7 @@ internal readonly ref struct GunbreakerOgcdContext(
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => GunbreakerPolicy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, TimelineNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -140,6 +179,40 @@ internal readonly ref struct GunbreakerOgcdContext(
         || ReadyToReign
         || AmmoStep > 0
         || FrameQuery.RecentlyUsedAction(Frame, NoMercy.Key, 20_000);
+
+    public bool NoMercyPending => !InNoMercy
+        && PendingEffectQuery.IsTransitionPending(Frame, NoMercy.Key, 1_500);
+
+    public bool BloodfestPending => !HasStatus(Frame, BloodfestCapStatus)
+        && !ReadyToReign
+        && PendingEffectQuery.IsTransitionPending(Frame, Bloodfest.Key, 1_500, BloodfestFollowUpIds);
+
+    public bool HasAnyContinuationStatus => HasStatus(Frame, ReadyToRipStatus)
+        || HasStatus(Frame, ReadyToTearStatus)
+        || HasStatus(Frame, ReadyToGougeStatus)
+        || HasStatus(Frame, ReadyToBlastStatus)
+        || HasStatus(Frame, ReadyToRazeStatus);
+
+    public bool ContinuationPending
+    {
+        get
+        {
+            if (Level < ContinuationLevel || HasAnyContinuationStatus)
+                return false;
+
+            var triggerKeys = Level >= FatedBrandLevel
+                ? ContinuationTriggerKeysLv96
+                : Level >= EnhancedContinuationLevel
+                    ? ContinuationTriggerKeysLv86
+                    : ContinuationTriggerKeysLv70;
+            return PendingEffectQuery.IsTransitionPending(Frame, triggerKeys, 1_000, ContinuationFollowUpIds);
+        }
+    }
+
+    public bool ReserveWeaveForContinuation =>
+        !Frame.ExecutionWindow.CanSubmitGcd
+        && Frame.ExecutionWindow.RemainingWeaveCapacity <= 1
+        && ContinuationPending;
 
     public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
 

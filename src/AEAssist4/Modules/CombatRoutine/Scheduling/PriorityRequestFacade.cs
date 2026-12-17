@@ -117,7 +117,8 @@ internal sealed class PriorityRequestFacade
         IRotationCallbackHost rotation,
         ActionIntent intent,
         FrozenSubmission frozen,
-        bool requiresDeadTarget)
+        bool requiresDeadTarget,
+        bool isFriendlyTarget = false)
     {
         if (ownerSession != rotation.SessionKey || ownerSession != Session || source.Rotation.PackageId.Value is null || source.Kind != InvocationKind.Hotkey)
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
@@ -144,6 +145,7 @@ internal sealed class PriorityRequestFacade
         {
             IsCustomHotkey = true,
             RequiresDeadTarget = requiresDeadTarget,
+            IsFriendlyCustomTarget = isFriendlyTarget,
         });
         return new(PriorityRequestSubmitOutcome.Accepted, id, PriorityRequestReason.None);
     }

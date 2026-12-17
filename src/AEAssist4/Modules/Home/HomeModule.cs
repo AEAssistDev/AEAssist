@@ -165,7 +165,12 @@ public class HomeModule : IModule
                 if (ScaledButton.Draw($"{settingsLabel}##home-open-settings"))
                     mainWindow.ToggleSettings();
 
-                if (ScaledButton.Draw($"{App.Loc("home.action_query_waymark_peers")}##home-query-waymark-peers")) // 查询同队AE用户
+                var peerLabel = App.Loc("home.action_query_waymark_peers"); // 查询同队AE用户
+                var peerBtnWidth = ImGui.CalcTextSize(peerLabel).X + ImGui.GetStyle().FramePadding.X * 2f;
+                if (ImGui.GetItemRectMax().X + ImGui.GetStyle().ItemSpacing.X + peerBtnWidth <= ImGui.GetWindowPos().X + ImGui.GetContentRegionMax().X)
+                    ImGui.SameLine();
+
+                if (ScaledButton.Draw($"{peerLabel}##home-query-waymark-peers"))
                     App.Resolve<WaymarkPeerDiscoveryService>().StartQuery();
             },
         }.Draw();

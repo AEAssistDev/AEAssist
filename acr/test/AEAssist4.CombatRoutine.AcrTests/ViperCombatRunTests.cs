@@ -256,7 +256,11 @@ public sealed class ViperCombatRunTests
         var attempts = RunWithTimeline(world, null, 1_900, null, countdownPull: enabled);
         if (!shouldPull)
         {
-            Assert.Empty(attempts);
+            if (countdownMs is null)
+                Assert.Empty(attempts);
+            else
+                // 最后 100ms 开怪窗口（PullWindowOpen）允许无预拉抢开，仅验证 100ms 之前保持静默。
+                Assert.DoesNotContain(attempts, a => a.SubmittedAtMs < 1_900);
             return;
         }
 
@@ -278,6 +282,50 @@ public sealed class ViperCombatRunTests
 
         var attempts = RunWithTimeline(world, null, 1_900, null, countdownPull: true);
         Assert.Empty(attempts);
+    }
+
+    [Fact]
+    public void PullWindowOpenWithoutCountdownPullUnblocksOpeningAttack()
+    {
+        var frozen = FreezeViperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["countdown-pull"] = SettingValue.FromBool(false)
+        });
+        var gauge = new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None);
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+
+        var idleFrame = BuildViperFrame(frozen.ActionCatalog, gauge, inCombat: false, isDummy: true, prePullOpenMs: null);
+        frozen.Update?.Invoke(idleFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
+
+        var activeCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+        };
+        frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
+
+        var pullWindowFrame = idleFrame with
+        {
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+        };
+        frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
+        var decision = gcd(pullWindowFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Contains(decision.Intent.ActionKey.Value, new[] { "vicewinder", "steel-fangs" });
+
+        var zeroCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+        };
+        frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
+        var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
+        Assert.True(zeroDecision.Intent.PrePull);
     }
 
     [Fact]
@@ -1148,6 +1196,110 @@ public sealed class ViperCombatRunTests
         });
     }
 
+    [Fact]
+    public void BurstPotionUsesDexterityPotionInBurstLandsMedicatedNoDoubleDrinkAndRespectsWeaveRoom()
+    {
+        var pack = JobCatalog.For(JobId.Viper)!;
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        var world = World(100);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var medicatedObserved = false;
+        var attempts = RunWithTimeline(world, null, 25_000, (scenario, _) =>
+        {
+            if (scenario.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)scenario.Player.ObjectId, out var rem) && rem > 0)
+                medicatedObserved = true;
+        }, potion: true);
+
+        var potionAttempt = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
+        Assert.Equal(potion.ActionId, potionAttempt.ActualId);
+        Assert.True(medicatedObserved, "Expected Medicated (49) status to land after drinking Dexterity potion.");
+
+        var frozen = FreezeViperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true)
+        });
+        var readyBase = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 50, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            isDummy: true,
+            statuses: [new(1, ReadyToReawakenStatus, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value == "potion"
+                ? s with { IsUnlocked = true, IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 }
+                : s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 });
+
+        var shortWeave = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 700 }
+        };
+        frozen.Update?.Invoke(shortWeave, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:viper-ogcd"](shortWeave, potionCtx).Outcome);
+
+        var sufficientWeave = readyBase with
+        {
+            ExecutionWindow = readyBase.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 1_200 }
+        };
+        frozen.Update?.Invoke(sufficientWeave, lifecycleCtx);
+        var allowed = frozen.ResolverHandlers["Ogcd:viper-ogcd"](sufficientWeave, potionCtx);
+        Assert.Equal(ResolverOutcome.Execute, allowed.Outcome);
+        Assert.Equal("potion", allowed.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SerpentsIrePendingGuardBlocksViceComboUntilReadyToReawakenOrReawakenLands()
+    {
+        var frozen = FreezeViperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var emptyCtx = new ResolverContext(1, default);
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+
+        // 蛇灵气刚提交但祖灵降临预备（3671）尚未落地、飞蛇之魂为 2/3 时，禁止先打强碎灵蛇导致飞蛇之魂溢出。
+        var irePendingFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(2, 20, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            statuses: new[]
+            {
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 25_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 25_000, 1)
+            },
+            actionOverride: state => state.CanonicalId == VicewinderId
+                ? state with { CurrentCharges = 2, MaximumCharges = 2, IsUnlocked = true, IsUsable = true, IsOffCooldown = true }
+                : state.CanonicalId == ReawakenId
+                    ? state with { IsUsable = false }
+                    : DisableViperProcs(state)) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[]
+            {
+                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("serpents-ire"), SerpentsIreId,
+                    1, null, null, 4_700, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+            })
+        };
+        frozen.Update?.Invoke(irePendingFrame, lifecycleCtx);
+        var pendingDecision = gcd(irePendingFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, pendingDecision.Outcome);
+        Assert.NotEqual("vicewinder", pendingDecision.Intent.ActionKey.Value);
+        Assert.NotEqual("vicepit", pendingDecision.Intent.ActionKey.Value);
+
+        // 一旦 Reawaken 跟进完成或 ReadyToReawaken 落地，解除护栏。
+        var ireFollowedUpFrame = irePendingFrame with
+        {
+            ExecutionHistory = new ExecutionHistory(new[]
+            {
+                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("serpents-ire"), SerpentsIreId,
+                    1, null, null, 4_700, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect),
+                new ExecutionHistoryEntry(2, new AttemptId(1, 2), null, new("reawaken"), ReawakenId,
+                    1, null, null, 4_900, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
+            })
+        };
+        frozen.Update?.Invoke(ireFollowedUpFrame, lifecycleCtx);
+        var clearedDecision = gcd(ireFollowedUpFrame, emptyCtx);
+        Assert.Equal(ResolverOutcome.Execute, clearedDecision.Outcome);
+        Assert.Equal("vicewinder", clearedDecision.Intent.ActionKey.Value);
+    }
+
     private static uint ResolveCommandActionId(LoadedRotation loaded, CombatFrame frame, string commandName)
     {
         var result = loaded.Rotation.InvokeNamedCommand(frame, commandName, 1);
@@ -1185,11 +1337,13 @@ public sealed class ViperCombatRunTests
         RunWithTimeline(world, null, duration, beforeFrame);
 
     private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
-        Action<SimulatedCombatWorld, int>? beforeFrame, bool? countdownPull = null) =>
+        Action<SimulatedCombatWorld, int>? beforeFrame, bool? countdownPull = null, bool? potion = null) =>
         InRotation(world, (host, loaded) =>
         {
             if (countdownPull is { } enabled)
                 Assert.True(loaded.Ui.SetControl("countdown-pull", SettingValue.FromBool(enabled)));
+            if (potion is { } potionEnabled)
+                Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(potionEnabled)));
             loaded.Ui.PublishFrame();
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;

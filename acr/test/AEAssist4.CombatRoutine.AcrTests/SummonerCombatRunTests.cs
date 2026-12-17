@@ -328,11 +328,11 @@ public sealed class SummonerCombatRunTests
         var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
         var enemy = ResolvedActionTarget.ForObjectId(Dummy);
 
-        // 1. Energy Drain grants Further Ruin (2701) for 30_000ms via AppliedStatuses.
+        // 1. Energy Drain grants Further Ruin (2701) for 60_000ms via AppliedStatuses.
         Assert.True(world.TryUseAction(SummonerActions.EnergyDrain.CanonicalId, MemApiActionKind.Action, enemy).Succeeded, world.LastFailureReason);
         world.Advance(SimulatedCombatWorld.StatusLandDelayMs);
         Assert.True(world.TryGetStatus(SummonerJobFacts.FurtherRuinStatus, (uint)world.Player.ObjectId, out var furtherRemaining));
-        Assert.InRange(furtherRemaining, 29_000, 30_000);
+        Assert.InRange(furtherRemaining, 59_000, 60_000);
 
         // 2. Intelligence Potion grants Medicated (49) and 1.10x damage modifier.
         world.Advance(400);
@@ -820,12 +820,29 @@ public sealed class SummonerCombatRunTests
         Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "dungeon-save-burst" && m.Value.Bool);
         Assert.Contains(ui.Mutations, m => highEnd.MutationKeys.Contains(m.Key) && m.SettingKey == "hold-crimson-cyclone-moving" && m.Value.Bool);
         Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "hold-crimson-cyclone-moving" && m.Value.Bool);
+        Assert.Contains(ui.Mutations, m => dungeon.MutationKeys.Contains(m.Key) && m.SettingKey == "potion" && !m.Value.Bool);
 
         Assert.Equal(2, ui.Panes.Count);
         var controlsPane = Assert.Single(ui.Panes, p => p.Key == "controls");
         var hotkeysPane = Assert.Single(ui.Panes, p => p.Key == "hotkeys");
-        Assert.Equal(5, controlsPane.ItemKeys.Count);
+        Assert.Equal(6, controlsPane.ItemKeys.Count);
         Assert.Equal(3, hotkeysPane.ItemKeys.Count);
+    }
+
+    [Fact]
+    public void PotionToggleUsesIntelligencePotionDuringBurstAndDefaultsOff()
+    {
+        var defaultAttempts = Run(100, enemyCount: 1, duration: 20_000, countdownMs: 5_000);
+        Assert.DoesNotContain(defaultAttempts, a => a.ActionKind == ActionKind.Potion);
+
+        var potionUsedInWorld = false;
+        var potionAttempts = Run(100, enemyCount: 1, duration: 25_000, countdownMs: 5_000,
+            configure: ui => Assert.True(ui.SetControl("potion", SettingValue.FromBool(true))),
+            inspect: world => potionUsedInWorld = world.UseLog.Any(u => u.ActionId == SimulatedPotions.Intelligence.ActionId));
+
+        Assert.Contains(potionAttempts, a => a.ActionKind == ActionKind.Potion && a.ActualId == SimulatedPotions.Intelligence.ActionId);
+        Assert.Contains(potionAttempts, a => a.ActualId == SummonerActions.SearingLight.CanonicalId);
+        Assert.True(potionUsedInWorld);
     }
 
     private static void AssertNotAction(ResolverResult decision, string unexpectedKey)
@@ -998,7 +1015,8 @@ public sealed class SummonerCombatRunTests
         bool disableAoe = false, Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null,
         Action<IRotationCallbackHost, long>? inspectRotation = null,
-        TimelineSchedule? timeline = null, bool startsOutOfCombat = false, bool enableProactiveAttack = false)
+        TimelineSchedule? timeline = null, bool startsOutOfCombat = false, bool enableProactiveAttack = false,
+        Action<IRotationUiSession>? configure = null)
     {
         var pack = JobCatalog.For(JobId.Summoner)!;
         var world = new SimulatedCombatWorld();
@@ -1014,6 +1032,11 @@ public sealed class SummonerCombatRunTests
             SyncedLevel = level < 100 ? level : null
         });
         world.DeclareRange(pack.World.ActionsForLevel(level));
+        if (pack.World.Potion is { } potion)
+        {
+            world.Declare(potion);
+            world.SetPotionItemId(potion.ActionId);
+        }
         world.DeclareDamageModifiers([.. pack.World.DamageModifiers]);
 
         if (enemyCount > 0)
@@ -1063,6 +1086,12 @@ public sealed class SummonerCombatRunTests
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
             host.MockFramework.TriggerFrame();
+            if (configure is not null)
+            {
+                var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+                configure(ui);
+                ui.PublishFrame();
+            }
             combat.IsEnabled = true;
             combat.IsAoeEnabled = !disableAoe;
             combat.IsBurstEnabled = true;
@@ -1135,6 +1164,67 @@ public sealed class SummonerCombatRunTests
                 Availability = Availability.Available, IsUnlocked = true, IsUsable = true, IsOffCooldown = true
             }).ToArray()
     };
+
+    [Fact]
+    public void CrossGroupAetherflowGuardAndSearingLightPendingHoldWork()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        // 1. AetherflowStacks == 1 with recent Painflare -> blocks Fester/Necrotize double-spend.
+        var singleStackGauge = new SummonerGauge(
+            0, 1, 0, 0, true,
+            SummonerPet.Carbuncle, SummonerPetGlam.Carbuncle,
+            SummonerAttunement.None,
+            IsBahamutReady: false, IsPhoenixReady: false,
+            IsIfritReady: false, IsTitanReady: false, IsGarudaReady: false,
+            IsIfritAttuned: false, IsTitanAttuned: false, IsGarudaAttuned: false);
+        var painflareHistory = new ExecutionHistoryEntry(
+            1, new(1, 1), null, new("painflare"), 3578u, 1, Dummy, null, 4_700,
+            ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+        var aetherflowPendingFrame = BuildResolverFrame(frozen.ActionCatalog, singleStackGauge, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: [new StatusSnapshot(1, 2703u, 1, 20_000, 1)],
+            actionOverride: s => s.ActionKey.Value is "searing-light" or "painflare" or "energy-drain" or "energy-siphon"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { painflareHistory })
+        };
+        frozen.Update?.Invoke(aetherflowPendingFrame, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Ogcd:summoner-ogcd"](aetherflowPendingFrame, resolverCtx), "fester");
+
+        // 2. Searing Light recently submitted without SearingLightStatus yet -> holds Fester and Ruin IV.
+        var searingHistory = new ExecutionHistoryEntry(
+            2, new(1, 2), null, new("searing-light"), 25801u, 1, 1, null, 4_700,
+            ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted);
+        var searingPendingOgcd = BuildResolverFrame(frozen.ActionCatalog, singleStackGauge, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s => s.ActionKey.Value == "searing-light"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 119_500 }
+                : s) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { searingHistory })
+        };
+        frozen.Update?.Invoke(searingPendingOgcd, lifecycleCtx);
+        var ogcdWhileSearingPending = frozen.ResolverHandlers["Ogcd:summoner-ogcd"](searingPendingOgcd, resolverCtx);
+        AssertNotAction(ogcdWhileSearingPending, "fester");
+        AssertNotAction(ogcdWhileSearingPending, "painflare");
+
+        var searingPendingGcd = BuildResolverFrame(frozen.ActionCatalog, singleStackGauge, inCombat: true,
+            nowMs: 5_000, canSubmitGcd: true, canSubmitOgcd: false,
+            statuses: [new StatusSnapshot(1, 2701u, 1, 30_000, 1)],
+            actionOverride: s => s.ActionKey.Value is "summon-solar-bahamut" or "summon-bahamut" or "summon-phoenix"
+                or "dreadwyrm-trance" or "aethercharge" or "summon-topaz" or "summon-emerald" or "summon-ruby"
+                ? s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 }
+                : s) with
+        {
+            ExecutionHistory = new ExecutionHistory(new[] { searingHistory })
+        };
+        frozen.Update?.Invoke(searingPendingGcd, lifecycleCtx);
+        AssertNotAction(frozen.ResolverHandlers["Gcd:summoner-gcd"](searingPendingGcd, resolverCtx), "ruin-iv");
+    }
 
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput
     {

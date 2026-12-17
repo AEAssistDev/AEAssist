@@ -52,9 +52,10 @@ internal static class PaladinOgcdRules
     private static bool CanEvaluateOffensiveOgcd(in PaladinOgcdContext ctx) =>
         ctx.HasUptime;
 
-    // 武装戍卫通道引导锁：引导期间挂起当前 lane，防止打断引导。
+    // 武装戍卫通道引导锁：引导期间或刚提交尚未落地时挂起当前 lane，防止打断引导。
     private static ResolverResult ChannelGuardRule(in PaladinOgcdContext ctx) =>
-        ChannelGuard.HoldIfChanneling(ctx.Frame, PassageOfArmsStatus) ?? ResolverResult.NoDecision;
+        ChannelGuard.HoldIfChannelingOrStarting(ctx.Frame, ChannelGuard.PaladinPassageOfArmsStatus, PassageOfArms.Key)
+        ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdDefensePersonal(in PaladinOgcdContext ctx) =>
         PaladinDefense.Personal(ctx.Frame) ?? ResolverResult.NoDecision;
@@ -114,11 +115,10 @@ internal static class PaladinOgcdRules
 
     private static ResolverResult OgcdPotion(in PaladinOgcdContext ctx)
     {
-        if (ctx.Frame.BurstDisabled || !ctx.Melee || ctx.FightOrFlightRemainingMs <= 0
-            || ctx.Target is not ({ IsBoss: true } or { IsDummy: true })
+        if (!ctx.Melee || ctx.FightOrFlightRemainingMs <= 0
             || PartyBurstWindow.Phase(ctx.Frame) is not <= 22_000
             || !SettingQuery.ReadBoolOrDefault(ctx.Context, PaladinSettings.Potion, false)
-            || !FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            || !BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
             return ResolverResult.NoDecision;
 
         return IntentBuild.Potion(Potion.Key);
@@ -149,6 +149,10 @@ internal static class PaladinOgcdRules
     private static ResolverResult OgcdIntervene(in PaladinOgcdContext ctx)
     {
         if (!ctx.Melee || !ReadyOnTarget(ctx.Frame, Intervene, ctx.Target, ctx.WithinMeleeRange))
+            return ResolverResult.NoDecision;
+
+        if (ctx.Frame.WorldHints.IsDashSafe == false
+            || ctx.Frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
             return ResolverResult.NoDecision;
 
         if (ctx.Frame.Player.IsMoving == true

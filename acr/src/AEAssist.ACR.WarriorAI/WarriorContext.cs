@@ -58,7 +58,7 @@ internal readonly ref struct WarriorGcdContext
     public long TimelineNowMs => WarriorPolicy.TimelineNowMs(Frame);
     public long EffectiveNowMs => TimelineNowMs + GcdLeadMs;
     public long FightRemainingMs => Timeline?.FightRemainingMs(EffectiveNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(EffectiveNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, EffectiveNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
@@ -71,6 +71,31 @@ internal readonly ref struct WarriorGcdContext
         || HasStatus(Frame, RuinationReadyStatus)
         || HasStatus(Frame, WrathReadyStatus)
         || FrameQuery.RecentlyUsedAction(Frame, Burst.Key, 20_000);
+
+    public bool BurstPending => ReleaseStacks == 0
+        && !HasStatus(Frame, BerserkStatus)
+        && PendingEffectQuery.IsTransitionPending(Frame, Burst.Key, 1_500, SpenderFollowUpIds);
+
+    public bool InfuriatePending => Level >= ChaosLevel
+        ? !HasStatus(Frame, NascentChaosStatus)
+            && PendingEffectQuery.IsTransitionPending(Frame, Infuriate.Key, 1_500, ChaosFollowUpIds)
+        : (Beast ?? 0) < BeastCost
+            && PendingEffectQuery.IsTransitionPending(Frame, Infuriate.Key, 1_500, SpenderFollowUpIds);
+
+    public bool BurstTransitionPending => BurstPending || InfuriatePending;
+
+    public bool WillSpendPendingInfuriate => Level >= ChaosLevel
+        ? Overflow
+            || DumpBeforeFightEnd
+            || TempestRemainingMs > 0
+                && (Raid.RemainingMs > ProcMarginMs || !Raid.CanCarry(NascentChaosDurationMs, GcdMs + ProcMarginMs))
+        : HasStatus(Frame, BerserkStatus)
+            || Overflow
+            || RoomBeforeRelease
+            || DumpBeforeFightEnd
+            || TempestRemainingMs > 0 && (Raid.RemainingMs > ProcMarginMs || !ExpectedSoon);
+
+    public bool HoldComboForBurstTransition => BurstPending || (InfuriatePending && WillSpendPendingInfuriate);
 
     public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, EffectiveNowMs, InOwnBurst, GcdLeadMs);
     public bool ExpectedSoon => !DumpBeforeFightEnd && Raid.ExpectedSoon(GcdMs);
@@ -92,8 +117,10 @@ internal readonly ref struct WarriorGcdContext
         SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.DungeonSaveBurst, true) && Pack.IsDyingPack();
 
     public bool HoldNonExpiringRend =>
-        Frame.Player.IsMoving == true
-        && SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.HoldOnslaughtWhileMoving, true);
+        (Frame.Player.IsMoving == true
+            && SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.HoldOnslaughtWhileMoving, true))
+        || Frame.WorldHints.IsDashSafe == false
+        || Frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement;
 
     public bool InfuriateNeedsRoom => NeedsInfuriateRoom(Frame, Beast, InfuriateCapHorizon(Level, GcdMs));
     public bool RoomBeforeRelease => !HoldBurstForDyingTrash && NeedsRoomBeforeRelease(Frame, Level, Beast, GcdMs);
@@ -194,7 +221,7 @@ internal readonly ref struct WarriorOgcdContext
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => WarriorPolicy.TimelineNowMs(Frame);
     public long FightRemainingMs => Timeline?.FightRemainingMs(TimelineNowMs) ?? long.MaxValue;
-    public long DowntimeInMs => Timeline?.NextDowntimeInMs(TimelineNowMs) ?? long.MaxValue;
+    public long DowntimeInMs => ResolveDowntimeInMs(Timeline, TimelineNowMs, FightRemainingMs, Frame);
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 

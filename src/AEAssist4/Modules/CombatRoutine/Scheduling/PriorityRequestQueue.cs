@@ -1,7 +1,8 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
-// 逐类型别名，避免把 MemApi 的 ActionKind 引进来源自 Contracts 的同名枚举歧义。
+// 逐类型别名，避免把 MemApi 的 ActionKind 引进来造成与契约侧同名枚举歧义。
+using IMemApiAction = AEAssist4.Framework.MemApi.IMemApiAction;
 using ResolvedActionTargetKind = AEAssist4.Framework.MemApi.ResolvedActionTargetKind;
 
 namespace AEAssist4.CombatRoutine;
@@ -24,6 +25,7 @@ internal sealed record PendingPriorityRequest(
     public bool IsOffensiveAoe { get; init; }
     public bool IsCustomHotkey { get; init; }
     public bool RequiresDeadTarget { get; init; }
+    public bool IsFriendlyCustomTarget { get; init; }
 }
 
 // 优先级请求队列：有界存储、选择与过期，历史有界保留。
@@ -86,18 +88,31 @@ internal sealed class PriorityRequestQueue
         ICombatFrame? frame = null,
         CastSubmissionGate castGate = default,
         IActionExecutionHost? customHotkeyHost = null,
-        long nowMs = 0)
+        long nowMs = 0,
+        IMemApiAction? actions = null)
     {
         PendingPriorityRequest? selected = null;
         for (var index = 0; index < _requests.Count; index++)
         {
             var candidate = _requests[index];
-            if (candidate.Template.PriorityClass != priorityClass || !ExecutionWindowGates.Allows(candidate.Intent, window)
-                || (frame is not null && !candidate.IsCustomHotkey && castGate.Blocks(frame, candidate.Intent)))
+            if (candidate.Template.PriorityClass != priorityClass || !ExecutionWindowGates.Allows(candidate.Intent, window))
                 continue;
-            if (candidate.IsCustomHotkey && customHotkeyHost is not null && candidate.Frozen.Target is { } target)
+            if (candidate.IsCustomHotkey)
             {
-                var validation = customHotkeyHost.ValidateLive(candidate.Intent, candidate.Frozen.ActualId, target);
+                if (castGate.IsRestricted)
+                {
+                    var castTimeMs = actions?.GetCastTimeMs(candidate.Frozen.ActualId) ?? candidate.Frozen.ExpectedCastTimeMs;
+                    if (castGate.Blocks(candidate.Intent.Kind, castTimeMs, candidate.Intent.ActionKey, candidate.Frozen.ActualId))
+                        continue;
+                }
+            }
+            else if (frame is not null && castGate.Blocks(frame, candidate.Intent))
+            {
+                continue;
+            }
+            if (candidate.IsCustomHotkey && customHotkeyHost is not null && candidate.Frozen.Target is not null)
+            {
+                var validation = customHotkeyHost.ValidateCustomHotkeyCandidate(candidate);
                 if (validation is ContractErrorCode.ActionUnavailable or ContractErrorCode.OutOfRange
                     or ContractErrorCode.LineOfSightBlocked or ContractErrorCode.WindowUnavailable)
                 {

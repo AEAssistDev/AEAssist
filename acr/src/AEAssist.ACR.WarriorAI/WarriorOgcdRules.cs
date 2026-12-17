@@ -81,10 +81,10 @@ internal static class WarriorOgcdRules
 
     private static ResolverResult OgcdPotion(in WarriorOgcdContext ctx)
     {
-        if (!ctx.Frame.BurstDisabled && ctx.Melee && ctx.Releasing && ctx.Target is ({ IsBoss: true } or { IsDummy: true })
+        if (ctx.Melee && ctx.Releasing
             && PartyBurstWindow.Phase(ctx.Frame) is <= 22_000
             && SettingQuery.ReadBoolOrDefault(ctx.Context, WarriorSettings.Potion, false)
-            && FrameQuery.ActionReady(ctx.Frame, Potion.Key))
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
         }
@@ -98,7 +98,13 @@ internal static class WarriorOgcdRules
         var infuriate = FrameQuery.Action(ctx.Frame, Infuriate.Key);
         var capSoon = NearChargeCap(infuriate, InfuriateCapHorizon(ctx.Level, ctx.GcdMs));
         if ((ctx.HasUptime || ctx.WithinRangedReach) && ctx.Beast is <= BeastCap - BeastCost
-            && !HasStatus(ctx.Frame, NascentChaosStatus) && Ready(ctx.Frame, Infuriate)
+            && !HasStatus(ctx.Frame, NascentChaosStatus)
+            && !PendingEffectQuery.IsTransitionPending(
+                ctx.Frame,
+                Infuriate.Key,
+                1_500,
+                ctx.Level >= ChaosLevel ? ChaosFollowUpIds : SpenderFollowUpIds)
+            && Ready(ctx.Frame, Infuriate)
             && (capSoon || (!ctx.HoldBurstForDyingTrash && ctx.HasUptime && ctx.HasTempest && (HasStatus(ctx.Frame, BerserkStatus)
                 || ctx.Raid.RemainingMs > ctx.GcdMs || ctx.DumpBeforeFightEnd))))
         {
@@ -129,6 +135,10 @@ internal static class WarriorOgcdRules
     private static ResolverResult OgcdOnslaught(in WarriorOgcdContext ctx)
     {
         // 团辅中或终战前倾泻猛攻，停手前防充能停转，平时给下一轮团辅蓄层。
+        if (ctx.Frame.WorldHints.IsDashSafe == false
+            || ctx.Frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement)
+            return ResolverResult.NoDecision;
+
         var holdOnslaughtMoving = ctx.Frame.Player.IsMoving == true
             && SettingQuery.ReadBoolOrDefault(ctx.Context, WarriorSettings.HoldOnslaughtWhileMoving, true);
         var onslaught = FrameQuery.Action(ctx.Frame, Onslaught.Key);

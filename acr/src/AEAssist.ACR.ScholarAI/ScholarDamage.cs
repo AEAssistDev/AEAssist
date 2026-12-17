@@ -57,6 +57,7 @@ internal static class ScholarDamage
 
     private static readonly PriorityRule<OgcdContext>[] TargetOgcdRules =
     [
+        new("sch.ogcd.potion", PotionRule),
         new("sch.ogcd.chain-stratagem", ChainStratagemRule),
         new("sch.ogcd.baneful-impaction", BanefulImpactionRule),
         new("sch.ogcd.energy-drain", EnergyDrainRule),
@@ -68,7 +69,7 @@ internal static class ScholarDamage
         PriorityPhase<OgcdContext>.Rule(
             "sch.ogcd.aetherflow",
             AetherflowRule,
-            static (in OgcdContext ctx) => ctx.Frame.Encounter.InCombat == true && ctx.Aetherflow == 0),
+            static (in OgcdContext ctx) => ctx.Frame.Encounter.InCombat == true && ctx.RawAetherflow == 0),
         PriorityPhase<OgcdContext>.Table(static (in OgcdContext ctx) => ctx.HasTarget, TargetOgcdRules),
     ];
 
@@ -105,6 +106,7 @@ internal static class ScholarDamage
         AcrTimelineView timeline,
         long timelineNowMs,
         bool dungeonSaveBurst,
+        bool usePotion,
         out string? ruleId)
     {
         var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
@@ -117,6 +119,7 @@ internal static class ScholarDamage
             timeline,
             timelineNowMs,
             dungeonSaveBurst,
+            usePotion,
             hasTarget,
             target,
             nativeTarget);
@@ -131,8 +134,15 @@ internal static class ScholarDamage
 
     // 1. 以太超流：在战斗中且叠层为 0 时立即施放（回 20% MP 并补充 3 层）。
     private static ResolverResult AetherflowRule(in OgcdContext ctx) =>
-        Ready(ctx.Frame, Aetherflow)
+        !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Aetherflow.Key, 1_500)
+        && Ready(ctx.Frame, Aetherflow)
             ? IntentBuild.Ogcd(Aetherflow.Key, target: ActionTarget.Self)
+            : ResolverResult.NoDecision;
+
+    // 2. 爆发药（可选开关，对齐连环计 2 分钟爆发窗）。
+    private static ResolverResult PotionRule(in OgcdContext ctx) =>
+        ctx.ShouldPotion
+            ? IntentBuild.Potion(Potion.Key)
             : ResolverResult.NoDecision;
 
     // 2. 连环计：对齐 2m 团辅与时间轴允许爆发窗；四人本残血小怪波次保留。
@@ -189,9 +199,12 @@ internal static class ScholarDamage
             || ctx.HoldBurstForDyingTrash
             || ctx.Frame.Encounter.InCombat != true
             || ctx.Level < 60
-            || ctx.Aetherflow != 0
+            || ctx.RawAetherflow != 0
+            || PendingEffectQuery.IsTransitionPending(ctx.Frame, Aetherflow.Key, 1_500)
             || ctx.Gauge is { SeraphRemainingMs: > 0 }
             || HasStatus(ctx.Frame, ctx.Self, SeraphismStatus)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, SummonSeraph.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Seraphism.Key, 1_500)
             || ctx.AetherflowCooldownMs <= 15_000
             || ctx.FightRemainingMs <= 10_000
             || ctx.NextDowntimeInMs <= 6_000
@@ -492,6 +505,7 @@ internal static class ScholarDamage
         public readonly AcrTimelineView Timeline;
         public readonly long TimelineNowMs;
         public readonly bool DungeonSaveBurst;
+        public readonly bool UsePotion;
         public readonly bool HasTarget;
         public readonly EntitySnapshot Target;
         public readonly ulong? NativeTarget;
@@ -505,6 +519,7 @@ internal static class ScholarDamage
             AcrTimelineView timeline,
             long timelineNowMs,
             bool dungeonSaveBurst,
+            bool usePotion,
             bool hasTarget,
             EntitySnapshot target,
             ulong? nativeTarget)
@@ -517,13 +532,15 @@ internal static class ScholarDamage
             Timeline = timeline;
             TimelineNowMs = timelineNowMs;
             DungeonSaveBurst = dungeonSaveBurst;
+            UsePotion = usePotion;
             HasTarget = hasTarget;
             Target = target;
             NativeTarget = nativeTarget;
         }
 
         public ulong Self => Frame.Player.ObjectId;
-        public byte Aetherflow => Gauge?.Aetherflow ?? 0;
+        public byte RawAetherflow => Gauge?.Aetherflow ?? 0;
+        public byte Aetherflow => EffectiveAetherflow(Frame, Gauge);
         public ActionTarget PrimaryTarget => ActionTarget.ForObjectId(Target.ObjectId);
         public long FightRemainingMs => Timeline.FightRemainingMs(TimelineNowMs);
         public long NextDowntimeInMs => Timeline.NextDowntimeInMs(TimelineNowMs);
@@ -534,6 +551,29 @@ internal static class ScholarDamage
             {
                 var target = Target;
                 return DungeonSaveBurst && DungeonTrashQuery.Measure(Frame, in target).IsDyingPack();
+            }
+        }
+
+        public bool ShouldPotion
+        {
+            get
+            {
+                if (!UsePotion || HoldBurstForDyingTrash || !Timeline.IsBurstAllowed(TimelineNowMs))
+                    return false;
+
+                var chainReadyOrSoon = HasStatus(Frame, Target.ObjectId, ChainStratagemStatus)
+                    || (FrameQuery.Action(Frame, ChainStratagem.Key) is { IsUnlocked: true } chainState
+                        && (Ready(Frame, ChainStratagem) || chainState.CooldownRemainingMs <= 5_000));
+                if (!chainReadyOrSoon)
+                    return false;
+
+                var inTwoMinutePhase = PartyBurstWindow.Phase(Frame) is null or <= 22_000
+                    || PartyBurstWindow.Phase(Frame, 3_000) <= 22_000;
+                if (!inTwoMinutePhase)
+                    return false;
+
+                var target = Target;
+                return BurstPotionGuard.CanUse(Frame, Potion.Key, in target, FightRemainingMs, NextDowntimeInMs);
             }
         }
 

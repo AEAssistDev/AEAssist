@@ -29,5 +29,6 @@ internal static class WhiteMageOgcdRules
             ctx.Timeline,
             ctx.TimelineNowMs,
             ctx.DungeonSaveBurst,
+            ctx.Potion,
             out subRuleId);
 }
