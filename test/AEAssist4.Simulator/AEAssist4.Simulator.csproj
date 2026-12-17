@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="OpenTK" Version="4.9.3" />
+    <PackageReference Include="SkiaSharp" Version="3.116.1" />
   </ItemGroup>
 
   <ItemGroup>
@@ -60,13 +61,4 @@
     </None>
   </ItemGroup>
 
-  <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
-    <Compile Remove="Automation\UiTest*.cs" />
-    <Compile Remove="Automation\Suites\**\*.cs" />
-    <Compile Remove="Automation\ScreenshotVerifier.cs" />
-    <Compile Remove="Automation\UiLocator.cs" />
-    <Compile Remove="Automation\SyntheticInputDriver.cs" />
-    <Compile Remove="Automation\FrameCapture.cs" />
-    <Compile Remove="Automation\OffscreenFramebuffer.cs" />
-  </ItemGroup>
 </Project>

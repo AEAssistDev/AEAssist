@@ -1,6 +1,5 @@
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
+using SkiaSharp;
 
 namespace AEAssist4.Simulator.Automation;
 
@@ -30,20 +29,12 @@ public static class ScreenshotVerifier
         if (!File.Exists(pngPath))
             return new SanityResult(false, 0, 0, 0, 0, $"Screenshot file missing: {pngPath}");
 
-        using var bmp = new Bitmap(pngPath);
+        using var bmp = SKBitmap.Decode(pngPath);
         if (bmp.Width < minWidth || bmp.Height < minHeight)
             return new SanityResult(false, bmp.Width, bmp.Height, 0, 0, $"Screenshot too small: {bmp.Width}x{bmp.Height} < {minWidth}x{minHeight}");
 
-        var rect = new Rectangle(0, 0, bmp.Width, bmp.Height);
-        var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        try
         {
-            var bytes = new byte[Math.Abs(data.Stride) * bmp.Height];
-            for (var y = 0; y < bmp.Height; y++)
-            {
-                var rowPtr = IntPtr.Add(data.Scan0, y * data.Stride);
-                Marshal.Copy(rowPtr, bytes, y * bmp.Width * 4, bmp.Width * 4);
-            }
+            var bytes = ReadBgraBytes(bmp);
 
             var bgB = bytes[0];
             var bgG = bytes[1];
@@ -78,10 +69,17 @@ public static class ScreenshotVerifier
 
             return new SanityResult(true, bmp.Width, bmp.Height, nonBgRatio, buckets.Count, null);
         }
-        finally
-        {
-            bmp.UnlockBits(data);
-        }
+    }
+
+    // 以 BGRA 字节序读出位图（与旧 System.Drawing Format32bppArgb 内存布局一致）。
+    private static byte[] ReadBgraBytes(SKBitmap bmp)
+    {
+        using var converted = new SKBitmap(new SKImageInfo(bmp.Width, bmp.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(converted))
+            canvas.DrawBitmap(bmp, 0, 0);
+        var bytes = new byte[bmp.Width * bmp.Height * 4];
+        Marshal.Copy(converted.GetPixels(), bytes, 0, bytes.Length);
+        return bytes;
     }
 
     /// <summary>与基准 PNG 逐像素对比（或在 updateBaselines 时更新基准）；超出阈值时生成红/洋红差异高亮图。</summary>
@@ -102,8 +100,8 @@ public static class ScreenshotVerifier
         if (!File.Exists(baselinePath))
             return new BaselineCompareResult(false, false, 1, null, $"Baseline image not found: {baselinePath}");
 
-        using var actual = new Bitmap(actualPath);
-        using var expected = new Bitmap(baselinePath);
+        using var actual = SKBitmap.Decode(actualPath);
+        using var expected = SKBitmap.Decode(baselinePath);
         if (actual.Width != expected.Width || actual.Height != expected.Height)
         {
             return new BaselineCompareResult(
@@ -116,25 +114,8 @@ public static class ScreenshotVerifier
 
         var w = actual.Width;
         var h = actual.Height;
-        var rect = new Rectangle(0, 0, w, h);
-        var actualData = actual.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-        var expectedData = expected.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
-
-        var actualBytes = new byte[w * h * 4];
-        var expectedBytes = new byte[w * h * 4];
-        try
-        {
-            for (var y = 0; y < h; y++)
-            {
-                Marshal.Copy(IntPtr.Add(actualData.Scan0, y * actualData.Stride), actualBytes, y * w * 4, w * 4);
-                Marshal.Copy(IntPtr.Add(expectedData.Scan0, y * expectedData.Stride), expectedBytes, y * w * 4, w * 4);
-            }
-        }
-        finally
-        {
-            actual.UnlockBits(actualData);
-            expected.UnlockBits(expectedData);
-        }
+        var actualBytes = ReadBgraBytes(actual);
+        var expectedBytes = ReadBgraBytes(expected);
 
         var diffCount = 0;
         var diffBytes = new byte[w * h * 4];
@@ -165,18 +146,12 @@ public static class ScreenshotVerifier
             return new BaselineCompareResult(true, false, diffRatio, null, null);
 
         Directory.CreateDirectory(Path.GetDirectoryName(diffPath)!);
-        using var diffBmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
-        var diffData = diffBmp.LockBits(rect, ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-        try
-        {
-            for (var y = 0; y < h; y++)
-                Marshal.Copy(diffBytes, y * w * 4, IntPtr.Add(diffData.Scan0, y * diffData.Stride), w * 4);
-        }
-        finally
-        {
-            diffBmp.UnlockBits(diffData);
-        }
-        diffBmp.Save(diffPath, ImageFormat.Png);
+        using var diffBmp = new SKBitmap(new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Premul));
+        Marshal.Copy(diffBytes, 0, diffBmp.GetPixels(), diffBytes.Length);
+        using var diffImage = SKImage.FromBitmap(diffBmp);
+        using var diffEncoded = diffImage.Encode(SKEncodedImageFormat.Png, 100);
+        using var diffStream = File.Create(diffPath);
+        diffEncoded.SaveTo(diffStream);
 
         return new BaselineCompareResult(
             false,

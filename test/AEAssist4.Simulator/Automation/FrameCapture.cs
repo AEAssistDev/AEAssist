@@ -1,10 +1,8 @@
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.Numerics;
 using AEAssist4.ImGuiEx.Automation;
 using OpenTK.Graphics.OpenGL4;
+using SkiaSharp;
 using PixelFormat = OpenTK.Graphics.OpenGL4.PixelFormat;
-using SysPixelFormat = System.Drawing.Imaging.PixelFormat;
 
 namespace AEAssist4.Simulator.Automation;
 
@@ -75,26 +73,20 @@ internal sealed class FrameCapture(OffscreenFramebuffer framebuffer)
         _framebuffer.Unbind();
 
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-        using var bmp = new Bitmap(cropW, cropH, SysPixelFormat.Format32bppArgb);
-        var bmpRect = new Rectangle(0, 0, cropW, cropH);
-        var data = bmp.LockBits(bmpRect, ImageLockMode.WriteOnly, SysPixelFormat.Format32bppArgb);
-        try
+        var flipped = new byte[byteCount];
+        var srcRowBytes = cropW * 4;
+        for (var dstRow = 0; dstRow < cropH; dstRow++)
         {
-            var srcRowBytes = cropW * 4;
-            for (var dstRow = 0; dstRow < cropH; dstRow++)
-            {
-                var srcRow = cropH - 1 - dstRow;
-                var srcOffset = srcRow * srcRowBytes;
-                var dstPtr = IntPtr.Add(data.Scan0, dstRow * data.Stride);
-                System.Runtime.InteropServices.Marshal.Copy(raw, srcOffset, dstPtr, srcRowBytes);
-            }
-        }
-        finally
-        {
-            bmp.UnlockBits(data);
+            var srcRow = cropH - 1 - dstRow;
+            Array.Copy(raw, srcRow * srcRowBytes, flipped, dstRow * srcRowBytes, srcRowBytes);
         }
 
-        bmp.Save(outputPath, ImageFormat.Png);
+        using var bmp = new SKBitmap(new SKImageInfo(cropW, cropH, SKColorType.Bgra8888, SKAlphaType.Premul));
+        System.Runtime.InteropServices.Marshal.Copy(flipped, 0, bmp.GetPixels(), byteCount);
+        using var image = SKImage.FromBitmap(bmp);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        using var stream = File.Create(outputPath);
+        data.SaveTo(stream);
         return new ScreenshotCaptureResult(outputPath, left, top, cropW, cropH);
     }
 
@@ -109,14 +101,14 @@ internal sealed class FrameCapture(OffscreenFramebuffer framebuffer)
             return;
 
         Directory.CreateDirectory(Path.GetDirectoryName(annotatedPath)!);
-        using var src = new Bitmap(sourcePngPath);
-        using var copy = new Bitmap(src.Width, src.Height, SysPixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(copy))
+        using var src = SKBitmap.Decode(sourcePngPath);
+        using var copy = new SKBitmap(new SKImageInfo(src.Width, src.Height, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(copy))
         {
-            g.DrawImage(src, 0, 0, src.Width, src.Height);
-            using var font = new Font("Consolas", 8f, FontStyle.Regular);
-            using var bgBrush = new SolidBrush(Color.FromArgb(190, 18, 22, 28));
-            using var textBrush = new SolidBrush(Color.White);
+            canvas.DrawBitmap(src, 0, 0);
+            using var font = new SKFont(SKTypeface.Default, 11f);
+            using var bgPaint = new SKPaint { Color = new SKColor(18, 22, 28, 190), Style = SKPaintStyle.Fill };
+            using var textPaint = new SKPaint { Color = SKColors.White, IsAntialias = true };
 
             for (var i = 0; i < nodes.Count; i++)
             {
@@ -133,14 +125,14 @@ internal sealed class FrameCapture(OffscreenFramebuffer framebuffer)
 
                 var penColor = node.Role switch
                 {
-                    UiWidgetRole.PillToggle or UiWidgetRole.StateSegment => Color.FromArgb(220, 0, 220, 255),
-                    UiWidgetRole.HotkeyTile => Color.FromArgb(220, 255, 190, 40),
-                    UiWidgetRole.Tab or UiWidgetRole.NavItem => Color.FromArgb(220, 120, 255, 120),
-                    _ => Color.FromArgb(200, 255, 95, 150),
+                    UiWidgetRole.PillToggle or UiWidgetRole.StateSegment => new SKColor(0, 220, 255, 220),
+                    UiWidgetRole.HotkeyTile => new SKColor(255, 190, 40, 220),
+                    UiWidgetRole.Tab or UiWidgetRole.NavItem => new SKColor(120, 255, 120, 220),
+                    _ => new SKColor(255, 95, 150, 200),
                 };
 
-                using var pen = new Pen(penColor, 1f);
-                g.DrawRectangle(pen, rx, ry, rw, rh);
+                using var penPaint = new SKPaint { Color = penColor, Style = SKPaintStyle.Stroke, StrokeWidth = 1f };
+                canvas.DrawRect(rx, ry, rw, rh, penPaint);
 
                 if (rh >= 16f && rw >= 24f)
                 {
@@ -149,16 +141,20 @@ internal sealed class FrameCapture(OffscreenFramebuffer framebuffer)
                         : $"{node.Role}:{node.Label}";
                     if (tag.Length > 24)
                         tag = tag[..24];
-                    var tagSize = g.MeasureString(tag, font);
-                    var labelX = Math.Clamp(rx, 0f, Math.Max(0f, src.Width - tagSize.Width));
-                    var labelY = ry >= tagSize.Height ? ry - tagSize.Height : ry;
-                    g.FillRectangle(bgBrush, labelX, labelY, tagSize.Width, tagSize.Height);
-                    g.DrawString(tag, font, textBrush, labelX, labelY);
+                    var tagWidth = font.MeasureText(tag);
+                    var tagHeight = font.Size + 2f;
+                    var labelX = Math.Clamp(rx, 0f, Math.Max(0f, src.Width - tagWidth));
+                    var labelY = ry >= tagHeight ? ry - tagHeight : ry;
+                    canvas.DrawRect(labelX, labelY, tagWidth, tagHeight, bgPaint);
+                    canvas.DrawText(tag, labelX, labelY + font.Size, font, textPaint);
                 }
             }
         }
 
-        copy.Save(annotatedPath, ImageFormat.Png);
+        using var image = SKImage.FromBitmap(copy);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        using var stream = File.Create(annotatedPath);
+        encoded.SaveTo(stream);
     }
 }
 
