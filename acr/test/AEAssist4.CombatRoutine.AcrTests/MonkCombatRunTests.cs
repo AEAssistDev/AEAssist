@@ -241,6 +241,57 @@ public sealed class MonkCombatRunTests
     }
 
     [Fact]
+    public void PullWindowOpenWithoutCountdownPullUnblocksOpeningAttack()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var noCountdownPullCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["countdown-pull"] = SettingValue.FromBool(false),
+            ["auto-meditation"] = SettingValue.FromBool(false),
+            ["auto-form-shift"] = SettingValue.FromBool(false)
+        });
+        var fullChakraGauge = new MonkGauge(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+        var dummy = new EntitySnapshot[]
+        {
+            new(7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, false, 100_000, 100_000, 0, 0, null, IsDummy: true)
+        };
+        var gcd = frozen.ResolverHandlers["Gcd:monk-gcd"];
+
+        var idleFrame = BuildResolverFrame(frozen.ActionCatalog, fullChakraGauge, inCombat: false, targetInCombat: false, entities: dummy);
+        frozen.Update?.Invoke(idleFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(idleFrame, noCountdownPullCtx).Outcome);
+
+        var activeCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 100 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 100 }
+        };
+        frozen.Update?.Invoke(activeCountdownFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(activeCountdownFrame, noCountdownPullCtx).Outcome);
+
+        var pullWindowFrame = idleFrame with
+        {
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = null }
+        };
+        frozen.Update?.Invoke(pullWindowFrame, lifecycleCtx);
+        var decision = gcd(pullWindowFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("dragon-kick", decision.Intent.ActionKey.Value);
+
+        var zeroCountdownFrame = idleFrame with
+        {
+            Encounter = idleFrame.Encounter with { CountdownRemainingMs = 0 },
+            ExecutionWindow = idleFrame.ExecutionWindow with { PullWindowOpen = true, PrePullOpenMs = 0 }
+        };
+        frozen.Update?.Invoke(zeroCountdownFrame, lifecycleCtx);
+        var zeroDecision = gcd(zeroCountdownFrame, noCountdownPullCtx);
+        Assert.Equal(ResolverOutcome.Execute, zeroDecision.Outcome);
+        Assert.Equal("dragon-kick", zeroDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void TimelineFightEndUsesSixSidedStarOnFinalGcd()
     {
         var world = World(100);
