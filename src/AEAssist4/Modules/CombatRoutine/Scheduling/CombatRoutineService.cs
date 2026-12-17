@@ -60,6 +60,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly ICombatFrameSnapshotSource _source;
     private readonly MemApiCombatFrameSnapshotSource? _nativeSource;
     private readonly ICombatFrameTargetSelector? _targetSelector;
+    private readonly IRotationUiService? _rotationUi;
     // 真机世界探针：只读旁路，所有入口自带异常隔离；关掉时每帧只剩一次布尔判断。
     private readonly IWorldProbe _probe;
     // 视线拒绝记忆：ValidateLive 与包侧 IsActionTargetReachable 拿到游戏的 562 就记一笔，发布器把未过期的项上帧，选择时跳过它们。
@@ -122,6 +123,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IDutyState? dutyState = null,
         IMemApiTarget? targets = null,
         IMemApiCombatEventCapture? eventCapture = null,
+        IRotationUiService? rotationUi = null,
         IMemApiWorldProjection? worldProjection = null)
     {
         _actions = actions;
@@ -129,6 +131,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _targets = targets;
         _manualActions = manualActions;
         _eventCapture = eventCapture;
+        _rotationUi = rotationUi;
         _worldProjection = worldProjection;
         _auras = auras;
         _client = client;
@@ -521,6 +524,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             gcdDurationMs,
             _actions.AnimationLock,
             isAnyCasting,
+            SafetyMarginMs: ReadWeaveSafetyMarginMs(),
             GcdCycle: _gcdCycles.Advance(frame.Header.SampledAtMs, gcdRemainingMs, gcdDurationMs),
             AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave)
         {
@@ -631,6 +635,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 ? encounter
                 : encounter with { DutyMode = CombatDutyMode.Auto }
         };
+
+    private float ReadWeaveSafetyMarginMs()
+    {
+        var read = _rotationUi?.Current?.ReadPreference(HostPreferenceKey.WeaveSafetyMarginMs, SettingValueKind.FiniteDouble);
+        return read is { Kind: HostPreferenceReadKind.Found } found && double.IsFinite(found.Value.Number)
+            ? (float)Math.Clamp(found.Value.Number, 0d, 500d)
+            : 100f;
+    }
 
     internal static uint? FindNoCastingStatus(in CombatFrame frame, IReadOnlySet<uint>? statusIds)
     {
