@@ -5,11 +5,11 @@
 ## 直属类型
 
 - `MachinistPackageEntry`：`IRoutinePackage` 入口，装配动作目录、标准控件、热键、调试面板与生命周期。
-- `MachinistPolicy`：装配会话缓存、AoE 建议复核（`AoeTargetingHelper.TryResolveAdvice`）、`GcdForecastMemo` 前瞻与 `PriorityPhase` 规则链调度；`PreviewGcd` 对 `MachinistTargeting.PreviewFrame` 保持纯函数无副作用。
-- `MachinistTracker`：跨帧状态追踪器，按执行会话隔离野火确认、倒计时整备保护窗与战斗起算时刻。
-- `MachinistContext`（含 `MachinistAttackContext`）：零分配只读栈上帧上下文，仅承载轻量帧核、目标与量谱，其余扇形覆盖、小怪健康度、团辅与时间轴前瞻按需通过 `readonly` 属性延迟求值并复用 `FrameSliceMemo`。
-- `MachinistGcdRules` / `MachinistOgcdRules`：`PriorityPhase<MachinistContext>[]` 分阶段零分配 GCD / oGCD 优先级规则表。
-- `MachinistOpener`：倒计时整备与归零首发，取消交由宿主 plan 处理。
+- `MachinistPolicy`：装配会话缓存、AoE 建议复核（`AoeTargetingHelper.TryResolveAdvice`）、`GcdForecastMemo` 前瞻与 `PriorityPhase` 规则链调度；`PreviewGcd` 对 `MachinistTargeting.PreviewFrame` 保持纯函数无副作用，维护野火晚插等待、五步贪心充能预泄与可打时长扩展。
+- `MachinistTracker`：跨帧状态追踪器，按执行会话隔离野火单次配对与尾段防重开、死亡重置、整备状态过渡消费追踪、倒计时取消检测与过热最后一层防重排队。
+- `MachinistContext`（含 `MachinistAttackContext`、`MachinistQueenDispatch`、`MachinistSupportWindow`）：零分配只读栈上帧上下文，仅承载轻量帧核、目标与量谱，其余扇形覆盖、小怪健康度、团辅与四分流停手／退场／终战时间轴前瞻按需通过 `readonly` 属性延迟求值并复用 `FrameSliceMemo`。
+- `MachinistGcdRules` / `MachinistOgcdRules`：`PriorityPhase<MachinistContext>[]` 分阶段零分配 GCD / oGCD 优先级规则表，包含防溢出人偶先于爆发药与枪管、野火配对超荷及三段连击先于安全掘地补满逻辑。
+- `MachinistOpener`：倒计时预拉整备与归零首发，联动 `MachinistTracker` 倒计时取消保护并在进战后交回普通循环。
 - `MachinistAoe`：当前目标方向 12 码扇形覆盖、自身毒菌 DoT 刷新，以及自动弩与单体过热弹回转能力技比较。
 - `MachinistConeCoverage`：单次扇形扫描的纯值结果（命中数、是否含主目标、第三目标毒菌剩余与缺口），供选招与选敌共用。
 - `MachinistTargeting`（含 `PreviewFrame`）：在框架预过滤候选上复用下一发 GCD 预测与扇形/毒菌评分。
