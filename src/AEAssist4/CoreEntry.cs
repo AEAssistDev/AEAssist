@@ -83,6 +83,8 @@ public class CoreEntry : IDisposable
             _windowHost.Add(_mainWindow);
             // 主界面关闭后留下的 AE2Logo 小图标；点击它把主界面恢复回来。
             _windowHost.Add(_mainWindowDock);
+            var positionalSettings = provider.GetRequiredService<MeleePositionalSettingsWindow>();
+            _windowHost.Add(positionalSettings);
 
             // 动态浮层不是静态 Window 子类（窗格数量由运行期数据决定）：各模块经 IUiOverlayRenderer 暴露，
             // CoreEntry 按容器集合统一订阅到 IUiBuilder.Draw，避免核心入口与框架窗口层耦合具体业务模块。
@@ -102,7 +104,8 @@ public class CoreEntry : IDisposable
             AEAssist4.ImGuiEx.Effects.UiGlass.CardOpacity = glassConfig?.GlassCardOpacity ?? AEAssist4.ImGuiEx.Effects.UiGlass.CardSurfaceAlpha;
             AEAssist4.ImGuiEx.Effects.UiGlass.Blur = glassConfig?.GlassBlur ?? AEAssist4.ImGuiEx.Effects.UiGlass.DefaultBlur;
             _hostWindows = provider.GetService<HostWindowSwitchboard>();
-            _hostWindows?.Attach(OpenMainUi, OpenConfigUi, () => _mainWindow?.IsOpen ?? false, () => _mainWindow?.SettingsShowing ?? false);
+            _hostWindows?.Attach(OpenMainUi, OpenConfigUi, () => _mainWindow?.IsOpen ?? false,
+                () => _mainWindow?.SettingsShowing ?? false, positionalSettings.Open);
             _uiBuilder.Draw += _windowHost.Draw;
             foreach (var overlayRenderer in _overlayRenderers)
                 _uiBuilder.Draw += overlayRenderer.Draw;
@@ -112,7 +115,7 @@ public class CoreEntry : IDisposable
 
             // 加载后不自动弹出主窗口：屏幕上已有状态胶囊与恢复图标两个入口，窗口由用户自己决定开不开。
 
-            // 注册宿主斜杠命令（/ae、/ae hub、/ae pause、/ae stop、/ae config、/ae target）；容器销毁时自动注销。
+            // 注册宿主斜杠命令（/ae、/ae hub、/ae start、/ae pause、/ae stop、/ae config、/ae target、/ae log）；容器销毁时自动注销。
             provider.GetRequiredService<HostCommandService>().Register();
 
             // 模拟器使用固定战斗输入；线上刷新只随实际插件实例启动。
