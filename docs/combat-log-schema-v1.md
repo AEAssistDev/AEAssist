@@ -30,8 +30,9 @@
 
 ## 生命周期事件
 
-- **首行 `combat.start`**（`cat: "combat"`, `lvl: "inf"`）：`d` 含 `schemaVersion`（`1`）、`fightId`、`startedAtUtc`、`coreVersion`、`territoryId`、`contentId`、`dutyName`、`jobId`、`jobCode`、`rotationKey`、`rotationName`、`runtimeSessionId`、`trigger`（`"in_combat"` \| `"countdown"` \| `"pull_window"`）、`encounterTimeline`、`jobTimeline`、`verboseLog`。
+- **首行 `combat.start`**（`cat: "combat"`, `lvl: "inf"`）：`d` 含 `schemaVersion`（`1`）、`fightId`、`startedAtUtc`、`coreVersion`、`territoryId`、`contentId`、`dutyName`、`jobId`、`jobCode`、`rotationKey`、`rotationName`、`runtimeSessionId`、`trigger`（`"in_combat"` \| `"countdown"` \| `"pull_window"`）、`encounterTimeline`、`jobTimeline`、`verboseLog`，以及可选宿主开关与模式快照（`aoeEnabled`、`burstEnabled`、`autoMitigation`、`autoInterrupt`、`proactiveAttack`、`dutyMode`）。
 - **末行 `combat.end`**（`cat: "combat"`, `lvl: "inf"`）：`d` 含 `endedAtUtc`、`endReason`（`"combat_ended"` \| `"wipe"` \| `"countdown_cancelled"` \| `"scope_changed"` \| `"rotation_unloaded"` \| `"shutdown"`）、`hadCombat`、`durationMs`、`totalEvents`、`droppedEvents`、`countsByLevel`（`dbg`/`inf`/`wrn`/`err`）、`countsByCategory`、`finalPhaseId`、`finalPhaseElapsedMs`、`encounterTimeline`、`jobTimeline`。Channel 满时由 `CombatLogWriter._fallbackEndItem` 保底写出。
+- **心跳 `combat.heartbeat`**（`cat: "combat"`, `lvl: "inf"`）：每 3 秒输出帧发布/跳过/提交统计、`enabled`/`paused`/`stopped`/`aoeEnabled`/`burstEnabled`/`autoMitigation`/`dutyMode`、`suppressed`、`inCombat`、`rotation`、`epoch`、`planState`/`planKey`/`stepKey`、`gcdCycle`/`gcdRemainMs`/`pullRemainMs`/`timeline`。
 - **丢行标记 `log.dropped`**（`cat: "combat"`, `lvl: "wrn"`）：`d` 为 `{ "dropped": <long> }`。
 
 ## 事件分类表（`ev`）
