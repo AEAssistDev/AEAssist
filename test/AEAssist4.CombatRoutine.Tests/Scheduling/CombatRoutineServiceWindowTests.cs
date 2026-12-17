@@ -988,4 +988,55 @@ public sealed class CombatRoutineServiceWindowTests
         ((ICombatRoutineHost)service).SetCurrentRotation(new LoadedRotation("cast-test", "cast-test.dll", proxy, ui, metadata.Identity, sessionKey));
         return proxy;
     }
+
+    [Fact]
+    public void HostReadsWeaveSafetyMarginPreferenceIntoExecutionWindow()
+    {
+        var world = new SimulatedCombatWorld();
+        var safetyMargin = 100d;
+        var session = DispatchProxyStub.Create<IRotationUiSession>((method, args) => method.Name switch
+        {
+            nameof(IRotationUiSession.ReadPreference) when (HostPreferenceKey)args![0]! == HostPreferenceKey.WeaveSafetyMarginMs =>
+                new HostPreferenceRead(HostPreferenceReadKind.Found, SettingValue.FromFiniteDouble(safetyMargin)),
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var uiService = DispatchProxyStub.Create<IRotationUiService>((method, _) => method.Name switch
+        {
+            "get_" + nameof(IRotationUiService.Current) => session,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, _) => method.Name switch
+        {
+            nameof(IMemApiAction.GetRemainingGCDMs) => 690f,
+            nameof(IMemApiAction.GetGCDDurationMs) => 1_940f,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var plugins = CreateBmrPlugins(() => false, () => false, () => 0, () => float.MaxValue);
+        var config = new Configuration { Probe = new ProbeSettings { Enabled = false } };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            actions, auras, CombatRoutineServiceStubs.Client(), world, config, plugins,
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras),
+            rotationUi: uiService);
+        service.IsEnabled = true;
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        // 默认 100ms 安全余量下，690ms < 780ms，不可插第二发能力技。
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(100L, service.Snapshot.Window.SafetyMarginMs);
+        Assert.Equal(0, service.Snapshot.Window.WeavesThatFit);
+        Assert.False(service.Snapshot.Window.CanSubmitOgcd);
+
+        // 面板将插槽安全余量设为 0ms 后，690ms >= 680ms，放行第二插。
+        safetyMargin = 0d;
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(0L, service.Snapshot.Window.SafetyMarginMs);
+        Assert.Equal(1, service.Snapshot.Window.WeavesThatFit);
+        Assert.True(service.Snapshot.Window.CanSubmitOgcd);
+    }
 }
