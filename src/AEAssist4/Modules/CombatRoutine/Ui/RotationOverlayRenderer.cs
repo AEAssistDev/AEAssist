@@ -44,6 +44,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
     private readonly IMemApiTargetOutline? _targetOutline;
     private readonly RotationManager? _rotationManager;
     private readonly RuntimePathLayout? _pathLayout;
+    private readonly Configuration? _configuration;
     private readonly HotkeyIconSkin _skin;
     private readonly AcrHubWindow _hubWindow;
     private readonly StatusCapsule _capsule;
@@ -96,6 +97,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         _targetOutline = targetOutline;
         _rotationManager = rotationManager;
         _pathLayout = pathLayout;
+        _configuration = configuration;
         _skin = new HotkeyIconSkin(icons);
         _hubWindow = new AcrHubWindow(
             dispatcher,
@@ -113,7 +115,10 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
     public void Draw()
     {
-        if (_targetOutline?.MarkerPosition is { } position)
+        // 禁用 PVP：PVP 地图中隐藏所有游戏内浮层，只保留主窗口与恢复图标（默认开启）。
+        var hideInPvp = _combatRoutine.IsPvpArea && (_configuration?.DisableInPvp ?? true);
+
+        if (!hideInPvp && _targetOutline?.MarkerPosition is { } position)
             UiWorldMarker.DrawDownTriangle(position);
 
         if (_ui.Current is not { } session)
@@ -139,6 +144,8 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var hasVisibleHotkeysPane = HasVisibleHotkeysPane();
         // 全局强调色跟着当前 ACR 布局里选的主色走：主窗口、设置窗口等其余界面读的是同一个。
         UiColors.SetAccent(OverlayItemHelper.ToVector4(layout.AccentColor));
+        if (hideInPvp)
+            return;
 
         // Popup 1（热键）与 Popup 2（开关）。显隐匀速淡入淡出：隐藏之后还要再画几帧，把淡出放完。
         for (var index = 0; index < _panes.Count; index++)
