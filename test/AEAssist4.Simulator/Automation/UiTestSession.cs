@@ -1,8 +1,5 @@
 using System.Collections.Immutable;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Imaging;
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.Config;
@@ -21,6 +18,7 @@ using Dalamud.Game.ClientState.Keys;
 using Microsoft.Extensions.DependencyInjection;
 using OpenTK.Graphics.OpenGL4;
 using OpenTK.Mathematics;
+using SkiaSharp;
 using Vector2 = System.Numerics.Vector2;
 
 namespace AEAssist4.Simulator.Automation;
@@ -410,10 +408,10 @@ internal sealed class UiTestSession : IDisposable
         var avatarsDir = Path.Combine(simConfigDir, "OnlineData", "Avatars");
         Directory.CreateDirectory(avatarsDir);
 
-        var avatar1 = CreateSampleAvatarPng(avatarsDir, 1001, System.Drawing.Color.FromArgb(99, 102, 241), System.Drawing.Color.FromArgb(56, 189, 248), "AE");
-        var avatar2 = CreateSampleAvatarPng(avatarsDir, 1002, System.Drawing.Color.FromArgb(20, 184, 166), System.Drawing.Color.FromArgb(52, 211, 153), "NG");
-        var avatar3 = CreateSampleAvatarPng(avatarsDir, 1003, System.Drawing.Color.FromArgb(244, 63, 94), System.Drawing.Color.FromArgb(251, 146, 60), "BS");
-        var avatar4 = CreateSampleAvatarPng(avatarsDir, 1004, System.Drawing.Color.FromArgb(139, 92, 246), System.Drawing.Color.FromArgb(236, 72, 153), "NC");
+        var avatar1 = CreateSampleAvatarPng(avatarsDir, 1001, new SKColor(99, 102, 241), new SKColor(56, 189, 248), "AE");
+        var avatar2 = CreateSampleAvatarPng(avatarsDir, 1002, new SKColor(20, 184, 166), new SKColor(52, 211, 153), "NG");
+        var avatar3 = CreateSampleAvatarPng(avatarsDir, 1003, new SKColor(244, 63, 94), new SKColor(251, 146, 60), "BS");
+        var avatar4 = CreateSampleAvatarPng(avatarsDir, 1004, new SKColor(139, 92, 246), new SKColor(236, 72, 153), "NC");
 
         ImmutableArray<GitHubContributor> contributors =
         [
@@ -432,28 +430,36 @@ internal sealed class UiTestSession : IDisposable
     private static string CreateSampleAvatarPng(
         string avatarsDir,
         long id,
-        System.Drawing.Color topColor,
-        System.Drawing.Color bottomColor,
+        SKColor topColor,
+        SKColor bottomColor,
         string monogram)
     {
         var path = Path.Combine(avatarsDir, $"{id}.png");
-        using var bmp = new Bitmap(64, 64, System.Drawing.Imaging.PixelFormat.Format32bppArgb);
-        using (var g = Graphics.FromImage(bmp))
+        using var bmp = new SKBitmap(new SKImageInfo(64, 64, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(bmp))
         {
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using var bgBrush = new LinearGradientBrush(new Rectangle(0, 0, 64, 64), topColor, bottomColor, 45f);
-            g.FillRectangle(bgBrush, 0, 0, 64, 64);
+            using var shader = SKShader.CreateLinearGradient(
+                new SKPoint(0, 0), new SKPoint(64, 64),
+                new[] { topColor, bottomColor }, null, SKShaderTileMode.Clamp);
+            using var bgPaint = new SKPaint { Shader = shader };
+            canvas.DrawRect(0, 0, 64, 64, bgPaint);
 
-            using var highlight = new SolidBrush(System.Drawing.Color.FromArgb(42, 255, 255, 255));
-            g.FillEllipse(highlight, -10, -12, 48, 48);
+            using var highlight = new SKPaint { Color = new SKColor(255, 255, 255, 42), IsAntialias = true };
+            canvas.DrawOval(new SKRect(-10, -12, 38, 36), highlight);
 
-            using var font = new Font("Segoe UI", 18f, FontStyle.Bold, GraphicsUnit.Pixel);
-            using var textBrush = new SolidBrush(System.Drawing.Color.FromArgb(245, 250, 252, 255));
-            using var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center };
-            g.DrawString(monogram, font, textBrush, new RectangleF(0, 0, 64, 64), sf);
+            using var typeface = SKTypeface.FromFamilyName("Segoe UI", SKFontStyle.Bold)
+                ?? SKTypeface.FromFamilyName("Helvetica Neue", SKFontStyle.Bold)
+                ?? SKTypeface.Default;
+            using var font = new SKFont(typeface, 18f);
+            using var textPaint = new SKPaint { Color = new SKColor(250, 252, 255, 245), IsAntialias = true };
+            var textWidth = font.MeasureText(monogram);
+            canvas.DrawText(monogram, (64 - textWidth) / 2f, 32 + font.Size * 0.35f, font, textPaint);
         }
 
-        bmp.Save(path, ImageFormat.Png);
+        using var image = SKImage.FromBitmap(bmp);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        using var stream = File.Create(path);
+        encoded.SaveTo(stream);
         return path;
     }
 

@@ -1,8 +1,6 @@
 using System.Runtime.CompilerServices;
 using AEAssist4.Simulation;
-#if WINDOWS
 using AEAssist4.Simulator.Automation;
-#endif
 
 [assembly: InternalsVisibleTo("AEAssist4.CombatRoutine.Tests")]
 
@@ -32,11 +30,6 @@ static class Program
         }
 
         var targetFolder = ParseStringOption(args, "folder");
-#if !WINDOWS
-        // macOS: 視窗模式經 Rosetta + 自編 cimgui 可運行（見 README macOS 指引），僅 UI test 仍需 Windows。
-        if (mode == SimulatorMode.UiTest)
-            throw new PlatformNotSupportedException("Simulator UI test requires Windows; window, --headless-smoke and --combat-smoke are available on macOS.");
-#else
         if (mode == SimulatorMode.UiTest)
         {
             var uiOptions = UiTestOptions.Parse(args, name => ParseStringOption(args, name), effectiveAcrDir, targetFolder);
@@ -44,7 +37,6 @@ static class Program
             runner.Run();
             return runner.Passed ? 0 : 1;
         }
-#endif
 
         var smoke = args.Contains("--smoke", StringComparer.OrdinalIgnoreCase)
             || mode is not SimulatorMode.None
