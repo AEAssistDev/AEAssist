@@ -9,9 +9,10 @@ public sealed class DutyActionSettings
     public HashSet<uint> DisabledVariantActions { get; set; } = [];
     public Dictionary<uint, Dictionary<PhantomActionOption, int>> OccultCrescentConditions { get; set; } = [];
     public int VariantCureHpPercent { get; set; } = 50;
+    public bool VariantCureAllowParty { get; set; } = true;
     public bool VariantRaiseAllowHardcast { get; set; } = true;
     public bool VariantRaiseUseSwiftcast { get; set; }
-    public int VariantRampartHpPercent { get; set; } = 60;
+    public int VariantRampartHpPercent { get; set; }
     public bool VariantRampartUseOnAoe { get; set; } = true;
     public int VariantSpiritDartRemainingMs { get; set; } = 2000;
 

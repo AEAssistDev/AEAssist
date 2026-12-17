@@ -509,6 +509,41 @@ public sealed class DutyActionSchedulingTests
     }
 
     [Fact]
+    public void VariantCureCanHealAPartyMember()
+    {
+        const uint cure = 29729;
+        const ulong member = 2;
+        var config = VariantEnabled(cure);
+        config.DutyActions.VariantCureHpPercent = 60;
+        config.DutyActions.VariantCureAllowParty = true;
+        var scheduler = CreateScheduler(config, [cure], duty: VariantDuty());
+        var frame = FrameWithLowPartyMember(member);
+        var executor = new HarnessExecutionHost();
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false);
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(cure, attempt.ActualId);
+        Assert.Equal(member, executor.Target.ObjectId);
+    }
+
+    [Fact]
+    public void VariantCurePartyOptionCanBeDisabled()
+    {
+        const uint cure = 29729;
+        const ulong member = 2;
+        var config = VariantEnabled(cure);
+        config.DutyActions.VariantCureHpPercent = 60;
+        config.DutyActions.VariantCureAllowParty = false;
+        var scheduler = CreateScheduler(config, [cure], duty: VariantDuty());
+        var frame = FrameWithLowPartyMember(member);
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false);
+
+        Assert.Empty(scheduler.Attempts);
+    }
+
+    [Fact]
     public void VariantActionsRequireSpecialDungeonContent()
     {
         const uint cure = 29729;
@@ -574,6 +609,51 @@ public sealed class DutyActionSchedulingTests
         scheduler.ExecuteFrame(frame, State(), new HarnessExecutionHost(), null, true, false);
 
         Assert.Empty(scheduler.Attempts);
+    }
+
+    [Fact]
+    public void VariantRampartTankUsesOnTrashOnCooldown()
+    {
+        const uint rampart = 29733;
+        var config = VariantEnabled(rampart);
+        config.DutyActions.VariantRampartHpPercent = 0;
+        var scheduler = CreateScheduler(config, [rampart], duty: VariantDuty());
+        var frame = Frame(North);
+        var entities = frame.Entities.ToArray();
+        entities[1] = entities[1] with { IsBoss = false };
+        frame = frame with
+        {
+            Player = frame.Player with { Role = JobRole.Tank },
+            Entities = entities
+        };
+
+        scheduler.ExecuteFrame(frame, State(), new HarnessExecutionHost(), null, true, false);
+
+        Assert.Equal(rampart, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Theory]
+    [InlineData(1_000, true)]
+    [InlineData(5_000, false)]
+    public void VariantRampartTankReappliesOnBossNearBuffExpiry(long remainingMs, bool expected)
+    {
+        const uint rampart = 29733;
+        var config = VariantEnabled(rampart);
+        config.DutyActions.VariantRampartHpPercent = 0;
+        var scheduler = CreateScheduler(config, [rampart], duty: VariantDuty());
+        var frame = Frame(North);
+        var entities = frame.Entities.ToArray();
+        entities[1] = entities[1] with { IsBoss = true };
+        frame = frame with
+        {
+            Player = frame.Player with { Role = JobRole.Tank },
+            Entities = entities,
+            Statuses = new[] { new StatusSnapshot(Player, 3360, Player, remainingMs, 1) }
+        };
+
+        scheduler.ExecuteFrame(frame, State(), new HarnessExecutionHost(), null, true, false);
+
+        Assert.Equal(expected ? 1 : 0, scheduler.Attempts.Count);
     }
 
     [Fact]
@@ -705,6 +785,30 @@ public sealed class DutyActionSchedulingTests
         method.Name == nameof(IMemApiDuty.InVariantCriterionDungeon)
             ? true
             : DispatchProxyStub.Default(method.ReturnType));
+
+    private static CombatFrame FrameWithLowPartyMember(ulong member)
+    {
+        var frame = Frame(North);
+        var memberEntity = CombatRoutineServiceFixture.Member(member, 2) with
+        {
+            CurrentHp = 500,
+            MaxHp = 1000,
+            IsDead = false,
+            IsTargetable = true,
+            PositionYalms = new Vector3(2, 0, 0)
+        };
+        var partyMember = new PartyMemberSnapshot(2, member, JobId.WhiteMage, 100, 500, 1000, 0, 0, false)
+        {
+            IsTargetable = true,
+            Role = JobRole.Healer,
+            PositionYalms = new Vector3(2, 0, 0)
+        };
+        return frame with
+        {
+            Party = new[] { partyMember },
+            Entities = frame.Entities.ToArray().Append(memberEntity).ToArray()
+        };
+    }
 
     private static CombatScheduler CreateScheduler(Configuration config, uint[] equipped, bool queueable = false,
         long castTimeMs = 0, uint unavailable = 0, uint? knownAoe = null, uint? knownBuster = null,

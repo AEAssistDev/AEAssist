@@ -12,6 +12,7 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
 {
     private const string Source = "host.duty-action";
     private const long RetryDelayMs = 1500;
+    // 多变铁壁（29733/33864/46941）的减伤状态；不是坦克职能那招普通铁壁（7531，状态 71）。
     private const uint RampartStatusId = 3360;
     private const uint SpiritDartStatusId = 3359;
     private const long RampartRefreshWindowMs = 2000;
@@ -72,11 +73,10 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
                 || (rule.IsGcd ? !gcdOpen : !ogcdOpen))
                 continue;
 
-            if (!ShouldUse(frame, rule, settings, damage))
-                continue;
-
-            var selected = SelectTarget(frame, rule, actionId);
+            var selected = SelectTarget(frame, rule, actionId, settings);
             if (selected is not { } target)
+                continue;
+            if (!ShouldUse(frame, rule, settings, damage))
                 continue;
 
             var castTimeMs = actions.GetCastTimeMs(actionId);
@@ -168,7 +168,13 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
             || live.IsDead != rule.TargetsDead || live.DataId != target.FrozenDataId)
             return ErrorCode.TargetUnavailable;
 
-        if (rule.Kind is VariantActionKind.Rampart or VariantActionKind.Cure or VariantActionKind.Ultimatum
+        if (rule.Kind == VariantActionKind.Cure)
+        {
+            if (live.ObjectId != frame.Player.ObjectId
+                && (!settings.VariantCureAllowParty || live.Category != CombatEntityCategory.PartyMember))
+                return ErrorCode.TargetUnavailable;
+        }
+        else if (rule.Kind is VariantActionKind.Rampart or VariantActionKind.Ultimatum
             && live.ObjectId != frame.Player.ObjectId)
             return ErrorCode.TargetUnavailable;
         if (rule.Kind is VariantActionKind.SpiritDart or VariantActionKind.EagleEyeShot && live.IsHostile != true)
@@ -183,25 +189,51 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
         MitigationRequest? damage)
     {
         if (rule.Kind == VariantActionKind.Rampart)
-        {
-            if (damage is not null)
-                return settings.VariantRampartUseOnAoe;
-            var threshold = settings.EffectiveVariantRampartHpPercent;
-            return threshold > 0 && FrameQuery.HpPercent(frame.Player) is { } hp && hp <= threshold
-                && !HasStatus(frame, frame.Player.ObjectId, RampartStatusId, RampartRefreshWindowMs);
-        }
+            return ShouldUseRampart(frame, settings, damage);
 
         if (damage is not null)
             return false;
 
         return rule.Kind switch
         {
-            VariantActionKind.Cure => FrameQuery.HpPercent(frame.Player) is { } hp
-                && hp <= settings.EffectiveVariantCureHpPercent,
+            VariantActionKind.Cure => true,
             VariantActionKind.Ultimatum => CountEngagedNearby(frame, UltimatumRadiusYalms) >= UltimatumMinimumTargets,
             VariantActionKind.SpiritDart => ShouldRefreshSpiritDart(frame, settings.EffectiveVariantSpiritDartRemainingMs),
             _ => false
         };
+    }
+
+    // AE3 规则：坦克对非首领目标冷却好就用；首领看 AOE/死刑或多变铁壁状态快结束。
+    // 其他职能只对队伍 AOE 使用；自身血量阈值是额外可选条件（0 关闭）。
+    private static bool ShouldUseRampart(in CombatFrame frame, DutyActionSettings settings, MitigationRequest? damage)
+    {
+        var threshold = settings.EffectiveVariantRampartHpPercent;
+        if (threshold > 0 && FrameQuery.HpPercent(frame.Player) is { } hp && hp <= threshold
+            && !HasStatus(frame, frame.Player.ObjectId, RampartStatusId, RampartRefreshWindowMs))
+            return true;
+
+        if (!settings.VariantRampartUseOnAoe)
+            return false;
+
+        var tank = frame.Player.Role == JobRole.Tank;
+        if (damage is { } incoming)
+            return tank || incoming.TargetObjectId == 0;
+        if (!tank || !TryGetCurrentTarget(frame, out var target))
+            return false;
+
+        // 非首领目标：按 AE3 坦克规则冷却好就补。
+        if (target.IsBoss != true)
+            return true;
+        // 首领目标：状态快结束时补，而不是每个 AOE 都硬等。
+        return !HasStatus(frame, frame.Player.ObjectId, RampartStatusId, RampartRefreshWindowMs);
+    }
+
+    private static bool TryGetCurrentTarget(in CombatFrame frame, out EntitySnapshot target)
+    {
+        target = default;
+        return frame.CurrentTarget.ObjectId is { } objectId
+            && TargetSelection.TryFindEntity(frame, objectId, out target)
+            && target is { IsHostile: true, IsTargetable: true, IsDead: false };
     }
 
     private static bool ShouldRefreshSpiritDart(in CombatFrame frame, int remainingBelowMs)
@@ -213,18 +245,58 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
         return status.RemainingMs is not { } remaining || remaining < remainingBelowMs;
     }
 
-    private ResolvedActionTarget? SelectTarget(in CombatFrame frame, VariantActionInfo rule, uint actionId)
+    private ResolvedActionTarget? SelectTarget(in CombatFrame frame, VariantActionInfo rule, uint actionId,
+        DutyActionSettings settings)
     {
-        if (!TargetSelection.TryFindEntity(frame, frame.Player.ObjectId, out var self))
-            return null;
-
         return rule.Kind switch
         {
-            VariantActionKind.Rampart or VariantActionKind.Cure or VariantActionKind.Ultimatum
-                => Lock(frame, actionId, self),
+            VariantActionKind.Rampart or VariantActionKind.Ultimatum
+                => TargetSelection.TryFindEntity(frame, frame.Player.ObjectId, out var self) ? Lock(frame, actionId, self) : null,
+            VariantActionKind.Cure => SelectCureTarget(frame, actionId, settings),
             VariantActionKind.SpiritDart => SelectCurrentEnemy(frame, actionId),
             _ => null
         };
+    }
+
+    private ResolvedActionTarget? SelectCureTarget(in CombatFrame frame, uint actionId, DutyActionSettings settings)
+    {
+        var threshold = settings.EffectiveVariantCureHpPercent;
+        var best = default(ResolvedActionTarget);
+        var hasBest = false;
+        var bestHp = int.MaxValue;
+        var bestId = ulong.MaxValue;
+
+        if (FrameQuery.HpPercent(frame.Player) is { } selfHp && selfHp <= threshold
+            && TargetSelection.TryFindEntity(frame, frame.Player.ObjectId, out var self)
+            && Lock(frame, actionId, self) is { } selfTarget)
+        {
+            best = selfTarget;
+            bestHp = selfHp;
+            bestId = frame.Player.ObjectId;
+            hasBest = true;
+        }
+
+        if (!settings.VariantCureAllowParty)
+            return hasBest ? best : null;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == frame.Player.ObjectId || member.IsDead != false || member.IsTargetable != true
+                || FrameQuery.HpPercent(member) is not { } hp || hp > threshold
+                || !TargetSelection.TryFindEntity(frame, member.ObjectId, out var entity)
+                || entity is not { IsTargetable: true, IsDead: false }
+                || Lock(frame, actionId, entity) is not { } target)
+                continue;
+            if (hasBest && (bestHp < hp || bestHp == hp && bestId <= member.ObjectId))
+                continue;
+
+            best = target;
+            bestHp = hp;
+            bestId = member.ObjectId;
+            hasBest = true;
+        }
+
+        return hasBest ? best : null;
     }
 
     private ResolvedActionTarget? SelectCurrentEnemy(in CombatFrame frame, uint actionId)

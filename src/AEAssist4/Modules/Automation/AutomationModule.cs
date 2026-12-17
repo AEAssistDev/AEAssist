@@ -107,8 +107,11 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
         switch (action.Kind)
         {
             case VariantActionKind.Cure:
+                changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.cure_party"),
+                    settings.VariantCureAllowParty, enabled => settings.VariantCureAllowParty = enabled);
                 changed |= DrawVariantSlider("automation.variant_dungeon.cure_threshold", settings.EffectiveVariantCureHpPercent,
                     1, 100, value => settings.VariantCureHpPercent = value);
+                UiText.Wrapped(App.Loc("automation.variant_dungeon.cure_help"));
                 break;
             case VariantActionKind.Raise:
                 changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.raise_hardcast"),
