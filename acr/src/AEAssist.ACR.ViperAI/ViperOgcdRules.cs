@@ -23,6 +23,7 @@ internal static class ViperOgcdRules
         PriorityPhase<ViperContext>.Rule("vpr.ogcd.serpents-ire", SerpentsIreBurst, CanEvaluateNonReawaken),
         PriorityPhase<ViperContext>.Rule("vpr.ogcd.potion", BurstPotion),
         PriorityPhase<ViperContext>.Rule("vpr.ogcd.bloodbath", BloodbathDefense, CanEvaluateNonReawaken),
+        PriorityPhase<ViperContext>.Rule("vpr.ogcd.true-north", AutoTrueNorth, CanEvaluateNonReawaken),
     ];
 
     /// <summary>按分层优先级阶段求值蝰蛇剑士 oGCD 决策，并输出命中的稳定规则标识。</summary>
@@ -183,6 +184,25 @@ internal static class ViperOgcdRules
             && Ready(ctx.Frame, Bloodbath))
         {
             return SelfOgcd(Bloodbath);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 8. 精准自动真北：目标非全向、下一发真实 GCD 需要背/侧身位（盘蛇/3 段终结技）且末段插槽仍位于错误扇区时自动开启，绝不抢占续剑/祖灵传承/爆发。
+    private static ResolverResult AutoTrueNorth(in ViperContext ctx)
+    {
+        if (ctx.Level >= TrueNorthLevel
+            && ctx.HasTarget
+            && ctx.MeleeReach
+            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.AutoTrueNorth, true)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in ctx.Target, ctx.DowntimeInMs)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in ctx.Target,
+                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.CallbackContext)))
+        {
+            return SelfOgcd(TrueNorth);
         }
 
         return ResolverResult.NoDecision;

@@ -317,7 +317,7 @@ public sealed class AuditRemediationRegressionTests
         }
     }
 
-    /// <summary>忍者风缠1-2层非爆发期打强甲破点突时，melee.desired_positional应与GCD身位一致并在全向目标时归零且抑制自动真北。</summary>
+    /// <summary>忍者风缠1-2层非爆发期打强甲破点突时，melee.desired_positional应与GCD身位一致：错误身位开启自动真北，已站对侧面或全向目标抑制真北。</summary>
     [Fact]
     public void NinjaPositionalFact_AlignsWithArmorCrushAndSuppressesAutoTrueNorthWhenOmnidirectional()
     {
@@ -345,7 +345,8 @@ public sealed class AuditRemediationRegressionTests
             return state;
         }
 
-        var directional = BuildFrame(
+        // 目标朝向 +X（π/2）时，位于原点的玩家处于目标背面（与强甲破点突侧面身位冲突），应触发自动真北。
+        var wrongSector = BuildFrame(
             frozen.ActionCatalog,
             JobId.Ninja,
             JobRole.MeleeDps,
@@ -356,19 +357,40 @@ public sealed class AuditRemediationRegressionTests
             canSubmitOgcd: true,
             combo: combo,
             isOmnidirectionalTarget: false,
-            actionOverride: OverrideNinjaActions);
+            actionOverride: OverrideNinjaActions,
+            enemyFacingRadians: MathF.PI * 0.5f);
 
-        frozen.Update?.Invoke(directional, lifecycleCtx);
+        frozen.Update?.Invoke(wrongSector, lifecycleCtx);
         Assert.True(factStore.TryGetFact("melee.desired_positional", out var directionalFact));
-        var gcd = InvokeLane(frozen, ResolverLane.Gcd, directional, resolverCtx);
-        var ogcdDirectional = InvokeLane(frozen, ResolverLane.Ogcd, directional, resolverCtx);
+        var gcd = InvokeLane(frozen, ResolverLane.Gcd, wrongSector, resolverCtx);
+        var ogcdWrongSector = InvokeLane(frozen, ResolverLane.Ogcd, wrongSector, resolverCtx);
 
         Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
         Assert.Equal(NinjaActions.ArmorCrush.Key, gcd.Intent.ActionKey);
         Assert.Equal(JobActionPositional.Flank, directionalFact.Int64);
         Assert.Equal(JobActionPositional.Of(NinjaActions.ArmorCrush.CanonicalId), directionalFact.Int64);
-        Assert.Equal(ResolverOutcome.Execute, ogcdDirectional.Outcome);
-        Assert.Equal(NinjaActions.TrueNorth.Key, ogcdDirectional.Intent.ActionKey);
+        Assert.Equal(ResolverOutcome.Execute, ogcdWrongSector.Outcome);
+        Assert.Equal(NinjaActions.TrueNorth.Key, ogcdWrongSector.Intent.ActionKey);
+
+        // 目标朝向 +Z（0）时，位于原点的玩家已处于侧面扇区，不得浪费真北。
+        var rightSector = BuildFrame(
+            frozen.ActionCatalog,
+            JobId.Ninja,
+            JobRole.MeleeDps,
+            100,
+            gauge,
+            inCombat: true,
+            canSubmitGcd: true,
+            canSubmitOgcd: true,
+            combo: combo,
+            isOmnidirectionalTarget: false,
+            actionOverride: OverrideNinjaActions,
+            enemyFacingRadians: 0f);
+
+        frozen.Update?.Invoke(rightSector, lifecycleCtx);
+        var ogcdRightSector = InvokeLane(frozen, ResolverLane.Ogcd, rightSector, resolverCtx);
+        if (ogcdRightSector.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(NinjaActions.TrueNorth.Key, ogcdRightSector.Intent.ActionKey);
 
         var omnidirectional = BuildFrame(
             frozen.ActionCatalog,
@@ -381,7 +403,8 @@ public sealed class AuditRemediationRegressionTests
             canSubmitOgcd: true,
             combo: combo,
             isOmnidirectionalTarget: true,
-            actionOverride: OverrideNinjaActions);
+            actionOverride: OverrideNinjaActions,
+            enemyFacingRadians: MathF.PI * 0.5f);
 
         frozen.Update?.Invoke(omnidirectional, lifecycleCtx);
         Assert.True(factStore.TryGetFact("melee.desired_positional", out var omniFact));
@@ -392,7 +415,7 @@ public sealed class AuditRemediationRegressionTests
             Assert.NotEqual(NinjaActions.TrueNorth.Key, ogcdOmni.Intent.ActionKey);
     }
 
-    /// <summary>武士明镜止水下风月大于风花先打花车时，melee.desired_positional应与GCD身位一致并在全向目标时归零且抑制自动真北。</summary>
+    /// <summary>武士明镜止水下风月大于风花先打花车时，melee.desired_positional应与GCD身位一致：错误身位开启自动真北，已站对侧面或全向目标抑制真北。</summary>
     [Fact]
     public void SamuraiPositionalFact_AlignsWithKashaUnderMeikyoAndSuppressesAutoTrueNorthWhenOmnidirectional()
     {
@@ -424,7 +447,8 @@ public sealed class AuditRemediationRegressionTests
             return state;
         }
 
-        var directional = BuildFrame(
+        // 目标朝向 +X（π/2）时，位于原点的玩家处于目标背面（与花车侧面身位冲突），应触发自动真北。
+        var wrongSector = BuildFrame(
             frozen.ActionCatalog,
             JobId.Samurai,
             JobRole.MeleeDps,
@@ -435,19 +459,40 @@ public sealed class AuditRemediationRegressionTests
             canSubmitOgcd: true,
             statuses: statuses,
             isOmnidirectionalTarget: false,
-            actionOverride: OverrideSamuraiActions);
+            actionOverride: OverrideSamuraiActions,
+            enemyFacingRadians: MathF.PI * 0.5f);
 
-        frozen.Update?.Invoke(directional, lifecycleCtx);
+        frozen.Update?.Invoke(wrongSector, lifecycleCtx);
         Assert.True(factStore.TryGetFact("melee.desired_positional", out var directionalFact));
-        var gcd = InvokeLane(frozen, ResolverLane.Gcd, directional, resolverCtx);
-        var ogcdDirectional = InvokeLane(frozen, ResolverLane.Ogcd, directional, resolverCtx);
+        var gcd = InvokeLane(frozen, ResolverLane.Gcd, wrongSector, resolverCtx);
+        var ogcdWrongSector = InvokeLane(frozen, ResolverLane.Ogcd, wrongSector, resolverCtx);
 
         Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
         Assert.Equal(SamuraiActions.Kasha.Key, gcd.Intent.ActionKey);
         Assert.Equal(JobActionPositional.Flank, directionalFact.Int64);
         Assert.Equal(JobActionPositional.Of(SamuraiActions.Kasha.CanonicalId), directionalFact.Int64);
-        Assert.Equal(ResolverOutcome.Execute, ogcdDirectional.Outcome);
-        Assert.Equal(SamuraiActions.TrueNorth.Key, ogcdDirectional.Intent.ActionKey);
+        Assert.Equal(ResolverOutcome.Execute, ogcdWrongSector.Outcome);
+        Assert.Equal(SamuraiActions.TrueNorth.Key, ogcdWrongSector.Intent.ActionKey);
+
+        // 目标朝向 +Z（0）时，位于原点的玩家已处于侧面扇区，不得浪费真北。
+        var rightSector = BuildFrame(
+            frozen.ActionCatalog,
+            JobId.Samurai,
+            JobRole.MeleeDps,
+            100,
+            gauge,
+            inCombat: true,
+            canSubmitGcd: true,
+            canSubmitOgcd: true,
+            statuses: statuses,
+            isOmnidirectionalTarget: false,
+            actionOverride: OverrideSamuraiActions,
+            enemyFacingRadians: 0f);
+
+        frozen.Update?.Invoke(rightSector, lifecycleCtx);
+        var ogcdRightSector = InvokeLane(frozen, ResolverLane.Ogcd, rightSector, resolverCtx);
+        if (ogcdRightSector.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(SamuraiActions.TrueNorth.Key, ogcdRightSector.Intent.ActionKey);
 
         var omnidirectional = BuildFrame(
             frozen.ActionCatalog,
@@ -460,7 +505,8 @@ public sealed class AuditRemediationRegressionTests
             canSubmitOgcd: true,
             statuses: statuses,
             isOmnidirectionalTarget: true,
-            actionOverride: OverrideSamuraiActions);
+            actionOverride: OverrideSamuraiActions,
+            enemyFacingRadians: MathF.PI * 0.5f);
 
         frozen.Update?.Invoke(omnidirectional, lifecycleCtx);
         Assert.True(factStore.TryGetFact("melee.desired_positional", out var omniFact));
@@ -1045,7 +1091,8 @@ public sealed class AuditRemediationRegressionTests
         uint playerHp = 100_000,
         EntitySnapshot[]? extraEntities = null,
         PartyMemberSnapshot[]? extraParty = null,
-        bool? hasAnyDispellableStatus = null)
+        bool? hasAnyDispellableStatus = null,
+        float enemyFacingRadians = 0f)
     {
         var harness = new HeadlessCombatHarness { NowMs = nowMs };
         harness.Player = new PlayerSnapshot(
@@ -1104,7 +1151,7 @@ public sealed class AuditRemediationRegressionTests
                 Category: CombatEntityCategory.Hostile,
                 PositionYalms: new Vector3(enemyDistanceX, 0f, 0f),
                 HitboxRadiusYalms: 0.5f,
-                FacingRadians: 0f,
+                FacingRadians: enemyFacingRadians,
                 IsMoving: false,
                 IsCasting: false,
                 CastActionId: null,

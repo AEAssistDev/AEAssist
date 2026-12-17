@@ -319,19 +319,18 @@ internal static class MonkOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 7. 可选自动真北（目标非全向且下一发真实 GCD 需要背/侧身位）
+    // 7. 精准自动真北（目标非全向、下一发真实 GCD 需要背/侧身位且玩家在末段插槽仍处于错误扇区时开启）
     private static ResolverResult OgcdTrueNorth(in MonkOgcdContext ctx)
     {
-        if (SettingQuery.ReadBoolOrDefault(ctx.Context, MonkSettings.AutoTrueNorth, false)
+        if (ctx.Level >= TrueNorthLevel
             && ctx.MeleeReachable
-            && ctx.Target is not { IsOmnidirectional: true }
-            && ctx.Level >= TrueNorthLevel
-            && !MonkPolicy.HasStatus(ctx.Frame, TrueNorthStatus)
-            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, TrueNorth.Key, MonkPolicy.TrueNorthDebounceMs)
-            && ctx.Frame.ExecutionWindow.RemainingWeaveCapacity >= 1
-            && MonkPolicy.Ready(ctx.Frame, TrueNorth)
-            && ctx.Policy.ForecastGcd(ctx.Frame, ctx.Context, GcdEvalMode.ForecastConstrained, out _) is { Outcome: ResolverOutcome.Execute, Intent.Kind: ActionKind.Gcd } nextGcd
-            && MeleePositionalQuery.FromPredictedGcd(ctx.Frame, TrueNorthStatus, in nextGcd) is JobActionPositional.Rear or JobActionPositional.Flank)
+            && ctx.Target is { } target
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, MonkSettings.AutoTrueNorth, true)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in target, ctx.DowntimeInMs)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in target,
+                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context)))
         {
             return MonkPolicy.SelfOgcd(TrueNorth);
         }

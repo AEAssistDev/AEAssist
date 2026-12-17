@@ -10,6 +10,7 @@ internal static class ReaperSettings
     public const string CountdownPull = "countdown-pull";
     public const string AutoSoulsow = "auto-soulsow";
     public const string Potion = "potion";
+    public const string AutoTrueNorth = "auto-true-north";
     public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string HotkeyFeint = ReaperCommands.CommandMitPartyFeint;
@@ -20,6 +21,7 @@ internal static class ReaperSettings
     public const string MutCountdownPullOn = "mut.countdown_pull.on";
     public const string MutCountdownPullOff = "mut.countdown_pull.off";
     public const string MutAutoSoulsowOn = "mut.auto_soulsow.on";
+    public const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
     public const string MutPotionOff = "mut.potion.off";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
@@ -61,6 +63,14 @@ internal static class ReaperSettings
                 descriptionKey: "ai.rpr.potion_hint",
                 includeInOverlay: true)
             .AddToggle(
+                AutoTrueNorth,
+                "ai.rpr.auto_true_north", // 自动使用真北补身位
+                "ai.rpr.short.auto_true_north", // 自动真北
+                defaultValue: true,
+                sectionKey: "ai.rpr.section.combat", // 战斗控制
+                descriptionKey: "ai.rpr.auto_true_north_hint",
+                includeInOverlay: true)
+            .AddToggle(
                 DungeonSaveBurst,
                 "ai.rpr.dungeon_save_burst", // 副本道中保留爆发
                 "ai.rpr.short.dungeon_save_burst", // 道中留爆发
@@ -95,6 +105,7 @@ internal static class ReaperSettings
                 "Enable countdown Harpe pull on boss targets",
                 "Disable countdown Harpe pull")
             .AddMutation(MutAutoSoulsowOn, AutoSoulsow, SettingValue.FromBool(true), "Enable out-of-combat Soulsow preparation")
+            .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable facing-aware automatic True North positional guard")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddBoolMutations(
                 MutDungeonSaveBurstOn,
@@ -106,11 +117,13 @@ internal static class ReaperSettings
                 PresetHighEnd,
                 MutCountdownPullOn,
                 MutAutoSoulsowOn,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOff)
             .AddPreset(
                 PresetDungeon,
                 MutCountdownPullOff,
                 MutAutoSoulsowOn,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOn,
                 MutPotionOff)
             .AddChangelog(

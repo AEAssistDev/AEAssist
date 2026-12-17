@@ -17,7 +17,7 @@
   "ai.nin.potion_hint": "在偶数分钟团辅或百雷铳爆发窗自动饮用巧力药（仍受框架爆发开关约束）。",
   "ai.nin.short.potion": "爆发药",
   "ai.nin.auto_true_north": "自动真北身位补偿",
-  "ai.nin.auto_true_north_hint": "近战连击收尾旋风刃或强甲破点突且真北接近满层时自动施放真北。",
+  "ai.nin.auto_true_north_hint": "下一发旋风刃或强甲破点突前，仅当 GCD 末段仍处于错误身位扇区且未持真北时自动穿插真北（已站对身位或全向目标不浪费充能）。",
   "ai.nin.hotkey.feint": "牵制",
   "ai.nin.hotkey.shade_shift": "残影",
   "ai.nin.hotkey.true_north": "真北",

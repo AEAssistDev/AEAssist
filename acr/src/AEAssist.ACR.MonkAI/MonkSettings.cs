@@ -17,6 +17,7 @@ internal static class MonkSettings
 
     public const string MutAutoMeditationOn = "mut.auto_meditation.on";
     public const string MutAutoFormShiftOn = "mut.auto_form_shift.on";
+    public const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
     public const string MutHoldThunderclapMovingOn = "mut.hold_thunderclap_moving.on";
@@ -76,7 +77,7 @@ internal static class MonkSettings
                 AutoTrueNorth,
                 "ai.mnk.auto_true_north", // 自动使用真北补身位
                 "ai.mnk.short.auto_true_north", // 自动真北
-                defaultValue: false,
+                defaultValue: true,
                 sectionKey: "ai.mnk.section.combat", // 战斗控制
                 descriptionKey: "ai.mnk.auto_true_north_hint",
                 includeInOverlay: true)
@@ -121,6 +122,7 @@ internal static class MonkSettings
                 ArmsLength.CanonicalId)
             .AddMutation(MutAutoMeditationOn, AutoMeditation, SettingValue.FromBool(true), "Enable out-of-combat and downtime Meditation")
             .AddMutation(MutAutoFormShiftOn, AutoFormShift, SettingValue.FromBool(true), "Enable pre-pull and downtime Form Shift")
+            .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable facing-aware automatic True North positional guard")
             .AddBoolMutations(
                 MutDungeonSaveBurstOn,
                 MutDungeonSaveBurstOff,
@@ -133,12 +135,14 @@ internal static class MonkSettings
                 PresetHighEnd,
                 MutAutoMeditationOn,
                 MutAutoFormShiftOn,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOff,
                 MutHoldThunderclapMovingOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoMeditationOn,
                 MutAutoFormShiftOn,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOn,
                 MutHoldThunderclapMovingOn,
                 MutPotionOff)

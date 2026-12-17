@@ -45,6 +45,10 @@ internal static class ReaperOgcdRules
                 && !ctx.HasPerfectio
                 && !ctx.PendingSoulOrShroudTransition,
             SoulAndShroudRules),
+        PriorityPhase<ReaperOgcdContext>.Rule(
+            "rpr.ogcd.true-north",
+            OgcdTrueNorth,
+            static (in ReaperOgcdContext ctx) => !ctx.Enshrouded),
     ];
 
     /// <summary>按分层优先级阶段求值钐镰客 oGCD 动作并输出命中规则标识。</summary>
@@ -259,6 +263,24 @@ internal static class ReaperOgcdRules
 
             if (ReaperPolicy.ReadyOnTarget(ctx.Frame, BloodStalk, ctx.Target, ctx.WithinMelee, ctx.Native))
                 return ReaperPolicy.OgcdIntent(BloodStalk, ctx.Hostile);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 8. 精准自动真北：目标非全向、下一发真实 GCD 需要背/侧身位（绞决/缢杀及其处刑人强化）且末段插槽仍位于错误扇区时自动开启。
+    private static ResolverResult OgcdTrueNorth(in ReaperOgcdContext ctx)
+    {
+        if (ctx.Level >= TrueNorthLevel
+            && ctx.WithinMelee
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, ReaperSettings.AutoTrueNorth, true)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in ctx.Target, ctx.DowntimeInMs)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in ctx.Target,
+                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context)))
+        {
+            return ReaperPolicy.SelfOgcd(TrueNorth);
         }
 
         return ResolverResult.NoDecision;

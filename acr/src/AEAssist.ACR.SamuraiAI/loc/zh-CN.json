@@ -11,7 +11,7 @@
   "ai.sam.dungeon_save_burst_hint": "四人本小怪剩余血量较低时保留意气冲天、闪影/红莲与彼岸花，双层明镜止水仅在满层或临近溢出时交 1 留 1。",
   "ai.sam.short.dungeon_save_burst": "道中留爆发",
   "ai.sam.auto_true_north": "自动真北覆盖月光/花车身位",
-  "ai.sam.auto_true_north_hint": "在明镜止水或阵风/士风后准备打出月光/花车时自动开启真北（不挤占高优先级爆发能力技）。",
+  "ai.sam.auto_true_north_hint": "下一发月光或花车前，仅当 GCD 末段仍处于错误身位扇区且未持真北时自动穿插真北（已站对身位或全向目标不浪费充能，不挤占爆发能力技）。",
   "ai.sam.short.auto_true_north": "自动真北",
   "ai.sam.potion": "双数分钟爆发使用刚力药",
   "ai.sam.potion_hint": "在偶数分钟团辅或意气冲天爆发窗口自动饮用刚力药（仍受框架爆发开关约束）。",

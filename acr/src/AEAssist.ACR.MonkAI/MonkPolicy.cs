@@ -15,7 +15,6 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     internal const long FightEndDumpGcds = 4;
     internal const long DowntimeDumpGcds = 2;
     internal const long PerfectBalanceProtectGraceMs = 1_000;
-    internal const long TrueNorthDebounceMs = 1_500;
     internal const long ChakraDebounceMs = 1_500;
     internal const long RangedChakraStallDebounceMs = 3_000;
     internal const byte ChakraHardOvercapThreshold = 9;

@@ -17,7 +17,7 @@
   "ai.mnk.potion_hint": "Automatically drink strength potions during overlapping Brotherhood and Riddle of Fire windows.",
   "ai.mnk.short.potion": "Potion",
   "ai.mnk.auto_true_north": "Auto weave True North for positionals",
-  "ai.mnk.auto_true_north_hint": "Weave True North before Coeurl positionals when Formless Fist and True North are inactive.",
+  "ai.mnk.auto_true_north_hint": "Late-weave True North before Coeurl positionals only when still outside the required Rear/Flank sector on a directional target.",
   "ai.mnk.short.auto_true_north": "True North",
   "ai.mnk.dungeon_save_burst": "Save burst on dungeon trash",
   "ai.mnk.dungeon_save_burst_hint": "Hold long-cooldown burst skills (Brotherhood, Riddle of Fire, Riddle of Wind, and second Perfect Balance charge) when a dungeon trash pack is nearly dead or an untimelined dungeon boss is <= 5% HP.",

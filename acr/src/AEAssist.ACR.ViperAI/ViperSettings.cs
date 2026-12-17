@@ -9,11 +9,13 @@ internal static class ViperSettings
 {
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
+    public const string AutoTrueNorth = "auto-true-north";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HotkeyFeint = ViperCommands.CommandMitPartyFeint;
     public const string HotkeyTrueNorth = ViperCommands.CommandUtilTrueNorth;
     public const string HotkeyArmsLength = ViperCommands.CommandUtilAntiKb;
 
+    public const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
     public const string MutPotionOff = "mut.potion.off";
@@ -48,6 +50,14 @@ internal static class ViperSettings
                 descriptionKey: "ai.vpr.potion_hint",
                 includeInOverlay: true)
             .AddToggle(
+                AutoTrueNorth,
+                "ai.vpr.auto_true_north", // 自动使用真北补身位
+                "ai.vpr.short.auto_true_north", // 自动真北
+                defaultValue: true,
+                sectionKey: "ai.vpr.section.combat", // 战斗控制
+                descriptionKey: "ai.vpr.auto_true_north_hint",
+                includeInOverlay: true)
+            .AddToggle(
                 DungeonSaveBurst,
                 "ai.vpr.dungeon_save_burst", // 副本道中保留爆发
                 "ai.vpr.short.dungeon_save_burst", // 道中留爆发
@@ -70,6 +80,7 @@ internal static class ViperSettings
                 "ai.vpr.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
                 ViperActions.ArmsLength.CanonicalId)
+            .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable facing-aware automatic True North positional guard")
             .AddBoolMutations(
                 MutDungeonSaveBurstOn,
                 MutDungeonSaveBurstOff,
@@ -80,9 +91,11 @@ internal static class ViperSettings
             .AddMutation(MutCountdownPullOff, CountdownPull, SettingValue.FromBool(false), "Disable countdown Writhing Snap pull")
             .AddPreset(
                 PresetHighEnd,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOff)
             .AddPreset(
                 PresetDungeon,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOn,
                 MutPotionOff,
                 MutCountdownPullOff)

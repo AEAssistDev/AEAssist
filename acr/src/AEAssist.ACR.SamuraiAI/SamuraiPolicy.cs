@@ -11,7 +11,6 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
 {
     internal const long EnpiPullLeadMs = 500;
     internal const long MeikyoGraceMs = 1_500;
-    internal const long TrueNorthDebounceMs = 1_500;
     internal const long KenkiGuardMs = 1_500;
     private const long HiganbanaRefreshMs = 5_000;
     private const long HiganbanaBurstRefreshMs = 8_000;

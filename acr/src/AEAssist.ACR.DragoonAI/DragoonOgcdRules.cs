@@ -31,6 +31,7 @@ internal static class DragoonOgcdRules
         new("drg.ogcd.stardiver", StardiverBurst),
         new("drg.ogcd.jump", HighJump),
         new("drg.ogcd.dragonfire-dive", DragonfireDiveBurst),
+        new("drg.ogcd.true-north", AutoTrueNorth),
         new("drg.ogcd.rise-of-the-dragon", RiseOfTheDragonBurst),
         new("drg.ogcd.mirage-dive", MirageDiveProc),
     ];
@@ -216,6 +217,25 @@ internal static class DragoonOgcdRules
             && (ctx.InHighBuff || ctx.FightEnding || (ctx.BattleLitanyCd > 15_000 && ctx.LanceChargeCd > 15_000))
             && ReadyOnTarget(ctx.Frame, DragonfireDive, in ctx.Target, ctx.Distance, DiveRange, ctx.Native))
             return HostileOgcd(DragonfireDive, in ctx.Target);
+
+        return ResolverResult.NoDecision;
+    }
+
+    // 11.5 精准自动真北：目标非全向、下一发真实 GCD 需要背/侧身位（樱花/龙尾/龙牙）且末段插槽仍位于错误扇区时开启，不打断爆发或坠星冲单插。
+    private static ResolverResult AutoTrueNorth(in DragoonOgcdContext ctx)
+    {
+        if (ctx.Level >= TrueNorthLevel
+            && !ctx.StardiverSingleWeaveBusy
+            && CanReach(ctx.Frame, TrueThrust, in ctx.Target, ctx.Distance, MeleeRange)
+            && SettingQuery.ReadBoolOrDefault(ctx.Context, DragoonSettings.AutoTrueNorth, true)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in ctx.Target, ctx.DowntimeInMs)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in ctx.Target,
+                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context)))
+        {
+            return SelfOgcd(TrueNorth);
+        }
 
         return ResolverResult.NoDecision;
     }

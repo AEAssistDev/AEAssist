@@ -96,18 +96,18 @@ internal static class NinjaOgcdRules
     private static ResolverResult OgcdPersonalMitigation(in NinjaOgcdContext ctx) =>
         NinjaMitigation.Personal(ctx.Frame, ctx.MeleeReachable) ?? ResolverResult.NoDecision;
 
-    // 0. 身位真北补偿：目标非全向且下一发真实 GCD 需要背/侧身位（旋风刃/强甲破点突，排除 AoE/雷兽/忍术）时自动开启。
+    // 0. 精准自动真北补偿：目标非全向、下一发真实 GCD 需要背/侧身位（旋风刃/强甲破点突）且末段插槽仍位于错误扇区时自动开启。
     private static ResolverResult OgcdTrueNorth(in NinjaOgcdContext ctx)
     {
         if (ctx.Level >= TrueNorthLevel
-            && ctx.Target is not { IsOmnidirectional: true }
+            && ctx.MeleeReachable
+            && ctx.Target is { } target
             && SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.AutoTrueNorth, true)
-            && !NinjaPolicy.HasStatus(ctx.Frame, TrueNorthStatus)
-            && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId }
-            && comboId == GustSlash.CanonicalId
-            && NinjaPolicy.Ready(ctx.Frame, TrueNorth)
-            && NinjaPolicy.NearChargeCap(FrameQuery.Action(ctx.Frame, TrueNorth.Key), 3 * ctx.GcdMs)
-            && ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context, ctx.Timeline, ctx.Motion) is JobActionPositional.Rear or JobActionPositional.Flank)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in target, ctx.DowntimeInMs)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in target,
+                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context, ctx.Timeline, ctx.Motion)))
         {
             return NinjaPolicy.SelfOgcd(TrueNorth);
         }

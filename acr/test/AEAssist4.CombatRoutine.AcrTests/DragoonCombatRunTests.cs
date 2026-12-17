@@ -995,7 +995,7 @@ public sealed class DragoonCombatRunTests
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
         });
 
-        Assert.Equal(new[] { "countdown-pull", "potion", "dungeon-save-burst" }, result.Item1);
+        Assert.Equal(new[] { "countdown-pull", "potion", "auto-true-north", "dungeon-save-burst" }, result.Item1);
         Assert.Equal(new[] { "mit.party.feint", "util.true_north", "util.anti_kb" }, result.Item2);
     }
 

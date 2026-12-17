@@ -9,12 +9,14 @@ internal static class DragoonSettings
 {
     public const string CountdownPull = "countdown-pull";
     public const string Potion = "potion";
+    public const string AutoTrueNorth = "auto-true-north";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HoldJumpWhileMoving = "hold-jump-moving";
 
     public const string PresetHighEnd = "preset.high_end";
     public const string PresetDungeon = "preset.dungeon";
 
+    private const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
     private const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     private const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
     private const string MutHoldJumpMovingOn = "mut.hold_jump_moving.on";
@@ -46,6 +48,14 @@ internal static class DragoonSettings
                 descriptionKey: "ai.drg.potion_hint",
                 includeInOverlay: true)
             .AddToggle(
+                AutoTrueNorth,
+                "ai.drg.auto_true_north", // 自动使用真北补身位
+                "ai.drg.short.auto_true_north", // 自动真北
+                defaultValue: true,
+                sectionKey: "ai.drg.section.combat", // 战斗与爆发
+                descriptionKey: "ai.drg.auto_true_north_hint",
+                includeInOverlay: true)
+            .AddToggle(
                 DungeonSaveBurst,
                 "ai.drg.dungeon_save_burst", // 副本道中保留爆发
                 "ai.drg.short.dungeon_save_burst", // 道中留爆发
@@ -74,6 +84,7 @@ internal static class DragoonSettings
                 "ai.drg.hotkey.arms_length", // 亲疏自行
                 new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
                 ArmsLength.CanonicalId)
+            .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable facing-aware automatic True North positional guard")
             .AddBoolMutations(
                 MutDungeonSaveBurstOn,
                 MutDungeonSaveBurstOff,
@@ -84,10 +95,12 @@ internal static class DragoonSettings
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(
                 PresetHighEnd,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOff,
                 MutHoldJumpMovingOn)
             .AddPreset(
                 PresetDungeon,
+                MutAutoTrueNorthOn,
                 MutDungeonSaveBurstOn,
                 MutHoldJumpMovingOn,
                 MutPotionOff)

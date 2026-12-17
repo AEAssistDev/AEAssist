@@ -222,19 +222,18 @@ internal static class SamuraiOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 7. 自动真北：目标非全向且下一发真实 GCD 需要背/侧身位（月光/花车，排除 AoE/雪风/居合/斩浪）时开启，且不阻塞上述爆发能力技。
+    // 7. 精准自动真北：目标非全向、下一发真实 GCD 需要背/侧身位（月光/花车）且末段插槽仍处于错误扇区时开启，不阻塞上述爆发能力技。
     private static ResolverResult AutoTrueNorth(in SamuraiContext ctx)
     {
-        var lastCombo = ctx.Frame.Player.Combo is { RemainingMs: > 0 } activeCombo ? activeCombo.LastActionId : 0;
-        var midBranchCombo = lastCombo == Jinpu.CanonicalId || lastCombo == Shifu.CanonicalId;
-
-        if (ctx.MeleeReach && ctx.Target is not { IsOmnidirectional: true }
-            && ctx.Level >= TrueNorthLevel && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.AutoTrueNorth, true)
-            && !HasStatus(ctx.Frame, TrueNorthStatus)
-            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, TrueNorth.Key, TrueNorthDebounceMs)
-            && Ready(ctx.Frame, TrueNorth)
-            && ((ctx.HasMeikyo && ctx.SenCount < 3) || midBranchCombo)
-            && ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.CallbackContext) is JobActionPositional.Rear or JobActionPositional.Flank)
+        if (ctx.Level >= TrueNorthLevel
+            && ctx.MeleeReach
+            && ctx.Target is { } target
+            && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.AutoTrueNorth, true)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in target, ctx.DowntimeInMs)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in target,
+                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.CallbackContext)))
         {
             return SelfOgcd(TrueNorth);
         }
