@@ -21,6 +21,7 @@
 | 设置面板 | 循环 / 热键 / 外观 / 日志四页；支持搜索、已修改标记与单项恢复；左下角提供主窗口与宿主设置开关 | `Modules/CombatRoutine/Ui/SettingsDrawer.cs`、`SettingRows.cs` |
 | 热键面板、开关面板 | 战斗浮层：44 像素热键格与 4×2 紧凑胶囊开关 | `Modules/CombatRoutine/Ui/RotationOverlayRenderer.cs` |
 | 主窗口 | 首页与战斗循环页共用「运行 / 暂停 / 停止 / 主动攻击」胶囊栏（与状态胶囊同步）；左导航 + 右内容；宿主设置、[更新日志](runtime-auto-update.md#主窗口更新日志)与关于页均为内嵌页 | `Framework/Windows/MainWindow.cs`、`ConfigWindow.cs`、`ReleaseNotesPage.cs`、`AboutPage.cs` |
+| 近战身位提示器 | 在「战斗循环 → 概览与时间轴 → 宿主执行策略」启用，默认关闭。背后显示一段弧带，侧面显示两段。琥珀色箭头提示调整位置，绿色勾号表示角度正确，内弧显示 GCD 进度。真北生效或目标无需身位时隐藏。 | `Modules/CombatRoutine/Ui/MeleePositionalOverlay.cs` |
 | ACR 总览 | 更新日志、设置、热键、样式与独立面板；设置面板内嵌其页签 | `Modules/CombatRoutine/Ui/AcrHubWindow.cs` |
 
 窗口间的显隐切换关系集中在 `Framework/Windows/HostWindowSwitchboard.cs`。

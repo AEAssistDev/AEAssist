@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Dragoon;
 using AEAssist4.Jobs.Monk;
@@ -79,7 +80,10 @@ public sealed class MeleePositionalAdvisorTests
             ? MeleePositionalAdvisor.Rear
             : MeleePositionalAdvisor.None;
 
-        Assert.Equal(expected, MeleePositionalAdvisor.Evaluate(in frame));
+        var desired = MeleePositionalAdvisor.Evaluate(in frame);
+        Assert.Equal(expected, desired);
+        Assert.Equal(expected != MeleePositionalAdvisor.None,
+            MeleePositionalHint.Capture(in frame, desired, default, new TestCamera()).HasValue);
     }
 
     [Fact]
@@ -299,6 +303,61 @@ public sealed class MeleePositionalAdvisorTests
         statuses.RemoveAt(statuses.Count - 1);
         var withoutTrueNorth = Frame(job: JobId.Reaper, statuses: [.. statuses]);
         Assert.Equal(MeleePositionalAdvisor.Rear, MeleePositionalAdvisor.Evaluate(in withoutTrueNorth));
+    }
+
+    [Theory]
+    [InlineData(0f, MeleePositionalAdvisor.Rear, true)]
+    [InlineData(0f, MeleePositionalAdvisor.Flank, false)]
+    [InlineData(MathF.PI / 2, MeleePositionalAdvisor.Flank, true)]
+    [InlineData(-MathF.PI / 2, MeleePositionalAdvisor.Flank, true)]
+    [InlineData(MathF.PI, MeleePositionalAdvisor.Rear, false)]
+    [InlineData(MathF.PI, MeleePositionalAdvisor.Flank, false)]
+    public void IndicatorFollowsTargetRotationAndBothFlanks(float facing, byte desired, bool aligned)
+    {
+        var frame = Frame(JobId.Reaper);
+        var target = frame.Entities.Span[0] with { FacingRadians = facing };
+        frame = frame with { Entities = new[] { target } };
+        var window = frame.ExecutionWindow with { GcdDurationMs = 2_500, GcdRemainingMs = 625 };
+        var hint = MeleePositionalHint.Capture(in frame, desired, window, new TestCamera());
+
+        Assert.True(hint.HasValue);
+        Assert.Equal(aligned, hint.Value.Aligned);
+        Assert.Equal(0.75f, hint.Value.Progress);
+        var forward = Geometry.Direction(facing);
+        var first = Geometry.Direction(hint.Value.SectorFacing(0));
+        if (desired == MeleePositionalAdvisor.Rear)
+        {
+            Assert.Equal(1, hint.Value.SectorCount);
+            Assert.Equal(-1f, Vector3.Dot(first, forward), 5);
+        }
+        else
+        {
+            Assert.Equal(2, hint.Value.SectorCount);
+            Assert.Equal(0f, Vector3.Dot(first, forward), 5);
+            Assert.Equal(-1f, Vector3.Dot(first, Geometry.Direction(hint.Value.SectorFacing(1))), 5);
+        }
+    }
+
+    [Fact]
+    public void IndicatorSkipsUnknownTargetInvalidGeometryAndUnavailableCamera()
+    {
+        var frame = Frame(JobId.Reaper);
+        var camera = new TestCamera();
+        var target = frame.Entities.Span[0];
+        const byte rear = MeleePositionalAdvisor.Rear;
+        Assert.Null(MeleePositionalHint.Capture(frame, rear, default, null));
+        Assert.Null(MeleePositionalHint.Capture(frame with { Entities = default }, rear, default, camera));
+        Assert.Null(MeleePositionalHint.Capture(frame with { Entities = new[] { target with { IsTargetable = false } } }, rear, default, camera));
+        Assert.Null(MeleePositionalHint.Capture(frame with { Entities = new[] { target with { FacingRadians = float.NaN } } }, rear, default, camera));
+    }
+
+    private sealed class TestCamera : IMemApiWorldProjection
+    {
+        public bool TryGetProjection(out WorldProjection projection)
+        {
+            projection = new WorldProjection(Matrix4x4.Identity, new Vector2(800, 600));
+            return true;
+        }
     }
 
     private static CombatFrame Frame(

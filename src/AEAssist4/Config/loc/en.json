@@ -279,6 +279,8 @@
   "combat.overview_open_hub": "Open ACR Hub",
   "combat.overview_timeline_card": "Timeline & Recap",
   "combat.overview_policy_card": "Host Execution Policy",
+  "combat.show_melee_positional_indicator": "Melee Positional Indicator",
+  "combat.show_melee_positional_indicator_hint": "Highlights the target's rear or flanks on the ground. Hidden during True North or for targets without positional requirements.",
   "combat.policy_allow_movement": "Allow Movement Actions",
   "combat.policy_weave_safety_ms": "Weave Safety Margin (ms)",
   "combat.policy_target_switch_ms": "Target Switch Delay (ms)",

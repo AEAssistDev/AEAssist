@@ -29,6 +29,8 @@ public sealed class CombatRoutineSettings
     public bool AoeEnabled { get; set; } = true;
     // 主动攻击默认关闭。仅限制 ACR 的脱战开怪，不限制对自身的准备技能。
     public bool ProactiveAttackEnabled { get; set; }
+    // 在目标脚下绘制下一次近战技能所需的身位。
+    public bool ShowMeleePositionalIndicator { get; set; }
     // 控制职业循环的副本读条减伤和自动防护。
     public bool AutoMitigation { get; set; }
     // 副本战斗模式覆盖：自动识别、强制日常或强制高难。

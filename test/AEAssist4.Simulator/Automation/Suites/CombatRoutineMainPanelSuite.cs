@@ -74,6 +74,16 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
 
             var cr = session.Configuration.CombatRoutine;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.proactive_attack")).ExpectCount(0); // 主动攻击
+            var positionalIndicator = session.Locate(MainWin, UiWidgetRole.Checkbox,
+                label: App.Loc("combat.show_melee_positional_indicator"));
+            positionalIndicator.ExpectChecked(false);
+            positionalIndicator.Click();
+            positionalIndicator.ExpectChecked(true);
+            Require(cr.ShowMeleePositionalIndicator, "Melee positional indicator was not enabled");
+            positionalIndicator.Click();
+            positionalIndicator.ExpectChecked(false);
+            Require(!cr.ShowMeleePositionalIndicator, "Melee positional indicator was not disabled");
+
             var tripleBefore = cr.AllowTripleWeave;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.allow_triple_weave")).Click();
             Require(cr.AllowTripleWeave == !tripleBefore, "AllowTripleWeave did not flip");

@@ -279,6 +279,8 @@
   "combat.overview_open_hub": "打开 ACR 总览设置",
   "combat.overview_timeline_card": "时间轴与复盘",
   "combat.overview_policy_card": "宿主执行策略",
+  "combat.show_melee_positional_indicator": "近战身位提示器",
+  "combat.show_melee_positional_indicator_hint": "在目标脚下预告背后或两侧身位。真北生效时和无需身位的目标不显示。",
   "combat.policy_allow_movement": "允许移动中释放动作",
   "combat.policy_weave_safety_ms": "插槽安全余量（ms）",
   "combat.policy_target_switch_ms": "目标切换延迟（ms）",
