@@ -475,14 +475,140 @@ public sealed class DutyActionSchedulingTests
         Assert.Equal(MitigationHintSource.TimelineEvent, scheduler.Verdicts.LastMitigation?.Incoming.Source);
     }
 
+    [Fact]
+    public void VariantCureHealsTheLowestPartyMemberInSpecialDungeons()
+    {
+        const uint cure = 29729;
+        const ulong member = 2;
+        var config = VariantEnabled(cure);
+        var scheduler = CreateScheduler(config, [cure], duty: VariantDuty());
+        var frame = Frame(North);
+        var entities = frame.Entities.ToArray();
+        var memberEntity = CombatRoutineServiceFixture.Member(member, 2) with
+        {
+            CurrentHp = 300,
+            MaxHp = 1000,
+            IsDead = false,
+            IsTargetable = true,
+            PositionYalms = new Vector3(2, 0, 0)
+        };
+        frame = frame with { Entities = entities.Append(memberEntity).ToArray() };
+        var executor = new HarnessExecutionHost();
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false);
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(cure, attempt.ActualId);
+        Assert.Equal(member, executor.Target.ObjectId);
+    }
+
+    [Fact]
+    public void VariantActionsRequireSpecialDungeonContent()
+    {
+        const uint cure = 29729;
+        var config = VariantEnabled(cure);
+        var scheduler = CreateScheduler(config, [cure]);
+        var executor = new HarnessExecutionHost();
+
+        scheduler.ExecuteFrame(Frame(North), State(gcdRemaining: 0), executor, null, true, false);
+
+        Assert.Empty(scheduler.Attempts);
+    }
+
+    [Fact]
+    public void DisabledVariantActionIsNotUsed()
+    {
+        const uint cure = 29729;
+        var config = VariantEnabled(cure);
+        config.DutyActions.DisabledVariantActions.Add(cure);
+        var scheduler = CreateScheduler(config, [cure], duty: VariantDuty());
+        var executor = new HarnessExecutionHost();
+
+        scheduler.ExecuteFrame(Frame(North), State(gcdRemaining: 0), executor, null, true, false);
+
+        Assert.Empty(scheduler.Attempts);
+    }
+
+    [Fact]
+    public void VariantRaiseTargetsDeadPartyMember()
+    {
+        const uint raise = 29731;
+        const ulong member = 2;
+        var config = VariantEnabled(raise);
+        var scheduler = CreateScheduler(config, [raise], castTimeMs: 8000, duty: VariantDuty());
+        var frame = Frame(North);
+        var entities = frame.Entities.ToArray();
+        var memberEntity = CombatRoutineServiceFixture.Member(member, 2) with
+        {
+            CurrentHp = 0,
+            MaxHp = 1000,
+            IsDead = true,
+            IsTargetable = true,
+            PositionYalms = new Vector3(2, 0, 0)
+        };
+        frame = frame with { Entities = entities.Append(memberEntity).ToArray() };
+        var executor = new HarnessExecutionHost();
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), executor, null, true, false);
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(raise, attempt.ActualId);
+        Assert.Equal(member, executor.Target.ObjectId);
+    }
+
+    [Fact]
+    public void VariantEagleEyeShotUsesTheCurrentEnemy()
+    {
+        const uint eagleEyeShot = 46942;
+        var config = VariantEnabled(eagleEyeShot);
+        var scheduler = CreateScheduler(config, [eagleEyeShot], duty: VariantDuty());
+        var executor = new HarnessExecutionHost();
+
+        Assert.True(scheduler.ExecuteFrame(Frame(North), State(), executor, null, true, false).Succeeded);
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(eagleEyeShot, attempt.ActualId);
+        Assert.Equal(Enemy, executor.Target.ObjectId);
+    }
+
+    [Fact]
+    public void VariantRampartUsesItselfWhenHealthIsLow()
+    {
+        const uint rampart = 29733;
+        var config = VariantEnabled(rampart);
+        var scheduler = CreateScheduler(config, [rampart], duty: VariantDuty());
+        var frame = Frame(North);
+        frame = frame with { Player = frame.Player with { CurrentHp = 400, MaxHp = 1000 } };
+        var executor = new HarnessExecutionHost();
+
+        Assert.True(scheduler.ExecuteFrame(frame, State(), executor, null, true, false).Succeeded);
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(rampart, attempt.ActualId);
+        Assert.Equal(Player, executor.Target.ObjectId);
+    }
+
     private static Configuration Enabled(params uint[] actions) => new()
     {
         DutyActions = new() { DisabledOccultCrescentActions = [.. OccultCrescentCatalog.Actions.Keys.Except(actions)] }
     };
 
+    private static Configuration VariantEnabled(params uint[] settingsIds) => new()
+    {
+        DutyActions = new()
+        {
+            DisabledVariantActions = [.. VariantActionCatalog.UiActions.Select(action => action.SettingsId).Except(settingsIds)]
+        }
+    };
+
+    private static IMemApiDuty VariantDuty() => DispatchProxyStub.Create<IMemApiDuty>((method, _) =>
+        method.Name == nameof(IMemApiDuty.InVariantCriterionDungeon)
+            ? true
+            : DispatchProxyStub.Default(method.ReturnType));
+
     private static CombatScheduler CreateScheduler(Configuration config, uint[] equipped, bool queueable = false,
         long castTimeMs = 0, uint unavailable = 0, uint? knownAoe = null, uint? knownBuster = null,
-        ActionDamageType? damageType = null, DamageMarkerTracker? damageMarkers = null)
+        ActionDamageType? damageType = null, DamageMarkerTracker? damageMarkers = null, IMemApiDuty? duty = null)
     {
         PhantomActionSlots slots = default;
         for (var index = 0; index < equipped.Length; index++)
@@ -501,7 +627,7 @@ public sealed class DutyActionSchedulingTests
             ? damageType : DispatchProxyStub.Default(method.ReturnType));
         return new(config.CombatRoutine, knownAoe is { } aoe ? () => new HashSet<uint> { aoe } : null,
             diagnosticsEnabled: false, tankBusterActions: knownBuster is { } buster ? () => new HashSet<uint> { buster } : null,
-            damageMarkers: damageMarkers, actions: actions, dutyActions: new(config, actions, data));
+            damageMarkers: damageMarkers, actions: actions, dutyActions: new(config, actions, data, duty));
     }
 
     private static ExecutionHostState State(long now = 1000, float gcdRemaining = 1200) =>

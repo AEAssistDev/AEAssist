@@ -28,6 +28,28 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
         UiText.Wrapped(App.Loc("automation.occult_crescent.help")); // 战斗循环启用时自动使用当前辅助职业的技能。新配置默认勾选所有技能和变招。
 
         UiLayout.Spacer();
+        UiText.Label(App.Loc("automation.variant_dungeon")); // 特殊迷宫探索
+        changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.enabled"), settings.AutoUseVariantActions,
+            enabled => settings.AutoUseVariantActions = enabled); // 自动使用多变技能
+        UiText.Wrapped(App.Loc("automation.variant_dungeon.help")); // 在特殊迷宫探索中自动使用已勾选的多变技能
+        using (UiLayout.Disabled(!settings.AutoUseVariantActions))
+        {
+            foreach (var action in VariantActionCatalog.UiActions)
+            {
+                using var actionId = ImRaii.PushId((int)action.ActionId);
+                var name = data.GetActionName(action.ActionId);
+                changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.ActionId}" : name,
+                    settings.IsVariantActionEnabled(action.SettingsId), enabled =>
+                    {
+                        if (enabled)
+                            settings.DisabledVariantActions.Remove(action.SettingsId);
+                        else
+                            settings.DisabledVariantActions.Add(action.SettingsId);
+                    });
+            }
+        }
+
+        UiLayout.Spacer();
         _ = UiSearchInput.Draw("##AutomationPhantomSearch", App.Loc("automation.search_hint"), ref _searchQuery, 64, logicalWidth: 260f); // 搜索辅助职业或技能名称
         UiLayout.Spacer();
 

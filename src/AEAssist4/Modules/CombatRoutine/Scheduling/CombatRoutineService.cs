@@ -142,7 +142,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _ipcProvider = new(pluginInterface, () => IsAutorotationActive, TriggerExternalNoCasting, EndExternalNoCasting);
         _source = source;
         _nativeSource = source as MemApiCombatFrameSnapshotSource;
-        _dutyActions = new(configuration, actions, data);
+        _dutyActions = new(configuration, actions, data, _duty);
         if (onlineData is not null && damageVfx is not null)
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _observeLineOfSightBlocked = _rejections.Observe;
