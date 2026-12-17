@@ -633,7 +633,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             PositionalGuides = null;
         }
         _targetOutlineController?.Refresh(frame, executionEnabled && !actionsSuppressed, IsPaused, IsStopped);
-        if (executionEnabled && !effectivePaused && !IsStopped)
+        if (_configuration.CombatRoutine.SimulateHotbarPress && executionEnabled && !effectivePaused && !IsStopped)
             _hotbarPresses.Advance(_actions, frame, state);
         else
             _hotbarPresses.Reset();
