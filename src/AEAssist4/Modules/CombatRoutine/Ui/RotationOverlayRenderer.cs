@@ -848,13 +848,15 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
         var cooldownMs = item.ActionId == 0
             ? 0f
             : NormalizeRemainingCooldownMs(_action.GetCooldownMs(item.ActionId), remainingGcdMs);
-        var displayMs = item.ActionId == 0
-            ? 0f
-            : ReadDisplayCooldownMs(item.ActionId, cooldownMs, remainingGcdMs);
         var result = _skin.Draw(item.ButtonId, cell, icon, label, HotkeyFormatter.FormatCompact(chord), enabled, active,
             troubled: false, coolingDown: IsCoolingDown(cooldownMs));
         if (icon is not null)
+        {
+            var displayMs = item.ActionId == 0
+                ? 0f
+                : ReadDisplayCooldownMs(item.ActionId, cooldownMs, remainingGcdMs);
             DrawHotkeyStatus(item, result.IconMin, result.IconMax, iconSize, displayMs);
+        }
 
         if (result.Pressed)
         {
@@ -892,7 +894,7 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
 
         var scale = ImGuiHelpers.GlobalScale;
         var drawList = ImGui.GetWindowDrawList();
-        if (IsCoolingDown(remainingMs))
+        if (IsCoolingDown(remainingMs) && remainingMs < 3_600_000f)
         {
             var wholeSeconds = (int)MathF.Ceiling(remainingMs / 1000f);
             var seconds = (uint)wholeSeconds < (uint)CooldownSecondsText.Length
