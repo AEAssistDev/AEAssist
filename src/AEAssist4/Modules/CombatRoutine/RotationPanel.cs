@@ -566,6 +566,45 @@ internal sealed partial class RotationPanel
                 Directory.CreateDirectory(timelinesDir);
 
             ProcessStartInfo startInfo;
+            if (!string.IsNullOrEmpty(cliDll) && File.Exists(cliDll) && IsWineMacPath(cliDll))
+            {
+                // Wine (XIV on Mac): 跳出沙盒用 Mac 原生 dotnet 啟動 Studio，不需 Wine 內放置 Windows dotnet。
+                var unixArgs = new List<string> { ToUnixPath(cliDll), "studio" };
+                if (!string.IsNullOrWhiteSpace(timelinesDir))
+                {
+                    unixArgs.Add("--timelines-dir");
+                    unixArgs.Add(ToUnixPath(timelinesDir));
+                }
+                var acr = _rotationManager.AcrRootDirectory;
+                if (!string.IsNullOrWhiteSpace(acr) && Directory.Exists(acr))
+                {
+                    unixArgs.Add("--acr-dir");
+                    unixArgs.Add(ToUnixPath(acr));
+                }
+                if (!string.IsNullOrWhiteSpace(encounterPath) && File.Exists(encounterPath))
+                {
+                    unixArgs.Add("--encounter");
+                    unixArgs.Add(ToUnixPath(encounterPath));
+                }
+                else if (!string.IsNullOrWhiteSpace(jobPath) && File.Exists(jobPath))
+                {
+                    unixArgs.Add("--job");
+                    unixArgs.Add(ToUnixPath(jobPath));
+                }
+                var quoted = string.Join(" ", unixArgs.Select(a => "'" + a.Replace("'", "'\\''") + "'"));
+                var script = "for d in /usr/local/share/dotnet/dotnet /opt/homebrew/bin/dotnet \"$HOME/.dotnet/dotnet\"; do [ -x \"$d\" ] && exec \"$d\" " + quoted + "; done; exec dotnet " + quoted;
+                startInfo = new ProcessStartInfo
+                {
+                    FileName = "start",
+                    UseShellExecute = true,
+                };
+                startInfo.ArgumentList.Add("/unix");
+                startInfo.ArgumentList.Add("/bin/sh");
+                startInfo.ArgumentList.Add("-c");
+                startInfo.ArgumentList.Add(script);
+                using var native = Process.Start(startInfo);
+                return;
+            }
             if (!string.IsNullOrEmpty(cliDll) && File.Exists(cliDll))
             {
                 startInfo = new ProcessStartInfo
@@ -625,6 +664,15 @@ internal sealed partial class RotationPanel
             CoreLogger.Warning($"Failed to launch Timeline Studio: {ex.Message}");
         }
     }
+
+    // XIV on Mac 的 Wine 把 Mac 根目錄映射為 Z:；真 Windows 上 Z: 很少指向 /Users。
+    private static bool IsWineMacPath(string path)
+        => path.StartsWith("Z:\\Users\\", StringComparison.OrdinalIgnoreCase);
+
+    private static string ToUnixPath(string path)
+        => path.Length >= 2 && path[1] == ':'
+            ? "/" + path[2..].Replace('\\', '/').TrimStart('/')
+            : path.Replace('\\', '/');
 
     private static void OpenTimelinesDirectory(string rootDirectory)
     {

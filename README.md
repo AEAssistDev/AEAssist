@@ -104,7 +104,7 @@ dotnet build acr/AEAssist.ACR.sln -c Debug -p:Platform=x64 -p:EnableWindowsTarge
 - 时间轴 Studio 可在 macOS 原生运行（arm64）：以 `-p:PlatformTarget=AnyCPU` 构建 Validator 后，`dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll studio --timelines-dir <Timelines目录> --acr-dir Output/Debug/ACR`。注意增量构建会保留旧 x64 产物，需 `-t:Rebuild`
 - 离线模拟器可在 macOS 经 Rosetta 运行（headless 与窗口模式）：安装 x64 .NET（`dotnet-install.sh --channel 10.0 --architecture x64 --install-dir ~/.dotnet-x64`），以 `-p:PlatformTarget=AnyCPU` 构建后执行 `arch -x86_64 ~/.dotnet-x64/dotnet Output/Debug/Simulator/AEAssist4.Simulator.dll --headless-smoke --acr=Output/Debug/ACR`。因 Dalamud.dll 为 x64，arm64 进程无法直接运行；Validator 的 `eval-acr` 同理需 Rosetta
 - 模拟器窗口模式另需自编 cimgui：Dalamud 绑定按文件名加载模拟器输出目录下的 `cimgui.dll`，须用与 Dalamud 子模块一致的 gc-cimgui 提交（Dalamud 15.0.4.3 对应 `ecd32e56fe2f1d9072e01a090bc447b4f932e5d4`，含多页字体图集改造，上游 cimgui 或其他版本会在字体图集/输入框处崩溃）。以 CMake 以 `-DCMAKE_OSX_ARCHITECTURES=x86_64` 构建后，将产物复制为 `Output/Debug/Simulator/cimgui.dll`，再去掉 `--headless-smoke` 运行。注意输出目录只能保留这一份：若同时存在 `cimgui.dylib`，两条加载路径会载入两个实例、ImGui 上下文不共享而崩溃。中文显示自动使用系统 Hiragino Sans GB；GLFW 在 macOS 不支持输入法组字，中文搜索可用 Cmd+V 粘贴（剪贴簿已接 pbpaste/pbcopy）。UI test（--ui-test）已可经 Rosetta 运行
-- 游戏内时间轴编辑器需 dotnet 执行环境，Wine 内需另行放置 Windows 版 dotnet（mac 原生启动规划中）
+- 游戏内时间轴编辑器在 Wine 下经 `start /unix` 以 Mac 原生 dotnet 启动 Studio（arm64），不需在 Wine 内放置 Windows 版 dotnet；Validator 需以 AnyCPU 构建并放入 TimelineSkills/cli，Timelines 需同步至 Output
 - 更新源码时 `git pull` 后重新构建即可，本地无路径修改需要暂存
 
 ## 开发指南
