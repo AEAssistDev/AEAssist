@@ -31,6 +31,14 @@ public sealed class CombatRoutineSettings
     public bool ProactiveAttackEnabled { get; set; }
     // 在目标脚下绘制下一次近战技能所需的身位。
     public bool ShowMeleePositionalIndicator { get; set; }
+    private MeleePositionalStyle _meleePositionalStyle = new();
+
+    // 旧存档沿用默认外观，显式 null 也按缺失处理。
+    public MeleePositionalStyle MeleePositionalStyle
+    {
+        get => _meleePositionalStyle;
+        set => _meleePositionalStyle = value ?? new();
+    }
     // 控制职业循环的副本读条减伤和自动防护。
     public bool AutoMitigation { get; set; }
     // 副本战斗模式覆盖：自动识别、强制日常或强制高难。

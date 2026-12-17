@@ -16,30 +16,42 @@ internal readonly record struct MeleePositionalHint(
         ? MathF.PI
         : index == 0 ? MathF.PI / 2f : -MathF.PI / 2f);
 
+    internal static bool TryTarget(in CombatFrame frame, out EntitySnapshot target)
+    {
+        target = default;
+        return frame.CurrentTarget.ObjectId is { } id && id != 0
+            && FrameQuery.TryFindEntity(in frame, id, out target)
+            && target is { IsTargetable: true, IsHostile: true, IsDead: false }
+            && target.PositionYalms is { } center && Geometry.IsFinite(center)
+            && target.HitboxRadiusYalms is { } radius && float.IsFinite(radius) && radius >= 0;
+    }
+
     internal static MeleePositionalHint? Capture(in CombatFrame frame, byte desired,
         in ExecutionWindow window, IMemApiWorldProjection? camera)
     {
         // desired 来自本帧的 MeleePositionalAdvisor，已经排除了真北、非近战、脱战和 PvP。
         if (desired is not (MeleePositionalAdvisor.Rear or MeleePositionalAdvisor.Flank)
             || camera is null
-            || frame.CurrentTarget.ObjectId is not { } id || id == 0
-            || !FrameQuery.TryFindEntity(in frame, id, out var target)
-            || target is not { IsTargetable: true, IsHostile: true, IsDead: false }
+            || !TryTarget(in frame, out var target)
             || target.IsOmnidirectional == true
-            || target.PositionYalms is not { } center
-            || target.HitboxRadiusYalms is not { } radius || !float.IsFinite(radius) || radius < 0
-            || target.FacingRadians is not { } facing
-            || frame.Player.PositionYalms is not { } player
-            || !Geometry.TryBearing(center, player, out var bearing)
-            || !Geometry.TryShortestTurn(facing, bearing, out var offset)
+            || target.PositionYalms is not { } center || target.HitboxRadiusYalms is not { } radius
+            || target.FacingRadians is not { } facing || !float.IsFinite(facing)
+            || frame.Player.PositionYalms is not { } player || !Geometry.IsFinite(player)
             || !camera.TryGetProjection(out var projection))
             return null;
 
-        // 与模拟器相同：正面、背面包含边界，侧面不包含边界。
-        var angle = MathF.Abs(offset);
-        var aligned = desired == MeleePositionalAdvisor.Rear
-            ? angle >= 3 * HalfArc
-            : angle > HalfArc && angle < 3 * HalfArc;
+        // X/Z 重合时没有方位角，保留期望身位提示，但不判定为已到位。
+        var aligned = false;
+        if (Geometry.TryBearing(center, player, out var bearing)
+            && Geometry.TryShortestTurn(facing, bearing, out var offset))
+        {
+            // 与模拟器相同：正面、背面包含边界，侧面不包含边界。
+            var angle = MathF.Abs(offset);
+            aligned = desired == MeleePositionalAdvisor.Rear
+                ? angle >= 3 * HalfArc
+                : angle > HalfArc && angle < 3 * HalfArc;
+        }
+
         var progress = window.GcdDurationMs is { } duration && duration > 0 && window.GcdRemainingMs is { } remaining
             ? Math.Clamp(1f - (float)remaining / duration, 0f, 1f)
             : 1f;

@@ -366,10 +366,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     internal byte DesiredPositional => _ipcProvider?.DesiredPositional ?? MeleePositionalAdvisor.None;
 
     internal MeleePositionalHint? PositionalHint { get; private set; }
+    internal MeleePositionalGuides? PositionalGuides { get; private set; }
 
     private void ClearDesiredPositional()
     {
         PositionalHint = null;
+        PositionalGuides = null;
         _ipcProvider?.PublishDesiredPositional(MeleePositionalAdvisor.None);
     }
 
@@ -410,6 +412,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 && !_auras.IsInCombat()
                 && _execution.LastFrame.Encounter.CountdownRemainingMs is null
                 && !_configuration.TargetSelector.Enabled
+                && !(_configuration.CombatRoutine.ShowMeleePositionalIndicator && _configuration.CombatRoutine.MeleePositionalStyle.HasRangeRing)
                 && !_probe.IsEnabled
                 && !_configuration.DebugRpc.Enabled;
             _nativeSource?.SetIdleSampling(idleStopped);
@@ -602,9 +605,18 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId, _rotation.Rotation.TryReadDesiredPositional())
             : MeleePositionalAdvisor.None;
         _ipcProvider?.PublishDesiredPositional(desiredPositional);
-        PositionalHint = _configuration.CombatRoutine.ShowMeleePositionalIndicator
-            ? MeleePositionalHint.Capture(in frame, desiredPositional, _execution.LastWindow, _worldProjection)
-            : null;
+        // 动作建议仍随循环暂停或停止而清空，辅助范围和判定点只依赖当前场景与各自的显示开关。
+        if (_configuration.CombatRoutine.ShowMeleePositionalIndicator && !isDead && !betweenAreas && !occupied && !playerUntargetable)
+        {
+            var style = _configuration.CombatRoutine.MeleePositionalStyle;
+            PositionalHint = MeleePositionalHint.Capture(in frame, desiredPositional, _execution.LastWindow, _worldProjection);
+            PositionalGuides = MeleePositionalGuides.Capture(in frame, style, _worldProjection, PositionalHint);
+        }
+        else
+        {
+            PositionalHint = null;
+            PositionalGuides = null;
+        }
         _targetOutlineController?.Refresh(frame, executionEnabled && !actionsSuppressed, IsPaused, IsStopped);
         if (executionEnabled && !effectivePaused && !IsStopped)
             _hotbarPresses.Advance(_actions, frame, state);
@@ -1050,6 +1062,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (_disposed)
             return;
         _disposed = true;
+        PositionalHint = null;
+        PositionalGuides = null;
         EndActiveFight(CombatEndReason.Shutdown);
         if (_dutyState is not null)
             _dutyState.DutyWiped -= OnDutyWiped;
