@@ -28,6 +28,14 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
         UiText.Wrapped(App.Loc("automation.occult_crescent.help")); // 战斗循环启用时自动使用当前辅助职业的技能。新配置默认勾选所有技能和变招。
 
         UiLayout.Spacer();
+        UiText.Label(App.Loc("automation.variant_dungeon")); // 特殊迷宫探索
+        changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.enabled"), settings.AutoUseVariantActions,
+            enabled => settings.AutoUseVariantActions = enabled); // 自动使用多变技能
+        UiText.Wrapped(App.Loc("automation.variant_dungeon.help")); // 在特殊迷宫探索中自动使用已勾选的多变技能
+        using (UiLayout.Disabled(!settings.AutoUseVariantActions))
+            changed |= DrawVariantActions(settings);
+
+        UiLayout.Spacer();
         _ = UiSearchInput.Draw("##AutomationPhantomSearch", App.Loc("automation.search_hint"), ref _searchQuery, 64, logicalWidth: 260f); // 搜索辅助职业或技能名称
         UiLayout.Spacer();
 
@@ -63,6 +71,87 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
 
         if (changed)
             configuration.Save(pluginInterface);
+    }
+
+    private bool DrawVariantActions(DutyActionSettings settings)
+    {
+        var changed = false;
+        foreach (var action in VariantActionCatalog.UiActions)
+        {
+            using var actionId = ImRaii.PushId((int)action.ActionId);
+            var name = data.GetActionName(action.ActionId);
+            changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.ActionId}" : name,
+                settings.IsVariantActionEnabled(action.SettingsId), enabled =>
+                {
+                    if (enabled)
+                        settings.DisabledVariantActions.Remove(action.SettingsId);
+                    else
+                        settings.DisabledVariantActions.Add(action.SettingsId);
+                });
+
+            using (UiLayout.Disabled(!settings.IsVariantActionEnabled(action.SettingsId)))
+            {
+                using (UiLayout.Indent())
+                {
+                    changed |= DrawVariantOptions(action, settings);
+                }
+            }
+            UiLayout.Spacer();
+        }
+        return changed;
+    }
+
+    private static bool DrawVariantOptions(VariantActionInfo action, DutyActionSettings settings)
+    {
+        var changed = false;
+        switch (action.Kind)
+        {
+            case VariantActionKind.Cure:
+                changed |= DrawVariantSlider("automation.variant_dungeon.cure_threshold", settings.EffectiveVariantCureHpPercent,
+                    1, 100, value => settings.VariantCureHpPercent = value);
+                break;
+            case VariantActionKind.Raise:
+                changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.raise_hardcast"),
+                    settings.VariantRaiseAllowHardcast, enabled => settings.VariantRaiseAllowHardcast = enabled);
+                changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.raise_swiftcast"),
+                    settings.VariantRaiseUseSwiftcast, enabled => settings.VariantRaiseUseSwiftcast = enabled);
+                UiText.Wrapped(App.Loc("automation.variant_dungeon.raise_help"));
+                break;
+            case VariantActionKind.Rampart:
+                changed |= ConfigCheckbox.Draw(App.Loc("automation.variant_dungeon.rampart_aoe"),
+                    settings.VariantRampartUseOnAoe, enabled => settings.VariantRampartUseOnAoe = enabled);
+                changed |= DrawVariantSlider("automation.variant_dungeon.rampart_hp", settings.EffectiveVariantRampartHpPercent,
+                    0, 100, value => settings.VariantRampartHpPercent = value);
+                UiText.Wrapped(App.Loc("automation.variant_dungeon.rampart_help"));
+                break;
+            case VariantActionKind.SpiritDart:
+                changed |= DrawVariantSlider("automation.variant_dungeon.spirit_dart_remaining",
+                    settings.EffectiveVariantSpiritDartRemainingMs, 0, 10_000,
+                    value => settings.VariantSpiritDartRemainingMs = value);
+                UiText.Wrapped(App.Loc("automation.variant_dungeon.spirit_dart_help"));
+                break;
+            case VariantActionKind.Ultimatum:
+                UiText.Wrapped(App.Loc("automation.variant_dungeon.ultimatum_help"));
+                break;
+            case VariantActionKind.EagleEyeShot:
+                UiText.Wrapped(App.Loc("automation.variant_dungeon.eagle_eye_help"));
+                break;
+        }
+        return changed;
+    }
+
+    private static bool DrawVariantSlider(string labelKey, int value, int min, int max, Action<int> set)
+    {
+        var updated = false;
+        var current = value;
+        UiLayout.Width(200f, () =>
+        {
+            updated = UiInput.SliderInt(App.Loc(labelKey), ref current, min, max);
+        });
+        if (!updated)
+            return false;
+        set(current);
+        return true;
     }
 
     private bool DrawPhantomJob(PhantomJob job, DutyActionSettings settings, bool isCurrentEquipped)
