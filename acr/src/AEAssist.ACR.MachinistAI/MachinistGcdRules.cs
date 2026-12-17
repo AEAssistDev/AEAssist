@@ -125,8 +125,7 @@ internal static class MachinistGcdRules
             return ResolverResult.NoDecision;
 
         // 群攻覆盖变化后，只有能在整备到期前打出工具技时才延后填充。
-        var toolDeadlineMs = ctx.ReassembleRemainingMs - (ctx.Frame.ExecutionWindow.EstimatedLatencyMs ?? 0)
-            - (ctx.Frame.ExecutionWindow.SafetyMarginMs ?? 0);
+        var toolDeadlineMs = ctx.ReassembleRemainingMs - ctx.TimingMarginMs;
         if (ctx.Frame.Encounter.InCombat == true && toolDeadlineMs > ctx.NextGcdMs
             && PickTool(in ctx, toolDeadlineMs, reassembled: true) is { } upcomingTool
             && FrameQuery.Action(ctx.Frame, upcomingTool.Key)?.CooldownRemainingMs is > 0)

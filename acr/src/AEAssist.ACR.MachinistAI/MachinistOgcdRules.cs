@@ -8,6 +8,7 @@ namespace AEAssist.ACR.MachinistAI;
 /// <summary>机工士 oGCD 分层优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class MachinistOgcdRules
 {
+    internal const string WildfireWaitRuleId = "mch.ogcd.wildfire-wait";
     private const long DowntimeBarrelMinMs = 6_000;
 
     private static readonly PriorityPhaseGuard<MachinistContext> CanEvaluateCombat =
@@ -52,7 +53,7 @@ internal static class MachinistOgcdRules
     public static readonly PriorityRule<MachinistContext>[] WildfireAndHyperchargeRules =
     [
         new("mch.ogcd.wildfire-prepare-charge", WildfirePrepareChargeRule),
-        new("mch.ogcd.wildfire-wait", WildfireWaitRule),
+        new(WildfireWaitRuleId, WildfireWaitRule),
         new("mch.ogcd.wildfire", WildfireRule),
         new("mch.ogcd.hypercharge", HyperchargeRule),
     ];
@@ -121,25 +122,19 @@ internal static class MachinistOgcdRules
             ? Self(MachinistActions.Robot)
             : ResolverResult.NoDecision;
 
-    private static bool CanSubmitWildfire(in MachinistContext ctx) =>
-        ctx.PairWithWildfire && !ctx.ComboDuringHeat
-        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, MachinistActions.Wildfire.Key, 1_500)
-        && !FixedToolReadyBy(ctx.Frame, ctx.Attack.NativeTarget, ctx.Coverage.IsPack, ctx.HeatDeadlineMs)
-        && !(ctx.CanDeferForDrill && ctx.DrillCaps);
-
     private static ResolverResult WildfirePrepareChargeRule(in MachinistContext ctx) =>
-        CanSubmitWildfire(in ctx) && ctx.PrepareChargeShot is { } shot
+        ctx.CanSubmitWildfire && ctx.PrepareChargeShot is { } shot
             ? IntentBuild.Ogcd(shot.Key)
             : ResolverResult.NoDecision;
 
     private static ResolverResult WildfireWaitRule(in MachinistContext ctx) =>
-        CanSubmitWildfire(in ctx) && ctx.WaitForWildfirePair
+        ctx.CanSubmitWildfire && ctx.WaitForWildfirePair
             ? ResolverResult.StopLane
             : ResolverResult.NoDecision;
 
     // 野火可把一层钻头留作第六发，但不能把空气锚、飞锯和掘地预备压到过热之后。
     private static ResolverResult WildfireRule(in MachinistContext ctx) =>
-        CanSubmitWildfire(in ctx)
+        ctx.CanSubmitWildfire
             ? IntentBuild.Ogcd(MachinistActions.Wildfire.Key)
             : ResolverResult.NoDecision;
 

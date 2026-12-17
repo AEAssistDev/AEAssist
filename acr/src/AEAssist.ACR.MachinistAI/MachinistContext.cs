@@ -1,4 +1,3 @@
-using System.Globalization;
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Machinist;
@@ -33,6 +32,7 @@ internal readonly ref struct MachinistContext
     public const long PartySupportDurationMs = 20_000;
     public const long PartySupportEndMs = PartySupportStartMs + PartySupportDurationMs;
     private const long TransitionGraceMs = 1_500;
+    internal const long DefaultWeaveLockBudgetMs = 600;
 
     private static readonly PartyBurstOptions SupportBurstOptions = new(
         ExpectedBuffStartMs: PartySupportStartMs,
@@ -180,7 +180,7 @@ internal readonly ref struct MachinistContext
             var fightOrDowntimeMs = Math.Min(FightRemainingMs, NextDowntimeInMs);
             var targetRemainingMs = Math.Min(fightOrDowntimeMs, TargetDespawnRemainingMs);
             return HasAttack && targetRemainingMs < fightOrDowntimeMs
-                ? Policy.ExtendUptime(Frame, Timeline, EffectiveNowMs, Attack.Target.ObjectId, targetRemainingMs, fightOrDowntimeMs)
+                ? MachinistPolicy.ExtendUptime(Frame, Timeline, EffectiveNowMs, Attack.Target.ObjectId, targetRemainingMs, fightOrDowntimeMs)
                 : targetRemainingMs;
         }
     }
@@ -228,8 +228,6 @@ internal readonly ref struct MachinistContext
         }
     }
 
-    public long EffectiveRemainingMs => TargetRemainingMs;
-
     public MachinistSupportWindow SupportWindow
     {
         get
@@ -243,9 +241,17 @@ internal readonly ref struct MachinistContext
                 ? Policy.GetRaidBuffRemainingMs(Frame, Attack.Target.ObjectId, IsPreview)
                 : 0L;
             var raidBuffRemainingMs = Math.Max(0L, rawRaidBuffRemainingMs - leadMs);
-            if (raidBuffRemainingMs > 0)
+            var activeSupportMs = raidBuffRemainingMs;
+            var hints = Frame.WorldHints;
+            if (hasPartyBuffer && HasAttack && hints.IsAvailable && hints.NextVulnerableInMs <= leadMs)
             {
-                // 实际团辅可以早于时间轴，预测窗则不能充当真实增益剩余时间。
+                // 不传预测目标，只合并已生效的团辅与世界易伤，避免将易伤时长反推成固定的团辅起点。
+                activeSupportMs = PartyBurstWindow.Read(
+                    Frame, target: null, timeline: null, effectiveNowMs, inOwnBurst: false,
+                    in SupportBurstOptions, leadMs: leadMs, cachedRaidRemainingMs: rawRaidBuffRemainingMs).RemainingMs;
+            }
+            if (activeSupportMs > 0)
+            {
                 return new(
                     hasPartyCoordination,
                     hasPartyBuffer,
@@ -253,7 +259,7 @@ internal readonly ref struct MachinistContext
                     TimeToNextSupportMs: 0L,
                     raidBuffRemainingMs,
                     SupportBurstAllowed: true,
-                    SupportRemainingMs: raidBuffRemainingMs);
+                    SupportRemainingMs: activeSupportMs);
             }
 
             if (hasPartyBuffer && HasAttack)
@@ -263,6 +269,17 @@ internal readonly ref struct MachinistContext
                     Frame, timeline: null, effectiveNowMs, raidBuffRemainingMs,
                     raidExpectedInMs: null, ownAnchorActive: false);
                 var raid = ReadPartyWindow(partyClock, rawRaidBuffRemainingMs, leadMs, WildfireUp || OgcdFullMetal);
+                // 公共查询返回最早的预计开窗，明确的易伤提示不参与团辅周期推算或短窗顺延。
+                var vulnerabilityInMs = hints.IsAvailable && hints.NextVulnerableInMs is { } start && start > leadMs
+                    ? start - leadMs
+                    : long.MaxValue;
+                if (raid.ExpectedInMs == vulnerabilityInMs)
+                {
+                    return new(
+                        hasPartyCoordination, hasPartyBuffer, InSupportWindow: false,
+                        vulnerabilityInMs, raidBuffRemainingMs,
+                        Timeline.IsBurstAllowed(effectiveNowMs + vulnerabilityInMs), SupportRemainingMs: 0L);
+                }
                 if (hasTimelineBurstWindows && (raid.RemainingMs > 0 || raid.ExpectedInMs.HasValue))
                 {
                     // 公共预测已指向下一轮时，本轮顺延的短窗可能还未结束，先复核本轮。
@@ -273,10 +290,11 @@ internal readonly ref struct MachinistContext
                     if (effectiveNowMs >= window.End)
                         window = PredictPartyWindow(Timeline, nominalStart + RaidBuffQuery.CycleMs);
                     var inSupport = effectiveNowMs >= window.Start;
+                    var timeToNext = Math.Min(vulnerabilityInMs, Math.Max(0L, window.Start - effectiveNowMs));
                     return new(
                         hasPartyCoordination, hasPartyBuffer, inSupport,
-                        Math.Max(0L, window.Start - effectiveNowMs), raidBuffRemainingMs,
-                        Timeline.IsBurstAllowed(window.Start),
+                        timeToNext, raidBuffRemainingMs,
+                        Timeline.IsBurstAllowed(inSupport ? window.Start : effectiveNowMs + timeToNext),
                         inSupport ? window.End - effectiveNowMs : 0L);
                 }
 
@@ -339,10 +357,6 @@ internal readonly ref struct MachinistContext
 
         return (nominalStart, nominalStart + PartySupportDurationMs);
     }
-
-    public bool HasPartyCoordination => SupportWindow.HasPartyCoordination;
-    public bool InSupportWindow => SupportWindow.InSupportWindow;
-    public long TimeToNextSupportMs => SupportWindow.TimeToNextSupportMs;
 
     public DungeonPackMetrics Pack
     {
@@ -410,12 +424,11 @@ internal readonly ref struct MachinistContext
                 && waitMs > 0
                 && (support.WaitingForDriftedBuff || waitMs <= SupportLeadDeferMs)
                 && waitMs < UptimeRemainingMs - NormalGcdMs
-                && FullMetalRemainingMs > waitMs + NormalGcdMs;
+                && FullMetalRemainingMs > Math.Max(0L, StrategyLeadMs) + waitMs + NormalGcdMs;
         }
     }
 
-    public long ComboDeadlineMs =>
-        NextGcdMs + NormalGcdMs + (Frame.ExecutionWindow.EstimatedLatencyMs ?? 0) + (Frame.ExecutionWindow.SafetyMarginMs ?? 0);
+    public long ComboDeadlineMs => NextGcdMs + NormalGcdMs + TimingMarginMs;
 
     public ActionCatalogEntry? Filler => HasAttack ? ResolveFiller(Frame, NextGcdMs, Attack.NativeTarget) : null;
 
@@ -446,9 +459,8 @@ internal readonly ref struct MachinistContext
 
     public bool WildfireUp =>
         HasAttack
-        && (Tracker.IsWildfireActiveOn(Attack.Target.ObjectId, Frame.Header.SampledAtMs)
-            || FrameQuery.OwnedStatusRemaining(Frame, Attack.Target.ObjectId, MachinistJobFacts.WildfireStatus) > 0
-            || PendingEffectQuery.IsActionOnDebounce(Frame, MachinistActions.Wildfire.Key, TransitionGraceMs, Attack.Target.ObjectId));
+        && (Tracker.IsWildfireActiveOn(Frame, Attack.Target.ObjectId)
+            || Tracker.IsPendingWildfireAfterDeath(Frame, Attack.Target.ObjectId, TransitionGraceMs));
 
     public bool WildfirePairReady
     {
@@ -463,7 +475,7 @@ internal readonly ref struct MachinistContext
                 return Tracker.WildfireRemainingOn(target, now) > Math.Max(0L, Frame.ExecutionWindow.GcdRemainingMs ?? 0);
 
             return !Tracker.HasSettledWildfireOn(target, now)
-                && Tracker.IsPendingWildfireAfterDeath(Frame, TransitionGraceMs)
+                && Tracker.IsPendingWildfireAfterDeath(Frame, target, TransitionGraceMs)
                 && PendingEffectQuery.IsTransitionPending(Frame, MachinistActions.Wildfire.Key, TransitionGraceMs, HyperchargeFollowUpIds);
         }
     }
@@ -548,6 +560,13 @@ internal readonly ref struct MachinistContext
         CanStartHeat && WildfireReady && !WildfireUp
         && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2 || Frame.ExecutionWindow.SecondHalfOpen);
 
+    // 爆发药只为当前确实可安排的野火配对让出第一插。
+    public bool CanSubmitWildfire =>
+        PairWithWildfire && !ComboDuringHeat
+        && !PendingEffectQuery.IsActionOnDebounce(Frame, MachinistActions.Wildfire.Key, TransitionGraceMs)
+        && !FixedToolReadyBy(Frame, Attack.NativeTarget, Coverage.IsPack, HeatDeadlineMs)
+        && !DrillCaps;
+
     public bool StandaloneHeat => CanStartHeat && !WildfireReady && !ReserveHeat;
 
     public long HeatDeadlineMs => OgcdNextGcdMs + HeatSequenceMs + TimingMarginMs;
@@ -558,16 +577,21 @@ internal readonly ref struct MachinistContext
     {
         get
         {
-            if (!Burst || SaveDyingTrash || !TimelineBurstAllowed
-                || !SettingQuery.ReadBoolOrDefault(CallbackContext, MachinistSettings.Potion, false))
+            var window = Frame.ExecutionWindow;
+            if (!Burst || !SettingQuery.ReadBoolOrDefault(CallbackContext, MachinistSettings.Potion, false)
+                || window.GcdDurationMs is not > MachinistJobFacts.BlazingGcdMs
+                || window.ConfirmedWeaveCount != 0
+                || window.SubmittedWeaveReservations != 0
+                || IsOverheated || SaveDyingTrash || !TimelineBurstAllowed)
+            {
                 return false;
+            }
 
             var support = SupportWindow;
             if (support.WaitingForDriftedBuff)
                 return false;
 
             var inBurstWindow = WildfireReady
-                || WildfireUp
                 || OgcdFullMetal
                 || support.InSupportWindow
                 || (support.HasPartyCoordination && support.TimeToNextSupportMs <= SupportLeadDeferMs);
@@ -580,7 +604,9 @@ internal readonly ref struct MachinistContext
                 return false;
 
             var target = Attack.Target;
-            return BurstPotionGuard.CanUse(Frame, MachinistActions.Potion.Key, in target, FightRemainingMs, NextDowntimeInMs);
+            return BurstPotionGuard.CanUse(Frame, MachinistActions.Potion.Key, in target, FightRemainingMs, UptimeRemainingMs)
+                && !CanSubmitWildfire
+                && !Tracker.HasAnyOwnedWildfire(Frame, TransitionGraceMs);
         }
     }
 
@@ -625,7 +651,7 @@ internal readonly ref struct MachinistContext
                 && Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
                 && Burst && mini.TimelineBurstAllowed
                 && support.TimeToNextSupportMs is > 0
-                && support.TimeToNextSupportMs <= (Frame.ExecutionWindow.WeaveLockBudgetMs ?? 600)
+                && support.TimeToNextSupportMs <= (Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs)
                 && !mini.FreeHeat && !mini.FullMetalReady && Ready(Frame, MachinistActions.Barrel)
                 && !WillUseBurstPotion)
             {
@@ -658,14 +684,21 @@ internal readonly ref struct MachinistContext
 
     public bool DrillCaps => CanDeferForDrill && DrillCapsBy(Frame, Attack.NativeTarget, HeatDeadlineMs);
 
+    private ActionStateSnapshot? ChargeShotForSimulation(ActionStateSnapshot? state, in ActionCatalogEntry entry) =>
+        ActionReadyQuery.TryUnlockedResolved(state, out var actual, Attack.NativeTarget)
+        && MachinistActions.Accepts(entry, actual)
+        && (!Frame.AoeDisabled || !entry.HasOffensiveAoe(actual))
+            ? state
+            : null;
+
     public ActionCatalogEntry? PrepareChargeShot
     {
         get
         {
             if (!CanDeferPairWindow || (!RawFirstReady && !RawSecondReady)
                 || !ShouldPrepareChargeShots(
-                    RawFirstReady ? FirstCharge : null,
-                    RawSecondReady ? SecondCharge : null,
+                    ChargeShotForSimulation(FirstCharge, MachinistActions.Gauss),
+                    ChargeShotForSimulation(SecondCharge, MachinistActions.Ricochet),
                     OgcdNextGcdMs + TimingMarginMs)
                 || PickOverheatGcd(in this, OgcdNextGcdMs) != MachinistActions.HeatShot)
             {
@@ -741,10 +774,12 @@ internal readonly ref struct MachinistContext
             var drainWeaves = (drainFirst ? Math.Max(1, (FirstCharge!.Value.CurrentCharges ?? 2) - 1) : 0)
                 + (drainSecond ? Math.Max(1, (SecondCharge!.Value.CurrentCharges ?? 2) - 1) : 0);
             var window = Frame.ExecutionWindow;
-            var weaveLockMs = window.WeaveLockBudgetMs ?? 600;
+            var weaveLockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
+            // 跨拍后每两次清层占满一拍，余下一次会把超荷推到最后一拍的第二插。
+            var remainingDrains = Math.Max(0, drainWeaves - window.RemainingWeaveCapacity);
             var heatWaitMs = window.RemainingWeaveCapacity > drainWeaves
                 ? drainWeaves * weaveLockMs
-                : OgcdNextGcdMs + weaveLockMs;
+                : OgcdNextGcdMs + remainingDrains / 2 * NormalGcdMs + (1 + remainingDrains % 2) * weaveLockMs;
             return WildfireLeadMs - heatWaitMs >= MachinistJobFacts.HyperchargeRecastMs;
         }
     }

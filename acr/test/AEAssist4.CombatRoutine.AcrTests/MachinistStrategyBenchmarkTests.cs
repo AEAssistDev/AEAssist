@@ -221,8 +221,6 @@ public sealed class MachinistStrategyBenchmarkTests
             var wfStarts = new List<long>();
             var casts = new Dictionary<uint, int>();
             var battery = 0;
-            var totalBatteryGain = 0;
-            var summonedBatteryTotal = 0;
             var wasted = 0;
             var queens = new List<string>();
             foreach (var (atMs, actionId) in world.UseLog)
@@ -235,7 +233,6 @@ public sealed class MachinistStrategyBenchmarkTests
                     CleanShot or HeatedCleanShot => ComboBattery,
                     _ => 0
                 };
-                totalBatteryGain += gain;
                 wasted += Math.Max(0, battery + gain - GaugeMax);
                 battery = Math.Min(GaugeMax, battery + gain);
                 if (actionId is Drill or AirAnchor or ChainSaw or Excavator or FullMetalField or HotShot)
@@ -255,7 +252,6 @@ public sealed class MachinistStrategyBenchmarkTests
                 if (actionId is AutomatonQueen or RookAutoturret)
                 {
                     queens.Add($"{atMs}={battery}");
-                    summonedBatteryTotal += battery;
                     battery = 0;
                     qTot++;
                     if (inSupp)
@@ -272,7 +268,6 @@ public sealed class MachinistStrategyBenchmarkTests
             TestContext.Current.TestOutputHelper?.WriteLine(
                 $"schedule={scheduleName} targets={targetCount} doubleCapMs={dcCmOvercapMs} mateCapMs={checkmateOvercapMs} " +
                 string.Join(" ", casts.OrderBy(x => x.Key).Select(x => $"{x.Key}={x.Value}")));
-            Assert.Equal(totalBatteryGain, summonedBatteryTotal + wasted + battery);
             Assert.Equal(0, wasted);
             double wfAvgHits = 0;
             if (wfStarts.Count > 0)

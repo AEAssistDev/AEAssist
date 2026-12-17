@@ -13,6 +13,7 @@ using AEAssist4.Simulator.Mocks;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 using static AEAssist4.Jobs.Machinist.MachinistJobFacts;
 using MemActionKind = AEAssist4.Framework.MemApi.NativeActionKind;
@@ -828,7 +829,7 @@ public sealed class MachinistCombatRunTests
     {
         var trace = Run(4_000, enableBurst: true, prepare: world =>
         {
-            // 真机第四轮野火末尾：刚整备，钻头下一拍可用，目标还残留野火。
+            // 野火尾段残留时已整备，下一拍钻头可用：不得把整备浪费在二次超荷上。
             var player = SimulatedPlayer.Default.ObjectId;
             world.SetStatuses([
                 new StatusSnapshot(DummyId, WildfireStatus, player, 430, 5),
@@ -954,6 +955,18 @@ public sealed class MachinistCombatRunTests
             var f5 = MakeFrame(2_400, gcdCycle: 7, gcdRemMs: 1_900, DummyId, [], confirmed);
             rotation.OnUpdate(f5, 1);
             Assert.Equal(hyperchargeKey, rotation.Resolve(f5, ogcdKey, 1).Intent.ActionKey);
+
+            // 同一 AttemptId 的迟到 Confirmed 以更高 Sequence 落入历史时，不得重新拉起已结算的整备保护。
+            var lateConfirmed = new[]
+            {
+                confirmed[0],
+                new ExecutionHistoryEntry(6, new AttemptId(1, 3), null, reassembleKey, Reassemble,
+                    playerId, playerId, null, 2_450, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.Status)
+                { EffectiveAtMs = 2_000 }
+            };
+            var f5LateConfirmed = MakeFrame(2_450, gcdCycle: 7, gcdRemMs: 1_850, DummyId, [], lateConfirmed);
+            rotation.OnUpdate(f5LateConfirmed, 1);
+            Assert.Equal(hyperchargeKey, rotation.Resolve(f5LateConfirmed, ogcdKey, 1).Intent.ActionKey);
 
             // 4. 整备状态临期过期（剩余 100ms < 下一发 GCD 1600ms）：不阻止超荷，也不重复补整备。
             var f6 = MakeFrame(3_000, gcdCycle: 8, gcdRemMs: 1_600, DummyId,
@@ -1133,6 +1146,17 @@ public sealed class MachinistCombatRunTests
             rotation.OnUpdate(fRetry, 1);
             Assert.Equal(hcKey, rotation.Resolve(fRetry, ogcdKey, 1).Intent.ActionKey);
 
+            // 1.5s 防抖窗内短暂切到无野火目标时不得借兜底强开超荷；切回原目标后仍保持本次配对机会。
+            var fSwapImmediate = MakeFrame(121_700, DummyId + 1, overheated: false, isDead: false,
+                [new StatusSnapshot(DummyId, WildfireStatus, playerId, 9_300, 0)], wfSecond);
+            rotation.OnUpdate(fSwapImmediate, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(fSwapImmediate, ogcdKey, 1).Outcome);
+
+            var fSwapBackEarly = MakeFrame(121_800, DummyId, overheated: false, isDead: false,
+                [new StatusSnapshot(DummyId, WildfireStatus, playerId, 9_200, 0)], wfSecond);
+            rotation.OnUpdate(fSwapBackEarly, 1);
+            Assert.Equal(hcKey, rotation.Resolve(fSwapBackEarly, ogcdKey, 1).Intent.ActionKey);
+
             // 3. 玩家手动超荷（无 ACR 超荷确认记录，仅量谱进入过热）消耗配对；
             //    之后切目标再切回，以及重复相同 AttemptId 的野火记录，均不得重新开启优先配对。
             var fManualOverheat = MakeFrame(122_000, DummyId, overheated: true, isDead: false,
@@ -1215,7 +1239,29 @@ public sealed class MachinistCombatRunTests
             })
             .ToArray();
 
-    private static void InMachinistRotation(Action<IRotationCallbackHost, string, string> run)
+    private static CombatFrame SingleTargetFrame(long nowMs, int gcdRemainingMs, ActionStateSnapshot[] states, byte heat) =>
+        default(CombatFrame) with
+        {
+            Header = new(nowMs, 10, 1),
+            Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = nowMs },
+            Player = default(PlayerSnapshot) with
+            {
+                JobId = JobId.Machinist, IsDead = false, ObjectId = SimulatedPlayer.Default.ObjectId,
+                Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
+                Combo = new ComboSnapshot(0, 0)
+            },
+            CurrentTarget = new CurrentTargetSnapshot(DummyId),
+            Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
+            ExecutionWindow = new CombatScheduler().CalculateWindow(
+                new ExecutionHostState(nowMs, 1, gcdRemainingMs, BaseGcdMs, 0, false, GcdCycle: 10)),
+            ActionStates = states,
+            JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = heat }
+            }
+        };
+
+    private static void InMachinistRotation(Action<IRotationCallbackHost, string, string> run, TimelineSchedule? timeline = null)
     {
         var world = new SimulatedCombatWorld();
         Seed(world);
@@ -1227,6 +1273,11 @@ public sealed class MachinistCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                overrides.RemoveAll<ICombatTimeline>();
+                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+            }
         });
 
         var manager = App.Resolve<RotationManager>();
@@ -1544,7 +1595,7 @@ public sealed class MachinistCombatRunTests
         var hits = trace.Where(x => x.Kind == SimulatedActionKind.Gcd && x.Ms > wildfire.Ms).Take(6).ToArray();
         Assert.Equal(6, hits.Length);
         Assert.All(hits.Take(5), x => Assert.Equal(BlazingShot, x.Id));
-        // 两次实测钻头效果同步比动作晚约 1.16s，野火附加比动作晚约 0.62s。
+        // 第 6 发过热后战技必须留出状态同步与判定落地余量，落在野火 10s 到期前。
         Assert.True(hits[5].Ms + 600 < wildfire.Ms + WildfireDurationMs);
     }
 
@@ -2889,6 +2940,46 @@ public sealed class MachinistCombatRunTests
         Assert.True(trace.First(x => x.Id == Hypercharge).Ms >= 10_000);
     }
 
+    // 本拍只能清一层，下一拍第一插清另一层，第二插才能超荷。
+    [Theory]
+    [InlineData(11_800, false)]
+    [InlineData(12_099, false)]
+    [InlineData(12_100, true)]
+    public void ChargeDrainAccountsForBothLocksWhenHeatNeedsTheNextSecondWeave(int wildfireMs, bool shouldDrain)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Hypercharge or HeatBlast or SplitShot or GaussRound or Ricochet or Wildfire,
+                state => state.CanonicalId switch
+                {
+                    GaussRound or Ricochet => state with { CurrentCharges = 2, MaximumCharges = 3, NextChargeRemainingMs = 22_000 },
+                    Wildfire => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = wildfireMs },
+                    _ => state,
+                });
+            var frame = SingleTargetFrame(113_200, 900, states, GaugeMax);
+            frame = frame with
+            {
+                Party = BuildMachinistBardParty(),
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    ConfirmedWeaveCount = 1, RemainingWeaveCapacity = 1, WeaveLockBudgetMs = 600,
+                },
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (shouldDrain)
+            {
+                Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+                Assert.Contains(states.Single(s => s.ActionKey == result.Intent.ActionKey).ResolvedId, new uint?[] { DoubleCheck, Checkmate });
+            }
+            else
+            {
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            }
+        });
+    }
+
     // 团辅前最后一个可用插槽：能恰好补满就等，下一发会截断时先召唤。
     [Theory]
     [InlineData(80, AirAnchor, false)]
@@ -2952,7 +3043,7 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(summonFirst, queen.Ms < clean.Ms);
     }
 
-    // 实战第八把：飞锯后仍保有第二段连击，掘地可顺延一拍。整备或临期掘地不可让位。
+    // 飞锯后仍保有第二段连击时，掘地可顺延一拍先补满电量；整备或临期掘地不可让位。
     [Theory]
     [InlineData(20_000, false, true, "auto")]
     [InlineData(3_000, false, false, "auto")]
@@ -3243,10 +3334,8 @@ public sealed class MachinistCombatRunTests
     {
         InMachinistRotation((rotation, gcdKey, _) =>
         {
-            var playerId = SimulatedPlayer.Default.ObjectId;
             var entries = rotation.ActionCatalog.Entries;
             var drillKey = entries.Single(e => e.CanonicalId == Drill).Key;
-            var scheduler = new CombatScheduler();
             var states = BuildAvailableStates(
                 entries,
                 id => id is Drill or HotShot or ChainSaw or SplitShot or Wildfire or Hypercharge,
@@ -3257,32 +3346,42 @@ public sealed class MachinistCombatRunTests
                     _ => state,
                 });
 
-            var frame = default(CombatFrame) with
-            {
-                Header = new(115_000, 10, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 115_000 },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Machinist, IsDead = false, ObjectId = playerId,
-                    Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                    Combo = new ComboSnapshot(0, 0)
-                },
-                Party = BuildMachinistBardParty(),
-                CurrentTarget = new CurrentTargetSnapshot(DummyId),
-                Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
-                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(115_000, 1, 400, BaseGcdMs, 0, false, GcdCycle: 10)),
-                ActionStates = states,
-                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Heat = HeatCost }
-                }
-            };
+            var frame = SingleTargetFrame(115_000, 400, states, HeatCost) with { Party = BuildMachinistBardParty() };
 
             rotation.OnUpdate(frame, 1);
             var result = rotation.Resolve(frame, gcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(drillKey, result.Intent.ActionKey);
         });
+    }
+
+    // 野火在 106s 转好，目标能否撑到 116s 与同一发 GCD 在排队窗内的采样时间无关。
+    [Theory]
+    [InlineData(115_999, Drill)]
+    [InlineData(116_000, HeatedSplitShot)]
+    [InlineData(116_200, HeatedSplitShot)]
+    public void SoloDrillReserveUsesTheSameWildfireDeadlineThroughoutTheQueue(int despawnMs, uint expected)
+    {
+        var schedule = new TimelineSchedule(240_000, [], [],
+            [new TimelineTarget("boss", (uint)DummyId, TimelineTargetRole.Focus, 0, despawnMs, [])], []);
+        InMachinistRotation((rotation, gcdKey, _) =>
+        {
+            foreach (var elapsed in new[] { 0, 200, 400 })
+            {
+                var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is Drill or Wildfire or SplitShot,
+                    state => state.CanonicalId switch
+                    {
+                        Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 18_000 - elapsed },
+                        Wildfire => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 6_000 - elapsed },
+                        _ => state,
+                    });
+                var frame = SingleTargetFrame(100_000 + elapsed, 400 - elapsed, states, HeatCost);
+                rotation.OnUpdate(frame, 1);
+                var result = rotation.Resolve(frame, gcdKey, 1);
+                Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+                Assert.Equal(expected, states.Single(s => s.ActionKey == result.Intent.ActionKey).ResolvedId);
+            }
+        }, schedule);
     }
 
     // 整备确认后状态尚未到达的空隙内，即使 AoeTargeting 缓存建议了毒菌冲击，也必须拦截不得消耗整备。
@@ -3347,7 +3446,7 @@ public sealed class MachinistCombatRunTests
     [Fact]
     public void PreWildfireChargePrepUsesGreedyOrderAndAppliesOutsideLv94()
     {
-        // 1. 100 级非对称充能（18s vs 90s）：旧交替近似会在第二发过热前误判溢出，五步贪心模拟确认单侧三插即可消化且不溢出。
+        // 1. 100 级非对称充能（18s vs 90s）：五步贪心模拟确认单侧三插即可在过热内消化且不溢出，不在野火前提前泄层。
         var asymmetricTrace = Run(15_000, true, stepMs: 16, prepare: world =>
         {
             PrepareBurstWeave(world);
@@ -4158,40 +4257,255 @@ public sealed class MachinistCombatRunTests
         Assert.True(medicatedApplied || enabledTrace.Count(static x => x.Id == SimulatedPotions.DexterityPotionItemId) == 1);
         Assert.Equal(1, enabledTrace.Count(static x => x.Id == SimulatedPotions.DexterityPotionItemId));
 
-        // Direct weave-room check on loaded oGCD resolver: 600ms remaining blocks potion, 1200ms allows it.
-        var frozen = LoadFrozenMachinistRotation();
-        var ogcdKey = frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
-        var ogcdHandler = frozen.ResolverHandlers[ogcdKey];
-
-        var sim = new SimulatedCombatWorld();
-        Seed(sim);
-        sim.Declare(SimulatedPotions.Dexterity);
-        sim.SetPotionItemId(SimulatedPotions.DexterityPotionItemId);
-        sim.PutOnRecast(BarrelStabilizer, 0);
-        sim.SetEncounter(sim.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
-        var publisher = new CombatFramePublisher(sim, new TargetMemory());
-        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
-            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
-
-        var potionCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["potion"] = SettingValue.FromBool(true),
-        });
+        // 药品动画锁需要足够的织入时间。
+        var scenario = new PotionScenario();
 
         ResolverResult tightResult = ResolverResult.NoDecision;
         ResolverResult openResult = ResolverResult.NoDecision;
-        Assert.True(publisher.TryPublish(frame =>
+        Assert.True(scenario.Publisher.TryPublish(frame =>
         {
             var tightWindow = OpenMachinistWindow() with { GcdRemainingMs = 600 };
-            tightResult = ogcdHandler(frame with { ExecutionWindow = tightWindow }, potionCtx);
+            tightResult = scenario.Resolve(frame with { ExecutionWindow = tightWindow });
 
             var openWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
-            openResult = ogcdHandler(frame with { ExecutionWindow = openWindow }, potionCtx);
+            openResult = scenario.Resolve(frame with { ExecutionWindow = openWindow });
         }));
 
         Assert.NotEqual("potion", tightResult.Intent.ActionKey.Value);
         Assert.Equal(ResolverOutcome.Execute, openResult.Outcome);
         Assert.Equal("potion", openResult.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PotionYieldsToOverheatWildfirePairingAndSecondWeaveSlot()
+    {
+        var scenario = new PotionScenario();
+
+        ResolverResult baseline = ResolverResult.NoDecision;
+        ResolverResult secondWeave = ResolverResult.NoDecision;
+        ResolverResult reservedWeave = ResolverResult.NoDecision;
+        ResolverResult shortGcd = ResolverResult.NoDecision;
+        ResolverResult overheated = ResolverResult.NoDecision;
+        ResolverResult wildfireActive = ResolverResult.NoDecision;
+        ResolverResult wildfirePairReady = ResolverResult.NoDecision;
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var openWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
+            baseline = scenario.Resolve(frame with { ExecutionWindow = openWindow });
+            secondWeave = scenario.Resolve(
+                frame with { ExecutionWindow = openWindow with { ConfirmedWeaveCount = 1 } });
+            reservedWeave = scenario.Resolve(
+                frame with { ExecutionWindow = openWindow with { SubmittedWeaveReservations = 1 } });
+            shortGcd = scenario.Resolve(
+                frame with { ExecutionWindow = openWindow with { GcdDurationMs = BlazingGcdMs } });
+
+            var overheatedGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge(0, 0, true, false, 6_000, 0, 0),
+            };
+            overheated = scenario.Resolve(
+                frame with { ExecutionWindow = openWindow, JobGauge = overheatedGauge });
+
+            var wildfireStatuses = new[]
+            {
+                new StatusSnapshot(DummyId, WildfireStatus, SimulatedPlayer.Default.ObjectId, 8_000, 0),
+            };
+            wildfireActive = scenario.Resolve(
+                frame with { ExecutionWindow = openWindow, Statuses = wildfireStatuses, StatusIndex = default });
+        }));
+
+        scenario.PrepareWildfirePair(airAnchorRemainingMs: AirAnchorRecastMs);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var openWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
+            wildfirePairReady = scenario.Resolve(frame with { ExecutionWindow = openWindow });
+        }));
+
+        Assert.Equal(ResolverOutcome.Execute, baseline.Outcome);
+        Assert.Equal("potion", baseline.Intent.ActionKey.Value);
+        Assert.NotEqual("potion", secondWeave.Intent.ActionKey.Value);
+        Assert.NotEqual("potion", reservedWeave.Intent.ActionKey.Value);
+        Assert.NotEqual("potion", shortGcd.Intent.ActionKey.Value);
+        Assert.NotEqual("potion", overheated.Intent.ActionKey.Value);
+        Assert.NotEqual("potion", wildfireActive.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.Execute, wildfirePairReady.Outcome);
+        Assert.Equal("wildfire", wildfirePairReady.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void PotionCanUseFirstWeaveWhenAirAnchorPreventsWildfirePairing()
+    {
+        var scenario = new PotionScenario();
+        scenario.PrepareWildfirePair(airAnchorRemainingMs: 3_000);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var window = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
+            var result = scenario.Resolve(frame with { ExecutionWindow = window });
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal("potion", result.Intent.ActionKey.Value);
+        }));
+    }
+
+    [Fact]
+    public void PotionWaitsForWildfireToExpireAcrossTargetSwaps()
+    {
+        var scenario = new PotionScenario();
+        scenario.World.SetEntities(Pack(2));
+        scenario.World.PutOnRecast(Wildfire, 0);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var active = frame with
+            {
+                Header = new(5_000, 1, 1),
+                ExecutionWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 },
+                Statuses = new[] { new StatusSnapshot(DummyId, WildfireStatus, frame.Player.ObjectId, 8_000, 0) },
+                StatusIndex = default,
+            };
+            scenario.Observe(active);
+            Assert.NotEqual("potion", scenario.Resolve(active).Intent.ActionKey.Value);
+
+            // 切走后原目标的状态暂时不在快照里，已观测的野火仍应阻止喝药。
+            var away = active with
+            {
+                Header = new(5_050, 2, 1), CurrentTarget = new CurrentTargetSnapshot(DummyId + 1), Statuses = default,
+            };
+            scenario.Observe(away);
+            Assert.NotEqual("potion", scenario.Resolve(away).Intent.ActionKey.Value);
+            var back = active with
+            {
+                Header = new(5_100, 3, 1),
+                Statuses = new[] { new StatusSnapshot(DummyId, WildfireStatus, frame.Player.ObjectId, 7_900, 0) },
+            };
+            scenario.Observe(back);
+            Assert.NotEqual("potion", scenario.Resolve(back).Intent.ActionKey.Value);
+
+            var expired = away with { Header = new(13_000, 4, 1) };
+            scenario.Observe(expired);
+            Assert.Equal("potion", scenario.Resolve(expired).Intent.ActionKey.Value);
+        }));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void PotionOnlyRespectsOwnManualWildfireOnAnotherTarget(bool mine)
+    {
+        var scenario = new PotionScenario();
+        scenario.World.SetEntities(Pack(2));
+        scenario.World.PutOnRecast(Wildfire, 0);
+        var source = mine ? SimulatedPlayer.Default.ObjectId : 1002UL;
+        scenario.World.SetStatuses([new StatusSnapshot(DummyId + 1, WildfireStatus, source, 8_000, 0)]);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var current = frame with { ExecutionWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 } };
+            scenario.Observe(current);
+            Assert.Equal(!mine, scenario.Resolve(current).Intent.ActionKey.Value == "potion");
+        }));
+    }
+
+    [Fact]
+    public void PotionWaitsForPendingWildfireOnAnotherTargetUntilRejected()
+    {
+        var scenario = new PotionScenario();
+        scenario.World.SetEntities(Pack(2));
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var submitted = new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, MachinistActions.Wildfire.Key,
+                Wildfire, frame.Player.ObjectId, DummyId + 1, null, 4_900, ExecutionHistoryState.Submitted,
+                ExecutionEvidenceKind.RequestAccepted);
+            var pending = frame with
+            {
+                Header = new(5_000, 1, 1),
+                ExecutionWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 },
+                ExecutionHistory = new ExecutionHistory(new[] { submitted }),
+            };
+            // 在追踪器观测前，提交历史也应保护刚切走的野火。
+            Assert.NotEqual("potion", scenario.Resolve(pending).Intent.ActionKey.Value);
+            var rejected = new ExecutionHistoryEntry(2, submitted.AttemptId, null, MachinistActions.Wildfire.Key,
+                Wildfire, frame.Player.ObjectId, DummyId + 1, null, 5_050, ExecutionHistoryState.Rejected,
+                ExecutionEvidenceKind.HostCancellation);
+            var retry = pending with
+            {
+                Header = new(5_100, 2, 1),
+                ExecutionHistory = new ExecutionHistory(new[] { submitted, rejected }),
+            };
+            scenario.Observe(retry);
+            Assert.Equal("potion", scenario.Resolve(retry).Intent.ActionKey.Value);
+        }));
+    }
+
+    [Theory]
+    [InlineData(8_900, true, false)]  // 生效于 1_000ms，早于死亡。
+    [InlineData(9_400, true, false)]  // 生效于 1_500ms，与死亡同帧。
+    [InlineData(9_800, false, false)] // 复活后手动施放。
+    [InlineData(8_900, true, true)]
+    [InlineData(9_800, false, true)]
+    public void PotionIgnoresOnlyWildfireAppliedBeforeOrAtDeath(int remainingMs, bool canUsePotion, bool switched)
+    {
+        var scenario = new PotionScenario();
+        scenario.World.SetEntities(Pack(2));
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            scenario.Observe(frame with { Header = new(1_500, 1, 1), Player = frame.Player with { IsDead = true } });
+        }));
+        if (switched)
+            scenario.World.SetCurrentTarget(DummyId + 1);
+        scenario.World.SetStatuses([new StatusSnapshot(DummyId, WildfireStatus, SimulatedPlayer.Default.ObjectId, remainingMs, 0)]);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var revived = frame with
+            {
+                Header = new(2_100, 2, 1),
+                ExecutionWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 },
+            };
+            scenario.Observe(revived);
+            var result = scenario.Resolve(revived);
+            Assert.Equal(canUsePotion, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "potion");
+        }));
+    }
+
+    // 每个场景独立加载策略，避免上次死亡或野火记忆影响下一次决策。
+    private sealed class PotionScenario
+    {
+        private readonly FrozenRotation _rotation = LoadFrozenMachinistRotation();
+        private readonly ResolverCallback _ogcd;
+        private readonly ResolverContext _context = new(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true),
+        });
+
+        public SimulatedCombatWorld World { get; } = new();
+        public CombatFramePublisher Publisher { get; }
+
+        public PotionScenario()
+        {
+            var ogcdKey = _rotation.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key;
+            _ogcd = _rotation.ResolverHandlers[ogcdKey];
+            Seed(World);
+            World.Declare(SimulatedPotions.Dexterity);
+            World.SetPotionItemId(SimulatedPotions.DexterityPotionItemId);
+            World.PutOnRecast(BarrelStabilizer, 0);
+            World.SetEncounter(World.Encounter with { InCombat = true, CombatElapsedMs = 5_000 });
+            Publisher = new CombatFramePublisher(World, new TargetMemory());
+            Publisher.ConfigureActions([.. _rotation.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+                e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        }
+
+        public void PrepareWildfirePair(long airAnchorRemainingMs)
+        {
+            World.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+            {
+                Machinist = new MachinistGauge { Heat = HeatCost }
+            });
+            World.PutOnRecast(AirAnchor, AirAnchorRecastMs - airAnchorRemainingMs);
+            World.PutOnRecast(ChainSaw, 0);
+            World.PutOnRecast(Drill, 0);
+            World.PutOnRecast(GaussRound, ChargeShotRecastMs);
+            World.PutOnRecast(Ricochet, ChargeShotRecastMs);
+        }
+
+        public void Observe(CombatFrame frame) => _rotation.Update?.Invoke(frame, new LifecycleContext(1, default));
+        public ResolverResult Resolve(CombatFrame frame) => _ogcd(frame, _context);
     }
 
     private static FrozenRotation LoadFrozenMachinistRotation()

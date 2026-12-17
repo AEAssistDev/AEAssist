@@ -11,9 +11,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     internal static readonly ActionCatalogKey FlamethrowerKey = new("flamethrower");
     internal const long HeatSequenceMs = MachinistJobFacts.OverheatStacks * MachinistJobFacts.BlazingGcdMs;
     internal const long FirstToLastHeatShotMs = HeatSequenceMs - MachinistJobFacts.BlazingGcdMs;
-    // 若第二格被防击退占用，首发会变回普通战技，第六发前需要一次普通复唱和四次短复唱。
+    // 若第二插被防击退占用，首发会变回普通战技，第六发前需要一次普通复唱和四次短复唱。
     internal const long DelayedHeatSequenceMs = MachinistJobFacts.BaseGcdMs + FirstToLastHeatShotMs;
     internal const long WildfireLandingMarginMs = 100;
+    internal const long WildfireWaitTailMarginMs = 150;
     // 双插至少预留一次实机回场常见的采样间隔。
     internal const long PairFrameMarginMs = 60;
     internal static long DowntimeQueenDumpMs => (long)Math.Round(MachinistTuning.Active.QueenEndDumpMs);
@@ -175,7 +176,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     {
         var ctx = MachinistContext.ForOgcd(frame, context, this, _tracker, _timeline);
         var result = MachinistOgcdRules.Evaluate(in ctx, out ruleId);
-        if (ruleId == "mch.ogcd.wildfire-wait" && result.Outcome == ResolverOutcome.StopLane)
+        if (ruleId == MachinistOgcdRules.WildfireWaitRuleId && result.Outcome == ResolverOutcome.StopLane)
         {
             ruleId = null;
             return ResolverResult.NoDecision;
@@ -428,7 +429,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0)
             && !(deferForImminentSupport
                 && (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.ExcavatorReady) ?? 0)
-                    > (forecastMs ?? 0) + support.TimeToNextSupportMs + ctx.NormalGcdMs))
+                    > Math.Max(0L, ctx.StrategyLeadMs) + support.TimeToNextSupportMs + ctx.NormalGcdMs))
         {
             return MachinistActions.Excavator;
         }
@@ -481,8 +482,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && FrameQuery.Action(frame, MachinistActions.Wildfire.Key) is
                 { Availability: Availability.Available, IsUnlocked: true, ResolvedId: MachinistJobFacts.Wildfire, CooldownRemainingMs: > 0 and <= 15_000 } wildfireState
             && AcceptsTarget(wildfireState, attack.NativeTarget)
-            && wildfireState.CooldownRemainingMs.Value + DowntimeWildfireMinMs <= ctx.TargetRemainingMs
-            && nextWildfireDrillMs > (forecastMs ?? 0) + wildfireState.CooldownRemainingMs.Value + HeatSequenceMs)
+            // 目标剩余时间已扣除策略前瞻，钻头和野火复唱则都从采样时刻起算。
+            && Math.Max(0L, wildfireState.CooldownRemainingMs.Value - Math.Max(0L, ctx.StrategyLeadMs))
+                + DowntimeWildfireMinMs <= ctx.TargetRemainingMs
+            && nextWildfireDrillMs > wildfireState.CooldownRemainingMs.Value + HeatSequenceMs)
         {
             return null;
         }
@@ -689,20 +692,21 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
 
     internal static bool CanFinishComboBeforeExcavator(in MachinistContext ctx)
     {
+        var support = ctx.SupportWindow;
+        var deadlineMs = ctx.ComboDeadlineMs;
         if (ctx.Gauge is not { IsRobotActive: false, IsOverheated: false } gauge
             || gauge.Battery + MachinistJobFacts.ComboBattery != MachinistJobFacts.GaugeMax
             || !UsesAutomaticBattery(ctx.CallbackContext, out _)
             || ctx.UptimeRemainingMs <= DowntimeQueenDumpMs
-            || ctx.TargetRemainingMs <= ctx.ComboDeadlineMs
-            || (ctx.SupportWindow.RaidBuffRemainingMs > 0 && ctx.SupportWindow.RaidBuffRemainingMs <= ctx.ComboDeadlineMs - ctx.NextGcdMs)
-            || !HasSelfStatus(ctx.Frame, MachinistJobFacts.ExcavatorReady, ctx.ComboDeadlineMs)
+            || ctx.TargetRemainingMs <= deadlineMs
+            || (support.RaidBuffRemainingMs > 0 && support.RaidBuffRemainingMs <= deadlineMs - ctx.NextGcdMs)
+            || !HasSelfStatus(ctx.Frame, MachinistJobFacts.ExcavatorReady, deadlineMs)
             || ctx.WildfireUp)
         {
             return false;
         }
 
         // 下一拍必须确实留给掘地，避免挤掉锚、锯或第二层钻头。
-        var deadlineMs = ctx.ComboDeadlineMs;
         var nativeTarget = ctx.Attack.NativeTarget;
         return ReadyBy(ctx.Frame, MachinistActions.Robot, deadlineMs, null)
             && !ReadyBy(ctx.Frame, MachinistActions.Anchor, deadlineMs, nativeTarget)
@@ -796,21 +800,24 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             return false;
         }
 
-        var lockMs = window.WeaveLockBudgetMs ?? 600;
-        // 第一格解锁后要到下一帧才能提交超荷，另为野火自身等待下一帧保留一个采样间隔。
+        var lockMs = window.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs;
+        // 第一插解锁后要到下一帧才能提交超荷，另为野火自身等待下一帧保留一个采样间隔。
         var frameMargin = sampleGapMs is > 0 and <= 100
             ? sampleGapMs + (sampleGapMs - lockMs % sampleGapMs) % sampleGapMs
             : PairFrameMarginMs;
-        var pairBudget = 2 * lockMs + ctx.TimingMarginMs + Math.Max(PairFrameMarginMs, frameMargin);
+        var waitTailMarginMs = Math.Max(PairFrameMarginMs, frameMargin);
+        var pairBudget = 2 * lockMs + ctx.TimingMarginMs + waitTailMarginMs;
         var pairLeadMs = Math.Max(pairBudget, MachinistJobFacts.WildfireDurationMs - DelayedHeatSequenceMs - WildfireLandingMarginMs);
         var nextGcdMs = ctx.OgcdNextGcdMs;
+        var waitTargetMs = ctx.TimelineNowMs + nextGcdMs - pairLeadMs;
         return nextGcdMs > pairLeadMs
-            && ctx.TargetRemainingMs > DowntimeWildfireMinMs + nextGcdMs - pairLeadMs + 150
-            && ctx.Timeline.IsBurstAllowed(ctx.TimelineNowMs + nextGcdMs - pairLeadMs)
+            && ctx.TargetRemainingMs > DowntimeWildfireMinMs + nextGcdMs - pairLeadMs + WildfireWaitTailMarginMs
+            && ctx.Timeline.IsBurstAllowed(waitTargetMs)
+            && ctx.Timeline.IsBurstAllowed(waitTargetMs + waitTailMarginMs)
             && (!ctx.FreeHeat || ctx.FreeHeatRemainingMs > nextGcdMs);
     }
 
-    internal long ExtendUptime(
+    internal static long ExtendUptime(
         ICombatFrame frame,
         AcrTimelineView timeline,
         long effectiveNowMs,
@@ -822,7 +829,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         {
             if (entity.ObjectId == currentTargetObjectId || entity.IsHostile != true)
                 continue;
-            if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not (<= MachinistJobFacts.WeaponRangeYalms)
+            if (!TargetQuery.CanReach(frame, MachinistActions.Split.Key, in entity, MachinistJobFacts.WeaponRangeYalms)
                 || TargetSelection.Admit(frame, entity.ObjectId) != TargetAdmission.Admitted)
                 continue;
             if (timeline.TargetDespawnMs(entity.DataId) is not { } otherDespawnMs

@@ -36,9 +36,10 @@ internal sealed class MachinistTracker
     private byte _lastOverheatStacks;
     private long _confirmedOverheatSequence;
     private BurstAnchorTracker _burstAnchor;
-    private long _reassembleTrackSequence;
+    private bool _hasReassembleTrackAttempt;
+    private AttemptId _reassembleTrackAttemptId;
     private long _reassembleTrackCycle;
-    private long _reassembleSettledSequence;
+    private bool _reassembleTrackSettled;
 
     /// <summary>最近两帧采样间隔（毫秒）。</summary>
     public long SampleGapMs => _sampleGapMs;
@@ -106,9 +107,7 @@ internal sealed class MachinistTracker
             if (entry.AttemptId.Epoch != epoch || entry.ActorObjectId != frame.Player.ObjectId)
                 continue;
 
-            var atMs = entry.EffectiveAtMs == ExecutionHistoryEntry.UnknownEffectiveAtMs
-                ? entry.OccurredAtMs
-                : entry.EffectiveAtMs;
+            var atMs = EffectiveTimeMs(in entry);
             if (atMs <= _lastDeadAtMs || frame.Player.IsDead == true)
                 continue;
 
@@ -152,19 +151,21 @@ internal sealed class MachinistTracker
             }
             else if (entry.ActualId == MachinistJobFacts.Reassemble
                 && entry.State is ExecutionHistoryState.Submitted or ExecutionHistoryState.Confirmed
-                && entry.Sequence > _reassembleTrackSequence)
+                && (!_hasReassembleTrackAttempt || entry.AttemptId != _reassembleTrackAttemptId))
             {
-                _reassembleTrackSequence = entry.Sequence;
+                _hasReassembleTrackAttempt = true;
+                _reassembleTrackAttemptId = entry.AttemptId;
                 _reassembleTrackCycle = frame.ExecutionWindow.GcdCycle;
+                _reassembleTrackSettled = false;
             }
         }
 
-        if (_reassembleTrackSequence > _reassembleSettledSequence
+        if (_hasReassembleTrackAttempt && !_reassembleTrackSettled
             && (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.Reassembled) > 0
                 || (_reassembleTrackCycle > 0 && frame.ExecutionWindow.GcdCycle > 0
                     && frame.ExecutionWindow.GcdCycle != _reassembleTrackCycle)))
         {
-            _reassembleSettledSequence = _reassembleTrackSequence;
+            _reassembleTrackSettled = true;
         }
 
         if (overheated || now >= _wildfireUntilMs)
@@ -173,14 +174,13 @@ internal sealed class MachinistTracker
         // 切回原目标时，真实状态可能晚于预计到期。宽限只用于识别同一轮，不能延长野火或重开配对。
         if (frame.Player.IsDead != true
             && frame.CurrentTarget.ObjectId is { } currentTarget
-            && TryGetOwnedStatus(frame, currentTarget, MachinistJobFacts.WildfireStatus, out var wfStatus)
-            && wfStatus.RemainingMs is > 0 and var wfRem)
+            && TryGetActiveWildfireStatus(frame, currentTarget, out var wfStatus, out var wfRem))
         {
             if (_wildfireTarget == currentTarget && now < _wildfireUntilMs + WildfirePendingGraceMs)
             {
                 _wildfireUntilMs = Math.Max(_wildfireUntilMs, now + wfRem);
             }
-            else if (now + wfRem - MachinistJobFacts.WildfireDurationMs > _lastDeadAtMs)
+            else
             {
                 _wildfireTarget = currentTarget;
                 _wildfireUntilMs = now + wfRem;
@@ -198,8 +198,7 @@ internal sealed class MachinistTracker
                 : frame.CurrentTarget.ObjectId;
             var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(frame);
             var raidBuffActive = RaidBuffQuery.ActiveRemainingMs(frame, targetId, excludePlayerSource: true) > 0;
-            var wildfireActive = (targetId is { } wfTid && IsWildfireActiveOn(wfTid, frame.Header.SampledAtMs))
-                || (targetId is { } statusTid && FrameQuery.OwnedStatusRemaining(frame, statusTid, MachinistJobFacts.WildfireStatus) > 0);
+            var wildfireActive = targetId is { } wfTid && IsWildfireActiveOn(frame, wfTid);
             var medicated = (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BurstPotionGuard.MedicatedStatusId) ?? 0) > 0;
             _burstAnchor.Observe(frame, raidBuffActive || (!hasPartyBuffer && (wildfireActive || medicated)));
         }
@@ -243,9 +242,29 @@ internal sealed class MachinistTracker
     public bool IsReassembleAfterCountdownAllowed(long sampledAtMs) =>
         sampledAtMs >= _countdownReassembleHoldUntilMs;
 
-    /// <summary>判断已确认或提交的野火是否仍在指定目标上生效。</summary>
-    public bool IsWildfireActiveOn(ulong targetObjectId, long sampledAtMs) =>
-        _wildfireTarget == targetObjectId && _wildfireUntilMs > sampledAtMs;
+    /// <summary>检查追踪窗口和目标实时状态，兼顾手动野火与尚未观测的预览帧。</summary>
+    public bool IsWildfireActiveOn(ICombatFrame frame, ulong targetObjectId) =>
+        (_wildfireTarget == targetObjectId && _wildfireUntilMs > frame.Header.SampledAtMs)
+        || TryGetActiveWildfireStatus(frame, targetObjectId, out _, out _);
+
+    /// <summary>爆发药需要避开自身在任意目标上的野火，包括切目标前手动施放但未追踪的野火。</summary>
+    public bool HasAnyOwnedWildfire(ICombatFrame frame, long graceMs)
+    {
+        var now = frame.Header.SampledAtMs;
+        if (_wildfireUntilMs > now || TryGetPendingWildfire(frame, graceMs, out _))
+            return true;
+
+        var playerId = frame.Player.ObjectId;
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            if (status.StatusId == MachinistJobFacts.WildfireStatus && status.SourceObjectId == playerId
+                && IsCurrentWildfireStatus(now, status.RemainingMs ?? 0))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>判断本轮野火是否仍持有一次优先配对超荷机会。</summary>
     public bool IsWildfirePairPendingOn(ulong targetObjectId, long sampledAtMs) =>
@@ -261,24 +280,28 @@ internal sealed class MachinistTracker
     public bool HasSettledWildfireOn(ulong targetObjectId, long sampledAtMs) =>
         _wildfireTarget == targetObjectId && !_wildfirePairPending && _wildfireUntilMs > sampledAtMs;
 
-    /// <summary>判断当前待生效的整备是否已实际落地或已跨过所属战技循环。</summary>
-    public bool IsReassembleTransitionSettled(ICombatFrame frame, long graceMs) =>
-        _reassembleSettledSequence > 0
-        && FrameQuery.TryFindLatestActiveAction(in frame, ReassembleKeys, graceMs, out var latest)
-        && latest.Sequence <= _reassembleSettledSequence;
-
-    /// <summary>判断帧历史中待确认的野火是否晚于最近一次死亡，避免复活后误触死前野火配对。</summary>
-    public bool IsPendingWildfireAfterDeath(ICombatFrame frame, long graceMs)
+    /// <summary>判断当前待生效的整备是否已实际落地、已跨过所属战技循环或发生于最近死亡前。</summary>
+    public bool IsReassembleTransitionSettled(ICombatFrame frame, long graceMs)
     {
-        if (_lastDeadAtMs == long.MinValue)
-            return true;
-        if (!FrameQuery.TryFindLatestActiveAction(in frame, WildfireKeys, graceMs, out var latest))
+        if (!FrameQuery.TryFindLatestActiveAction(in frame, ReassembleKeys, graceMs, out var latest))
             return false;
-        var atMs = latest.EffectiveAtMs == ExecutionHistoryEntry.UnknownEffectiveAtMs
-            ? latest.OccurredAtMs
-            : latest.EffectiveAtMs;
-        return atMs > _lastDeadAtMs;
+
+        if (EffectiveTimeMs(in latest) <= _lastDeadAtMs)
+            return true;
+
+        return _hasReassembleTrackAttempt
+            && _reassembleTrackSettled
+            && latest.AttemptId == _reassembleTrackAttemptId;
     }
+
+    /// <summary>判断帧历史中待确认的野火是否属于当前玩家与目标且晚于最近一次死亡，避免切目标或复活误触。</summary>
+    public bool IsPendingWildfireAfterDeath(ICombatFrame frame, ulong targetObjectId, long graceMs) =>
+        TryGetPendingWildfire(frame, graceMs, out var latest) && latest.TargetObjectId == targetObjectId;
+
+    private bool TryGetPendingWildfire(ICombatFrame frame, long graceMs, out ExecutionHistoryEntry latest) =>
+        FrameQuery.TryFindLatestActiveAction(in frame, WildfireKeys, graceMs, out latest)
+        && latest.ActorObjectId == frame.Player.ObjectId
+        && EffectiveTimeMs(in latest) > _lastDeadAtMs;
 
     /// <summary>计算用于时间轴查询的当前战斗经过毫秒数。</summary>
     public long TimelineNowMs(ICombatFrame frame)
@@ -322,10 +345,49 @@ internal sealed class MachinistTracker
             _countdownCancelled = false;
     }
 
+    private static long EffectiveTimeMs(in ExecutionHistoryEntry entry) =>
+        entry.EffectiveAtMs == ExecutionHistoryEntry.UnknownEffectiveAtMs ? entry.OccurredAtMs : entry.EffectiveAtMs;
+
+    // 目标可能在玩家复活后仍残留死前野火。观测和只读查询均按剩余时长反推生效时间。
+    private bool IsCurrentWildfireStatus(long sampledAtMs, long remainingMs) =>
+        remainingMs > 0 && sampledAtMs + remainingMs - MachinistJobFacts.WildfireDurationMs > _lastDeadAtMs;
+
+    private bool TryGetActiveWildfireStatus(ICombatFrame frame, ulong targetObjectId, out StatusSnapshot status, out long remainingMs)
+    {
+        var found = TryGetOwnedStatus(frame, targetObjectId, MachinistJobFacts.WildfireStatus, out status);
+        remainingMs = status.RemainingMs ?? 0;
+        return found && IsCurrentWildfireStatus(frame.Header.SampledAtMs, remainingMs);
+    }
+
     private static bool TryGetOwnedStatus(ICombatFrame frame, ulong targetObjectId, uint statusId, out StatusSnapshot status)
     {
         var player = frame.Player.ObjectId;
-        foreach (ref readonly var candidate in frame.Statuses.Span)
+        var statuses = frame.Statuses.Span;
+        var slot = frame.StatusIndex.First(statuses, targetObjectId, statusId);
+        if (slot >= 0)
+        {
+            for (var current = slot; current >= 0; current = frame.StatusIndex.Next(current))
+            {
+                if ((uint)current >= (uint)statuses.Length)
+                    break;
+                ref readonly var candidate = ref statuses[current];
+                if (candidate.SourceObjectId == player)
+                {
+                    status = candidate;
+                    return true;
+                }
+            }
+            status = default;
+            return false;
+        }
+
+        if (!frame.StatusIndex.IsEmpty)
+        {
+            status = default;
+            return false;
+        }
+
+        foreach (ref readonly var candidate in statuses)
         {
             if (candidate.TargetObjectId == targetObjectId && candidate.StatusId == statusId && candidate.SourceObjectId == player)
             {
@@ -361,8 +423,9 @@ internal sealed class MachinistTracker
         _expectedPullAtMs = null;
         _countdownCancelled = false;
         _countdownReassembleHoldUntilMs = 0;
-        _reassembleTrackSequence = 0;
+        _hasReassembleTrackAttempt = false;
+        _reassembleTrackAttemptId = default;
         _reassembleTrackCycle = 0;
-        _reassembleSettledSequence = 0;
+        _reassembleTrackSettled = false;
     }
 }
