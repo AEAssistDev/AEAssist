@@ -1007,9 +1007,10 @@ public sealed class TargetSelectorIntegrationTests
         var host = new MockDalamudHost(world);
         var combat = new MemApiCombat(host.ObjectTable, host.DataManager, host.CommandManager);
         var targets = new MemApiTarget(host.TargetManager, host.ObjectTable, new MockTargetFacts(world), combat);
+        var duty = DispatchProxyStub.Create<IMemApiDuty>((_, _) => false);
         var source = new MemApiCombatFrameSnapshotSource(
             host.ClientState, host.PlayerState, host.ObjectTable, host.PartyList, host.TargetManager,
-            host.Condition, null!, null!, null!, world, combat, targets, null!, world.Clock, null!);
+            host.Condition, null!, null!, duty, world, combat, targets, null!, world.Clock, null!);
         var header = source.ReadHeader(world.MonotonicTimeMs);
         var memory = new TargetMemory();
 

@@ -159,6 +159,33 @@ public sealed class MemApiEntityClassificationTests
         Assert.False(entities[4].InCombat);
     }
 
+    [Fact]
+    public void PvpEnemyPlayersAreHostileWhileAllianceMembersRemainFriendly()
+    {
+        var self = PlayerCharacter(1, StatusFlags.None);
+        IGameObject[] objects =
+        [
+            self,
+            PlayerCharacter(2, StatusFlags.None),
+            PlayerCharacter(3, StatusFlags.AllianceMember),
+        ];
+        var pvp = Source(objects, localPlayer: self, isPvp: true);
+        var entities = new EntitySnapshot[objects.Length];
+        Assert.True(pvp.TryCopyEntities(entities, out var count));
+        Assert.Equal(objects.Length, count);
+        Assert.Equal(CombatEntityCategory.PartyMember, entities[0].Category);
+        Assert.Equal(CombatEntityCategory.Hostile, entities[1].Category);
+        Assert.True(entities[1].IsHostile);
+        Assert.Equal(CombatEntityCategory.Friendly, entities[2].Category);
+        Assert.False(entities[2].IsHostile);
+
+        // 同样的两名玩家在副本外仍是友好对象，PvP 判据不能外溢到 PvE。
+        var pve = Source(objects, localPlayer: self);
+        Assert.True(pve.TryCopyEntities(entities, out _));
+        Assert.Equal(CombatEntityCategory.Friendly, entities[1].Category);
+        Assert.Equal(CombatEntityCategory.Friendly, entities[2].Category);
+    }
+
     [Theory]
     [InlineData(0x100000007ul, 7ul)]
     [InlineData(0x100000009ul, null)]
@@ -259,9 +286,10 @@ public sealed class MemApiEntityClassificationTests
         var countdown = DispatchProxyStub.Create<IMemApiCountdown>((method, _) => method.Name == "IsActive"
             ? false : DispatchProxyStub.Default(method.ReturnType));
         var party = DispatchProxyStub.Create<IPartyList>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var duty = DispatchProxyStub.Create<IMemApiDuty>((_, _) => false);
         var source = new MemApiCombatFrameSnapshotSource(
             clientState: client, playerState: null!, objectTable: table, partyList: party, targetManager: null!,
-            condition: condition, jobGauges: null!, countdown: countdown, duty: null!, actions: null!, combat: null!,
+            condition: condition, jobGauges: null!, countdown: countdown, duty: duty, actions: null!, combat: null!,
             target: null!, potions: null!, clock: null!, data: null!);
 
         source.SetIdleSampling(true);
@@ -357,7 +385,7 @@ public sealed class MemApiEntityClassificationTests
     }
 
     private static MemApiCombatFrameSnapshotSource Source(IGameObject[] objects, uint? dummyId = null, uint? attackableId = null,
-        IPlayerCharacter? localPlayer = null, IBuddyList? buddies = null, IPartyList? party = null)
+        IPlayerCharacter? localPlayer = null, IBuddyList? buddies = null, IPartyList? party = null, bool isPvp = false)
     {
         var table = DispatchProxyStub.Create<IObjectTable>((method, args) => method.Name switch
         {
@@ -374,11 +402,26 @@ public sealed class MemApiEntityClassificationTests
             ? args?[0] is IGameObject actor && actor.EntityId == attackableId : DispatchProxyStub.Default(method.ReturnType));
         var data = DispatchProxyStub.Create<IMemApiData>((method, args) => method.Name == "GetStatusCanDispel"
             ? (bool?)((uint)args![0]! == 1457) : DispatchProxyStub.Default(method.ReturnType));
+        var duty = DispatchProxyStub.Create<IMemApiDuty>((method, _) => method.Name == nameof(IMemApiDuty.IsPvP)
+            ? isPvp : DispatchProxyStub.Default(method.ReturnType));
         return new MemApiCombatFrameSnapshotSource(
             clientState: null!, playerState: null!, objectTable: table, partyList: party, targetManager: null!, condition: null!,
-            jobGauges: null!, countdown: null!, duty: null!, actions: null!, combat: combat, target: target, potions: null!, clock: null!,
+            jobGauges: null!, countdown: null!, duty: duty, actions: null!, combat: combat, target: target, potions: null!, clock: null!,
             data: data, buddyList: buddies);
     }
+
+    private static IPlayerCharacter PlayerCharacter(uint id, StatusFlags flags) =>
+        DispatchProxyStub.Create<IPlayerCharacter>((method, _) => method.Name switch
+        {
+            "get_Address" => (nint)0,
+            "get_EntityId" => id,
+            "get_ObjectKind" => ObjectKind.Pc,
+            "get_Position" => new Vector3(id, 0, 0),
+            "get_StatusFlags" => flags,
+            "get_IsTargetable" => true,
+            "get_CurrentHp" or "get_MaxHp" => 100u,
+            _ => DispatchProxyStub.Default(method.ReturnType),
+        });
 
     private static IBattleNpc BattleNpc(uint id, uint dataId, Vector3 position, StatusFlags flags,
         ulong? gameObjectId = null, nint address = 0, IGameObject? selected = null) =>
