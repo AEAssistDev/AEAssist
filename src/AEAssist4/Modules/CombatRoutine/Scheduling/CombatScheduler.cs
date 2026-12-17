@@ -750,7 +750,10 @@ public sealed class CombatScheduler
         var playable = frame.Encounter.InCombat != false || FrameQuery.IsCurrentTargetInCombat(frame) || pullWindowOpen;
         var countdownRunning = frame.Encounter.CountdownRemainingMs is >= 0;
         var outOfCombat = !playable && !countdownRunning;
-        if (rotation is null || outOfCombat && _plan.State == PlanState.Active)
+        if (rotation is null)
+            return TryAfterRotationDuty(in packageFrame, in hostState, castGate, out var afterRotationWithoutAcr)
+                ? afterRotationWithoutAcr : default;
+        if (outOfCombat && _plan.State == PlanState.Active)
             return default;
         var (intent, stopFrame) = _resolvers.Resolve(
             rotation,
@@ -774,13 +777,25 @@ public sealed class CombatScheduler
             return new(deferred, DecisionSource.Plan, null, false);
 
         // 特殊迷宫探索的锐眼追击只在这里补一个能力技：ACR 本帧没有可用动作时才轮到它，
-        // 不抢占 ACR 的循环或能力技插槽。
-        if (_dutyActions is { } dutyAfterRotation && !LastWindow.ClosedForCycle && LastWindow.PrePullOpenMs is not > 0
-            && dutyAfterRotation.SelectAfterRotation(packageFrame, ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState),
-                _hasSubmittedAction, castGate) is { } afterRotation)
-            return DutyDecision(afterRotation);
+        // 不抢占 ACR 的循环或能力技插槽，也不在激活中的 plan 里占用下一拍插槽。
+        if (TryAfterRotationDuty(in packageFrame, in hostState, castGate, out var afterRotation))
+            return afterRotation;
 
         return default;
+    }
+
+    private bool TryAfterRotationDuty(in CombatFrame packageFrame, in ExecutionHostState hostState,
+        CastSubmissionGate castGate, out FrameDecision decision)
+    {
+        decision = default;
+        if (_plan.State == PlanState.Active || _dutyActions is not { } dutyAfterRotation
+            || LastWindow.ClosedForCycle || LastWindow.PrePullOpenMs is > 0
+            || dutyAfterRotation.SelectAfterRotation(packageFrame,
+                ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState),
+                _hasSubmittedAction, castGate) is not { } afterRotation)
+            return false;
+        decision = DutyDecision(afterRotation);
+        return true;
     }
 
     private static bool AcrDeclaresSwiftcast(IRotationCallbackHost? rotation)

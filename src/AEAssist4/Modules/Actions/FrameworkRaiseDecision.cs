@@ -14,8 +14,10 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
 {
     private const uint Swiftcast = 7561;
     private const uint ThinAir = 7430;
+    private const uint VariantRaiseII = 29734;
     private const uint RaisePendingStatus = 148;
     private const uint SwiftcastStatus = 167;
+    private const uint ResurrectionRestrictedStatus = 3380;
     private const uint ThinAirStatus = 1217;
     private const uint DualcastStatus = 1249;
     private const int EmergencyHp = 35;
@@ -42,15 +44,19 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
             return null;
 
         var normalRaiseId = ActionFor(job);
+        var resurrectionRestricted = HasStatus(frame, frame.Player.ObjectId, ResurrectionRestrictedStatus);
+        var normalRaiseAllowed = normalRaiseId != 0 && Learned(normalRaiseId)
+            && !resurrectionRestricted;
+        var hasVariantRaise = TrySelectVariantRaise(resurrectionRestricted, out var variantRaiseId);
         var variantRaise = false;
         uint raiseId;
-        if (normalRaiseId != 0 && Learned(normalRaiseId))
-            raiseId = normalRaiseId;
-        else if (TrySelectVariantRaise(out var variantRaiseId))
+        if (hasVariantRaise && (variantRaiseId == VariantRaiseII || !normalRaiseAllowed))
         {
             raiseId = variantRaiseId;
             variantRaise = true;
         }
+        else if (normalRaiseAllowed)
+            raiseId = normalRaiseId;
         else
             return null;
 
@@ -66,6 +72,9 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
         var self = frame.Player.ObjectId;
         var variantSwiftcastAllowed = variantRaise && dutyActions is { VariantRaiseUseSwiftcast: true }
             && !acrUsesSwiftcast;
+        // 不再替 ACR 或玩家消耗已经挂上的即刻咏唱；等它被正常消耗后再继续硬读条。
+        if (variantRaise && !variantSwiftcastAllowed && HasStatus(frame, self, SwiftcastStatus))
+            return null;
         var instant = variantRaise
             ? variantSwiftcastAllowed && HasStatus(frame, self, SwiftcastStatus)
             : HasStatus(frame, self, SwiftcastStatus) || (job == JobId.RedMage && HasStatus(frame, self, DualcastStatus));
@@ -105,7 +114,7 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
 
     // 特殊迷宫探索的多变复活：只读取当前槽位里实际存在的复活动作。
     // 目标选择、读条/即刻与射程继续复用常规复活流程。
-    private bool TrySelectVariantRaise(out uint raiseId)
+    private bool TrySelectVariantRaise(bool resurrectionRestricted, out uint raiseId)
     {
         raiseId = 0;
         if (duty?.InVariantCriterionDungeon() != true
@@ -113,6 +122,7 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
             return false;
 
         var active = actions.ReadPhantomActions();
+        var fallbackId = 0u;
         for (var index = 0; index < PhantomActionSlots.Count; index++)
         {
             var rawId = active[index];
@@ -127,10 +137,22 @@ internal sealed class FrameworkRaiseDecision(CombatRoutineSettings settings, IMe
             }
             if (!rule.TargetsDead || !variantSettings.IsVariantActionEnabled(rule.SettingsId))
                 continue;
-            raiseId = actionId;
-            return true;
+            if (rule.Kind == VariantActionKind.RaiseIi)
+            {
+                // 异闻的复活 II 每场限一次，默认不自动消耗。
+                if (!variantSettings.VariantRaiseUseLimitedRaiseII)
+                    continue;
+                raiseId = actionId;
+                return true;
+            }
+            // 无法复活（3380）时只有复活 II 可用。
+            if (resurrectionRestricted)
+                continue;
+            if (fallbackId == 0)
+                fallbackId = actionId;
         }
-        return false;
+        raiseId = fallbackId;
+        return raiseId != 0;
     }
 
     private static uint ActionFor(JobId job) =>

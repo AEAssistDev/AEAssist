@@ -99,12 +99,13 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
         if (!hasBest)
             return null;
 
+        var deadline = damage is { } mitigation ? IncomingDamageMitigation.Deadline(mitigation) : (long?)null;
         var intent = new ActionIntent(
             best.Key,
             best.IsGcd ? ActionKind.Gcd : ActionKind.Ogcd,
             best.IsGcd ? ActionLane.Gcd : ActionLane.Ogcd,
             bestTarget.ObjectId == frame.Player.ObjectId ? ActionTarget.Self : ActionTarget.ForObjectId(bestTarget.ObjectId),
-            Source: Source);
+            DeadlineMs: deadline, Source: Source);
         return new DutyActionChoice(intent, best.ActionId, bestCastTimeMs, bestTarget);
     }
 
@@ -199,22 +200,23 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
         };
     }
 
-    // 坦克对非首领目标冷却好就用；首领看 AOE/死刑或多变铁壁状态快结束。
-    // 其他职能只对队伍 AOE 使用；自身血量阈值是额外可选条件（0 关闭）。
+    // 来袭 AOE 或点名自己的死刑在开关开启时触发；坦克在无来袭提示时按小怪/首领状态轮转。
+    // 自身血量阈值是额外可选条件（0 关闭）。
     private static bool ShouldUseRampart(in CombatFrame frame, DutyActionSettings settings, MitigationRequest? damage)
     {
+        if (damage is { } incoming)
+        {
+            if (!settings.VariantRampartUseOnAoe
+                || (incoming.TargetObjectId != 0 && incoming.TargetObjectId != frame.Player.ObjectId))
+                return false;
+            return true;
+        }
+
         var threshold = settings.EffectiveVariantRampartHpPercent;
-        if (threshold > 0 && FrameQuery.HpPercent(frame.Player) is { } hp && hp <= threshold
-            && !HasStatus(frame, frame.Player.ObjectId, RampartStatusId, RampartRefreshWindowMs))
+        if (threshold > 0 && FrameQuery.HpPercent(frame.Player) is { } hp && hp <= threshold)
             return true;
 
-        if (!settings.VariantRampartUseOnAoe)
-            return false;
-
-        var tank = frame.Player.Role == JobRole.Tank;
-        if (damage is { } incoming)
-            return tank || incoming.TargetObjectId == 0;
-        if (!tank || !TryGetCurrentTarget(frame, out var target))
+        if (frame.Player.Role != JobRole.Tank || !TryGetCurrentTarget(frame, out var target))
             return false;
 
         // 非首领目标：冷却好就补。

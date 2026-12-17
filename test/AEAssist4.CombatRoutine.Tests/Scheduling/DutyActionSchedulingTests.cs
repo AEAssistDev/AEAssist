@@ -559,6 +559,21 @@ public sealed class DutyActionSchedulingTests
     }
 
     [Fact]
+    public void VariantActionsRequireMasterSwitch()
+    {
+        const uint cure = 29729;
+        var config = VariantEnabled(cure);
+        config.DutyActions.AutoUseVariantActions = false;
+        config.DutyActions.VariantCureHpPercent = 100;
+        var scheduler = CreateScheduler(config, [cure], duty: VariantDuty());
+        var frame = Frame(North) with { Player = Frame(North).Player with { CurrentHp = 1, MaxHp = 1000 } };
+
+        scheduler.ExecuteFrame(frame, State(gcdRemaining: 0), new HarnessExecutionHost(), null, true, false);
+
+        Assert.Empty(scheduler.Attempts);
+    }
+
+    [Fact]
     public void DisabledVariantActionIsNotUsed()
     {
         const uint cure = 29729;
@@ -593,7 +608,7 @@ public sealed class DutyActionSchedulingTests
     }
 
     [Fact]
-    public void VariantRampartSkipsWhileBuffStillActive()
+    public void VariantRampartUsesHealthTriggerEvenWhileBuffActive()
     {
         const uint rampart = 29733;
         var config = VariantEnabled(rampart);
@@ -608,7 +623,22 @@ public sealed class DutyActionSchedulingTests
 
         scheduler.ExecuteFrame(frame, State(), new HarnessExecutionHost(), null, true, false);
 
-        Assert.Empty(scheduler.Attempts);
+        Assert.Equal(rampart, Assert.Single(scheduler.Attempts).ActualId);
+    }
+
+    [Fact]
+    public void VariantRampartHealthTriggerStillWorksWithIncomingSwitchOff()
+    {
+        const uint rampart = 29733;
+        var config = VariantEnabled(rampart);
+        config.DutyActions.VariantRampartHpPercent = 60;
+        config.DutyActions.VariantRampartUseOnAoe = false;
+        var scheduler = CreateScheduler(config, [rampart], duty: VariantDuty());
+        var frame = Frame(North) with { Player = Frame(North).Player with { CurrentHp = 400, MaxHp = 1000 } };
+
+        scheduler.ExecuteFrame(frame, State(), new HarnessExecutionHost(), null, true, false);
+
+        Assert.Equal(rampart, Assert.Single(scheduler.Attempts).ActualId);
     }
 
     [Fact]
@@ -617,6 +647,7 @@ public sealed class DutyActionSchedulingTests
         const uint rampart = 29733;
         var config = VariantEnabled(rampart);
         config.DutyActions.VariantRampartHpPercent = 0;
+        config.DutyActions.VariantRampartUseOnAoe = false;
         var scheduler = CreateScheduler(config, [rampart], duty: VariantDuty());
         var frame = Frame(North);
         var entities = frame.Entities.ToArray();
@@ -640,6 +671,7 @@ public sealed class DutyActionSchedulingTests
         const uint rampart = 29733;
         var config = VariantEnabled(rampart);
         config.DutyActions.VariantRampartHpPercent = 0;
+        config.DutyActions.VariantRampartUseOnAoe = false;
         var scheduler = CreateScheduler(config, [rampart], duty: VariantDuty());
         var frame = Frame(North);
         var entities = frame.Entities.ToArray();
@@ -654,6 +686,65 @@ public sealed class DutyActionSchedulingTests
         scheduler.ExecuteFrame(frame, State(), new HarnessExecutionHost(), null, true, false);
 
         Assert.Equal(expected ? 1 : 0, scheduler.Attempts.Count);
+    }
+
+    [Theory]
+    [InlineData(JobRole.Tank, 0UL, true)]
+    [InlineData(JobRole.Tank, Player, true)]
+    [InlineData(JobRole.Tank, 2UL, false)]
+    [InlineData(JobRole.MeleeDps, 0UL, true)]
+    [InlineData(JobRole.MeleeDps, Player, true)]
+    [InlineData(JobRole.MeleeDps, 2UL, false)]
+    public void VariantRampartIncomingTriggerOnlyCoversPartyAoeAndSelf(JobRole role, ulong target, bool expected)
+    {
+        const uint rampart = 29733;
+        var config = VariantEnabled(rampart);
+        config.DutyActions.VariantRampartHpPercent = 0;
+        config.DutyActions.VariantRampartUseOnAoe = true;
+        var automation = CreateVariantAutomation(config, [rampart]);
+        var baseFrame = Frame(North);
+        var frame = baseFrame with { Player = baseFrame.Player with { Role = role } };
+        var request = new MitigationRequest(30, 42, 2_800) { TargetObjectId = target };
+
+        var choice = automation.Select(frame, true, true, 0, static _ => false, request);
+
+        Assert.Equal(expected, choice is not null);
+        if (expected)
+        {
+            Assert.Equal(rampart, choice!.Value.ActionId);
+            Assert.Equal(IncomingDamageMitigation.Deadline(request), choice.Value.Intent.DeadlineMs);
+        }
+    }
+
+    [Fact]
+    public void VariantRampartHealthTriggerDoesNotClaimAllyTankBuster()
+    {
+        const uint rampart = 29733;
+        var config = VariantEnabled(rampart);
+        config.DutyActions.VariantRampartHpPercent = 60;
+        config.DutyActions.VariantRampartUseOnAoe = true;
+        var automation = CreateVariantAutomation(config, [rampart]);
+        var baseFrame = Frame(North);
+        var frame = baseFrame with
+        {
+            Player = baseFrame.Player with { CurrentHp = 400, MaxHp = 1000, Role = JobRole.MeleeDps }
+        };
+        var request = new MitigationRequest(30, 42, 2_800) { TargetObjectId = 2 };
+
+        Assert.Null(automation.Select(frame, true, true, 0, static _ => false, request));
+    }
+
+    [Fact]
+    public void VariantRampartIncomingTriggerHonorsIncomingSwitch()
+    {
+        const uint rampart = 29733;
+        var config = VariantEnabled(rampart);
+        config.DutyActions.VariantRampartHpPercent = 0;
+        config.DutyActions.VariantRampartUseOnAoe = false;
+        var automation = CreateVariantAutomation(config, [rampart]);
+        var request = new MitigationRequest(30, 42, 2_800);
+
+        Assert.Null(automation.Select(Frame(North), true, true, 0, static _ => false, request));
     }
 
     [Fact]
@@ -753,6 +844,21 @@ public sealed class DutyActionSchedulingTests
     }
 
     [Fact]
+    public void VariantEagleEyeRunsWithoutAnAcr()
+    {
+        const uint eagleEyeShot = 46942;
+        var config = VariantEnabled(eagleEyeShot);
+        var scheduler = CreateScheduler(config, [eagleEyeShot], duty: VariantDuty());
+        var executor = new HarnessExecutionHost();
+
+        Assert.True(scheduler.ExecuteFrame(Frame(North), State(), executor, null, true, false).Succeeded);
+
+        var attempt = Assert.Single(scheduler.Attempts);
+        Assert.Equal(eagleEyeShot, attempt.ActualId);
+        Assert.Equal(Enemy, executor.Target.ObjectId);
+    }
+
+    [Fact]
     public void VariantEagleEyeDoesNotPreemptTheRotation()
     {
         const uint eagleEyeShot = 46942;
@@ -832,6 +938,24 @@ public sealed class DutyActionSchedulingTests
         return new(config.CombatRoutine, knownAoe is { } aoe ? () => new HashSet<uint> { aoe } : null,
             diagnosticsEnabled: false, tankBusterActions: knownBuster is { } buster ? () => new HashSet<uint> { buster } : null,
             damageMarkers: damageMarkers, actions: actions, dutyActions: new(config, actions, data, duty));
+    }
+
+    private static DutyActionAutomation CreateVariantAutomation(Configuration config, uint[] equipped)
+    {
+        PhantomActionSlots slots = default;
+        for (var index = 0; index < equipped.Length; index++)
+            slots[index] = equipped[index];
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
+        {
+            nameof(IMemApiAction.ReadPhantomActions) => slots,
+            nameof(IMemApiAction.CheckActionChange) => (uint)args![0]!,
+            nameof(IMemApiAction.CheckActionRange) => ActionRangeCheck.Ok,
+            nameof(IMemApiAction.IsReadyOnTarget) => true,
+            nameof(IMemApiAction.CanQueueGcd) => false,
+            nameof(IMemApiAction.GetCastTimeMs) => 0L,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        return new(config, actions, null, VariantDuty());
     }
 
     private static ExecutionHostState State(long now = 1000, float gcdRemaining = 1200) =>

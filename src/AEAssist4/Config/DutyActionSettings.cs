@@ -12,6 +12,7 @@ public sealed class DutyActionSettings
     public bool VariantCureAllowParty { get; set; } = true;
     public bool VariantRaiseAllowHardcast { get; set; } = true;
     public bool VariantRaiseUseSwiftcast { get; set; }
+    public bool VariantRaiseUseLimitedRaiseII { get; set; }
     public int VariantRampartHpPercent { get; set; }
     public bool VariantRampartUseOnAoe { get; set; } = true;
     public int VariantSpiritDartRemainingMs { get; set; } = 2000;
@@ -20,5 +21,5 @@ public sealed class DutyActionSettings
     internal bool IsVariantActionEnabled(uint settingsId) => !DisabledVariantActions.Contains(settingsId);
     internal int EffectiveVariantCureHpPercent => Math.Clamp(VariantCureHpPercent, 1, 100);
     internal int EffectiveVariantRampartHpPercent => Math.Clamp(VariantRampartHpPercent, 0, 100);
-    internal int EffectiveVariantSpiritDartRemainingMs => Math.Clamp(VariantSpiritDartRemainingMs, 0, 15_000);
+    internal int EffectiveVariantSpiritDartRemainingMs => Math.Clamp(VariantSpiritDartRemainingMs, 0, 10_000);
 }

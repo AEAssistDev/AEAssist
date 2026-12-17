@@ -41,7 +41,8 @@ public sealed class VariantDungeonRaiseTests
             {
                 AutoUseVariantActions = true,
                 VariantRaiseAllowHardcast = true,
-                VariantRaiseUseSwiftcast = false
+                VariantRaiseUseSwiftcast = false,
+                VariantRaiseUseLimitedRaiseII = true
             },
             acrUsesSwiftcast: false,
             raiseId: 29734);
@@ -88,6 +89,122 @@ public sealed class VariantDungeonRaiseTests
     }
 
     [Fact]
+    public void VariantRaiseDoesNotConsumeAcrSwiftcastForHardcast()
+    {
+        var decision = Select(
+            new CombatRoutineSettings { IsEnabled = true, AutoRaise = true },
+            new DutyActionSettings
+            {
+                AutoUseVariantActions = true,
+                VariantRaiseAllowHardcast = true,
+                VariantRaiseUseSwiftcast = true
+            },
+            acrUsesSwiftcast: true,
+            swiftcastActive: true);
+
+        Assert.Null(decision);
+    }
+
+    [Fact]
+    public void VariantRaiseDoesNotConsumeSwiftcastWhenInstantRaiseIsDisabled()
+    {
+        var decision = Select(
+            new CombatRoutineSettings { IsEnabled = true, AutoRaise = true },
+            new DutyActionSettings
+            {
+                AutoUseVariantActions = true,
+                VariantRaiseAllowHardcast = true,
+                VariantRaiseUseSwiftcast = false
+            },
+            acrUsesSwiftcast: false,
+            swiftcastActive: true);
+
+        Assert.Null(decision);
+    }
+
+    [Fact]
+    public void VariantRaiseIIIsUsedWhenResurrectionIsRestricted()
+    {
+        var decision = Select(
+            new CombatRoutineSettings { IsEnabled = true, AutoRaise = true },
+            new DutyActionSettings
+            {
+                AutoUseVariantActions = true,
+                VariantRaiseAllowHardcast = true,
+                VariantRaiseUseSwiftcast = false,
+                VariantRaiseUseLimitedRaiseII = true
+            },
+            acrUsesSwiftcast: false,
+            raiseId: 29734,
+            job: JobId.WhiteMage,
+            resurrectionRestricted: true);
+
+        Assert.NotNull(decision);
+        Assert.Equal(29734u, decision.Value.ActionId);
+    }
+
+    [Fact]
+    public void VariantRaiseIIDoesNotAutoConsumeLimitedRaiseByDefault()
+    {
+        var decision = Select(
+            new CombatRoutineSettings { IsEnabled = true, AutoRaise = true },
+            new DutyActionSettings
+            {
+                AutoUseVariantActions = true,
+                VariantRaiseAllowHardcast = true,
+                VariantRaiseUseSwiftcast = false
+            },
+            acrUsesSwiftcast: false,
+            raiseId: 29734,
+            job: JobId.WhiteMage,
+            resurrectionRestricted: true);
+
+        Assert.Null(decision);
+    }
+
+    [Fact]
+    public void VariantRaiseIsNotUsedWhenResurrectionIsRestrictedWithoutRaiseII()
+    {
+        var decision = Select(
+            new CombatRoutineSettings { IsEnabled = true, AutoRaise = true },
+            new DutyActionSettings
+            {
+                AutoUseVariantActions = true,
+                VariantRaiseAllowHardcast = true,
+                VariantRaiseUseSwiftcast = false,
+                VariantRaiseUseLimitedRaiseII = true
+            },
+            acrUsesSwiftcast: false,
+            raiseId: 29731,
+            job: JobId.WhiteMage,
+            resurrectionRestricted: true);
+
+        Assert.Null(decision);
+    }
+
+    [Fact]
+    public void VariantRaiseIIIsPreferredWhenBothRaiseActionsAreAvailable()
+    {
+        var decision = Select(
+            new CombatRoutineSettings { IsEnabled = true, AutoRaise = true },
+            new DutyActionSettings
+            {
+                AutoUseVariantActions = true,
+                VariantRaiseAllowHardcast = true,
+                VariantRaiseUseSwiftcast = false,
+                VariantRaiseUseLimitedRaiseII = true
+            },
+            acrUsesSwiftcast: false,
+            raiseId: 29731,
+            raiseId2: 29734,
+            job: JobId.WhiteMage,
+            resurrectionRestricted: true);
+
+        Assert.NotNull(decision);
+        Assert.Equal(29734u, decision.Value.ActionId);
+    }
+
+    [Fact]
     public void VariantRaiseDoesNotUseSwiftcastWhenAcrOwnsIt()
     {
         var decision = Select(
@@ -123,10 +240,13 @@ public sealed class VariantDungeonRaiseTests
     }
 
     private static FrameworkActionChoice? Select(CombatRoutineSettings settings, DutyActionSettings variantSettings,
-        bool acrUsesSwiftcast, bool swiftcastActive = false, uint raiseId = 29731)
+        bool acrUsesSwiftcast, bool swiftcastActive = false, uint raiseId = 29731,
+        JobId job = JobId.BlackMage, bool resurrectionRestricted = false, uint raiseId2 = 0)
     {
         PhantomActionSlots slots = default;
         slots[0] = raiseId;
+        if (raiseId2 != 0)
+            slots[1] = raiseId2;
         var actions = DispatchProxyStub.Create<IMemApiAction>((method, args) => method.Name switch
         {
             nameof(IMemApiAction.ReadPhantomActions) => slots,
@@ -147,11 +267,11 @@ public sealed class VariantDungeonRaiseTests
                 ? true
                 : DispatchProxyStub.Default(method.ReturnType));
         var decision = new FrameworkRaiseDecision(settings, actions, variantSettings, duty);
-        var frame = Frame(swiftcastActive);
+        var frame = Frame(swiftcastActive, job, resurrectionRestricted);
         return decision.Select(frame, canUseOgcd: true, out _, acrUsesSwiftcast: acrUsesSwiftcast);
     }
 
-    private static CombatFrame Frame(bool swiftcastActive)
+    private static CombatFrame Frame(bool swiftcastActive, JobId job, bool resurrectionRestricted)
     {
         var member = CombatRoutineServiceFixture.Member(MemberId, 2) with
         {
@@ -192,17 +312,19 @@ public sealed class VariantDungeonRaiseTests
             CanSubmitOgcd: true,
             SecondHalfOpen: true,
             ClosedForCycle: false);
-        var statuses = swiftcastActive
-            ? new[] { new StatusSnapshot(PlayerId, 167, PlayerId, 10_000, 1) }
-            : [];
+        var statuses = new List<StatusSnapshot>();
+        if (swiftcastActive)
+            statuses.Add(new StatusSnapshot(PlayerId, 167, PlayerId, 10_000, 1));
+        if (resurrectionRestricted)
+            statuses.Add(new StatusSnapshot(PlayerId, 3380, PlayerId, 10_000, 1));
         return new CombatFrame
         {
             Header = new(1000, 0, 1),
-            Player = new(PlayerId, JobId.BlackMage, 100, Vector3.Zero, 0, 100, 100, 10_000, 10_000,
+            Player = new(PlayerId, job, 100, Vector3.Zero, 0, 100, 100, 10_000, 10_000,
                 IsMoving: false, IsDead: false, InCombat: true),
             Party = new[] { party },
             Entities = new[] { self, member },
-            Statuses = statuses,
+            Statuses = statuses.ToArray(),
             Encounter = new() { InCombat = true, IsPvp = false },
             ExecutionWindow = window
         };

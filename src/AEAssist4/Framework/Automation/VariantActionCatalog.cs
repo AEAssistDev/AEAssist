@@ -1,5 +1,4 @@
 using AEAssist4.CombatRoutine.Contracts;
-using AEAssist4.Framework.MemApi;
 
 namespace AEAssist4.Framework.Automation;
 
