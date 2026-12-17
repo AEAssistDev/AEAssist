@@ -7,6 +7,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.Bard;
 using AEAssist4.Jobs.Machinist;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
@@ -150,23 +151,14 @@ public sealed class MachinistCombatRunTests
     {
         InMachinistRotation((rotation, gcdKey, _) =>
         {
-            var playerId = SimulatedPlayer.Default.ObjectId;
             var entries = rotation.ActionCatalog.Entries;
             var spreadKey = entries.Single(e => e.CanonicalId == SpreadShot).Key;
             var anchorKey = entries.Single(e => e.CanonicalId == HotShot).Key;
             var states = BuildAvailableStates(entries, id => id is SpreadShot or HotShot or SplitShot);
 
-            var frame = default(CombatFrame) with
+            var frame = SingleTargetFrame(1_000, 0, states, 0, gcdCycle: 1) with
             {
-                Header = new(1_000, 10, 1),
                 Encounter = default(EncounterSnapshot) with { InCombat = false, DutyState = DutyState.InProgress },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Machinist, IsDead = false, ObjectId = playerId,
-                    Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                    Combo = new ComboSnapshot(0, 0)
-                },
-                CurrentTarget = new CurrentTargetSnapshot(DummyId),
                 Entities = new[]
                 {
                     EnemyEntity(DummyId, new(-6, 0, 0)).Snapshot,
@@ -175,9 +167,6 @@ public sealed class MachinistCombatRunTests
                     EnemyEntity(13, new(-2, 0, 9)).Snapshot
                 },
                 AoeTargeting = new AoeTargetingDecision(11, spreadKey, 500, 3),
-                ExecutionWindow = new CombatScheduler().CalculateWindow(new ExecutionHostState(1_000, 1, 0, BaseGcdMs, 0, false, GcdCycle: 1)),
-                ActionStates = states,
-                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null) { Machinist = default(MachinistGauge) }
             };
 
             rotation.OnUpdate(frame, 1);
@@ -443,30 +432,9 @@ public sealed class MachinistCombatRunTests
         InMachinistRotation((rotation, gcdKey, ogcdKey) =>
         {
             var entries = rotation.ActionCatalog.Entries;
-            var window = new CombatScheduler().CalculateWindow(
-                new ExecutionHostState(1_500, 1, remainingMs, durationMs, 0, false, GcdCycle: 12));
-            Assert.True(window.CanSubmitGcd);
-
             var states = BuildAvailableStates(entries, id => id is Wildfire or Hypercharge or HotShot or SplitShot);
-            var frame = default(CombatFrame) with
-            {
-                Header = new(1_500, 10, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 1_500 },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Machinist, IsDead = false, ObjectId = SimulatedPlayer.Default.ObjectId,
-                    Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                    Combo = new ComboSnapshot(0, 0)
-                },
-                CurrentTarget = new CurrentTargetSnapshot(DummyId),
-                Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
-                ExecutionWindow = window,
-                ActionStates = states,
-                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Heat = HeatCost }
-                }
-            };
+            var frame = SingleTargetFrame(1_500, remainingMs, states, HeatCost, gcdCycle: 12, gcdDurationMs: durationMs);
+            Assert.True(frame.ExecutionWindow.CanSubmitGcd);
 
             var gcdResult = rotation.Resolve(frame, gcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, gcdResult.Outcome);
@@ -860,13 +828,10 @@ public sealed class MachinistCombatRunTests
             var reassembleKey = entries.Single(e => e.CanonicalId == Reassemble).Key;
             var hyperchargeKey = entries.Single(e => e.CanonicalId == Hypercharge).Key;
             var scatterKey = entries.Single(e => e.CanonicalId == SpreadShot).Key;
-            var scheduler = new CombatScheduler();
 
             CombatFrame MakeFrame(long nowMs, long gcdCycle, int gcdRemMs, ulong targetId,
                 StatusSnapshot[] statuses, ExecutionHistoryEntry[] history, bool pack = false)
             {
-                var window = scheduler.CalculateWindow(
-                    new ExecutionHostState(nowMs, 1, gcdRemMs, BaseGcdMs, 0, false, GcdCycle: gcdCycle));
                 var entities = pack
                     ? new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot, EnemyEntity(DummyId + 1, new(1, 0, 3.2f)).Snapshot, EnemyEntity(DummyId + 2, new(-1, 0, 3.4f)).Snapshot }
                     : new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot, EnemyEntity(DummyId + 1, new(1, 0, 5)).Snapshot };
@@ -877,26 +842,12 @@ public sealed class MachinistCombatRunTests
                         : state.CanonicalId == Reassemble
                             ? state with { CurrentCharges = 1, MaximumCharges = 2 }
                             : state);
-                return default(CombatFrame) with
+                return SingleTargetFrame(nowMs, gcdRemMs, states, 70, gcdCycle) with
                 {
-                    Header = new(nowMs, 10, 1),
-                    Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = nowMs },
-                    Player = default(PlayerSnapshot) with
-                    {
-                        JobId = JobId.Machinist, IsDead = false, ObjectId = playerId,
-                        Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                        Combo = new ComboSnapshot(0, 0)
-                    },
                     CurrentTarget = new CurrentTargetSnapshot(targetId),
                     Entities = entities,
                     Statuses = statuses,
-                    ExecutionHistory = new ExecutionHistory(history),
-                    ExecutionWindow = window,
-                    ActionStates = states,
-                    JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                    {
-                        Machinist = new MachinistGauge { Heat = 70 }
-                    }
+                    ExecutionHistory = new ExecutionHistory(history)
                 };
             }
 
@@ -988,25 +939,7 @@ public sealed class MachinistCombatRunTests
         InMachinistRotation((rotation, _, ogcdKey) =>
         {
             var playerId = SimulatedPlayer.Default.ObjectId;
-            var entries = rotation.ActionCatalog.Entries;
-            var wfKey = entries.Single(e => e.CanonicalId == Wildfire).Key;
-            var hcKey = entries.Single(e => e.CanonicalId == Hypercharge).Key;
-            var scheduler = new CombatScheduler();
-
-            var pairedHistory = new[]
-            {
-                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, wfKey, Wildfire,
-                    playerId, DummyId, null, 1_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 1_000 },
-                new ExecutionHistoryEntry(2, new AttemptId(1, 2), null, hcKey, Hypercharge,
-                    playerId, playerId, null, 1_600, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 1_600 }
-            };
-
-            // 野火在 1_000ms 确认并已在 1_600ms 配过一次超荷；到 9_500ms 过热结束，但目标上仍残留 1_500ms 野火。
-            var nowMs = 9_500L;
-            var states = BuildAvailableStates(
-                entries,
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
                 id => id is Hypercharge or HeatBlast or HotShot or SplitShot or SlugShot or GaussRound or Ricochet,
                 customize: state =>
                 {
@@ -1029,30 +962,14 @@ public sealed class MachinistCombatRunTests
                     };
                 });
 
-            var combo = comboLastActionId != 0
-                ? new ComboSnapshot(comboLastActionId, 5_000)
-                : new ComboSnapshot(0, 0);
-            var frame = default(CombatFrame) with
+            var frame = SingleTargetFrame(9_500, 900, states, HeatCost, gcdCycle: 20);
+            frame = frame with
             {
-                Header = new(nowMs, 10, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = nowMs },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Machinist, IsDead = false, ObjectId = playerId,
-                    Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                    Combo = combo
-                },
-                CurrentTarget = new CurrentTargetSnapshot(DummyId),
-                Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
+                Player = frame.Player with { Combo = new ComboSnapshot(comboLastActionId, comboLastActionId == 0 ? 0 : 5_000) },
                 Statuses = new[] { new StatusSnapshot(DummyId, WildfireStatus, playerId, 1_500, 5) },
-                ExecutionHistory = new ExecutionHistory(pairedHistory),
-                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(nowMs, 1, 1_800, BaseGcdMs, 0, false, GcdCycle: 20)),
-                ActionStates = states,
-                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Heat = 50, IsOverheated = false }
-                }
+                ExecutionHistory = WildfireHistory(paired: true)
             };
+            Assert.True(frame.ExecutionWindow.CanSubmitOgcd);
 
             rotation.OnUpdate(frame, 1);
             var result = rotation.Resolve(frame, ogcdKey, 1);
@@ -1078,49 +995,28 @@ public sealed class MachinistCombatRunTests
             var entries = rotation.ActionCatalog.Entries;
             var wfKey = entries.Single(e => e.CanonicalId == Wildfire).Key;
             var hcKey = entries.Single(e => e.CanonicalId == Hypercharge).Key;
-            var scheduler = new CombatScheduler();
+            var states = WildfirePairStates(entries);
 
             CombatFrame MakeFrame(long nowMs, ulong targetId, bool overheated, bool isDead,
-                StatusSnapshot[] statuses, ExecutionHistoryEntry[] history)
+                StatusSnapshot[] statuses, ExecutionHistoryEntry[] history, int gcdRemMs = 1_800)
             {
-                // AirAnchor 3s 后就绪，可阻止独立超荷，因此只有优先配对路径才会返回 Hypercharge。
-                var states = BuildAvailableStates(
-                    entries,
-                    id => id is Hypercharge or HeatBlast or HotShot or SplitShot,
-                    customize: state => state.CanonicalId == HotShot
-                        ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 3_000 }
-                        : state);
-
-                return default(CombatFrame) with
+                var frame = SingleTargetFrame(nowMs, gcdRemMs, states, HeatCost, gcdCycle: 30);
+                return frame with
                 {
-                    Header = new(nowMs, 10, 1),
-                    Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = nowMs },
-                    Player = default(PlayerSnapshot) with
-                    {
-                        JobId = JobId.Machinist, IsDead = isDead, ObjectId = playerId,
-                        Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                        Combo = new ComboSnapshot(0, 0)
-                    },
+                    Player = frame.Player with { IsDead = isDead },
                     CurrentTarget = new CurrentTargetSnapshot(targetId),
                     Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot, EnemyEntity(DummyId + 1, new(1, 0, 4)).Snapshot },
                     Statuses = statuses,
                     ExecutionHistory = new ExecutionHistory(history),
-                    ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(nowMs, 1, 1_800, BaseGcdMs, 0, false, GcdCycle: 30)),
-                    ActionStates = states,
                     JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
                     {
-                        Machinist = new MachinistGauge { Heat = 50, IsOverheated = overheated }
+                        Machinist = new MachinistGauge { Heat = HeatCost, IsOverheated = overheated }
                     }
                 };
             }
 
             // 1. 先超荷后野火：野火确认时已处于过热态，过热结束后残留野火不得再走优先配对。
-            var wfFirst = new[]
-            {
-                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, wfKey, Wildfire,
-                    playerId, DummyId, null, 1_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 1_000 }
-            };
+            ExecutionHistoryEntry[] wfFirst = [Confirmed(1, MachinistActions.Wildfire, DummyId, 1_000)];
             var fOverheated = MakeFrame(1_100, DummyId, overheated: true, isDead: false,
                 [new StatusSnapshot(DummyId, WildfireStatus, playerId, 9_900, 0)], wfFirst);
             rotation.OnUpdate(fOverheated, 1);
@@ -1175,9 +1071,18 @@ public sealed class MachinistCombatRunTests
                 { EffectiveAtMs = 121_000 }
             };
             var fSwapBack = MakeFrame(129_700, DummyId, overheated: false, isDead: false,
-                [new StatusSnapshot(DummyId, WildfireStatus, playerId, 1_300, 4)], wfDuplicate);
+                [new StatusSnapshot(DummyId, WildfireStatus, playerId, 1_300, 4)], wfDuplicate, gcdRemMs: 900);
+            Assert.True(fSwapBack.ExecutionWindow.CanSubmitOgcd);
             rotation.OnUpdate(fSwapBack, 1);
             Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(fSwapBack, ogcdKey, 1).Outcome);
+
+            // 再次切走，超过确认后 10 秒才切回。野火状态延迟消失，够打一发也不能重新配对。
+            rotation.OnUpdate(MakeFrame(130_900, DummyId + 1, false, false, [], wfDuplicate), 1);
+            var lateReturn = MakeFrame(131_100, DummyId, false, false,
+                [new StatusSnapshot(DummyId, WildfireStatus, playerId, 1_100, null)], wfDuplicate, gcdRemMs: 900);
+            Assert.True(lateReturn.ExecutionWindow.CanSubmitOgcd);
+            rotation.OnUpdate(lateReturn, 1);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(lateReturn, ogcdKey, 1).Outcome);
 
             // 4. 新野火待配对期间死亡后复活：旧野火记忆必须清空，不得残留强制超荷。
             var wfThird = new[]
@@ -1239,7 +1144,28 @@ public sealed class MachinistCombatRunTests
             })
             .ToArray();
 
-    private static CombatFrame SingleTargetFrame(long nowMs, int gcdRemainingMs, ActionStateSnapshot[] states, byte heat) =>
+    // 空气锚在 3 秒后就绪，排除独立超荷，只允许野火优先配对。
+    private static ActionStateSnapshot[] WildfirePairStates(IReadOnlyList<ActionCatalogEntry> entries) =>
+        BuildAvailableStates(entries, id => id is Hypercharge or HeatBlast or HotShot or SplitShot,
+            state => state.CanonicalId == HotShot
+                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 3_000 }
+                : state);
+
+    private static ExecutionHistoryEntry Confirmed(long sequence, ActionCatalogEntry action, ulong target, long atMs) =>
+        new(sequence, new AttemptId(1, sequence), null, action.Key, action.CanonicalId,
+            SimulatedPlayer.Default.ObjectId, target, null, atMs, ExecutionHistoryState.Confirmed,
+            ExecutionEvidenceKind.ActionEffect) { EffectiveAtMs = atMs };
+
+    private static ExecutionHistory WildfireHistory(bool paired)
+    {
+        var wildfire = Confirmed(1, MachinistActions.Wildfire, DummyId, 1_000);
+        return new ExecutionHistory(paired
+            ? new[] { wildfire, Confirmed(2, MachinistActions.Hypercharge, SimulatedPlayer.Default.ObjectId, 1_600) }
+            : new[] { wildfire });
+    }
+
+    private static CombatFrame SingleTargetFrame(long nowMs, int gcdRemainingMs, ActionStateSnapshot[] states, byte heat,
+        long gcdCycle = 10, long gcdDurationMs = BaseGcdMs) =>
         default(CombatFrame) with
         {
             Header = new(nowMs, 10, 1),
@@ -1253,7 +1179,7 @@ public sealed class MachinistCombatRunTests
             CurrentTarget = new CurrentTargetSnapshot(DummyId),
             Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
             ExecutionWindow = new CombatScheduler().CalculateWindow(
-                new ExecutionHostState(nowMs, 1, gcdRemainingMs, BaseGcdMs, 0, false, GcdCycle: 10)),
+                new ExecutionHostState(nowMs, 1, gcdRemainingMs, gcdDurationMs, 0, false, GcdCycle: gcdCycle)),
             ActionStates = states,
             JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
             {
@@ -1563,17 +1489,9 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(Enumerable.Repeat(BlazingShot, OverheatStacks).Append(Drill), hits);
     }
 
+    // 回场时分别覆盖很快满层、接近过热末尾满层和可以留给第六发的钻头。
     [Theory]
     [InlineData(3_289, true)]
-    [InlineData(3_318, true)]
-    [InlineData(3_360, true)]
-    [InlineData(3_487, true)]
-    [InlineData(3_500, true)]
-    [InlineData(3_636, true)]
-    [InlineData(4_000, true)]
-    [InlineData(5_954, true)]
-    [InlineData(6_090, true)]
-    [InlineData(7_436, true)]
     [InlineData(8_000, true)]
     [InlineData(10_000, false)]
     public void ReturningBossPlansDrillBeforeWildfireWhenSecondChargeWouldCap(int remainingAtHeatMs, bool drillFirst)
@@ -1642,13 +1560,7 @@ public sealed class MachinistCombatRunTests
             world.PutOnRecast(Drill, 2 * DrillRecastMs - 4_289);
             world.PutOnRecast(GaussRound, 3 * ChargeShotRecastMs - 28_000);
             world.PutOnRecast(Ricochet, 3 * ChargeShotRecastMs - 27_000);
-        }, onAction: (world, id) =>
-        {
-            if (id != BlazingShot)
-                return;
-            Assert.True(world.CurrentCharges(GaussRound) < 3);
-            Assert.True(world.CurrentCharges(Ricochet) < 3);
-        });
+        }, onAction: AssertChargesBelowCapAfterBlazingShot);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join(" ", trace.Select(x => $"{x.Id}@{x.Ms}")));
         var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
         Assert.Equal(Drill, trace.First(x => x.Kind == SimulatedActionKind.Gcd).Id);
@@ -1659,6 +1571,14 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(Enumerable.Repeat(BlazingShot, OverheatStacks).Append(Drill), hits.Select(x => x.Id));
         Assert.InRange(hits[0].Ms - trace.First(x => x.Id == Drill).Ms, BaseGcdMs - stepMs, BaseGcdMs + stepMs);
         Assert.True(hits[5].Ms + 600 < wildfire.Ms + WildfireDurationMs);
+    }
+
+    private static void AssertChargesBelowCapAfterBlazingShot(SimulatedCombatWorld world, uint id)
+    {
+        if (id != BlazingShot)
+            return;
+        Assert.True(world.CurrentCharges(GaussRound) < 3);
+        Assert.True(world.CurrentCharges(Ricochet) < 3);
     }
 
     private static void PrepareBurstWeave(SimulatedCombatWorld world, byte level = MaxLevel)
@@ -1689,28 +1609,20 @@ public sealed class MachinistCombatRunTests
     [InlineData(90_000, 14_000, true)]
     [InlineData(50_000, 21_000, true)]
     [InlineData(26_000, 50_000, false)]
+    [InlineData(18_000, 90_000, false)]
     public void PreparesPairedChargeShotsBeforeAcceleratedRecasts(int doubleMs, int mateMs, bool drain)
     {
-        var capped = new List<uint>();
         var trace = Run(15_000, true, stepMs: 16, prepare: world =>
         {
             PrepareBurstWeave(world);
             world.PutOnRecast(GaussRound, 3 * ChargeShotRecastMs - doubleMs);
             world.PutOnRecast(Ricochet, 3 * ChargeShotRecastMs - mateMs);
-        }, onAction: (world, id) =>
-        {
-            if (id != BlazingShot)
-                return;
-            foreach (var action in new[] { GaussRound, Ricochet })
-                if (world.CurrentCharges(action) == 3)
-                    capped.Add(action);
-        });
+        }, onAction: AssertChargesBelowCapAfterBlazingShot);
         var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
         TestContext.Current.TestOutputHelper?.WriteLine(string.Join(" ", trace.Select(x => $"{x.Id}@{x.Ms}")));
         Assert.Equal(drain, trace.Any(x => x.Ms < wildfire.Ms && x.Id is DoubleCheck or Checkmate));
         if (drain)
             Assert.Equal(doubleMs < mateMs ? DoubleCheck : Checkmate, trace[0].Id);
-        Assert.Empty(capped);
         Assert.Equal(Hypercharge, trace.First(x => x.Ms > wildfire.Ms).Id);
         Assert.Equal(5, trace.Count(x => x.Id == BlazingShot));
         Assert.Equal(6, trace.Count(x => x.Kind == SimulatedActionKind.Gcd
@@ -2746,24 +2658,19 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(OverheatStacks, trace.Count(x => x.Ms > hypercharge.Ms && x.Id == BlazingShot));
     }
 
-    [Theory]
-    [InlineData(0)]
-    [InlineData(10_000)]
-    [InlineData(20_000)]
-    public void PartyBufferPoolsDrillAndChargeShotsIntoSupportWindowAndAlignsQueen(int delayMs)
+    // 从目标团辅窗前 10 秒开始，先铺好各一层钻头、双将和将死，再按场景调整资源或实际团辅。
+    private static (long Ms, uint Id, SimulatedActionKind Kind)[] RunBeforeSupport(
+        int delayMs = 10_000, int durationMs = 28_000, Action<SimulatedCombatWorld>? prepare = null)
     {
-        var party = BuildMachinistBardParty();
-
-        // 从预期爆发前 10 秒开始。转场推迟爆发时，名义两分钟团辅窗可能已经打开。
         var startMs = 115_000 + delayMs;
         var schedule = delayMs == 0 ? null : CreateDelayedSupportSchedule(startMs);
-        var trace = Run(28_000, enableBurst: true, party: party, timeline: schedule,
+        return Run(durationMs, enableBurst: true, party: BuildMachinistBardParty(), timeline: schedule,
             prepare: world =>
             {
                 world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = startMs });
                 world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
                 {
-                    Machinist = new MachinistGauge { Battery = 70, Heat = 50 }
+                    Machinist = new MachinistGauge { Battery = 70, Heat = HeatCost }
                 });
                 world.PutOnRecast(Drill, DrillRecastMs);
                 world.PutOnRecast(GaussRound, ChargeShotRecastMs);
@@ -2772,54 +2679,32 @@ public sealed class MachinistCombatRunTests
                 world.PutOnRecast(Wildfire, BurstRecastMs - 15_000);
                 foreach (var action in new[] { AirAnchor, ChainSaw, Reassemble })
                     world.PutOnRecast(action, 0);
+                prepare?.Invoke(world);
             },
-            onFrame: (world, elapsed) =>
-            {
-                world.SetEncounter(world.Encounter with { CombatElapsedMs = startMs + elapsed });
-            });
+            onFrame: (world, elapsed) => world.SetEncounter(world.Encounter with { CombatElapsedMs = startMs + elapsed }));
+    }
 
-        var queen = Assert.Single(trace, x => x.Id == AutomatonQueen);
-        Assert.InRange(queen.Ms, 10_000, 15_000);
-
-        var firstDrill = trace.First(x => x.Id == Drill);
-        Assert.InRange(firstDrill.Ms, 10_000, 15_000);
-
-        var firstDoubleCheck = trace.First(x => x.Id == DoubleCheck);
-        Assert.InRange(firstDoubleCheck.Ms, 10_000, 15_000);
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10_000)]
+    [InlineData(20_000)]
+    public void PartyBufferPoolsDrillAndChargeShotsIntoSupportWindowAndAlignsQueen(int delayMs)
+    {
+        var trace = RunBeforeSupport(delayMs);
+        Assert.InRange(Assert.Single(trace, x => x.Id == AutomatonQueen).Ms, 10_000, 15_000);
+        Assert.InRange(trace.First(x => x.Id == Drill).Ms, 10_000, 15_000);
+        Assert.InRange(trace.First(x => x.Id == DoubleCheck).Ms, 10_000, 15_000);
     }
 
     [Fact]
     public void EarlyActualRaidBuffReleasesPooledResourcesAndQueenBeforeDelayedWindow()
     {
-        var party = BuildMachinistBardParty();
-
-        // 时间轴把爆发推迟到 +10s，但队友在起始帧就提前开启 20s 战斗之声：
-        // 人偶、钻头、双将与整备应立即跟进实际团辅，枪管加热和野火仍服从时间轴禁爆发窗。
-        const long startMs = 125_000;
-        const uint battleVoice = 141;
-        var schedule = CreateDelayedSupportSchedule(startMs);
-        var trace = Run(28_000, enableBurst: true, party: party, timeline: schedule,
-            prepare: world =>
-            {
-                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = startMs });
-                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Battery = 70, Heat = 50 }
-                });
-                world.SetStatuses([new StatusSnapshot(SimulatedPlayer.Default.ObjectId, battleVoice, 1002, 20_000, 0)]);
-                world.PutOnRecast(Drill, DrillRecastMs);
-                world.PutOnRecast(GaussRound, ChargeShotRecastMs);
-                world.PutOnRecast(Ricochet, ChargeShotRecastMs);
-                world.PutOnRecast(Reassemble, ReassembleRecastMs);
-                world.PutOnRecast(BarrelStabilizer, BurstRecastMs - 5_000);
-                world.PutOnRecast(Wildfire, BurstRecastMs - 15_000);
-                foreach (var action in new[] { AirAnchor, ChainSaw })
-                    world.PutOnRecast(action, 0);
-            },
-            onFrame: (world, elapsed) =>
-            {
-                world.SetEncounter(world.Encounter with { CombatElapsedMs = startMs + elapsed });
-            });
+        // 实际团辅提前时人偶和充能跟进，枪管加热与野火仍服从时间轴。
+        var trace = RunBeforeSupport(prepare: world =>
+        {
+            world.SetStatuses([new StatusSnapshot(SimulatedPlayer.Default.ObjectId, BardJobStatusIds.BattleVoice, 1002, 20_000, 0)]);
+            world.PutOnRecast(Reassemble, ReassembleRecastMs);
+        });
 
         Assert.InRange(Assert.Single(trace, x => x.Id == AutomatonQueen).Ms, 0, 5_000);
         Assert.InRange(trace.First(x => x.Id == Drill).Ms, 0, 5_000);
@@ -2832,66 +2717,27 @@ public sealed class MachinistCombatRunTests
     [Fact]
     public void ExpiringActualRaidBuffDoesNotSummonQueenBeforeDelayedWindow()
     {
-        var party = BuildMachinistBardParty();
-
-        const long startMs = 125_000;
-        const uint battleVoice = 141;
-        var schedule = CreateDelayedSupportSchedule(startMs);
-        var trace = Run(28_000, enableBurst: true, party: party, timeline: schedule,
-            prepare: world =>
-            {
-                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = startMs });
-                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Battery = 70, Heat = 50 }
-                });
-                world.SetStatuses([new StatusSnapshot(SimulatedPlayer.Default.ObjectId, battleVoice, 1002, 3_000, 0)]);
-                world.PutOnRecast(Drill, DrillRecastMs);
-                world.PutOnRecast(GaussRound, ChargeShotRecastMs);
-                world.PutOnRecast(Ricochet, ChargeShotRecastMs);
-                world.PutOnRecast(BarrelStabilizer, BurstRecastMs - 5_000);
-                world.PutOnRecast(Wildfire, BurstRecastMs - 15_000);
-                foreach (var action in new[] { AirAnchor, ChainSaw, Reassemble })
-                    world.PutOnRecast(action, 0);
-            },
-            onFrame: (world, elapsed) =>
-            {
-                world.SetEncounter(world.Encounter with { CombatElapsedMs = startMs + elapsed });
-            });
-
-        var queen = Assert.Single(trace, x => x.Id == AutomatonQueen);
-        Assert.InRange(queen.Ms, 10_000, 15_000);
+        var trace = RunBeforeSupport(prepare: world =>
+            world.SetStatuses([new StatusSnapshot(SimulatedPlayer.Default.ObjectId, BardJobStatusIds.BattleVoice, 1002, 3_000, 0)]));
+        Assert.InRange(Assert.Single(trace, x => x.Id == AutomatonQueen).Ms, 10_000, 15_000);
     }
 
     [Fact]
     public void DelayedSupportWindowSpendsNearCapResourcesBeforeOvercapping()
     {
-        var party = BuildMachinistBardParty();
-
-        // 距离推迟后的爆发窗还有 10 秒，但电能、钻头、双将／将死和热量均临近满溢：
-        // 各项资源必须先防溢出释放，同时不拖慢随后开窗的 6 发野火。
-        const long startMs = 125_000;
-        var schedule = CreateDelayedSupportSchedule(startMs);
-        var trace = Run(34_000, enableBurst: true, party: party, timeline: schedule,
-            prepare: world =>
+        // 电能、钻头、双将和将死都将溢出，先泄层仍须保住开窗后的六发野火。
+        var trace = RunBeforeSupport(durationMs: 34_000, prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
             {
-                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = startMs });
-                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Battery = 90, Heat = GaugeMax }
-                });
-                world.PutOnRecast(Drill, 2 * DrillRecastMs - 5_000);
-                world.PutOnRecast(GaussRound, 3 * ChargeShotRecastMs - 5_000);
-                world.PutOnRecast(Ricochet, 3 * ChargeShotRecastMs - 5_000);
-                world.PutOnRecast(BarrelStabilizer, BurstRecastMs - 5_000);
-                world.PutOnRecast(Wildfire, BurstRecastMs - 19_000);
-                foreach (var action in new[] { ChainSaw, Reassemble })
-                    world.PutOnRecast(action, 0);
-            },
-            onFrame: (world, elapsed) =>
-            {
-                world.SetEncounter(world.Encounter with { CombatElapsedMs = startMs + elapsed });
+                Machinist = new MachinistGauge { Battery = 90, Heat = GaugeMax }
             });
+            world.PutOnRecast(AirAnchor, AirAnchorRecastMs);
+            world.PutOnRecast(Drill, 2 * DrillRecastMs - 5_000);
+            world.PutOnRecast(GaussRound, 3 * ChargeShotRecastMs - 5_000);
+            world.PutOnRecast(Ricochet, 3 * ChargeShotRecastMs - 5_000);
+            world.PutOnRecast(Wildfire, BurstRecastMs - 19_000);
+        });
 
         Assert.InRange(trace.First(x => x.Id == AutomatonQueen).Ms, 0, 5_000);
         Assert.InRange(trace.First(x => x.Id == Drill).Ms, 0, 5_000);
@@ -2908,32 +2754,17 @@ public sealed class MachinistCombatRunTests
     [Fact]
     public void FullHeatNearWildfireCutoffDoesNotDrainChargeShotsForAbortedHypercharge()
     {
-        var party = BuildMachinistBardParty();
-
-        // 野火 11 秒后就绪且满热，但双将／将死各有两层且远未满溢：
-        // 若先双插清层，下一拍将跨过 10 秒留热门槛而开不出超荷，因此不应在开窗前提前消耗双将／将死。
-        const long startMs = 125_000;
-        var schedule = CreateDelayedSupportSchedule(startMs);
-        var trace = Run(28_000, enableBurst: true, party: party, timeline: schedule,
-            prepare: world =>
+        // 先双插清层会跨过野火留热门槛，常规超荷无法启动。
+        var trace = RunBeforeSupport(prepare: world =>
+        {
+            world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
             {
-                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = startMs });
-                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Battery = 70, Heat = GaugeMax }
-                });
-                world.PutOnRecast(Drill, DrillRecastMs);
-                world.PutOnRecast(GaussRound, 2 * ChargeShotRecastMs);
-                world.PutOnRecast(Ricochet, 2 * ChargeShotRecastMs);
-                world.PutOnRecast(BarrelStabilizer, BurstRecastMs - 5_000);
-                world.PutOnRecast(Wildfire, BurstRecastMs - 11_000);
-                foreach (var action in new[] { AirAnchor, ChainSaw, Reassemble })
-                    world.PutOnRecast(action, 0);
-            },
-            onFrame: (world, elapsed) =>
-            {
-                world.SetEncounter(world.Encounter with { CombatElapsedMs = startMs + elapsed });
+                Machinist = new MachinistGauge { Battery = 70, Heat = GaugeMax }
             });
+            world.PutOnRecast(GaussRound, 2 * ChargeShotRecastMs);
+            world.PutOnRecast(Ricochet, 2 * ChargeShotRecastMs);
+            world.PutOnRecast(Wildfire, BurstRecastMs - 11_000);
+        });
 
         Assert.InRange(trace.First(x => x.Id == DoubleCheck).Ms, 10_000, 20_000);
         Assert.InRange(trace.First(x => x.Id == Checkmate).Ms, 10_000, 20_000);
@@ -3020,7 +2851,7 @@ public sealed class MachinistCombatRunTests
         Assert.Equal(summonFirst, queen.Ms < producer.Ms);
         if (!summonFirst)
             Assert.InRange(queen.Ms, 3_000, 5_000);
-        Assert.Equal(0, AssertBatteryConserved(trace, battery).Wasted);
+        AssertNoBatteryWaste(trace, battery);
     }
 
     [Theory]
@@ -3156,7 +2987,7 @@ public sealed class MachinistCombatRunTests
         var queen = Assert.Single(trace, x => x.Id == AutomatonQueen);
         var anchor = Assert.Single(trace, x => x.Id == AirAnchor);
         Assert.True(queen.Ms < anchor.Ms);
-        Assert.Equal(0, AssertBatteryConserved(trace, 90).Wasted);
+        AssertNoBatteryWaste(trace, 90);
         if (autoPotion)
         {
             Assert.DoesNotContain(trace, x => x.Ms < queen.Ms && x.Id is SimulatedPotions.DexterityPotionItemId or BarrelStabilizer);
@@ -3168,32 +2999,20 @@ public sealed class MachinistCombatRunTests
         }
     }
 
-    private static (int TotalGain, int Summoned, int Wasted, int Remaining) AssertBatteryConserved(
-        (long Ms, uint Id, SimulatedActionKind Kind)[] trace, int initialBattery)
+    private static void AssertNoBatteryWaste((long Ms, uint Id, SimulatedActionKind Kind)[] trace, int initialBattery)
     {
         var battery = initialBattery;
-        var totalGain = 0;
-        var summoned = 0;
-        var wasted = 0;
-        foreach (var (_, id, _) in trace)
+        foreach (var (ms, id, _) in trace)
         {
-            var gain = id switch
-            {
-                AirAnchor or ChainSaw or Excavator or HotShot => ToolBattery,
-                CleanShot or HeatedCleanShot => ComboBattery,
-                _ => 0
-            };
-            totalGain += gain;
-            wasted += Math.Max(0, battery + gain - GaugeMax);
-            battery = Math.Min(GaugeMax, battery + gain);
             if (id is AutomatonQueen or RookAutoturret)
-            {
-                summoned += battery;
                 battery = 0;
-            }
+            else if (id is AirAnchor or ChainSaw or Excavator or HotShot)
+                battery += ToolBattery;
+            else if (id is CleanShot or HeatedCleanShot)
+                battery += ComboBattery;
+
+            Assert.True(battery <= GaugeMax, $"Battery overcap at {ms}ms after action {id}: {battery}.");
         }
-        Assert.Equal(initialBattery + totalGain, summoned + wasted + battery);
-        return (totalGain, summoned, wasted, battery);
     }
 
     private static void PrepareBatteryCombo(SimulatedCombatWorld world, byte battery)
@@ -3266,93 +3085,112 @@ public sealed class MachinistCombatRunTests
         }
         Assert.True(trace.Count(x => x.Id == AirAnchor) >= 16);
         Assert.True(trace.Count(x => x.Id == ChainSaw) >= 11);
-        Assert.Equal(0, AssertBatteryConserved(trace, 0).Wasted);
+        AssertNoBatteryWaste(trace, 0);
     }
 
-    // 同一轮野火在施放后超过 10s 但状态因上 buff 延迟仍残余尾段时，不得重新开启优先配对超荷。
-    [Fact]
-    public void WildfireStatusTailAfterPairingDoesNotRearmPriorityHypercharge()
+    // 野火在 1s 确认，实际状态延迟到 12.1s 才消失。超过名义到期时间后只允许未配对的一组开超荷。
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WildfireStatusTailOnlyAllowsAnUnspentPair(bool paired)
     {
         InMachinistRotation((rotation, _, ogcdKey) =>
         {
-            var playerId = SimulatedPlayer.Default.ObjectId;
-            var entries = rotation.ActionCatalog.Entries;
-            var wfKey = entries.Single(e => e.CanonicalId == Wildfire).Key;
-            var hcKey = entries.Single(e => e.CanonicalId == Hypercharge).Key;
-            var scheduler = new CombatScheduler();
-
-            var pairedHistory = new[]
+            var states = WildfirePairStates(rotation.ActionCatalog.Entries);
+            var history = WildfireHistory(paired);
+            CombatFrame At(long nowMs, int gcdRemMs) => SingleTargetFrame(nowMs, gcdRemMs, states, HeatCost, gcdCycle: 22) with
             {
-                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, wfKey, Wildfire,
-                    playerId, DummyId, null, 1_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 1_000 },
-                new ExecutionHistoryEntry(2, new AttemptId(1, 2), null, hcKey, Hypercharge,
-                    playerId, playerId, null, 1_600, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 1_600 },
+                Statuses = new[] { new StatusSnapshot(DummyId, WildfireStatus, SimulatedPlayer.Default.ObjectId, 12_100 - nowMs, 4) },
+                ExecutionHistory = history
             };
 
-            var states = BuildAvailableStates(
-                entries,
-                id => id is Hypercharge or HeatBlast or HotShot or SplitShot,
-                customize: state => state.CanonicalId == HotShot
-                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 3_000 }
-                    : state);
-
-            CombatFrame MakeFrame(long nowMs, long tailRemMs, int gcdRemMs) => default(CombatFrame) with
+            rotation.OnUpdate(At(9_800, 2_200), 1);
+            var tail = At(11_100, 900);
+            Assert.True(tail.ExecutionWindow.CanSubmitOgcd);
+            rotation.OnUpdate(tail, 1);
+            var result = rotation.Resolve(tail, ogcdKey, 1);
+            if (paired)
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+            else
             {
-                Header = new(nowMs, 10, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = nowMs },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Machinist, IsDead = false, ObjectId = playerId,
-                    Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                    Combo = new ComboSnapshot(0, 0)
-                },
-                CurrentTarget = new CurrentTargetSnapshot(DummyId),
-                Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
-                Statuses = new[] { new StatusSnapshot(DummyId, WildfireStatus, playerId, tailRemMs, 4) },
-                ExecutionHistory = new ExecutionHistory(pairedHistory),
-                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(nowMs, 1, gcdRemMs, BaseGcdMs, 0, false, GcdCycle: 22)),
-                ActionStates = states,
-                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Heat = 50, IsOverheated = false }
-                }
-            };
-
-            // 先在窗口内观察一次，随后推进到施放后 11_100ms（状态仍余 500ms、层数 < 5）。
-            rotation.OnUpdate(MakeFrame(9_800, tailRemMs: 1_800, gcdRemMs: 1_500), 1);
-            var tailFrame = MakeFrame(11_100, tailRemMs: 500, gcdRemMs: 200);
-            rotation.OnUpdate(tailFrame, 1);
-            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(tailFrame, ogcdKey, 1).Outcome);
+                Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+                Assert.Equal(MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
+            }
         });
     }
 
-    // 400ms GCD 排队窗内，1 层钻头在 nextGcd + 7.5s 内触顶，实时 GCD 与 Ogcd 须同步放行钻头而不各退各的。
-    [Fact]
-    public void DrillDeferralMatchesBetweenOgcdAndQueuedGcdWindow()
+    // 同一拍对照能力技与排队决策。能配野火时留足 7.5s 过热和 180ms 余量，否则临近团辅仍须守住 4s 满层边界。
+    [Theory]
+    [InlineData(true, 7_300, true)]
+    [InlineData(true, 7_680, true)]
+    [InlineData(true, 7_681, false)]
+    [InlineData(false, 4_000, true)]
+    [InlineData(false, 4_001, false)]
+    public void DrillDeferralMatchesBetweenOgcdAndQueuedGcdWindow(bool wildfireReady, int capAfterGcdMs, bool drillFirst)
     {
+        InMachinistRotation((rotation, gcdKey, ogcdKey) =>
+        {
+            CombatFrame At(int gcdRemMs)
+            {
+                var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                    id => id is Drill or HotShot or ChainSaw or SplitShot || (wildfireReady && id is Wildfire or Hypercharge or HeatBlast),
+                    state => state.CanonicalId switch
+                    {
+                        Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = capAfterGcdMs + gcdRemMs },
+                        HotShot or ChainSaw => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 },
+                        _ => state,
+                    });
+                var gcdAtMs = wildfireReady ? 115_400 : 120_000;
+                return SingleTargetFrame(gcdAtMs - gcdRemMs, gcdRemMs, states, HeatCost) with { Party = BuildMachinistBardParty() };
+            }
+
+            var weave = At(900);
+            Assert.True(weave.ExecutionWindow.CanSubmitOgcd);
+            rotation.OnUpdate(weave, 1);
+            var ogcd = rotation.Resolve(weave, ogcdKey, 1);
+            if (!wildfireReady || drillFirst)
+                Assert.Equal(ResolverOutcome.NoDecision, ogcd.Outcome);
+            else
+            {
+                Assert.Equal(ResolverOutcome.Execute, ogcd.Outcome);
+                Assert.Equal(MachinistActions.Wildfire.Key, ogcd.Intent.ActionKey);
+            }
+
+            var queued = At(400);
+            Assert.True(queued.ExecutionWindow.CanSubmitGcd);
+            rotation.OnUpdate(queued, 1);
+            var gcd = rotation.Resolve(queued, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, gcd.Outcome);
+            Assert.Equal(drillFirst ? MachinistActions.Drill.Key : MachinistActions.Split.Key, gcd.Intent.ActionKey);
+        });
+    }
+
+    // 团辅预计 125s 开启，宽泛的时间轴允许窗本身不算团辅。已生效的 25s 易伤不能按 20s 团辅反推为 5s 后开窗。
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ActiveWorldVulnerabilityReleasesDrillBeforeExpectedPartyBuff(bool vulnerable)
+    {
+        var schedule = new TimelineSchedule(240_000, [], [], [],
+            [new TimelineBurstWindow(110_000, 145_000, TimelineBurstMode.Allowed)]);
         InMachinistRotation((rotation, gcdKey, _) =>
         {
-            var entries = rotation.ActionCatalog.Entries;
-            var drillKey = entries.Single(e => e.CanonicalId == Drill).Key;
-            var states = BuildAvailableStates(
-                entries,
-                id => id is Drill or HotShot or ChainSaw or SplitShot or Wildfire or Hypercharge,
-                customize: state => state.CanonicalId switch
-                {
-                    Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 7_700 },
-                    HotShot or ChainSaw => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 },
-                    _ => state,
-                });
-
-            var frame = SingleTargetFrame(115_000, 400, states, HeatCost) with { Party = BuildMachinistBardParty() };
-
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is Drill or SplitShot,
+                state => state.CanonicalId == Drill
+                    ? state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 19_000 }
+                    : state);
+            var frame = SingleTargetFrame(115_000, 0, states, 0) with
+            {
+                Party = BuildMachinistBardParty(),
+                WorldHints = vulnerable
+                    ? new WorldHints { IsAvailable = true, NextVulnerableInMs = 0, NextVulnerableEndInMs = 25_000 }
+                    : default
+            };
             rotation.OnUpdate(frame, 1);
             var result = rotation.Resolve(frame, gcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
-            Assert.Equal(drillKey, result.Intent.ActionKey);
-        });
+            Assert.Equal(vulnerable ? MachinistActions.Drill.Key : MachinistActions.Split.Key, result.Intent.ActionKey);
+        }, schedule);
     }
 
     // 野火在 106s 转好，目标能否撑到 116s 与同一发 GCD 在排队窗内的采样时间无关。
@@ -3390,18 +3228,9 @@ public sealed class MachinistCombatRunTests
     {
         InMachinistRotation((rotation, gcdKey, _) =>
         {
-            var playerId = SimulatedPlayer.Default.ObjectId;
             var entries = rotation.ActionCatalog.Entries;
-            var reassembleKey = entries.Single(e => e.CanonicalId == Reassemble).Key;
             var bioblasterKey = entries.Single(e => e.CanonicalId == Bioblaster).Key;
-            var scheduler = new CombatScheduler();
-
-            var confirmed = new[]
-            {
-                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, reassembleKey, Reassemble,
-                    playerId, playerId, null, 2_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 2_000 },
-            };
+            var confirmed = Confirmed(1, MachinistActions.Reassemble, SimulatedPlayer.Default.ObjectId, 2_000);
             var states = BuildAvailableStates(
                 entries,
                 id => id is Reassemble or Bioblaster or SpreadShot or SplitShot or Drill,
@@ -3409,17 +3238,8 @@ public sealed class MachinistCombatRunTests
                     ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 5_000 }
                     : state);
 
-            var frame = default(CombatFrame) with
+            var frame = SingleTargetFrame(2_100, 200, states, 20, gcdCycle: 6) with
             {
-                Header = new(2_100, 10, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 2_100 },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Machinist, IsDead = false, ObjectId = playerId,
-                    Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                    Combo = new ComboSnapshot(0, 0)
-                },
-                CurrentTarget = new CurrentTargetSnapshot(DummyId),
                 Entities = new[]
                 {
                     EnemyEntity(DummyId, new(0, 0, 3)).Snapshot,
@@ -3427,13 +3247,7 @@ public sealed class MachinistCombatRunTests
                     EnemyEntity(DummyId + 2, new(-1, 0, 3.4f)).Snapshot,
                 },
                 AoeTargeting = new AoeTargetingDecision(DummyId, bioblasterKey, 500, 3),
-                ExecutionHistory = new ExecutionHistory(confirmed),
-                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(2_100, 1, 200, BaseGcdMs, 0, false, GcdCycle: 6)),
-                ActionStates = states,
-                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Heat = 20 }
-                }
+                ExecutionHistory = new ExecutionHistory(new[] { confirmed })
             };
 
             rotation.OnUpdate(frame, 1);
@@ -3442,115 +3256,43 @@ public sealed class MachinistCombatRunTests
         });
     }
 
-    // 野火前充能预泄采用贪心顺序（不对称充能不误判），并覆盖 80 级与 3 目标仍在过热期打烈焰弹的场景。
-    [Fact]
-    public void PreWildfireChargePrepUsesGreedyOrderAndAppliesOutsideLv94()
+    // 80 级单体和满级三目标仍用过热弹，充能接近满层时须在野火前预先清一层。
+    [Theory]
+    [InlineData((byte)80, 1, GaussRound)]
+    [InlineData((byte)100, 3, DoubleCheck)]
+    public void PreWildfireChargePrepUsesTheAvailableShotForLevelAndPack(byte level, int targets, uint shot)
     {
-        // 1. 100 级非对称充能（18s vs 90s）：五步贪心模拟确认单侧三插即可在过热内消化且不溢出，不在野火前提前泄层。
-        var asymmetricTrace = Run(15_000, true, stepMs: 16, prepare: world =>
+        var trace = Run(15_000, true, level: level, stepMs: 16, prepare: world =>
         {
-            PrepareBurstWeave(world);
-            world.PutOnRecast(GaussRound, 3 * ChargeShotRecastMs - 18_000);
-            world.PutOnRecast(Ricochet, 0);
-        }, onAction: (world, id) =>
-        {
-            if (id != BlazingShot)
-                return;
-            Assert.True(world.CurrentCharges(GaussRound) < 3);
-            Assert.True(world.CurrentCharges(Ricochet) < 3);
-        });
-        var asymmetricWf = Assert.Single(asymmetricTrace, x => x.Id == Wildfire);
-        Assert.DoesNotContain(asymmetricTrace, x => x.Ms < asymmetricWf.Ms && x.Id is DoubleCheck or Checkmate);
-
-        // 2. 80 级单体（74 级起 3 层上限，尚未升级为双将）：即将满层时应在野火前先清 1 层；3 目标 AoE（仍打烈焰弹）同样先清 1 层。
-        var lv80Trace = Run(15_000, true, level: 80, stepMs: 16, prepare: world =>
-        {
-            PrepareBurstWeave(world, level: 80);
+            PrepareBurstWeave(world, level);
+            if (targets > 1)
+                world.SetEntities(Pack(targets));
             world.PutOnRecast(GaussRound, 3 * ChargeShotRecastMs - 2_000);
             world.PutOnRecast(Ricochet, 0);
         });
-        var lv80Wf = Assert.Single(lv80Trace, x => x.Id == Wildfire);
-        Assert.Contains(lv80Trace, x => x.Ms < lv80Wf.Ms && x.Id == GaussRound);
-
-        var pack3Trace = Run(15_000, true, stepMs: 16, prepare: world =>
-        {
-            PrepareBurstWeave(world);
-            world.SetEntities(Pack(3));
-            world.PutOnRecast(GaussRound, 3 * ChargeShotRecastMs - 2_000);
-            world.PutOnRecast(Ricochet, 0);
-        });
-        var pack3Wf = Assert.Single(pack3Trace, x => x.Id == Wildfire);
-        Assert.Contains(pack3Trace, x => x.Ms < pack3Wf.Ms && x.Id == DoubleCheck);
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.Contains(trace, x => x.Ms < wildfire.Ms && x.Id == shot);
     }
 
     // 推迟野火等待双插末尾时若会跨出时间轴允许爆发窗，应立刻施放野火而不是等到被禁止。
     [Fact]
     public void LateWildfireWaitDoesNotCrossTimelineBurstEnd()
     {
-        var schedule = new TimelineSchedule(
-            lengthMs: 60_000,
-            segments: [],
-            dotBlacklist: [],
-            targets: [],
-            burstWindows: [new TimelineBurstWindow(0, 1_750, TimelineBurstMode.Allowed)]);
-        var world = new SimulatedCombatWorld();
-        Seed(world);
-        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 1_500 });
-        using var directory = new TemporaryDirectory();
-        using var host = new MockDalamudHost(world, directory.Path);
-        var services = new ServiceCollection();
-        services.AddSingleton<IDalamudHost>(host);
-        using var core = CoreEntry.Initialize(services, overrides =>
+        var schedule = new TimelineSchedule(60_000, [], [], [],
+            [new TimelineBurstWindow(0, 1_750, TimelineBurstMode.Allowed)]);
+        InMachinistRotation((rotation, _, ogcdKey) =>
         {
-            SimulatorEnvironment.Apply(overrides, world);
-            overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
-            for (var i = overrides.Count - 1; i >= 0; i--)
-            {
-                if (overrides[i].ServiceType == typeof(ICombatTimeline))
-                    overrides.RemoveAt(i);
-            }
-            overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(schedule));
-        });
-
-        var manager = App.Resolve<RotationManager>();
-        PackageSessionTests.TestPackage.FromMachinist().InstallInto(manager.AcrRootDirectory, PackageFolder);
-        manager.ReloadAll();
-        Assert.True(manager.SelectRotationByKey(RotationKey));
-        var rotation = Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation;
-        var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
-        var entries = rotation.ActionCatalog.Entries;
-        var wfKey = entries.Single(e => e.CanonicalId == Wildfire).Key;
-        var states = BuildAvailableStates(
-            entries,
-            id => id is Wildfire or Hypercharge or HeatBlast or HotShot or ChainSaw or Drill or Reassemble or BarrelStabilizer,
-            customize: state => state.CanonicalId is HotShot or ChainSaw or Drill or Reassemble or BarrelStabilizer
-                ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 }
-                : state);
-
-        var frame = default(CombatFrame) with
-        {
-            Header = new(1_500, 10, 1),
-            Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = 1_500 },
-            Player = default(PlayerSnapshot) with
-            {
-                JobId = JobId.Machinist, IsDead = false, ObjectId = SimulatedPlayer.Default.ObjectId,
-                Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                Combo = new ComboSnapshot(0, 0)
-            },
-            CurrentTarget = new CurrentTargetSnapshot(DummyId),
-            Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
-            ExecutionWindow = new CombatScheduler().CalculateWindow(new ExecutionHostState(1_500, 1, 1_800, BaseGcdMs, 0, false, GcdCycle: 3)),
-            ActionStates = states,
-            JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-            {
-                Machinist = new MachinistGauge { Heat = HeatCost }
-            }
-        };
-
-        rotation.OnUpdate(frame, 1);
-        var result = rotation.Resolve(frame, ogcdKey, 1);
-        Assert.Equal(ResolverOutcome.Execute, result.Outcome);
-        Assert.Equal(wfKey, result.Intent.ActionKey);
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Wildfire or Hypercharge or HeatBlast or HotShot or ChainSaw or Drill or Reassemble or BarrelStabilizer,
+                state => state.CanonicalId is HotShot or ChainSaw or Drill or Reassemble or BarrelStabilizer
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 }
+                    : state);
+            var frame = SingleTargetFrame(1_500, 1_800, states, HeatCost, gcdCycle: 3);
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(MachinistActions.Wildfire.Key, result.Intent.ActionKey);
+        }, schedule);
     }
 
     // 整备到达空隙期间：全金属爆发不消耗整备（继续保护），掘地飞轮消耗整备（立刻放行）。
@@ -3559,64 +3301,22 @@ public sealed class MachinistCombatRunTests
     {
         InMachinistRotation((rotation, _, ogcdKey) =>
         {
-            var playerId = SimulatedPlayer.Default.ObjectId;
-            var entries = rotation.ActionCatalog.Entries;
-            var reassembleKey = entries.Single(e => e.CanonicalId == Reassemble).Key;
-            var hyperchargeKey = entries.Single(e => e.CanonicalId == Hypercharge).Key;
-            var fullMetalKey = entries.Single(e => e.CanonicalId == FullMetalField).Key;
-            var excavatorKey = entries.Single(e => e.CanonicalId == Excavator).Key;
-            var scheduler = new CombatScheduler();
-            var states = BuildAvailableStates(
-                entries,
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
                 id => id is Hypercharge or Reassemble or SplitShot or HeatBlast);
+            CombatFrame MakeFrame(long nowMs, params ExecutionHistoryEntry[] history) =>
+                SingleTargetFrame(nowMs, 1_800, states, HeatCost) with { ExecutionHistory = new ExecutionHistory(history) };
 
-            CombatFrame MakeFrame(long nowMs, ExecutionHistoryEntry[] history) => default(CombatFrame) with
-            {
-                Header = new(nowMs, 10, 1),
-                Encounter = default(EncounterSnapshot) with { InCombat = true, CombatElapsedMs = nowMs },
-                Player = default(PlayerSnapshot) with
-                {
-                    JobId = JobId.Machinist, IsDead = false, ObjectId = playerId,
-                    Level = MaxLevel, PositionYalms = Vector3.Zero, HitboxRadiusYalms = 0.5f,
-                    Combo = new ComboSnapshot(0, 0)
-                },
-                CurrentTarget = new CurrentTargetSnapshot(DummyId),
-                Entities = new[] { EnemyEntity(DummyId, new(0, 0, 3)).Snapshot },
-                ExecutionHistory = new ExecutionHistory(history),
-                ExecutionWindow = scheduler.CalculateWindow(new ExecutionHostState(nowMs, 1, 1_800, BaseGcdMs, 0, false, GcdCycle: 10)),
-                ActionStates = states,
-                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-                {
-                    Machinist = new MachinistGauge { Heat = HeatCost }
-                }
-            };
-
-            var history = new[]
-            {
-                new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, reassembleKey, Reassemble,
-                    playerId, playerId, null, 2_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 2_000 },
-                new ExecutionHistoryEntry(2, new AttemptId(1, 2), null, fullMetalKey, FullMetalField,
-                    playerId, DummyId, null, 2_100, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 2_100 },
-            };
-            var afterFullMetal = MakeFrame(2_150, history);
+            var reassemble = Confirmed(1, MachinistActions.Reassemble, SimulatedPlayer.Default.ObjectId, 2_000);
+            var fullMetal = Confirmed(2, MachinistActions.FullMetal, DummyId, 2_100);
+            var afterFullMetal = MakeFrame(2_150, reassemble, fullMetal);
             rotation.OnUpdate(afterFullMetal, 1);
             Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(afterFullMetal, ogcdKey, 1).Outcome);
 
-            var excavatorHistory = new[]
-            {
-                history[0],
-                history[1],
-                new ExecutionHistoryEntry(3, new AttemptId(1, 3), null, excavatorKey, Excavator,
-                    playerId, DummyId, null, 2_200, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.ActionEffect)
-                { EffectiveAtMs = 2_200 },
-            };
-            var afterExcavator = MakeFrame(2_250, excavatorHistory);
+            var afterExcavator = MakeFrame(2_250, reassemble, fullMetal, Confirmed(3, MachinistActions.Excavator, DummyId, 2_200));
             rotation.OnUpdate(afterExcavator, 1);
             var afterResult = rotation.Resolve(afterExcavator, ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, afterResult.Outcome);
-            Assert.Equal(hyperchargeKey, afterResult.Intent.ActionKey);
+            Assert.Equal(MachinistActions.Hypercharge.Key, afterResult.Intent.ActionKey);
         });
     }
 
@@ -4226,54 +3926,26 @@ public sealed class MachinistCombatRunTests
         Assert.DoesNotContain("auto-interrupt", controlsPane.ItemKeys);
         Assert.Contains("dungeon-save-burst", controlsPane.ItemKeys);
         Assert.Contains("potion", controlsPane.ItemKeys);
+        Assert.False(Assert.Single(ui.Controls, control => control.Key == "potion").DefaultValue.Bool);
         Assert.DoesNotContain("wildfire-boss-only", ui.Panes.SelectMany(static p => p.ItemKeys));
         Assert.True(frozen.CommandHandlers.ContainsKey("util.interrupt"));
     }
 
     [Fact]
-    public void PotionSettingIsOptInAndConsumesDexterityPotionInBurstWhenWeaveRoomAllows()
+    public void PotionSettingIsOptInAndConsumesDexterityPotionOnceInBurst()
     {
-        var defaultTrace = Run(20_000, enableBurst: true, prepare: static world =>
+        static void Prepare(SimulatedCombatWorld world)
         {
             world.Declare(SimulatedPotions.Dexterity);
             world.SetPotionItemId(SimulatedPotions.DexterityPotionItemId);
-        });
-        Assert.DoesNotContain(defaultTrace, static x => x.Id == SimulatedPotions.DexterityPotionItemId);
+        }
 
-        var potionUsedInBurst = false;
-        var medicatedApplied = false;
-        var enabledTrace = Run(20_000, enableBurst: true, potion: true,
-            prepare: static world =>
-            {
-                world.Declare(SimulatedPotions.Dexterity);
-                world.SetPotionItemId(SimulatedPotions.DexterityPotionItemId);
-            },
-            inspect: world =>
-            {
-                medicatedApplied = world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out _);
-            });
-        potionUsedInBurst = enabledTrace.Any(static x => x.Id == SimulatedPotions.DexterityPotionItemId);
-        Assert.True(potionUsedInBurst, "Expected Dexterity Potion to be consumed when potion=true.");
-        Assert.True(medicatedApplied || enabledTrace.Count(static x => x.Id == SimulatedPotions.DexterityPotionItemId) == 1);
-        Assert.Equal(1, enabledTrace.Count(static x => x.Id == SimulatedPotions.DexterityPotionItemId));
+        var disabledTrace = Run(20_000, enableBurst: true, potion: false, prepare: Prepare);
+        Assert.DoesNotContain(disabledTrace, x => x.Id == SimulatedPotions.DexterityPotionItemId);
 
-        // 药品动画锁需要足够的织入时间。
-        var scenario = new PotionScenario();
-
-        ResolverResult tightResult = ResolverResult.NoDecision;
-        ResolverResult openResult = ResolverResult.NoDecision;
-        Assert.True(scenario.Publisher.TryPublish(frame =>
-        {
-            var tightWindow = OpenMachinistWindow() with { GcdRemainingMs = 600 };
-            tightResult = scenario.Resolve(frame with { ExecutionWindow = tightWindow });
-
-            var openWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
-            openResult = scenario.Resolve(frame with { ExecutionWindow = openWindow });
-        }));
-
-        Assert.NotEqual("potion", tightResult.Intent.ActionKey.Value);
-        Assert.Equal(ResolverOutcome.Execute, openResult.Outcome);
-        Assert.Equal("potion", openResult.Intent.ActionKey.Value);
+        var enabledTrace = Run(20_000, enableBurst: true, potion: true, prepare: Prepare,
+            inspect: world => Assert.True(world.TryGetStatus(SimulatedPotions.MedicatedStatusId, (uint)world.Player.ObjectId, out _)));
+        Assert.Single(enabledTrace, x => x.Id == SimulatedPotions.DexterityPotionItemId);
     }
 
     [Fact]
@@ -4281,55 +3953,43 @@ public sealed class MachinistCombatRunTests
     {
         var scenario = new PotionScenario();
 
-        ResolverResult baseline = ResolverResult.NoDecision;
-        ResolverResult secondWeave = ResolverResult.NoDecision;
-        ResolverResult reservedWeave = ResolverResult.NoDecision;
-        ResolverResult shortGcd = ResolverResult.NoDecision;
-        ResolverResult overheated = ResolverResult.NoDecision;
-        ResolverResult wildfireActive = ResolverResult.NoDecision;
-        ResolverResult wildfirePairReady = ResolverResult.NoDecision;
         Assert.True(scenario.Publisher.TryPublish(frame =>
         {
-            var openWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
-            baseline = scenario.Resolve(frame with { ExecutionWindow = openWindow });
-            secondWeave = scenario.Resolve(
-                frame with { ExecutionWindow = openWindow with { ConfirmedWeaveCount = 1 } });
-            reservedWeave = scenario.Resolve(
-                frame with { ExecutionWindow = openWindow with { SubmittedWeaveReservations = 1 } });
-            shortGcd = scenario.Resolve(
-                frame with { ExecutionWindow = openWindow with { GcdDurationMs = BlazingGcdMs } });
+            var window = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
+            var baseline = frame with { ExecutionWindow = window };
+            var result = scenario.Resolve(baseline);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal("potion", result.Intent.ActionKey.Value);
 
-            var overheatedGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
-            {
-                Machinist = new MachinistGauge(0, 0, true, false, 6_000, 0, 0),
-            };
-            overheated = scenario.Resolve(
-                frame with { ExecutionWindow = openWindow, JobGauge = overheatedGauge });
+            void AssertNoPotion(CombatFrame candidate) =>
+                Assert.NotEqual("potion", scenario.Resolve(candidate).Intent.ActionKey.Value);
 
-            var wildfireStatuses = new[]
+            AssertNoPotion(baseline with { ExecutionWindow = window with { GcdRemainingMs = 600 } });
+            AssertNoPotion(baseline with { ExecutionWindow = window with { ConfirmedWeaveCount = 1 } });
+            AssertNoPotion(baseline with { ExecutionWindow = window with { SubmittedWeaveReservations = 1 } });
+            AssertNoPotion(baseline with { ExecutionWindow = window with { GcdDurationMs = BlazingGcdMs } });
+            AssertNoPotion(baseline with
             {
-                new StatusSnapshot(DummyId, WildfireStatus, SimulatedPlayer.Default.ObjectId, 8_000, 0),
-            };
-            wildfireActive = scenario.Resolve(
-                frame with { ExecutionWindow = openWindow, Statuses = wildfireStatuses, StatusIndex = default });
+                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                {
+                    Machinist = new MachinistGauge(0, 0, true, false, 6_000, 0, 0)
+                }
+            });
+            AssertNoPotion(baseline with
+            {
+                Statuses = new[] { new StatusSnapshot(DummyId, WildfireStatus, frame.Player.ObjectId, 8_000, 0) },
+                StatusIndex = default
+            });
         }));
 
         scenario.PrepareWildfirePair(airAnchorRemainingMs: AirAnchorRecastMs);
         Assert.True(scenario.Publisher.TryPublish(frame =>
         {
-            var openWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
-            wildfirePairReady = scenario.Resolve(frame with { ExecutionWindow = openWindow });
+            var window = OpenMachinistWindow() with { GcdRemainingMs = 1_200 };
+            var result = scenario.Resolve(frame with { ExecutionWindow = window });
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal("wildfire", result.Intent.ActionKey.Value);
         }));
-
-        Assert.Equal(ResolverOutcome.Execute, baseline.Outcome);
-        Assert.Equal("potion", baseline.Intent.ActionKey.Value);
-        Assert.NotEqual("potion", secondWeave.Intent.ActionKey.Value);
-        Assert.NotEqual("potion", reservedWeave.Intent.ActionKey.Value);
-        Assert.NotEqual("potion", shortGcd.Intent.ActionKey.Value);
-        Assert.NotEqual("potion", overheated.Intent.ActionKey.Value);
-        Assert.NotEqual("potion", wildfireActive.Intent.ActionKey.Value);
-        Assert.Equal(ResolverOutcome.Execute, wildfirePairReady.Outcome);
-        Assert.Equal("wildfire", wildfirePairReady.Intent.ActionKey.Value);
     }
 
     [Fact]
@@ -4343,6 +4003,42 @@ public sealed class MachinistCombatRunTests
             var result = scenario.Resolve(frame with { ExecutionWindow = window });
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal("potion", result.Intent.ActionKey.Value);
+        }));
+    }
+
+    [Fact]
+    public void SoloPotionWindowFollowsDelayedWildfireInsteadOfCombatStart()
+    {
+        var scenario = new PotionScenario();
+        scenario.World.PutOnRecast(Wildfire, 0);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            scenario.Observe(PotionScenario.At(frame, 65_000,
+                new StatusSnapshot(DummyId, WildfireStatus, frame.Player.ObjectId, 10_000, 0)));
+            // 以 65 秒的野火为锚，覆盖本轮 22 秒尾界和下轮提前 2.5 秒的开窗边界。
+            Assert.True(scenario.WouldUsePotionAt(frame, 87_000));
+            Assert.False(scenario.WouldUsePotionAt(frame, 87_001));
+            Assert.False(scenario.WouldUsePotionAt(frame, 125_000));
+            Assert.False(scenario.WouldUsePotionAt(frame, 182_499));
+            Assert.True(scenario.WouldUsePotionAt(frame, 182_500));
+        }));
+    }
+
+    [Fact]
+    public void PartyPotionTracksActualBuffStartAndWaitsForDriftedReapplication()
+    {
+        var scenario = new PotionScenario();
+        scenario.World.SetParty(BuildMachinistBardParty());
+        scenario.World.PutOnRecast(Wildfire, 0);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var buff = new StatusSnapshot(frame.Player.ObjectId, BardJobStatusIds.BattleVoice, 1002, 20_000, 0);
+            scenario.Observe(PotionScenario.At(frame, 65_000, buff));
+            Assert.False(scenario.WouldUsePotionAt(frame, 125_000));
+            Assert.True(scenario.WouldUsePotionAt(frame, 182_500));
+            // 预测起点已过，实际团辅延迟两秒才出现。
+            Assert.False(scenario.WouldUsePotionAt(frame, 185_100));
+            Assert.True(scenario.WouldUsePotionAt(frame, 187_000, buff));
         }));
     }
 
@@ -4502,6 +4198,23 @@ public sealed class MachinistCombatRunTests
             World.PutOnRecast(Drill, 0);
             World.PutOnRecast(GaussRound, ChargeShotRecastMs);
             World.PutOnRecast(Ricochet, ChargeShotRecastMs);
+        }
+
+        public static CombatFrame At(CombatFrame frame, long ms, params StatusSnapshot[] statuses) => frame with
+        {
+            Header = frame.Header with { SampledAtMs = ms },
+            Encounter = frame.Encounter with { CombatElapsedMs = ms },
+            ExecutionWindow = OpenMachinistWindow() with { GcdRemainingMs = 1_200 },
+            Statuses = statuses,
+            StatusIndex = default
+        };
+
+        public bool WouldUsePotionAt(CombatFrame frame, long ms, params StatusSnapshot[] statuses)
+        {
+            var current = At(frame, ms, statuses);
+            Observe(current);
+            var result = Resolve(current);
+            return result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey.Value == "potion";
         }
 
         public void Observe(CombatFrame frame) => _rotation.Update?.Invoke(frame, new LifecycleContext(1, default));
