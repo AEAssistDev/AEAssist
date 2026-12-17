@@ -1,4 +1,6 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Text;
 using AEAssist4.ImGuiEx.Automation;
 using AEAssist4.ImGuiEx.Safety;
 using Dalamud.Bindings.ImGui;
@@ -33,7 +35,13 @@ public static class IslandSearchBox
         ImGui.SetNextItemWidth(width);
         if (focus)
             ImGui.SetKeyboardFocusHere();
+#if WINDOWS
         var changed = ImGui.InputTextWithHint(id, hint, ref text, maxLength);
+#else
+        // macOS: Dalamud.Bindings.ImGui 的 InputTextEx 帶 Vector2 結構傳值，在 SysV ABI 下崩潰，
+        // 改直接呼叫 cimgui 的 igInputTextWithHint（無結構傳值參數）。
+        var changed = InputTextWithHintNative(id, hint, ref text, maxLength);
+#endif
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
         if (UiAutomationProbe.Enabled)
@@ -41,6 +49,27 @@ public static class IslandSearchBox
 
         var center = new Vector2(start.X + (PadX + 7.5f) * scale, (min.Y + max.Y) * 0.5f);
         IslandButton.DrawGlyph(ImGui.GetWindowDrawList(), IslandGlyph.Search, center, scale, ImGui.GetColorU32(UiColors.IslandGrip));
+        return changed;
+    }
+
+    [DllImport("cimgui", EntryPoint = "igInputTextWithHint", ExactSpelling = true)]
+    private static extern byte igInputTextWithHint(byte[] label, byte[] hint, byte[] buf, nuint bufSize, int flags, IntPtr callback, IntPtr userData);
+
+    internal static bool InputTextWithHintNative(string id, string hint, ref string text, int maxLength)
+    {
+        var buf = new byte[maxLength + 1];
+        var current = Encoding.UTF8.GetBytes(text ?? string.Empty);
+        Array.Copy(current, buf, Math.Min(current.Length, maxLength));
+        var labelBytes = Encoding.UTF8.GetBytes(id + "\0");
+        var hintBytes = Encoding.UTF8.GetBytes((hint ?? string.Empty) + "\0");
+        var changed = igInputTextWithHint(labelBytes, hintBytes, buf, (nuint)buf.Length, 0, IntPtr.Zero, IntPtr.Zero) != 0;
+        if (changed)
+        {
+            var len = Array.IndexOf(buf, (byte)0);
+            if (len < 0)
+                len = buf.Length;
+            text = Encoding.UTF8.GetString(buf, 0, len);
+        }
         return changed;
     }
 }
