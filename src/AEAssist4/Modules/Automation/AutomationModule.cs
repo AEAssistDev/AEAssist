@@ -16,7 +16,6 @@ namespace AEAssist4.Automation;
 internal sealed class AutomationModule(Configuration configuration, IDalamudPluginInterface pluginInterface, IMemApiData data, IMemApiAction? actions = null) : IModule
 {
     private string _searchQuery = string.Empty;
-    private string _variantSearchQuery = string.Empty;
 
     public ModuleInfo Info { get; } = new("automation", "module.automation", ModuleOrder.Automation); // 自动
 
@@ -88,9 +87,6 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
             enabled => settings.AutoUseVariantActions = enabled); // 自动使用多变技能
         UiText.Wrapped(App.Loc("automation.variant_dungeon.help")); // 在特殊迷宫探索中自动使用已勾选的多变技能
         UiLayout.Spacer();
-        _ = UiSearchInput.Draw("##AutomationVariantSearch", App.Loc("automation.variant_dungeon.search_hint"),
-            ref _variantSearchQuery, 64, logicalWidth: 260f);
-        UiLayout.Spacer();
         using (UiLayout.Disabled(!settings.AutoUseVariantActions))
             changed |= DrawVariantActions(settings);
         return changed;
@@ -99,13 +95,8 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
     private bool DrawVariantActions(DutyActionSettings settings)
     {
         var changed = false;
-        var query = _variantSearchQuery.Trim();
-        var shownCount = 0;
         foreach (var action in VariantActionCatalog.UiActions)
         {
-            if (!VariantActionMatchesQuery(action, query))
-                continue;
-            shownCount++;
             using var actionId = ImRaii.PushId((int)action.ActionId);
             var name = data.GetActionName(action.ActionId);
             changed |= ConfigCheckbox.Draw(string.IsNullOrWhiteSpace(name) ? $"#{action.ActionId}" : name,
@@ -126,17 +117,7 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
             }
             UiLayout.Spacer();
         }
-        if (shownCount == 0)
-            UiText.Disabled(App.Loc("automation.variant_dungeon.no_matches"));
         return changed;
-    }
-
-    private bool VariantActionMatchesQuery(VariantActionInfo action, string query)
-    {
-        if (query.Length == 0)
-            return true;
-        var name = data.GetActionName(action.ActionId);
-        return !string.IsNullOrWhiteSpace(name) && name.Contains(query, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool DrawVariantOptions(VariantActionInfo action, DutyActionSettings settings)
@@ -170,9 +151,6 @@ internal sealed class AutomationModule(Configuration configuration, IDalamudPlug
                     settings.EffectiveVariantSpiritDartRemainingMs, 0, 10_000,
                     value => settings.VariantSpiritDartRemainingMs = value);
                 UiText.Wrapped(App.Loc("automation.variant_dungeon.spirit_dart_help"));
-                break;
-            case VariantActionKind.Ultimatum:
-                UiText.Wrapped(App.Loc("automation.variant_dungeon.ultimatum_help"));
                 break;
             case VariantActionKind.EagleEyeShot:
                 UiText.Wrapped(App.Loc("automation.variant_dungeon.eagle_eye_help"));

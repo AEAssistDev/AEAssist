@@ -11,7 +11,6 @@ internal enum VariantActionKind : byte
     Raise,
     RaiseIi,
     Rampart,
-    Ultimatum,
     SpiritDart,
     EagleEyeShot
 }
@@ -34,7 +33,6 @@ internal static class VariantActionCatalog
         new(29733, 29733, VariantActionKind.Rampart, IsGcd: false),
         new(29729, 29729, VariantActionKind.Cure, IsGcd: true),
         new(29731, 29731, VariantActionKind.Raise, IsGcd: true),
-        new(29730, 29730, VariantActionKind.Ultimatum, IsGcd: false),
         new(29732, 29732, VariantActionKind.SpiritDart, IsGcd: false),
         new(46942, 46942, VariantActionKind.EagleEyeShot, IsGcd: false),
     ];
@@ -51,7 +49,6 @@ internal static class VariantActionCatalog
         new(29733, 29733, VariantActionKind.Rampart, IsGcd: false),
         new(33864, 29733, VariantActionKind.Rampart, IsGcd: false),
         new(46941, 29733, VariantActionKind.Rampart, IsGcd: false),
-        new(29730, 29730, VariantActionKind.Ultimatum, IsGcd: false),
         new(29732, 29732, VariantActionKind.SpiritDart, IsGcd: false),
         new(33863, 29732, VariantActionKind.SpiritDart, IsGcd: false),
         new(46940, 29732, VariantActionKind.SpiritDart, IsGcd: false),

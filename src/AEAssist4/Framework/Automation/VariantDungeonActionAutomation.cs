@@ -16,8 +16,6 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
     private const uint RampartStatusId = 3360;
     private const uint SpiritDartStatusId = 3359;
     private const long RampartRefreshWindowMs = 2000;
-    private const float UltimatumRadiusYalms = 5;
-    private const int UltimatumMinimumTargets = 2;
 
     private readonly Dictionary<uint, long> _retryAt = new();
 
@@ -174,8 +172,7 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
                 && (!settings.VariantCureAllowParty || live.Category != CombatEntityCategory.PartyMember))
                 return ErrorCode.TargetUnavailable;
         }
-        else if (rule.Kind is VariantActionKind.Rampart or VariantActionKind.Ultimatum
-            && live.ObjectId != frame.Player.ObjectId)
+        else if (rule.Kind == VariantActionKind.Rampart && live.ObjectId != frame.Player.ObjectId)
             return ErrorCode.TargetUnavailable;
         if (rule.Kind is VariantActionKind.SpiritDart or VariantActionKind.EagleEyeShot && live.IsHostile != true)
             return ErrorCode.TargetUnavailable;
@@ -197,13 +194,12 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
         return rule.Kind switch
         {
             VariantActionKind.Cure => true,
-            VariantActionKind.Ultimatum => CountEngagedNearby(frame, UltimatumRadiusYalms) >= UltimatumMinimumTargets,
             VariantActionKind.SpiritDart => ShouldRefreshSpiritDart(frame, settings.EffectiveVariantSpiritDartRemainingMs),
             _ => false
         };
     }
 
-    // AE3 规则：坦克对非首领目标冷却好就用；首领看 AOE/死刑或多变铁壁状态快结束。
+    // 坦克对非首领目标冷却好就用；首领看 AOE/死刑或多变铁壁状态快结束。
     // 其他职能只对队伍 AOE 使用；自身血量阈值是额外可选条件（0 关闭）。
     private static bool ShouldUseRampart(in CombatFrame frame, DutyActionSettings settings, MitigationRequest? damage)
     {
@@ -221,7 +217,7 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
         if (!tank || !TryGetCurrentTarget(frame, out var target))
             return false;
 
-        // 非首领目标：按 AE3 坦克规则冷却好就补。
+        // 非首领目标：冷却好就补。
         if (target.IsBoss != true)
             return true;
         // 首领目标：状态快结束时补，而不是每个 AOE 都硬等。
@@ -250,7 +246,7 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
     {
         return rule.Kind switch
         {
-            VariantActionKind.Rampart or VariantActionKind.Ultimatum
+            VariantActionKind.Rampart
                 => TargetSelection.TryFindEntity(frame, frame.Player.ObjectId, out var self) ? Lock(frame, actionId, self) : null,
             VariantActionKind.Cure => SelectCureTarget(frame, actionId, settings),
             VariantActionKind.SpiritDart => SelectCurrentEnemy(frame, actionId),
@@ -318,18 +314,6 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
         return actions.CheckActionRange(actionId, frozen) == ActionRangeCheck.Ok ? frozen : null;
     }
 
-    private static int CountEngagedNearby(in CombatFrame frame, float radius)
-    {
-        var count = 0;
-        foreach (ref readonly var entity in frame.Entities.Span)
-        {
-            if (entity is { Category: CombatEntityCategory.Hostile, IsHostile: true, IsDead: false, InCombat: true }
-                && FrameQuery.HitboxDistanceYalms(frame.Player, entity) is { } distance && distance <= radius)
-                count++;
-        }
-        return count;
-    }
-
     private bool CanSubmit(VariantActionInfo rule, uint actionId, ResolvedActionTarget target) =>
         actions.CheckActionRange(actionId, target) == ActionRangeCheck.Ok
         && (actions.IsReadyOnTarget(actionId, target.ObjectId)
@@ -383,7 +367,6 @@ internal sealed class VariantDungeonActionAutomation(Configuration configuration
             VariantActionKind.Rampart => 110,
             VariantActionKind.Cure => 100,
             VariantActionKind.SpiritDart => 90,
-            VariantActionKind.Ultimatum => 80,
             _ => 0
         };
 }
