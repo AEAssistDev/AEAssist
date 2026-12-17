@@ -13,7 +13,7 @@ using Dalamud.Plugin.Services;
 namespace AEAssist4.Framework.Services;
 
 /// <summary>
-/// 宿主斜杠命令服务：注册 <c>/ae</c> 并按子命令分发（主窗体 / ACR 总览 / 暂停 / 停止 / 设置 / 目标选择器 / 战斗日志打包）。
+/// 宿主斜杠命令服务：注册 <c>/ae</c> 并按子命令分发（主窗体 / ACR 总览 / 启动 / 暂停 / 停止 / 设置 / 目标选择器 / 战斗日志打包）。
 /// </summary>
 [Service]
 internal sealed class HostCommandService : IDisposable
@@ -99,6 +99,16 @@ internal sealed class HostCommandService : IDisposable
             }
 
             ui.ApplyOverlayLayout(OverlayLayoutEdit.SetHubOpen(ui.OverlayLayout, !ui.OverlayLayout.HubOpen));
+            return;
+        }
+
+        if (string.Equals(subcommand, "start", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(subcommand, "run", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(subcommand, "resume", StringComparison.OrdinalIgnoreCase))
+        {
+            _combatRoutine.IsStopped = false;
+            _combatRoutine.IsPaused = false;
+            _combatRoutine.IsEnabled = true;
             return;
         }
 

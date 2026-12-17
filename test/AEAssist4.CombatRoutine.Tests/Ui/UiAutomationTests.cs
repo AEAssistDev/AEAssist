@@ -158,7 +158,7 @@ public sealed class UiAutomationTests
         Assert.False(mainWindow.IsOpen);
         mainWindow.IsOpen = true;
 
-        // /ae pause -> toggle pause, /ae stop -> stop
+        // /ae pause -> toggle pause, /ae stop -> stop, /ae start (run/resume) -> running
         combat.IsStopped = false;
         combat.IsPaused = false;
         combat.IsEnabled = true;
@@ -168,6 +168,32 @@ public sealed class UiAutomationTests
         Assert.True(combat.IsEnabled && !combat.IsPaused && !combat.IsStopped);
         Assert.True(commands.ProcessCommand("/ae stop"));
         Assert.True(!combat.IsEnabled && combat.IsStopped);
+
+        // From Stopped -> /ae start switches to Running, and is idempotent when already Running
+        Assert.True(commands.ProcessCommand("/ae start"));
+        Assert.True(combat.IsEnabled && !combat.IsPaused && !combat.IsStopped);
+        Assert.True(commands.ProcessCommand("/ae start"));
+        Assert.True(combat.IsEnabled && !combat.IsPaused && !combat.IsStopped);
+
+        // From Paused -> /ae start switches to Running
+        Assert.True(commands.ProcessCommand("/ae pause"));
+        Assert.True(combat.IsEnabled && combat.IsPaused && !combat.IsStopped);
+        Assert.True(commands.ProcessCommand("/ae start"));
+        Assert.True(combat.IsEnabled && !combat.IsPaused && !combat.IsStopped);
+
+        // Aliases & casing: /ae run from Stopped, /ae RESUME from Paused
+        Assert.True(commands.ProcessCommand("/ae stop"));
+        Assert.True(!combat.IsEnabled && combat.IsStopped);
+        Assert.True(commands.ProcessCommand("/ae run"));
+        Assert.True(combat.IsEnabled && !combat.IsPaused && !combat.IsStopped);
+        Assert.True(commands.ProcessCommand("/ae pause"));
+        Assert.True(combat.IsPaused);
+        Assert.True(commands.ProcessCommand("/ae RESUME"));
+        Assert.True(combat.IsEnabled && !combat.IsPaused && !combat.IsStopped);
+
+        var loc = provider.GetRequiredService<ILocalization>();
+        Assert.Contains("start", loc.Translate("command.ae_help"), StringComparison.Ordinal);
+        Assert.Contains("start", loc.Translate("command.ae_usage"), StringComparison.Ordinal);
 
         // /ae hub -> toggle AcrHubWindow on active IRotationUiSession
         var identity = new RotationIdentity(new("demo"), new("rot"));
