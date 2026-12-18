@@ -12,12 +12,12 @@ internal static class ScholarHealing
 {
     private const int EmergencyGcdHp = 35;
     private const int CriticalGroupHp = 45;
-    private const int LustrateEmergencyHp = 45;
-    private const int SingleGcdHp = 55;
-    private const int TankSustainHp = 65;
-    private const int GroupGcdHp = 68;
-    private const int GroupAbilityHp = 82;
-    private const int GroupSize = 3;
+    internal const int LustrateEmergencyHp = 45;
+    internal const int SingleGcdHp = 55;
+    internal const int TankSustainHp = 65;
+    internal const int GroupGcdHp = 68;
+    internal const int GroupAbilityHp = 82;
+    internal const int GroupSize = 3;
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,

@@ -26,6 +26,8 @@ internal static class ScholarOgcdRules
             ctx.Gauge,
             ctx.Allies,
             ctx.Heal,
+            ctx.AetherflowReserveMode,
+            ctx.Counters,
             ctx.Timeline,
             ctx.Tracker,
             ctx.DungeonSaveBurst,
