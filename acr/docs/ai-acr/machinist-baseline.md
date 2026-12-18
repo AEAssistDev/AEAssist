@@ -39,22 +39,21 @@
 - **通道保护与宿主联动**：`Gcd` 与 `Ogcd` 首位接入 `ChannelGuard.HoldIfChannelingOrStarting(frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)`（状态 `1205`），玩家引导或刚起手火焰喷射器期间返回 `StopLane` 防止被常规技能打断；`MachinistMitigation.Select` 同样接入 `ChannelGuard.IsChannelingOrStarting` 避免自动减伤打断火焰喷射器。开启宿主「自动减伤」时优先施放策动，其次对射程内施法者武装解除；「启用爆发」关闭时暂缓野火、枪管加热与整备；内丹由宿主「技能」页统一控制。
 - **时间轴与团辅联动**：`MachinistPackageEntry` 经 `ICombatRoutinePackageHost` 获取 `ICombatTimeline`，由 `AcrTimelineView` 零分配刷新副本时间轴并结合 `RaidBuffQuery` 读取队友团辅与易伤。服从 `BurstWindows`（`Allowed`/`Forbidden`）控制野火／枪管加热，并区分四类剩余时间：
   - **已知终战**：`<= 14s` 倾泻人偶、`<= 10s` 倾泻双将／将死、`<= 6s` 倾泻全金属爆发、`>= 3.5s` 允许部分过热（`< 3.5s` 停开超荷）。
-  - **Boss 暂离但战斗继续**：`<= 6s` 倾泻全金属爆发，免费超荷仍可在 `>= 3.5s` 开启，常规超荷须预留完整过热序列及第五发落地时间，人偶在 `<= 7.5s` 保留电量待回归；双将／将死低层按近满层门限滞留至回归后。
+  - **Boss 暂离但战斗继续**。无时间轴时采用 BossModReborn 提供的有效停手预告。剩余 `<= 6s` 倾泻全金属爆发，免费超荷仍可在 `>= 3.5s` 开启，常规超荷须预留完整过热序列及第五发落地时间，人偶在 `<= 7.5s` 保留电量待回归。停手前 10s 内，即使没有团辅也保留双将／将死，距满层 `<= 15s`、野火或过热中、需要为超荷清层时除外。
   - **当前目标退场**：野火与毒菌冲击按 `TargetRemainingMs`（当前目标退场）判定；超荷、枪管加热与人偶通过 `UptimeRemainingMs` 计入射程内其他已准入敌人的最长可用时间（最多算至全员停手或终战）。
-  - **时间未知（无时间轴）**：即使目标低血量仍维持常规爆发节奏，跳过黑名单目标及临近停手／终战（`<= 9s`）的毒菌冲击。
+  - **时间未知（无时间轴或有效预告）**。即使目标低血量仍维持常规爆发节奏。毒菌冲击始终跳过黑名单目标，也跳过临近停手／终战（`<= 9s`）的目标。
 - **当前边界**：不主动释放火焰喷射器（但对玩家手动引导的火焰喷射器提供 `ChannelGuard` 防打断保护），不接入训练模型；模拟世界已通过 `MachinistActionTable.Potion` 建模 4 级巧力之宝药 HQ 与 `Medicated` 1.10x 增伤，暂未做野火/机械召唤的事件级伤害结算。
 
 ## 相对爆发时钟
 
 - 先刷新时间轴，再由 `BurstAnchorTracker` 记录实测团辅起点。没有团辅职业时，可用自身野火或药效作为锚点。无团辅、无时间轴时，爆发药的时钟判断允许尚未观测到首轮爆发，或处于下轮开始前 2.5s 至开窗后 22s 的范围。
 - 有团辅职业时，`PartyBurstWindow.Read` 根据锚点预测下一轮。实测增益优先，预测剩余时间不能当作真实增益。没有时间轴且团辅迟到时，在可打时间充足的前提下最多等 9s，期间保留野火所需热量并暂缓喝药。
-- 有团辅职业且 BossModReborn 提供易伤提示时，已生效的易伤与实际团辅取较长的剩余时间，单独保留实测团辅时长。若易伤先于预测团辅到来，按提示安排资源，不对易伤套用 20s 团辅时长或短窗顺延。
+- 有团辅职业且 BossModReborn 提供易伤提示时，已生效的易伤与实际团辅取较长的剩余时间，单独保留实测团辅时长。顺延后的团辅窗内继续使用资源，不能因为下一次易伤预告重新攒层。窗外按下一次易伤和团辅中较早的时间安排资源，易伤本身不套用 20s 团辅时长或短窗顺延。
 - 团辅原起点被禁爆发时，仅当其后 20s 内出现持续不超过 20s 的明确允许窗，才将本轮团辅预测顺延至该窗。没有团辅职业时，按时间轴允许窗安排资源。
 
-## Phase 4 微前瞻与 16 维 Route B 快照
+## 微前瞻与调参
 
-- **架构改进（`MachinistMiniState` 60 B + `MachinistMicroRollout` + `MachinistTuning` 16 维）**：基于栈上微前瞻推进人偶电量/工具冷却/过热期间防钻头与双将将死溢出对齐及 `<= 6*GcdMs` 终战资源倾泻，并收敛 `TwoTargetChargeShotPoolWindowMs = 50000ms` 与 `SupportLeadDeferMs = 5000ms`（`Phase4OptimizationRegressionTests` 与 `0.00 B/frame`）。
-- **上游 Phase 4 基准读数（合入本轮调整前）**：`eval-acr` 6 场景均值 **`317.40 rPPS`**（`DcCmOvercapMs` `1833.33ms -> 1516.67ms`，`failed=0`）、`--suite stress` **`290.57 -> 290.77 rPPS`**（`Supp` `25.89% -> 26.21%`，`DcCmOvercapMs` `3100.00ms -> 1200.00ms`）、FFLogs **`2/2 PASS`** 与 `audit-acr --grid --grid-suite all` **`23/23 PASS`**。
+`MachinistMicroRollout` 用栈上的 `MachinistMiniState` 预测人偶电量、工具冷却和过热期间的充能溢出。实战与离线评估共用 `MachinistTuning` 的 16 项参数，双目标攒层窗默认 50s，团辅前顺延上限默认 5s。
 
 ## 验证
 

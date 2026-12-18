@@ -2545,6 +2545,60 @@ public sealed class MachinistCombatRunTests
         Assert.Contains(unknownTrace, x => x.Id == Hypercharge);
     }
 
+    // 无团辅、无野火时仍须区分暂离与终战。单层即使马上回一层也不会满，双层则看距满层是否在 15s 内。
+    [Theory]
+    [InlineData(true, GaussRound, (byte)1, 1_000, false)]
+    [InlineData(false, Ricochet, (byte)1, 1_000, false)]
+    [InlineData(true, Ricochet, (byte)2, 15_000, true)]
+    [InlineData(false, GaussRound, (byte)2, 15_000, true)]
+    [InlineData(false, GaussRound, (byte)2, 15_001, false)]
+    public void ImminentDowntimeOnlySpendsChargeShotsNearCap(
+        bool useTimeline, uint shot, byte charges, int nextChargeMs, bool spend)
+    {
+        var schedule = useTimeline
+            ? new TimelineSchedule(240_000, [new TimelineSegment(105_000, 120_000, TimelineWindowFlags.Untargetable)], [], [], [])
+            : null;
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id == shot,
+                state => state with { CurrentCharges = charges, MaximumCharges = 3, NextChargeRemainingMs = nextChargeMs });
+            var frame = SingleTargetFrame(100_000, 900, states, 0) with
+            {
+                WorldHints = useTimeline ? default : new WorldHints { IsAvailable = true, NextDowntimeInMs = 5_000 }
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            Assert.Equal(spend ? ResolverOutcome.Execute : ResolverOutcome.NoDecision, result.Outcome);
+            if (spend)
+                Assert.Equal(shot == GaussRound ? MachinistActions.Gauss.Key : MachinistActions.Ricochet.Key, result.Intent.ActionKey);
+        }, schedule);
+    }
+
+    [Theory]
+    [InlineData(false, 5_000, Wildfire)]
+    [InlineData(true, -1, Wildfire)]
+    [InlineData(true, 5_000, null)]
+    [InlineData(true, 9_999, Hypercharge)]
+    [InlineData(true, 10_000, Wildfire)]
+    public void WildfireRequiresTenSecondsOfUptimeFromAvailableWorldHintsWithoutTimeline(
+        bool available, int downtimeInMs, uint? expected)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Wildfire or Hypercharge or HeatBlast or SplitShot);
+            var frame = SingleTargetFrame(100_000, 900, states, HeatCost) with
+            {
+                WorldHints = new WorldHints { IsAvailable = available, NextDowntimeInMs = downtimeInMs }
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            Assert.Equal(expected.HasValue ? ResolverOutcome.Execute : ResolverOutcome.NoDecision, result.Outcome);
+            if (expected.HasValue)
+                Assert.Equal(expected == Wildfire ? MachinistActions.Wildfire.Key : MachinistActions.Hypercharge.Key, result.Intent.ActionKey);
+        });
+    }
+
     // 副目标必须在射程内且能覆盖剩下的过热战技，才允许跨目标开超荷。
     [Theory]
     [InlineData(6_000, 5, false)]
@@ -3121,15 +3175,18 @@ public sealed class MachinistCombatRunTests
 
     // 同一拍对照能力技与排队决策。能配野火时留足 7.5s 过热和 180ms 余量，否则临近团辅仍须守住 4s 满层边界。
     [Theory]
-    [InlineData(true, 7_300, true)]
-    [InlineData(true, 7_680, true)]
-    [InlineData(true, 7_681, false)]
-    [InlineData(false, 4_000, true)]
-    [InlineData(false, 4_001, false)]
-    public void DrillDeferralMatchesBetweenOgcdAndQueuedGcdWindow(bool wildfireReady, int capAfterGcdMs, bool drillFirst)
+    [InlineData(true, 0, 7_300, true)]
+    [InlineData(true, 0, 7_680, true)]
+    [InlineData(true, 0, 7_681, false)]
+    [InlineData(true, 8_000, 6_000, false)]
+    [InlineData(false, 0, 4_000, true)]
+    [InlineData(false, 0, 4_001, false)]
+    public void DrillDeferralMatchesBetweenOgcdAndQueuedGcdWindow(
+        bool wildfireReady, int hyperchargeCooldownMs, int capAfterGcdMs, bool drillFirst)
     {
         InMachinistRotation((rotation, gcdKey, ogcdKey) =>
         {
+            var canPair = wildfireReady && hyperchargeCooldownMs == 0;
             CombatFrame At(int gcdRemMs)
             {
                 var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
@@ -3137,10 +3194,14 @@ public sealed class MachinistCombatRunTests
                     state => state.CanonicalId switch
                     {
                         Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = capAfterGcdMs + gcdRemMs },
+                        Hypercharge when hyperchargeCooldownMs > 0 => state with
+                        {
+                            IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = hyperchargeCooldownMs + gcdRemMs
+                        },
                         HotShot or ChainSaw => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 },
                         _ => state,
                     });
-                var gcdAtMs = wildfireReady ? 115_400 : 120_000;
+                var gcdAtMs = canPair ? 115_400 : 120_000;
                 return SingleTargetFrame(gcdAtMs - gcdRemMs, gcdRemMs, states, HeatCost) with { Party = BuildMachinistBardParty() };
             }
 
@@ -3148,7 +3209,7 @@ public sealed class MachinistCombatRunTests
             Assert.True(weave.ExecutionWindow.CanSubmitOgcd);
             rotation.OnUpdate(weave, 1);
             var ogcd = rotation.Resolve(weave, ogcdKey, 1);
-            if (!wildfireReady || drillFirst)
+            if (!canPair || drillFirst)
                 Assert.Equal(ResolverOutcome.NoDecision, ogcd.Outcome);
             else
             {
@@ -3165,6 +3226,15 @@ public sealed class MachinistCombatRunTests
         });
     }
 
+    private static CombatFrame SingleChargeDrillFrame(IRotationCallbackHost rotation, int nowMs)
+    {
+        var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is Drill or SplitShot,
+            state => state.CanonicalId == Drill
+                ? state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 19_000 }
+                : state);
+        return SingleTargetFrame(nowMs, 0, states, 0) with { Party = BuildMachinistBardParty() };
+    }
+
     // 团辅预计 125s 开启，宽泛的时间轴允许窗本身不算团辅。已生效的 25s 易伤不能按 20s 团辅反推为 5s 后开窗。
     [Theory]
     [InlineData(false)]
@@ -3175,13 +3245,8 @@ public sealed class MachinistCombatRunTests
             [new TimelineBurstWindow(110_000, 145_000, TimelineBurstMode.Allowed)]);
         InMachinistRotation((rotation, gcdKey, _) =>
         {
-            var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is Drill or SplitShot,
-                state => state.CanonicalId == Drill
-                    ? state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 19_000 }
-                    : state);
-            var frame = SingleTargetFrame(115_000, 0, states, 0) with
+            var frame = SingleChargeDrillFrame(rotation, 115_000) with
             {
-                Party = BuildMachinistBardParty(),
                 WorldHints = vulnerable
                     ? new WorldHints { IsAvailable = true, NextVulnerableInMs = 0, NextVulnerableEndInMs = 25_000 }
                     : default
@@ -3191,6 +3256,39 @@ public sealed class MachinistCombatRunTests
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(vulnerable ? MachinistActions.Drill.Key : MachinistActions.Split.Key, result.Intent.ActionKey);
         }, schedule);
+    }
+
+    // 125–145s 的团辅顺延到 145–165s，开窗后单层钻头不再等 160s 易伤。实测首轮晚 10s 时整组后移。
+    [Theory]
+    [InlineData(144_999, 160_000, 0, false)]
+    [InlineData(145_000, 160_000, 0, true)]
+    [InlineData(147_000, null, 0, true)]
+    [InlineData(147_000, 160_000, 0, true)]
+    [InlineData(165_000, 180_000, 0, false)]
+    [InlineData(157_000, 170_000, 10_000, true)]
+    public void DelayedPartyBuffReleasesDrillDespiteFutureWorldVulnerability(
+        int nowMs, int? vulnerableAtMs, int driftMs, bool expectDrill)
+    {
+        InMachinistRotation((rotation, gcdKey, _) =>
+        {
+            if (driftMs > 0)
+            {
+                var opener = SingleChargeDrillFrame(rotation, 5_000 + driftMs);
+                var buff = new StatusSnapshot(opener.Player.ObjectId, BardJobStatusIds.BattleVoice, 1002, 20_000, 0);
+                rotation.OnUpdate(opener with { Statuses = new[] { buff } }, 1);
+            }
+
+            var frame = SingleChargeDrillFrame(rotation, nowMs) with
+            {
+                WorldHints = vulnerableAtMs is { } start
+                    ? new WorldHints { IsAvailable = true, NextVulnerableInMs = start - nowMs, NextVulnerableEndInMs = start + 20_000 - nowMs }
+                    : default
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expectDrill ? MachinistActions.Drill.Key : MachinistActions.Split.Key, result.Intent.ActionKey);
+        }, CreateDelayedSupportSchedule(135_000 + driftMs));
     }
 
     // 野火在 106s 转好，目标能否撑到 116s 与同一发 GCD 在排队窗内的采样时间无关。

@@ -17,8 +17,8 @@ internal static class MachinistOgcdRules
     private static readonly PriorityPhaseGuard<MachinistContext> CanEvaluateQueen =
         static (in MachinistContext ctx) => ctx.CanEvaluateCombatOgcd && ctx.CanSummon && !ctx.SaveDyingTrash;
 
-    private static readonly PriorityPhaseGuard<MachinistContext> CanEvaluateWildfireAndHypercharge =
-        static (in MachinistContext ctx) => ctx.CanEvaluateCombatOgcd && ctx.CanStartHeat;
+    private static readonly PriorityPhaseGuard<MachinistContext> CanEvaluateWildfire =
+        static (in MachinistContext ctx) => ctx.CanEvaluateCombatOgcd && ctx.CanSubmitWildfire;
 
     private static readonly PriorityPhaseGuard<MachinistContext> CanEvaluateMaxChargePreBarrel =
         static (in MachinistContext ctx) =>
@@ -49,13 +49,12 @@ internal static class MachinistOgcdRules
         new("mch.ogcd.automaton-queen", AutomatonQueenRule),
     ];
 
-    /// <summary>野火准备、等待、施放与单开超荷规则表。</summary>
-    public static readonly PriorityRule<MachinistContext>[] WildfireAndHyperchargeRules =
+    /// <summary>按顺序尝试清层、等待第二插、施放野火，五步清层模拟只在第一条规则执行。</summary>
+    private static readonly PriorityRule<MachinistContext>[] WildfireRules =
     [
         new("mch.ogcd.wildfire-prepare-charge", WildfirePrepareChargeRule),
         new(WildfireWaitRuleId, WildfireWaitRule),
         new("mch.ogcd.wildfire", WildfireRule),
-        new("mch.ogcd.hypercharge", HyperchargeRule),
     ];
 
     /// <summary>将死与双炎弹充能消耗规则表。</summary>
@@ -75,7 +74,8 @@ internal static class MachinistOgcdRules
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.potion", BurstPotionRule, CanEvaluateCombat),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.charge-cap-pre-barrel", CappedChargeShotPreBarrelRule, CanEvaluateMaxChargePreBarrel),
         PriorityPhase<MachinistContext>.Table(CanEvaluateCombat, BarrelAndQueenRules),
-        PriorityPhase<MachinistContext>.Table(CanEvaluateWildfireAndHypercharge, WildfireAndHyperchargeRules),
+        PriorityPhase<MachinistContext>.Table(CanEvaluateWildfire, WildfireRules),
+        PriorityPhase<MachinistContext>.Rule("mch.ogcd.hypercharge", HyperchargeRule, CanEvaluateCombat),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.charge-cap-pre-reassemble", CappedChargeShotRule, CanEvaluateMaxChargePreReassemble),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.reassemble", ReassembleRule, CanEvaluateReassemble),
         PriorityPhase<MachinistContext>.Table(CanEvaluateChargeShots, CheckmateDoubleCheckRules),
@@ -123,20 +123,17 @@ internal static class MachinistOgcdRules
             : ResolverResult.NoDecision;
 
     private static ResolverResult WildfirePrepareChargeRule(in MachinistContext ctx) =>
-        ctx.CanSubmitWildfire && ctx.PrepareChargeShot is { } shot
+        ctx.PrepareChargeShot is { } shot
             ? IntentBuild.Ogcd(shot.Key)
             : ResolverResult.NoDecision;
 
     private static ResolverResult WildfireWaitRule(in MachinistContext ctx) =>
-        ctx.CanSubmitWildfire && ctx.WaitForWildfirePair
+        ShouldWaitForWildfirePair(in ctx, ctx.Tracker.SampleGapMs)
             ? ResolverResult.StopLane
             : ResolverResult.NoDecision;
 
-    // 野火可把一层钻头留作第六发，但不能把空气锚、飞锯和掘地预备压到过热之后。
     private static ResolverResult WildfireRule(in MachinistContext ctx) =>
-        ctx.CanSubmitWildfire
-            ? IntentBuild.Ogcd(MachinistActions.Wildfire.Key)
-            : ResolverResult.NoDecision;
+        IntentBuild.Ogcd(MachinistActions.Wildfire.Key);
 
     private static ResolverResult HyperchargeRule(in MachinistContext ctx) =>
         ctx.CanStandaloneHeatNow && !ctx.NeedsChargeDrain

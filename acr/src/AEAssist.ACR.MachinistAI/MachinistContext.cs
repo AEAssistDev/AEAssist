@@ -45,17 +45,6 @@ internal readonly ref struct MachinistContext
         AllowNullBossInHighEndDuty: true,
         RequireOwnBurstForPhaseFallback: false);
 
-    private static readonly PartyBurstOptions AnchoredSupportBurstOptions = new(
-        ExpectedBuffStartMs: 0,
-        ReactiveBurstEndMs: PartySupportDurationMs,
-        CarryHorizonMs: RaidBuffQuery.CycleMs,
-        TimelineSettledStartMs: PartySupportStartMs,
-        MinSettledWindowMs: 15_000,
-        OnTimeBurstTailLimitMs: 35_000,
-        ExcludePlayerSource: true,
-        AllowNullBossInHighEndDuty: true,
-        RequireOwnBurstForPhaseFallback: false);
-
     private static readonly uint[] OverheatFollowUpIds =
     [
         MachinistJobFacts.HeatBlast,
@@ -162,7 +151,10 @@ internal readonly ref struct MachinistContext
     public long TimeToAllowedBurstMs => TimelineBurstAllowed ? 0L : Timeline.NextAllowedBurstInMs(EffectiveNowMs);
     public bool IsDotBlacklisted => HasAttack && Timeline.IsDotBlacklisted(Attack.Target.DataId);
     public long FightRemainingMs => Timeline.FightRemainingMs(EffectiveNowMs);
-    public long NextDowntimeInMs => Timeline.NextDowntimeInMs(EffectiveNowMs);
+    public long NextDowntimeInMs =>
+        !Timeline.HasFacts && Frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
+            ? Math.Max(0L, hintMs - Math.Max(0L, StrategyLeadMs))
+            : Timeline.NextDowntimeInMs(EffectiveNowMs);
 
     public long TargetDespawnRemainingMs =>
         HasAttack && Timeline.TargetDespawnMs(Attack.Target.DataId) is { } despawnMs
@@ -268,7 +260,9 @@ internal readonly ref struct MachinistContext
                 var partyClock = Tracker.ReadBurstClock(
                     Frame, timeline: null, effectiveNowMs, raidBuffRemainingMs,
                     raidExpectedInMs: null, ownAnchorActive: false);
-                var raid = ReadPartyWindow(partyClock, rawRaidBuffRemainingMs, leadMs, WildfireUp || OgcdFullMetal);
+                // 最多顺延一整个团辅窗。保留本轮起点直到最晚结束时刻，避免公共查询提前返回下一次易伤。
+                var predictionSpanMs = hasTimelineBurstWindows ? 2 * PartySupportDurationMs : PartySupportDurationMs;
+                var raid = ReadPartyWindow(partyClock, rawRaidBuffRemainingMs, leadMs, WildfireUp || OgcdFullMetal, predictionSpanMs);
                 // 公共查询返回最早的预计开窗，明确的易伤提示不参与团辅周期推算或短窗顺延。
                 var vulnerabilityInMs = hints.IsAvailable && hints.NextVulnerableInMs is { } start && start > leadMs
                     ? start - leadMs
@@ -282,10 +276,10 @@ internal readonly ref struct MachinistContext
                 }
                 if (hasTimelineBurstWindows && (raid.RemainingMs > 0 || raid.ExpectedInMs.HasValue))
                 {
-                    // 公共预测已指向下一轮时，本轮顺延的短窗可能还未结束，先复核本轮。
+                    // 扩展的预测范围只用于找回起点。实际可用时长仍以顺延后的短窗为准。
                     var nominalStart = raid.RemainingMs > 0
-                        ? effectiveNowMs + raid.RemainingMs - PartySupportDurationMs
-                        : effectiveNowMs + raid.ExpectedInMs.GetValueOrDefault() - RaidBuffQuery.CycleMs;
+                        ? effectiveNowMs + raid.RemainingMs - predictionSpanMs
+                        : effectiveNowMs + raid.ExpectedInMs.GetValueOrDefault();
                     var window = PredictPartyWindow(Timeline, nominalStart);
                     if (effectiveNowMs >= window.End)
                         window = PredictPartyWindow(Timeline, nominalStart + RaidBuffQuery.CycleMs);
@@ -334,9 +328,16 @@ internal readonly ref struct MachinistContext
         }
     }
 
-    private PartyBurstWindow ReadPartyWindow(BurstRelativeClock clock, long rawRemainingMs, long leadMs, bool inOwnBurst)
+    private PartyBurstWindow ReadPartyWindow(
+        BurstRelativeClock clock, long rawRemainingMs, long leadMs, bool inOwnBurst,
+        long predictionSpanMs = PartySupportDurationMs)
     {
-        ref readonly var options = ref (clock.IsAnchored ? ref AnchoredSupportBurstOptions : ref SupportBurstOptions);
+        var startMs = clock.IsAnchored ? 0L : PartySupportStartMs;
+        var options = SupportBurstOptions with
+        {
+            ExpectedBuffStartMs = startMs,
+            ReactiveBurstEndMs = startMs + predictionSpanMs
+        };
         return PartyBurstWindow.Read(
             Frame, Attack.Target, timeline: null, EffectiveNowMs, inOwnBurst, in options,
             leadMs: leadMs, cachedRaidRemainingMs: rawRemainingMs, burstClock: clock);
@@ -554,10 +555,11 @@ internal readonly ref struct MachinistContext
         WildfireSoon && !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
         && UptimeRemainingMs > DowntimeAbilityDumpMs;
 
-    public bool CanStartHeat => CanHeat && !OgcdFullMetal && !SaveDyingTrash && Frame.ExecutionWindow.GcdRemainingMs is > 0;
+    // 钻头前瞻与野火共用配对条件。仅实际插入时要求当前有可用插槽。
+    public bool CanPrepareWildfire => CanHeat && !OgcdFullMetal && WildfireReady && !WildfireUp;
 
     public bool PairWithWildfire =>
-        CanStartHeat && WildfireReady && !WildfireUp
+        CanPrepareWildfire && Frame.ExecutionWindow.GcdRemainingMs is > 0
         && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2 || Frame.ExecutionWindow.SecondHalfOpen);
 
     // 爆发药只为当前确实可安排的野火配对让出第一插。
@@ -567,7 +569,9 @@ internal readonly ref struct MachinistContext
         && !FixedToolReadyBy(Frame, Attack.NativeTarget, Coverage.IsPack, HeatDeadlineMs)
         && !DrillCaps;
 
-    public bool StandaloneHeat => CanStartHeat && !WildfireReady && !ReserveHeat;
+    public bool StandaloneHeat =>
+        CanHeat && !OgcdFullMetal && !SaveDyingTrash && Frame.ExecutionWindow.GcdRemainingMs is > 0
+        && !WildfireReady && !ReserveHeat;
 
     public long HeatDeadlineMs => OgcdNextGcdMs + HeatSequenceMs + TimingMarginMs;
 
@@ -710,9 +714,6 @@ internal readonly ref struct MachinistContext
                 : MachinistActions.Ricochet;
         }
     }
-
-    public bool WaitForWildfirePair =>
-        PrepareChargeShot is null && ShouldWaitForWildfirePair(in this, Tracker.SampleGapMs);
 
     public bool HeatFitsRemaining
     {

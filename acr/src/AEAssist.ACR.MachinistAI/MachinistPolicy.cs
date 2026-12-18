@@ -456,14 +456,9 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
                 ? nextDrillMs + MachinistJobFacts.DrillRecastMs
                 : nextDrillMs;
             var atMs = Math.Max(0, forecastMs ?? frame.ExecutionWindow.GcdRemainingMs ?? 0);
-            var canPairWildfire = !frame.BurstDisabled && ctx.TimelineBurstAllowed
-                && Ready(frame, MachinistActions.Wildfire, attack.NativeTarget)
-                && frame.JobGauge?.Machinist is { IsOverheated: false } drillGauge
-                && (drillGauge.Heat >= MachinistJobFacts.HeatCost || HasSelfStatus(frame, MachinistJobFacts.Hypercharged))
-                && (frame.AoeDisabled || !HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist));
             // 满层比团辅早一整拍以上时先用一层。能配对野火时，还要为整段过热留出余量。
             var reserveMs = Math.Max(
-                canPairWildfire ? HeatSequenceMs + ctx.TimingMarginMs : DrillNearCapMs,
+                ctx.CanPrepareWildfire ? HeatSequenceMs + ctx.TimingMarginMs : DrillNearCapMs,
                 support.TimeToNextSupportMs - ctx.NormalGcdMs);
             if (capRemainingMs > atMs + reserveMs)
                 return null;
@@ -598,8 +593,17 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         in MachinistContext ctx,
         bool willStandaloneHeat)
     {
-        if (state is not { CurrentCharges: { } charges, MaximumCharges: { } maxCharges } snapshot)
+        if (state is not { CurrentCharges: { } charges, MaximumCharges: not null })
             return !ctx.PoolForWildfire;
+
+        var fightRemainingMs = ctx.FightRemainingMs;
+        if (fightRemainingMs <= DowntimeAbilityDumpMs || ctx.WildfireUp || ctx.IsOverheated)
+            return true;
+
+        // 全员即将停手时先保留低层充能，即使没有团辅或下轮团辅还很远。
+        var drainForHeat = willStandaloneHeat && ShouldDrainBeforeOverheat(state);
+        if (ctx.NextDowntimeInMs <= DowntimeAbilityDumpMs)
+            return drainForHeat || TimeToChargeCap(state) <= DowntimeChargeNearCapMs;
 
         var support = ctx.SupportWindow;
         if (!support.HasPartyCoordination)
@@ -614,24 +618,19 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         }
 
         // 双目标的常规攒层窗本身可能长于单层预留窗。
-        var fightRemainingMs = ctx.FightRemainingMs;
-        if (ctx.WildfireUp || ctx.IsOverheated || support.InSupportWindow
+        if (support.InSupportWindow
             || (support.TimeToNextSupportMs > poolWindowMs
                 && (support.TimeToNextSupportMs > ChargeShotReserveOneWindowMs || charges > 1 || !support.SupportBurstAllowed))
-            || support.TimeToNextSupportMs >= fightRemainingMs - ctx.NormalGcdMs
-            || fightRemainingMs <= DowntimeAbilityDumpMs)
+            || support.TimeToNextSupportMs >= fightRemainingMs - ctx.NormalGcdMs)
         {
             return true;
         }
 
-        // Boss 暂离前仅泄掉可能在停手期间溢出的满层或临满层充能，保留低层充能留给回归后的团辅窗。
+        // 当前目标即将退场且没有可接替的目标时，也提前防止充能溢出。
         var nearCapMs = ctx.UptimeRemainingMs <= DowntimeAbilityDumpMs
             ? DowntimeChargeNearCapMs
             : (long)Math.Round(tune.ChargeShotNearCapMs);
-        if (charges >= maxCharges || (charges >= maxCharges - 1 && (snapshot.NextChargeRemainingMs ?? long.MaxValue) <= nearCapMs))
-            return true;
-
-        return willStandaloneHeat && ShouldDrainBeforeOverheat(state);
+        return drainForHeat || TimeToChargeCap(state) <= nearCapMs;
     }
 
     internal static int CompareCharge(in ActionStateSnapshot a, in ActionStateSnapshot b)
