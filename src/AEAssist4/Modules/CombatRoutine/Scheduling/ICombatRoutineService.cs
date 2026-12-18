@@ -11,7 +11,11 @@ public readonly record struct CombatRoutineOverviewState(
     bool IsStopped,
     uint? NoCastingStatusId,
     FaultVerdict? LastFault,
-    SubmitFailureVerdict? LastSubmitFailure);
+    SubmitFailureVerdict? LastSubmitFailure,
+    // 优化 GCD 偏移使用的平滑帧间隔（ms）；供面板轻量读取，避免为一行读数构造完整 Snapshot。
+    float FrameIntervalMs = 0f,
+    // 最近能力技 ActionEffect 回包延迟中位数（ms）；只作为面板延迟建议，不自动写入设置。
+    long? SuggestedLatencyMs = null);
 
 // CombatRoutine 调度服务的公开 API（宿主侧）。
 public interface ICombatRoutineService

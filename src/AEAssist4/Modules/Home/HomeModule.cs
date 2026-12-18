@@ -10,6 +10,7 @@ using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Plugin;
 
 namespace AEAssist4.Home;
 
@@ -57,6 +58,8 @@ public class HomeModule : IModule
         DrawQuickActionsCard();
         UiLayout.Spacer();
         DrawSystemHealthCard();
+        UiLayout.Spacer();
+        DrawLatencyCompensationCard();
     }
 
     public void OnSelected() { }
@@ -211,6 +214,23 @@ public class HomeModule : IModule
                     UiBanner.Warning(App.Loc("combat.overview_clickthrough_active")); // 浮层当前已开启鼠标穿透
                 }
             },
+        }.Draw();
+    }
+
+    private void DrawLatencyCompensationCard()
+    {
+        var configuration = App.Resolve<Configuration>();
+        var pluginInterface = App.Resolve<IDalamudPluginInterface>();
+        var ui = _rotationUiService.Current;
+        new Card
+        {
+            Id = "home-latency-compensation",
+            Label = App.Loc("combat.policy_latency_section"), // 延迟补偿
+            ContentsAction = () => LatencyCompensationPanel.Draw(
+                configuration,
+                _combatRoutine,
+                ui,
+                () => configuration.Save(pluginInterface)),
         }.Draw();
     }
 

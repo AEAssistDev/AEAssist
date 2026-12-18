@@ -1365,4 +1365,58 @@ public sealed class CombatRoutineServiceWindowTests
         Assert.False(service.Snapshot.HostState.SuppressTargetFacingActions);
         Assert.Equal(ContractErrorCode.None, host.ValidateLive(groundIntent, groundActionId, AEAssist4.Framework.MemApi.ResolvedActionTarget.ForLocation(new(3, 0, 0))));
     }
+
+    [Fact]
+    public void HostReadsLatencyCompensationSettingsIntoExecutionWindow()
+    {
+        var world = new SimulatedCombatWorld();
+        var actions = DispatchProxyStub.Create<IMemApiAction>((method, _) => method.Name switch
+        {
+            nameof(IMemApiAction.GetRemainingGCDMs) => 30f,
+            nameof(IMemApiAction.GetGCDDurationMs) => 2_000f,
+            _ => DispatchProxyStub.Default(method.ReturnType)
+        });
+        var plugins = CreateBmrPlugins(() => false, () => false, () => 0, () => float.MaxValue);
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings
+            {
+                LatencyCompensationMs = 220,
+                GcdQueueWindowMs = 300,
+                OptimizeGcdOffset = true,
+                GcdOffsetMs = 40,
+                IgnoreAbilityServerAck = true
+            }
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            actions, auras, CombatRoutineServiceStubs.Client(), world, config, plugins,
+            new EncounterTimelineLoader(), null, new WorldProbe(config, actions, auras));
+        service.IsEnabled = true;
+
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(220L, service.Snapshot.Window.EstimatedLatencyMs);
+        Assert.Equal(40L, service.Snapshot.Window.GcdQueueOpenMs);
+        Assert.True(service.Snapshot.Window.CanSubmitGcd);
+
+        config.CombatRoutine.GcdOffsetMs = 5;
+        world.Advance(16);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(21L, service.Snapshot.Window.GcdQueueOpenMs); // 5ms 提前量 + 16ms 帧间隔
+        Assert.Equal(16f, service.OverviewState.FrameIntervalMs);
+        Assert.False(service.Snapshot.Window.CanSubmitGcd);
+
+        config.CombatRoutine.OptimizeGcdOffset = false;
+        world.Advance(16);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(300L, service.Snapshot.Window.GcdQueueOpenMs);
+        Assert.Equal(0f, service.OverviewState.FrameIntervalMs);
+        Assert.True(service.Snapshot.Window.CanSubmitGcd);
+    }
 }

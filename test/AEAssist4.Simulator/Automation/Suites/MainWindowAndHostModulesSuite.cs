@@ -16,7 +16,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
 
     public void Run(UiTestSession session)
     {
-        session.ArrangeWindow(MainWin, 40f, 40f, 920f, 620f);
+        session.ArrangeWindow(MainWin, 40f, 40f, 920f, 840f);
         session.StepFrame(2);
 
         session.RecordStep("Upgrade shows only new releases once; manual history includes older versions", () =>
@@ -51,6 +51,45 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-quick-actions").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##home-query-waymark-peers").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-system-health").ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Card, idContains: "home-latency-compensation").ExpectVisible();
+
+            // 首页延迟补偿卡片：控件改值落盘、总预留/生效窗口文本出现，恢复默认后清空并隐藏提前量。
+            var cr = session.Configuration.CombatRoutine;
+            var latencySlider = session.Locate(MainWin, UiWidgetRole.SliderInt,
+                label: App.Loc("combat.policy_latency_compensation_ms")); // 网络延迟补偿（ms）
+            latencySlider.SetSlider("150");
+            Require(cr.LatencyCompensationMs == 150, "LatencyCompensationMs should persist 150");
+            var reservePrefix = App.Loc("combat.policy_latency_total_reserve").Split('{')[0];
+            session.Locate(MainWin, UiWidgetRole.Text, labelContains: reservePrefix).ExpectVisible();
+            var suggestedPrefix = App.Loc("combat.policy_latency_suggested").Split('~')[0];
+            session.Locate(MainWin, UiWidgetRole.Text, labelContains: suggestedPrefix).ExpectVisible();
+
+            var optimizeCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox,
+                label: App.Loc("combat.policy_optimize_gcd_offset")); // 优化 GCD 偏移
+            optimizeCheckbox.ExpectChecked(false);
+            optimizeCheckbox.Click();
+            optimizeCheckbox.ExpectChecked(true);
+            Require(cr.OptimizeGcdOffset, "OptimizeGcdOffset should be enabled after clicking");
+
+            session.Locate(MainWin, UiWidgetRole.SliderInt,
+                label: App.Loc("combat.policy_gcd_offset_ms")).SetSlider("20"); // GCD 提前量（ms）
+            Require(cr.GcdOffsetMs == 20, "GcdOffsetMs should persist 20");
+
+            session.Locate(MainWin, UiWidgetRole.Checkbox,
+                label: App.Loc("combat.policy_ignore_ability_ack")).Click(); // 能力技不等服务器确认
+            Require(cr.IgnoreAbilityServerAck, "IgnoreAbilityServerAck should be enabled after clicking");
+
+            var effectivePrefix = App.Loc("combat.policy_latency_effective_optimized").Split('{')[0];
+            session.Locate(MainWin, UiWidgetRole.Text, labelContains: effectivePrefix).ExpectVisible();
+            session.Locate(MainWin, UiWidgetRole.Button,
+                label: App.Loc("combat.policy_latency_reset")).Click(); // 恢复延迟补偿默认值
+            Require(cr.LatencyCompensationMs is null && cr.GcdQueueWindowMs is null
+                && !cr.OptimizeGcdOffset && cr.GcdOffsetMs is null && !cr.IgnoreAbilityServerAck,
+                "Latency reset should clear all five latency settings");
+            session.StepFrame(1);
+            session.Locate(MainWin, UiWidgetRole.SliderInt,
+                label: App.Loc("combat.policy_gcd_offset_ms")).ExpectCount(0);
+
             var attack = session.Locate(MainWin, UiWidgetRole.PillToggle, idContains: "##proactive-attack");
             var before = session.CombatRoutine.IsProactiveAttackEnabled;
             attack.ExpectChecked(before);

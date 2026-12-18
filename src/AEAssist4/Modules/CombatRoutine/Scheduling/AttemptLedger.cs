@@ -48,6 +48,7 @@ internal sealed class AttemptLedger
     private readonly Action<string>? _log;
     private readonly Action<uint>? _externalLog;
     private readonly int _historyCapacity;
+    private ActionEffectLatencySampler _actionEffectLatency;
     private long _attemptSequence;
     private long _submitted;
     private long _historySequence;
@@ -77,6 +78,8 @@ internal sealed class AttemptLedger
 
     public int Capacity { get; }
     public IReadOnlyList<ActionAttempt> Attempts => _attempts;
+    // 最近确认的能力技 ActionEffect 回包延迟中位数（ms）；仅用于设置面板的延迟建议。
+    public long? SuggestedLatencyMs => _actionEffectLatency.MedianMs;
 
     public bool HasSubmittedAction(uint actualId)
     {
@@ -111,7 +114,8 @@ internal sealed class AttemptLedger
     }
 
     // 存在等待服务器 ActionEffect 的在途动作（oGCD 自提交起，GCD 自客户端分发确认起，最多阻塞 maxBarrierMs）。
-    public bool HasPendingServerAck(long epoch, long nowMs, long maxBarrierMs)
+    // ignoreOgcd 为真时能力技仍等待确认记账，但不再参与栅栏阻塞。
+    public bool HasPendingServerAck(long epoch, long nowMs, long maxBarrierMs, bool ignoreOgcd = false)
     {
         for (var index = 0; index < _attempts.Count; index++)
         {
@@ -121,6 +125,8 @@ internal sealed class AttemptLedger
                 || attempt.ConfirmPolicy != ConfirmPolicy.AwaitServer
                 || attempt.ExpectedCastTimeMs > 0
                 || attempt.ActionKind is not (ActionKind.Gcd or ActionKind.Ogcd))
+                continue;
+            if (ignoreOgcd && attempt.ActionKind == ActionKind.Ogcd)
                 continue;
 
             if (attempt.Lane == ActionLane.Gcd && !attempt.IsLocallyDispatched)
@@ -216,6 +222,12 @@ internal sealed class AttemptLedger
                 continue;
             }
 
+            var confirmedAttempt = _attempts[index];
+            if (confirmedAttempt.ActionKind == ActionKind.Ogcd
+                && confirmedAttempt.ConfirmPolicy == ConfirmPolicy.AwaitServer)
+            {
+                _actionEffectLatency.Observe(batch.WindowEndMs - confirmedAttempt.SubmittedAtMs);
+            }
             Transition(
                 index,
                 ActionAttemptState.Confirmed,

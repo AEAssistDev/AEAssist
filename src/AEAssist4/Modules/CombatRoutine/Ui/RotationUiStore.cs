@@ -567,7 +567,7 @@ private void ApplyRecoveredValues()
     // 内部结构：宿主偏好的默认值与校验。
     private static class Defaults
     {
-        public static Dictionary<HostPreferenceKey, SettingValue> Preferences() => new() { [HostPreferenceKey.WeaveSafetyMarginMs] = SettingValue.FromFiniteDouble(100), [HostPreferenceKey.TargetSwitchDelayMs] = SettingValue.FromFiniteDouble(150), [HostPreferenceKey.AllowMovementActions] = SettingValue.FromBool(true) };
-        public static bool Validate(HostPreferenceKey key, SettingValue value, out SettingValue normalized) { normalized = value; if (key == HostPreferenceKey.AllowMovementActions) return value.Kind == SettingValueKind.Bool; if (value.Kind != SettingValueKind.FiniteDouble) return false; normalized = SettingValue.FromFiniteDouble(Math.Clamp(value.Number, 0, key == HostPreferenceKey.WeaveSafetyMarginMs ? 500 : 1000)); return true; }
+        public static Dictionary<HostPreferenceKey, SettingValue> Preferences() => new() { [HostPreferenceKey.WeaveSafetyMarginMs] = SettingValue.FromFiniteDouble(CombatLatencyConstants.DefaultWeaveSafetyMarginMs), [HostPreferenceKey.TargetSwitchDelayMs] = SettingValue.FromFiniteDouble(150), [HostPreferenceKey.AllowMovementActions] = SettingValue.FromBool(true) };
+        public static bool Validate(HostPreferenceKey key, SettingValue value, out SettingValue normalized) { normalized = value; if (key == HostPreferenceKey.AllowMovementActions) return value.Kind == SettingValueKind.Bool; if (value.Kind != SettingValueKind.FiniteDouble) return false; normalized = SettingValue.FromFiniteDouble(Math.Clamp(value.Number, CombatLatencyConstants.MinimumWeaveSafetyMarginMs, key == HostPreferenceKey.WeaveSafetyMarginMs ? CombatLatencyConstants.MaximumWeaveSafetyMarginMs : 1000)); return true; }
     }
 }

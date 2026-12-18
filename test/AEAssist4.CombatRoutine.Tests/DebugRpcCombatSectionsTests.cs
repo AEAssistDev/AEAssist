@@ -54,7 +54,17 @@ public sealed class DebugRpcCombatSectionsTests
         using var rotation = new ScriptedRotation([new("spell", ResolverLane.Gcd)], [ResolverResult.Execute(cast)]);
         SchedulerScaffold.WithFrame(frame => scheduler.ExecuteFrame(
             frame with { ActionStates = new[] { SchedulerScaffold.ItemState(cast.ActionKey, 0) with { CastTimeMs = 1500 } } },
-            SchedulerScaffold.State(100, gcd: 0) with { MaxCastTimeMs = 500, TankBusterAtMs = 1500, KnockbackAtMs = 2500 },
+            SchedulerScaffold.State(100, gcd: 0) with
+            {
+                MaxCastTimeMs = 500,
+                TankBusterAtMs = 1500,
+                KnockbackAtMs = 2500,
+                FrameIntervalMs = 16f,
+                GcdQueueWindowMs = 300f,
+                OptimizeGcdOffset = true,
+                GcdOffsetMs = 20f,
+                IgnoreOgcdAckBarrier = true
+            },
             new Host(), rotation, true, false));
 
         var projector = new DebugProjector([Provider(scheduler)]);
@@ -66,6 +76,11 @@ public sealed class DebugRpcCombatSectionsTests
         Assert.Equal(2500L, projector.Query("state.bossMod.knockbackAtMs").Node!.GetValue<long>());
         Assert.False(projector.Query("state.actionsSuppressed").Node!.GetValue<bool>());
         Assert.Equal((byte)0, projector.Query("state.desiredPositional").Node!.GetValue<byte>());
+        Assert.Equal(16f, projector.Query("state.frameIntervalMs").Node!.GetValue<float>());
+        Assert.Equal(300f, projector.Query("state.gcdQueueWindowMs").Node!.GetValue<float>());
+        Assert.True(projector.Query("state.optimizeGcdOffset").Node!.GetValue<bool>());
+        Assert.Equal(20f, projector.Query("state.gcdOffsetMs").Node!.GetValue<float>());
+        Assert.True(projector.Query("state.ignoreOgcdAckBarrier").Node!.GetValue<bool>());
         Assert.Equal("BossModCastTimeLimit", projector.Query("verdicts.lastCastBlock.reason").Node!.GetValue<string>());
         Assert.Equal(1500L, projector.Query("verdicts.lastCastBlock.castTimeMs").Node!.GetValue<long>());
     }

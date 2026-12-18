@@ -12,6 +12,13 @@ public sealed class CombatRoutineSettings
     internal const int MaximumLucidDreamingMpThresholdPercent = 100;
     internal const int DefaultCastSettleHoldMs = 500;
     internal const int MaximumCastSettleHoldMs = 2_000;
+    internal const int DefaultLatencyCompensationMs = CombatLatencyConstants.DefaultLatencyCompensationMs;
+    internal const int MaximumLatencyCompensationMs = CombatLatencyConstants.MaximumLatencyCompensationMs;
+    internal const int DefaultGcdQueueWindowMs = CombatLatencyConstants.DefaultGcdQueueWindowMs;
+    internal const int MinimumGcdQueueWindowMs = CombatLatencyConstants.MinimumGcdQueueWindowMs;
+    internal const int MaximumGcdQueueWindowMs = CombatLatencyConstants.MaximumGcdQueueWindowMs;
+    internal const int DefaultGcdOffsetMs = CombatLatencyConstants.DefaultGcdOffsetMs;
+    internal const int MaximumGcdOffsetMs = CombatLatencyConstants.MaximumGcdOffsetMs;
     internal const float DefaultBossModRaidwideLeadSeconds = 3.0f;
     internal const float DefaultBossModTankbusterLeadSeconds = 4.5f;
     internal const float DefaultBossModKnockbackLeadSeconds = 3.0f;
@@ -26,6 +33,16 @@ public sealed class CombatRoutineSettings
     public bool VerboseLog { get; set; }
     // 宿主插槽策略：允许常规决策占第三插（plan 里明确声明要第三插的步骤不受这个开关限制）。
     public bool AllowTripleWeave { get; set; }
+    // 调度窗口与 ACR 延迟估算使用的网络延迟（ms）；未设置时使用默认值 80。
+    public int? LatencyCompensationMs { get; set; }
+    // 下一发 GCD 提前进入排队窗口的时长（ms）；未设置时使用默认值 500。
+    public int? GcdQueueWindowMs { get; set; }
+    // 开启后只在 GCD 结束前极短时间内提交下一发 GCD，代替整个排队窗口。
+    public bool OptimizeGcdOffset { get; set; }
+    // 优化 GCD 偏移开启时，GCD 剩余多少毫秒才提交下一发；未设置时使用默认值 10。
+    public int? GcdOffsetMs { get; set; }
+    // 能力技不等服务器回包栅栏：仍记录确认结果，但不阻塞后续动作。
+    public bool IgnoreAbilityServerAck { get; set; }
     // 将 PvE 战斗中手动按下的热栏技能交给 ACR 调度。
     public bool QueueManualActions { get; set; }
     // 是否启用 BossModReborn 实时联动（走位停手、减伤与防击退预测、位移安全与凝视保护）。
@@ -108,6 +125,12 @@ public sealed class CombatRoutineSettings
         LucidDreamingMpThresholdPercent ?? DefaultLucidDreamingMpThresholdPercent, 0, MaximumLucidDreamingMpThresholdPercent);
     internal int EffectiveCastSettleHoldMs => Math.Clamp(
         CastSettleHoldMs ?? DefaultCastSettleHoldMs, 0, MaximumCastSettleHoldMs);
+    internal int EffectiveLatencyCompensationMs => Math.Clamp(
+        LatencyCompensationMs ?? DefaultLatencyCompensationMs, 0, MaximumLatencyCompensationMs);
+    internal int EffectiveGcdQueueWindowMs => Math.Clamp(
+        GcdQueueWindowMs ?? DefaultGcdQueueWindowMs, MinimumGcdQueueWindowMs, MaximumGcdQueueWindowMs);
+    internal int EffectiveGcdOffsetMs => Math.Clamp(
+        GcdOffsetMs ?? DefaultGcdOffsetMs, CombatLatencyConstants.MinimumGcdOffsetMs, MaximumGcdOffsetMs);
     internal float EffectiveBossModRaidwideLeadSeconds => ClampBossModLead(
         BossModRaidwideLeadSeconds, DefaultBossModRaidwideLeadSeconds);
     internal float EffectiveBossModTankbusterLeadSeconds => ClampBossModLead(

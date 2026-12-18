@@ -32,6 +32,15 @@ public sealed partial class SimulatedCombatWorld
     /// </summary>
     public const long QueueWindowMs = (long)CombatScheduler.ActionQueueWindowMs;
 
+    /// <summary>
+    /// 原生 <c>CanQueueGcd</c> 的 GCD 预入队前瞻（ms），默认对齐 <c>MemApiAction.GcdQueueLeadMs</c> 的 450ms；
+    /// 与 <see cref="QueueWindowMs"/>（UseAction 的 500ms 排队窗口）是两个口径，测试可通过属性单独覆盖。
+    /// </summary>
+    public const float DefaultGcdQueueLeadMs = 450f;
+
+    /// <summary>当前模拟世界生效的 GCD 预入队前瞻（ms）。</summary>
+    public float GcdQueueLeadMs { get; set; } = DefaultGcdQueueLeadMs;
+
     /// <summary>当前排队的动作是否属于 GCD 类别。</summary>
     public bool HasQueuedGcd => _hasQueuedAction && _queuedAction.SpecKind == SimulatedActionKind.Gcd;
 

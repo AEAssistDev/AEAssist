@@ -198,10 +198,10 @@ public sealed partial class CombatSchedulerTests
     public void WindowsRespectQueueCastingAnimationLockAndReservations()
     {
         var scheduler = new CombatScheduler();
-        // GCD 排队窗口（≤500ms）内只有 GCD lane：锁预算 + 延迟 + 余量放不下一个 oGCD。
-        Assert.False(scheduler.CalculateWindow(State(100, gcd: 501)).CanSubmitGcd);
-        Assert.False(scheduler.CalculateWindow(State(100, gcd: 501)).CanSubmitOgcd);
-        Assert.True(scheduler.CalculateWindow(State(100, gcd: 500)).CanSubmitGcd);
+        // GCD 排队窗口（≤450ms）内只有 GCD lane：锁预算 + 延迟 + 余量放不下一个 oGCD。
+        Assert.False(scheduler.CalculateWindow(State(100, gcd: 451)).CanSubmitGcd);
+        Assert.False(scheduler.CalculateWindow(State(100, gcd: 451)).CanSubmitOgcd);
+        Assert.True(scheduler.CalculateWindow(State(100, gcd: 450)).CanSubmitGcd);
         Assert.False(scheduler.CalculateWindow(State(100, animationLock: 1)).CanSubmitOgcd);
         var casting = scheduler.CalculateWindow(State(100, gcd: 0, casting: true));
         Assert.False(casting.CanSubmitGcd);
@@ -212,6 +212,68 @@ public sealed partial class CombatSchedulerTests
         Assert.Equal(1, reserved.SubmittedReservations);
         Assert.Equal(0, reserved.RemainingWeaveCapacity);
         Assert.False(reserved.CanSubmitOgcd);
+    }
+
+    [Fact]
+    public void GcdQueueWindowAndOptimizedOffsetControlWhenTheNextGcdOpens()
+    {
+        var scheduler = new CombatScheduler();
+
+        var defaultWindow = scheduler.CalculateWindow(State(100, gcd: 400));
+        Assert.Equal(450L, defaultWindow.GcdQueueOpenMs);
+        Assert.True(defaultWindow.CanSubmitGcd);
+
+        var shortened = scheduler.CalculateWindow(State(100, gcd: 301) with { GcdQueueWindowMs = 300 });
+        Assert.Equal(300L, shortened.GcdQueueOpenMs);
+        Assert.False(shortened.CanSubmitGcd);
+        Assert.True(scheduler.CalculateWindow(State(100, gcd: 300) with { GcdQueueWindowMs = 300 }).CanSubmitGcd);
+
+        var optimized = State(100, gcd: 41) with
+        {
+            GcdQueueWindowMs = 300,
+            OptimizeGcdOffset = true,
+            GcdOffsetMs = 40
+        };
+        var optimizedClosed = scheduler.CalculateWindow(optimized);
+        Assert.Equal(40L, optimizedClosed.GcdQueueOpenMs);
+        Assert.False(optimizedClosed.CanSubmitGcd);
+        Assert.True(scheduler.CalculateWindow(optimized with { GcdRemainingMs = 40 }).CanSubmitGcd);
+
+        // 当前帧间隔会补进提前量，避免 10ms 级阈值被一帧采样直接跳过。
+        var frameAdjusted = optimized with { GcdRemainingMs = 57, FrameIntervalMs = 16 };
+        var frameAdjustedWindow = scheduler.CalculateWindow(frameAdjusted);
+        Assert.Equal(56L, frameAdjustedWindow.GcdQueueOpenMs);
+        Assert.False(frameAdjustedWindow.CanSubmitGcd);
+        Assert.True(scheduler.CalculateWindow(frameAdjusted with { GcdRemainingMs = 56 }).CanSubmitGcd);
+
+        // 排队窗口比优化偏移更窄时，以排队窗口为准，优化不能反而放宽窗口。
+        var capped = scheduler.CalculateWindow(optimized with { GcdQueueWindowMs = 30, FrameIntervalMs = 16 });
+        Assert.Equal(30L, capped.GcdQueueOpenMs);
+        Assert.False(capped.CanSubmitGcd);
+        Assert.True(scheduler.CalculateWindow(optimized with { GcdRemainingMs = 0, GcdOffsetMs = 0 }).CanSubmitGcd);
+    }
+
+    [Fact]
+    public void ConfiguredLatencyCompensationFeedsWeaveCapacityAndEstimatedLatency()
+    {
+        var scheduler = new CombatScheduler();
+
+        var lowLatency = scheduler.CalculateWindow(State(100, gcd: 900) with
+        {
+            LatencyMs = 80,
+            SafetyMarginMs = 100
+        });
+        Assert.Equal(1, lowLatency.WeavesThatFit);
+        Assert.Equal(80L, lowLatency.EstimatedLatencyMs);
+
+        var highLatency = scheduler.CalculateWindow(State(100, gcd: 900) with
+        {
+            LatencyMs = 250,
+            SafetyMarginMs = 100
+        });
+        Assert.Equal(0, highLatency.WeavesThatFit);
+        Assert.Equal(250L, highLatency.EstimatedLatencyMs);
+        Assert.False(highLatency.CanSubmitOgcd);
     }
 
     // 未结算的 GCD 预留仅约束当前周期；GCD 周期翻页即代表上一发已打出，新周期必须打开 GCD lane。
@@ -254,8 +316,8 @@ public sealed partial class CombatSchedulerTests
     {
         var scheduler = new CombatScheduler();
         var rotation = new ScriptedRotation([new("resolver", ResolverLane.Gcd)], [ResolverResult.Execute(Intent(10, ActionLane.Gcd))]);
-        // 排队窗口末尾提交（复唱还剩 500ms）。
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 500, cycle: 1), new Host(), rotation, true, false));
+        // 排队窗口末尾提交（复唱还剩 450ms）。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 450, cycle: 1), new Host(), rotation, true, false));
         Assert.Equal(ActionAttemptState.Submitted, scheduler.Attempts[0].State);
 
         // 复唱一路走到底：全程都挡住，哪怕已经超过了宽限时长。
@@ -353,8 +415,8 @@ public sealed partial class CombatSchedulerTests
         var rotation = new PlanAndResolverRotation(
             [PlanStepResult.Execute(Intent(10, weave: weave))],
             [ResolverResult.Execute(Intent(30, ActionLane.Gcd))]);
-        // GCD 已进排队窗口（500ms）：GCD lane 开、插槽容量 0，plan 的 oGCD 必被提交门挡回。
-        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 500, duration: 2_500), new Host(), rotation, true, false));
+        // GCD 已进排队窗口（450ms）：GCD lane 开、插槽容量 0，plan 的 oGCD 必被提交门挡回。
+        WithFrame(frame => scheduler.ExecuteFrame(frame, State(100, gcd: 450, duration: 2_500), new Host(), rotation, true, false));
 
         Assert.Single(scheduler.Attempts);
         Assert.Equal(30u, scheduler.Attempts[0].ActualId);
@@ -409,8 +471,8 @@ public sealed partial class CombatSchedulerTests
     public void GcdQueueBandAndOgcdLaneDoNotOverlap()
     {
         var scheduler = new CombatScheduler();
-        // 排队段（≤500）只有 GCD；锁预算迟边界以下 oGCD 关闭；两 lane 无重叠区间。
-        var queue = scheduler.CalculateWindow(State(100, gcd: 500));
+        // 排队段（≤450）只有 GCD；锁预算迟边界以下 oGCD 关闭；两 lane 无重叠区间。
+        var queue = scheduler.CalculateWindow(State(100, gcd: 450));
         Assert.True(queue.CanSubmitGcd);
         Assert.False(queue.CanSubmitOgcd);
         var gap = scheduler.CalculateWindow(State(100, gcd: 600));

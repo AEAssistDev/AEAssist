@@ -90,6 +90,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private uint _pendingHostCancelActionId;
     private uint _suppressedCastNotifiedActionId;
     private long _externalNoCastingUntilMs = long.MinValue;
+    // 优化 GCD 偏移的平滑帧间隔采样器；过图或切换运行会话时自动复位。
+    private FrameIntervalSampler _frameIntervals;
     private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _burstScope;
     private bool _burstObservedInCombat;
     private uint? _noCastingStatusId;
@@ -373,7 +375,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IsStopped,
         _noCastingStatusId,
         _execution.LastFault,
-        _execution.LastSubmitFailure);
+        _execution.LastSubmitFailure,
+        _execution.LastHostState.FrameIntervalMs,
+        _execution.SuggestedLatencyMs);
 
     internal bool IsServerActionEffectAvailable =>
         (_eventCapture?.IsActionEffectHookActive ?? false)
@@ -567,6 +571,19 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
         var gcdRemainingMs = _actions.GetRemainingGCDMs();
         var gcdDurationMs = _actions.GetGCDDurationMs();
+        var optimizeGcdOffset = _configuration.CombatRoutine.OptimizeGcdOffset;
+        var frameIntervalMs = 0f;
+        if (optimizeGcdOffset)
+        {
+            frameIntervalMs = _frameIntervals.Observe(
+                frame.Header.SampledAtMs,
+                frame.Header.RuntimeSessionId,
+                frame.Header.TerritoryId);
+        }
+        else
+        {
+            _frameIntervals.Reset();
+        }
         var state = new ExecutionHostState(
             frame.Header.SampledAtMs,
             frame.Player.ObjectId,
@@ -574,6 +591,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             gcdDurationMs,
             _actions.AnimationLock,
             isAnyCasting,
+            LatencyMs: _configuration.CombatRoutine.EffectiveLatencyCompensationMs,
             SafetyMarginMs: ReadWeaveSafetyMarginMs(),
             GcdCycle: _gcdCycles.Advance(frame.Header.SampledAtMs, gcdRemainingMs, gcdDurationMs),
             AllowTripleWeave: _configuration.CombatRoutine.AllowTripleWeave)
@@ -590,7 +608,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ManualActionsEnabled = CanCaptureManualActions,
             CleansePartyMask = bossMod.ShouldCleanseMask,
             TankBusterPlayersMask = bossMod.TankBusterPlayersMask,
-            SuppressTargetFacingActions = bossMod.SuppressTargetFacingActions
+            SuppressTargetFacingActions = bossMod.SuppressTargetFacingActions,
+            GcdQueueWindowMs = _configuration.CombatRoutine.EffectiveGcdQueueWindowMs,
+            OptimizeGcdOffset = optimizeGcdOffset,
+            GcdOffsetMs = _configuration.CombatRoutine.EffectiveGcdOffsetMs,
+            IgnoreOgcdAckBarrier = _configuration.CombatRoutine.IgnoreAbilityServerAck,
+            FrameIntervalMs = frameIntervalMs
         };
         if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
@@ -702,8 +725,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     {
         var read = _rotationUi?.Current?.ReadPreference(HostPreferenceKey.WeaveSafetyMarginMs, SettingValueKind.FiniteDouble);
         return read is { Kind: HostPreferenceReadKind.Found } found && double.IsFinite(found.Value.Number)
-            ? (float)Math.Clamp(found.Value.Number, 0d, 500d)
-            : 100f;
+            ? (float)Math.Clamp(found.Value.Number,
+                CombatLatencyConstants.MinimumWeaveSafetyMarginMs,
+                CombatLatencyConstants.MaximumWeaveSafetyMarginMs)
+            : CombatLatencyConstants.DefaultWeaveSafetyMarginMs;
     }
 
     internal static NoCastingStatusEvaluation EvaluateNoCastingStatus(in CombatFrame frame, NoCastingStatusTable? rules)

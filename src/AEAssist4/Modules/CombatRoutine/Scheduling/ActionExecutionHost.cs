@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Config;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
@@ -61,6 +62,16 @@ public readonly record struct ExecutionHostState(
     internal ulong TankBusterPlayersMask { get; init; }
     // BMR ForbiddenDirectionsNextActivation 临近时阻止面向目标的敌对技能提交（规避凝视判定）。
     internal bool SuppressTargetFacingActions { get; init; }
+    // GCD 排队窗口上限（ms）；未启用优化偏移时，GCD 剩余进入该窗口即可提交下一发。
+    internal float GcdQueueWindowMs { get; init; } = CombatLatencyConstants.DefaultGcdQueueWindowMs;
+    // 是否启用优化 GCD 偏移：只在 GCD 剩余不超过偏移量时提交下一发。
+    internal bool OptimizeGcdOffset { get; init; }
+    // 优化 GCD 偏移的提前量（ms）。
+    internal float GcdOffsetMs { get; init; } = CombatLatencyConstants.DefaultGcdOffsetMs;
+    // 能力技不等服务器确认栅栏：仍记录服务端回包，但不阻塞后续 GCD/能力技。
+    internal bool IgnoreOgcdAckBarrier { get; init; }
+    // 当前调度帧与上一帧的间隔（ms）；优化 GCD 偏移时补进提前量，避免帧采样跳过整个阈值窗口。
+    internal float FrameIntervalMs { get; init; }
 }
 
 // 目标锁定/验证后的提交单元（错误码 + 实际动作 id + 已解析目标）。

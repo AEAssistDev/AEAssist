@@ -13,6 +13,39 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class ServerConfirmationBarrierTests
 {
     [Fact]
+    public void SuggestedLatencyUsesOgcdActionEffectRoundTripMedian()
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 16, historyCapacity: 32);
+        ledger.Add(new ActionAttempt(
+            new AttemptId(1, 1),
+            ActorId: 7,
+            new ActionCatalogKey("test.ogcd"),
+            ActionKind.Ogcd,
+            ActualId: 10,
+            ActionLane.Ogcd,
+            TargetObjectId: 7,
+            SubmittedAfterEventSequence: 0,
+            DeadlineMs: 2_000,
+            State: ActionAttemptState.Submitted,
+            GcdCycle: 1,
+            Source: "test")
+        {
+            SubmittedAtMs = 100
+        }, AttemptSequenceBoundaries.FromFallback(0));
+
+        var batch = new CombatEventBatch(
+            WindowStartMs: 0,
+            WindowEndMs: 250,
+            new(EventLossKind.Complete, null),
+            new[] { new CombatEvent(CombatEventKind.ActionEffect, 7, 10, 250, SourceOrdinal: 1, SourceSequence: 1) });
+
+        ledger.Correlate(batch, epoch: 1, (_, _, _) => { });
+
+        Assert.Equal(ActionAttemptState.Confirmed, ledger.Attempts[0].State);
+        Assert.Equal(150L, ledger.SuggestedLatencyMs);
+    }
+
+    [Fact]
     public void CrossOrdinalSourceSequenceBoundariesDoNotMaskOtherOrdinals()
     {
         var ledger = new AttemptLedger(attemptCapacity: 16, historyCapacity: 32);
@@ -102,6 +135,53 @@ public sealed class ServerConfirmationBarrierTests
         Assert.Equal(ActionAttemptState.Confirmed, scheduler.Attempts[0].State);
         Assert.Contains(scheduler.LastFrame.ExecutionHistory.Entries.ToArray(),
             e => e.ActualId == longGcdId && e.State == ExecutionHistoryState.Confirmed && e.Evidence == ExecutionEvidenceKind.ActionEffect);
+    }
+
+    [Fact]
+    public void IgnoreOgcdAckBarrierSkipsAbilitiesButKeepsLocallyDispatchedGcdBarrier()
+    {
+        var ogcdLedger = new AttemptLedger(attemptCapacity: 16, historyCapacity: 32);
+        ogcdLedger.Add(new ActionAttempt(
+            new AttemptId(1, 1),
+            ActorId: 7,
+            new ActionCatalogKey("test.ogcd"),
+            ActionKind.Ogcd,
+            ActualId: 10,
+            ActionLane.Ogcd,
+            TargetObjectId: 7,
+            SubmittedAfterEventSequence: 0,
+            DeadlineMs: 2_000,
+            State: ActionAttemptState.Submitted,
+            GcdCycle: 1,
+            Source: "test")
+        {
+            SubmittedAtMs = 100
+        });
+
+        Assert.True(ogcdLedger.HasPendingServerAck(epoch: 1, nowMs: 150, maxBarrierMs: 1_000));
+        Assert.False(ogcdLedger.HasPendingServerAck(epoch: 1, nowMs: 150, maxBarrierMs: 1_000, ignoreOgcd: true));
+
+        var gcdLedger = new AttemptLedger(attemptCapacity: 16, historyCapacity: 32);
+        gcdLedger.Add(new ActionAttempt(
+            new AttemptId(1, 1),
+            ActorId: 7,
+            new ActionCatalogKey("test.gcd"),
+            ActionKind.Gcd,
+            ActualId: 11,
+            ActionLane.Gcd,
+            TargetObjectId: 7,
+            SubmittedAfterEventSequence: 0,
+            DeadlineMs: 2_000,
+            State: ActionAttemptState.Submitted,
+            GcdCycle: 1,
+            Source: "test")
+        {
+            SubmittedAtMs = 100,
+            IsLocallyDispatched = true,
+            LocallyDispatchedAtMs = 140
+        });
+
+        Assert.True(gcdLedger.HasPendingServerAck(epoch: 1, nowMs: 200, maxBarrierMs: 1_000, ignoreOgcd: true));
     }
 
     [Fact]

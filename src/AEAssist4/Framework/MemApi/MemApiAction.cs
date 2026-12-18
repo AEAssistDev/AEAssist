@@ -151,7 +151,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     }
 
     // 留一点余量给游戏的约半秒排队窗；技能自己的复唱也必须能随本次 GCD 一起转好。
-    private const float GcdQueueLeadMs = 450;
+    private const float GcdQueueLeadMs = CombatLatencyConstants.NativeGcdQueueLeadMs;
 
     public unsafe bool CanQueueGcd(uint spellId, float cooldownRemainingMs, ulong targetObjectId = 0xE000_0000)
     {

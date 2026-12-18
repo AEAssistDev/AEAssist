@@ -93,8 +93,9 @@ Forced 请求、High 请求、宿主 utility、`OnUpdate` 与 timeline 不受战
 
 ### 执行窗口（`ExecutionWindow`）
 
-- **时间推导插槽容量**：每插消耗 `WeaveLockBudgetMs`（600 ms），`WeavesThatFit = ⌊(GcdRemaining − AnimationLock − Latency − SafetyMargin) / WeaveLockBudgetMs⌋`，并由宿主策略上限封顶。
-- **不与 GCD 排队重叠**：GCD 剩余进入排队窗口（`ActionQueueWindowMs = 500ms`）后关闭 oGCD 队列（`CanSubmitOgcd == false`）。
+- **时间推导插槽容量**：每插消耗 `WeaveLockBudgetMs`（600 ms），`WeavesThatFit = ⌊(GcdRemaining − AnimationLock − Latency − SafetyMargin) / WeaveLockBudgetMs⌋`，并由宿主策略上限封顶。`Latency` 由宿主「网络延迟补偿」（默认 80 ms）配置，`SafetyMargin` 由 ACR 插槽安全余量偏好提供。
+- **不与 GCD 排队重叠**：GCD 剩余进入排队窗口（宿主设置默认 450 ms、可调 50–450 ms，与原生 `CanQueueGcd` 的 450 ms 前瞻一致；调度器 / 模拟世界的原始上限 `ActionQueueWindowMs` 仍为 500 ms）后关闭 oGCD 队列（`CanSubmitOgcd == false`）。开启「优化 GCD 偏移」后排队窗口进一步收缩为 `min(排队窗口, GCD 提前量 + 平滑帧间隔)`（提前量 0–50 ms，默认 10 ms；平滑帧间隔取最近 5 个有效帧间隔的中位数、忽略超过 100 ms 的单帧卡顿，运行会话或区域变化时复位，对齐 AE3 的 runInterval 思路），`ExecutionWindow.GcdQueueOpenMs` 始终报告本帧实际生效的窗口。`CanSubmitGcd` 与 plan 关闸释放共用该窗口。
+- **能力技确认栅栏**：默认普通能力技与已本地分发的 GCD 会等待服务器 `ActionEffect` 回包，最多阻塞后续动作 1 秒；宿主设置「能力技不等服务器确认」开启后，能力技仍记录回包与结算，但不再参与该栅栏阻塞。
 - **插槽时机（`WeaveTiming`）**：`Asap`（有位即放）与 `SecondHalf`（`GcdRemaining ≤ (GcdDuration − 后摇估计) / 2` 后开启；进入后半段后后续插槽按 `Asap` 处理）。
 - **第三插**：常规决策受 `CombatRoutineSettings.AllowTripleWeave`（默认关闭）封顶；plan 连续声明的 oGCD 步骤不受此开关限制，只要物理时间容得下即放行。
 - **周期校准**：`GcdCycle` 由宿主检测 GCD 结束时刻跳变递增，自动归位周期计数；plan 的 GCD 步骤携带 `HoldGcdCycle` 时关闭本周期剩余窗口直至进入排队窗或周期翻页。

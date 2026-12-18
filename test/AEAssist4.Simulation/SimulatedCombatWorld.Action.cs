@@ -16,8 +16,7 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>读条完成后的动作硬直（毫秒，俗称读条税）。</summary>
     public const float PostCastAnimationLockMs = 100f;
 
-    // 对齐 `MemApiAction.GcdQueueLeadMs`：仅在当前 GCD 剩余处于队列前瞻窗内时接受预入队。
-    private const float GcdQueueLeadMs = 450f;
+    // CanQueueGcd 的原生前瞻窗见 SimulatedCombatWorld.Queue.cs 的 GcdQueueLeadMs（默认 450ms，可覆盖）。
 
     private readonly record struct ActiveCastState(
         uint ActionId,
@@ -48,14 +47,14 @@ public sealed partial class SimulatedCombatWorld
     {
         if (_sourceLost || IsPlayerActionLocked || _animationLockMs > 0f || _castingActionId != 0 || _hasQueuedAction)
             return false;
-        if (!(cooldownRemainingMs is >= 0f and <= GcdQueueLeadMs))
+        if (cooldownRemainingMs < 0f || cooldownRemainingMs > GcdQueueLeadMs)
             return false;
         if (!TryFindSpec(spellId, out var spec) || spec.Kind != SimulatedActionKind.Gcd)
             return false;
 
         var readyInMs = RecastReadyInMs(spec);
         var gcdRemaining = GetRemainingGCDMs();
-        if (!(gcdRemaining is > 0f and <= GcdQueueLeadMs)
+        if (gcdRemaining <= 0f || gcdRemaining > GcdQueueLeadMs
             || readyInMs > gcdRemaining + 1f
             || cooldownRemainingMs > gcdRemaining + 1f)
             return false;
@@ -559,4 +558,3 @@ public sealed partial class SimulatedCombatWorld
         EmitFrameEvent(CombatEventKind.ActionEffect, _player.ObjectId, actionId, statusTarget);
     }
 }
-

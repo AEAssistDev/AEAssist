@@ -161,6 +161,11 @@ internal sealed class CombatRoutineDebugStateProvider(ICombatRoutineService serv
         target["latencyMs"] = state.LatencyMs;
         target["safetyMarginMs"] = state.SafetyMarginMs;
         target["weaveLockBudgetMs"] = state.WeaveLockBudgetMs;
+        target["frameIntervalMs"] = state.FrameIntervalMs;
+        target["gcdQueueWindowMs"] = state.GcdQueueWindowMs;
+        target["optimizeGcdOffset"] = state.OptimizeGcdOffset;
+        target["gcdOffsetMs"] = state.GcdOffsetMs;
+        target["ignoreOgcdAckBarrier"] = state.IgnoreOgcdAckBarrier;
         target["actionsSuppressed"] = state.ActionsSuppressed;
         target["desiredPositional"] = snapshot.DesiredPositional;
         target["bossMod"] = new JsonObject

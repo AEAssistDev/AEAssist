@@ -18,7 +18,8 @@ namespace AEAssist4.CombatRoutine;
 // 只做编排；Plan 协调、优先级请求、resolver 目录、lane 执行、attempt 记账与诊断各自独立成件。
 public sealed class CombatScheduler
 {
-    public const float ActionQueueWindowMs = 500;
+    // 调度器 / 模拟世界的原始排队窗口上限（用户设置层默认与上限为 450ms）。
+    public const float ActionQueueWindowMs = CombatLatencyConstants.MaximumSchedulerQueueWindowMs;
     // 在途服务器回包栅栏最大时长（防止丢包时永久阻塞双 lane）。
     internal const long ServerAckBarrierMaxMs = 1_000;
     // 动作确认等服务器回包 3s；道具/药水无动作事件，等复唱起转（1.5s）。
@@ -58,6 +59,8 @@ public sealed class CombatScheduler
     /// <summary>开怪窗口还剩多少毫秒（0 = 没开）。诊断心跳与离线用例读这一个读数。</summary>
     internal long PullWindowRemainingMs => _pullWindow.RemainingMs(_lastFrameMs);
     internal bool IsPullWindowOpen(long nowMs) => _pullWindow.IsOpen(nowMs);
+    // 最近确认的能力技 ActionEffect 回包延迟中位数（ms），只供 UI 建议值展示。
+    internal long? SuggestedLatencyMs => _attempts.SuggestedLatencyMs;
     private bool _entered;
     private long? _pausedAt;
     private uint? _observedTerritory;
@@ -421,9 +424,28 @@ public sealed class CombatScheduler
 
     internal void ResetManualActions() => _manualActions.Reset();
 
+    // 本帧生效的 GCD 排队窗口：默认取设置值；启用优化 GCD 偏移后收缩到「偏移量 + 当前帧间隔」，
+    // 帧间隔对齐 AE3 的 runInterval，避免帧采样跳过整个阈值窗口而晚一帧，且最终不超过排队窗口。
+    internal static float ResolveGcdQueueWindowMs(in ExecutionHostState state)
+    {
+        var queueWindowMs = float.IsFinite(state.GcdQueueWindowMs)
+            ? Math.Clamp(state.GcdQueueWindowMs, 0f, CombatLatencyConstants.MaximumSchedulerQueueWindowMs)
+            : CombatLatencyConstants.DefaultGcdQueueWindowMs;
+        if (!state.OptimizeGcdOffset)
+            return queueWindowMs;
+        var offsetMs = float.IsFinite(state.GcdOffsetMs)
+            ? Math.Clamp(state.GcdOffsetMs, CombatLatencyConstants.MinimumGcdOffsetMs, CombatLatencyConstants.MaximumGcdOffsetMs)
+            : CombatLatencyConstants.DefaultGcdOffsetMs;
+        var frameIntervalMs = float.IsFinite(state.FrameIntervalMs)
+            ? Math.Clamp(state.FrameIntervalMs, 0f, CombatLatencyConstants.MaximumFrameIntervalMs)
+            : 0f;
+        return Math.Min(queueWindowMs, offsetMs + frameIntervalMs);
+    }
+
     public ExecutionWindow CalculateWindow(ExecutionHostState state, long? prePullOpenMs = null, bool pullWindowOpen = false)
     {
         var effectiveAnimationLockMs = EffectiveAnimationLockMs(in state);
+        var gcdQueueWindowMs = ResolveGcdQueueWindowMs(in state);
         // 复唱、动画锁与咏唱全部归零后，排队 GCD 才真正具备立刻触发条件；仍在动画锁或咏唱中不能提前判定排队丢失。
         var gcdExecutable = state.GcdRemainingMs <= 0 && effectiveAnimationLockMs <= 0 && !state.IsCasting;
         var (confirmedWeaves, submittedGcd, submittedOgcd) = _attempts.Summarize(_epoch, state.GcdCycle, state.NowMs, gcdExecutable);
@@ -442,10 +464,10 @@ public sealed class CombatScheduler
             : Math.Min(Math.Max(0, policyMaximum - usedWeaves), weavesThatFit);
         var allowedWeaves = usedWeaves + remainingWeaves;
         // 关闸需绑定仍在进行的 plan 激活，在 GCD 进入排队窗口或周期翻页时自然释放。
-        var closed = state.GcdRemainingMs > ActionQueueWindowMs && _plan.IsCycleClosed(state.GcdCycle);
+        var closed = state.GcdRemainingMs > gcdQueueWindowMs && _plan.IsCycleClosed(state.GcdCycle);
         var serverAckPending = IsServerActionEffectAvailable
-            && _attempts.HasPendingServerAck(_epoch, state.NowMs, ServerAckBarrierMaxMs);
-        var canGcd = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && !submittedGcd && !serverAckPending && state.GcdRemainingMs <= ActionQueueWindowMs;
+            && _attempts.HasPendingServerAck(_epoch, state.NowMs, ServerAckBarrierMaxMs, state.IgnoreOgcdAckBarrier);
+        var canGcd = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && !submittedGcd && !serverAckPending && state.GcdRemainingMs <= gcdQueueWindowMs;
         // 在途 oGCD 通过 usedWeaves 扣减容量，不因单发未确认动作阻塞整个 oGCD 通道（服务器回包栅栏启用时除外）。
         var ogcdQueueOpen = !_stopped && !state.ActionsSuppressed && !closed && !state.IsCasting && effectiveAnimationLockMs <= 0;
         var canOgcd = ogcdQueueOpen && !serverAckPending && remainingWeaves > 0;
@@ -457,7 +479,7 @@ public sealed class CombatScheduler
             state.GcdCycle,
             (long)state.GcdDurationMs,
             (long)state.GcdRemainingMs,
-            (long)ActionQueueWindowMs,
+            (long)gcdQueueWindowMs,
             (long)effectiveAnimationLockMs,
             (long)state.LatencyMs,
             (long)state.SafetyMarginMs,

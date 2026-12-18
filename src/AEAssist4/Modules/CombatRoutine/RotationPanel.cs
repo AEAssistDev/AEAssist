@@ -333,6 +333,7 @@ internal sealed partial class RotationPanel
             Label = App.Loc("combat.overview_policy_card"), // 宿主执行策略
             ContentsAction = () => DrawSchedulingPolicy(ui),
         }.Draw();
+
     }
 
     private void DrawOverviewCastBlockerBanner()
@@ -705,10 +706,13 @@ internal sealed partial class RotationPanel
         });
 
         var safetyRead = ui.ReadPreference(HostPreferenceKey.WeaveSafetyMarginMs, SettingValueKind.FiniteDouble);
-        var safetyMs = safetyRead.Kind == HostPreferenceReadKind.Found ? (float)safetyRead.Value.Number : 100f;
+        var safetyMs = safetyRead.Kind == HostPreferenceReadKind.Found
+            ? (float)safetyRead.Value.Number
+            : CombatLatencyConstants.DefaultWeaveSafetyMarginMs;
         UiLayout.Width(200f, () =>
         {
-            if (UiInput.SliderFloat(App.Loc("combat.policy_weave_safety_ms"), ref safetyMs, 0f, 500f)) // 插槽安全余量（ms）
+            if (UiInput.SliderFloat(App.Loc("combat.policy_weave_safety_ms"), ref safetyMs,
+                    CombatLatencyConstants.MinimumWeaveSafetyMarginMs, CombatLatencyConstants.MaximumWeaveSafetyMarginMs)) // 插槽安全余量（ms）
                 ui.SetPreference(HostPreferenceKey.WeaveSafetyMarginMs, SettingValue.FromFiniteDouble(safetyMs));
         });
         UiTooltip.ForLast(App.Loc("combat.policy_weave_safety_ms_hint")); // 插槽安全余量说明及推荐值

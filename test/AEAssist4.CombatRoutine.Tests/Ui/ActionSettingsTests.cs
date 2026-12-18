@@ -95,6 +95,65 @@ public sealed class ActionSettingsTests
     }
 
     [Fact]
+    public void LatencyCompensationSettingsExposeSafeDefaultsBoundsAndBilingualLocKeys()
+    {
+        var defaults = new CombatRoutineSettings();
+        Assert.Null(defaults.LatencyCompensationMs);
+        Assert.Null(defaults.GcdQueueWindowMs);
+        Assert.Null(defaults.GcdOffsetMs);
+        Assert.Equal(CombatRoutineSettings.DefaultLatencyCompensationMs, defaults.EffectiveLatencyCompensationMs);
+        Assert.Equal(CombatRoutineSettings.DefaultGcdQueueWindowMs, defaults.EffectiveGcdQueueWindowMs);
+        Assert.Equal(CombatRoutineSettings.DefaultGcdOffsetMs, defaults.EffectiveGcdOffsetMs);
+        Assert.False(defaults.OptimizeGcdOffset);
+        Assert.False(defaults.IgnoreAbilityServerAck);
+
+        defaults.LatencyCompensationMs = -1;
+        Assert.Equal(0, defaults.EffectiveLatencyCompensationMs);
+        defaults.LatencyCompensationMs = 999;
+        Assert.Equal(CombatRoutineSettings.MaximumLatencyCompensationMs, defaults.EffectiveLatencyCompensationMs);
+        defaults.GcdQueueWindowMs = 1;
+        Assert.Equal(CombatRoutineSettings.MinimumGcdQueueWindowMs, defaults.EffectiveGcdQueueWindowMs);
+        defaults.GcdQueueWindowMs = 999;
+        Assert.Equal(CombatRoutineSettings.MaximumGcdQueueWindowMs, defaults.EffectiveGcdQueueWindowMs);
+        defaults.GcdOffsetMs = -1;
+        Assert.Equal(0, defaults.EffectiveGcdOffsetMs);
+        defaults.GcdOffsetMs = 999;
+        Assert.Equal(CombatRoutineSettings.MaximumGcdOffsetMs, defaults.EffectiveGcdOffsetMs);
+
+        string[] requiredKeys =
+        [
+            "combat.policy_latency_section",
+            "combat.policy_latency_compensation_ms",
+            "combat.policy_latency_compensation_ms_hint",
+            "combat.policy_gcd_queue_window_ms",
+            "combat.policy_gcd_queue_window_ms_hint",
+            "combat.policy_optimize_gcd_offset",
+            "combat.policy_optimize_gcd_offset_hint",
+            "combat.policy_gcd_offset_ms",
+            "combat.policy_gcd_offset_ms_hint",
+            "combat.policy_ignore_ability_ack",
+            "combat.policy_ignore_ability_ack_hint",
+            "combat.policy_latency_effective_queue",
+            "combat.policy_latency_effective_optimized",
+            "combat.policy_latency_total_reserve",
+            "combat.policy_latency_suggested",
+            "combat.policy_latency_suggested_waiting",
+            "combat.policy_latency_reset"
+        ];
+        var assembly = typeof(CombatRoutineSettings).Assembly;
+        using var zhStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.zh-cn.json")!;
+        using var enStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.en.json")!;
+        var zh = JsonSerializer.Deserialize<Dictionary<string, string>>(zhStream)!;
+        var en = JsonSerializer.Deserialize<Dictionary<string, string>>(enStream)!;
+
+        foreach (var key in requiredKeys)
+        {
+            Assert.True(zh.TryGetValue(key, out var zhValue) && !string.IsNullOrWhiteSpace(zhValue), $"Missing zh-cn loc key: {key}");
+            Assert.True(en.TryGetValue(key, out var enValue) && !string.IsNullOrWhiteSpace(enValue), $"Missing en loc key: {key}");
+        }
+    }
+
+    [Fact]
     public void CleanseAndAutoAttackSettingsExposeDefaultsAndBilingualLocKeys()
     {
         var defaults = new CombatRoutineSettings();
