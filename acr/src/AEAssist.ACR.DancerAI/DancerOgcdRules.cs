@@ -145,9 +145,10 @@ internal static class DancerOgcdRules
             ? StrikeOgcd(FanDanceIII)
             : ResolverResult.NoDecision;
 
-    // 6. 4 羽毛防溢出优先倾泻：避免下一发触发战技浪费 50% 幻扇概率
+    // 6. 平稳期满四层时，等到有产羽战技预备再腾出一层。爆发等倾泻窗口保留原顺位。
     private static ResolverResult OvercapFeatherRule(in DancerOgcdContext ctx) =>
         ctx.EffectiveFeathers >= FeatherCap
+        && (ctx.HasFeatherProc || ctx.SpendFeathersFreely)
         && ctx.Policy.PickFeatherSpender(ctx.Frame, ctx.Level, in ctx.Target, ctx.Native) is { } overcapFan
             ? overcapFan
             : ResolverResult.NoDecision;
@@ -158,11 +159,10 @@ internal static class DancerOgcdRules
             ? StrikeOgcd(FanDanceIV)
             : ResolverResult.NoDecision;
 
-    // 8. 扇舞·序 / 扇舞·破：爆发期或低等级消耗（技巧舞步解锁后平稳期留三扇）
+    // 8. 扇舞·序 / 扇舞·破：倾泻窗口内消耗剩余幻扇。
     private static ResolverResult FeatherSpenderRule(in DancerOgcdContext ctx) =>
         ctx.EffectiveFeathers > 0
-        && (ctx.InBurst || ctx.FightEnding || ctx.DowntimeImminent
-            || ctx.Frame.BurstDisabled || ctx.Frame.AoeDisabled || ctx.Level < TechnicalStepLevel)
+        && ctx.SpendFeathersFreely
         && ctx.Policy.PickFeatherSpender(ctx.Frame, ctx.Level, in ctx.Target, ctx.Native) is { } fanSpender
             ? fanSpender
             : ResolverResult.NoDecision;

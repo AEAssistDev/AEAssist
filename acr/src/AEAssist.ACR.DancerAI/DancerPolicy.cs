@@ -171,7 +171,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             ? candidate.ObjectId
             : (frame.CurrentTarget.ObjectId ?? 0UL);
         var saveBurst = SettingQuery.ReadBoolOrDefault(context, DancerSettings.DungeonSaveBurst, true);
-        var extraFlags = (saveBurst ? 1UL : 0UL) | (aimedAt.HasValue ? 2UL : 0UL);
+        var strongAlign = SettingQuery.ReadBoolOrDefault(context, DancerSettings.StrongAlign, false);
+        var extraFlags = (saveBurst ? 1UL : 0UL) | (aimedAt.HasValue ? 2UL : 0UL) | (strongAlign ? 4UL : 0UL);
         var state = new GcdForecastState(this, context, aimedAt);
         return _gcdForecastMemo.GetOrEvaluate(
             frame,

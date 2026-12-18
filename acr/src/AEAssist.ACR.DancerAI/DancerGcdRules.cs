@@ -12,6 +12,7 @@ internal static class DancerGcdRules
     private const long UrgentProcMs = 4_500;
     private const long ComboUrgentMs = 4_500;
     private const long StandardHoldBeforeTechMs = 6_500;
+    private const double TechnicalAlignGcdFraction = 0.6;
     private const byte EspritSpendOutsideBurst = 80;
 
     private static readonly PriorityRule<DancerGcdContext>[] ChannelGuardRules =
@@ -51,11 +52,15 @@ internal static class DancerGcdRules
         new("dnc.gcd.standard-step", StandardStepRule),
     ];
 
-    private static readonly PriorityRule<DancerGcdContext>[] ProcAndComboRules =
+    private static readonly PriorityRule<DancerGcdContext>[] UrgentProcAndComboRules =
     [
         new("dnc.gcd.urgent-flow", UrgentFlow),
         new("dnc.gcd.urgent-symmetry", UrgentSymmetry),
         new("dnc.gcd.urgent-combo", UrgentCombo),
+    ];
+
+    private static readonly PriorityRule<DancerGcdContext>[] FillerRules =
+    [
         new("dnc.gcd.proc-flow", ProcFlow),
         new("dnc.gcd.proc-symmetry", ProcSymmetry),
         new("dnc.gcd.combo-finisher", ComboFinisher),
@@ -70,7 +75,8 @@ internal static class DancerGcdRules
         PriorityPhase<DancerGcdContext>.Table(CanEvaluatePull, PullRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateDanceStep, DanceStepRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, BurstFinisherRules),
-        PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, ProcAndComboRules),
+        PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, UrgentProcAndComboRules),
+        PriorityPhase<DancerGcdContext>.Table(CanEvaluateFiller, FillerRules),
         PriorityPhase<DancerGcdContext>.SubChain(CanEvaluateIdleOgcdFallback, IdleOgcdFallback),
     ];
 
@@ -214,14 +220,36 @@ internal static class DancerGcdRules
             ? Hit(LastDance)
             : ResolverResult.NoDecision;
 
-    // 技巧舞步（120s 团辅）：存在可用目标、场上无同职技巧舞步结束覆盖且未受时间轴/停手/残血小怪抑制时优先开启
-    private static ResolverResult TechnicalStepRule(in DancerGcdContext ctx) =>
+    // 起舞与提前预留共用条件，避免时间轴保留、目标太远或队友已有团辅时空等。
+    private static bool CanPlanTechnicalStep(in DancerGcdContext ctx) =>
         !ctx.Frame.BurstDisabled && !ctx.Frame.AoeDisabled && !ctx.TimelineDanceHold && !ctx.DowntimeDanceHold && !ctx.SaveDying
         && ctx.FightRemainingMs > 12_000 && ctx.TargetInFinishRange
-        && !HasActivePartyTechnicalFinish(ctx.Frame)
-        && CanStartTechnicalStep(ctx.Frame, ctx.Forecast)
+        && !HasActivePartyTechnicalFinish(ctx.Frame);
+
+    private static ResolverResult TechnicalStepRule(in DancerGcdContext ctx) =>
+        CanPlanTechnicalStep(in ctx) && CanStartTechnicalStep(ctx.Frame, ctx.Forecast)
             ? SelfGcd(TechnicalStep)
             : ResolverResult.NoDecision;
+
+    // 从下个 GCD 可出手时算起最多等 0.6 个 GCD。首帧还没采到时长时使用职业基准。
+    // 只让普通填充和常规剑舞让位，实际起舞仍走上面的就绪检查。
+    private static bool ReserveTechnicalStep(in DancerGcdContext ctx)
+    {
+        if (ctx.Level < TechnicalStepLevel || ctx.Frame.Encounter.InCombat != true
+            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, DancerSettings.StrongAlign, false))
+            return false;
+
+        var step = FrameQuery.Action(ctx.Frame, TechnicalStep.Key);
+        var window = ctx.Frame.ExecutionWindow;
+        var gcdMs = window.GcdDurationMs is > 0 and { } duration ? Math.Min(duration, BaseGcdMs) : BaseGcdMs;
+        var deadline = Math.Max(0, window.GcdRemainingMs ?? 0) + (long)(gcdMs * TechnicalAlignGcdFraction);
+        return step is { CooldownRemainingMs: > 0 }
+            && ActionReadyQuery.TryReadyByResolved(step, TechnicalStep, deadline, ctx.Frame.AoeDisabled, out var resolved)
+            && resolved == TechnicalStepId && CanPlanTechnicalStep(in ctx);
+    }
+
+    private static bool CanEvaluateFiller(in DancerGcdContext ctx) =>
+        CanEvaluateCombatGcd(in ctx) && !ReserveTechnicalStep(in ctx);
 
     // 满级爆发期核心循环：拂晓舞 -> 提拉纳（防灵光溢出） -> 流星舞 -> 结束动作 -> 剑舞 -> 落幕舞
     private static ResolverResult DanceOfTheDawnRule(in DancerGcdContext ctx) =>
@@ -278,6 +306,7 @@ internal static class DancerGcdRules
         ctx.Level >= SaberDanceLevel && ctx.Gauge.Esprit >= EspritCost
         && (ctx.Gauge.Esprit >= EspritSpendOutsideBurst || ctx.InBurst || ctx.FightEnding || ctx.DowntimeImminent
             || (ctx.Frame.BurstDisabled && ctx.Gauge.Esprit >= 70))
+        && !ReserveTechnicalStep(in ctx)
         && PickSaberDance(ctx.Frame, in ctx.Target, ctx.Native, ctx.Forecast) is { } saber
             ? Hit(saber)
             : ResolverResult.NoDecision;

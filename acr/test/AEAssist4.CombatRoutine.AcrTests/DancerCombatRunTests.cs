@@ -277,7 +277,8 @@ public sealed class DancerCombatRunTests
 
     [Theory]
     [InlineData(70, 3, false, false, false)]
-    [InlineData(80, 4, true, true, false)]
+    [InlineData(80, 4, true, false, false)]
+    [InlineData(80, 4, true, true, true)]
     [InlineData(50, 1, true, true, true)]
     public void PoolsEspritAndFeathersUntilBurstOrCapRisk(
         byte esprit, byte feathers, bool saber, bool fan, bool inBurst)
@@ -1045,8 +1046,78 @@ public sealed class DancerCombatRunTests
         Assert.True(finishIdleGcd.Intent.AllowIdleOgcd);
     }
 
+    [Theory]
+    [InlineData(SilkenSymmetryStatus, false, FanDanceId)]
+    [InlineData(SilkenFlowStatus, false, FanDanceId)]
+    [InlineData(DancerJobFacts.FlourishingSymmetryStatus, true, FanDanceIIId)]
+    [InlineData(DancerJobFacts.FlourishingFlowStatus, true, FanDanceIIId)]
+    public void FourFeathersMakeRoomForOneFeatherWhenAProcIsAvailable(uint proc, bool aoe, uint spender)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        if (aoe)
+            world.SetEntities([Self(), Hostile(Enemy, 3f), Hostile(Enemy + 1, 4f)]);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        // 剑舞先消耗伶俐，让产羽触发在本次插入窗口中仍然有效。
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(80, 4, 0, false, 0) });
+        world.SetStatuses([new StatusSnapshot(player, proc, player, 15_000, 1)]);
+
+        Run(world, 2_200);
+
+        Assert.Equal(new[] { spender }, world.UseLog.Select(a => a.ActionId).Where(id => id is FanDanceId or FanDanceIIId));
+    }
+
+    [Theory]
+    [InlineData(0, 20_000, false, "fan-dance-iv")]
+    [InlineData(1_000, 20_000, false, "fan-dance-iv")]
+    [InlineData(1_001, 20_000, false, "fan-dance")]
+    [InlineData(15_000, 3_000, false, "fan-dance-iv")]
+    [InlineData(15_000, 20_000, true, "fan-dance-iv")]
+    public void FourFeathersRespectProcExpiryFanFourUrgencyAndPendingSpend(
+        int procMs, int fanFourMs, bool pendingSpend, string expected)
+    {
+        var frozen = LoadFrozenDancerRotation();
+        var ogcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(0, 4, 0, false, 0) });
+        world.SetStatuses([
+            new StatusSnapshot(player, DancerJobFacts.FourfoldFanDanceStatus, player, fanFourMs, 1),
+            new StatusSnapshot(player, SilkenSymmetryStatus, player, procMs, 1)
+        ]);
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var framed = frame with
+            {
+                ExecutionWindow = OpenDancerWindow() with { GcdRemainingMs = 1_000, CanSubmitGcd = false }
+            };
+            // 已提交扇舞·序但量谱尚未扣层时，不能因仍显示四层再消耗一次。
+            if (pendingSpend)
+                framed = framed with
+                {
+                    ExecutionHistory = new ExecutionHistory(new[]
+                    {
+                        new ExecutionHistoryEntry(1, new AttemptId(1, 1), null, new("fan-dance"), FanDanceId,
+                            Enemy, null, null, frame.Header.SampledAtMs, ExecutionHistoryState.Submitted, ExecutionEvidenceKind.RequestAccepted)
+                    })
+                };
+            var result = ogcd(framed, new ResolverContext(1, default));
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expected, result.Intent.ActionKey.Value);
+        }));
+    }
+
     [Fact]
-    public void TillanaAvoidsEspritOvercapAndFourFeathersDumpBeforeNonUrgentFanDanceFour()
+    public void TillanaAvoidsEspritOvercapAndFourFeathersWithProcPreemptNonUrgentFanDanceFour()
     {
         var frozen = LoadFrozenDancerRotation();
         var gcdHandler = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
@@ -1059,6 +1130,7 @@ public sealed class DancerCombatRunTests
         world.PutOnRecast(FlourishId, 30_000);
         world.SetStatuses([
             new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.FlourishingFinishStatus, world.Player.ObjectId, 20_000, 1),
+            new StatusSnapshot(world.Player.ObjectId, SilkenFlowStatus, world.Player.ObjectId, 15_000, 1),
             new StatusSnapshot(world.Player.ObjectId, DancerJobFacts.FourfoldFanDanceStatus, world.Player.ObjectId, 20_000, 1)
         ]);
         world.SetGauge(new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(60, 4, 0, false, 0) });
@@ -1368,6 +1440,106 @@ public sealed class DancerCombatRunTests
         var fanOgcd = ogcd(fanDoubleSpendFrame, resolverCtx);
         if (fanOgcd.Outcome == ResolverOutcome.Execute)
             Assert.NotEqual("fan-dance", fanOgcd.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(null, 1_000, true, 0, false)]
+    [InlineData(false, 1_000, true, 80, false)]
+    [InlineData(true, 1_000, true, 0, true)]
+    [InlineData(true, 1_000, true, 80, true)]
+    [InlineData(true, 2_000, true, 80, false)]
+    [InlineData(true, 1_000, false, 80, false)]
+    public void StrongAlignmentReservesTheNextGcdForTechnicalStep(
+        bool? strongAlign, int cooldownMs, bool burstEnabled, byte esprit, bool wait)
+    {
+        var world = World();
+        // 模拟器接收已过去的复唱时间，用例给出的是剩余时间。
+        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - cooldownMs);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(esprit, 0, 0, false, 0) });
+
+        InRotation(world, mitigate: false, (host, combat, _) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            if (strongAlign is { } value)
+                Assert.True(ui.SetControl("strong-align", SettingValue.FromBool(value)));
+            ui.PublishFrame();
+            combat.IsBurstEnabled = burstEnabled;
+            combat.IsAoeEnabled = true;
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 4_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+            }
+
+            var first = world.UseLog.First(entry => entry.ActionId is TechnicalStepId or CascadeId or SaberDanceId);
+            if (wait)
+            {
+                Assert.Equal(TechnicalStepId, first.ActionId);
+                Assert.InRange(first.AtMs, cooldownMs, cooldownMs + 500);
+            }
+            else
+            {
+                Assert.Contains(first.ActionId, new[] { CascadeId, SaberDanceId });
+                Assert.True(first.AtMs < cooldownMs);
+            }
+
+            Assert.Equal(0u, world.LastFailureActionId);
+            return 0;
+        });
+    }
+
+    [Theory]
+    [InlineData(2_500, 0, 1_000, SilkenSymmetryStatus, "reverse-cascade")]
+    [InlineData(2_500, 0, 1_000, TechnicalFinishStatus, "cascade")]
+    [InlineData(2_500, 400, 1_900, 0, null)]
+    [InlineData(2_500, 400, 1_901, 0, "cascade")]
+    [InlineData(2_000, 400, 1_600, 0, null)]
+    [InlineData(2_000, 400, 1_601, 0, "cascade")]
+    [InlineData(2_500, 0, 1_000, 0, "cascade", true)]
+    [InlineData(2_500, 0, 1_000, 0, "cascade", false, 21f)]
+    public void StrongAlignmentRespectsQueueTimingUrgentProcsAndTechnicalStepGuards(
+        int duration, int remaining, int techRemaining, uint statusId, string? expected,
+        bool aoeDisabled = false, float distance = 3f)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetEntities([Self(), Hostile(Enemy, distance, dummy: true)]);
+        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - techRemaining);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        if (statusId == TechnicalFinishStatus)
+            world.SetStatuses([new StatusSnapshot(player, statusId, FirstAlly, 8_000, 1)]);
+        else if (statusId != 0)
+            world.SetStatuses([new StatusSnapshot(player, statusId, player, 2_000, 1)]);
+        var frozen = LoadFrozenDancerRotation();
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        var settings = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["strong-align"] = SettingValue.FromBool(true)
+        });
+
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var window = OpenDancerWindow() with { GcdDurationMs = duration, GcdRemainingMs = remaining };
+            var result = gcd(frame with { ExecutionWindow = window, AoeDisabled = aoeDisabled }, settings);
+            if (expected is null)
+            {
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+                return;
+            }
+
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expected, result.Intent.ActionKey.Value);
+        }));
     }
 
     [Fact]

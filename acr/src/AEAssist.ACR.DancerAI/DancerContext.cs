@@ -183,6 +183,21 @@ internal readonly ref struct DancerOgcdContext
         || Remaining(Frame, DevilmentStatus) > 0
         || (HasTarget && Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > 0);
 
+    public bool SpendFeathersFreely =>
+        InBurst || FightEnding || DowntimeImminent
+        || Frame.BurstDisabled || Frame.AoeDisabled || Level < TechnicalStepLevel;
+
+    // 单体和群体产羽战技共用两组触发。下个 GCD 前就会消失的预备不会造成溢出。
+    public bool HasFeatherProc
+    {
+        get
+        {
+            var nextGcdMs = Math.Max(0, Frame.ExecutionWindow.GcdRemainingMs ?? 0);
+            return MaxStatusRemaining(Frame, SilkenSymmetryStatus, FlourishingSymmetryStatus) > nextGcdMs
+                || MaxStatusRemaining(Frame, SilkenFlowStatus, FlourishingFlowStatus) > nextGcdMs;
+        }
+    }
+
     public bool FanDanceReady =>
         CanRunCombatTargetOgcd
         && Remaining(Frame, ThreefoldFanDanceStatus) > 0
