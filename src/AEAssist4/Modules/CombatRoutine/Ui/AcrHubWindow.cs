@@ -939,30 +939,26 @@ internal sealed class AcrHubWindow
         ImGui.SetCursorScreenPos(origin + padding);
 
         var panes = current.Panes;
-        var alpha = panes.Count > 0 ? (float)panes[0].Alpha : (float)OverlayLayoutLimits.DefaultPaneAlpha;
-        var panel = new IslandPanelStyle(
-            alpha,
-            Radius: 14f,
-            PaddingX: metrics.PaddingX,
-            PaddingY: metrics.PaddingY,
-            ExtraBottom: metrics.ExtraBottom);
-        using (IslandPanel.Begin(panel))
-        {
-            if (ChipToggle.Draw("##hub-preview-pill", pillLabel, _previewPillOn, accent, pillSize))
-                _previewPillOn = !_previewPillOn;
+        var alpha = Math.Clamp(panes.Count > 0 ? (float)panes[0].Alpha : (float)OverlayLayoutLimits.DefaultPaneAlpha, 0f, 1f);
+        // 预览位于卡片子窗内：直接按垫底矩形铺圆角底色，随子窗滚动/展开渐隐正常裁剪；
+        // 不调用面向顶层无框浮层的 IslandPanel.Begin（它会放开裁剪并叠加毛玻璃与悬停光晕）。
+        if (alpha > 0f)
+            ImGui.GetWindowDrawList().AddRectFilled(origin, origin + totalSize, ImGui.GetColorU32(UiColors.IslandSurface with { W = alpha }), 14f * scale);
 
-            ImGui.SameLine(0f, gapPx);
+        if (ChipToggle.Draw("##hub-preview-pill", pillLabel, _previewPillOn, accent, pillSize))
+            _previewPillOn = !_previewPillOn;
 
-            _skin.Draw(
-                "hub-preview-tile",
-                tileSize,
-                null,
-                App.Loc("combat.hub_preview_hotkey"), // 热键
-                "CB",
-                enabled: true,
-                active: false,
-                troubled: false);
-        }
+        ImGui.SameLine(0f, gapPx);
+
+        _skin.Draw(
+            "hub-preview-tile",
+            tileSize,
+            null,
+            App.Loc("combat.hub_preview_hotkey"), // 热键
+            "CB",
+            enabled: true,
+            active: false,
+            troubled: false);
 
         ImGui.SetCursorScreenPos(origin + new Vector2(0f, totalSize.Y));
     }

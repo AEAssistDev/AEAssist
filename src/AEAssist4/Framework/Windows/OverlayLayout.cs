@@ -199,7 +199,9 @@ internal readonly record struct OverlayPaneMetrics(
     /// <param name="itemSpacing">用户设置的浮层项间距（逻辑像素）。</param>
     internal static OverlayPaneMetrics ForPane(OverlayPaneKind kind, float itemSpacing)
     {
-        var spacing = Math.Clamp(itemSpacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing);
+        var spacing = float.IsFinite(itemSpacing)
+            ? Math.Clamp(itemSpacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing)
+            : OverlayLayoutLimits.DefaultItemSpacing;
         if (kind == OverlayPaneKind.Hotkeys)
         {
             return new(

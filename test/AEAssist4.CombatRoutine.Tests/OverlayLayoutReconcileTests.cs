@@ -352,7 +352,8 @@ public sealed class OverlayLayoutReconcileTests
         Assert.Equal(6f, reconciled.ItemSpacing);
     }
 
-    // v7 把默认项间距从 4 改为 10：v6 存档里还停在 4 的迁到 10，用户调过的值保留。
+    // v7 把默认项间距从 4 改为 10：v5/v6 存档里还停在 4 的迁到 10，用户调过的值保留；
+    // v7 起用户手动调回 4 不再被二次迁移。
     [Fact]
     public void ALayoutBeforeTheSpacingDefaultChangeMigratesUntouchedSpacing()
     {
@@ -362,14 +363,26 @@ public sealed class OverlayLayoutReconcileTests
             SchemaVersion = 6,
             ItemSpacing = OverlayLayoutLimits.LegacyItemSpacingV6,
         };
+        var v5Untouched = Layout(Pane("p1", order: ["a"])) with
+        {
+            SchemaVersion = 5,
+            ItemSpacing = OverlayLayoutLimits.LegacyItemSpacingV6,
+        };
         var adjusted = Layout(Pane("p1", order: ["a"])) with
         {
             SchemaVersion = 6,
             ItemSpacing = 7f,
         };
+        var manualAfterV7 = Layout(Pane("p1", order: ["a"])) with
+        {
+            SchemaVersion = 7,
+            ItemSpacing = OverlayLayoutLimits.LegacyItemSpacingV6,
+        };
 
         Assert.Equal(10f, OverlayLayoutReconcile.Apply(untouched, declared, Owner).ItemSpacing);
+        Assert.Equal(10f, OverlayLayoutReconcile.Apply(v5Untouched, declared, Owner).ItemSpacing);
         Assert.Equal(7f, OverlayLayoutReconcile.Apply(adjusted, declared, Owner).ItemSpacing);
+        Assert.Equal(4f, OverlayLayoutReconcile.Apply(manualAfterV7, declared, Owner).ItemSpacing);
     }
 
     [Fact]
@@ -705,6 +718,15 @@ public sealed class OverlayLayoutReconcileTests
         var huge = OverlayPaneMetrics.ForPane(OverlayPaneKind.Hotkeys, 100f);
         Assert.Equal(OverlayLayoutLimits.MaxItemSpacing + OverlayLayoutLimits.HotkeyExtraSpacing, huge.ItemSpacing);
         Assert.Equal(OverlayLayoutLimits.MaxItemSpacing + HotkeyIconSkin.BadgeOverhangX, huge.PaddingX, 3);
+
+        // 非有限值兜底到当前默认间距（NaN 会让 Math.Clamp 直接透传）。
+        var nan = OverlayPaneMetrics.ForPane(OverlayPaneKind.Controls, float.NaN);
+        Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing, nan.ItemSpacing);
+        Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing, nan.PaddingX, 3);
+
+        var infinite = OverlayPaneMetrics.ForPane(OverlayPaneKind.Hotkeys, float.PositiveInfinity);
+        Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing + OverlayLayoutLimits.HotkeyExtraSpacing, infinite.ItemSpacing);
+        Assert.Equal(OverlayLayoutLimits.DefaultItemSpacing + HotkeyIconSkin.BadgeOverhangX, infinite.PaddingX, 3);
     }
 
     private static readonly SettingsOwner Owner = new(new RotationIdentity(new PackageId("package"), new RotationId("rotation")));
