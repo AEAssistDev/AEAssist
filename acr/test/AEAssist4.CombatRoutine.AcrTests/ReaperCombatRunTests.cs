@@ -6,6 +6,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
+using AEAssist4.Simulation.Melee;
 using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -1447,7 +1448,8 @@ public sealed class ReaperCombatRunTests
                 var s = DisableBurstGcds(state);
                 return s.CanonicalId switch
                 {
-                    ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 },
+                    ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 70_000 },
+                    GluttonyId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 },
                     BloodStalkId => s with { IsUsable = false, IsOffCooldown = false, CooldownDurationMs = 1_000, CooldownRemainingMs = 600 },
                     _ => s
                 };
@@ -1981,6 +1983,687 @@ public sealed class ReaperCombatRunTests
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(source, target, overwrite: true);
         }
+    }
+
+    [Fact]
+    public void ShroudBudgetProtectsDoubleEnshroudAndAllowsOddMinuteFillerWhenAffordable()
+    {
+        var frozen = FreezeReaperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var defaultCtx = new ResolverContext(1, default);
+
+        // 1. 距下次神秘环仅 28s、0 红魂 50 蓝魂：若此刻打填充附体会饿死 2m 双附体，必须保留 50 魂衣。
+        var holdForBurstFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 25_000, 1)],
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 28_000 },
+                GluttonyId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 25_000 },
+                _ => state
+            });
+        frozen.Update?.Invoke(holdForBurstFrame, lifecycleCtx);
+        var heldResult = ogcd(holdForBurstFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, heldResult.Outcome);
+
+        // 2. 奇数分钟距下次神秘环 70s 且暴食冷却中（25s）：预算确认可轻松攒回 50 魂衣，立即打出填充附体。
+        var affordableFillerFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(20, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 25_000, 1)],
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 70_000 },
+                GluttonyId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 25_000 },
+                _ => state
+            });
+        frozen.Update?.Invoke(affordableFillerFrame, lifecycleCtx);
+        var fillerResult = ogcd(affordableFillerFrame, defaultCtx);
+        Assert.Equal(ResolverOutcome.Execute, fillerResult.Outcome);
+        Assert.Equal("enshroud", fillerResult.Intent.ActionKey.Value);
+
+        // 3. 关闭 auto-enshroud 开关时暂缓自动进入夜游魂衣。
+        var holdEnshroudCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["auto-enshroud"] = SettingValue.FromBool(false)
+        });
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(affordableFillerFrame, holdEnshroudCtx).Outcome);
+    }
+
+    [Fact]
+    public void FirstPositionalAutoMatchesPlayerSectorAndAutoTrueNorthRespectsLateWeaveAndFacing()
+    {
+        var frozen = FreezeReaperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 无强化绞决/缢杀时，玩家站在背面（敌人朝 +X）自动选背面缢杀，站在侧面（敌人朝 +Z）自动选侧面绞决。
+        var baseReaver = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, SoulReaverStatus, 1, 25_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 25_000, 1)
+            ],
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId or GluttonyId or EnshroudId or BloodStalkId
+                    => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 },
+                _ => state
+            });
+
+        // 默认敌人位于 (+2.5, 0, 0) 朝向 0 (+Z)，原点玩家位于侧面 → 选 Gibbet（侧面）。
+        frozen.Update?.Invoke(baseReaver, lifecycleCtx);
+        var flankPick = gcd(baseReaver, ctx);
+        Assert.Equal(ResolverOutcome.Execute, flankPick.Outcome);
+        Assert.Equal("gibbet", flankPick.Intent.ActionKey.Value);
+
+        // 敌人转向 +X（π/2）后，原点玩家位于背面 → 选 Gallows（背面）。
+        var rearReaver = baseReaver with
+        {
+            Entities = baseReaver.Entities.ToArray()
+                .Select(e => e.ObjectId == Enemy ? e with { FacingRadians = MathF.PI * 0.5f } : e)
+                .ToArray()
+        };
+        frozen.Update?.Invoke(rearReaver, lifecycleCtx);
+        var rearPick = gcd(rearReaver, ctx);
+        Assert.Equal(ResolverOutcome.Execute, rearPick.Outcome);
+        Assert.Equal("gallows", rearPick.Intent.ActionKey.Value);
+
+        // 2. 持有强化缢杀（必须打背）且玩家站在侧面（错误扇区）：
+        //    GCD 前半段（1500ms）暂缓真北；末段（700ms）精准开启真北；已站背面则不浪费真北。
+        var enhancedGallowsFlank = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, SoulReaverStatus, 1, 25_000, 1),
+                new StatusSnapshot(1, EnhancedGallowsStatus, 1, 25_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 25_000, 1)
+            ],
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId or GluttonyId or EnshroudId or BloodStalkId
+                    => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 },
+                _ => state
+            });
+
+        var earlyWeaveWrongSector = enhancedGallowsFlank with
+        {
+            ExecutionWindow = enhancedGallowsFlank.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 1_500 }
+        };
+        frozen.Update?.Invoke(earlyWeaveWrongSector, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(earlyWeaveWrongSector, ctx).Outcome);
+
+        var lateWeaveWrongSector = enhancedGallowsFlank with
+        {
+            ExecutionWindow = enhancedGallowsFlank.ExecutionWindow with { CanSubmitGcd = false, CanSubmitOgcd = true, GcdRemainingMs = 700 }
+        };
+        frozen.Update?.Invoke(lateWeaveWrongSector, lifecycleCtx);
+        var tnResult = ogcd(lateWeaveWrongSector, ctx);
+        Assert.Equal(ResolverOutcome.Execute, tnResult.Outcome);
+        Assert.Equal("true-north", tnResult.Intent.ActionKey.Value);
+
+        var lateWeaveRightSector = lateWeaveWrongSector with
+        {
+            Entities = lateWeaveWrongSector.Entities.ToArray()
+                .Select(e => e.ObjectId == Enemy ? e with { FacingRadians = MathF.PI * 0.5f } : e)
+                .ToArray()
+        };
+        frozen.Update?.Invoke(lateWeaveRightSector, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(lateWeaveRightSector, ctx).Outcome);
+    }
+
+    [Fact]
+    public void Potion28CadenceSkipsOpenerAndPoolsTripleEnshroudAtTwoMinutes()
+    {
+        var pack = JobCatalog.For(JobId.Reaper)!;
+        var world = World(100);
+        var potion = Assert.IsType<SimulatedActionSpec>(pack.World.Potion);
+        world.Declare(potion);
+        world.SetPotionItemId(potion.ActionId);
+
+        var attempts = InRotation(world, (host, combat, loaded) =>
+        {
+            Assert.True(loaded.Ui.SetControl("potion", SettingValue.FromBool(true)));
+            Assert.True(loaded.Ui.SetSetting("potion-cadence", SettingValue.FromOptionKey("2-8")));
+            loaded.Ui.PublishFrame();
+            combat.IsAoeEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsEnabled = true;
+
+            for (var elapsed = 0; elapsed < 155_000; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                host.MockFramework.TriggerFrame();
+                Assert.Equal(0u, world.LastFailureActionId);
+            }
+
+            return combat.Snapshot.Attempts
+                .Where(a => a.State == ActionAttemptState.Confirmed)
+                .OrderBy(a => a.SubmittedAtMs)
+                .ToArray();
+        });
+
+        var potionCasts = attempts.Where(a => a.ActionKind == ActionKind.Potion).ToArray();
+        Assert.Single(potionCasts);
+        Assert.True(potionCasts[0].SubmittedAtMs >= 110_000, $"Expected 2-8 potion to skip opener and drink at ~2m, actual {potionCasts[0].SubmittedAtMs}ms.");
+
+        var burst2mEnshrouds = attempts.Count(a => a.ActualId == EnshroudId && a.SubmittedAtMs is >= 112_000 and <= 152_000);
+        Assert.True(burst2mEnshrouds >= 3, $"Expected triple Enshroud (>= 3) in 2m potion window, actual {burst2mEnshrouds}.");
+    }
+
+    [Fact]
+    public void ForcedFrontPositionalWindowUsesAutoTrueNorthWithZeroWaste()
+    {
+        var world = World(100);
+        world.EnforcePositionals = true;
+        world.EffectLandDelayMs = 150;
+        var boss = new SimEntity(
+            new EntitySnapshot(
+                Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 5f), 2.0f, 0f,
+                false, false, null, null, true, true, false, true,
+                10_000_000, 10_000_000, 0, 0, 1, IsDummy: false)
+            {
+                IsBoss = true,
+                IsOmnidirectional = false,
+            },
+            "Boss");
+        world.SetEntities([Self(), boss]);
+
+        var scenario = new MeleeEncounterScenario("rpr-forced-front")
+        {
+            ChaseBoss = true,
+            FollowDesiredPositional = true,
+            ForcedSectors = [new ForcedSectorWindow(0, 45_000, JobActionPositional.Front)],
+            Imperfection = MovementImperfectionProfile.Ideal,
+            MovementSeed = 11,
+        };
+
+        var report = InRotation(world, (host, combat, loaded) =>
+        {
+            Assert.True(loaded.Ui.SetControl("auto-true-north", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            combat.IsAoeEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsEnabled = true;
+            var driver = new MeleeEncounterDriver(world, scenario);
+            var service = Assert.IsType<CombatRoutineService>(combat);
+
+            for (var elapsed = 0; elapsed < 45_000; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                driver.StepWithService(service, 100);
+                host.MockFramework.TriggerFrame();
+                Assert.Equal(0u, world.LastFailureActionId);
+            }
+
+            return driver.BuildReport();
+        });
+
+        Assert.True(report.PositionalAttempts >= 2);
+        Assert.True(report.TrueNorthCasts >= 1);
+        Assert.True(report.PositionalTrueNorthSaves >= 1);
+        Assert.Equal(0, report.TrueNorthWastedCasts);
+    }
+
+    [Fact]
+    public void DowntimeSoulsowCastsDuringUntargetableAndProtectsActiveExecutioner()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 战斗中全图无可攻击目标（典型上天停手）且静止无魂种：自动读条播魂种白嫖收获月。
+        var untargetableBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: true,
+            moving: false);
+        var untargetableFrame = untargetableBase with
+        {
+            CurrentTarget = default,
+            Entities = untargetableBase.Entities.ToArray()
+                .Select(e => e.ObjectId == Enemy ? e with { IsTargetable = false } : e)
+                .ToArray()
+        };
+        var soulsowDecision = gcd(untargetableFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, soulsowDecision.Outcome);
+        Assert.Equal("soulsow", soulsowDecision.Intent.ActionKey.Value);
+
+        // 2. 上天瞬间若仍持有处刑人或妖异之镰，禁止施放播魂种以免顶掉高威力连段。
+        var withExecutionerBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: true,
+            moving: false,
+            statuses: [new StatusSnapshot(1, ExecutionerStatus, 1, 25_000, 2)]);
+        var withExecutioner = withExecutionerBase with
+        {
+            CurrentTarget = default,
+            Entities = withExecutionerBase.Entities.ToArray()
+                .Select(e => e.ObjectId == Enemy ? e with { IsTargetable = false } : e)
+                .ToArray()
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(withExecutioner, ctx).Outcome);
+
+        // 3. 移动中或存在可选中敌人时不读战斗中播魂种。
+        var movingUntargetable = untargetableFrame with
+        {
+            Player = untargetableFrame.Player with { IsMoving = true }
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(movingUntargetable, ctx).Outcome);
+    }
+
+    [Fact]
+    public void CommunioFallsBackToInstantReapingWhenDowntimeTooShortAndProtectsOblatio()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 距离停手仅剩 1.0s（不足以完成 1.3s 团契读条）：最后 1 层夜游魂回退瞬发收割避免断条浪费。
+        var shortDowntimeFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 1, 10_000),
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 10_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ]) with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 1_000 }
+        };
+        var instantFallback = gcd(shortDowntimeFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, instantFallback.Outcome);
+        Assert.Equal("void-reaping", instantFallback.Intent.ActionKey.Value);
+
+        // 2. 仍持有祭牲预备（Oblatio）且距离停手 2.4s（无完人预备）：先打收割留出祭牲插槽，不提前团契吞掉 700 威力祭牲。
+        var oblatioProtectedFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 2, 10_000),
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 10_000, 1),
+                new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.OblatioStatus, 1, 10_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ]) with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 2_400 }
+        };
+        var reapBeforeSacrificium = gcd(oblatioProtectedFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, reapBeforeSacrificium.Outcome);
+        Assert.Equal("void-reaping", reapBeforeSacrificium.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MidRangeOutOfMeleeUsesConeLemuresScytheWhorlOfDeathAndTwoTargetGluttony()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 夜游魂附体期间被迫远离至 6 码（超 3 码近战但在 8 码扇形内）：用夜游魂钐割消耗虚空魂不空转。
+        var midRangeEnshroud = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 2, 3, 15_000),
+            distance: 6.0f,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId == ArcaneCircleId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s);
+        var scytheDecision = ogcd(midRangeEnshroud, ctx);
+        Assert.Equal(ResolverOutcome.Execute, scytheDecision.Outcome);
+        Assert.Equal("lemures-scythe", scytheDecision.Intent.ActionKey.Value);
+
+        // 2. 距离 4.5 码（超 3 码近战但在 5 码圆圈内）且目标缺死亡烙印：回退死亡之涡补齐 +10% 易伤。
+        var midRangeNoDd = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 4.5f,
+            actionOverride: s => s.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId
+                ? s with { IsUsable = false }
+                : s);
+        var whorlDecision = gcd(midRangeNoDd, ctx);
+        Assert.Equal(ResolverOutcome.Execute, whorlDecision.Outcome);
+        Assert.Equal("whorl-of-death", whorlDecision.Intent.ActionKey.Value);
+
+        // 3. 距离 6 码双目标扇形内、灵魂 50 且暴食就绪：允许打出暴食 + 双处刑人断首顺劈。
+        var midRangeTwoTargetGluttony = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 0, 0, 0, 0),
+            distance: 6.0f,
+            extraHostileCount: 1,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: s => s.CanonicalId is ArcaneCircleId or EnshroudId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s);
+        var gluttonyDecision = ogcd(midRangeTwoTargetGluttony, ctx);
+        Assert.Equal(ResolverOutcome.Execute, gluttonyDecision.Outcome);
+        Assert.Equal("gluttony", gluttonyDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void EnhancedHarpeCountdownPullWaitsUntil300MsAndAllowsMoving()
+    {
+        var frozen = FreezeReaperRotation();
+        var pull = frozen.ResolverHandlers["Pull:reaper-pull"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 倒计时提前挂好强化勾刃（0s 瞬发）时，1200ms 处不得提前开怪。
+        var earlyFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 15f,
+            moving: true,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 1_200,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(1, EnhancedHarpeStatus, 1, 12_000, 1)
+            ]);
+        Assert.Equal(ResolverOutcome.NoDecision, pull(earlyFrame, ctx).Outcome);
+
+        // 2. 倒计时进 250ms 时，即使正在移动也立即瞬发强化勾刃开怪。
+        var pullFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 15f,
+            moving: true,
+            inCombat: false,
+            isBoss: true,
+            prePullOpenMs: 250,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(1, EnhancedHarpeStatus, 1, 10_000, 1)
+            ]);
+        var pullDecision = pull(pullFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, pullDecision.Outcome);
+        Assert.Equal("harpe", pullDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MovingEnshroudLastStackNearExpiryFallsBackToInstantReapingAndExpiringEnhancedHarpeWinsAtRange()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 移动中最后 1 层夜游魂且附体剩余仅 1.5s（无法站定读完 1.3s 团契）：放行瞬发收割避免过期拿 0 威力。
+        var movingExpiringEnshroud = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 1, 1_500),
+            moving: true,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 1_500, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ]);
+        var instantReaping = gcd(movingExpiringEnshroud, ctx);
+        Assert.Equal(ResolverOutcome.Execute, instantReaping.Outcome);
+        Assert.Equal("void-reaping", instantReaping.Intent.ActionKey.Value);
+
+        // 2. 脱离近战同时持有播魂种与临期强化勾刃（<= 3s）：优先打出临期瞬发强化勾刃吃 -5s 位移减 CD，保留收获月。
+        var expiringEnhancedHarpeAtRange = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 12f,
+            moving: true,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(1, EnhancedHarpeStatus, 1, 2_200, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId is PerfectioId or PlentifulHarvestId
+                ? s with { IsUsable = false }
+                : s);
+        var harpeFirst = gcd(expiringEnhancedHarpeAtRange, ctx);
+        Assert.Equal(ResolverOutcome.Execute, harpeFirst.Outcome);
+        Assert.Equal("harpe", harpeFirst.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void MobilityNamedCommandsExecuteWhenReadyAndGuardRegressThreshold()
+    {
+        var frozen = FreezeReaperRotation();
+        var emptyContext = new NamedCommandContext(0, default);
+        var frame = BuildCommandFrame(frozen.ActionCatalog);
+
+        var ingress = frozen.CommandHandlers["util.hells_ingress"](frame, emptyContext);
+        Assert.Equal(NamedCommandOutcome.Execute, ingress.Outcome);
+        Assert.Equal("hells-ingress", ingress.Intent.ActionKey.Value);
+
+        var egress = frozen.CommandHandlers["util.hells_egress"](frame, emptyContext);
+        Assert.Equal(NamedCommandOutcome.Execute, egress.Outcome);
+        Assert.Equal("hells-egress", egress.Intent.ActionKey.Value);
+
+        // 未持有地狱之门回退阈值状态（Threshold）时拒绝回退；持有状态时正常放行。
+        Assert.Equal(NamedCommandOutcome.Rejected, frozen.CommandHandlers["util.regress"](frame, emptyContext).Outcome);
+
+        var withThreshold = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses: [new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.ThresholdStatus, 1, 8_000, 1)]);
+        var regress = frozen.CommandHandlers["util.regress"](withThreshold, emptyContext);
+        Assert.Equal(NamedCommandOutcome.Execute, regress.Outcome);
+        Assert.Equal("regress", regress.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void UnboundedArcaneCircleCooldownDoesNotOverflowAndEnshroudedPotionUsesBurstPotionGuard()
+    {
+        var frozen = FreezeReaperRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+
+        // 1. 神秘环冷却为 long.MaxValue（如未解锁/极端哨兵值）且开启爆发药 + 2-8 节奏时，魂衣预算不得溢出，50 魂衣仍可安全开夜游魂衣。
+        var pot28Ctx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true),
+            ["potion-cadence"] = SettingValue.FromOptionKey("2-8"),
+            ["burst-mode"] = SettingValue.FromOptionKey("auto"),
+        });
+        var unboundedAcFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 0, 0, 0),
+            isBoss: true,
+            combatElapsedMs: 60_000,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: s => s.CanonicalId switch
+            {
+                ArcaneCircleId => s with { IsUnlocked = true, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = long.MaxValue },
+                GluttonyId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 },
+                _ => s
+            });
+        var unboundedDecision = ogcd(unboundedAcFrame, pot28Ctx);
+        Assert.Equal(ResolverOutcome.Execute, unboundedDecision.Outcome);
+        Assert.Equal("enshroud", unboundedDecision.Intent.ActionKey.Value);
+
+        // 2. 夜游魂附体期间喝药必须统一走 BurstPotionGuard.CanUse：
+        //    GcdRemainingMs=850ms 但延迟+安全余量=120ms（总需求 920ms）时不得卡 GCD 喝药；950ms 时允许喝药；非首领/木桩目标禁止喝药。
+        var pot06Ctx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true),
+            ["potion-cadence"] = SettingValue.FromOptionKey("0-6"),
+        });
+        var baseEnshroudPotion = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 0, 4, 15_000),
+            isBoss: true,
+            combatElapsedMs: 120_000,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 15_000, 1),
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 16_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId is ArcaneCircleId or SacrificiumId or LemuresSliceId or LemuresScytheId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s);
+
+        var tightWeaveFrame = baseEnshroudPotion with
+        {
+            ExecutionWindow = baseEnshroudPotion.ExecutionWindow with
+            {
+                GcdRemainingMs = 850,
+                EstimatedLatencyMs = 80,
+                SafetyMarginMs = 40
+            }
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(tightWeaveFrame, pot06Ctx).Outcome);
+
+        var safeWeaveFrame = baseEnshroudPotion with
+        {
+            ExecutionWindow = baseEnshroudPotion.ExecutionWindow with
+            {
+                GcdRemainingMs = 950,
+                EstimatedLatencyMs = 80,
+                SafetyMarginMs = 40
+            }
+        };
+        var potionDecision = ogcd(safeWeaveFrame, pot06Ctx);
+        Assert.Equal(ResolverOutcome.Execute, potionDecision.Outcome);
+        Assert.Equal("potion", potionDecision.Intent.ActionKey.Value);
+
+        var nonBossTargetFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 0, 4, 15_000),
+            isDungeon: true,
+            isBoss: false,
+            isDummy: false,
+            combatElapsedMs: 120_000,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 15_000, 1),
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 16_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId is ArcaneCircleId or SacrificiumId or LemuresSliceId or LemuresScytheId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s) with
+        {
+            ExecutionWindow = baseEnshroudPotion.ExecutionWindow with { GcdRemainingMs = 950 }
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(nonBossTargetFrame, pot06Ctx).Outcome);
+    }
+
+    [Fact]
+    public void DowntimeSoulsowSkipsWhenAoeDisabledOrPerfectioExpiringOrShortWorldHint()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        var untargetableBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: true,
+            moving: false);
+        var untargetable = untargetableBase with
+        {
+            CurrentTarget = default,
+            Entities = untargetableBase.Entities.ToArray()
+                .Select(e => e.ObjectId == Enemy ? e with { IsTargetable = false } : e)
+                .ToArray()
+        };
+
+        // 1. AoeDisabled 时收获月无法施放，禁止浪费 5s 读条播魂种。
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(untargetable with { AoeDisabled = true }, ctx).Outcome);
+
+        // 2. 持有临期完人预备（<= 10s）时禁止读条 5s 播魂种以免过期损失 1300 威力。
+        var expiringPerfectioBase = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            inCombat: true,
+            moving: false,
+            statuses: [new StatusSnapshot(1, PerfectioParataStatus, 1, 8_000, 1)]);
+        var expiringPerfectio = expiringPerfectioBase with
+        {
+            CurrentTarget = default,
+            Entities = expiringPerfectioBase.Entities.ToArray()
+                .Select(e => e.ObjectId == Enemy ? e with { IsTargetable = false } : e)
+                .ToArray()
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(expiringPerfectio, ctx).Outcome);
+
+        // 3. WorldHints 明确指示停手剩余 < 5.5s 时跳过；>= 5.5s 时正常读条播魂种。
+        var shortDowntime = untargetable with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 0, NextDowntimeEndInMs = 4_000 }
+        };
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(shortDowntime, ctx).Outcome);
+
+        var longDowntime = untargetable with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 0, NextDowntimeEndInMs = 6_000 }
+        };
+        var longDecision = gcd(longDowntime, ctx);
+        Assert.Equal(ResolverOutcome.Execute, longDecision.Outcome);
+        Assert.Equal("soulsow", longDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void DeathsDesignRefreshBucketDistinguishes7500And8000InForecastMemo()
+    {
+        var frozen = FreezeReaperRotation();
+        var targeting = frozen.AoeTargeting;
+        Assert.NotNull(targeting);
+
+        // 同帧（相同 FrameId）下两目标沿 +X 轴排列（2.5y 与 6.5y，共处大丰收 15y 直线但主目标 5y 圆圈仅含自身），
+        // 死亡烙印剩余 7800ms 且持有大丰收预备：
+        // refresh=7500 时不续烙印（前瞻出大丰收直线 AoE，返回有效选敌）；refresh=8000 时应续死亡之影（不再返回大丰收选敌）。
+        var baseFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.ImmortalSacrificeStatus, 1, 20_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 7_800, 1),
+                new StatusSnapshot(Enemy + 1, DeathsDesignStatus, 1, 7_800, 1)
+            ],
+            actionOverride: s => s.CanonicalId is ArcaneCircleId or GluttonyId or SacrificiumId or GrimSwatheId or LemuresScytheId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s);
+        var lineSecondEnemy = Hostile(Enemy + 1, 6.5f, 0f).Snapshot;
+        var frame = baseFrame with
+        {
+            Entities = baseFrame.Entities.ToArray().Append(lineSecondEnemy).ToArray(),
+            ExecutionWindow = baseFrame.ExecutionWindow with { GcdRemainingMs = 0 }
+        };
+        var enemies = frame.Entities.ToArray().Where(e => e.IsHostile == true).ToArray();
+        var candidates = enemies.Select(e => new AoeTargetCandidate(e, 1.0)).ToArray();
+        var aoeCtx = new AoeTargetingContext(candidates, enemies, ReadOnlyMemory<EntitySnapshot>.Empty, Enemy);
+
+        var ctx7500 = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["deaths-design-refresh-ms"] = SettingValue.FromInt64(7_500)
+        });
+        var ctx8000 = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["deaths-design-refresh-ms"] = SettingValue.FromInt64(8_000)
+        });
+
+        var decision7500 = targeting!(frame, ctx7500, aoeCtx);
+        var decision8000 = targeting!(frame, ctx8000, aoeCtx);
+
+        Assert.True(decision7500.IsValid);
+        Assert.Equal("plentiful-harvest", decision7500.ActionKey.Value);
+        Assert.False(decision8000.IsValid);
     }
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
