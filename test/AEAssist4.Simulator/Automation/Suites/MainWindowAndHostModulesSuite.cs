@@ -87,12 +87,14 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var catInterrupt = session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: "##actions-cat-interrupt");
             var catRecovery = session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: "##actions-cat-recovery");
             var catRaise = session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: "##actions-cat-raise");
+            var catBmr = session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: "##actions-cat-bmr");
 
             catAction.ExpectChecked(false);
             catItems.ExpectChecked(false);
             catInterrupt.ExpectChecked(false);
             catRecovery.ExpectChecked(false);
             catRaise.ExpectChecked(false);
+            catBmr.ExpectChecked(false);
             session.CaptureWindow(MainWin, "02a_actions_overview.png");
 
             // 1. 动作使用与控制
@@ -115,6 +117,13 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             antiKnockbackCheckbox.Click();
             Require(cr.AutoAntiKnockback == initialAntiKnockback, "AutoAntiKnockback did not flip back after second click");
 
+            var initialSkipRepelling = cr.IsDashSafetySkipped(112);
+            var skipRepellingCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##actions-bmr-skip-dash-112");
+            skipRepellingCheckbox.Click();
+            Require(cr.IsDashSafetySkipped(112) == !initialSkipRepelling, "BossModSkipDashSafetyActionIds(112) did not flip after checkbox click");
+            skipRepellingCheckbox.Click();
+            Require(cr.IsDashSafetySkipped(112) == initialSkipRepelling, "BossModSkipDashSafetyActionIds(112) did not flip back after second click");
+
             catAction.Click();
             catAction.ExpectChecked(false);
 
@@ -136,6 +145,13 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var initialManual = cr.QueueManualActions;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.queue_manual")).Click();
             Require(cr.QueueManualActions == !initialManual, "QueueManualActions did not flip after checkbox click");
+
+            var initialManualDashSafety = cr.BossModManualDashSafety;
+            var manualDashSafetyCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.bmr_manual_dash_safety"));
+            manualDashSafetyCheckbox.Click();
+            Require(cr.BossModManualDashSafety == !initialManualDashSafety, "BossModManualDashSafety did not flip after checkbox click");
+            manualDashSafetyCheckbox.Click();
+            Require(cr.BossModManualDashSafety == initialManualDashSafety, "BossModManualDashSafety did not flip back after second click");
 
             var initialInterrupt = cr.AutoInterrupt;
             var interruptCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_interrupt"));
@@ -180,6 +196,29 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             catRaise.Click();
             catRaise.ExpectChecked(false);
 
+            // 6. BossModReborn 联动开关与提前窗滑条
+            catBmr.Click();
+            catBmr.ExpectChecked(true);
+            var initialBmrEnabled = cr.BossModIntegrationEnabled;
+            var bmrEnabledCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.bmr_enabled"));
+            bmrEnabledCheckbox.Click();
+            Require(cr.BossModIntegrationEnabled == !initialBmrEnabled, "BossModIntegrationEnabled did not flip after click");
+            bmrEnabledCheckbox.Click();
+            Require(cr.BossModIntegrationEnabled == initialBmrEnabled, "BossModIntegrationEnabled did not flip back after second click");
+
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("actions.bmr_raidwide_lead")).SetSlider("5.0");
+            Require(cr.EffectiveBossModRaidwideLeadMs == 5_000L, $"Expected BmrRaidwideLeadMs=5000, got {cr.EffectiveBossModRaidwideLeadMs}");
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("actions.bmr_tankbuster_lead")).SetSlider("6.0");
+            Require(cr.EffectiveBossModTankbusterLeadMs == 6_000L, $"Expected BmrTankbusterLeadMs=6000, got {cr.EffectiveBossModTankbusterLeadMs}");
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("actions.bmr_knockback_lead")).SetSlider("4.0");
+            Require(cr.EffectiveBossModKnockbackLeadMs == 4_000L, $"Expected BmrKnockbackLeadMs=4000, got {cr.EffectiveBossModKnockbackLeadMs}");
+
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("actions.bmr_raidwide_lead")).SetSlider("3.0");
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("actions.bmr_tankbuster_lead")).SetSlider("4.5");
+            session.Locate(MainWin, UiWidgetRole.SliderFloat, label: App.Loc("actions.bmr_knockback_lead")).SetSlider("3.0");
+            catBmr.Click();
+            catBmr.ExpectChecked(false);
+
             // 展开动作与道具卡片以截取展开态效果
             catAction.Click();
             catItems.Click();
@@ -219,7 +258,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.CaptureWindow(MainWin, "03_target_selector.png");
         });
 
-        session.RecordStep("AutomationModule master toggle, tree expansion, and phantom action switch", () =>
+        session.RecordStep("AutomationModule master toggles, tree expansion, and action switches", () =>
         {
             session.Locate(MainWin, UiWidgetRole.Selectable, label: App.Loc("module.automation")).Click();
             var duty = session.Configuration.DutyActions;
@@ -243,6 +282,45 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(duty.IsActionEnabled(firstAction.Id) == !wasEnabled, "Phantom action enabled flag did not toggle");
 
             session.CaptureWindow(MainWin, "04_automation_module.png");
+
+            // 多变技能按动作分组为折叠树，展开首项并切换其启用开关。
+            var initialVariantMaster = duty.AutoUseVariantActions;
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("automation.variant_dungeon.enabled")).Click();
+            Require(duty.AutoUseVariantActions == !initialVariantMaster, "AutoUseVariantActions did not flip");
+            if (!duty.AutoUseVariantActions)
+            {
+                session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("automation.variant_dungeon.enabled")).Click();
+                Require(duty.AutoUseVariantActions, "AutoUseVariantActions did not re-enable");
+            }
+
+            var firstVariant = VariantActionCatalog.UiActions[0];
+            session.CaptureWindow(MainWin, "04a_automation_variant_collapsed.png");
+            session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: $"variant-{firstVariant.ActionId}").Click();
+            var wasVariantEnabled = duty.IsVariantActionEnabled(firstVariant.SettingsId);
+            session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: $"variant-enable-{firstVariant.ActionId}").Click();
+            Require(duty.IsVariantActionEnabled(firstVariant.SettingsId) == !wasVariantEnabled,
+                "Variant action enabled flag did not toggle");
+            if (!duty.IsVariantActionEnabled(firstVariant.SettingsId))
+            {
+                session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: $"variant-enable-{firstVariant.ActionId}").Click();
+                Require(duty.IsVariantActionEnabled(firstVariant.SettingsId), "Variant action did not re-enable");
+            }
+
+            session.CaptureWindow(MainWin, "04b_automation_variant_expanded.png");
+
+            // 异闻的限量复活 II 默认不自动消耗，展开复活分组并切换对应的显式开关。
+            var raiseVariant = System.Array.Find(VariantActionCatalog.UiActions, action => action.ActionId == 29731);
+            session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: $"variant-{raiseVariant.ActionId}").Click();
+            var wasLimitedRaiseII = duty.VariantRaiseUseLimitedRaiseII;
+            session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "variant-raise-limited").Click();
+            Require(duty.VariantRaiseUseLimitedRaiseII == !wasLimitedRaiseII,
+                "VariantRaiseUseLimitedRaiseII did not toggle");
+            if (duty.VariantRaiseUseLimitedRaiseII != wasLimitedRaiseII)
+            {
+                session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "variant-raise-limited").Click();
+                Require(duty.VariantRaiseUseLimitedRaiseII == wasLimitedRaiseII,
+                    "VariantRaiseUseLimitedRaiseII did not restore");
+            }
         });
 
         session.RecordStep("OnlineDataModule tabs and source switcher", () =>

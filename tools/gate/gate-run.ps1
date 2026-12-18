@@ -65,6 +65,9 @@ function Step([string]$name, [scriptblock]$body) {
     Write-Host ("{0,-32} exit={1} {2}s" -f $name, $code, $secs)
 }
 
+# 第 0 条：PowerShell AST 静态门禁（毫秒级，在编译之前拦下语法与作用域陷阱）。
+Step 'PowerShell AST gate' { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-powershell.ps1') }
+
 # **用真进程而不是 `Start-Job` 做并行。**
 #
 # 第一版用了 `Start-Job`，结果每个 job 的日志都是 0 字节：`Receive-Job` 拿到的是
@@ -136,8 +139,10 @@ $runHost = $Subset -in @('host', 'all')
 $runAcr = $Subset -in @('acr', 'all')
 
 # 第 2 条：ACR 半边。它对宿主工程全部 ProjectReference，所以必须排在宿主之后。
+# 上一步已对 AEAssist4.sln 执行全量 Rebuild，这里不再传 -t:Rebuild，避免经 ProjectReference 把宿主工程重复 Rebuild 一遍；
+# 刚刷新的宿主 DLL 时间戳最新，MSBuild 会跳过已最新的宿主工程并基于新宿主产物重编所有 ACR 工程。
 if ($runAcr) {
-    Step 'Build ACR' { dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 -t:Rebuild }
+    Step 'Build ACR' { dotnet build acr/AEAssist.ACR.sln -c Release -p:Platform=x64 }
 }
 
 if ($script:failed) {
@@ -174,9 +179,12 @@ if ($Tier -ne 'perf') {
     }
 
     if ($runHost) {
-        # 与 gate.yml 的 Test host 步同口径：全量跑完宿主测试套件，不再排除历史用例。
-        $group += StartGateProcess 'Test host' 'dotnet' @(
-            'test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll', '-automated', '-noColor')
+        # 与 gate.yml 的 Test host 步同口径：经 run-tests.ps1 分片并隔离重试并发抖动；
+        # 非 quick 档下 Perf & GC gate 会单独跑 RuntimePerfGateTests，此处用 -TraitNot gate=perf 去重。
+        $hostTestArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $repoRoot '.agents/scripts/run-tests.ps1'),
+            '-Dll', 'test/AEAssist4.CombatRoutine.Tests/bin/x64/Release/AEAssist4.CombatRoutine.Tests.dll', '-Shards', '4')
+        if ($Tier -in @('std', 'full')) { $hostTestArgs += @('-TraitNot', 'gate=perf') }
+        $group += StartGateProcess 'Test host' 'powershell' $hostTestArgs
     }
 }
 

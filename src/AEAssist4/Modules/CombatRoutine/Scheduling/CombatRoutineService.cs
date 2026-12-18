@@ -151,7 +151,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _ipcProvider = new(pluginInterface, () => IsAutorotationActive, TriggerExternalNoCasting, EndExternalNoCasting);
         _source = source;
         _nativeSource = source as MemApiCombatFrameSnapshotSource;
-        _dutyActions = new(configuration, actions, data);
+        _dutyActions = new(configuration, actions, data, _duty);
         if (onlineData is not null && damageVfx is not null)
             _damageMarkers = new(damageVfx, onlineData.ClassifyDamageVfx);
         _observeLineOfSightBlocked = _rejections.Observe;
@@ -164,7 +164,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             clock,
             pathLayout);
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
-            frameworkActionDecision: new(configuration.CombatRoutine, actions, data),
+            frameworkActionDecision: new(configuration.CombatRoutine, actions, data, configuration.DutyActions, _duty),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
             actions: actions, dutyActions: _dutyActions,
             timelineEvents: timelineSnapshot is null ? null : () => timelineSnapshot.Current?.Events,
@@ -383,6 +383,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     internal byte DesiredPositional => _ipcProvider?.DesiredPositional ?? MeleePositionalAdvisor.None;
 
+    public BossModStatusSnapshot BossModStatus =>
+        _bossModReborn.ReadStatusSnapshot(_configuration.CombatRoutine.BossModIntegrationEnabled, _source.MonotonicTimeMs);
+
     internal MeleePositionalHint? PositionalHint { get; private set; }
     internal MeleePositionalGuides? PositionalGuides { get; private set; }
 
@@ -516,7 +519,20 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied && !playerUntargetable;
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
             && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
-        var bossMod = executionEnabled && !IsPaused && !IsStopped ? _bossModReborn.Read(in frame) : default;
+        BossModFrameHints bossMod = default;
+        if (_configuration.CombatRoutine.BossModIntegrationEnabled && executionEnabled && !IsPaused && !IsStopped)
+        {
+            bossMod = _bossModReborn.Read(
+                in frame,
+                _configuration.CombatRoutine.BossModSkipDashSafetyActionIds,
+                _configuration.CombatRoutine.EffectiveBossModRaidwideLeadMs,
+                _configuration.CombatRoutine.EffectiveBossModTankbusterLeadMs,
+                _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs);
+        }
+        else
+        {
+            _bossModReborn.Reset();
+        }
         if (frame.Encounter.IsPvp == true || IsStopped)
             _externalNoCastingUntilMs = long.MinValue;
         var externalNoCasting = executionEnabled && !IsStopped && frame.Encounter.IsPvp != true && IsExternalNoCastingActive(frame.Header.SampledAtMs);
@@ -526,9 +542,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             : default;
         _noCastingStatusId = noCasting.SuppressingStatusId;
         var effectiveMaxCastTimeMs = MinNullable(bossMod.MaxCastTimeMs, noCasting.MaxCastTimeMs);
-        var effectiveWorldHints = bossMod.WorldHints.IsAvailable && noCasting.MaxCastTimeMs.HasValue
-            && effectiveMaxCastTimeMs != bossMod.WorldHints.MaxCastTimeMs
-            ? bossMod.WorldHints with { MaxCastTimeMs = effectiveMaxCastTimeMs }
+        var effectiveWorldHints = noCasting.MaxCastTimeMs.HasValue
+            && (!bossMod.WorldHints.IsAvailable || effectiveMaxCastTimeMs != bossMod.WorldHints.MaxCastTimeMs)
+            ? bossMod.WorldHints with { IsAvailable = true, MaxCastTimeMs = effectiveMaxCastTimeMs }
             : bossMod.WorldHints;
         if (frame.WorldHints != effectiveWorldHints)
             frame = frame with { WorldHints = effectiveWorldHints };
@@ -571,7 +587,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             SuppressActions = bossMod.SuppressActions,
             ExternalNoCasting = externalNoCasting,
             KnockbackAtMs = bossMod.KnockbackAtMs,
-            ManualActionsEnabled = CanCaptureManualActions
+            ManualActionsEnabled = CanCaptureManualActions,
+            CleansePartyMask = bossMod.ShouldCleanseMask,
+            TankBusterPlayersMask = bossMod.TankBusterPlayersMask,
+            SuppressTargetFacingActions = bossMod.SuppressTargetFacingActions
         };
         if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
@@ -978,6 +997,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                     ids.Add(spec.ReplacementInto);
             }
         }
+        ids.UnionWith(VariantActionCatalog.RaiseActionIds);
         return ids.ToFrozenSet();
     }
 

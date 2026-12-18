@@ -15,7 +15,7 @@ namespace AEAssist4.CombatRoutine.AcrTests.Timeline;
 /// <summary>
 /// 本地网页可视化编辑器（<see cref="TimelineStudioServer"/>）端到端 HTTP 回归测试：
 /// 覆盖首页 HTML 投递、<c>/api/state</c> 文件发现与只读脚本投影、<c>/api/load</c> 伴随配对与脚本读取、
-/// <c>/api/parse-job</c> 内存草稿覆写重解析与磁盘重载、<c>/api/validate</c>（正常通关、畸形 JSON、L3 未知命令、L4 禁用 API）
+/// <c>/api/parse-job</c> 内存草稿覆写重解析与磁盘重载、<c>/api/validate</c>（正常通关、畸形 JSON、L3 未知命令、L4 入口校验）
 /// 以及 <c>/api/save</c>（原地覆写 + 备份、一键部署 + 备份、路径越界与非法扩展名拦截）。
 /// </summary>
 [Collection("CoreLogger Dalamud sink")]
@@ -70,13 +70,13 @@ public sealed class TimelineStudioServerTests
         }
         """;
 
-    private const string ForbiddenApiScriptSource = """
+    private const string IoApiScriptSource = """
         using System.IO;
         using AEAssist4.CombatRoutine.Contracts;
 
         namespace TimelineScripts;
 
-        public sealed class ForbiddenStudioHook : ITimelineJobScript
+        public sealed class IoStudioHook : ITimelineJobScript
         {
             public void Configure(ITimelineJobPlan plan)
             {
@@ -89,6 +89,12 @@ public sealed class TimelineStudioServerTests
                 _ = File.Exists("secret.txt");
             }
         }
+        """;
+
+    private const string BrokenCompileScriptSource = """
+        namespace TimelineScripts;
+
+        public sealed class MissingContractHook { }
         """;
 
     [Fact]
@@ -369,12 +375,25 @@ public sealed class TimelineStudioServerTests
                     f => string.Equals(f.GetProperty("code").GetString(), "L3-UNKNOWN-COMMAND", StringComparison.Ordinal));
             }
 
-            // 4. L4 禁用 API（System.IO.File）报错。
+            // 4. System.IO.File 在 L4 通过；缺少契约入口类触发 L4-SCRIPT-ENTRY。
+            var l4OkResp = await http.PostAsJsonAsync("/api/validate", new
+            {
+                encounterJson = encJson,
+                jobJson = validJobJson,
+                scripts = new[] { new { relativePath = "scripts/StudioRichHook.cs", content = IoApiScriptSource } },
+                levels = "L4",
+            }, ct);
+            Assert.Equal(HttpStatusCode.OK, l4OkResp.StatusCode);
+            using (var doc = JsonDocument.Parse(await l4OkResp.Content.ReadAsStringAsync(ct)))
+            {
+                Assert.True(doc.RootElement.GetProperty("passed").GetBoolean());
+            }
+
             var l4Resp = await http.PostAsJsonAsync("/api/validate", new
             {
                 encounterJson = encJson,
                 jobJson = validJobJson,
-                scripts = new[] { new { relativePath = "scripts/StudioRichHook.cs", content = ForbiddenApiScriptSource } },
+                scripts = new[] { new { relativePath = "scripts/StudioRichHook.cs", content = BrokenCompileScriptSource } },
                 levels = "L4",
             }, ct);
             Assert.Equal(HttpStatusCode.OK, l4Resp.StatusCode);
@@ -383,7 +402,7 @@ public sealed class TimelineStudioServerTests
                 Assert.False(doc.RootElement.GetProperty("passed").GetBoolean());
                 Assert.Contains(
                     doc.RootElement.GetProperty("findings").EnumerateArray(),
-                    f => string.Equals(f.GetProperty("code").GetString(), "L4-SCRIPT-SECURITY", StringComparison.Ordinal));
+                    f => string.Equals(f.GetProperty("code").GetString(), "L4-SCRIPT-ENTRY", StringComparison.Ordinal));
             }
         }
         finally
@@ -393,6 +412,7 @@ public sealed class TimelineStudioServerTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public async Task SaveEndpointSupportsInplaceDeployBackupAndRejectsPathTraversal()
     {
         var ct = TestContext.Current.CancellationToken;
