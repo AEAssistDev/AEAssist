@@ -207,7 +207,7 @@ public sealed class WarriorCombatRunTests
         world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
         var attempts = RunWithFrames(world, 8000, (scenario, elapsed) =>
         {
-            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 127_000 + elapsed });
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 7_000 + elapsed });
             if (receivesBuff && elapsed == arrival)
                 scenario.SetStatuses([new(player, 2677, player, 40_000, 1), new(player, 141, 23, 15_000, 1)]);
         });
@@ -236,7 +236,7 @@ public sealed class WarriorCombatRunTests
 
         var attempts = RunWithFrames(world, 9000, (scenario, elapsed) =>
         {
-            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 122_000 + elapsed });
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 2_000 + elapsed });
             if (hasPartyBuffer && elapsed == arrival)
                 scenario.SetStatuses([tempest, chaos with { RemainingMs = 20_000 - arrival }, new(player, 141, 23, 15_000, 1)]);
         });
@@ -678,7 +678,15 @@ public sealed class WarriorCombatRunTests
             world.Declare(SimulatedActionSpec.Item(itemId, recastMs: 270_000, animationLockMs: 1100));
         }
 
-        var attempts = Run(world, 6500, ("potion", enabled));
+        TimelineSchedule? offWindowTimeline = enabled && configured && !expected
+            ? new TimelineSchedule(
+                lengthMs: 180_000,
+                segments: [],
+                dotBlacklist: [],
+                targets: [],
+                burstWindows: [new TimelineBurstWindow(120_000, 145_000, TimelineBurstMode.Allowed)])
+            : null;
+        var attempts = RunWithTimeline(world, offWindowTimeline, 6500, null, ("potion", enabled));
         if (expected)
         {
             var potion = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
@@ -1268,6 +1276,7 @@ public sealed class WarriorCombatRunTests
             var baseFrame = default(CombatFrame) with
             {
                 Header = new(500, 1, 1),
+                Encounter = default(EncounterSnapshot) with { IsHighEndDuty = true },
                 Player = default(PlayerSnapshot) with { JobId = JobId.Warrior, IsDead = false, ObjectId = 1, Level = 100, HitboxRadiusYalms = 0.5f },
                 Entities = new[] { boss },
                 ActionStates = States(rampartReady: true)
@@ -1295,6 +1304,146 @@ public sealed class WarriorCombatRunTests
                 rotation.ResolveTankBusterMitigation(coveredFrame, new MitigationRequest(Enemy, 1000, 2_500), 1));
             Assert.Equal(WarriorActions.Intuition.Key, stackShort.ActionKey);
             Assert.Equal(ActionTarget.Self, stackShort.Target);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void CasualBossTankBusterPrefersSingleShortCooldownAndEscalatesWhenNeeded()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var entries = rotation.ActionCatalog.Entries.Where(a => a.CanonicalId is 3551 or 7531 or 44);
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false,
+                InCombat = true
+            };
+
+            ActionStateSnapshot[] States(bool intuitionReady, bool intuitionUnlocked = true, bool intuitionOffCooldown = true, long intuitionCdMs = 0) =>
+                entries.Select(entry =>
+                {
+                    if (entry.CanonicalId != 3551)
+                    {
+                        return default(ActionStateSnapshot) with
+                        {
+                            ActionKey = entry.Key,
+                            Availability = Availability.Available,
+                            CanonicalId = entry.CanonicalId,
+                            ResolvedId = entry.CanonicalId == 44 ? 36923u : entry.CanonicalId,
+                            IsUnlocked = true,
+                            IsUsable = true,
+                            IsOffCooldown = true
+                        };
+                    }
+
+                    return default(ActionStateSnapshot) with
+                    {
+                        ActionKey = entry.Key,
+                        Availability = Availability.Available,
+                        CanonicalId = entry.CanonicalId,
+                        ResolvedId = intuitionUnlocked ? 25751u : null,
+                        IsUnlocked = intuitionUnlocked,
+                        IsUsable = intuitionReady,
+                        IsOffCooldown = intuitionOffCooldown,
+                        IsResourceSufficient = true,
+                        CooldownRemainingMs = intuitionCdMs
+                    };
+                }).ToArray();
+
+            CombatFrame CasualFrame(long sampledAtMs, uint hp, ActionStateSnapshot[] states, params StatusSnapshot[] statuses) =>
+                default(CombatFrame) with
+                {
+                    Header = new(sampledAtMs, 1, 1),
+                    Encounter = default(EncounterSnapshot) with { IsHighEndDuty = false },
+                    Player = default(PlayerSnapshot) with
+                    {
+                        JobId = JobId.Warrior,
+                        IsDead = false,
+                        ObjectId = 1,
+                        Level = 100,
+                        CurrentHp = hp,
+                        MaxHp = 100,
+                        HitboxRadiusYalms = 0.5f
+                    },
+                    Entities = new[] { boss },
+                    Statuses = statuses,
+                    ActionStates = states
+                };
+
+            var busterRequest = new MitigationRequest(Enemy, 1000, 4_500)
+            {
+                MarkerKind = DamageMarkerKind.TankBuster,
+                MarkerTargetObjectId = 1
+            };
+
+            // 1. 普通本 4_000ms 且血气就绪：等待短减窗口，不提前交铁壁/戮罪。
+            Assert.Null(rotation.ResolveTankBusterMitigation(
+                CasualFrame(500, 100, States(intuitionReady: true)),
+                busterRequest,
+                1));
+
+            // 2. 普通本 4_000ms 且血气仅剩 1_000ms CD（将在进入 2_400ms 窗口前转好）：仍等待短减，不交铁壁。
+            Assert.Null(rotation.ResolveTankBusterMitigation(
+                CasualFrame(500, 100, States(intuitionReady: false, intuitionOffCooldown: false, intuitionCdMs: 1_000)),
+                busterRequest,
+                1));
+
+            // 3. 普通本进入 <= 2_400ms 窗口：仅开原初的血气，不附带 IsPreparation；已有血气覆盖时不再补长减。
+            var shortOnly = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(
+                CasualFrame(2_500, 100, States(intuitionReady: true)),
+                busterRequest,
+                1));
+            Assert.Equal(WarriorActions.Intuition.Key, shortOnly.ActionKey);
+            Assert.Equal(ActionTarget.Self, shortOnly.Target);
+            Assert.False(shortOnly.IsPreparation);
+
+            var shortCovered = CasualFrame(
+                2_500,
+                100,
+                States(intuitionReady: false, intuitionOffCooldown: false, intuitionCdMs: 24_000),
+                new StatusSnapshot(1, WarriorJobFacts.BloodwhettingStatus, 1, 8_000, 1));
+            Assert.Null(rotation.ResolveTankBusterMitigation(shortCovered, busterRequest, 1));
+
+            // 4. 短减长 CD 或未解锁时：兜底提前开铁壁，且不预备后续短减。
+            var fallbackFromLongCd = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(
+                CasualFrame(500, 100, States(intuitionReady: false, intuitionOffCooldown: false, intuitionCdMs: 15_000)),
+                busterRequest,
+                1));
+            Assert.Equal(WarriorActions.Rampart.Key, fallbackFromLongCd.ActionKey);
+            Assert.False(fallbackFromLongCd.IsPreparation);
+
+            var fallbackFromLocked = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(
+                CasualFrame(500, 100, States(intuitionReady: false, intuitionUnlocked: false)),
+                busterRequest,
+                1));
+            Assert.Equal(WarriorActions.Rampart.Key, fallbackFromLocked.ActionKey);
+            Assert.False(fallbackFromLocked.IsPreparation);
+
+            // 5. 升格条件（HP <= 75% / 多段死刑 / High 威胁）：普通本仍允许长减 + 短减叠交。
+            foreach (var (hp, req) in new[]
+                     {
+                         (75u, busterRequest),
+                         (100u, busterRequest with { IsMultiHit = true }),
+                         (100u, busterRequest with { Severity = TimelineEventSeverity.High })
+                     })
+            {
+                var escalatedLong = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(
+                    CasualFrame(500, hp, States(intuitionReady: true)),
+                    req,
+                    1));
+                Assert.Equal(WarriorActions.Rampart.Key, escalatedLong.ActionKey);
+                Assert.True(escalatedLong.IsPreparation);
+
+                var escalatedShort = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(
+                    CasualFrame(2_500, hp, States(intuitionReady: true), new StatusSnapshot(1, WarriorJobFacts.RampartStatus, 1, 15_000, 1)),
+                    req,
+                    1));
+                Assert.Equal(WarriorActions.Intuition.Key, escalatedShort.ActionKey);
+            }
+
             return true;
         });
     }
@@ -2133,7 +2282,7 @@ public sealed class WarriorCombatRunTests
                 },
                 ActionStates = BuildActionStates(catalog, entry =>
                     entry.CanonicalId is 38 or 52
-                        ? ((byte)0, (byte)1, 30_000L, false)
+                        ? ((byte)0, (byte)1, 14_000L, false)
                         : ((byte)1, (byte)1, 0L, true))
             };
 
@@ -2408,18 +2557,39 @@ public sealed class WarriorCombatRunTests
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = true;
 
+            var hasPending = false;
             for (var elapsed = 0; elapsed < duration; elapsed += 100)
             {
                 world.Advance(100);
                 beforeFrame?.Invoke(world, elapsed + 100);
+                var hadPending = hasPending;
+                var beforeRequests = world.ActionRequests;
+                var beforeTarget = world.CurrentTargetObjectId;
                 host.MockFramework.TriggerFrame();
-                host.MockFramework.TriggerFrame();
+                if (hadPending
+                    || world.ActionRequests != beforeRequests
+                    || world.LastFailureActionId != 0
+                    || world.CurrentTargetObjectId != beforeTarget)
+                {
+                    host.MockFramework.TriggerFrame();
+                    hasPending = HasSubmittedAttempt(combat.Snapshot.Attempts);
+                }
             }
             Assert.Equal(0u, world.LastFailureActionId);
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
         }, timeline: timeline);
+
+    private static bool HasSubmittedAttempt(IReadOnlyList<ActionAttempt> attempts)
+    {
+        for (var i = attempts.Count - 1; i >= 0; i--)
+        {
+            if (attempts[i].State == ActionAttemptState.Submitted)
+                return true;
+        }
+        return false;
+    }
 
     private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
         ICombatHotkeyInput? hotkeyInput = null, TimelineSchedule? timeline = null)
@@ -2445,13 +2615,15 @@ public sealed class WarriorCombatRunTests
         });
         try
         {
-            var manager = App.Resolve<RotationManager>();
-            PackageSessionTests.TestPackage.FromWarrior().InstallInto(manager.AcrRootDirectory, "WarriorAI");
-            manager.ReloadAll();
-            Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WarriorAI::ai.war"));
             App.Resolve<Configuration>().TargetSelector.Enabled = false;
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
+            // 先触发首帧在空临时目录上消耗掉一次性 _autoLoaded，再直接加载构建产物单包。
+            host.MockFramework.TriggerFrame();
+            var manager = App.Resolve<RotationManager>();
+            var root = Path.Combine(RepositoryRoots.OutputRoot(), "Output", RepositoryRoots.Configuration, "ACR", "WarriorAI");
+            manager.ReloadAll([root]);
+            Assert.True(manager.SelectRotationByKey("AEAssist.ACR.WarriorAI::ai.war"));
             host.MockFramework.TriggerFrame();
             return run(host, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation));
         }

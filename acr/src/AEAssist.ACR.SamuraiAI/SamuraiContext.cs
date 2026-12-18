@@ -80,6 +80,15 @@ internal readonly ref struct SamuraiContext
     public SamuraiSen Sen => Gauge.Sen;
     public int SenCount => BitOperations.PopCount((uint)Gauge.Sen);
     public SamuraiKaeshi Kaeshi => Gauge.Kaeshi;
+    public bool HasKaeshiGokenReady => Kaeshi == SamuraiKaeshi.Goken
+        || HasStatus(Frame, KaeshiGokenReadyStatus)
+        || HasStatus(Frame, TendoKaeshiGokenReadyStatus);
+    public bool HasKaeshiSetsugekkaReady => Kaeshi == SamuraiKaeshi.Setsugekka
+        || HasStatus(Frame, TsubameGaeshiReadyStatus)
+        || HasStatus(Frame, TendoKaeshiSetsugekkaReadyStatus);
+    public bool HasAnyKaeshiReady => Kaeshi != SamuraiKaeshi.None
+        || HasKaeshiGokenReady
+        || HasKaeshiSetsugekkaReady;
 
     public bool HasMeikyo => HasStatus(Frame, MeikyoShisuiStatus);
     public bool IsMeikyoPending =>
@@ -111,59 +120,84 @@ internal readonly ref struct SamuraiContext
 
     public bool SaveTrashBurst => HasTarget && TrashPack.IsDungeonTrash && SaveBurst;
     public bool PackDying => SaveTrashBurst && TrashPack.IsDyingPack();
-    public bool SkipTrashHiganbana => (SaveTrashBurst && TrashPack.IsDyingPack(maxSingleHp: 40f, maxPackAvgHp: 45f))
-        || (HasTarget && Frame.Encounter.IsHighEndDuty == true && _target.IsBoss != true && _target.IsDummy != true && FrameQuery.HpPercent(_target) is <= 35);
+
+    // 小怪（非 Boss/训练假人/玩家）默认不挂彼岸花，避免 60 秒 DoT 的持续伤害打不满；
+    // 只有最大生命足够高的厚血小怪（团本精英、高难 add、副本厚血小怪）才值得挂，
+    // 倍数由设置 trash-higanbana-hp-multiple 控制；时间轴明确给出目标离场且剩余 >= 24s 时优先信时间轴。
+    // 与上游统一高难目标识别（TargetQuery.IsBossOrHighEndTarget）对齐：Boss/假人/高难未知目标不按小怪处理；
+    // 玩家角色（PvP/特殊场景）也不按小怪处理。
+    public bool IsTrashTarget => HasTarget
+        && !TargetQuery.IsBossOrHighEndTarget(Frame, in _target)
+        && _target.IsPlayerCharacter != true;
+
+    private int TrashHiganbanaHpMultiple => Math.Clamp(
+        SettingQuery.ReadIntOrDefault(
+            CallbackContext,
+            SamuraiSettings.TrashHiganbanaHpMultiple,
+            SamuraiSettings.DefaultTrashHiganbanaHpMultiple),
+        SamuraiSettings.MinTrashHiganbanaHpMultiple,
+        SamuraiSettings.MaxTrashHiganbanaHpMultiple);
+
+    public bool IsThickTrash => IsTrashTarget
+        && _target.MaxHp is { } maxHp
+        && Frame.Player.MaxHp is > 0 and var playerMaxHp
+        && (ulong)maxHp >= (ulong)playerMaxHp * (ulong)TrashHiganbanaHpMultiple;
+
+    private bool TimelineConfirmsLongLivedTrash =>
+        _target.DataId != 0
+        && Timeline.TargetDespawnMs(_target.DataId) is { } despawn
+        && Math.Max(0, despawn - TimelineNowMs) >= HiganbanaMinHorizonMs;
+
+    public bool SkipTrashHiganbana
+    {
+        get
+        {
+            if (IsTrashTarget && !IsThickTrash && !TimelineConfirmsLongLivedTrash)
+                return true;
+            // 4 人本残血波次保留长冷却爆发时，厚血小怪也跳过残血 DoT。
+            if (SaveTrashBurst && TrashPack.IsDyingPack(maxSingleHp: 40f, maxPackAvgHp: 45f))
+                return true;
+            // 高难非 Boss 目标残血时不再续低收益 DoT。
+            return HasTarget
+                && Frame.Encounter.IsHighEndDuty == true
+                && _target.IsBoss != true
+                && _target.IsDummy != true
+                && _target.IsPlayerCharacter != true
+                && FrameQuery.HpPercent(_target) is <= 35;
+        }
+    }
 
     /// <summary>构造武士栈上紧凑微前瞻快照（零堆分配）。</summary>
     public SamuraiMiniState BuildMiniState() => SamuraiMicroRollout.FromContext(in this);
 
-    private BurstRelativeClock ReadAnchorOnlyBurstClock()
-    {
-        var activeRaidRemainingMs = Policy.ReadRaidBuffRemaining(Frame, HasTarget ? _target.ObjectId : null);
-        return Policy.TrackerSnapshot.ReadBurstClock(
-            Frame,
-            Timeline,
-            TimelineNowMs,
-            activeRaidRemainingMs,
-            raidExpectedInMs: null,
-            ownAnchorActive: false,
-            ownCycleCooldownRemainingMs: null);
-    }
-
-    public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, TimelineNowMs, InOwnBurst, ReadAnchorOnlyBurstClock());
-
-    public BurstRelativeClock BurstClock
+    public BurstWindowSnapshot BurstClock
     {
         get
         {
-            var activeRaidRemainingMs = Policy.ReadRaidBuffRemaining(Frame, HasTarget ? _target.ObjectId : null);
-            var ikiCd = FrameQuery.Action(Frame, Ikishoten.Key)?.CooldownRemainingMs;
-            long? ownCycleCd = ikiCd is > 0 and < long.MaxValue ? ikiCd : null;
-            var rawClock = Policy.TrackerSnapshot.ReadBurstClock(
+            var ikiState = Level >= IkishotenLevel ? FrameQuery.Action(Frame, Ikishoten.Key) : null;
+            long? ownCycleCd = ikiState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and < long.MaxValue and var cd }
+                ? cd
+                : null;
+            return Policy.ReadBurstWindow(
                 Frame,
-                Timeline,
+                Target,
                 TimelineNowMs,
-                activeRaidRemainingMs,
-                raidExpectedInMs: null,
-                InOwnBurst,
-                ownCycleCd);
-            if (rawClock.HasObservedBurst || Timeline.HasBurstWindows)
-                return rawClock;
-
-            var raid = Raid;
-            return Policy.TrackerSnapshot.ReadBurstClock(
-                Frame,
-                Timeline,
-                TimelineNowMs,
-                activeRaidRemainingMs,
-                raid.ExpectedInMs,
-                InOwnBurst,
+                HasZanshinReady || FrameQuery.RecentlyUsedAction(Frame, Ikishoten.Key, 20_000),
                 ownCycleCd);
         }
     }
-    public bool ExpectedSoon => !DumpBeforeFightEnd
-        && (Raid.ExpectedInMs is not { } exp || exp < FightRemainingMs)
-        && Raid.ExpectedSoon(GcdMs);
+    public bool ExpectedSoon
+    {
+        get
+        {
+            if (DumpBeforeFightEnd)
+                return false;
+
+            var burst = BurstClock;
+            return (burst.ExpectedInMs is not { } exp || exp < FightRemainingMs)
+                && burst.ExpectedSoon(GcdMs);
+        }
+    }
 
     public bool UseAoeRotation => !Frame.AoeDisabled
         && (CircleHits >= 3
@@ -188,7 +222,7 @@ internal readonly ref struct SamuraiContext
             FightRemainingMs,
             DowntimeInMs,
             GcdMs,
-            Raid.RemainingMs,
+            BurstClock.RemainingMs,
             !Frame.AoeDisabled && GokenHits >= 3);
 
     public bool AllowCountdownZeroPull =>

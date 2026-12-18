@@ -175,7 +175,7 @@ internal static class SamuraiMicroRollout
             : 0L;
         var comboStep = ReadComboStep(ctx.Frame);
         var nextKenki = EstimateNextGcdKenkiGain(in ctx, comboStep, ogiRem > 0);
-        var raid = ctx.Raid;
+        var raid = ctx.BurstClock;
 
         return new SamuraiMiniState(
             gcdMs: ClampPositiveMs(ctx.GcdMs, (int)DefaultGcdMs),
@@ -393,7 +393,7 @@ internal static class SamuraiMicroRollout
         if (ctx.Level < KenkiMasteryLevel)
             return 0;
 
-        if (ctx.Kaeshi != SamuraiKaeshi.None || ctx.SenCount == 3 || (ctx.SenCount == 2 && ctx.UseAoeIaijutsu) || hasOgiReady)
+        if (ctx.HasAnyKaeshiReady || ctx.SenCount == 3 || (ctx.SenCount == 2 && ctx.UseAoeIaijutsu) || hasOgiReady)
             return 0;
 
         if (ctx.HasMeikyo)

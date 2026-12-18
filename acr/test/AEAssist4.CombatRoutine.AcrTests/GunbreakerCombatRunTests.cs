@@ -344,7 +344,16 @@ public sealed class GunbreakerCombatRunTests
             world.SetPotionItemId(potion.ActionId);
         }
 
-        var attempts = Run(world, 8_000, ("potion", enabled));
+        TimelineSchedule? offWindowTimeline = enabled && configured && !expected
+            ? new TimelineSchedule(
+                lengthMs: 180_000,
+                segments: [],
+                dotBlacklist: [],
+                targets: [],
+                burstWindows: [new TimelineBurstWindow(120_000, 145_000, TimelineBurstMode.Allowed)])
+            : null;
+
+        var attempts = RunWithTimeline(world, offWindowTimeline, 8_000, null, ("potion", enabled));
         if (expected)
         {
             var used = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
@@ -641,6 +650,7 @@ public sealed class GunbreakerCombatRunTests
                 default(CombatFrame) with
                 {
                     Header = new(sampledAtMs, 1, 1),
+                    Encounter = default(EncounterSnapshot) with { IsHighEndDuty = true },
                     Player = default(PlayerSnapshot) with
                     {
                         JobId = JobId.Gunbreaker, IsDead = false, ObjectId = 1, Level = 100, CurrentHp = 100_000, MaxHp = 100_000, HitboxRadiusYalms = 0.5f
@@ -1187,6 +1197,65 @@ public sealed class GunbreakerCombatRunTests
         });
     }
 
+    [Theory]
+    [InlineData(ExecutionHistoryState.Cancelled)]
+    [InlineData(ExecutionHistoryState.Rejected)]
+    [InlineData(ExecutionHistoryState.TimedOut)]
+    public void AllyEmergencyAllowsImmediateAuroraRetryAfterTerminalHistoryState(ExecutionHistoryState terminalState)
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var ally = PartyAlly(2, 20, 35, 5f);
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var auroraOnlyStates = BuildActionStates(catalog, entry =>
+                entry.CanonicalId == AuroraId ? ((byte)1, (byte)2, 0L, true) : ((byte)1, (byte)1, 20_000L, false));
+
+            var baseFrame = BuildFrame(catalog, hp: 90, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                Header = new(5_000, 1, 1),
+                AutoMitigationEnabled = true,
+                CurrentTarget = new(Enemy),
+                Party = new[] { ally },
+                ActionStates = auroraOnlyStates
+            };
+
+            var submittedAurora = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 1,
+                ActorObjectId = 1,
+                TargetObjectId = ally.ObjectId,
+                ActionKey = new("aurora"),
+                ActualId = AuroraId,
+                OccurredAtMs = 4_200,
+                State = ExecutionHistoryState.Submitted
+            };
+            var pendingFrame = baseFrame with
+            {
+                ExecutionHistory = new(new[] { submittedAurora })
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingFrame, ogcdKey, 1).Outcome);
+
+            var terminatedAurora = submittedAurora with
+            {
+                Sequence = 2,
+                OccurredAtMs = 4_300,
+                State = terminalState
+            };
+            var retryFrame = baseFrame with
+            {
+                ExecutionHistory = new(new[] { submittedAurora, terminatedAurora })
+            };
+            var retry = rotation.Resolve(retryFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, retry.Outcome);
+            Assert.Equal("aurora", retry.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(ally.ObjectId), retry.Intent.Target);
+            return true;
+        });
+    }
+
     [Fact]
     public void NativeUnreachableMeleeFallsBackToRangedInsteadOfDeadlocking()
     {
@@ -1719,9 +1788,13 @@ public sealed class GunbreakerCombatRunTests
             10_000, 10_000, null, IsDummy: id == Enemy), $"Actor {id}");
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, params (string Key, bool Enabled)[] toggles) =>
-        RunWithFrames(world, duration, null, toggles);
+        RunWithTimeline(world, null, duration, null, toggles);
 
     private static ActionAttempt[] RunWithFrames(SimulatedCombatWorld world, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
+        RunWithTimeline(world, null, duration, beforeFrame, toggles);
+
+    private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
         Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
         InRotation(world, (host, loaded) =>
         {
@@ -1744,9 +1817,10 @@ public sealed class GunbreakerCombatRunTests
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        });
+        }, timeline);
 
-    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
+        TimelineSchedule? timeline = null)
     {
         var pack = JobCatalog.For(JobId.Gunbreaker)!;
         using var directory = new TemporaryDirectory();
@@ -1757,6 +1831,15 @@ public sealed class GunbreakerCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+                overrides.AddSingleton<ICombatTimeline>(new StaticTimeline(timeline));
+            }
         });
 
         try
@@ -1789,6 +1872,12 @@ public sealed class GunbreakerCombatRunTests
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(source, target, true);
         }
+    }
+
+    private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
     }
 
     /// <summary>离线环境热键空输入。</summary>

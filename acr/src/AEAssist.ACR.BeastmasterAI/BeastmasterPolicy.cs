@@ -13,7 +13,10 @@ internal static class BeastmasterPolicy
     internal const long TargetExitSafetyMs = 150;
     private const long KinshipSpendGuardMs = 1_500;
     internal const float PreQueueRangeBufferYalms = 0.75f;
-    internal static readonly PartyBurstOptions BurstOptions = new(ExpectedBuffStartMs: 9_000, CarryHorizonMs: 15_000);
+    internal static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: 9_000,
+        SelfBurstDurationMs: 20_000,
+        CarryHorizonMs: 15_000);
 
     public static ResolverResult Always(ICombatFrame frame, IResolverContext? context)
     {
@@ -249,7 +252,7 @@ internal static class BeastmasterPolicy
             : IntentBuild.Ogcd(action.Key, target: ActionTarget.Self);
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { RemainingMs: null or > 0 };
+        FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;

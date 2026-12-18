@@ -47,6 +47,7 @@ internal readonly ref struct WarriorGcdContext
     public ActionTarget Hostile => HasTarget ? ActionTarget.ForObjectId(_target.ObjectId) : default;
     public float? Distance => HasTarget ? FrameQuery.HitboxDistanceYalms(Frame.Player, _target) : null;
     public bool WithinMeleeRange => Distance is <= MeleeRange;
+    public bool WithinCombatReach => WithinMeleeRange || (Hits > 0 && Distance is <= CircleRadius);
     public bool WithinRangedReach => Distance is <= RangedReach;
 
     public (int Hits, bool PreferAreaSpenders) NearbyTargets => Policy.GetNearbyTargets(Frame);
@@ -84,29 +85,34 @@ internal readonly ref struct WarriorGcdContext
 
     public bool BurstTransitionPending => BurstPending || InfuriatePending;
 
-    public bool WillSpendPendingInfuriate => Level >= ChaosLevel
-        ? Overflow
-            || DumpBeforeFightEnd
-            || TempestRemainingMs > 0
-                && (Raid.RemainingMs > ProcMarginMs || !Raid.CanCarry(NascentChaosDurationMs, GcdMs + ProcMarginMs))
-        : HasStatus(Frame, BerserkStatus)
-            || Overflow
-            || RoomBeforeRelease
-            || DumpBeforeFightEnd
-            || TempestRemainingMs > 0 && (Raid.RemainingMs > ProcMarginMs || !ExpectedSoon);
-
-    public bool HoldComboForBurstTransition => BurstPending || (InfuriatePending && WillSpendPendingInfuriate);
-
-    public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, EffectiveNowMs, InOwnBurst, GcdLeadMs);
-    public BurstRelativeClock BurstClock
+    public bool WillSpendPendingInfuriate
     {
         get
         {
-            var raid = Raid;
-            return Policy.ReadBurstClock(Frame, Target, Timeline, EffectiveNowMs, raid.RemainingMs, raid.ExpectedInMs);
+            if (Level >= ChaosLevel)
+            {
+                if (Overflow || DumpBeforeFightEnd)
+                    return true;
+
+                if (TempestRemainingMs <= 0)
+                    return false;
+
+                var burst = BurstClock;
+                return burst.RemainingMs > ProcMarginMs || !burst.CanCarry(NascentChaosDurationMs, GcdMs + ProcMarginMs);
+            }
+
+            return HasStatus(Frame, BerserkStatus)
+                || Overflow
+                || RoomBeforeRelease
+                || DumpBeforeFightEnd
+                || TempestRemainingMs > 0 && (BurstClock.RemainingMs > ProcMarginMs || !ExpectedSoon);
         }
     }
-    public bool ExpectedSoon => !DumpBeforeFightEnd && Raid.ExpectedSoon(GcdMs);
+
+    public bool HoldComboForBurstTransition => BurstPending || (InfuriatePending && WillSpendPendingInfuriate);
+
+    public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst, GcdLeadMs);
+    public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
     public long TempestRemainingMs => Remaining(Frame, TempestStatus);
 
     public DungeonPackMetrics Pack
@@ -166,8 +172,9 @@ internal readonly ref struct WarriorGcdContext
 
     public bool RendReady =>
         !Frame.IsProactiveAttack && HasStatus(Frame, RendReadyStatus)
-        && CanReach(Frame, HeavySwing, Target, WithinMeleeRange)
-        && ReadyOnTarget(Frame, Rend, Target, WithinMeleeRange);
+        && WithinCombatReach
+        && CanReach(Frame, Rend, Target, WithinCombatReach)
+        && ReadyOnTarget(Frame, Rend, Target, WithinCombatReach);
 
     public ActionCatalogEntry? Chaos =>
         Beast is >= BeastCost && HasStatus(Frame, NascentChaosStatus)
@@ -232,6 +239,7 @@ internal readonly ref struct WarriorOgcdContext
     public ActionTarget Hostile => HasTarget ? ActionTarget.ForObjectId(_target.ObjectId) : default;
     public float? Distance => HasTarget ? FrameQuery.HitboxDistanceYalms(Frame.Player, _target) : null;
     public bool WithinMeleeRange => Distance is <= MeleeRange;
+    public bool WithinCombatReach => WithinMeleeRange || (Hits > 0 && Distance is <= CircleRadius);
     public bool WithinRangedReach => Distance is <= RangedReach;
     public bool Melee => CanReach(Frame, HeavySwing, Target, WithinMeleeRange);
     public int Hits => Policy.GetNearbyTargets(Frame).Hits;
@@ -257,16 +265,8 @@ internal readonly ref struct WarriorOgcdContext
         || HasStatus(Frame, WrathReadyStatus)
         || FrameQuery.RecentlyUsedAction(Frame, Burst.Key, 20_000);
 
-    public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
-    public BurstRelativeClock BurstClock
-    {
-        get
-        {
-            var raid = Raid;
-            return Policy.ReadBurstClock(Frame, Target, Timeline, TimelineNowMs, raid.RemainingMs, raid.ExpectedInMs);
-        }
-    }
-    public bool ExpectedSoon => !DumpBeforeFightEnd && Raid.ExpectedSoon(GcdMs);
+    public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
+    public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
     public bool IsSettled => Motion?.IsSettled(Frame, 1_000) ?? (Frame.Player.IsMoving != true);
 
     public DungeonPackMetrics Pack

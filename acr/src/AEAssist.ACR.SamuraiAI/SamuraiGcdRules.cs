@@ -109,12 +109,8 @@ internal static class SamuraiGcdRules
     private static ResolverResult Kaeshi(in SamuraiContext ctx)
     {
         var kaeshiNamikiriReady = ctx.Kaeshi == SamuraiKaeshi.Namikiri;
-        var kaeshiSetsugekkaReady = ctx.Kaeshi == SamuraiKaeshi.Setsugekka
-            || HasStatus(ctx.Frame, TsubameGaeshiReadyStatus)
-            || HasStatus(ctx.Frame, TendoKaeshiSetsugekkaReadyStatus);
-        var kaeshiGokenReady = ctx.Kaeshi == SamuraiKaeshi.Goken
-            || HasStatus(ctx.Frame, TsubameGaeshiReadyStatus)
-            || HasStatus(ctx.Frame, TendoKaeshiGokenReadyStatus);
+        var kaeshiSetsugekkaReady = ctx.HasKaeshiSetsugekkaReady;
+        var kaeshiGokenReady = ctx.HasKaeshiGokenReady;
 
         if (kaeshiNamikiriReady && ReadyOnTarget(ctx.Frame, KaeshiNamikiri, ctx.Target, ctx.Distance is <= ConeRadius, ctx.Forecast))
             return IntentBuild.Gcd(KaeshiNamikiri.Key, ctx.Hostile);
@@ -164,7 +160,7 @@ internal static class SamuraiGcdRules
 
         if (ogiRemaining <= ctx.GcdMs + 1_500 || ctx.DumpBeforeFightEnd || ctx.DowntimeSoon
             || SamuraiMicroRollout.ShouldUseOgiDuringDisengage(in mini)
-            || (ctx.HasFugetsu && ctx.HasFuka && (ctx.Raid.RemainingMs > ProcMarginMs || !ctx.ExpectedSoon || ogiRemaining <= 10_000)))
+            || (ctx.HasFugetsu && ctx.HasFuka && (ctx.BurstClock.RemainingMs > ProcMarginMs || !ctx.ExpectedSoon || ogiRemaining <= 10_000)))
         {
             return IntentBuild.Gcd(OgiNamikiri.Key, ctx.Hostile);
         }
@@ -178,9 +174,10 @@ internal static class SamuraiGcdRules
         if (ctx.Moving || ctx.SenCount != 3)
             return ResolverResult.NoDecision;
 
+        var burst = ctx.BurstClock;
         if (!ctx.HasMeikyo && !ctx.UseAoeRotation && !ctx.DumpBeforeFightEnd && !ctx.DowntimeSoon
-            && ctx.Raid.RemainingMs == 0
-            && ctx.Raid.ExpectedInMs is > 1_300 and var expectedIn
+            && burst.RemainingMs == 0
+            && burst.ExpectedInMs is > 1_300 and var expectedIn
             && expectedIn <= ctx.GcdMs + 1_300
             && ctx.MeleeReach)
         {
@@ -218,7 +215,8 @@ internal static class SamuraiGcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 5. 1 闪彼岸花 DoT：确保风月快照、尊重时间轴黑名单/离场/停手；目标尚无彼岸花时起手即可落花，刷新期避免打断明镜三闪，4 人本残血小怪跳过。
+    // 5. 1 闪彼岸花 DoT：确保风月快照、尊重时间轴黑名单/离场/停手；目标尚无彼岸花时起手即可落花，刷新期避免打断明镜三闪；
+    //    非 Boss/训练假人的普通小怪跳过，仅厚血小怪放行（见 SamuraiContext.SkipTrashHiganbana）。
     private static ResolverResult HiganbanaDot(in SamuraiContext ctx)
     {
         var hasHiganbanaDot = ctx.Target is { } target

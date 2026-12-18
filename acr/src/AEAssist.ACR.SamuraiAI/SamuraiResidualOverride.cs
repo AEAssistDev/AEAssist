@@ -361,7 +361,7 @@ internal static class SamuraiResidualOverride
             21 => mini.ComboStep,
             22 => ctx.InOwnBurst ? 1f : 0f,
             23 => mini.RaidBurstRemainingMs / (float)gcdMs,
-            24 => ctx.Raid.ExpectedInMs is { } exp ? exp / (float)gcdMs : 999f,
+            24 => ctx.BurstClock.ExpectedInMs is { } exp ? exp / (float)gcdMs : 999f,
             25 => ctx.ExpectedSoon ? 1f : 0f,
             26 => ClampGcds(ctx.FightRemainingMs, gcdMs),
             27 => ClampGcds(ctx.DowntimeInMs, gcdMs),
@@ -407,7 +407,7 @@ internal static class SamuraiResidualOverride
             22 => Math.Min(60f, mini.SeneiCdMs / (float)gcdMs),
             23 => ctx.InOwnBurst ? 1f : 0f,
             24 => mini.RaidBurstRemainingMs / (float)gcdMs,
-            25 => ctx.Raid.ExpectedInMs is { } exp ? exp / (float)gcdMs : 999f,
+            25 => ctx.BurstClock.ExpectedInMs is { } exp ? exp / (float)gcdMs : 999f,
             26 => ctx.ExpectedSoon ? 1f : 0f,
             27 => mini.HasPartyBuffer ? 1f : 0f,
             28 => mini.GcdRemainingMs / (float)gcdMs,
@@ -707,11 +707,15 @@ internal static class SamuraiResidualOverride
                 }
                 return false;
             case 111:
-                if (ctx.EffectiveKenki >= GyotenCost
+                if (ctx.EffectiveKenki >= GyotenCost + SamuraiOgcdRules.ComputeKenkiReserve(in ctx)
                     && !ctx.Frame.IsProactiveAttack
                     && ctx.Frame.WorldHints.IsDashSafe != false
                     && ctx.Frame.WorldHints.ImminentSpecialMode != WorldSpecialMode.NoMovement
                     && !(ctx.Frame.Player.IsMoving == true && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.HoldGyotenWhileMoving, true))
+                    && (ctx.MeleeReach || ctx.Target is not { IsCasting: true })
+                    && (ctx.DumpBeforeFightEnd || ctx.DowntimeSoon
+                        || ctx.Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
+                        || ctx.Frame.ExecutionWindow.GcdRemainingMs is null or 0 or >= 850)
                     && ReadyOnTarget(ctx.Frame, Gyoten, ctx.Target, ctx.Distance is <= GyotenRange))
                 {
                     result = IntentBuild.Ogcd(Gyoten.Key, target: ctx.Hostile);
@@ -742,23 +746,22 @@ internal static class SamuraiResidualOverride
         }
     }
 
-    private static bool IsSamuraiPotionReady(in SamuraiContext ctx) =>
-        SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.Potion, false)
-        && ctx.MeleeReach
-        && ctx.HasFugetsu
-        && (ctx.InOwnBurst || ctx.Raid.RemainingMs > 250)
-        && ctx.BurstClock.IsWithinBurstWindow(postStartMs: 22_000)
-        && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs);
+    private static bool IsSamuraiPotionReady(in SamuraiContext ctx)
+    {
+        var burst = ctx.BurstClock;
+        return SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.Potion, false)
+            && ctx.MeleeReach
+            && ctx.HasFugetsu
+            && (ctx.InOwnBurst || burst.RemainingMs > 250)
+            && burst.IsWithinBurstWindow(postStartMs: 22_000)
+            && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs);
+    }
 
     private static bool IsKaeshiSetsugekkaReady(in SamuraiContext ctx) =>
-        ctx.Kaeshi == SamuraiKaeshi.Setsugekka
-        || HasStatus(ctx.Frame, TsubameGaeshiReadyStatus)
-        || HasStatus(ctx.Frame, TendoKaeshiSetsugekkaReadyStatus);
+        ctx.HasKaeshiSetsugekkaReady;
 
     private static bool IsKaeshiGokenReady(in SamuraiContext ctx) =>
-        ctx.Kaeshi == SamuraiKaeshi.Goken
-        || HasStatus(ctx.Frame, TsubameGaeshiReadyStatus)
-        || HasStatus(ctx.Frame, TendoKaeshiGokenReadyStatus);
+        ctx.HasKaeshiGokenReady;
 
     private static uint LastComboId(ICombatFrame frame) =>
         frame.Player.Combo is { RemainingMs: > 0 } active ? active.LastActionId : 0;

@@ -56,10 +56,14 @@ public readonly ref struct BardContext
     public long RagingRemainingMs => OwnedStatusMs(BardJobStatusIds.RagingStrikes);
     public long BattleVoiceRemainingMs => OwnedStatusMs(BardJobStatusIds.BattleVoice);
     public long RadiantFinaleRemainingMs => OwnedStatusMs(BardJobStatusIds.RadiantFinale);
-    public long TeammateRaidBuffRemainingMs => Math.Max(0, RaidBuffQuery.ActiveRemainingMs(
-        Frame,
-        Targets.HasPrimary ? Targets.Primary.ObjectId : null,
-        excludePlayerSource: true));
+    public long TeammateRaidBuffRemainingMs => Math.Max(
+        Math.Max(0, RaidBuffQuery.ActiveRemainingMs(
+            Frame,
+            Targets.HasPrimary ? Targets.Primary.ObjectId : null,
+            excludePlayerSource: true)),
+        Frame.WorldHints is { IsAvailable: true, NextVulnerableInMs: 0, NextVulnerableEndInMs: > 0 and var vulnEnd }
+            ? vulnEnd
+            : 0L);
     public long AnyRaidBuffRemainingMs => Math.Max(Math.Max(BattleVoiceRemainingMs, RadiantFinaleRemainingMs), TeammateRaidBuffRemainingMs);
     public bool HasRaidBuffActive => AnyRaidBuffRemainingMs > 0;
     public bool HasPotionBuff => OwnedStatusMs(BardJobStatusIds.Potion) > 0;
@@ -137,12 +141,12 @@ public readonly ref struct BardContext
     public bool CanSubmitOgcd => Frame.ExecutionWindow.CanSubmitOgcd;
     public long GcdDurationMs => Math.Max(BardJobFacts.GcdSlotMs, Frame.ExecutionWindow.GcdDurationMs ?? BardJobFacts.GcdSlotMs);
     public long OpenerRagingDelayMs => Math.Max(0L, (BurstStartGcd - 2) * GcdDurationMs);
-    public BurstRelativeClock BurstClock => Runtime.ReadBurstClock(
+    public BurstWindowSnapshot BurstClock => Runtime.ReadBurstWindow(
         Frame,
+        Targets.HasPrimary ? Targets.Primary : (EntitySnapshot?)null,
         Timeline,
         TimelineNowMs,
-        AnyRaidBuffRemainingMs,
-        raidExpectedInMs: null);
+        AnyRaidBuffRemainingMs);
 
     /// <summary>动作是否未被控制面屏蔽。</summary>
     public bool IsBlocked(BardAction action) =>
@@ -225,7 +229,10 @@ public readonly ref struct BardContext
         var timelineNowMs = TimelineNowMs;
         var waitMs = rsCooldownMs;
         if (!Timeline.HasBurstWindows)
-            waitMs = Math.Max(waitMs, Runtime.RemainingOpenerDelayMs(Frame, OpenerRagingDelayMs, BurstClock));
+        {
+            var burst = BurstClock;
+            waitMs = Math.Max(waitMs, Runtime.RemainingOpenerDelayMs(Frame, OpenerRagingDelayMs, in burst));
+        }
 
         if (Timeline.HasBurstWindows)
         {

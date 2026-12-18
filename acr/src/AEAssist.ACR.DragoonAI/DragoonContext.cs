@@ -102,41 +102,23 @@ internal readonly ref struct DragoonOgcdContext(
 
     public long PowerSurgeLeft => DragoonPolicy.Remaining(Frame, PowerSurgeStatus);
 
-    public BurstRelativeClock BurstClock
+    public BurstWindowSnapshot BurstClock
     {
         get
         {
-            var activeRaidRemainingMs = RaidBuffLeft;
-            long? ownCycleCd = BattleLitanyCd is > 0 and < long.MaxValue ? BattleLitanyCd : null;
-            var tracker = Policy.TrackerSnapshot;
-            var rawClock = tracker.ReadBurstClock(
-                Frame,
-                Timeline,
-                NowMs,
-                activeRaidRemainingMs,
-                raidExpectedInMs: null,
-                BattleLitanyLeft > 0,
-                ownCycleCd);
-            if (rawClock.HasObservedBurst || Timeline.HasBurstWindows)
-                return rawClock;
-
-            var raid = PartyBurstWindow.Read(
+            var hasLitany = Level >= BattleLitanyLevel;
+            var ownBurstActive = hasLitany ? BattleLitanyLeft > 0 : LanceChargeLeft > 0;
+            long? ownCycleCd = BattleLitanyCd is >= 0 and < long.MaxValue ? BattleLitanyCd : null;
+            return BurstWindowSnapshot.Read(
                 Frame,
                 Target,
                 Timeline,
                 NowMs,
-                InOwnBurst,
+                Policy.TrackerSnapshot.BurstCadence,
+                ownBurstActive,
+                ownCycleCd,
                 in DragoonPolicy.BurstOptions,
-                cachedRaidRemainingMs: activeRaidRemainingMs,
-                burstClock: rawClock);
-            return tracker.ReadBurstClock(
-                Frame,
-                Timeline,
-                NowMs,
-                activeRaidRemainingMs,
-                raid.ExpectedInMs,
-                BattleLitanyLeft > 0,
-                ownCycleCd);
+                cachedRaidRemainingMs: RaidBuffLeft);
         }
     }
 
@@ -144,15 +126,15 @@ internal readonly ref struct DragoonOgcdContext(
         Level >= DisembowelLevel
         && PowerSurgeLeft <= 0
         && Frame.Encounter.InCombat == true
-        && BurstClock.ObservedBurstCount <= 1
-        && (BurstClock.SinceLastBurstStartMs is null || BurstClock.SinceLastBurstStartMs < DragoonPolicy.OpenerWindowMs)
-        && NowMs < DragoonPolicy.OpenerWindowMs;
+        && NowMs < DragoonPolicy.OpenerWindowMs
+        && BurstClock.OwnBurstCount <= 1
+        && (BurstClock.SinceBurstStartMs is null || BurstClock.SinceBurstStartMs < DragoonPolicy.OpenerWindowMs);
 
     public bool OpenerEarlyForLitany =>
         Frame.Encounter.InCombat == true
-        && BurstClock.ObservedBurstCount <= 1
-        && (BurstClock.SinceLastBurstStartMs is null || BurstClock.SinceLastBurstStartMs < DragoonPolicy.OpenerLitanyMinElapsedMs)
-        && NowMs < DragoonPolicy.OpenerLitanyMinElapsedMs;
+        && NowMs < DragoonPolicy.OpenerLitanyMinElapsedMs
+        && BurstClock.OwnBurstCount <= 1
+        && (BurstClock.SinceBurstStartMs is null || BurstClock.SinceBurstStartMs < DragoonPolicy.OpenerLitanyMinElapsedMs);
 
     public long LanceChargeLeft => DragoonPolicy.Remaining(Frame, LanceChargeStatus);
     public long BattleLitanyLeft => DragoonPolicy.Remaining(Frame, BattleLitanyStatus);
@@ -190,9 +172,17 @@ internal readonly ref struct DragoonOgcdContext(
             var elapsedInCurrentGcdMs = Math.Max(0, DragoonPolicy.GcdDuration(Frame) - (Frame.ExecutionWindow.GcdRemainingMs ?? 0));
             return (stardiverCd < long.MaxValue && (StardiverRecastMs - stardiverCd) <= elapsedInCurrentGcdMs)
                 || (Frame.ExecutionWindow.SubmittedWeaveReservations > 0
-                    && PendingEffectQuery.IsActionOnDebounce(Frame, Stardiver.Key, Math.Max(1_500, elapsedInCurrentGcdMs)));
+                    && PendingEffectQuery.IsActionOnDebounce(Frame, Stardiver.Key,
+                        Math.Max(DragoonPolicy.StardiverExpectedLockMs, elapsedInCurrentGcdMs)));
         }
     }
+
+    /// <summary>是否启用坠星冲严格单插选项；默认关闭以保持上游行为。</summary>
+    public bool StrictStardiverSingleWeave =>
+        SettingQuery.ReadBoolOrDefault(Context, DragoonSettings.StardiverStrictSingleWeave, false);
+
+    /// <summary>仅严格单插模式下，本 GCD 已用坠星冲时阻断常规规则补插。</summary>
+    public bool StardiverWeaveBlocked => StrictStardiverSingleWeave && StardiverSingleWeaveBusy;
 
     public bool DashSafe =>
         Frame.WorldHints.IsDashSafe != false
