@@ -114,8 +114,8 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
                 "Mode, size, colors, opacities and thickness should persist separately");
 
             EditPen("border", s => s.Border); // 独立边框
-            EditPen("attack_range", s => s.AttackRange); // 目标可攻击范围
-            EditPen("auto_attack_range", s => s.AutoAttackRange); // 最大自动攻击范围
+            EditPen("attack_range", s => s.AttackRange); // 目标攻击范围
+            EditPen("gibbon_range", s => s.GibbonRange); // 长臂猿范围
             EditPen("player_point", s => s.PlayerPoint); // 玩家判定点
             var point = Field(UiWidgetRole.Checkbox, "player_point"); // 玩家判定点
             point.Click();
