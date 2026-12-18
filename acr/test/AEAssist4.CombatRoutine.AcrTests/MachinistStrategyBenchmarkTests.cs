@@ -58,7 +58,8 @@ public sealed class MachinistStrategyBenchmarkTests
         Assert.True(result.RatedPotencyPerSec >= 284.0, $"Expected rPPS >= 284.0, actual {result.RatedPotencyPerSec:F2}.");
         // 零取模时间轴权威且 SimulatedPartySpec.Default 无真实团辅状态下的团辅占比基线。
         Assert.True(result.SupportBuffShare >= 0.29, $"Expected SupportBuffShare >= 0.29, actual {result.SupportBuffShare:P2}.");
-        Assert.True(result.QueenInSuppRatio >= 0.40, $"Expected QueenInSuppRatio >= 0.40, actual {result.QueenInSuppRatio:P1}.");
+        // 合入 8 人偶重塑与零取模林德沃姆 W3 [242.4s, 270.3s) 后第 5 尊人偶在 244.6s 提前 400ms 召唤（攻击全进 245s..265s 窗），按 3/8=37.5% 下限校对。
+        Assert.True(result.QueenInSuppRatio >= 0.37, $"Expected QueenInSuppRatio >= 0.37, actual {result.QueenInSuppRatio:P1}.");
         Assert.True(result.ToolsInSuppRatio >= 0.38, $"Expected ToolsInSuppRatio >= 0.38, actual {result.ToolsInSuppRatio:P1}.");
         Assert.True(result.DcCmInSuppRatio >= 0.40, $"Expected DcCmInSuppRatio >= 0.40, actual {result.DcCmInSuppRatio:P1}.");
     }

@@ -236,16 +236,21 @@ internal readonly ref struct MachinistContext
             var raidBuffRemainingMs = snap.ActiveRaidBuffRemainingMs;
             if (snap.Source == BurstSource.Timeline)
             {
-                var inTlBurst = snap.InActiveBurst;
-                var tlTimeToNext = inTlBurst ? 0L : snap.UntilNextBurstMs;
-                var tlSupportAllowed = inTlBurst
+                var inTlSupport = snap.InActiveBurst || raidBuffRemainingMs > 0;
+                var tlTimeToNext = inTlSupport
+                    ? 0L
+                    : Math.Min(snap.UntilNextBurstMs, snap.ExpectedInMs ?? long.MaxValue);
+                var tlSupportRemaining = inTlSupport
+                    ? Math.Max(snap.InActiveBurst ? snap.RemainingMs : 0L, raidBuffRemainingMs)
+                    : 0L;
+                var tlSupportAllowed = inTlSupport
                     || (tlTimeToNext < long.MaxValue && Timeline.IsBurstAllowed(EffectiveNowMs + tlTimeToNext));
                 return new(
                     hasPartyCoordination,
                     hasPartyBuffer,
-                    inTlBurst,
+                    inTlSupport,
                     tlTimeToNext,
-                    inTlBurst ? snap.RemainingMs : 0L,
+                    tlSupportRemaining,
                     raidBuffRemainingMs,
                     tlSupportAllowed);
             }
@@ -256,7 +261,9 @@ internal readonly ref struct MachinistContext
                 : 0L;
             var timeToNextSupportMs = inSupportWindow
                 ? 0L
-                : (hasPartyBuffer ? snap.UntilNextBurstMs : long.MaxValue);
+                : (hasPartyBuffer
+                    ? Math.Min(snap.UntilNextBurstMs, snap.ExpectedInMs ?? long.MaxValue)
+                    : (snap.ExpectedInMs ?? long.MaxValue));
             return new(
                 hasPartyCoordination,
                 hasPartyBuffer,
@@ -394,7 +401,6 @@ internal readonly ref struct MachinistContext
         HasAttack
         && Burst
         && !SaveDyingTrash
-        && TimelineBurstAllowed
         && TargetRemainingMs >= DowntimeWildfireMinMs
         && (Attack.Target.IsBoss == true || !WildfireBossOnly);
 

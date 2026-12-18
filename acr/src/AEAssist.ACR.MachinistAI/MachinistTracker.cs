@@ -196,21 +196,15 @@ internal sealed class MachinistTracker
 
         if (frame.Encounter.InCombat == true)
         {
-            bool ownBurstActive;
-            if (MachinistPolicy.TryReadLevel(frame, out var level) && level >= MachinistJobFacts.BarrelStabilizerLevel)
-            {
-                ownBurstActive = FrameQuery.RecentlyUsedAction(frame, MachinistActions.Barrel.Key, 25_000);
-            }
-            else
-            {
-                ulong? targetId = TargetQuery.TryAttackTarget(frame, out var attackTarget, out _, MachinistJobFacts.WeaponRangeYalms)
-                    ? attackTarget.ObjectId
-                    : frame.CurrentTarget.ObjectId;
-                ownBurstActive = (targetId is { } wfTid && IsWildfireActiveOn(frame, wfTid))
-                    || (targetId is { } statusTid && FrameQuery.OwnedStatusRemaining(frame, statusTid, MachinistJobFacts.WildfireStatus) > 0);
-            }
-
-            _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
+            ulong? targetId = TargetQuery.TryAttackTarget(frame, out var attackTarget, out _, MachinistJobFacts.WeaponRangeYalms)
+                ? attackTarget.ObjectId
+                : frame.CurrentTarget.ObjectId;
+            var wildfireActive = (targetId is { } wfTid && IsWildfireActiveOn(frame, wfTid))
+                || (targetId is { } statusTid && FrameQuery.OwnedStatusRemaining(frame, statusTid, MachinistJobFacts.WildfireStatus) > 0);
+            var barrelActive = MachinistPolicy.TryReadLevel(frame, out var level)
+                && level >= MachinistJobFacts.BarrelStabilizerLevel
+                && FrameQuery.RecentlyUsedAction(frame, MachinistActions.Barrel.Key, 25_000);
+            _burstCadence.ObserveOwnBurst(frame, barrelActive || wildfireActive);
         }
         else
         {
