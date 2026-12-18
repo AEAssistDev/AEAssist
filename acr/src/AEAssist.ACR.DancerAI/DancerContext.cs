@@ -81,7 +81,8 @@ internal readonly ref struct DancerGcdContext
         Remaining(Frame, TechnicalFinishStatus) > GcdRemainingMs
         || Remaining(Frame, DevilmentStatus) > GcdRemainingMs
         || IsDevilmentStarfallPending
-        || Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > GcdRemainingMs;
+        || Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > GcdRemainingMs
+        || (Frame.WorldHints is { IsAvailable: true, NextVulnerableInMs: 0, NextVulnerableEndInMs: > 0 and var vulnEnd } && vulnEnd > GcdRemainingMs);
 
     public bool IsFlourishPending =>
         Level >= FinishingMoveLevel
@@ -186,7 +187,8 @@ internal readonly ref struct DancerOgcdContext
     public bool InBurst =>
         TechBuffLeft > 0
         || Remaining(Frame, DevilmentStatus) > 0
-        || (HasTarget && Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > 0);
+        || (HasTarget && Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > 0)
+        || Frame.WorldHints is { IsAvailable: true, NextVulnerableInMs: 0, NextVulnerableEndInMs: > 0 };
 
     public bool SpendFeathersFreely =>
         InBurst || FightEnding || DowntimeImminent

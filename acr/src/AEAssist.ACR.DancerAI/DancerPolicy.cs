@@ -570,7 +570,8 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         && FrameQuery.Action(frame, TechnicalStep.Key)?.ResolvedId == TechnicalStepId;
 
     internal static bool CanStartImprovisation(ICombatFrame frame) =>
-        Ready(frame, Improvisation)
+        !FrameQuery.IsPositionUnsafe(frame)
+        && Ready(frame, Improvisation)
         && FrameQuery.Action(frame, Improvisation.Key)?.ResolvedId == ImprovisationId;
 
     internal static ActionCatalogEntry? PickImprovisedFinish(ICombatFrame frame)

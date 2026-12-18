@@ -383,6 +383,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     internal byte DesiredPositional => _ipcProvider?.DesiredPositional ?? MeleePositionalAdvisor.None;
 
+    public BossModStatusSnapshot BossModStatus =>
+        _bossModReborn.ReadStatusSnapshot(_configuration.CombatRoutine.BossModIntegrationEnabled, _source.MonotonicTimeMs);
+
     internal MeleePositionalHint? PositionalHint { get; private set; }
     internal MeleePositionalGuides? PositionalGuides { get; private set; }
 
@@ -516,9 +519,20 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied && !playerUntargetable;
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
             && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
-        var bossMod = executionEnabled && !IsPaused && !IsStopped
-            ? _bossModReborn.Read(in frame, _configuration.CombatRoutine.BossModSkipDashSafetyActionIds)
-            : default;
+        BossModFrameHints bossMod = default;
+        if (_configuration.CombatRoutine.BossModIntegrationEnabled && executionEnabled && !IsPaused && !IsStopped)
+        {
+            bossMod = _bossModReborn.Read(
+                in frame,
+                _configuration.CombatRoutine.BossModSkipDashSafetyActionIds,
+                _configuration.CombatRoutine.EffectiveBossModRaidwideLeadMs,
+                _configuration.CombatRoutine.EffectiveBossModTankbusterLeadMs,
+                _configuration.CombatRoutine.EffectiveBossModKnockbackLeadMs);
+        }
+        else
+        {
+            _bossModReborn.Reset();
+        }
         if (frame.Encounter.IsPvp == true || IsStopped)
             _externalNoCastingUntilMs = long.MinValue;
         var externalNoCasting = executionEnabled && !IsStopped && frame.Encounter.IsPvp != true && IsExternalNoCastingActive(frame.Header.SampledAtMs);
@@ -574,7 +588,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ExternalNoCasting = externalNoCasting,
             KnockbackAtMs = bossMod.KnockbackAtMs,
             ManualActionsEnabled = CanCaptureManualActions,
-            CleansePartyMask = bossMod.ShouldCleanseMask
+            CleansePartyMask = bossMod.ShouldCleanseMask,
+            TankBusterPlayersMask = bossMod.TankBusterPlayersMask,
+            SuppressTargetFacingActions = bossMod.SuppressTargetFacingActions
         };
         if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state);
