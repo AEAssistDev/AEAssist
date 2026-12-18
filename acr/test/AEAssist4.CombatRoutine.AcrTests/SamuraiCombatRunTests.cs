@@ -82,6 +82,28 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
+    public void StrongIaijutsuAndNamikiriGuaranteeCriticalHitsAtTheirSimulatedLevels()
+    {
+        var world = JobCatalog.For(JobId.Samurai)!.World;
+        (byte Level, uint Id)[] guaranteed =
+        [
+            (30, MidareSetsugekkaId),
+            (74, KaeshiSetsugekkaId),
+            (90, OgiNamikiriId),
+            (90, KaeshiNamikiriId),
+            (100, TendoSetsugekkaId),
+            (100, TendoKaeshiSetsugekkaId)
+        ];
+        foreach (var level in new byte[] { 29, 30, 49, 50, 73, 74, 89, 90, 99, 100 })
+        {
+            var actions = world.ActionsForLevel(level);
+            Assert.Equal(guaranteed.Where(action => action.Level <= level).Select(action => action.Id).Order(),
+                actions.Where(action => action.GuaranteedCriticalHit).Select(action => action.ActionId).Order());
+            Assert.DoesNotContain(actions, action => action.GuaranteedCriticalDirectHit);
+        }
+    }
+
+    [Fact]
     public void TsubameReadyStatusOgiCastTimeAndPotionAreModeled()
     {
         var pack = JobCatalog.For(JobId.Samurai)!;
@@ -92,6 +114,7 @@ public sealed class SamuraiCombatRunTests
         Assert.Equal(1300L, ogiSpec.CastMs);
 
         var world = World(level: 74);
+        world.SetHitRates(new(0, 1.4, 0, 1.25));
         var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
         var enemy = ResolvedActionTarget.ForObjectId(Enemy);
         world.SetGauge(new(JobGaugeKind.Samurai, 1, null)
@@ -101,10 +124,14 @@ public sealed class SamuraiCombatRunTests
 
         Assert.True(world.TryUseAction(MidareSetsugekkaId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
         world.Advance(2_600);
+        Assert.True(world.LastDamageWasCritical);
+        Assert.False(world.LastDamageWasDirectHit);
         Assert.True(world.TryGetStatus(4216u, (uint)world.Player.ObjectId, out var tsubameRemaining));
         Assert.InRange(tsubameRemaining, 27_000, 30_000);
 
         Assert.True(world.TryUseAction(KaeshiSetsugekkaId, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        Assert.True(world.LastDamageWasCritical);
+        Assert.False(world.LastDamageWasDirectHit);
         Assert.False(world.TryGetStatus(4216u, (uint)world.Player.ObjectId, out _));
 
         world.Advance(2_600);

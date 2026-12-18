@@ -410,7 +410,8 @@ public sealed partial class SimulatedCombatWorld
         var damageMultiplier = DamageMultiplierFor(statusTarget);
         var guaranteedHit = spec.GuaranteedCriticalDirectHit
             && (spec.GuaranteedCriticalDirectHitStatus == 0 || OwnsStatus(spec.GuaranteedCriticalDirectHitStatus));
-        var guaranteedCrit = spec.GuaranteedCriticalHitStatus != 0 && OwnsStatus(spec.GuaranteedCriticalHitStatus);
+        var guaranteedCrit = spec.GuaranteedCriticalHit
+            || (spec.GuaranteedCriticalHitStatus != 0 && OwnsStatus(spec.GuaranteedCriticalHitStatus));
         if (!guaranteedCrit && _simulationHooks is { } critHooks)
         {
             _hookActionTargetObjectId = statusTarget;

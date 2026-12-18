@@ -86,6 +86,8 @@ public static class JobFactsHasher
 
         if (spec.GuaranteedCriticalHitStatus != 0)
             text.Append(CultureInfo.InvariantCulture, $"    crit:{spec.GuaranteedCriticalHitStatus}\n");
+        if (spec.GuaranteedCriticalHit)
+            text.Append("    guaranteed-crit\n");
         if (spec.Preconditions is { Count: > 0 } preconditions)
         {
             for (var i = 0; i < preconditions.Count; i++)
