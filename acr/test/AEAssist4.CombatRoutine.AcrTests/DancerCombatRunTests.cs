@@ -240,6 +240,128 @@ public sealed class DancerCombatRunTests
             Assert.Contains(run, a => a.ActualId is CascadeId or FountainId);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReservesSharedRecastThenUsesTheDanceAsSoonAsItIsReady(bool finishingMove)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - 1_000);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.PutOnRecast(FlourishId, 20_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+        if (finishingMove)
+        {
+            world.SetStatuses([
+                new(player, TechnicalFinishStatus, player, 18_000, 1),
+                new(player, DancerJobFacts.FinishingMoveReadyStatus, player, 20_000, 1),
+                new(player, DancerJobFacts.FlourishingFinishStatus, player, 20_000, 1)
+            ]);
+        }
+
+        var first = Run(world, 4_000).First(a => a.ActionKind == ActionKind.Gcd);
+        var expected = finishingMove ? FinishingMoveId : StandardStepId;
+        Assert.Equal(expected, first.ActualId);
+        Assert.InRange(world.UseLog.First(a => a.ActionId == expected).AtMs, 1_000, 1_200);
+    }
+
+    [Theory]
+    [InlineData(2_500, 0, 1_000, false, null)]
+    [InlineData(2_500, 0, 1_001, false, "cascade")]
+    [InlineData(2_490, 400, 1_396, true, null)]
+    [InlineData(2_490, 400, 1_397, true, "tillana")]
+    [InlineData(1_500, 0, 600, true, null)]
+    [InlineData(1_500, 0, 601, true, "tillana")]
+    [InlineData(null, 0, 1_000, false, null)]
+    [InlineData(2_500, 0, 0, true, "finishing-move")]
+    [InlineData(2_500, 0, 0, false, "standard-step", 6_000)]
+    [InlineData(2_500, 0, 0, false, "cascade", 5_999)]
+    [InlineData(2_500, 400, 0, false, "cascade", 6_399)]
+    [InlineData(2_500, 0, 800, true, "tillana", 3_299)]
+    [InlineData(2_500, 0, 800, true, null, 3_300)]
+    [InlineData(2_500, 0, 1_000, false, null, 7_000)]
+    [InlineData(2_500, 0, 1_000, false, "cascade", 6_999)]
+    [InlineData(2_500, 0, 800, false, "cascade", 60_000, 4_000)]
+    [InlineData(2_500, 0, 800, true, "tillana", 60_000, 2_000)]
+    [InlineData(2_500, 0, 800, false, "cascade", 60_000, 60_000, true)]
+    [InlineData(2_500, 0, 800, false, "cascade", 60_000, 60_000, false, 21f)]
+    public void SharedRecastReservationUsesCurrentGcdAndLeavesRoomForTechnicalStep(
+        int? duration, int remaining, int cooldown, bool finishingMove, string? expected,
+        int techRemaining = 60_000, int downtimeIn = 60_000, bool aoeDisabled = false, float distance = 3f)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.SetEntities([Self(), Hostile(Enemy, distance, dummy: true)]);
+        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - techRemaining);
+        world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - cooldown);
+        if (finishingMove)
+            world.SetStatuses([
+                new(player, DancerJobFacts.FinishingMoveReadyStatus, player, 20_000, 1),
+                new(player, DancerJobFacts.FlourishingFinishStatus, player, 20_000, 1)
+            ]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var combatFrame = frame with
+            {
+                ExecutionWindow = OpenDancerWindow() with { GcdDurationMs = duration, GcdRemainingMs = remaining },
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = downtimeIn },
+                AoeDisabled = aoeDisabled
+            };
+            var result = gcd(combatFrame, new ResolverContext(1, default));
+            Assert.Equal(expected is null ? ResolverOutcome.StopLane : ResolverOutcome.Execute, result.Outcome);
+            if (expected is not null)
+                Assert.Equal(expected, result.Intent.ActionKey.Value);
+
+            if (!finishingMove)
+                return;
+
+            // 结束动作仅作为标准舞步的变招提供时，预留相同，出手用原动作键。
+            var states = combatFrame.ActionStates.ToArray();
+            var step = Array.FindIndex(states, s => s.CanonicalId == StandardStepId);
+            var move = Array.FindIndex(states, s => s.CanonicalId == FinishingMoveId);
+            states[step] = states[move] with { ActionKey = DancerActions.StandardStep.Key, CanonicalId = StandardStepId };
+            states[move] = default;
+            var replaced = gcd(combatFrame with { ActionIndex = default, ActionStates = states }, new ResolverContext(1, default));
+            Assert.Equal(result.Outcome, replaced.Outcome);
+            if (expected is not null)
+                Assert.Equal(expected == "finishing-move" ? "standard-step" : expected, replaced.Intent.ActionKey.Value);
+        }));
+    }
+
+    [Fact]
+    public void StandardStepReservationStillAllowsAnExpiringProc()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - 1_000);
+        world.PutOnRecast(TechnicalStepId, 60_000);
+        world.SetStatuses([new(player, SilkenSymmetryStatus, player, 800, 1)]);
+
+        Assert.Equal(ReverseCascadeId, Run(world, 2_000).First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+    }
+
+    [Fact]
+    public void StandardStepCanCompleteBothStepsWithoutDelayingTechnicalStep()
+    {
+        var world = World();
+        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - 6_100);
+        world.PutOnRecast(FlourishId, 20_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+
+        Run(world, 8_000);
+
+        var dances = world.UseLog.Where(a => a.ActionId is StandardStepId or DoubleStandardFinishId or TechnicalStepId).ToArray();
+        Assert.Equal(new[] { StandardStepId, DoubleStandardFinishId, TechnicalStepId }, dances.Select(a => a.ActionId));
+        Assert.Equal(6_100, dances[^1].AtMs);
+    }
+
     [Fact]
     public void TechnicalFinishSpendsStoredLastDanceOnTheFirstGcdWhenStandardStepIsDue()
     {

@@ -62,7 +62,9 @@ internal readonly ref struct DancerGcdContext
     public bool AutoPreDance => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPreDance, false);
     public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.DungeonSaveBurst, true);
 
-    public long NextGcdMs => Math.Max(0, Forecast ? Frame.ExecutionWindow.GcdRemainingMs ?? 0 : 0);
+    public long GcdRemainingMs => Math.Max(0, Frame.ExecutionWindow.GcdRemainingMs ?? 0);
+    public long GcdDurationMs => Frame.ExecutionWindow.GcdDurationMs is > 0 and { } duration ? duration : BaseGcdMs;
+    public long NextGcdMs => Forecast ? GcdRemainingMs : 0;
     public long NowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Policy.Timeline.FightRemainingMs(NowMs);
     public long NextDowntimeInMs => Policy.EffectiveNextDowntimeInMs(Frame, NowMs);
