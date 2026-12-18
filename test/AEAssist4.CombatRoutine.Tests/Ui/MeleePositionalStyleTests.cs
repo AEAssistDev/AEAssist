@@ -104,6 +104,19 @@ public sealed class MeleePositionalStyleTests
     }
 
     [Fact]
+    public void GibbonRangeRequiresAttackRangeToBeEnabled()
+    {
+        var style = new MeleePositionalStyle();
+        style.GibbonRange.Enabled = true;
+        Assert.False(style.HasRangeRing);
+        Assert.False(style.HasGibbonRange);
+
+        style.AttackRange.Enabled = true;
+        Assert.True(style.HasRangeRing);
+        Assert.True(style.HasGibbonRange);
+    }
+
+    [Fact]
     public void InvalidValuesAreClampedOrFallBackToTheirDefaults()
     {
         var style = new MeleePositionalStyle

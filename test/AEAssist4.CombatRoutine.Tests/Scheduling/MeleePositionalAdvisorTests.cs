@@ -404,6 +404,7 @@ public sealed class MeleePositionalAdvisorTests
     {
         var camera = new TestCamera();
         var style = new MeleePositionalStyle();
+        style.AttackRange.Enabled = true;
         style.GibbonRange.Enabled = true;
         var frame = Frame(JobId.Reaper, targetOmnidirectional: true);
         var guides = MeleePositionalGuides.Capture(frame, style, camera, null);
@@ -412,14 +413,44 @@ public sealed class MeleePositionalAdvisorTests
         Assert.Null(MeleePositionalGuides.Capture(frame, style, null, null));
         Assert.Null(MeleePositionalGuides.Capture(Frame(JobId.Reaper, targetHostile: false), style, camera, null));
         Assert.Null(MeleePositionalGuides.Capture(Frame(JobId.Reaper, targetDead: true), style, camera, null));
-        style.GibbonRange.Enabled = false;
+        style.AttackRange.Enabled = false;
+        Assert.Null(MeleePositionalGuides.Capture(frame, style, camera, null));
+
         style.AttackRange.Enabled = true;
+        style.GibbonRange.Enabled = false;
         var targetFrame = Frame(JobId.Reaper);
         var hint = MeleePositionalHint.Capture(targetFrame, MeleePositionalAdvisor.Rear, default, camera);
         var shared = MeleePositionalGuides.Capture(targetFrame, style, null, hint);
         Assert.NotNull(shared);
         Assert.Equal(hint?.Projection, shared?.Projection);
         Assert.Equal(hint?.Center, shared?.Target);
+    }
+
+    [Fact]
+    public void NonCombatRoleSkipsRangeRings()
+    {
+        var camera = new TestCamera();
+        var style = new MeleePositionalStyle();
+        style.AttackRange.Enabled = true;
+        style.GibbonRange.Enabled = true;
+
+        Assert.Null(MeleePositionalGuides.Capture(Frame(JobId.Samurai, role: JobRole.None), style, camera, null));
+    }
+
+    [Fact]
+    public void InvalidPlayerHitboxRadiusIsIgnoredInAttackRange()
+    {
+        var camera = new TestCamera();
+        var style = new MeleePositionalStyle();
+        style.AttackRange.Enabled = true;
+        var frame = Frame(JobId.Samurai);
+        frame = frame with { Player = frame.Player with { HitboxRadiusYalms = float.NaN } };
+
+        var guides = MeleePositionalGuides.Capture(frame, style, camera, null);
+
+        // 目标判定半径 1 + 非法玩家半径按 0 + 近战距离 3。
+        Assert.NotNull(guides);
+        Assert.Equal(4f, guides.Value.AttackRadius, 4);
     }
 
     [Theory]

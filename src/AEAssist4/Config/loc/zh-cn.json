@@ -319,7 +319,7 @@
   "combat.melee_positional_attack_range": "显示目标攻击范围",
   "combat.melee_positional_attack_range_hint": "测试范围圈请到盛夏农庄木人处，住宅区木人的距离判断与正常副本战斗不一致！",
   "combat.melee_positional_gibbon_range": "显示长臂猿范围",
-  "combat.melee_positional_gibbon_range_hint": "长臂猿仅影响技能范围，无法影响自动攻击范围。\n因此启用后会保留原本的攻击范围圈，用以表示自动攻击范围",
+  "combat.melee_positional_gibbon_range_hint": "长臂猿仅影响技能范围，无法影响自动攻击范围。\n启用后会用原本的攻击范围圈表示不受长臂猿影响的自动攻击范围",
   "combat.melee_positional_gibbon_range_extra_distance": "增加距离",
   "combat.melee_positional_player_point": "显示玩家判定点",
   "combat.melee_positional_player_point_combat_only": "仅在战斗中显示",

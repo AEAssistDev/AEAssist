@@ -28,7 +28,9 @@ internal readonly record struct MeleePositionalGuides(
 
         Vector3? target = null;
         var attackRadius = 0f;
-        if (style.HasRangeRing)
+        var attackRange = JobRangeFacts.AttackRange(frame.Player.Role ?? JobRole.None);
+        // 未知或非战斗职业没有参考射程，不绘制范围圈。
+        if (style.HasRangeRing && attackRange > 0f)
         {
             var targetRadius = 0f;
             if (hint is { } current)
@@ -43,9 +45,10 @@ internal readonly record struct MeleePositionalGuides(
                     center = new Vector3(center.X, playerPosition.Y, center.Z);
                 target = center;
 
-                // 目标判定半径 + 玩家判定半径 + 职能距离。
-                attackRadius = targetRadius + (frame.Player.HitboxRadiusYalms ?? 0f)
-                    + JobRangeFacts.AttackRange(frame.Player.Role ?? JobRole.None);
+                // 目标判定半径 + 玩家判定半径 + 职能距离；异常的玩家判定半径按 0 处理。
+                var playerRadius = frame.Player.HitboxRadiusYalms is { } hitbox
+                    && float.IsFinite(hitbox) && hitbox >= 0f ? hitbox : 0f;
+                attackRadius = targetRadius + playerRadius + attackRange;
             }
         }
 

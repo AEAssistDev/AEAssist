@@ -11,8 +11,12 @@ public static class JobRangeFacts
     /// <summary>远程距离（远程物理、法系、治疗）。</summary>
     public const float RangedAttackRange = 25f;
 
-    /// <summary>取该职能的攻击距离（雅尔姆）。</summary>
-    /// <param name="role">游戏职业职能；坦克与近战 DPS 按近战口径处理。</param>
-    public static float AttackRange(JobRole role) =>
-        role is JobRole.Tank or JobRole.MeleeDps ? MeleeAttackRange : RangedAttackRange;
+    /// <summary>取该职能的攻击距离（雅尔姆）；非战斗职业返回 0。</summary>
+    /// <param name="role">游戏职业职能；坦克与近战 DPS 按近战口径处理，未知或非战斗职业返回 0。</param>
+    public static float AttackRange(JobRole role) => role switch
+    {
+        JobRole.Tank or JobRole.MeleeDps => MeleeAttackRange,
+        JobRole.RangedDps or JobRole.Healer or JobRole.MagicDps => RangedAttackRange,
+        _ => 0f,
+    };
 }

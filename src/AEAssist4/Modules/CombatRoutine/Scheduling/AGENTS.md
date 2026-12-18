@@ -17,7 +17,7 @@
 - `BossModRebornIpc`（`BossModFrameHints`）— `DutyState.InProgress` 非 PvP 帧经 `ICallGateSubscriber` 读 `BossMod.Movement.IsMoving`、`BossMod.Hints`/`Timeline`。
 - `CombatRoutineIpcProvider` / `MeleePositionalAdvisor` — `AEAssist4.AutorotationActive`/`GetDesiredPositional`/`DesiredPositionalChanged`/`TriggerNoCasting`/`EndNoCasting`；`MeleePositionalAdvisor` 过滤 `IsOmnidirectional` 并前瞻身位。
 - `MeleePositionalHint` 结合当帧建议身位、目标位置和朝向计算站位是否正确，并把相机投影等绘制所需的值交给浮层。
-- `MeleePositionalGuides` 提供范围圈和玩家判定点，共用当帧投影；范围半径按目标与玩家判定半径叠加职能距离（坦克/近战 3 米、其余 25 米），没有待执行的身位技能时辅助项仍按各自的开关显示。
+- `MeleePositionalGuides` 提供范围圈和玩家判定点，共用当帧投影；范围半径按目标与玩家判定半径叠加职能距离（坦克/近战 3 米、其余战斗职能 25 米，未知或非战斗职业不绘制），长臂猿范围圈需先启用目标攻击范围圈；没有待执行的身位技能时辅助项仍按各自的开关显示。
 - `ICombatRoutineService`、`CombatRoutineOverviewState`、`ICombatRoutineHost`、`CombatRoutineSnapshot`、`SchedulerDiagnostics`、`BoundedHistory`、`FrameView`、`DebugVerdicts.cs`（`DebugVerdictRegisters`/`DebugVerdictSnapshot`/`*Verdict`/`CastCancelReason`）。
 
 ## 每帧顺序与优先级

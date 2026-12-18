@@ -19,7 +19,7 @@ public sealed class MeleePositionalStyle
     internal const float MaxSizeScale = 2f;
     internal const float DefaultFillOpacity = 0.24f;
     private const float DefaultGibbonRangeExtraDistance = 2f;
-    private const float MaxGibbonRangeExtraDistance = 5f;
+    internal const float MaxGibbonRangeExtraDistance = 5f;
     private const MeleePositionalMode DefaultMode = MeleePositionalMode.Sector;
     private MeleePositionalMode _mode = DefaultMode;
     private float _sizeScale = 1f;
@@ -65,7 +65,9 @@ public sealed class MeleePositionalStyle
     }
 
     public float LineThickness { get; set => field = MeleePositionalPen.ClampThickness(value); } = 2f;
-    internal bool HasRangeRing => AttackRange.Enabled || GibbonRange.Enabled;
+    internal bool HasRangeRing => AttackRange.Enabled;
+    // 长臂猿范围依附于目标攻击范围圈，未启用内圈时不绘制也不参与判定点变色。
+    internal bool HasGibbonRange => AttackRange.Enabled && GibbonRange.Enabled;
 
     public bool PlayerPointCombatOnly { get; set; }
     /// <summary>进入范围圈时判定点颜色改为对应范围圈颜色（默认开启）。</summary>

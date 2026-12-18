@@ -103,15 +103,19 @@ internal sealed class MeleePositionalSettingsWindow : Window
         UiLayout.Divider();
         UiText.Label(App.Loc(Key + "section_ranges")); // 辅助范围
         DrawPen(AttackLabels, style.AttackRange, Key + "attack_range_hint"); // 显示目标攻击范围
-        DrawPen(GibbonRangeLabels, style.GibbonRange, Key + "gibbon_range_hint"); // 显示长臂猿范围
-        if (style.GibbonRange.Enabled)
+        if (style.AttackRange.Enabled)
         {
-            using var indent = UiLayout.Indent();
-            var extraDistance = style.GibbonRangeExtraDistance;
-            if (UiInput.SliderFloat(App.Loc(Key + "gibbon_range_extra_distance"), ref extraDistance, 0f, 5f, "%.1f")) // 增加距离
+            using var gibbonIndent = UiLayout.Indent();
+            DrawPen(GibbonRangeLabels, style.GibbonRange, Key + "gibbon_range_hint", indentChildren: false); // 显示长臂猿范围
+            if (style.GibbonRange.Enabled)
             {
-                style.GibbonRangeExtraDistance = extraDistance;
-                _savePending = true;
+                var extraDistance = style.GibbonRangeExtraDistance;
+                if (UiInput.SliderFloat(App.Loc(Key + "gibbon_range_extra_distance"), ref extraDistance, 0f,
+                        MeleePositionalStyle.MaxGibbonRangeExtraDistance, "%.1f")) // 增加距离
+                {
+                    style.GibbonRangeExtraDistance = extraDistance;
+                    _savePending = true;
+                }
             }
         }
 
@@ -150,13 +154,15 @@ internal sealed class MeleePositionalSettingsWindow : Window
     /// <param name="labels">词条键组。</param>
     /// <param name="pen">要编辑的画笔。</param>
     /// <param name="tooltipKey">开关悬停说明词条键，可为空。</param>
-    private void DrawPen(PenLabels labels, MeleePositionalPen pen, string? tooltipKey = null)
+    /// <param name="indentChildren">启用后是否将颜色、不透明度与粗细缩进一级。</param>
+    private void DrawPen(PenLabels labels, MeleePositionalPen pen, string? tooltipKey = null,
+        bool indentChildren = true)
     {
         pen.Enabled = DrawSwitch(labels.Toggle, pen.Enabled, tooltipKey);
         if (!pen.Enabled)
             return;
 
-        using var indent = UiLayout.Indent();
+        using var indent = indentChildren ? UiLayout.Indent() : default;
         if (TryEditColor(labels.Color, pen.Tint(), out var color))
             pen.Color = color;
         pen.Opacity = DrawOpacity(labels.Opacity, pen.Opacity);

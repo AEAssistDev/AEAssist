@@ -47,8 +47,9 @@ internal sealed class MeleePositionalOverlay(CombatRoutineService combat, Config
         if (guides is { Target: { } target } rings)
         {
             DrawGuideRing(draw, origin, scale, in rings, target, rings.AttackRadius, style.AttackRange);
-            DrawGuideRing(draw, origin, scale, in rings, target,
-                GibbonRangeRadius(rings.AttackRadius, style.GibbonRangeExtraDistance), style.GibbonRange);
+            if (style.HasGibbonRange)
+                DrawGuideRing(draw, origin, scale, in rings, target,
+                    GibbonRangeRadius(rings.AttackRadius, style.GibbonRangeExtraDistance), style.GibbonRange);
         }
 
         if (positional is { } hint)
@@ -85,7 +86,7 @@ internal sealed class MeleePositionalOverlay(CombatRoutineService combat, Config
 
         var distance = Vector2.Distance(new Vector2(player.X, player.Z), new Vector2(target.X, target.Z));
         var color = point;
-        if (style.GibbonRange.Enabled
+        if (style.HasGibbonRange
             && distance <= GibbonRangeRadius(guides.AttackRadius, style.GibbonRangeExtraDistance))
             color = style.GibbonRange.Tint();
         if (style.AttackRange.Enabled && distance <= guides.AttackRadius)
