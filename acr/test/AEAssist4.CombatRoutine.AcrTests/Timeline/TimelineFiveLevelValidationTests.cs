@@ -739,6 +739,7 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Theory]
+    [Trait("suite", "slow")]
     [InlineData(false, "mit.party.troubadour", null)]
     [InlineData(false, "bard.potion", "L5-UNCONFIRMED-COMMAND")]
     [InlineData(true, "mit.party.troubadour", "L5-MITIGATION-REJECTED")]
@@ -807,6 +808,7 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void L5TracksRejectedCommandAndUndecidableLongConfirmationsFromJobScript()
     {
         var dir = CreateTempDir();
@@ -894,6 +896,7 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void L5VerifiesPhaseTimeCommandAndConfirmationAcrossSimulation()
     {
         var dir = CreateTempDir();
@@ -983,6 +986,7 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void L5DetectsFastKillCooldownRejectionAcrossPhases()
     {
         var tempDir = CreateTempDir();
@@ -1065,6 +1069,7 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void L5DetectsBranchRegressionAndCooldownRejectionAcrossBranches()
     {
         var tempDir = CreateTempDir();
@@ -1153,6 +1158,7 @@ public sealed class TimelineFiveLevelValidationTests
     }
 
     [Fact]
+    [Trait("suite", "slow")]
     public void ValidatorCliSupportsExportCapabilitiesAndValidateSubcommandExitCodes()
     {
         var tempDir = CreateTempDir();
@@ -1298,12 +1304,12 @@ public sealed class TimelineFiveLevelValidationTests
             Directory.CreateDirectory(scriptsDir);
             File.WriteAllText(jobPath, JobTimelineSerializer.Serialize(jobDoc with { Scripts = ["scripts/Bad.cs"] }));
 
-            // 1. 禁止 API 触发 L4-SCRIPT-SECURITY。
+            // 1. 原先受限的 IO/unsafe API 现在可以通过 L4；缺失入口类仍触发 L4-SCRIPT-ENTRY。
             File.WriteAllText(Path.Combine(scriptsDir, "Bad.cs"), """
                 using System.IO;
                 using AEAssist4.CombatRoutine.Contracts;
 
-                public sealed class Bad : ITimelineJobScript
+                public class UnrestrictedOk : ITimelineJobScript
                 {
                     public void Configure(ITimelineJobPlan plan)
                     {
@@ -1311,11 +1317,26 @@ public sealed class TimelineFiveLevelValidationTests
                         plan.OnPhaseEnter("p1").Run(OnEnter);
                     }
 
-                    private static void OnEnter(in CombatFrame f, ITimelineJobContext c)
+                    private static unsafe void OnEnter(in CombatFrame f, ITimelineJobContext c)
                     {
                         _ = File.Exists("x");
+                        int v = 1;
+                        int* p = &v;
+                        *p = 2;
                     }
                 }
+                """);
+
+            var okReport = TimelineValidatorRunner.Run(new ValidationRequest
+            {
+                EncounterPath = encPath,
+                JobPath = jobPath,
+                Level = "L4",
+            });
+            Assert.True(okReport.Passed, okReport.Summary + " | " + string.Join("; ", okReport.Findings.Select(f => $"{f.Code}:{f.Message}")));
+
+            File.WriteAllText(Path.Combine(scriptsDir, "Bad.cs"), """
+                public sealed class MissingInterface { }
                 """);
 
             var secReport = TimelineValidatorRunner.Run(new ValidationRequest
@@ -1325,7 +1346,7 @@ public sealed class TimelineFiveLevelValidationTests
                 Level = "L4",
             });
             Assert.False(secReport.Passed);
-            Assert.Contains(secReport.Findings, static f => f.Level == ValidationLevel.L4 && f.Code == "L4-SCRIPT-SECURITY");
+            Assert.Contains(secReport.Findings, static f => f.Level == ValidationLevel.L4 && f.Code == "L4-SCRIPT-ENTRY");
 
             // 2. 运行期异常触发 L4-RUNTIME-EXCEPTION。
             File.WriteAllText(Path.Combine(scriptsDir, "Bad.cs"), """

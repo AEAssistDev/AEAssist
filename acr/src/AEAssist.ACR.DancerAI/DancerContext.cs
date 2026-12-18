@@ -62,30 +62,36 @@ internal readonly ref struct DancerGcdContext
     public bool AutoPreDance => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.AutoPreDance, false);
     public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, DancerSettings.DungeonSaveBurst, true);
 
-    public long NextGcdMs => Math.Max(0, Forecast ? Frame.ExecutionWindow.GcdRemainingMs ?? 0 : 0);
+    public long GcdRemainingMs => Math.Max(0, Frame.ExecutionWindow.GcdRemainingMs ?? 0);
+    public long WeaponskillGcdMs => DancerTracker.SampleWeaponskillGcd(Frame) ?? Tracker.LastWeaponskillGcdMs ?? BaseGcdMs;
+    public long SharedDanceDeadlineMs => GcdRemainingMs + WeaponskillGcdMs * 4 / 10;
+    public bool IsSharedDanceReadinessReserved(uint resolvedId) =>
+        GcdRemainingMs == 0
+        && Tracker.SharedDanceWait is { } wait && wait.Matches(Frame, resolvedId) && wait.CanHoldAtZero(Frame);
     public long NowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Policy.Timeline.FightRemainingMs(NowMs);
     public long NextDowntimeInMs => Policy.EffectiveNextDowntimeInMs(Frame, NowMs);
-    public bool FightEnding => FightRemainingMs <= FightEndDumpMs;
-    public bool DowntimeImminent => NextDowntimeInMs is > 0 and <= DowntimeDumpMs;
-    public bool DowntimeDanceHold => NextDowntimeInMs is > 0 and <= DowntimeDanceHoldMs;
+    public bool FightEnding => FightRemainingMs <= (long)Math.Round(DancerTuning.Active.FightEndDumpMs);
+    public bool DowntimeImminent => NextDowntimeInMs > 0 && NextDowntimeInMs <= (long)Math.Round(DancerTuning.Active.DowntimeDumpMs);
+    public bool DowntimeDanceHold => NextDowntimeInMs > 0 && NextDowntimeInMs <= (long)Math.Round(DancerTuning.Active.DowntimeDanceHoldMs);
     public bool TimelineBurstHold => Policy.IsTimelineBurstHeld(NowMs, FightRemainingMs);
     public bool TimelineDanceHold => Policy.IsTimelineDanceHeld(NowMs, FightRemainingMs);
 
     public bool InBurst =>
-        Remaining(Frame, TechnicalFinishStatus) > NextGcdMs
-        || Remaining(Frame, DevilmentStatus) > NextGcdMs
+        Remaining(Frame, TechnicalFinishStatus) > GcdRemainingMs
+        || Remaining(Frame, DevilmentStatus) > GcdRemainingMs
         || IsDevilmentStarfallPending
-        || Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > NextGcdMs;
+        || Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > GcdRemainingMs
+        || (Frame.WorldHints is { IsAvailable: true, NextVulnerableInMs: 0, NextVulnerableEndInMs: > 0 and var vulnEnd } && vulnEnd > GcdRemainingMs);
 
     public bool IsFlourishPending =>
         Level >= FinishingMoveLevel
-        && FinishingMoveLeft <= NextGcdMs
+        && FinishingMoveLeft <= GcdRemainingMs
         && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Flourish.Key, TransitionGraceMs, FinishingMoveFollowUpIds);
 
     public bool IsDevilmentStarfallPending =>
         Level >= StarfallDanceLevel
-        && StarfallLeft <= NextGcdMs
+        && StarfallLeft <= GcdRemainingMs
         && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Devilment.Key, TransitionGraceMs, StarfallFollowUpIds);
 
     public long TechCd => Policy.EffectiveTechnicalCooldown(TechnicalCooldown(Frame), NowMs, FightRemainingMs);
@@ -103,7 +109,7 @@ internal readonly ref struct DancerGcdContext
     public long LastDanceLeft => Remaining(Frame, LastDanceReadyStatus);
     public long FlowLeft => MaxStatusRemaining(Frame, SilkenFlowStatus, FlourishingFlowStatus);
     public long SymmetryLeft => MaxStatusRemaining(Frame, SilkenSymmetryStatus, FlourishingSymmetryStatus);
-    public long ComboRemainingMs => DancerPolicy.ComboRemainingMs(Frame, NextGcdMs);
+    public long ComboRemainingMs => DancerPolicy.ComboRemainingMs(Frame, GcdRemainingMs);
 }
 
 /// <summary>
@@ -159,9 +165,9 @@ internal readonly ref struct DancerOgcdContext
     public long FightRemainingMs => Policy.Timeline.FightRemainingMs(NowMs);
     public long NextDowntimeInMs => Policy.EffectiveNextDowntimeInMs(Frame, NowMs);
     public bool SaveDying => HasTarget && Policy.IsDyingDungeonPackOrBoss(Frame, in Target, SaveBurst, FightRemainingMs);
-    public bool FightEnding => FightRemainingMs <= FightEndDumpMs;
-    public bool DowntimeImminent => NextDowntimeInMs is > 0 and <= DowntimeDumpMs;
-    public bool DowntimeBurstHold => NextDowntimeInMs is > 0 and <= 12_000;
+    public bool FightEnding => FightRemainingMs <= (long)Math.Round(DancerTuning.Active.FightEndDumpMs);
+    public bool DowntimeImminent => NextDowntimeInMs > 0 && NextDowntimeInMs <= (long)Math.Round(DancerTuning.Active.DowntimeDumpMs);
+    public bool DowntimeBurstHold => NextDowntimeInMs > 0 && NextDowntimeInMs <= (long)Math.Round(DancerTuning.Active.TechMinRemainingMs);
     public bool TimelineBurstHold => Policy.IsTimelineBurstHeld(NowMs, FightRemainingMs);
     public bool TimelineDanceHold => Policy.IsTimelineDanceHeld(NowMs, FightRemainingMs);
 
@@ -175,13 +181,29 @@ internal readonly ref struct DancerOgcdContext
         && !TimelineDanceHold
         && !DowntimeBurstHold
         && !SaveDying
-        && RawTechCd <= 4_500
-        && FightRemainingMs > 12_000;
+        && RawTechCd <= (long)Math.Round(DancerTuning.Active.PotionPreTechMs)
+        && FightRemainingMs > (long)Math.Round(DancerTuning.Active.TechMinRemainingMs);
 
     public bool InBurst =>
         TechBuffLeft > 0
         || Remaining(Frame, DevilmentStatus) > 0
-        || (HasTarget && Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > 0);
+        || (HasTarget && Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > 0)
+        || Frame.WorldHints is { IsAvailable: true, NextVulnerableInMs: 0, NextVulnerableEndInMs: > 0 };
+
+    public bool SpendFeathersFreely =>
+        InBurst || FightEnding || DowntimeImminent
+        || Frame.BurstDisabled || Frame.AoeDisabled || Level < TechnicalStepLevel;
+
+    // 单体和群体产羽战技共用两组触发。下个 GCD 前就会消失的预备不会造成溢出。
+    public bool HasFeatherProc
+    {
+        get
+        {
+            var nextGcdMs = Math.Max(0, Frame.ExecutionWindow.GcdRemainingMs ?? 0);
+            return MaxStatusRemaining(Frame, SilkenSymmetryStatus, FlourishingSymmetryStatus) > nextGcdMs
+                || MaxStatusRemaining(Frame, SilkenFlowStatus, FlourishingFlowStatus) > nextGcdMs;
+        }
+    }
 
     public bool FanDanceReady =>
         CanRunCombatTargetOgcd
@@ -191,12 +213,26 @@ internal readonly ref struct DancerOgcdContext
 
     public long FourfoldLeft => Remaining(Frame, FourfoldFanDanceStatus);
 
-    public bool FanDanceFourReady =>
-        CanRunCombatTargetOgcd
-        && FourfoldLeft > 0
-        && !Frame.AoeDisabled
-        && (InBurst || FightEnding || DowntimeImminent || FourfoldLeft <= 4_500
-            || Frame.BurstDisabled || TechCd > 10_000 || FourfoldLeft <= TechCd + 7_000)
-        && TargetQuery.CanReach(Frame, DancerActions.FanDanceIV.Key, in Target, FanDanceIVRange)
-        && Ready(Frame, DancerActions.FanDanceIV, Native);
+    public bool FanDanceFourReady
+    {
+        get
+        {
+            if (!CanRunCombatTargetOgcd || FourfoldLeft <= 0 || Frame.AoeDisabled)
+                return false;
+
+            ref readonly var tune = ref DancerTuning.Active;
+            var holdTechMs = (long)Math.Round(tune.FanDanceFourHoldTechMs);
+            var urgentMs = (long)Math.Round(tune.UrgentProcMs);
+            var canSpend = InBurst
+                || FightEnding
+                || DowntimeImminent
+                || FourfoldLeft <= urgentMs
+                || Frame.BurstDisabled
+                || TechCd > holdTechMs
+                || FourfoldLeft <= TechCd + 7_000;
+            return canSpend
+                && TargetQuery.CanReach(Frame, DancerActions.FanDanceIV.Key, in Target, FanDanceIVRange)
+                && Ready(Frame, DancerActions.FanDanceIV, Native);
+        }
+    }
 }

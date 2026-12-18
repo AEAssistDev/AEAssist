@@ -17,7 +17,7 @@
 - **小怪停稳与亲疏互斥减伤**：开启「自动减伤」后，4 人本小怪波次经 `MotionStateTracker` 停稳判定（连续静止 ≥ 1000ms）后，由 `TankMitigationPlanner.TrashMitigation` 按 **暗影墙/暗影卫 → 铁壁 → 亲疏自行 → 献奉 → 雪仇** 互斥轮转（含无敌与 1500ms 延迟锁）；移动中与未停稳时暂缓，地面阵地 **腐秽大地** 在 `pack.IsDungeonTrash` 下同样受停稳门控（Boss/高难/训练假人不受影响）。进入 Boss 战或检测到存活的敌对 Boss 已进战时，退回 Boss 减伤逻辑。
 - **4 人本残血留爆发**：默认开启 `dungeon-save-burst`，通过 `DungeonTrashQuery.Measure` 识别残血收尾小怪波次（`IsDyingPack`），自动保留 **血乱/嗜血（`Delirium`）**、**掠影示现（`LivingShadow`）**、**腐秽大地（`SaltedEarth`）**、**精雕怒斩/吸血深渊** 及非临近溢出的 **暗影使者** 充能与暗血池，Boss/高难/训练假人自动放行。
 - **自动打断与命令**：默认开启 `auto-interrupt`，战斗中近战范围出现可打断读条时经 `InterruptQuery.TryInterrupt` 自动 weave **插言（`Interject`）**，并暴露命名命令 `util.interrupt`。
-- **自动减伤与深恶痛绝**：宿主的「自动减伤」通过 `DarkKnightDefense` 接入统一坦克减伤规划器控制分层减伤与魔力纪律——死刑提前开启铁壁/暗影卫/暗影墙（魔法死刑优先弃明投暗）并附带 `IsPreparation`、临近命中叠加至黑之夜，纯物理死刑跳过仅魔减的弃明投暗；常规自保（`DarkKnightDefense.Personal`）在 **死而不僵（`WalkingDeadStatus`）与行尸走肉重生期间（`UndeadRebirthStatus`）跳过至黑之夜与献奉**，并对「亲疏自行」（`ArmsLengthStatus` 及 1500ms 内施放）保持互斥，且仅在低血量（至黑之夜 `<= 50%` 且无即将落地的早期 Boss 死刑或 `<= 35%`）开启，避免高血量空耗 `3000` MP，Boss 读条窗口内暂留大减给死刑规划器；高威胁 AoE 支持雪仇与暗黑布道先后叠加；**自动开启盾姿（深恶痛绝）由宿主统一管理**。
+- **自动减伤与深恶痛绝**：宿主的「自动减伤」通过 `DarkKnightDefense` 接入统一坦克减伤规划器控制分层减伤与魔力纪律——普通本死刑默认在 `<= 2.4s` 窗单交至黑之夜（短减不可用时兜底长减），高难本、高危/多段死刑或血量 ≤ 75% 提前开启铁壁/暗影卫/暗影墙（魔法死刑优先弃明投暗）并附带 `IsPreparation`（含 1500ms 落地防抖）、临近命中叠加至黑之夜，纯物理死刑跳过仅魔减的弃明投暗；常规自保（`DarkKnightDefense.Personal`）在 **死而不僵（`WalkingDeadStatus`）与行尸走肉重生期间（`UndeadRebirthStatus`）跳过至黑之夜与献奉**，并对「亲疏自行」（`ArmsLengthStatus` 及 1500ms 内施放）保持互斥，且仅在低血量（至黑之夜 `<= 50%` 且无即将落地的早期 Boss 死刑或 `<= 35%`）开启，避免高血量空耗 `3000` MP，Boss 读条窗口内暂留大减给死刑规划器；高威胁 AoE 支持雪仇与暗黑布道先后叠加；**自动开启盾姿（深恶痛绝）由宿主统一管理**。
 - **队友死刑与紧急保护**：开启「自动减伤」且达到解锁等级时，对 30 码内受死刑点名或低血量（`<= 50%`）存活队友依次提供至黑之夜与献奉；常规下守护 `6000` MP 蓝低保（且自身 HP `> 65%`）避免误耗自保蓝量，开启私有开关 `emergency-ally-tbn` 后，可在自身自保优先的前提下、MP `>= 3000` 且存活队友 HP `<= 30%` 时打破低保为其套上 **至黑之夜** 救急（默认关闭，高难零干扰）。
 - **命名命令（`CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.dark_missionary`、`mit.self.rampart`、`mit.self.shadow_wall`、`mit.self.dark_mind`、`mit.self.oblation`、`mit.self.blackest_night`、`mit.self.living_dead`、`mit.ally.blackest_night`、`mit.ally.oblation`、`util.anti_kb`、`util.interrupt`。
 - **面板控件、私有设置、预设与热键（`DarkKnightSettings`）**：
@@ -38,6 +38,8 @@
 | `lindwurm`（390s timeline） | `98.5%` | `340.0` | `25.0%` | `0` |
 | `m1s`（515.9s timeline） | `98.5%` | `335.0` | `25.0%` | `0` |
 | `m2s`（573.3s 双目标） | `80.0%` | `180.0` | `12.0%` | `0` |
+
+- **Phase 4 栈上微前瞻与 Route A 接缝（`DarkKnightMiniState` 60 B + `DarkKnightMicroRollout` + `DarkKnightResidualOverride` 30/35 特征）**：开启高难 `AllowNullBossInHighEndDuty` 并追踪近战离身时长（`>= 5s` 启用 20y 吸血深渊补刀与拉远防断档），优先暗影锋蓄蓝防暗影波动空耗、收紧双目标噬魂波防误用，并补齐 `<= 6*GcdMs` 终战倾泻（完整保留黑盾/行尸走肉与坦克减伤规则，`0.00 B/frame`）。`eval-acr` 6 场景均值 **`355.01 -> 356.22 rPPS`**（`m2s` `226.26 -> 233.51`）、`--suite stress` **`341.60 -> 342.12 rPPS`**（`stress-melee-disengage` `310.95 -> 313.05`）、`audit-acr --grid --grid-suite all` **`23/23 PASS`**。
 
 ## 验证
 

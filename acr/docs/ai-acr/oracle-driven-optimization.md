@@ -13,9 +13,9 @@
 | 层次 | 运行域 | 核心载体 | 职责与边界 | 落地状态 |
 |---|---|---|---|---|
 | 第 1 层 | 离线 | `AcrOracleSolver`、`FflogsJobAuditLoader`、`AuditAcrCommand`（`audit-acr`） | 模型驱动长视界上界求解（含中间剪枝残留资源启发式）、FFLogs 共识与结构不变量审计、真实 ACR 策略续演反事实归因、`--workers` 多进程并发 | 已落地 |
-| 第 2 层 | 在线热路径 | `<Job>MiniState`（`<= 64 B`）、`<Job>MicroRollout`、`BurstCycleAnchor`、`BlackMageTuning` | `0.00 B/frame` 栈上 `K <= 5` 步直线因果推演、实时 `GcdMs` 无量纲尺度、相对爆发时钟判定与 18 维栈上只读调参向量 | 已落地（`MonkAI`、`BlackMageAI`） |
-| 第 3 层 | 离线 | `AuditAcrCommand.RunGridFalsifier`（`audit-acr --grid`） | 5 维 19 格扰动网格（速度 × 起手/时间轴 × 停手/远程/移动/错峰爆发 × 药水/目标数 × 等级）自动证伪与 `eval-acr` / `Benchmarks` 回归闭环 | 已落地 |
-| Route A/B 闭环优化 | 离线筛选 + 在线零分配规则 | `EvalWorkerCommand`、`OptimizeAcrCommand`、`MonkResidualRules.g.cs`、`BlackMageTuning` | 免重编译单进程评估器（`eval-worker`）、Agent 诊断候选 + Route A 单调残差规则提升（`--mode residual --candidates <path.json>`，`MonkAI`）与 Route B 微前瞻直接寻优（`--mode param`，`BlackMageAI`） | 已落地 |
+| 第 2 层 | 在线热路径 | `<Job>MiniState`（`<= 64 B`）、`<Job>MicroRollout`、`BurstCycleAnchor`、`*Tuning` | `0.00 B/frame` 栈上 `K <= 6` 步直线/终战微搜索、实时 `GcdMs` 无量纲尺度、相对爆发时钟判定与栈上只读调参向量 | 已落地（`MonkAI`、`BlackMageAI`、`PictomancerAI`、`NinjaAI`） |
+| 第 3 层 | 离线 | `AuditAcrCommand.RunGridFalsifier`（`audit-acr --grid`）、`AcrStressFixtures` | 5 维 19 格扰动网格（`--grid-suite default`）+ 4 格高难压力扩展（长移动/±5s 漂移/Add 斩杀/近战拉远，`--grid-suite stress\|all`）与 `eval-acr` / `Benchmarks` 回归闭环 | 已落地 |
+| Route A/B 闭环优化 | 离线筛选 + 在线零分配规则 | `AcrOptimizationRegistry`、`EvalWorkerCommand`、`OptimizeAcrCommand`、`*ResidualRules.g.cs`、`<Job>Tuning` | 覆盖全 23 职业的免重编译单进程评估器（`eval-worker --suite fast\|full\|grid-full\|stress`）、约定式反射发现、Agent 诊断 + Route A/B 寻优闭环 | 已落地 |
 
 ---
 
@@ -61,6 +61,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll audit-ac
   [--beam-width 96] `
   [--potion true|false] `
   [--grid] `
+  [--grid-suite default|stress|all] `
   [--workers <N>] `
   [--setting <key>=<value>] `
   [--json artifacts/acr-eval/<job>-audit.json] `
@@ -74,7 +75,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll audit-ac
 | `--horizon-sec` | `150` | Layer 1 模拟与束搜索审计时域（秒） |
 | `--beam-width` | `96` | `AcrOracleSolver` 分层束搜索宽度 |
 | `--potion` | `true` | 是否启用爆发药（`true`/`false`） |
-| `--grid` | 关闭 | 启用第 3 层 5 维 19 格多维网格证伪扫描 |
+| `--grid` | 关闭 | 启用第 3 层多维网格证伪扫描（配合 `--grid-suite default\|stress\|all`） |
 | `--workers` | `1` | 多进程并发度（`--grid` 下子进程按网格块分片执行并聚合，`eval-acr` 同样支持 `--workers <N>` 按场景分片） |
 | `--setting` | 可选 | 覆写 ACR 设置项（`<key>=<value>`，可重复传入） |
 | `--json` / `--markdown` | 可选 | 输出完整 `AcrAuditReport` JSON 与可读 Markdown 报告 |
@@ -152,24 +153,33 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll audit-ac
 
 | 工具 / 机制 | 关键参数 / 实现 | 实测耗时与加速效果 |
 |---|---|---|
-| 多进程分片（`--workers N`） | `EvalAcrCommand` 按场景分片、`AuditAcrCommand --grid` 按 19 格分片启动子进程合并报告 | `eval-acr --workers 4` 约 **`4.5s`**、`audit-acr --grid --workers 4` 约 **`23.1s`** |
-| 免重编译评估器（`eval-worker`） | 加载冻结 ACR 后在 `combat.IsEnabled = true` 前注入 `BlackMageTuning.SetValues` / `MonkResidualOverride.SetCandidateRules`，支持 `--suite fast\|full\|grid-full` | `fast`（4 场景 + 2 格网格守卫）仅 **`2.9s`** |
-| 统一闭环优化（`optimize-acr`） | `--mode residual`（Route A 残差提升，**需显式指定 `--candidates <path.json>`**）与 `--mode param`（Route B 坐标模式 + `(1+λ)` 演化搜参，配合 `--param-spec <path.json>`） | 并行 `eval-worker --suite fast` 快筛，严选后以 `full` + `grid-full` 单调门禁接收 |
+| 多进程分片（`--workers N`） | `EvalAcrCommand` 按场景分片、`AuditAcrCommand --grid` 按网格块分片启动子进程合并报告（支持 `--suite`/`--grid-suite`） | `eval-acr --workers 4` 约 **`4.5s`**、`audit-acr --grid --workers 4` 约 **`23.1s`** |
+| 免重编译评估器（`eval-worker`） | 经 `AcrOptimizationRegistry` 反射发现 `<Job>Tuning.SetValues` / `<Job>ResidualOverride.SetCandidateRules`，支持全 23 职业与 `--suite fast\|full\|grid-full\|stress` | `fast`（4 场景 + 2 格网格守卫）仅 **`2.9s`** |
+| 统一闭环优化（`optimize-acr`） | `--mode residual`（Route A 残差提升，**需显式指定 `--candidates <path.json>`**，支持全职业 `<Job>ResidualRules.g.cs` 生成）与 `--mode param`（Route B 坐标模式 + `(1+λ)` 演化搜参，配合 `--param-spec <path.json>`） | 并行 `eval-worker --suite fast` 快筛，严选后以 `full` + `grid-full` 单调门禁接收 |
 
 ### 2. `eval-worker` 与 `optimize-acr` CLI 用法
 
 ```powershell
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll eval-worker `
-  --job <mnk|blm> --acr-dir Output/Release/ACR --suite <fast|full|grid-full> `
+  --job <job> --acr-dir Output/Release/ACR --suite <fast|full|grid-full|stress> `
   [--tuning-json <path.json>] [--residual-json <path.json>] [--setting <key>=<value>] [--out <path.json>]
 
 dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll optimize-acr `
-  --job <mnk|blm> --mode <residual|param> --acr-dir Output/Release/ACR [--workers <N>] `
+  --job <job> --mode <residual|param> --acr-dir Output/Release/ACR [--workers <N>] `
   [--rounds <N>] [--population <N>] [--candidates <path.json>] [--param-spec <path.json>] `
   [--emit-cs <path>] [--json <out.json>] [--markdown <out.md>]
 ```
 
-> 使用 `--mode residual` 时必须通过 `--candidates <path.json>` 提供由 Agent 基于 `audit-acr` 分歧与网格反例诊断产出的结构化候选规则集；早先的自动 CART 残差挖掘因对 `fast` 筛选集过拟合已移除。
+> 使用 `--mode residual` 时必须通过 `--candidates <path.json>` 提供由 Agent 基于 `audit-acr` 分歧与网格反例诊断产出的结构化候选规则集；任意新职业只要按 `AcrOptimizationRegistry` 约定暴露 `internal <Job>Tuning`（静态 `SetValues(double[])` + 可选 `ParameterNames`/`DefaultValues`）或 `internal <Job>ResidualOverride`（静态 `SetCandidateRules`、`GcdFeatureNames`/`OgcdFeatureNames`、`ResolveLaneAndActionCode`）即可零硬编码接入离线寻优工具链。早先的自动 CART 残差挖掘因对 `fast` 筛选集过拟合已移除。
+
+### 3. 高难压力扩展套件（`--suite stress` / `--grid-suite stress`）
+
+在不改变默认 6 场景与 19 格基线的前提下，`AcrStressFixtures` 提供 4 类专项高难压力靶子以暴露长移动断档、团辅漂移脱节、低血量 Add 切目标与近战拉远空转：
+
+- `stress-long-move`（240s，4 段 10s 连续移动窗 `[22s..32s)` / `[78s..88s)` / `[134s..144s)` / `[190s..200s)`，`stress-lv100-long-move` 下限 `0.68`）；
+- `stress-buff-drift`（390s / 270s，队友团辅相对 120s 周期在 `120s`(-5s) / `250s`(+5s) / `365s`(-5s) 漂移并通过真实队友团辅状态可观测，`stress-lv100-buff-drift` 下限 `0.85`）；
+- `stress-add-execute`（240s，Boss + 周期性低血量 Add 30s/105s/180s 刷新，HP 线性 35%→3%，死后自动切回 Boss，`stress-lv100-add-execute` 下限 `0.82`）；
+- `stress-melee-disengage`（240s，周期性被迫远离 Boss 8y–15y，`stress-lv100-melee-disengage` 下限 `0.65`）。
 
 ---
 
@@ -179,6 +189,7 @@ dotnet Output/Tools/Timeline.Validator/AEAssist4.Timeline.Validator.dll optimize
 
 1. **Route A（单调残差规则提升，武僧 `MonkAI` 试点）**：完整保留 L1–L3 确定性与微前瞻骨架，由 Agent 诊断反事实分歧与网格反例并构造候选 JSON，通过 `OptimizeAcrCommand`（`--mode residual --candidates <path.json>`）与 `MonkResidualOverride` 注入，在全量 `eval-acr`（6 场景 × 3 种子）、`19/19 GRID` 与全量 `AcrTests` 严格门禁下筛选 `override` 与 `suppress-ogcd` 规则，最终固化为零分配 [MonkResidualRules.g.cs](../../src/AEAssist.ACR.MonkAI/MonkResidualRules.g.cs)（2 条震脚残差规则）。武僧 `eval-acr` 6 场景均值由 `427.57` 提升至 **`429.98 rPPS`**（较原始基线 `385.57` **`+44.41 rPPS / +11.52%`**，`contrib=192736.6`，`supp=27.26%`），`free-390` 审计达 **`467.36 rPPS`**（vs Oracle `462.39`，`gap=-1.38%`），`19/19 GRID` 全通，热路径维持 **`0.00 B/frame`**。
 2. **Route B（参数化微前瞻直接寻优 + 结构精炼，黑魔法师 `BlackMageAI` 试点）**：将微前瞻与阈值抽离为 18 维栈上只读结构体 `BlackMageTuning`（零堆分配），先完成 5 项结构精炼（高难 null-`IsBoss` 目标团辅/爆发药识别 `ResolveEffectiveRaidBurst` / `IsBossOrHighEndTarget`、移除 AF3 `悖论` 抢打导致的低蓝退化 `核爆` 分支、修复 `LeyLinesRule` 末轮爆发后 `NextBurstStartInMs == long.MaxValue` 加法溢出、停手/终战短窗 `NeedsWindowEndInstant` 瞬发抢救与多枚 `通晓` 终战倾泻），再以 `optimize-acr --mode param` 交替执行坐标模式搜索（步长衰减 `*= 0.6`）与 `(1+λ)` 演化搜索。黑魔 `eval-acr` 6 场景均值由 `414.88` 提升至 **`415.56 rPPS`**（较原始基线 `408.44` **`+7.12 rPPS / +1.74%`**，`contrib=181436.1`，`supp=23.09%`），`19/19 GRID` 全通、`FFLogs 7/7`、`m2s` 180s 审计由 `384.53` 大幅提升至 **`399.47 rPPS`**（`+14.94 rPPS`、`FFLogs 6/7 -> 7/7`），热路径维持 **`0.00 B/frame`**。
+3. **跨职业推广（Phase 3 Batch 1–2 + Phase 4 全收口）**：沿同一套零分配 `MiniState`（≤ 64 B）与 `Tuning` / `ResidualOverride` 契约完成 Phase 3（`PCT` 22 维 `383.16 rPPS`、`NIN` `427.94 rPPS`、`MNK` `429.98 rPPS`、`BLM` `415.56 rPPS`；`VPR` `485.16`、`RPR` `465.93`、`SAM` `500.17`、`RDM` `384.74`、`SMN` `400.06`）与 Phase 4 定点补强（Route B：`DNC` 16 维 `308.40 -> 309.84 rPPS` / `stress 272.12`、`MCH` 16 维 `317.40` / `stress 290.77`、`DcCmOvercapMs` `-1900ms`；Route A：`WAR` 34/34 特征 `372.74 -> 373.23`、`OnslaughtOvercapMs` `-29,500ms`、`DRK` 30/35 特征 `355.01 -> 356.22`、`m2s +7.25`），`DRG`/`PLD`/`GNB`/`BARD` 与 6 个 P3 职业经 `23/23 GRID` 安全复核保持轻量或纯安全门禁，全仓 23 职业达成 **`23/23 GRID PASS`** 与 **`0.00 B/frame`**。
 
 ### 1. 横向实证读数（武僧 & 黑魔）
 
