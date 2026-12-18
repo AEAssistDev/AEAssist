@@ -7,6 +7,7 @@ namespace AEAssist.ACR.DancerAI;
 /// <summary>舞者跨帧追踪器的只读值快照，供纯求值阶段零可变写入地读取。</summary>
 internal readonly record struct DancerTrackerSnapshot(
     long CombatStartSampledAtMs,
+    long? LastWeaponskillGcdMs,
     bool HasPendingStep,
     byte PendingStepBaseCompleted,
     uint PendingStepActionId,
@@ -68,6 +69,8 @@ internal sealed class DancerTracker
 
     private bool _inCombat;
     private long _combatStartSampledAtMs = long.MinValue;
+    private long? _lastWeaponskillGcdMs;
+    private (ulong Session, uint Territory, ulong Player, byte? Level, bool? Synced, byte? SyncedLevel) _gcdSource;
     private bool _hasPendingStep;
     private byte _pendingStepBaseCompleted;
     private uint _pendingStepActionId;
@@ -78,11 +81,16 @@ internal sealed class DancerTracker
     {
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
+        _lastWeaponskillGcdMs = null;
         ClearPendingStep();
         _technicalStepWait = null;
     }
 
-    /// <summary>在每帧更新时观测战斗起止、入战采样基准及本地派发舞步的量谱对账。</summary>
+    // 起舞、舞步和收尾也会改写瀑泻所在的公共复唱组，只采信常规战技时长。
+    internal static long? SampleWeaponskillGcd(ICombatFrame frame) =>
+        frame.ExecutionWindow.GcdDurationMs is > FinishGcdMs and <= BaseGcdMs and { } duration ? duration : null;
+
+    /// <summary>在每帧更新时观测战斗起止、常规战技时长及本地派发舞步的量谱对账。</summary>
     public void Observe(ICombatFrame frame)
     {
         var inCombat = frame.Encounter.InCombat == true;
@@ -91,6 +99,16 @@ internal sealed class DancerTracker
         else if (!inCombat)
             _combatStartSampledAtMs = long.MinValue;
         _inCombat = inCombat;
+        var source = (frame.Header.RuntimeSessionId, frame.Header.TerritoryId, frame.Player.ObjectId,
+            frame.Player.Level, frame.Encounter.IsLevelSynced, frame.Encounter.SyncedLevel);
+        if (!inCombat || _gcdSource != source)
+            _lastWeaponskillGcdMs = null;
+        if (inCombat && SampleWeaponskillGcd(frame) is { } duration)
+        {
+            _gcdSource = source;
+            _lastWeaponskillGcdMs = duration;
+        }
+
         if (_technicalStepWait is { } wait && (!inCombat || wait.Cycle != frame.ExecutionWindow.GcdCycle
             || frame.Header.SampledAtMs >= wait.WaitLimitMs))
             _technicalStepWait = null;
@@ -158,6 +176,7 @@ internal sealed class DancerTracker
     /// <summary>采集当前帧只读追踪器快照（纯函数，不修改任何内部状态）。</summary>
     public DancerTrackerSnapshot CaptureSnapshot() => new(
         _combatStartSampledAtMs,
+        _lastWeaponskillGcdMs,
         _hasPendingStep,
         _pendingStepBaseCompleted,
         _pendingStepActionId,

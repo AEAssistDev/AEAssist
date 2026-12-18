@@ -271,8 +271,8 @@ public sealed class DancerCombatRunTests
     [InlineData(2_500, 0, 1_001, false, "cascade")]
     [InlineData(2_490, 400, 1_396, true, null)]
     [InlineData(2_490, 400, 1_397, true, "tillana")]
-    [InlineData(1_500, 0, 600, true, null)]
-    [InlineData(1_500, 0, 601, true, "tillana")]
+    [InlineData(1_500, 0, 1_000, true, null)]
+    [InlineData(1_500, 0, 1_001, true, "tillana")]
     [InlineData(null, 0, 1_000, false, null)]
     [InlineData(2_500, 0, 0, true, "finishing-move")]
     [InlineData(2_500, 0, 0, false, "standard-step", 5_000)]
@@ -323,16 +323,128 @@ public sealed class DancerCombatRunTests
                 return;
 
             // 结束动作仅作为标准舞步的变招提供时，预留相同，出手用原动作键。
-            var states = combatFrame.ActionStates.ToArray();
-            var step = Array.FindIndex(states, s => s.CanonicalId == StandardStepId);
-            var move = Array.FindIndex(states, s => s.CanonicalId == FinishingMoveId);
-            states[step] = states[move] with { ActionKey = DancerActions.StandardStep.Key, CanonicalId = StandardStepId };
-            states[move] = default;
-            var replaced = gcd(combatFrame with { ActionIndex = default, ActionStates = states }, new ResolverContext(1, default));
+            var replaced = gcd(WithFinishingMoveOnStandardStep(combatFrame), new ResolverContext(1, default));
             Assert.Equal(result.Outcome, replaced.Outcome);
             if (expected is not null)
                 Assert.Equal(expected == "finishing-move" ? "standard-step" : expected, replaced.Intent.ActionKey.Value);
         }));
+    }
+
+    private static CombatFrame WithFinishingMoveOnStandardStep(CombatFrame frame)
+    {
+        var states = frame.ActionStates.ToArray();
+        var step = Array.FindIndex(states, s => s.CanonicalId == StandardStepId);
+        var move = Array.FindIndex(states, s => s.CanonicalId == FinishingMoveId);
+        states[step] = states[move] with { ActionKey = DancerActions.StandardStep.Key, CanonicalId = StandardStepId };
+        states[move] = default;
+        return frame with { ActionIndex = default, ActionStates = states };
+    }
+
+    [Theory]
+    [InlineData("last-dance", 3_360, "last-dance", "dance-of-the-dawn")]
+    [InlineData("standard-step", 960, null, "cascade")]
+    [InlineData("technical-step", 1_440, null, "cascade")]
+    public void DanceGcdWindowsUseTheLastCombatGcdThroughDanceAndResetOnLeavingCombat(
+        string window, int boundary, string? withinWindow, string outsideWindow)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.PutOnRecast(DevilmentId, 60_000);
+
+        var frozen = LoadFrozenDancerRotation();
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        var lifecycle = new LifecycleContext(1, default);
+        var settings = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["strong-align"] = SettingValue.FromBool(true)
+        });
+        var cycle = 0L;
+
+        Assert.Equal("cascade", Resolve(2_400).Intent.ActionKey.Value);
+
+        world.Advance(2_400);
+        Assert.Equal("emboite", Resolve(1_000, dancing: true).Intent.ActionKey.Value);
+        world.Advance(1_000);
+
+        SetCooldown(boundary);
+        AssertDecision(Resolve(1_500), withinWindow);
+        SetCooldown(boundary + 1);
+        AssertDecision(Resolve(1_500), outsideWindow);
+
+        // 脱战后再次遇到收尾周期，应使用 2.5 秒缺省值而非上一场战斗的 2.4 秒。
+        world.SetEncounter(world.Encounter with { InCombat = false, CombatElapsedMs = null });
+        Resolve(null, observeOnly: true);
+        world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0 });
+        AssertDecision(Resolve(1_500), withinWindow);
+
+        void SetCooldown(int cooldown)
+        {
+            if (window == "technical-step")
+                world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - cooldown);
+            else
+                world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - cooldown);
+            if (window == "last-dance")
+            {
+                world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(50, 0, 0, false, 0) });
+                world.SetStatuses([
+                    new(player, TechnicalFinishStatus, player, 18_000, 1),
+                    new(player, DancerJobFacts.LastDanceReadyStatus, player, 12_000, 1),
+                    new(player, DancerJobFacts.DanceOfTheDawnReadyStatus, player, 20_000, 1)
+                ]);
+            }
+        }
+
+        ResolverResult Resolve(int? duration, bool dancing = false, bool observeOnly = false)
+        {
+            var result = ResolverResult.NoDecision;
+            var gcdCycle = ++cycle;
+            Assert.True(publisher.TryPublish(frame =>
+            {
+                var states = frame.ActionStates.ToArray();
+                for (var i = 0; i < states.Length; i++)
+                {
+                    // 常规战技的动作快照也可能带有当前舞步的 1.0/1.5 秒公共复唱。
+                    if (states[i].CanonicalId == CascadeId && duration is int gcdDuration)
+                        states[i] = states[i] with { CooldownDurationMs = gcdDuration };
+                    if (dancing && states[i].CanonicalId == 15999u)
+                        states[i] = states[i] with { IsUsable = true, IsOffCooldown = true, CooldownRemainingMs = 0 };
+                }
+
+                var combatFrame = frame with
+                {
+                    ActionIndex = default,
+                    ActionStates = states,
+                    ExecutionWindow = OpenDancerWindow() with { GcdCycle = gcdCycle, GcdDurationMs = duration }
+                };
+                if (dancing)
+                {
+                    combatFrame = combatFrame with
+                    {
+                        JobGauge = new JobGaugePayload(JobGaugeKind.Dancer, 1, null) { Dancer = new(0, 0, 0, true, 15999u) },
+                        Statuses = new StatusSnapshot[] { new(player, DancerJobFacts.StandardStepStatus, player, 14_000, 1) }
+                    };
+                }
+                frozen.Update?.Invoke(combatFrame, lifecycle);
+                if (!observeOnly)
+                    result = gcd(combatFrame, settings);
+            }));
+            return result;
+        }
+
+        void AssertDecision(ResolverResult result, string? action)
+        {
+            var expected = action is not null ? ResolverOutcome.Execute
+                : window == "standard-step" ? ResolverOutcome.StopLane : ResolverOutcome.NoDecision;
+            Assert.Equal(expected, result.Outcome);
+            if (action is not null)
+                Assert.Equal(action, result.Intent.ActionKey.Value);
+        }
     }
 
     [Fact]
@@ -383,12 +495,20 @@ public sealed class DancerCombatRunTests
     [InlineData(2_500, 0, 3_501, false, "dance-of-the-dawn")]
     [InlineData(2_400, 0, 3_360, true, "last-dance")]
     [InlineData(2_400, 0, 3_361, true, "dance-of-the-dawn")]
-    [InlineData(1_500, 400, 2_500, true, "last-dance")]
-    [InlineData(1_500, 400, 2_501, true, "dance-of-the-dawn")]
+    [InlineData(1_500, 400, 3_900, true, "last-dance")]
+    [InlineData(1_500, 400, 3_901, true, "dance-of-the-dawn")]
     [InlineData(null, 0, 3_500, true, "last-dance")]
     [InlineData(2_500, 0, 0, true, "dance-of-the-dawn", false)]
     [InlineData(2_500, 0, 0, true, "dance-of-the-dawn", true, 2_000)]
     [InlineData(2_500, 0, 0, true, "dance-of-the-dawn", true, 20_000, 2_000)]
+    [InlineData(2_500, 0, 0, false, "dance-of-the-dawn", true, 20_000, 6_500)]
+    [InlineData(2_500, 0, 0, false, "dance-of-the-dawn", true, 20_000, 9_000)]
+    [InlineData(2_500, 0, 0, false, "last-dance", true, 20_000, 9_001)]
+    [InlineData(2_500, 400, 3_300, false, "dance-of-the-dawn", true, 20_000, 9_800)]
+    [InlineData(2_500, 400, 3_300, false, "last-dance", true, 20_000, 9_801)]
+    [InlineData(2_500, 0, 0, true, "last-dance", true, 20_000, 3_000)]
+    [InlineData(2_500, 0, 3_100, true, "dance-of-the-dawn", true, 20_000, 3_000)]
+    [InlineData(2_500, 400, 0, true, "finishing-move", true, 0, 2_800)]
     public void LastDanceUsesSharedRecastAtTheNextGcdOnlyDuringOwnTechnicalFinish(
         int? duration, int remaining, int cooldown, bool finishingMove, string expected,
         bool ownFinish = true, int dawnRemaining = 20_000, int downtimeIn = 60_000)
@@ -402,8 +522,9 @@ public sealed class DancerCombatRunTests
         {
             new(player, TechnicalFinishStatus, ownFinish ? player : FirstAlly, 18_000, 1),
             new(player, DancerJobFacts.LastDanceReadyStatus, player, 12_000, 1),
-            new(player, DancerJobFacts.DanceOfTheDawnReadyStatus, player, dawnRemaining, 1),
         };
+        if (dawnRemaining > 0)
+            statuses.Add(new(player, DancerJobFacts.DanceOfTheDawnReadyStatus, player, dawnRemaining, 1));
         if (finishingMove)
             statuses.Add(new(player, DancerJobFacts.FinishingMoveReadyStatus, player, 25_000, 1));
         world.SetStatuses([.. statuses]);
@@ -428,13 +549,37 @@ public sealed class DancerCombatRunTests
                 return;
 
             // 仅通过标准舞步的变招提供结束动作时，仍使用相同的共享复唱边界。
-            var states = combatFrame.ActionStates.ToArray().Where(s => s.CanonicalId != FinishingMoveId).ToArray();
-            var step = Array.FindIndex(states, s => s.CanonicalId == StandardStepId);
-            states[step] = states[step] with { ResolvedId = FinishingMoveId };
-            var replaced = gcd(combatFrame with { ActionIndex = default, ActionStates = states }, new ResolverContext(1, default));
+            var replaced = gcd(WithFinishingMoveOnStandardStep(combatFrame), new ResolverContext(1, default));
             Assert.Equal(ResolverOutcome.Execute, replaced.Outcome);
-            Assert.Equal(expected, replaced.Intent.ActionKey.Value);
+            Assert.Equal(expected == "finishing-move" ? "standard-step" : expected, replaced.Intent.ActionKey.Value);
         }));
+    }
+
+    [Theory]
+    [InlineData(6_000, true, StarfallDanceId)]
+    [InlineData(8_000, false, StandardStepId)]
+    [InlineData(10_000, false, LastDanceId)]
+    public void TechnicalFinishOnlySpendsLastDanceEarlyIfStandardStepStillFits(
+        int fightDuration, bool starfallReady, uint expectedFirst)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        world.PutOnRecast(DevilmentId, 10_000);
+        world.PutOnRecast(FlourishId, 10_000);
+        var statuses = new List<StatusSnapshot>
+        {
+            new(player, TechnicalFinishStatus, player, 18_000, 1),
+            new(player, DancerJobFacts.LastDanceReadyStatus, player, 12_000, 1)
+        };
+        if (starfallReady)
+            statuses.Add(new(player, DancerJobFacts.FlourishingStarfallStatus, player, 20_000, 1));
+        world.SetStatuses([.. statuses]);
+        var timeline = new StaticCombatTimeline(new TimelineSchedule(fightDuration, [], [], [], []));
+
+        var run = Run(world, 500, timeline: timeline);
+
+        Assert.Equal(expectedFirst, run.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
     }
 
     [Fact]
@@ -459,7 +604,11 @@ public sealed class DancerCombatRunTests
     [Theory]
     [InlineData(1_500, TillanaId)]
     [InlineData(1_501, StandardStepId)]
-    public void BurstLeavesAWeaveForFlourishOnlyWhenDueByTheFirstDanceStep(int flourishRemaining, uint expectedFirst)
+    [InlineData(0, CascadeId, false)]
+    [InlineData(1_500, CascadeId, false)]
+    [InlineData(1_501, StandardStepId, false)]
+    public void BurstLeavesAWeaveForFlourishOnlyWhenDueByTheFirstDanceStep(
+        int flourishRemaining, uint expectedFirst, bool hasTillana = true)
     {
         var world = World();
         var player = world.Player.ObjectId;
@@ -467,17 +616,18 @@ public sealed class DancerCombatRunTests
         world.PutOnRecast(DevilmentId, 10_000);
         // 首次框架更新在 100ms，入参是该帧百花剩余的复唱。
         world.PutOnRecast(FlourishId, DancerJobFacts.FlourishRecastMs - flourishRemaining - 100);
-        world.SetStatuses([
-            new(player, TechnicalFinishStatus, player, 18_000, 1),
-            new(player, DancerJobFacts.FlourishingFinishStatus, player, 27_000, 1)
-        ]);
+        var statuses = new List<StatusSnapshot> { new(player, TechnicalFinishStatus, player, 18_000, 1) };
+        if (hasTillana)
+            statuses.Add(new(player, DancerJobFacts.FlourishingFinishStatus, player, 27_000, 1));
+        world.SetStatuses([.. statuses]);
 
         var run = Run(world, 6_000);
         Assert.Equal(expectedFirst, run.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
-        if (expectedFirst == TillanaId)
+        if (expectedFirst != StandardStepId)
         {
-            var actions = world.UseLog.Select(a => a.ActionId).Where(id => id is TillanaId or FlourishId or FinishingMoveId);
-            Assert.Equal(new[] { TillanaId, FlourishId, FinishingMoveId }, actions);
+            var actions = world.UseLog.Select(a => a.ActionId)
+                .Where(id => id == expectedFirst || id is FlourishId or StandardStepId or FinishingMoveId);
+            Assert.Equal(new[] { expectedFirst, FlourishId, FinishingMoveId }, actions.Take(3));
         }
     }
 
