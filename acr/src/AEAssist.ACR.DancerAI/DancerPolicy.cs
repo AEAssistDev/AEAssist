@@ -132,7 +132,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
                 out matchedRuleId,
                 CanAimAdvice)
             ? suggested
-            : EvaluateGcdCore(frame, context, aimedAt: null, GcdEvalMode.Execute, isPull: false, out matchedRuleId);
+            : EvaluateGcdCore(frame, context, aimedAt: null, GcdEvalMode.Execute, isPull: false, out matchedRuleId, commitTechnicalStepWait: true);
         _tracker.CommitGcdDecision(frame, in result);
         return result;
     }
@@ -190,9 +190,12 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         EntitySnapshot? aimedAt,
         GcdEvalMode evalMode,
         bool isPull,
-        out string? matchedRuleId)
+        out string? matchedRuleId,
+        bool commitTechnicalStepWait = false)
     {
         matchedRuleId = null;
+        if (commitTechnicalStepWait && (frame.Encounter.InCombat != true || frame.JobGauge?.Dancer is not { IsDancing: false }))
+            _tracker.CommitTechnicalStepWait(frame, null);
         if (!TryState(frame, out var level, out var gauge))
             return ResolverResult.NoDecision;
 
@@ -238,7 +241,20 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             target,
             native);
 
-        return DancerGcdRules.Evaluate(in ctx, out matchedRuleId);
+        var result = DancerGcdRules.Evaluate(in ctx, out matchedRuleId);
+        if (commitTechnicalStepWait)
+        {
+            if (result.Outcome == ResolverOutcome.NoDecision)
+            {
+                var cooldown = DancerGcdRules.TechnicalStepWaitCooldown(in ctx, out var reserveWindow);
+                _tracker.CommitTechnicalStepWait(frame, cooldown, reserveWindow);
+            }
+            else
+            {
+                _tracker.CommitTechnicalStepWait(frame, null);
+            }
+        }
+        return result;
     }
 
     internal ResolverResult PickOgcd(

@@ -236,17 +236,30 @@ internal static class DancerGcdRules
 
     // 从下个 GCD 可出手时算起最多等 0.6 个 GCD。首帧还没采到时长时使用职业基准。
     // 只让普通填充和常规剑舞让位，实际起舞仍走上面的就绪检查。
-    private static bool ReserveTechnicalStep(in DancerGcdContext ctx)
+    private static bool ReserveTechnicalStep(in DancerGcdContext ctx) =>
+        TechnicalStepWaitCooldown(in ctx, out _) is not null;
+
+    internal static long? TechnicalStepWaitCooldown(in DancerGcdContext ctx, out long reserveWindowMs)
     {
-        if (ctx.Level < TechnicalStepLevel || ctx.Frame.Encounter.InCombat != true
-            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, DancerSettings.StrongAlign, false))
-            return false;
+        reserveWindowMs = ctx.GcdRemainingMs + (long)(Math.Min(ctx.GcdDurationMs, BaseGcdMs) * TechnicalAlignGcdFraction);
+        if (!CanEvaluateCombatGcd(in ctx) || ctx.Level < TechnicalStepLevel || ctx.Frame.Encounter.InCombat != true
+            || !SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, DancerSettings.StrongAlign, false)
+            || !CanPlanTechnicalStep(in ctx))
+            return null;
 
         var step = FrameQuery.Action(ctx.Frame, TechnicalStep.Key);
-        var deadline = ctx.GcdRemainingMs + (long)(Math.Min(ctx.GcdDurationMs, BaseGcdMs) * TechnicalAlignGcdFraction);
-        return step is { CooldownRemainingMs: > 0 }
-            && ActionReadyQuery.TryReadyByResolved(step, TechnicalStep, deadline, ctx.Frame.AoeDisabled, out var resolved)
-            && resolved == TechnicalStepId && CanPlanTechnicalStep(in ctx);
+        if (!ActionReadyQuery.TryReadyByResolved(step, TechnicalStep, reserveWindowMs, ctx.Frame.AoeDisabled, out var resolved)
+            || resolved != TechnicalStepId)
+            return null;
+
+        if (step is { CooldownRemainingMs: > 0 and var cooldown })
+            return cooldown;
+
+        // 冷却整数读数可能先归零，实际起舞仍等可用状态，且不能用零冷却持续续期。
+        return step is { CooldownRemainingMs: 0, IsUsable: false }
+            && ctx.Tracker.TechnicalStepWait is { } wait && wait.CanHoldAtZero(ctx.Frame)
+            ? 0L
+            : null;
     }
 
     private static bool CanEvaluateFiller(in DancerGcdContext ctx) =>

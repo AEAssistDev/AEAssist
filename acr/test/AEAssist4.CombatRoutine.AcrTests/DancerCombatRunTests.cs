@@ -1928,6 +1928,112 @@ public sealed class DancerCombatRunTests
         }));
     }
 
+    [Theory]
+    [InlineData("flow", true, true, false, false, "fountainfall", 0)]
+    [InlineData("combo", true, true, false, false, "fountain")]
+    [InlineData("saber", true, true, false, false, "saber-dance")]
+    [InlineData("combo", true, false, false, false, "fountain")]
+    [InlineData("combo", false, true, false, false, "fountain")]
+    [InlineData("combo", true, true, true, false, "fountain")]
+    [InlineData("combo", true, true, false, true, "fountain")]
+    [InlineData("combo", true, true, false, false, "fountain", 0, true)]
+    [InlineData("combo", true, true, false, false, "fountain", 2_500, false, 1_490)]
+    [InlineData("combo", true, true, false, false, "fountain", 2_500, false, 12, 2)]
+    public void StrongAlignmentBridgesTechnicalStepReadinessAtZeroCooldown(
+        string scenario, bool strongAlign, bool observeCooldown, bool disableAtZero, bool replacedAtZero, string filler,
+        int gcdDuration = 2_500, bool advanceCycle = false, int initialCooldown = 10, int earlyZeroMs = 0)
+    {
+        var world = World();
+        world.SetEntities([Self(), Hostile(Enemy, 5.7f, dummy: true)]);
+        world.PutOnRecast(StandardStepId, 15_000);
+        world.PutOnRecast(FlourishId, 53_000);
+        world.PutOnRecast(DevilmentId, 114_000);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null)
+        {
+            Dancer = new(scenario == "saber" ? (byte)100 : (byte)0, 0, 0, false, 0)
+        });
+        if (scenario == "flow")
+            world.SetStatuses([new StatusSnapshot(world.Player.ObjectId, SilkenFlowStatus, world.Player.ObjectId, 28_000, 1)]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        var settings = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["strong-align"] = SettingValue.FromBool(strongAlign)
+        });
+
+        var gcdCycle = OpenDancerWindow().GcdCycle;
+        var bridges = strongAlign && observeCooldown && !disableAtZero && !replacedAtZero && !advanceCycle;
+        var graceMs = Math.Min(100, 1_500 - initialCooldown);
+        if (observeCooldown)
+        {
+            Check(initialCooldown, false, strongAlign ? null : filler);
+            if (initialCooldown > 10 && earlyZeroMs == 0)
+            {
+                world.Advance(initialCooldown - 10);
+                Check(10, false, null);
+            }
+            world.Advance(earlyZeroMs == 0 ? 10 : initialCooldown - earlyZeroMs);
+        }
+
+        if (advanceCycle)
+            gcdCycle++;
+
+        Check(0, false, bridges ? null : filler);
+        world.Advance(graceMs - 1);
+        Check(0, false, bridges ? null : filler);
+        world.Advance(1);
+        Check(0, false, filler);
+        world.Advance(1);
+        Check(0, false, filler);
+        world.Advance(1);
+        Check(0, true, "technical-step");
+
+        if (bridges)
+        {
+            // 在下一次转好前重新观察正 CD，验证技能能在保护期间直接出手。
+            world.Advance(DancerJobFacts.TechnicalStepRecastMs - 10);
+            Check(10, false, null);
+            world.Advance(10);
+            Check(0, false, null);
+            world.Advance(1);
+            Check(0, true, "technical-step");
+        }
+
+        void Check(int cooldown, bool usable, string? expected)
+        {
+            Assert.True(publisher.TryPublish(frame =>
+            {
+                var states = frame.ActionStates.ToArray();
+                var step = Array.FindIndex(states, static s => s.CanonicalId == TechnicalStepId);
+                Assert.True(step >= 0);
+                states[step] = states[step] with
+                {
+                    ResolvedId = replacedAtZero && cooldown == 0 && !usable ? TillanaId : TechnicalStepId,
+                    CooldownRemainingMs = cooldown,
+                    IsUsable = usable,
+                    IsOffCooldown = usable,
+                    CurrentCharges = usable ? (byte)1 : (byte)0,
+                    IsResourceSufficient = true
+                };
+                var result = gcd(frame with
+                {
+                    ActionIndex = default,
+                    ActionStates = states,
+                    BurstDisabled = disableAtZero && cooldown == 0 && !usable,
+                    Player = frame.Player with { Combo = scenario == "combo" ? new ComboSnapshot(CascadeId, 27_430) : null },
+                    ExecutionWindow = OpenDancerWindow() with { GcdCycle = gcdCycle, GcdDurationMs = gcdDuration }
+                }, settings);
+                Assert.Equal(expected is null ? ResolverOutcome.NoDecision : ResolverOutcome.Execute, result.Outcome);
+                if (expected is not null)
+                    Assert.Equal(expected, result.Intent.ActionKey.Value);
+            }));
+        }
+    }
+
     [Fact]
     public void TimelineDancePrepLeadStartsTechnicalStepEarlyAndHoldsFarBurstWindows()
     {

@@ -10,7 +10,8 @@ internal readonly record struct DancerTrackerSnapshot(
     bool HasPendingStep,
     byte PendingStepBaseCompleted,
     uint PendingStepActionId,
-    long PendingStepDispatchedAtMs)
+    long PendingStepDispatchedAtMs,
+    TechnicalStepReservation? TechnicalStepWait)
 {
     /// <summary>判断指定舞步当前是否处于本地已派发但量谱尚未推进的 1000ms 回滚保护窗内（零堆分配）。</summary>
     public bool IsStepDispatchPending(ICombatFrame frame, in DancerGauge gauge, uint stepActionId)
@@ -49,9 +50,20 @@ internal readonly record struct DancerTrackerSnapshot(
     }
 }
 
+/// <summary>根据同一公共冷却周期内的正冷却采样，短暂保护归零过渡。</summary>
+internal readonly record struct TechnicalStepReservation(long Cycle, long WaitLimitMs)
+{
+    public bool CanHoldAtZero(ICombatFrame frame) =>
+        Cycle == frame.ExecutionWindow.GcdCycle
+        && frame.Header.SampledAtMs < WaitLimitMs;
+}
+
 /// <summary>舞者跨帧运行态追踪器：由 <see cref="Observe"/> 维护入战采样基准与本地派发舞步进度，向求值阶段提供不可变值快照。</summary>
 internal sealed class DancerTracker
 {
+    private const long TechnicalStepReadyGraceMs = 100;
+    private TechnicalStepReservation? _technicalStepWait;
+
     internal const long StepRollbackMs = 1_000;
 
     private bool _inCombat;
@@ -67,6 +79,7 @@ internal sealed class DancerTracker
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         ClearPendingStep();
+        _technicalStepWait = null;
     }
 
     /// <summary>在每帧更新时观测战斗起止、入战采样基准及本地派发舞步的量谱对账。</summary>
@@ -78,6 +91,9 @@ internal sealed class DancerTracker
         else if (!inCombat)
             _combatStartSampledAtMs = long.MinValue;
         _inCombat = inCombat;
+        if (_technicalStepWait is { } wait && (!inCombat || wait.Cycle != frame.ExecutionWindow.GcdCycle
+            || frame.Header.SampledAtMs >= wait.WaitLimitMs))
+            _technicalStepWait = null;
 
         if (!_hasPendingStep)
             return;
@@ -113,13 +129,40 @@ internal sealed class DancerTracker
         }
     }
 
+    /// <summary>只在执行求值确实让位时记录正冷却快照。归零样本不会续期。</summary>
+    public void CommitTechnicalStepWait(ICombatFrame frame, long? cooldownMs, long reserveWindowMs = 0)
+    {
+        if (cooldownMs is > 0)
+        {
+            var now = frame.Header.SampledAtMs;
+            var cycle = frame.ExecutionWindow.GcdCycle;
+            var cooldownEndsAt = now + cooldownMs.Value;
+            var waitLimit = Math.Min(cooldownEndsAt + TechnicalStepReadyGraceMs, now + reserveWindowMs);
+            if (_technicalStepWait is { } current && current.Cycle == cycle)
+                waitLimit = Math.Min(waitLimit, current.WaitLimitMs);
+            _technicalStepWait = new(cycle, waitLimit);
+        }
+        else if (cooldownMs == 0 && _technicalStepWait is { } current && current.CanHoldAtZero(frame))
+        {
+            _technicalStepWait = current with
+            {
+                WaitLimitMs = Math.Min(current.WaitLimitMs, frame.Header.SampledAtMs + TechnicalStepReadyGraceMs)
+            };
+        }
+        else
+        {
+            _technicalStepWait = null;
+        }
+    }
+
     /// <summary>采集当前帧只读追踪器快照（纯函数，不修改任何内部状态）。</summary>
     public DancerTrackerSnapshot CaptureSnapshot() => new(
         _combatStartSampledAtMs,
         _hasPendingStep,
         _pendingStepBaseCompleted,
         _pendingStepActionId,
-        _pendingStepDispatchedAtMs);
+        _pendingStepDispatchedAtMs,
+        _technicalStepWait);
 
     private void ClearPendingStep()
     {
