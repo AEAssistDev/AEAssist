@@ -352,9 +352,13 @@ internal static class ReaperBudget
 
         var soulState = FrameQuery.Action(frame, SoulSlice.Key);
         var currentSoulCharges = (int)(soulState?.CurrentCharges ?? 0);
-        var nextChargeMs = Math.Max(0L, soulState?.NextChargeRemainingMs ?? SoulActionRecastMs);
-        var extraCharges = soulRecoveryMs > nextChargeMs
-            ? (int)Math.Min(4L, 1L + (soulRecoveryMs - nextChargeMs) / SoulActionRecastMs)
+        var maxSoulCharges = (int)(soulState?.MaximumCharges ?? (level >= SoulMasteryLevel ? 2 : 1));
+        var isAtChargeCap = currentSoulCharges >= maxSoulCharges && maxSoulCharges > 0;
+        var effectiveNextChargeMs = isAtChargeCap
+            ? EnshroudDurationMs + SoulActionRecastMs
+            : Math.Max(0L, soulState?.NextChargeRemainingMs ?? SoulActionRecastMs);
+        var extraCharges = soulRecoveryMs > effectiveNextChargeMs
+            ? (int)Math.Min(4L, 1L + (soulRecoveryMs - effectiveNextChargeMs) / SoulActionRecastMs)
             : 0;
         var futureSoulSlices = Math.Min(4, currentSoulCharges + extraCharges);
 
@@ -366,7 +370,7 @@ internal static class ReaperBudget
         var soulSpends = totalProjectedSoul / SoulCost;
 
         var futureGluttonies = 0;
-        var gluttonyHorizon = targetShroud >= 100 ? timeToNextBurst - 8_000 : timeToNextBurst + 8_000;
+        var gluttonyHorizon = targetShroud >= 100 ? timeToNextBurst - 8_000 : timeToNextBurst - 3_500;
         if (level >= GluttonyLevel && !frame.AoeDisabled && gluttonyCd >= 0 && gluttonyCd < gluttonyHorizon)
         {
             var rawGluttonies = 1L + (gluttonyHorizon - gluttonyCd) / GluttonyRecastMs;

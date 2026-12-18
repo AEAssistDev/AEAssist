@@ -12,7 +12,7 @@
   "ai.rpr.countdown_pull_hint": "倒计时结束前自动预读勾刃开怪。",
   "ai.rpr.auto_soulsow": "脱战自动播魂种",
   "ai.rpr.short.auto_soulsow": "自动播魂种",
-  "ai.rpr.auto_soulsow_hint": "非战斗状态下自动瞬发播魂种准备收获月。",
+  "ai.rpr.auto_soulsow_hint": "非战斗状态下自动瞬发播魂种，并在战斗中全图无可攻击目标（上天/转场停手）且静止时自动读条播魂种准备收获月。",
   "ai.rpr.potion": "爆发窗口使用力量药",
   "ai.rpr.short.potion": "爆发药",
   "ai.rpr.potion_hint": "在神秘环或团队爆发窗口期间自动饮用力量爆发药，配合 2-8 药节奏自动规划三附体（受框架爆发开关约束）。",

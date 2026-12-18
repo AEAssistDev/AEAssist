@@ -12,7 +12,7 @@
   "ai.rpr.countdown_pull_hint": "Automatically pre-cast Harpe right before a pull countdown reaches zero.",
   "ai.rpr.auto_soulsow": "Automatically cast Soulsow out of combat",
   "ai.rpr.short.auto_soulsow": "Auto Soulsow",
-  "ai.rpr.auto_soulsow_hint": "Instant-cast Soulsow out of combat to prepare Harvest Moon.",
+  "ai.rpr.auto_soulsow_hint": "Instant-cast Soulsow out of combat, and hardcast Soulsow while stationary during untargetable combat downtime to prepare Harvest Moon.",
   "ai.rpr.potion": "Use strength potion in burst windows",
   "ai.rpr.short.potion": "Potion",
   "ai.rpr.potion_hint": "Automatically use strength potions during Arcane Circle or raid burst windows, upgrading 2-8 potion windows to triple Enshroud (gated by framework burst toggle).",

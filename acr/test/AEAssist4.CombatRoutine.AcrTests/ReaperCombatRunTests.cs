@@ -2666,6 +2666,250 @@ public sealed class ReaperCombatRunTests
         Assert.False(decision8000.IsValid);
     }
 
+    [Fact]
+    public void MobilityNamedCommandsRejectReplacedIngressEgressAndAllowRegressFallback()
+    {
+        var frozen = FreezeReaperRotation();
+        var emptyContext = new NamedCommandContext(0, default);
+
+        // 1. 当地狱入境/出境槽位被客户端替换为 RegressId（24403）时，util.hells_ingress / util.hells_egress 必须拒绝，防止误传回传送门。
+        var replacedFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses: [new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.ThresholdStatus, 1, 8_000, 1)],
+            actionOverride: s => s.CanonicalId switch
+            {
+                AEAssist4.Jobs.Reaper.ReaperJobFacts.HellsIngressId or AEAssist4.Jobs.Reaper.ReaperJobFacts.HellsEgressId =>
+                    s with { ResolvedId = AEAssist4.Jobs.Reaper.ReaperJobFacts.RegressId, IsUsable = true, IsOffCooldown = true },
+                AEAssist4.Jobs.Reaper.ReaperJobFacts.RegressId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_000 },
+                _ => s
+            });
+
+        Assert.Equal(NamedCommandOutcome.Rejected, frozen.CommandHandlers["util.hells_ingress"](replacedFrame, emptyContext).Outcome);
+        Assert.Equal(NamedCommandOutcome.Rejected, frozen.CommandHandlers["util.hells_egress"](replacedFrame, emptyContext).Outcome);
+
+        // 2. Regress 直接键不可用但客户端已将 HellsEgress 槽位替换为 RegressId 时，util.regress 应回退通过该替换槽位执行。
+        var egressReplacedFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses: [new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.ThresholdStatus, 1, 8_000, 1)],
+            actionOverride: s => s.CanonicalId switch
+            {
+                AEAssist4.Jobs.Reaper.ReaperJobFacts.HellsEgressId =>
+                    s with { ResolvedId = AEAssist4.Jobs.Reaper.ReaperJobFacts.RegressId, IsUsable = true, IsOffCooldown = true },
+                AEAssist4.Jobs.Reaper.ReaperJobFacts.RegressId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 1_000 },
+                _ => s
+            });
+
+        var fallbackRegress = frozen.CommandHandlers["util.regress"](egressReplacedFrame, emptyContext);
+        Assert.Equal(NamedCommandOutcome.Execute, fallbackRegress.Outcome);
+        Assert.Equal("hells-egress", fallbackRegress.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void EnshroudedSacrificiumAndLemureTakePriorityOverPotion()
+    {
+        var frozen = FreezeReaperRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var pot06Ctx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["potion"] = SettingValue.FromBool(true),
+            ["potion-cadence"] = SettingValue.FromOptionKey("0-6"),
+        });
+
+        // 1. 附体内同时具备祭牲（Oblatio）、夜游魂切割（VoidShroud=2）与可饮用爆发药时，必须先打祭牲。
+        var withSacrificium = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 2, 3, 15_000),
+            isBoss: true,
+            combatElapsedMs: 120_000,
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 15_000, 1),
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 16_000, 1),
+                new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.OblatioStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId == ArcaneCircleId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s) with
+        {
+            ExecutionWindow = BuildReaperFrame(frozen.ActionCatalog, new ReaperGauge(0, 50, 2, 3, 15_000)).ExecutionWindow with
+            {
+                GcdRemainingMs = 950,
+                EstimatedLatencyMs = 80,
+                SafetyMarginMs = 40
+            }
+        };
+
+        var sacrificiumFirst = ogcd(withSacrificium, pot06Ctx);
+        Assert.Equal(ResolverOutcome.Execute, sacrificiumFirst.Outcome);
+        Assert.Equal("sacrificium", sacrificiumFirst.Intent.ActionKey.Value);
+
+        // 2. 祭牲冷却中且持有 2 层虚空魂时，优先夜游魂切割，不能被爆发药插队吞掉。
+        var withLemureOnly = withSacrificium with
+        {
+            ActionStates = withSacrificium.ActionStates.ToArray()
+                .Select(s => s.CanonicalId == SacrificiumId
+                    ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                    : s)
+                .ToArray()
+        };
+        var lemureSecond = ogcd(withLemureOnly, pot06Ctx);
+        Assert.Equal(ResolverOutcome.Execute, lemureSecond.Outcome);
+        Assert.Equal("lemures-slice", lemureSecond.Intent.ActionKey.Value);
+
+        // 3. 祭牲与夜游魂切割均不可用时，若存在空闲安全单插槽再补喝爆发药。
+        var freeSlotPotion = withLemureOnly with
+        {
+            ActionStates = withLemureOnly.ActionStates.ToArray()
+                .Select(s => s.CanonicalId is LemuresSliceId or LemuresScytheId
+                    ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                    : s)
+                .ToArray()
+        };
+        var potionThird = ogcd(freeSlotPotion, pot06Ctx);
+        Assert.Equal(ResolverOutcome.Execute, potionThird.Outcome);
+        Assert.Equal("potion", potionThird.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void Opener2gAnd3gArcaneCircleHoldSurvivesPrePullHarpeTiming()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+
+        // 1. 2G 起手：即使带上 -1.4s 倒计时预拉勾刃使首 GCD 结束到达 CombatElapsedMs=2600ms，Soul<50 时神秘环仍需等待灵魂切割。
+        var ctx2g = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["opener-arcane-gcd"] = SettingValue.FromOptionKey("2g")
+        });
+        var frame2gHold = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(10, 0, 0, 0, 0),
+            combatElapsedMs: 2_600,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 28_000, 1)],
+            actionOverride: s => s.CanonicalId is EnshroudId or GluttonyId or BloodStalkId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frame2gHold, ctx2g).Outcome);
+
+        var frame2gReady = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(60, 0, 0, 0, 0),
+            combatElapsedMs: 3_600,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 27_000, 1)],
+            actionOverride: s => s.CanonicalId is EnshroudId or GluttonyId or BloodStalkId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        var ac2g = ogcd(frame2gReady, ctx2g);
+        Assert.Equal(ResolverOutcome.Execute, ac2g.Outcome);
+        Assert.Equal("arcane-circle", ac2g.Intent.ActionKey.Value);
+
+        // 2. 3G 起手：CombatElapsedMs=4800ms 且未打切割连击起手时，先打切割顺延灵魂切割并继续暂缓神秘环；
+        //    到 6200ms 持有切割连击时释放灵魂切割，随后灵魂>=50 立即开启神秘环。
+        var ctx3g = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["opener-arcane-gcd"] = SettingValue.FromOptionKey("3g")
+        });
+        var frame3gSlice = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(10, 0, 0, 0, 0),
+            combatElapsedMs: 4_800,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 26_000, 1)],
+            actionOverride: s => s.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId or EnshroudId or GluttonyId or BloodStalkId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        var gcdSlice = gcd(frame3gSlice, ctx3g);
+        Assert.Equal(ResolverOutcome.Execute, gcdSlice.Outcome);
+        Assert.Equal("slice", gcdSlice.Intent.ActionKey.Value);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frame3gSlice, ctx3g).Outcome);
+
+        var frame3gSoulSlice = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(20, 0, 0, 0, 0),
+            combatElapsedMs: 6_200,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 26_000, 1)],
+            actionOverride: s => s.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId or EnshroudId or GluttonyId or BloodStalkId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        frame3gSoulSlice = frame3gSoulSlice with
+        {
+            Player = frame3gSoulSlice.Player with { Combo = new ComboSnapshot(SliceId, 20_000) }
+        };
+        var gcdSoul = gcd(frame3gSoulSlice, ctx3g);
+        Assert.Equal(ResolverOutcome.Execute, gcdSoul.Outcome);
+        Assert.Equal("soul-slice", gcdSoul.Intent.ActionKey.Value);
+
+        var frame3gAcReady = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(70, 0, 0, 0, 0),
+            combatElapsedMs: 6_500,
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 26_000, 1)],
+            actionOverride: s => s.CanonicalId is EnshroudId or GluttonyId or BloodStalkId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 }
+                : s);
+        var ac3g = ogcd(frame3gAcReady, ctx3g);
+        Assert.Equal(ResolverOutcome.Execute, ac3g.Outcome);
+        Assert.Equal("arcane-circle", ac3g.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void ShroudBudgetDoesNotOvercountFullChargeSoulSliceOrPostBurstGluttony()
+    {
+        var frozen = FreezeReaperRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var defaultCtx = new ResolverContext(1, default);
+
+        // 距下波神秘环 35s、暴食冷却 38s（爆发后 3s 才好，不能计入爆发前 50 魂衣重建），
+        // 灵魂切割 2/2 满层（NextChargeRemainingMs=0）：最多只能打出 2 次灵魂切割 + 约 5 个连击（共 150 灵魂 -> 30 魂衣），
+        // 不足以在 50 魂衣填充附体后重建 50 魂衣，因此必须保留 50 魂衣给 2m 双附体。
+        var frame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 25_000, 1)],
+            actionOverride: s => s.CanonicalId switch
+            {
+                ArcaneCircleId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 35_000 },
+                GluttonyId => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 38_000 },
+                SoulSliceId => s with { CurrentCharges = 2, MaximumCharges = 2, NextChargeRemainingMs = 0 },
+                _ => s
+            });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frame, defaultCtx).Outcome);
+    }
+
+    [Fact]
+    public void AoeDisabledDoesNotBlockEnshroudDuringImmortalSacrifice()
+    {
+        var frozen = FreezeReaperRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 关闭 AoE 时大丰收不会施放；此时即使持有 ImmortalSacrifice（且死亡祭祀已结束），Order B 不得卡住 50 魂衣夜游魂衣。
+        var frame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 50, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.ImmortalSacrificeStatus, 1, 20_000, 1),
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId is ArcaneCircleId or GluttonyId or BloodStalkId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s) with
+        {
+            AoeDisabled = true
+        };
+
+        var decision = ogcd(frame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("enshroud", decision.Intent.ActionKey.Value);
+    }
+
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)
     {
         var pack = JobCatalog.For(JobId.Reaper)!;

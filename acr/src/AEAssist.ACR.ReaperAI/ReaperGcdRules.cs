@@ -292,8 +292,8 @@ internal static class ReaperGcdRules
 
         var mini = ctx.BuildMiniState();
         var refreshMs = Math.Clamp(SettingQuery.ReadIntOrDefault(ctx.CallbackContext, ReaperSettings.DeathsDesignRefreshMs, 4_500), 2_000, 8_000);
-        if (ctx.InBurst && !ctx.Forecast && refreshMs > 2_600)
-            refreshMs = 2_600;
+        if (ctx.InBurst)
+            refreshMs = Math.Min(refreshMs, (int)Math.Min(8_000L, 2_600L + ctx.NextGcdMs));
         var hasHighValueFollowup = ctx.PerfectioLeft > 0
             || ctx.Gauge.Shroud >= ShroudCost
             || ctx.Gauge.Soul >= SoulCost
@@ -441,7 +441,7 @@ internal static class ReaperGcdRules
         if (openerTiming == ReaperOpenerArcaneTiming.Gcd3
             && !ctx.Frame.BurstDisabled
             && ctx.Level >= ArcaneCircleLevel
-            && ctx.CombatElapsedMs < 4_600
+            && ctx.CombatElapsedMs < 7_000
             && ctx.ArcaneCircleCd <= 0
             && ctx.DdRemaining > 0
             && ctx.Gauge.Soul < SoulCost

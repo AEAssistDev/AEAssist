@@ -19,7 +19,6 @@ internal static class ReaperOgcdRules
     /// <summary>夜游魂附体阶段 oGCD 优先级规则表。</summary>
     internal static readonly PriorityRule<ReaperOgcdContext>[] EnshroudedRules =
     [
-        new("rpr.ogcd.potion", OgcdPotion),
         new("rpr.ogcd.enshrouded-sacrificium", OgcdEnshroudedSacrificium),
         new("rpr.ogcd.enshrouded-lemure", OgcdEnshroudedLemure),
     ];
@@ -163,14 +162,14 @@ internal static class ReaperOgcdRules
             var openerTiming = ReaperBudget.ParseOpenerTiming(SettingQuery.ReadOptionOrDefault(ctx.Context, ReaperSettings.OpenerArcaneGcd, ReaperSettings.OpenerGcd1));
             if (openerTiming == ReaperOpenerArcaneTiming.Gcd2
                 && ctx.Gauge.Soul < SoulCost
-                && ctx.CombatElapsedMs < 2_400)
+                && ctx.CombatElapsedMs < 5_000)
             {
                 return ResolverResult.NoDecision;
             }
 
             if (openerTiming == ReaperOpenerArcaneTiming.Gcd3
-                && ctx.CombatElapsedMs < 4_600
-                && (ctx.Gauge.Soul < SoulCost || ctx.CombatElapsedMs < 3_500))
+                && ctx.CombatElapsedMs < 7_500
+                && ctx.Gauge.Soul < SoulCost)
             {
                 return ResolverResult.NoDecision;
             }
@@ -236,7 +235,8 @@ internal static class ReaperOgcdRules
 
         // 三附体 Order B 顺序保护：大丰收已解锁（死亡祭祀已结束）时，常规/三附体窗先打大丰收 → 免费二附体 → 完人再接 50 魂衣附体；
         // 终战最后 23s 内（非三附体）改用 Order A（50 魂衣附体 → 大丰收 → 免费附体 → 瞬发完人收尾），省去完人后 2.5s GCD 拖尾避免末轮附体被截断。
-        if (ReaperPolicy.HasStatus(ctx.Frame, ImmortalSacrificeStatus)
+        if (!ctx.Frame.AoeDisabled
+            && ReaperPolicy.HasStatus(ctx.Frame, ImmortalSacrificeStatus)
             && !ReaperPolicy.HasStatus(ctx.Frame, BloodsownCircleStatus)
             && (plan.TripleBurstActive || ctx.FightRemainingMs > 23_000))
         {
@@ -285,7 +285,7 @@ internal static class ReaperOgcdRules
 
         // 3G 神秘环起手未开启前暂缓暴食以便对齐
         var openerTiming = ReaperBudget.ParseOpenerTiming(SettingQuery.ReadOptionOrDefault(ctx.Context, ReaperSettings.OpenerArcaneGcd, ReaperSettings.OpenerGcd1));
-        if (!ctx.Frame.BurstDisabled && ctx.CombatElapsedMs < 5_000
+        if (!ctx.Frame.BurstDisabled && ctx.CombatElapsedMs < 7_500
             && openerTiming == ReaperOpenerArcaneTiming.Gcd3
             && ctx.ArcaneCircleCd <= 0)
         {

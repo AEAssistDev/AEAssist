@@ -73,17 +73,47 @@ internal static class ReaperCommands
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         AcrCommonCommands.ExecuteSelfOgcd(frame, in ArmsLength, JobId.Reaper, ArmsLengthLevel, MaxLevel);
 
-    public static NamedCommandResult UtilHellsIngress(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, in HellsIngress, JobId.Reaper, HellsIngressLevel, MaxLevel);
+    public static NamedCommandResult UtilHellsIngress(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (FrameQuery.Action(frame, HellsIngress.Key)?.ResolvedId != HellsIngressId)
+            return NamedCommandResult.Rejected;
 
-    public static NamedCommandResult UtilHellsEgress(ICombatFrame frame, INamedCommandContext context) =>
-        AcrCommonCommands.ExecuteSelfOgcd(frame, in HellsEgress, JobId.Reaper, HellsIngressLevel, MaxLevel);
+        return AcrCommonCommands.ExecuteSelfOgcd(frame, in HellsIngress, JobId.Reaper, HellsIngressLevel, MaxLevel);
+    }
+
+    public static NamedCommandResult UtilHellsEgress(ICombatFrame frame, INamedCommandContext context)
+    {
+        if (FrameQuery.Action(frame, HellsEgress.Key)?.ResolvedId != HellsEgressId)
+            return NamedCommandResult.Rejected;
+
+        return AcrCommonCommands.ExecuteSelfOgcd(frame, in HellsEgress, JobId.Reaper, HellsIngressLevel, MaxLevel);
+    }
 
     public static NamedCommandResult UtilRegress(ICombatFrame frame, INamedCommandContext context)
     {
         if (!ReaperPolicy.HasStatus(frame, ThresholdStatus))
             return NamedCommandResult.Rejected;
 
-        return AcrCommonCommands.ExecuteSelfOgcd(frame, in Regress, JobId.Reaper, RegressLevel, MaxLevel);
+        var direct = AcrCommonCommands.ExecuteSelfOgcd(frame, in Regress, JobId.Reaper, RegressLevel, MaxLevel);
+        if (direct.Outcome == NamedCommandOutcome.Execute)
+            return direct;
+
+        if (!RoutineGuard.TryActiveLevel(frame, JobId.Reaper, RegressLevel, MaxLevel, out _))
+            return NamedCommandResult.Rejected;
+
+        // 真机客户端持有阈值时，客户端会将地狱入境/出境槽位替换为回归（RegressId）
+        if (FrameQuery.Action(frame, HellsIngress.Key)?.ResolvedId == RegressId
+            && ActionReadyQuery.IsOffCooldownForCommand(frame, HellsIngress))
+        {
+            return NamedCommandResult.Execute(IntentBuild.Ogcd(HellsIngress.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
+        }
+
+        if (FrameQuery.Action(frame, HellsEgress.Key)?.ResolvedId == RegressId
+            && ActionReadyQuery.IsOffCooldownForCommand(frame, HellsEgress))
+        {
+            return NamedCommandResult.Execute(IntentBuild.Ogcd(HellsEgress.Key, target: ActionTarget.Self).Intent with { AllowIdleOgcd = true });
+        }
+
+        return NamedCommandResult.Rejected;
     }
 }
