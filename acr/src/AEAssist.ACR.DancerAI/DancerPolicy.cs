@@ -135,7 +135,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
             ? suggested
             : EvaluateGcdCore(frame, context, aimedAt: null, GcdEvalMode.Execute, isPull: false, out matchedRuleId, commitGcdWait: true);
         if (hasAdvice)
+        {
+            _tracker.CommitTechnicalStepWait(frame, null);
             _tracker.CommitSharedDanceWait(frame);
+        }
         _tracker.CommitGcdDecision(frame, in result);
         return result;
     }

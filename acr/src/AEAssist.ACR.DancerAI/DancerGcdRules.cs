@@ -315,8 +315,7 @@ internal static class DancerGcdRules
     // 从下次可出手时算起预留 0.4 个 GCD。旧落幕舞和百花变招过渡仍按各自的规则处理。
     private static ResolverResult ReserveStandardStep(in DancerGcdContext ctx, out string? matchedRuleId)
     {
-        var result = PickStandardStepReservation(in ctx);
-        matchedRuleId = null;
+        var result = PickStandardStepReservation(in ctx, out matchedRuleId);
         if (result.Outcome != ResolverOutcome.StopLane)
             return result;
 
@@ -329,8 +328,9 @@ internal static class DancerGcdRules
         return urgent;
     }
 
-    private static ResolverResult PickStandardStepReservation(in DancerGcdContext ctx)
+    private static ResolverResult PickStandardStepReservation(in DancerGcdContext ctx, out string? matchedRuleId)
     {
+        matchedRuleId = null;
         var nextGcd = ctx.GcdRemainingMs;
         if (ctx.Frame.Encounter.InCombat != true || ctx.Frame.AoeDisabled || ctx.LastDanceLeft > nextGcd
             || !TrySharedRecast(in ctx, ctx.SharedDanceDeadlineMs, out var cooldown, out var resolved))
@@ -342,14 +342,20 @@ internal static class DancerGcdRules
             if (!CanPlanFinishingMove(in ctx, start) || Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs) <= start + ctx.WeaponskillGcdMs)
                 return ResolverResult.NoDecision;
             if (PickFinishingMove(ctx.Frame, ctx.Forecast) is { } move)
+            {
+                matchedRuleId = "dnc.gcd.finishing-move";
                 return SelfGcd(move);
+            }
         }
         else
         {
             if (!CanPlanStandardStep(in ctx, start))
                 return ResolverResult.NoDecision;
             if (CanStartStandardStep(ctx.Frame, ctx.Forecast))
+            {
+                matchedRuleId = "dnc.gcd.standard-step";
                 return SelfGcd(StandardStep);
+            }
         }
 
         // 复唱已好但技能不可用时不能一直等。

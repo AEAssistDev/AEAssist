@@ -621,7 +621,7 @@ public sealed class DancerCombatRunTests
 
         Run(world, Math.Min(1_500, fightMs), timeline: timeline);
 
-        var cast = Assert.Single(world.UseLog.Where(a => a.ActionId == first));
+        var cast = Assert.Single(world.UseLog, a => a.ActionId == first);
         Assert.Equal(first == FinishingMoveId ? cooldown + 100 : 100, cast.AtMs);
     }
 
