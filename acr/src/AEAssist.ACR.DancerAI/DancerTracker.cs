@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Dancer.DancerActions;
 using static AEAssist4.Jobs.Dancer.DancerJobFacts;
@@ -14,7 +15,8 @@ internal readonly record struct DancerTrackerSnapshot(
     long PendingStepDispatchedAtMs,
     ActionReadinessReservation? TechnicalStepWait,
     ActionReadinessReservation? SharedDanceWait,
-    ActionReadinessReservation? FlourishWait)
+    ActionReadinessReservation? FlourishWait,
+    BurstAnchorTracker BurstAnchor)
 {
     /// <summary>判断指定舞步当前是否处于本地已派发但量谱尚未推进的 1000ms 回滚保护窗内（零堆分配）。</summary>
     public bool IsStepDispatchPending(ICombatFrame frame, in DancerGauge gauge, uint stepActionId)
@@ -82,6 +84,7 @@ internal sealed class DancerTracker
     private byte _pendingStepBaseCompleted;
     private uint _pendingStepActionId;
     private long _pendingStepDispatchedAtMs;
+    private BurstAnchorTracker _burstAnchor;
 
     /// <summary>重置所有跨帧追踪状态。</summary>
     public void Reset()
@@ -89,6 +92,7 @@ internal sealed class DancerTracker
         _inCombat = false;
         _combatStartSampledAtMs = long.MinValue;
         _lastWeaponskillGcdMs = null;
+        _burstAnchor.Reset();
         ClearPendingStep();
         _technicalStepWait = null;
         _sharedDanceWait = null;
@@ -99,7 +103,7 @@ internal sealed class DancerTracker
     internal static long? SampleWeaponskillGcd(ICombatFrame frame) =>
         frame.ExecutionWindow.GcdDurationMs is > FinishGcdMs and <= BaseGcdMs and { } duration ? duration : null;
 
-    /// <summary>在每帧更新时观测战斗起止、常规战技时长及本地派发舞步的量谱对账。</summary>
+    /// <summary>在每帧更新时观测战斗起止、爆发锚点、常规战技时长及本地派发舞步的量谱对账。</summary>
     public void Observe(ICombatFrame frame)
     {
         var inCombat = frame.Encounter.InCombat == true;
@@ -121,6 +125,12 @@ internal sealed class DancerTracker
         _technicalStepWait = KeepCurrentWait(_technicalStepWait, frame, inCombat);
         _sharedDanceWait = KeepCurrentWait(_sharedDanceWait, frame, inCombat);
         _flourishWait = KeepCurrentWait(_flourishWait, frame, inCombat);
+
+        var inOwnBurst = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, TechnicalFinishStatus) > 0
+            || FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, DevilmentStatus) > 0;
+        var inAllyBurst = inCombat
+            && RaidBuffQuery.ActiveRemainingMs(frame, frame.CurrentTarget.ObjectId, excludePlayerSource: true) > 0;
+        _burstAnchor.Observe(frame, inOwnBurst || inAllyBurst);
 
         if (!_hasPendingStep)
             return;
@@ -204,7 +214,8 @@ internal sealed class DancerTracker
         _pendingStepDispatchedAtMs,
         _technicalStepWait,
         _sharedDanceWait,
-        _flourishWait);
+        _flourishWait,
+        _burstAnchor);
 
     private void ClearPendingStep()
     {

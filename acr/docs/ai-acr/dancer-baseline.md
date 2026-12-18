@@ -33,7 +33,7 @@
   - 距停手或终战只够再打一发战技时，若结束动作在预留窗口内转好且能赶在停手前打出，可等它替代普通填充。已就绪的爆发战技和临期抢救仍优先。
   - 临近技巧舞步时，计入预留等待时间，再检查是否来得及完成标准舞步（起舞、两步与收尾共 5 秒）或结束动作（一个常规 GCD）。正好来得及时允许出手。标准舞步仍需在停手或终战前留出超过 6.5 秒。
   - 爆发期内常规顺序为 **拂晓舞**（Lv100，1000p）→ **提拉纳**（防 50 伶俐溢出：`Esprit <= 50` 才优先打提拉纳，否则先打剑舞/拂晓舞泄伶俐）→ **流星舞**（600p 必暴直）→ **结束动作**（Lv96，850p）→ **剑舞**（540p）→ **落幕舞**（Lv92，540p）。
-  - 非爆发期将伶俐留至 `>= 80` 防溢出。平稳期可保留 4 层幻扇，持有能持续到下个 GCD 的逆瀑泻、坠喷泉、升风车或落血雨预备时，才用扇舞·序或扇舞·破腾出一层。扇舞·急及临期扇舞·终仍优先。
+  - 非爆发期常规剑舞的防溢出阈值为 80 伶俐。若微前瞻判断可以在 30 秒内开启技巧舞步，阈值提高到 90。开启强对齐时，剑舞仍需让出已为技巧舞步预留的窗口。平稳期可保留 4 层幻扇，持有能持续到下个 GCD 的逆瀑泻、坠喷泉、升风车或落血雨预备时，才用扇舞·序或扇舞·破腾出一层。扇舞·急及临期扇舞·终仍优先。
   - 爆发、终战、停手前、关闭爆发或 AoE、未解锁技巧舞步时，按原有倾泻规则消耗幻扇，无需等待产羽预备。
   - 即兴表演引导期间通过 `ChannelGuard` 保护引导不被常规战技/能力技/打断技误中断，同时保留 `ImprovisedFinish` 在目标可攻击或临期时的优先收尾（含空闲窗口让位）。
 - **AoE 与目标覆盖**：
@@ -61,6 +61,20 @@
   - `util.interrupt`（伤头打断）
 - **自动减伤（`DancerMitigation`）**：先以 `ChannelGuard.IsChanneling(frame, ChannelGuard.DancerImprovisationStatus)` 守卫即兴表演引导状态（引导期间且非起舞时仅允许收尾 `即兴表演结束`，阻止其他减伤打断引导）；识别团伤时优先检查远敏互斥减伤（策动/行吟/防守之桑巴）避免顶掉，可用时施放防守之桑巴；若桑巴冷却且无远敏团减覆盖则补即兴表演并在下一窗口转即兴表演结束，或在临近命中且小队掉血时补治疗之华尔兹。
 - **时间轴与团辅感知**：通过 `AcrTimelineView` 消费 `BurstWindows`、停手窗口（`NextDowntimeInMs`，无轴时回退消费 `WorldHints.NextDowntimeInMs`）与终战倾泻（`FightRemainingMs <= 12s`），并结合 `RaidBuffQuery` 感知队友高增伤团辅。内置 `DancerJobDefinition` 对外提供 `esprit`、`feathers`、`completedSteps`、`isDancing`、`nextStepActionId` 五项时间轴与调试字段。
+
+## Phase 4 微前瞻与 16 维 Route B 快照
+
+计入舞步实测时长后，默认参数按下表调整。下方 Phase 4 的基准读数对应调整前的参数。
+
+| 参数 | 默认值 | 作用 |
+| --- | ---: | --- |
+| `StandardHoldBeforeTechBufferMs` | 0 | 小舞占用 5 秒，正好能赶上大舞时允许起跳 |
+| `FinishingMoveHoldTechMs` | 0 | 结束动作仍需留出一轮常规战技时间，默认不额外为大舞等待 |
+| `FlourishHoldBeforeTechMs` | 4500 | 百花只为即将转好的技巧舞步本体让位 |
+| `StandardFinishSafetyMs` | 3000 | 双色收尾需 3.5 秒，加上停手余量，起跳前需剩余超过 6.5 秒 |
+
+- **架构改进（`DancerMiniState` 48 B + `DancerMicroRollout` + `DancerTuning` 16 维）**：修复 `BestPartner` 在模拟器缺省队员字段时未回退 `FrameQuery.TryPartyEntity` 导致未挂舞伴的问题；按无卡 GCD 顺序对齐大舞/探戈/闭式舞姿，收紧 `PreTechEspritHoldMs = 30000ms` 伶俐蓄能与 `FinishingMove`/`Flourish`/`LastDance` 爆发对齐，并补齐终战 `<= 6*GcdMs` 微前瞻收尾（`Phase4OptimizationRegressionTests` 与 `0.00 B/frame`）。
+- **基准读数**：`eval-acr` 6 场景均值 **`308.40 -> 309.84 rPPS`**（`m2s` `277.10 -> 278.84`，`failed=0`）、`--suite stress` **`270.86 -> 272.12 rPPS`**（`add-execute` `281.22 -> 286.52`）、`audit-acr --grid --grid-suite all` **`23/23 PASS`**。
 
 ## 验证
 
