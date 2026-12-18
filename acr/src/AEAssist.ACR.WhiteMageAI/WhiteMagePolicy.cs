@@ -55,14 +55,16 @@ internal sealed class WhiteMagePolicy
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
         var esuna = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Esuna, true);
-        var movingLily = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.MovingLily, true);
+        var spendLily = frame.Player.IsMoving == true
+            ? SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.MovingLily, true)
+            : SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.BuildBloodLily, false);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DungeonSaveBurst, true);
         var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
         var lilies = frame.JobGauge?.WhiteMage;
         var tracker = _tracker.CaptureSnapshot();
-        // 关闭移动蓝花后，移动时仅满蓝花可用于攒血百合。输出侧仍检查血百合是否已满。
+        // 站定与移动分别授权输出用花。满花仍可防溢出，治疗独立判断。
         var allowLilyForDamage = !(heal && Healing.StackPlenary.Active)
-            && (!FrameQuery.CannotHardcast(frame) || lilies is { Lily: >= LilyCap } || movingLily);
+            && (spendLily || lilies is { Lily: >= LilyCap });
 
         var ctx = new WhiteMageContext(
             Healing,

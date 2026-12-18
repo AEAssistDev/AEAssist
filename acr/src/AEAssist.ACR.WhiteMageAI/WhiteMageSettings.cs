@@ -10,6 +10,7 @@ internal static class WhiteMageSettings
     public const string Heal = "heal";
     public const string Esuna = "esuna";
     public const string MovingLily = "moving_lily";
+    public const string BuildBloodLily = "build_blood_lily";
     public const string DelayCaress = "delay_caress";
     public const string Potion = "potion";
     public const string DungeonSaveBurst = "dungeon-save-burst";
@@ -64,6 +65,14 @@ internal static class WhiteMageSettings
                 defaultValue: true,
                 sectionKey: "ai.whm.section.healing", // 治疗与驱散
                 descriptionKey: "ai.whm.moving_lily_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                BuildBloodLily,
+                "ai.whm.build_blood_lily", // 主动攒红花
+                "ai.whm.short.build_blood_lily", // 主动攒红花
+                defaultValue: false,
+                sectionKey: "ai.whm.section.healing", // 治疗与驱散
+                descriptionKey: "ai.whm.build_blood_lily_hint", // 抬血压力小时开始
                 includeInOverlay: true)
             .AddToggle(
                 DelayCaress,

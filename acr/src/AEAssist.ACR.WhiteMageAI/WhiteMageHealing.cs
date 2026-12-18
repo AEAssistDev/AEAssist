@@ -12,10 +12,12 @@ internal sealed class WhiteMageHealing
 {
     internal const int CriticalHp = 25;
     private const int EmergencyGcdHp = 35;
+    private const int CureIIHp = 15;
+    private const int SolaceHp = 25;
     private const int CriticalGroupHp = 45;
-    private const int SingleGcdHp = 55;
+    internal const int SingleGcdHp = 55;
     private const int GroupGcdHp = 65;
-    private const int GroupAbilityHp = 80;
+    internal const int GroupAbilityHp = 80;
     internal const int GroupSize = 3;
     private const long BellExpiringMs = 2_500;
     private const byte CaressLevel = 100;
@@ -65,15 +67,28 @@ internal sealed class WhiteMageHealing
         // 暗骑「死而不僵」列为最高优先级单奶急救，优先于常规血线阈值判断。
         if (party.WalkingDead is { } walkingDead
             && !IsBenedictionPendingOn(frame, walkingDead.Id)
-            && Single(frame, walkingDead, hasLily) is { } walkingDeadHeal)
+            && Single(frame, walkingDead, hasLily, walkingDead: true) is { } walkingDeadHeal)
             return walkingDeadHeal;
 
         var lowest = party.LowestWithoutLivingDead;
-        if (lowest is { Hp: <= EmergencyGcdHp } emergency)
-            return Single(frame, emergency, hasLily);
+        if (lowest is { Hp: <= EmergencyGcdHp } emergency
+            && Single(frame, emergency, hasLily) is { } emergencyHeal)
+            return emergencyHeal;
         if (emergencyOnly)
             return null;
 
+        if (GroupGcd(frame, party, gauge) is { } group)
+            return group;
+        if (lowest is { Hp: <= SingleGcdHp } single)
+            return Single(frame, single, hasLily && !bloodFull) ?? Single(frame, single, hasLily);
+        return null;
+    }
+
+    internal static ResolverResult? GroupGcd(ICombatFrame frame, HealerPartySnapshot party, WhiteMageGauge? gauge)
+    {
+        var hasLily = gauge is { Lily: > 0 };
+        var bloodFull = gauge is { BloodLily: >= LilyCap };
+        var lowest = party.LowestWithoutLivingDead;
         var self = frame.Player.ObjectId;
         var hasActiveHot = HasStatus(frame, self, AsylumStatus)
             || PendingEffectQuery.IsActionOnDebounce(frame, Asylum.Key, 1_500)
@@ -105,9 +120,6 @@ internal sealed class WhiteMageHealing
             }
         }
 
-        if (lowest is { Hp: <= SingleGcdHp } single)
-            return Single(frame, single, hasLily && !bloodFull) ?? Single(frame, single, hasLily);
-
         return null;
     }
 
@@ -129,6 +141,8 @@ internal sealed class WhiteMageHealing
         var self = frame.Player.ObjectId;
         var incoming = HealerThreatQuery.NextPartyDamage(frame, timeline, timelineNowMs, 6_000, out var partyImpactMs);
 
+        var hurt = party.HurtNearPlayer(AssizeRadius, GroupAbilityHp);
+        var groupFirst = frame.Encounter.InCombat == true && hurt >= GroupSize;
         if (heal)
         {
             if (party.WalkingDead is { } walkingDead)
@@ -139,17 +153,10 @@ internal sealed class WhiteMageHealing
                     return IntentBuild.Ogcd(Tetra.Key, target: walkingDead.Target(frame));
             }
 
-            if (party.LowestWithoutLivingDead is { Hp: <= CriticalHp } critical
-                && Ready(frame, Benediction)
-                && !IsBenedictionPendingOn(frame, critical.Id))
-                return IntentBuild.Ogcd(Benediction.Key, target: critical.Target(frame));
-            if (party.LowestWithoutLivingDead is { Hp: <= SingleGcdHp } injured
-                && Ready(frame, Tetra)
-                && !IsBenedictionPendingOn(frame, injured.Id))
-                return IntentBuild.Ogcd(Tetra.Key, target: injured.Target(frame));
+            if (!groupFirst && SingleOgcd(frame, party) is { } single)
+                return single;
         }
 
-        var hurt = party.HurtNearPlayer(AssizeRadius, GroupAbilityHp);
         if (heal && hurt >= GroupSize && Ready(frame, Assize))
             return IntentBuild.Ogcd(Assize.Key, target: ActionTarget.Self);
         if (mitigate && hurt >= GroupSize && CanCastCaress(frame))
@@ -195,6 +202,9 @@ internal sealed class WhiteMageHealing
             {
                 return IntentBuild.Ogcd(Bell.Key, target: ActionTarget.ForLocation(bell));
             }
+
+            if (groupFirst && SingleOgcd(frame, party) is { } fallback)
+                return fallback;
         }
 
         // 死刑前瞻单保：读条或时间轴死刑在 4.5s 内落地时预挂神祝祷/神赐之息。
@@ -221,6 +231,15 @@ internal sealed class WhiteMageHealing
                 return IntentBuild.Ogcd(Benison.Key, target: tank.Target(frame));
         }
         return null;
+    }
+
+    private static ResolverResult? SingleOgcd(ICombatFrame frame, HealerPartySnapshot party)
+    {
+        if (party.LowestWithoutLivingDead is not { Hp: <= SingleGcdHp } ally || IsBenedictionPendingOn(frame, ally.Id))
+            return null;
+        if (ally.Hp <= CriticalHp && Ready(frame, Benediction))
+            return IntentBuild.Ogcd(Benediction.Key, target: ally.Target(frame));
+        return Ready(frame, Tetra) ? IntentBuild.Ogcd(Tetra.Key, target: ally.Target(frame)) : null;
     }
 
     public MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
@@ -361,16 +380,17 @@ internal sealed class WhiteMageHealing
         return frame.Player.PositionYalms is { } self && Geometry.IsFinite(self) ? self : null;
     }
 
-    private static ResolverResult? Single(ICombatFrame frame, in HealerAlly ally, bool useLily)
+    private static ResolverResult? Single(ICombatFrame frame, in HealerAlly ally, bool useLily, bool walkingDead = false)
     {
         if (IsBenedictionPendingOn(frame, ally.Id))
             return null;
 
         var target = ally.Target(frame);
-        if (useLily && CanCast(frame, Solace))
+        if (useLily && (walkingDead || ally.Hp <= SolaceHp) && CanCast(frame, Solace))
             return IntentBuild.Gcd(Solace.Key, target);
+        // 血量未达到救疗阈值时，不因压低阈值改读低阶治疗。等级同步或无法读条仍保留原有兜底。
         if (CanCast(frame, CureII))
-            return IntentBuild.Gcd(CureII.Key, target);
+            return walkingDead || ally.Hp <= CureIIHp ? IntentBuild.Gcd(CureII.Key, target) : null;
         if (CanCast(frame, Cure))
             return IntentBuild.Gcd(Cure.Key, target);
         if (CanCast(frame, Regen) && !HasStatus(frame, ally.Id, RegenStatus, 2500))

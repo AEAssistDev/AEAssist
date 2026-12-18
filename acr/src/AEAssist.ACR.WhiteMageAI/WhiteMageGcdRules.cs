@@ -1,5 +1,7 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
+using static AEAssist4.Jobs.WhiteMage.WhiteMageActions;
+using static AEAssist4.Jobs.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
 
@@ -29,18 +31,42 @@ internal static class WhiteMageGcdRules
 
     public static ResolverResult Evaluate(in WhiteMageContext ctx, out string? matchedRuleId)
     {
-        // 全大赦期间优先把群疗落在伤害之后，保留濒死目标和死而不僵队友的急救优先级。
+        // 战斗中群疗优先于常规单体急救，死而不僵仍单独处理。
+        var groupFirst = ctx.Heal && ctx.Frame.Encounter.InCombat == true && ctx.Allies.WalkingDead is null;
         if (ctx.Heal
             && ctx.Allies.WalkingDead is null
-            && ctx.Allies.LowestWithoutLivingDead is not { Hp: <= WhiteMageHealing.CriticalHp }
+            && (groupFirst || ctx.Allies.LowestWithoutLivingDead is not { Hp: <= WhiteMageHealing.CriticalHp })
             && ctx.Healing.StackPlenary.GroupHeal(ctx.Frame, ctx.Allies) is { Outcome: not ResolverOutcome.NoDecision } groupHeal)
         {
             matchedRuleId = PlenaryHealRuleId;
             return groupHeal;
         }
 
-        if (ctx.Frame.ExecutionWindow.CanSubmitOgcd
-            && ctx.Healing.Ogcd(ctx.Frame, ctx.Allies, ctx.Heal, ctx.DelayCaress, ctx.Timeline, ctx.TimelineNowMs) is not null)
+        var weave = ctx.Frame.ExecutionWindow.CanSubmitOgcd
+            ? ctx.Healing.Ogcd(ctx.Frame, ctx.Allies, ctx.Heal, ctx.DelayCaress, ctx.Timeline, ctx.TimelineNowMs)
+            : null;
+        // 两个通道同时开放时，不能因为天赐或神名可用而让群疗 GCD 让位。
+        if (groupFirst && ctx.Allies.LowestWithoutLivingDead is { Hp: <= WhiteMageHealing.SingleGcdHp }
+            && (weave is null || weave.Value.Intent.ActionKey == Benediction.Key || weave.Value.Intent.ActionKey == Tetra.Key))
+        {
+            if (WhiteMageHealing.GroupGcd(ctx.Frame, ctx.Allies, ctx.Lilies) is { } group)
+            {
+                matchedRuleId = "whm.gcd.group-first";
+                return group;
+            }
+
+            // GCD 已转好但仅满足群体能力技的血线时，也先处理多人掉血。
+            if (CanSubmitIdleOgcd(in ctx)
+                && ctx.Allies.HurtNearPlayer(AssizeRadius, WhiteMageHealing.GroupAbilityHp) >= WhiteMageHealing.GroupSize
+                && IdleHealOgcd(in ctx) is { Outcome: ResolverOutcome.Execute } idle
+                && (idle.Intent.ActionKey == Assize.Key || idle.Intent.ActionKey == Caress.Key
+                    || idle.Intent.ActionKey == Asylum.Key || idle.Intent.ActionKey == Bell.Key))
+            {
+                matchedRuleId = IdleHealRuleId;
+                return idle;
+            }
+        }
+        if (weave is not null)
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
