@@ -63,15 +63,17 @@ public sealed class WhiteMageCombatRunTests
         Assert.Null(world.CurrentTargetObjectId);
     }
 
-    [Fact]
-    public void EmergencyLilyHealsOnlyInReachAndDoesNotChangeHostileTarget()
+    [Theory]
+    [InlineData(25, 140u)]
+    [InlineData(26, 16531u)]
+    public void EmergencyHealingOnlyInReachDoesNotChangeHostileTarget(byte hp, uint expected)
     {
-        var near = Ally(FirstAlly, 2, 25, 13);
+        var near = Ally(FirstAlly, 2, hp, 13);
         var far = Ally(FirstAlly + 1, 3, 1, 40);
         var world = World(60, near, far);
         world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 1000) });
         var run = Run(world, 1200);
-        Assert.Contains(run, a => a.ActualId == 16531u && a.TargetObjectId == near.ObjectId);
+        Assert.Equal(expected, run.First(a => a.TargetObjectId == near.ObjectId).ActualId);
         Assert.DoesNotContain(run, a => a.TargetObjectId == far.ObjectId);
         Assert.Equal(Enemy, world.CurrentTargetObjectId);
     }
@@ -953,7 +955,7 @@ public sealed class WhiteMageCombatRunTests
             var result = rotation.Resolve(frame, gcd, combat.Snapshot.Epoch);
             Assert.Equal(spend, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey == WhiteMageActions.Rapture.Key);
             return true;
-        }, movingLily: false);
+        }, movingLily: false, buildBloodLily: false);
     }
 
     [Theory]
@@ -979,7 +981,7 @@ public sealed class WhiteMageCombatRunTests
             Assert.Equal(expected, result.Intent.ActionKey.Value);
             Assert.Equal(ActionTarget.ForObjectId(expected == "stone" ? Enemy : ally.ObjectId), result.Intent.Target);
             return true;
-        });
+        }, buildBloodLily: false);
     }
 
     [Theory]
@@ -998,6 +1000,80 @@ public sealed class WhiteMageCombatRunTests
             frame = frame with { Player = frame.Player with { Level = level } };
             var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
             Assert.Equal(expected, rotation.Resolve(frame, gcd, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+            return true;
+        }, buildBloodLily: false);
+    }
+
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(51, false)]
+    [InlineData(55, false)]
+    public void MovingRegenFallbackStopsAboveFiftyPercent(byte hp, bool expected)
+    {
+        var ally = Ally(FirstAlly, 2, hp, 4);
+        InRotation(World(100, ally), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, true, [ally],
+                [Hostile(Enemy, 3).Snapshot], [], new WhiteMageGauge(0, 0, 15_000), true, false);
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var result = rotation.Resolve(frame, gcd, combat.Snapshot.Epoch);
+            Assert.Equal(expected, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey == WhiteMageActions.Regen.Key);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void CastRestrictionsUseMovingLilyEvenWhenStationary(bool hold, bool enabled)
+    {
+        InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, false, [],
+                [Hostile(Enemy, 3).Snapshot], [new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, 1, 20_000, 1)],
+                new WhiteMageGauge(1, 0, 15_000), true, false);
+            frame = hold ? frame with { HoldCasts = true }
+                : frame with { WorldHints = frame.WorldHints with { MaxCastTimeMs = 0 } };
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var result = rotation.Resolve(frame, gcd, combat.Snapshot.Epoch);
+            Assert.Equal(enabled, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey == WhiteMageActions.Rapture.Key);
+            return true;
+        }, movingLily: enabled, buildBloodLily: !enabled);
+    }
+
+    [Theory]
+    [InlineData(55)]
+    [InlineData(56)]
+    public void EsunaPrecedesRegularGroupHealingAtEitherSideOfSupportThreshold(byte hp)
+    {
+        var allies = new[] { Ally(FirstAlly, 2, hp, 4), Ally(FirstAlly + 1, 3, 60, 5), Ally(FirstAlly + 2, 4, 60, 6) };
+        InRotation(World(100, allies), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, false, allies,
+                [Hostile(Enemy, 3).Snapshot], [new StatusSnapshot(FirstAlly, 999, Enemy, 15_000, 1) { CanDispel = true }],
+                new WhiteMageGauge(1, 0, 15_000), true, false);
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            Assert.Equal("esuna", rotation.Resolve(frame, gcd, combat.Snapshot.Epoch).Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void CriticalBenedictionPrecedesGroupAbilitiesAndCastTimeHealing()
+    {
+        var allies = new[] { Ally(FirstAlly, 2, 14, 4), Ally(FirstAlly + 1, 3, 60, 5), Ally(FirstAlly + 2, 4, 60, 6) };
+        InRotation(World(100, allies), mitigate: true, heal: true, (_, combat, rotation) =>
+        {
+            var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, false, allies,
+                [Hostile(Enemy, 3).Snapshot], [], new WhiteMageGauge(0, 0, 15_000), true, true);
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(frame, gcd, combat.Snapshot.Epoch).Outcome);
+            var rescue = rotation.Resolve(frame, ogcd, combat.Snapshot.Epoch);
+            Assert.Equal("benediction", rescue.Intent.ActionKey.Value);
+            Assert.Equal(ActionTarget.ForObjectId(FirstAlly), rescue.Intent.Target);
             return true;
         });
     }
@@ -1068,7 +1144,7 @@ public sealed class WhiteMageCombatRunTests
     public void MultipleInjuredAlliesReceiveGroupHealingBeforeSingleTargetHealing()
     {
         var moderate = Ally(FirstAlly, 2, 48, 4);
-        var critical = Ally(FirstAlly + 1, 3, 22, 5);
+        var critical = Ally(FirstAlly + 1, 3, 28, 5);
         var injured = Ally(FirstAlly + 2, 4, 32, 6);
         var world = World(100, moderate, critical, injured);
         world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 10_000) });
@@ -1082,11 +1158,11 @@ public sealed class WhiteMageCombatRunTests
     [Theory]
     [InlineData(true, true, "assize")]
     [InlineData(true, false, "afflatus-rapture")]
-    [InlineData(false, true, "benediction")]
+    [InlineData(false, true, "tetragrammaton")]
     [InlineData(false, false, "afflatus-solace")]
     public void GroupPriorityIsCombatOnlyForBothHealingLanes(bool combatActive, bool ability, string expected)
     {
-        var allies = new[] { Ally(FirstAlly, 2, 14, 4), Ally(FirstAlly + 1, 3, 55, 5), Ally(FirstAlly + 2, 4, 60, 6) };
+        var allies = new[] { Ally(FirstAlly, 2, 30, 4), Ally(FirstAlly + 1, 3, 55, 5), Ally(FirstAlly + 2, 4, 60, 6) };
         InRotation(World(100, allies), mitigate: false, heal: true, (_, combat, rotation) =>
         {
             var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, false, allies,
@@ -1102,24 +1178,27 @@ public sealed class WhiteMageCombatRunTests
     }
 
     [Theory]
-    [InlineData(75, false, "assize")]
-    [InlineData(60, true, "afflatus-rapture")]
-    public void GroupHealingWinsAcrossLanes(byte hp, bool weaveOpen, string expected)
+    [InlineData(14, 60, 0, false, "benediction")]
+    [InlineData(25, 60, 1, false, "benediction")]
+    [InlineData(26, 60, 1, true, "afflatus-rapture")]
+    [InlineData(40, 75, 1, false, "stone")]
+    public void OnlyEmergencyBenedictionDelaysReadyGcd(byte lowest, byte hp, byte lilies, bool weaveOpen, string expected)
     {
-        var allies = new[] { Ally(FirstAlly, 2, 14, 4), Ally(FirstAlly + 1, 3, hp, 5), Ally(FirstAlly + 2, 4, hp, 6) };
+        var allies = new[] { Ally(FirstAlly, 2, lowest, 4), Ally(FirstAlly + 1, 3, hp, 5), Ally(FirstAlly + 2, 4, hp, 6) };
         InRotation(World(100, allies), mitigate: false, heal: true, (_, combat, rotation) =>
         {
             var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, false, allies,
-                [Hostile(Enemy, 3).Snapshot], [], new WhiteMageGauge(1, 0, 15_000), true, weaveOpen,
+                [Hostile(Enemy, 3).Snapshot], [new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, 1, 20_000, 1)],
+                new WhiteMageGauge(lilies, 0, 15_000), true, weaveOpen,
                 weaveOpen ? new() { ["assize"] = 10_000, ["asylum"] = 10_000 } : null);
             frame = frame with { ExecutionWindow = frame.ExecutionWindow with { OgcdQueueOpen = true } };
             var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
             var result = rotation.Resolve(frame, gcd, combat.Snapshot.Epoch);
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(expected, result.Intent.ActionKey.Value);
-            Assert.Equal(!weaveOpen, result.Intent.AllowIdleOgcd);
+            Assert.Equal(expected == "benediction", result.Intent.AllowIdleOgcd);
             return true;
-        });
+        }, buildBloodLily: false);
     }
 
     [Fact]
@@ -1433,7 +1512,7 @@ public sealed class WhiteMageCombatRunTests
             Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.dungeon");
             Assert.True(ui.ContractSettings["moving_lily"].Bool);
-            Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
+            Assert.True(ui.ContractSettings["build_blood_lily"].Bool);
 
             Assert.True(ui.ApplyPreset("preset.high_end"));
             ui.PublishFrame();
@@ -2093,7 +2172,7 @@ public sealed class WhiteMageCombatRunTests
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, bool mitigate = false, bool heal = true,
         int? lucidThreshold = null, bool burstEnabled = true, bool aoeEnabled = true, ICombatTimeline? timeline = null,
-        bool movingLily = true, bool buildBloodLily = false) =>
+        bool movingLily = true, bool buildBloodLily = true) =>
         InRotation(world, mitigate, heal, (host, combat, _) =>
         {
             App.Resolve<Configuration>().CombatRoutine.LucidDreamingMpThresholdPercent = lucidThreshold;
@@ -2137,7 +2216,7 @@ public sealed class WhiteMageCombatRunTests
 
     private static T InRotation<T>(SimulatedCombatWorld world, bool mitigate, bool heal,
         Func<MockDalamudHost, ICombatRoutineService, IRotationCallbackHost, T> run, ICombatTimeline? timeline = null,
-        bool movingLily = true, bool buildBloodLily = false)
+        bool movingLily = true, bool buildBloodLily = true)
     {
         using var directory = new TemporaryDirectory();
         var host = new MockDalamudHost(world, directory.Path);
@@ -2177,8 +2256,8 @@ public sealed class WhiteMageCombatRunTests
                 Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
             if (!movingLily)
                 Assert.True(ui.SetControl("moving_lily", SettingValue.FromBool(false)));
-            if (buildBloodLily)
-                Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(true)));
+            if (!buildBloodLily)
+                Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(false)));
             ui.PublishFrame();
             host.MockFramework.TriggerFrame();
             return run(host, combat, Assert.IsType<LoadedRotation>(manager.Snapshot.CurrentRotation).Rotation);

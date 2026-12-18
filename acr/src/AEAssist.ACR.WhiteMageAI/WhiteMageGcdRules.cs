@@ -1,7 +1,6 @@
 using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.WhiteMage.WhiteMageActions;
-using static AEAssist4.Jobs.WhiteMage.WhiteMageJobFacts;
 
 namespace AEAssist.ACR.WhiteMageAI;
 
@@ -31,11 +30,17 @@ internal static class WhiteMageGcdRules
 
     public static ResolverResult Evaluate(in WhiteMageContext ctx, out string? matchedRuleId)
     {
-        // 战斗中群疗优先于常规单体急救，死而不僵仍单独处理。
-        var groupFirst = ctx.Heal && ctx.Frame.Encounter.InCombat == true && ctx.Allies.WalkingDead is null;
-        if (ctx.Heal
-            && ctx.Allies.WalkingDead is null
-            && (groupFirst || ctx.Allies.LowestWithoutLivingDead is not { Hp: <= WhiteMageHealing.CriticalHp })
+        // 空闲时只为濒死急救提前交天赐，不为普通群体能力技推迟已就绪的 GCD。
+        if (ctx.Heal && ctx.Frame.Encounter.InCombat == true && CanSubmitIdleOgcd(in ctx)
+            && WhiteMageHealing.EmergencyBenediction(ctx.Frame, ctx.Allies) is { } rescue)
+        {
+            matchedRuleId = "whm.gcd.idle-benediction";
+            return ResolverResult.Execute(rescue.Intent with { AllowIdleOgcd = true });
+        }
+
+        var canPrioritizeGroup = ctx.Heal && ctx.Allies.WalkingDead is null
+            && ctx.Allies.LowestWithoutLivingDead is not { Hp: <= WhiteMageHealing.CriticalHp };
+        if (canPrioritizeGroup
             && ctx.Healing.StackPlenary.GroupHeal(ctx.Frame, ctx.Allies) is { Outcome: not ResolverOutcome.NoDecision } groupHeal)
         {
             matchedRuleId = PlenaryHealRuleId;
@@ -45,26 +50,18 @@ internal static class WhiteMageGcdRules
         var weave = ctx.Frame.ExecutionWindow.CanSubmitOgcd
             ? ctx.Healing.Ogcd(ctx.Frame, ctx.Allies, ctx.Heal, ctx.DelayCaress, ctx.Timeline, ctx.TimelineNowMs)
             : null;
-        // 两个通道同时开放时，不能因为天赐或神名可用而让群疗 GCD 让位。
-        if (groupFirst && ctx.Allies.LowestWithoutLivingDead is { Hp: <= WhiteMageHealing.SingleGcdHp }
-            && (weave is null || weave.Value.Intent.ActionKey == Benediction.Key || weave.Value.Intent.ActionKey == Tetra.Key))
+        // 仅在神名与群疗实际竞争时跨通道裁决，康复仍先于常规群疗。
+        if (canPrioritizeGroup && ctx.Frame.Encounter.InCombat == true
+            && weave is { } candidate && candidate.Intent.ActionKey == Tetra.Key
+            && WhiteMageHealing.GroupGcd(ctx.Frame, ctx.Allies, ctx.Lilies) is { } group)
         {
-            if (WhiteMageHealing.GroupGcd(ctx.Frame, ctx.Allies, ctx.Lilies) is { } group)
+            if (Cleanse(in ctx) is { Outcome: ResolverOutcome.Execute } cleanse)
             {
-                matchedRuleId = "whm.gcd.group-first";
-                return group;
+                matchedRuleId = "whm.gcd.esuna";
+                return cleanse;
             }
-
-            // GCD 已转好但仅满足群体能力技的血线时，也先处理多人掉血。
-            if (CanSubmitIdleOgcd(in ctx)
-                && ctx.Allies.HurtNearPlayer(AssizeRadius, WhiteMageHealing.GroupAbilityHp) >= WhiteMageHealing.GroupSize
-                && IdleHealOgcd(in ctx) is { Outcome: ResolverOutcome.Execute } idle
-                && (idle.Intent.ActionKey == Assize.Key || idle.Intent.ActionKey == Caress.Key
-                    || idle.Intent.ActionKey == Asylum.Key || idle.Intent.ActionKey == Bell.Key))
-            {
-                matchedRuleId = IdleHealRuleId;
-                return idle;
-            }
+            matchedRuleId = "whm.gcd.group-first";
+            return group;
         }
         if (weave is not null)
         {

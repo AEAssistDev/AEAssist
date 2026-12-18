@@ -16,9 +16,9 @@ internal sealed class WhiteMageHealing
     private const int CureIIWithoutLilyHp = 50;
     private const int SolaceHp = 35;
     private const int CriticalGroupHp = 45;
-    internal const int SingleGcdHp = 55;
+    private const int SingleSupportHp = 55;
     private const int GroupGcdHp = 65;
-    internal const int GroupAbilityHp = 80;
+    private const int GroupAbilityHp = 80;
     internal const int GroupSize = 3;
     private const long BellExpiringMs = 2_500;
     private const byte CaressLevel = 100;
@@ -73,13 +73,17 @@ internal sealed class WhiteMageHealing
         var lowest = party.LowestWithoutLivingDead;
         if (lowest is { Hp: <= EmergencyGcdHp } emergency
             && Single(frame, emergency, hasLily) is { } emergencyHeal)
+        {
+            if (frame.Encounter.InCombat == true && emergency.Hp > CriticalHp)
+                return GroupGcd(frame, party, gauge) ?? emergencyHeal;
             return emergencyHeal;
+        }
         if (emergencyOnly)
             return null;
 
         if (GroupGcd(frame, party, gauge) is { } group)
             return group;
-        if (lowest is { Hp: <= SingleGcdHp } single)
+        if (lowest is { Hp: <= CureIIWithoutLilyHp } single)
             return Single(frame, single, hasLily);
         return null;
     }
@@ -96,7 +100,7 @@ internal sealed class WhiteMageHealing
             || HasStatus(frame, self, MedicaIIIStatus)
             || HasStatus(frame, self, BellStatus)
             || PendingEffectQuery.IsActionOnDebounce(frame, Bell.Key, 1_500);
-        var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowest is { Hp: <= SingleGcdHp };
+        var heavyGroupHurt = party.HurtNearPlayer(GroupHealRadius, CriticalGroupHp) >= GroupSize || lowest is { Hp: <= SingleSupportHp };
 
         if (party.HurtNearPlayer(GroupHealRadius, GroupGcdHp) >= GroupSize)
         {
@@ -135,6 +139,8 @@ internal sealed class WhiteMageHealing
         if (!heal && !mitigate)
             return null;
 
+        if (heal && EmergencyBenediction(frame, party) is { } benediction)
+            return benediction;
         if (mitigate && !delayCaress && AwaitingCaress(frame) && CanCastCaress(frame))
             return IntentBuild.Ogcd(Caress.Key, target: ActionTarget.Self);
 
@@ -147,8 +153,6 @@ internal sealed class WhiteMageHealing
         {
             if (party.WalkingDead is { } walkingDead)
             {
-                if (Ready(frame, Benediction) && !IsBenedictionPendingOn(frame, walkingDead.Id))
-                    return IntentBuild.Ogcd(Benediction.Key, target: walkingDead.Target(frame));
                 if (Ready(frame, Tetra) && !IsBenedictionPendingOn(frame, walkingDead.Id))
                     return IntentBuild.Ogcd(Tetra.Key, target: walkingDead.Target(frame));
             }
@@ -221,7 +225,7 @@ internal sealed class WhiteMageHealing
                 return IntentBuild.Ogcd(Benison.Key, target: tbTarget);
         }
 
-        if (mitigate && party.LowestWithoutLivingDead is { Role: JobRole.Tank, Hp: <= SingleGcdHp } tank)
+        if (mitigate && party.LowestWithoutLivingDead is { Role: JobRole.Tank, Hp: <= SingleSupportHp } tank)
         {
             if (Ready(frame, Aquaveil) && !HasStatus(frame, tank.Id, AquaveilStatus))
                 return IntentBuild.Ogcd(Aquaveil.Key, target: tank.Target(frame));
@@ -233,12 +237,19 @@ internal sealed class WhiteMageHealing
         return null;
     }
 
+    internal static ResolverResult? EmergencyBenediction(ICombatFrame frame, HealerPartySnapshot party)
+    {
+        var target = party.WalkingDead ?? party.LowestWithoutLivingDead;
+        if (target is not { } ally || (party.WalkingDead is null && ally.Hp > CriticalHp)
+            || !Ready(frame, Benediction) || IsBenedictionPendingOn(frame, ally.Id))
+            return null;
+        return IntentBuild.Ogcd(Benediction.Key, target: ally.Target(frame));
+    }
+
     private static ResolverResult? SingleOgcd(ICombatFrame frame, HealerPartySnapshot party)
     {
-        if (party.LowestWithoutLivingDead is not { Hp: <= SingleGcdHp } ally || IsBenedictionPendingOn(frame, ally.Id))
+        if (party.LowestWithoutLivingDead is not { Hp: <= SingleSupportHp } ally || IsBenedictionPendingOn(frame, ally.Id))
             return null;
-        if (ally.Hp <= CriticalHp && Ready(frame, Benediction))
-            return IntentBuild.Ogcd(Benediction.Key, target: ally.Target(frame));
         return Ready(frame, Tetra) ? IntentBuild.Ogcd(Tetra.Key, target: ally.Target(frame)) : null;
     }
 
@@ -315,7 +326,7 @@ internal sealed class WhiteMageHealing
 
         if (party.HurtNearPlayer(BellRadius, GroupAbilityHp) < GroupSize
             && party.WalkingDead is null
-            && party.LowestWithoutLivingDead is not { Hp: <= SingleGcdHp })
+            && party.LowestWithoutLivingDead is not { Hp: <= SingleSupportHp })
             return null;
 
         if (ActionReadyQuery.TryReadyResolved(FrameQuery.Action(frame, Bell.Key), Bell, frame.AoeDisabled, out var resolved)

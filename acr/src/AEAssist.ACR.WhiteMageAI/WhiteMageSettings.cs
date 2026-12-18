@@ -72,7 +72,7 @@ internal static class WhiteMageSettings
                 BuildBloodLily,
                 "ai.whm.build_blood_lily", // 主动攒红花
                 "ai.whm.short.build_blood_lily", // 主动攒红花
-                defaultValue: false,
+                defaultValue: true,
                 sectionKey: "ai.whm.section.healing", // 治疗与驱散
                 descriptionKey: "ai.whm.build_blood_lily_hint", // 抬血压力小时开始
                 includeInOverlay: true)

@@ -55,9 +55,9 @@ internal sealed class WhiteMagePolicy
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
         var esuna = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Esuna, true);
-        var spendLily = frame.Player.IsMoving == true
+        var spendLily = FrameQuery.CannotHardcast(frame)
             ? SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.MovingLily, true)
-            : SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.BuildBloodLily, false);
+            : SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.BuildBloodLily, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DungeonSaveBurst, true);
         var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
         var lilies = frame.JobGauge?.WhiteMage;
