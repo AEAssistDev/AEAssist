@@ -11,7 +11,7 @@ internal static class DancerGcdRules
 {
     private const long UrgentProcMs = 4_500;
     private const long ComboUrgentMs = 4_500;
-    private const long StandardDanceDurationMs = BaseGcdMs + StandardStepsRequired * StepGcdMs + FinishGcdMs;
+    private const long StandardDanceDurationMs = DanceStartGcdMs + StandardStepsRequired * StepGcdMs + FinishGcdMs;
     private const long LastDanceHoldBeforeTechMs = 9_000;
     private const double TechnicalAlignGcdFraction = 0.6;
     private const byte EspritSpendOutsideBurst = 80;
@@ -302,13 +302,7 @@ internal static class DancerGcdRules
         }
         else
         {
-            if (!CanPlanStandardStep(in ctx, start))
-                return ResolverResult.NoDecision;
-            // 大舞后的百花即将赋予结束动作，先用常规爆发技腾出穿插窗口。
-            if (ctx.Level >= FinishingMoveLevel && Remaining(ctx.Frame, TechnicalFinishStatus) > nextGcd
-                && !ctx.Frame.BurstDisabled && !ctx.TimelineBurstHold && ctx.FightRemainingMs > 8_000
-                && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Flourish.Key, TransitionGraceMs)
-                && Ready(ctx.Frame, Flourish))
+            if (!CanPlanStandardStep(in ctx, start) || ShouldWeaveFlourishBeforeStep(in ctx, start))
                 return ResolverResult.NoDecision;
             if (CanStartStandardStep(ctx.Frame, ctx.Forecast))
                 return SelfGcd(StandardStep);
@@ -319,6 +313,21 @@ internal static class DancerGcdRules
             return ResolverResult.NoDecision;
         var urgent = PriorityChain.Evaluate<DancerGcdContext>(UrgentProcAndComboRules, in ctx, out _);
         return urgent.Outcome == ResolverOutcome.NoDecision ? ResolverResult.StopLane : urgent;
+    }
+
+    // 起舞后不能穿插百花。若它最迟在第一步时转好，优先用常规爆发战技留出穿插机会。
+    private static bool ShouldWeaveFlourishBeforeStep(in DancerGcdContext ctx, long start)
+    {
+        if (ctx.Level < FinishingMoveLevel || Remaining(ctx.Frame, TechnicalFinishStatus) <= start
+            || ctx.Frame.BurstDisabled || ctx.TimelineBurstHold || ctx.FightRemainingMs <= 8_000
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Flourish.Key, TransitionGraceMs))
+            return false;
+
+        var state = FrameQuery.Action(ctx.Frame, Flourish.Key);
+        return Ready(ctx.Frame, Flourish)
+            || (state is { CooldownRemainingMs: > 0 }
+                && ActionReadyQuery.TryReadyByResolved(state, Flourish, start + DanceStartGcdMs,
+                    ctx.Frame.AoeDisabled, out var resolved) && resolved == FlourishId);
     }
 
     // 满级爆发期核心循环：拂晓舞 -> 提拉纳（防灵光溢出） -> 流星舞 -> 结束动作 -> 剑舞 -> 落幕舞

@@ -275,13 +275,13 @@ public sealed class DancerCombatRunTests
     [InlineData(1_500, 0, 601, true, "tillana")]
     [InlineData(null, 0, 1_000, false, null)]
     [InlineData(2_500, 0, 0, true, "finishing-move")]
-    [InlineData(2_500, 0, 0, false, "standard-step", 6_000)]
-    [InlineData(2_500, 0, 0, false, "cascade", 5_999)]
-    [InlineData(2_500, 400, 0, false, "cascade", 6_399)]
+    [InlineData(2_500, 0, 0, false, "standard-step", 5_000)]
+    [InlineData(2_500, 0, 0, false, "cascade", 4_999)]
+    [InlineData(2_500, 400, 0, false, "cascade", 5_399)]
     [InlineData(2_500, 0, 800, true, "tillana", 3_299)]
     [InlineData(2_500, 0, 800, true, null, 3_300)]
-    [InlineData(2_500, 0, 1_000, false, null, 7_000)]
-    [InlineData(2_500, 0, 1_000, false, "cascade", 6_999)]
+    [InlineData(2_500, 0, 1_000, false, null, 6_000)]
+    [InlineData(2_500, 0, 1_000, false, "cascade", 5_999)]
     [InlineData(2_500, 0, 800, false, "cascade", 60_000, 4_000)]
     [InlineData(2_500, 0, 800, true, "tillana", 60_000, 2_000)]
     [InlineData(2_500, 0, 800, false, "cascade", 60_000, 60_000, true)]
@@ -351,7 +351,7 @@ public sealed class DancerCombatRunTests
     public void StandardStepCanCompleteBothStepsWithoutDelayingTechnicalStep()
     {
         var world = World();
-        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - 6_100);
+        world.PutOnRecast(TechnicalStepId, DancerJobFacts.TechnicalStepRecastMs - 5_100);
         world.PutOnRecast(FlourishId, 20_000);
         world.PutOnRecast(DevilmentId, 60_000);
 
@@ -359,7 +359,7 @@ public sealed class DancerCombatRunTests
 
         var dances = world.UseLog.Where(a => a.ActionId is StandardStepId or DoubleStandardFinishId or TechnicalStepId).ToArray();
         Assert.Equal(new[] { StandardStepId, DoubleStandardFinishId, TechnicalStepId }, dances.Select(a => a.ActionId));
-        Assert.Equal(6_100, dances[^1].AtMs);
+        Assert.Equal(5_100, dances[^1].AtMs);
     }
 
     [Fact]
@@ -454,6 +454,84 @@ public sealed class DancerCombatRunTests
 
         Assert.Equal(new[] { LastDanceId, FinishingMoveId, LastDanceId },
             world.UseLog.Select(x => x.ActionId).Where(id => id is LastDanceId or FinishingMoveId));
+    }
+
+    [Theory]
+    [InlineData(1_500, TillanaId)]
+    [InlineData(1_501, StandardStepId)]
+    public void BurstLeavesAWeaveForFlourishOnlyWhenDueByTheFirstDanceStep(int flourishRemaining, uint expectedFirst)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        world.PutOnRecast(DevilmentId, 10_000);
+        // 首次框架更新在 100ms，入参是该帧百花剩余的复唱。
+        world.PutOnRecast(FlourishId, DancerJobFacts.FlourishRecastMs - flourishRemaining - 100);
+        world.SetStatuses([
+            new(player, TechnicalFinishStatus, player, 18_000, 1),
+            new(player, DancerJobFacts.FlourishingFinishStatus, player, 27_000, 1)
+        ]);
+
+        var run = Run(world, 6_000);
+        Assert.Equal(expectedFirst, run.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        if (expectedFirst == TillanaId)
+        {
+            var actions = world.UseLog.Select(a => a.ActionId).Where(id => id is TillanaId or FlourishId or FinishingMoveId);
+            Assert.Equal(new[] { TillanaId, FlourishId, FinishingMoveId }, actions);
+        }
+    }
+
+    [Theory]
+    [InlineData(TillanaId, 960, false, "flourish")]
+    [InlineData(TillanaId, 960, true, "fan-dance-iii")]
+    [InlineData(TechnicalStepId, 960, false, null)]
+    [InlineData(TechnicalStepId, 4_500, false, null)]
+    [InlineData(TechnicalStepId, 4_501, false, "flourish")]
+    public void FlourishHoldsForTechnicalStepButNotItsTillanaReplacement(
+        uint resolvedId, int cooldownMs, bool fanReady, string? expected)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(DevilmentId, 10_000);
+        if (resolvedId == TillanaId)
+        {
+            // 大舞已结束，按钮显示提拉纳的公共冷却，百花已就绪。
+            world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(0, 2, 0, false, 0) });
+            var statuses = new List<StatusSnapshot>
+            {
+                new(player, TechnicalFinishStatus, player, 17_000, 1),
+                new(player, DancerJobFacts.FlourishingFinishStatus, player, 27_000, 1)
+            };
+            if (fanReady)
+                statuses.Add(new(player, DancerJobFacts.ThreefoldFanDanceStatus, player, 20_000, 1));
+            world.SetStatuses([.. statuses]);
+        }
+
+        var frozen = LoadFrozenDancerRotation();
+        var ogcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var states = frame.ActionStates.ToArray();
+            var tech = Array.FindIndex(states, s => s.ActionKey == DancerActions.TechnicalStep.Key);
+            states[tech] = states[tech] with
+            {
+                ResolvedId = resolvedId, IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = cooldownMs
+            };
+            var result = ogcd(frame with
+            {
+                ActionStates = states, ExecutionWindow = OpenDancerWindow() with { GcdRemainingMs = 960 }
+            }, new ResolverContext(1, default));
+            if (expected is null)
+                Assert.NotEqual(DancerActions.Flourish.Key, result.Intent.ActionKey);
+            else
+            {
+                Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+                Assert.Equal(expected, result.Intent.ActionKey.Value);
+            }
+        }));
     }
 
     [Fact]
@@ -1742,18 +1820,20 @@ public sealed class DancerCombatRunTests
     [Fact]
     public void TimelineDancePrepLeadStartsTechnicalStepEarlyAndHoldsFarBurstWindows()
     {
-        // 1. 距爆发窗 <= 6.5s 时提前起跳技巧舞步，避免无谓填充延后技巧舞步结束。
+        // 1. 起舞后 1.5s 出第一步，四步各 1s，归入 5.5s 的提前量。
         var nearWindow = new StaticCombatTimeline(new TimelineSchedule(
-            120_000, [], [], [], [new TimelineBurstWindow(4_200, 29_900, TimelineBurstMode.Allowed)]));
-        var nearRun = Run(World(100), 2_000, timeline: nearWindow);
+            120_000, [], [], [], [new TimelineBurstWindow(5_600, 29_900, TimelineBurstMode.Allowed)]));
+        var world = World();
+        var nearRun = Run(world, 6_000, timeline: nearWindow);
         Assert.Equal(TechnicalStepId, nearRun.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        Assert.Equal(5_600, world.UseLog.Single(a => a.ActionId == QuadrupleTechnicalFinishId).AtMs);
 
-        // 2. 距爆发窗 > 6.5s 时继续保留技巧舞步，直到进入 6.5s 预跳窗口后再起跳。
+        // 2. 距爆发窗超过 5.5s 时继续保留技巧舞步。
         var farWindow = new StaticCombatTimeline(new TimelineSchedule(
             120_000, [], [], [], [new TimelineBurstWindow(15_000, 35_000, TimelineBurstMode.Allowed)]));
         var farRun = Run(World(100), 12_000, timeline: farWindow);
         var techCast = Assert.Single(farRun, a => a.ActualId == TechnicalStepId);
-        Assert.InRange(techCast.SubmittedAtMs, 8_500, 12_000);
+        Assert.InRange(techCast.SubmittedAtMs, 9_500, 12_000);
     }
 
     [Fact]

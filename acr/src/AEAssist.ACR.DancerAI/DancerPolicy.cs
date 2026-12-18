@@ -11,7 +11,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     internal const long FightEndDumpMs = 12_000;
     internal const long DowntimeDumpMs = 5_000;
     internal const long DowntimeDanceHoldMs = 14_000;
-    internal const long TechnicalDancePrepLeadMs = 6_500;
+    internal const long TechnicalDancePrepLeadMs = DanceStartGcdMs + TechnicalStepsRequired * StepGcdMs;
     internal const long ImprovisedFinishBeforeExpireMs = 1_800;
     internal const long TransitionGraceMs = 1_500;
     internal const long FeatherDebounceMs = 1_200;
@@ -724,8 +724,10 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         return Math.Max(rawTechCd, _timeline.NextAllowedBurstInMs(nowMs) - TechnicalDancePrepLeadMs);
     }
 
+    // 技巧舞步变为提拉纳或舞步收尾时，按钮上的公共冷却不能作为下次大舞的复唱。
     internal static long TechnicalCooldown(ICombatFrame frame) =>
-        FrameQuery.Action(frame, TechnicalStep.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }
+        FrameQuery.Action(frame, TechnicalStep.Key) is
+            { IsUnlocked: true, ResolvedId: TechnicalStepId, CooldownRemainingMs: >= 0 and { } ms }
             ? ms
             : TechnicalStepRecastMs;
 
