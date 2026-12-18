@@ -475,7 +475,8 @@ public sealed class CombatScheduler
             closed,
             prePullOpenMs)
         {
-            PullWindowOpen = pullWindowOpen
+            PullWindowOpen = pullWindowOpen,
+            ServerAckPending = serverAckPending
         };
     }
 
