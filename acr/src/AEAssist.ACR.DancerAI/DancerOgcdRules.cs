@@ -10,6 +10,9 @@ namespace AEAssist.ACR.DancerAI;
 internal static class DancerOgcdRules
 {
     private const long UrgentProcMs = 4_500;
+    private const long MaxBurstWeaveWaitMs = 100;
+    private const long HoldFeathersBeforeFlourishMs = 1_000;
+    private const long ClearFanDanceBeforeFlourishMs = 5_000;
     private const long ImprovisationDoubleWeaveGcdMs = 1_300;
 
     private static readonly PriorityRule<DancerOgcdContext>[] ChannelGuardRules =
@@ -21,6 +24,7 @@ internal static class DancerOgcdRules
     private static readonly PriorityRule<DancerOgcdContext>[] TechnicalAndDevilmentRules =
     [
         new("dnc.ogcd.devilment", DevilmentRule),
+        new("dnc.ogcd.reserve-finish-devilment", ReserveFinishDevilment),
         new("dnc.ogcd.potion", BurstPotionRule),
     ];
 
@@ -28,6 +32,7 @@ internal static class DancerOgcdRules
     [
         new("dnc.ogcd.flourish", FlourishRule),
         new("dnc.ogcd.urgent-fan-dance-iv", UrgentFanDanceIvRule),
+        new("dnc.ogcd.reserve-burst-weave", ReserveBurstWeave),
         new("dnc.ogcd.fan-dance-iii", FanDanceIiiRule),
         new("dnc.ogcd.overcap-feather", OvercapFeatherRule),
         new("dnc.ogcd.fan-dance-iv", FanDanceIvRule),
@@ -86,20 +91,56 @@ internal static class DancerOgcdRules
                 IntentBuild.Ogcd(ClosedPosition.Key, target: ActionTarget.ForObjectId(partnerId)).Intent with { AllowIdleOgcd = true })
             : ResolverResult.NoDecision;
 
-    // 2. 进攻之探戈：70 级以上严格绑定在技巧舞步结束后的爆发窗内使用
-    private static ResolverResult DevilmentRule(in DancerOgcdContext ctx)
-    {
-        if (ctx.Frame.BurstDisabled || ctx.DowntimeBurstHold || ctx.TimelineBurstHold || ctx.SaveDying
-            || ctx.FightRemainingMs <= 10_000
-            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Devilment.Key, TransitionGraceMs)
-            || !Ready(ctx.Frame, Devilment))
-        {
-            return ResolverResult.NoDecision;
-        }
+    // 预留与实际出手共用爆发、时间轴、停手和在途判断。
+    private static bool CanPlanDevilment(in DancerOgcdContext ctx) =>
+        ctx.Level >= DevilmentLevel && !ctx.Frame.BurstDisabled && !ctx.DowntimeBurstHold
+        && !ctx.TimelineBurstHold && !ctx.SaveDying && ctx.FightRemainingMs > 10_000
+        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Devilment.Key, TransitionGraceMs)
+        && (ctx.Level < TechnicalStepLevel || ctx.Frame.AoeDisabled || ctx.TechBuffLeft > 0 || ctx.RawTechCd > 95_000);
 
-        var canDevilment = ctx.Level < TechnicalStepLevel || ctx.Frame.AoeDisabled || ctx.TechBuffLeft > 0 || ctx.RawTechCd > 95_000;
-        return canDevilment ? SelfOgcd(Devilment) : ResolverResult.NoDecision;
+    private static bool CanPlanFlourish(in DancerOgcdContext ctx) =>
+        ctx.Level >= FlourishLevel && !ctx.Frame.BurstDisabled && !ctx.DowntimeImminent
+        && !ctx.TimelineBurstHold && !ctx.SaveDying && ctx.FightRemainingMs > 8_000 && !ctx.TechReadySoon
+        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Flourish.Key, TransitionGraceMs);
+
+    private static bool DueWithin(in DancerOgcdContext ctx, in ActionCatalogEntry action, long ms)
+    {
+        var state = FrameQuery.Action(ctx.Frame, action.Key);
+        return state is { CooldownRemainingMs: > 0 }
+            && ActionReadyQuery.TryReadyByResolved(state, action, ms, ctx.Frame.AoeDisabled, out var resolved)
+            && resolved == action.CanonicalId;
     }
+
+    // 宿主在动画锁解除后才开放能力技。扣除一次穿插的后摇、延迟和安全余量后再考虑等待。
+    private static long BurstWeaveWaitMs(in DancerOgcdContext ctx)
+    {
+        var window = ctx.Frame.ExecutionWindow;
+        if (ctx.Frame.Encounter.InCombat != true || !window.CanSubmitOgcd || window.RemainingWeaveCapacity < 1
+            || window.AnimationLockRemainingMs is > 0
+            || window.GcdRemainingMs is not > 0 || window.WeaveLockBudgetMs is not > 0
+            || window.EstimatedLatencyMs is not >= 0 || window.SafetyMarginMs is not >= 0)
+            return 0;
+
+        var spare = window.GcdRemainingMs.Value - window.WeaveLockBudgetMs.Value
+            - window.EstimatedLatencyMs.Value - window.SafetyMarginMs.Value;
+        return Math.Clamp(spare, 0, MaxBurstWeaveWaitMs);
+    }
+
+    private static ResolverResult DevilmentRule(in DancerOgcdContext ctx) =>
+        Ready(ctx.Frame, Devilment) && CanPlanDevilment(in ctx)
+            ? SelfOgcd(Devilment)
+            : ResolverResult.NoDecision;
+
+    // 自身技巧舞步收尾的 1.5 秒内，优先把唯一的穿插机会留给即将就绪的探戈。
+    private static ResolverResult ReserveFinishDevilment(in DancerOgcdContext ctx) =>
+        ctx.Frame.ExecutionWindow.GcdDurationMs == FinishGcdMs
+        && ctx.TechBuffLeft > TechnicalFinishDurationMs - FinishGcdMs
+        && BurstWeaveWaitMs(in ctx) is > 0 and var wait
+        && DueWithin(in ctx, Devilment, wait) && CanPlanDevilment(in ctx)
+        && !(ctx.FourfoldLeft is > 0 and <= UrgentProcMs && ctx.FanDanceFourReady)
+        && !(Remaining(ctx.Frame, ThreefoldFanDanceStatus) is > 0 and <= UrgentProcMs && ctx.FanDanceReady)
+            ? ResolverResult.StopLane
+            : ResolverResult.NoDecision;
 
     // 2b. 爆发药：在技巧舞步前夕或爆发窗口前段使用巧力药（仅首领与木桩）。
     private static ResolverResult BurstPotionRule(in DancerOgcdContext ctx)
@@ -125,11 +166,7 @@ internal static class DancerOgcdRules
 
     // 3. 百花争艳会覆盖已有的扇舞·急预备，先消耗可用的触发。
     private static ResolverResult FlourishRule(in DancerOgcdContext ctx) =>
-        !ctx.Frame.BurstDisabled && !ctx.DowntimeImminent && !ctx.TimelineBurstHold && !ctx.SaveDying
-        && ctx.FightRemainingMs > 8_000
-        && !ctx.TechReadySoon
-        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Flourish.Key, TransitionGraceMs)
-        && Ready(ctx.Frame, Flourish)
+        Ready(ctx.Frame, Flourish) && CanPlanFlourish(in ctx)
             ? ctx.FanDanceReady ? StrikeOgcd(FanDanceIII) : SelfOgcd(Flourish)
             : ResolverResult.NoDecision;
 
@@ -138,6 +175,29 @@ internal static class DancerOgcdRules
         ctx.FourfoldLeft is > 0 and <= UrgentProcMs && ctx.FanDanceFourReady
             ? StrikeOgcd(FanDanceIV)
             : ResolverResult.NoDecision;
+
+    // 仅停止本帧能力技选择，下一帧重新检查。百花前 5 秒优先清掉已有的扇舞·急。
+    private static ResolverResult ReserveBurstWeave(in DancerOgcdContext ctx)
+    {
+        var wait = BurstWeaveWaitMs(in ctx);
+        if (wait == 0)
+            return ResolverResult.NoDecision;
+
+        var reserveDevilment = DueWithin(in ctx, Devilment, wait) && CanPlanDevilment(in ctx);
+        var reserveFlourish = DueWithin(in ctx, Flourish, wait) && CanPlanFlourish(in ctx);
+        if (!reserveDevilment && !reserveFlourish)
+            return ResolverResult.NoDecision;
+
+        if (ctx.FanDanceReady && (reserveFlourish || Remaining(ctx.Frame, ThreefoldFanDanceStatus) <= UrgentProcMs
+            || (DueWithin(in ctx, Flourish, ClearFanDanceBeforeFlourishMs) && CanPlanFlourish(in ctx))))
+            return ResolverResult.NoDecision;
+
+        return ResolverResult.StopLane;
+    }
+
+    // 百花前 1 秒只拦会生成扇舞·急的序和破，不占用其他能力技的穿插机会。
+    private static bool HoldFeathersForFlourish(in DancerOgcdContext ctx) =>
+        DueWithin(in ctx, Flourish, HoldFeathersBeforeFlourishMs) && CanPlanFlourish(in ctx);
 
     // 5. 扇舞·急：先于扇舞·序/破消耗，防止后续幻扇覆盖预备状态
     private static ResolverResult FanDanceIiiRule(in DancerOgcdContext ctx) =>
@@ -149,6 +209,7 @@ internal static class DancerOgcdRules
     private static ResolverResult OvercapFeatherRule(in DancerOgcdContext ctx) =>
         ctx.EffectiveFeathers >= FeatherCap
         && (ctx.HasFeatherProc || ctx.SpendFeathersFreely)
+        && !HoldFeathersForFlourish(in ctx)
         && ctx.Policy.PickFeatherSpender(ctx.Frame, ctx.Level, in ctx.Target, ctx.Native) is { } overcapFan
             ? overcapFan
             : ResolverResult.NoDecision;
@@ -163,6 +224,7 @@ internal static class DancerOgcdRules
     private static ResolverResult FeatherSpenderRule(in DancerOgcdContext ctx) =>
         ctx.EffectiveFeathers > 0
         && ctx.SpendFeathersFreely
+        && !HoldFeathersForFlourish(in ctx)
         && ctx.Policy.PickFeatherSpender(ctx.Frame, ctx.Level, in ctx.Target, ctx.Native) is { } fanSpender
             ? fanSpender
             : ResolverResult.NoDecision;

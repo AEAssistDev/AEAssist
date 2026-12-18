@@ -534,6 +534,117 @@ public sealed class DancerCombatRunTests
         }));
     }
 
+    [Theory]
+    [InlineData(39, 1_566, 844, 1_500, "hold")]
+    [InlineData(39, 1_566, 844, 1_500, "hold", true)]
+    [InlineData(39, 1_566, 818, 1_500, "fan-dance")]
+    [InlineData(39, 1_566, 819, 1_500, "hold")]
+    [InlineData(1_518, 2_183, 872, 1_500, "fan-dance")]
+    [InlineData(8, 673, 1_866, 2_500, "hold")]
+    [InlineData(100, 10_000, 1_866, 2_500, "hold")]
+    [InlineData(101, 10_000, 1_866, 2_500, "fan-dance")]
+    [InlineData(0, 0, 1_866, 2_500, "devilment")]
+    [InlineData(39, 0, 844, 1_500, "hold")]
+    [InlineData(39, 0, 1_866, 2_500, "flourish")]
+    [InlineData(90_000, 100, 980, 2_500, "hold")]
+    [InlineData(90_000, 0, 980, 2_500, "flourish")]
+    public void BurstWeavesReserveOnlyTimeThatFitsBeforeTheNextGcd(
+        int devilmentMs, int flourishMs, int remainingMs, int durationMs, string expected, bool strongAlign = false)
+    {
+        var actual = ResolveBurstWeave(devilmentMs, flourishMs, remainingMs, durationMs, strongAlign: strongAlign);
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(1_000, false, "none")]
+    [InlineData(1_001, false, "fan-dance")]
+    [InlineData(1_000, true, "none")]
+    [InlineData(1_001, true, "fan-dance-ii")]
+    public void FlourishPreventsNewFeatherSpendsForOneSecond(int flourishMs, bool aoe, string expected)
+    {
+        Assert.Equal(expected, ResolveBurstWeave(90_000, flourishMs, aoe: aoe));
+        Assert.Equal(expected, ResolveBurstWeave(90_000, flourishMs, aoe: aoe, feathers: 4));
+    }
+
+    [Fact]
+    public void BurstWeavesRespectExistingProcsAndBurstGuards()
+    {
+        // 同时有扇舞·急和即将转好的百花时，收尾单插先保探戈，普通窗口先清急。
+        Assert.Equal("hold", ResolveBurstWeave(39, 1_566, 844, 1_500, fanThree: true));
+        Assert.Equal("fan-dance-iii", ResolveBurstWeave(39, 1_566, fanThree: true));
+        Assert.Equal("fan-dance-iii", ResolveBurstWeave(40, 5_000, fanThree: true));
+        Assert.Equal("hold", ResolveBurstWeave(40, 5_001, fanThree: true));
+        Assert.Equal("fan-dance-iii", ResolveBurstWeave(90_000, 40, fanThree: true));
+        Assert.Equal("fan-dance-iii", ResolveBurstWeave(90_000, 0, fanThree: true));
+
+        // 临期扇舞·终仍可抢救，不能穿插百花时不应拦截无关技能。
+        Assert.Equal("fan-dance-iv", ResolveBurstWeave(40, 50, fanFourMs: 1_000));
+        Assert.Equal("fan-dance-iv", ResolveBurstWeave(39, 1_566, 844, 1_500, fanFourMs: 1_000));
+        Assert.Equal("fan-dance-iv", ResolveBurstWeave(90_000, 101, fanFourMs: 12_000));
+        Assert.Equal("fan-dance-iv", ResolveBurstWeave(90_000, 95, 850, fanFourMs: 12_000));
+        Assert.Equal("fan-dance", ResolveBurstWeave(40, 50, burstDisabled: true));
+        Assert.Equal("fan-dance", ResolveBurstWeave(40, 50, downtimeMs: 3_000));
+    }
+
+    private static string ResolveBurstWeave(int devilmentMs, int flourishMs, int remainingMs = 1_866,
+        int durationMs = 2_500, bool strongAlign = false, bool aoe = false, bool fanThree = false,
+        int fanFourMs = 0, bool burstDisabled = false, int downtimeMs = 60_000, byte feathers = 3)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        world.PutOnRecast(DevilmentId, DancerJobFacts.DevilmentRecastMs - devilmentMs);
+        world.PutOnRecast(FlourishId, DancerJobFacts.FlourishRecastMs - flourishMs);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(0, feathers, 0, false, 0) });
+        if (aoe)
+        {
+            world.SetEntities([Self(), Hostile(Enemy, 3), Hostile(Enemy + 1, 4)]);
+            world.SetEnemyList([Enemy, Enemy + 1]);
+        }
+
+        var statuses = new List<StatusSnapshot>
+        {
+            new(player, TechnicalFinishStatus, player, durationMs == 1_500 ? 19_400 : 18_000, 1)
+        };
+        if (fanThree)
+            statuses.Add(new(player, DancerJobFacts.ThreefoldFanDanceStatus, player, 20_000, 1));
+        if (fanFourMs > 0)
+            statuses.Add(new(player, DancerJobFacts.FourfoldFanDanceStatus, player, fanFourMs, 1));
+        world.SetStatuses([.. statuses]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var ogcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Ogcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        var settings = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["strong-align"] = SettingValue.FromBool(strongAlign)
+        });
+        var result = ResolverResult.NoDecision;
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var slots = Math.Min(2, (remainingMs - 180) / 600);
+            var window = OpenDancerWindow() with
+            {
+                GcdDurationMs = durationMs, GcdRemainingMs = remainingMs, CanSubmitGcd = false,
+                EstimatedLatencyMs = 80, SafetyMarginMs = 100, WeaveLockBudgetMs = 600,
+                WeavesThatFit = slots, AllowedWeaves = slots, RemainingWeaveCapacity = slots
+            };
+            result = ogcd(frame with
+            {
+                BurstDisabled = burstDisabled, ExecutionWindow = window,
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = downtimeMs }
+            }, settings);
+        }));
+        return result.Outcome switch
+        {
+            ResolverOutcome.StopLane => "hold",
+            ResolverOutcome.NoDecision => "none",
+            _ => result.Intent.ActionKey.Value
+        };
+    }
+
     [Fact]
     public void FlourishPreservesAnExistingFanDanceThreeAtLevel72()
     {
