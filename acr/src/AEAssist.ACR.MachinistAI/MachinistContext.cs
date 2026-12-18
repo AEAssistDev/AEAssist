@@ -17,8 +17,7 @@ internal readonly record struct MachinistSupportWindow(
     bool HasPartyCoordination,
     bool InSupportWindow,
     long TimeToNextSupportMs,
-    long SupportRemainingMs = 0,
-    bool WaitingForDriftedBuff = false);
+    long SupportRemainingMs = 0);
 
 /// <summary>
 /// 机工士单帧零分配策略上下文（<c>readonly ref struct</c>）：仅承载轻量帧核、目标与量谱，
@@ -31,27 +30,32 @@ internal readonly ref struct MachinistContext
     public const long PartySupportEndMs = PartySupportStartMs + PartySupportDurationMs;
     private const long TransitionGraceMs = 1_500;
 
-    private static readonly PartyBurstOptions SupportBurstOptions = new(
-        ExpectedBuffStartMs: PartySupportStartMs,
-        ReactiveBurstEndMs: PartySupportEndMs,
+    private static readonly BurstWindowOptions PartyOpenerBurstOptions = new(
+        OpenerDelayMs: PartySupportStartMs,
+        SelfBurstDurationMs: PartySupportDurationMs,
         CarryHorizonMs: RaidBuffQuery.CycleMs,
-        TimelineSettledStartMs: PartySupportStartMs,
-        MinSettledWindowMs: 15_000,
-        OnTimeBurstTailLimitMs: 35_000,
         ExcludePlayerSource: true,
         AllowNullBossInHighEndDuty: true,
-        RequireOwnBurstForPhaseFallback: false);
+        TimelineSettleDelayMs: 4_000,
+        MinSettledWindowMs: 15_000,
+        OwnBurstLeadDelayMs: 4_300);
 
-    private static readonly PartyBurstOptions AnchoredSupportBurstOptions = new(
-        ExpectedBuffStartMs: 0,
-        ReactiveBurstEndMs: PartySupportDurationMs,
+    private static readonly BurstWindowOptions PartyReburstOptions = new(
+        OpenerDelayMs: PartySupportStartMs,
+        SelfBurstDurationMs: PartySupportDurationMs,
         CarryHorizonMs: RaidBuffQuery.CycleMs,
-        TimelineSettledStartMs: PartySupportStartMs,
-        MinSettledWindowMs: 15_000,
-        OnTimeBurstTailLimitMs: 35_000,
         ExcludePlayerSource: true,
         AllowNullBossInHighEndDuty: true,
-        RequireOwnBurstForPhaseFallback: false);
+        TimelineSettleDelayMs: 0,
+        MinSettledWindowMs: 15_000,
+        OwnBurstLeadDelayMs: 4_300);
+
+    private static readonly BurstWindowOptions SoloBurstOptions = new(
+        OpenerDelayMs: PartySupportStartMs,
+        SelfBurstDurationMs: PartySupportDurationMs,
+        CarryHorizonMs: RaidBuffQuery.CycleMs,
+        ExcludePlayerSource: true,
+        AllowNullBossInHighEndDuty: true);
 
     private static readonly uint[] OverheatFollowUpIds =
     [
@@ -163,7 +167,7 @@ internal readonly ref struct MachinistContext
         }
     }
 
-    public BurstRelativeClock BurstClock
+    public BurstWindowSnapshot BurstClock
     {
         get
         {
@@ -171,51 +175,28 @@ internal readonly ref struct MachinistContext
             var rawRaidBuffRemainingMs = HasAttack
                 ? Policy.GetRaidBuffRemainingMs(Frame, Attack.Target.ObjectId, IsPreview)
                 : 0L;
-            var raidRemainingMs = Math.Max(0L, rawRaidBuffRemainingMs - leadMs);
-            var ownAnchor = WildfireUp
-                || OgcdFullMetal
-                || (FrameQuery.OwnedStatusRemaining(Frame, Frame.Player.ObjectId, BurstPotionGuard.MedicatedStatusId) ?? 0) > 0;
-            var wfCd = WildfireState?.CooldownRemainingMs;
-            long? ownCycleCd = wfCd is > 0 and < long.MaxValue ? wfCd : null;
-
-            long? expectedInMs = null;
-            if (raidRemainingMs <= 0 && HasAttack && !Timeline.HasBurstWindows)
-            {
-                var initialClock = Tracker.ReadBurstClock(
-                    Frame,
-                    Timeline,
-                    EffectiveNowMs,
-                    raidRemainingMs,
-                    raidExpectedInMs: null,
-                    ownAnchorActive: ownAnchor,
-                    ownCycleCooldownRemainingMs: null);
-                ref readonly var options = ref (initialClock.IsAnchored && !Timeline.HasBurstWindows
-                    ? ref AnchoredSupportBurstOptions
-                    : ref SupportBurstOptions);
-                var target = Attack.Target;
-                var raid = PartyBurstWindow.Read(
-                    Frame,
-                    target,
-                    Timeline,
-                    EffectiveNowMs,
-                    inOwnBurst: ownAnchor,
-                    in options,
-                    leadMs: leadMs,
-                    cachedRaidRemainingMs: rawRaidBuffRemainingMs,
-                    burstClock: initialClock);
-                if (raid.RemainingMs > 0)
-                    raidRemainingMs = raid.RemainingMs;
-                expectedInMs = raid.ExpectedInMs;
-            }
-
-            return Tracker.ReadBurstClock(
+            var ownAnchor = WildfireUp;
+            var cycleCd = Level >= MachinistJobFacts.BarrelStabilizerLevel
+                ? BarrelState?.CooldownRemainingMs
+                : WildfireState?.CooldownRemainingMs;
+            long? ownCycleCd = cycleCd is >= 0 and < long.MaxValue ? cycleCd : null;
+            EntitySnapshot? target = HasAttack ? Attack.Target : null;
+            ref readonly var options = ref (!Policy.HasPartyBuffer(Frame, IsPreview)
+                ? ref SoloBurstOptions
+                : ref (TimelineNowMs < 25_000
+                    ? ref PartyOpenerBurstOptions
+                    : ref PartyReburstOptions));
+            return BurstWindowSnapshot.Read(
                 Frame,
+                target,
                 Timeline,
-                EffectiveNowMs,
-                raidRemainingMs,
-                expectedInMs,
+                TimelineNowMs,
+                Tracker.BurstCadence,
                 ownAnchor,
-                ownCycleCd);
+                ownCycleCd,
+                in options,
+                leadMs: leadMs,
+                cachedRaidRemainingMs: rawRaidBuffRemainingMs);
         }
     }
 
@@ -223,110 +204,32 @@ internal readonly ref struct MachinistContext
     {
         get
         {
-            var effectiveNowMs = EffectiveNowMs;
-            var leadMs = Math.Max(0L, StrategyLeadMs);
+            var snap = BurstClock;
             var hasPartyBuffer = Policy.HasPartyBuffer(Frame, IsPreview);
-            var hasTimelineBurstWindows = Timeline.HasBurstWindows;
+            var hasTimelineBurstWindows = snap.Source == BurstSource.Timeline || Timeline.HasBurstWindows;
             var hasPartyCoordination = hasPartyBuffer || hasTimelineBurstWindows;
-            var rawRaidBuffRemainingMs = HasAttack
-                ? Policy.GetRaidBuffRemainingMs(Frame, Attack.Target.ObjectId, IsPreview)
+            if (snap.Source == BurstSource.Timeline)
+            {
+                var inTlBurst = snap.InActiveBurst;
+                return new(
+                    hasPartyCoordination,
+                    inTlBurst,
+                    inTlBurst ? 0L : snap.UntilNextBurstMs,
+                    inTlBurst ? snap.RemainingMs : 0L);
+            }
+
+            var inSupportWindow = snap.ActiveRaidBuffRemainingMs > 0 || (hasPartyBuffer && snap.InActiveBurst);
+            var supportRemainingMs = inSupportWindow
+                ? Math.Max(snap.ActiveRaidBuffRemainingMs, snap.RemainingMs)
                 : 0L;
-            var raidBuffRemainingMs = Math.Max(0L, rawRaidBuffRemainingMs - leadMs);
-
-            var partyClock = hasPartyBuffer
-                ? Tracker.ReadBurstClock(
-                    Frame,
-                    timeline: null,
-                    effectiveNowMs,
-                    raidBuffRemainingMs,
-                    raidExpectedInMs: null,
-                    ownAnchorActive: false,
-                    ownCycleCooldownRemainingMs: null)
-                : default;
-
-            var cycleInSupport = false;
-            var cycleTimeToNextSupport = long.MaxValue;
-            var supportRemainingMs = raidBuffRemainingMs;
-            var waitingForDriftedBuff = false;
-            if (hasPartyBuffer && HasAttack)
-            {
-                ref readonly var options = ref (partyClock.IsAnchored
-                    ? ref AnchoredSupportBurstOptions
-                    : ref SupportBurstOptions);
-                var target = Attack.Target;
-                var raid = PartyBurstWindow.Read(
-                    Frame,
-                    target,
-                    timeline: null,
-                    effectiveNowMs,
-                    inOwnBurst: WildfireUp || OgcdFullMetal,
-                    in options,
-                    leadMs: leadMs,
-                    cachedRaidRemainingMs: rawRaidBuffRemainingMs,
-                    burstClock: partyClock);
-                if (raid.RemainingMs > 0)
-                {
-                    cycleInSupport = true;
-                    cycleTimeToNextSupport = 0L;
-                    supportRemainingMs = Math.Max(supportRemainingMs, raid.RemainingMs);
-                }
-                else if (raid.ExpectedInMs is { } exp)
-                {
-                    cycleTimeToNextSupport = exp;
-                }
-
-                var driftWaitMs = (long)Math.Round(MachinistTuning.Active.BuffDriftWaitMaxMs);
-                if (!hasTimelineBurstWindows
-                    && driftWaitMs > 0
-                    && raidBuffRemainingMs <= 0
-                    && partyClock.IsAnchored
-                    && partyClock.HasObservedBurst
-                    && partyClock.SinceLastBurstStartMs is >= 0 and var since)
-                {
-                    var driftPhase = (since + leadMs) % RaidBuffQuery.CycleMs;
-                    if (driftPhase <= driftWaitMs && EffectiveRemainingMs > DowntimeWildfireMinMs + driftWaitMs)
-                    {
-                        waitingForDriftedBuff = true;
-                        cycleInSupport = false;
-                        supportRemainingMs = 0L;
-                        cycleTimeToNextSupport = Math.Max(1L, driftWaitMs - driftPhase);
-                    }
-                }
-            }
-
-            var timelineClock = !hasPartyBuffer && hasTimelineBurstWindows
-                ? Tracker.ReadBurstClock(
-                    Frame,
-                    Timeline,
-                    effectiveNowMs,
-                    raidBuffRemainingMs,
-                    raidExpectedInMs: null,
-                    ownAnchorActive: false,
-                    ownCycleCooldownRemainingMs: null)
-                : default;
-            var timelineInBurst = !hasPartyBuffer && hasTimelineBurstWindows && timelineClock.InActiveBurst;
-            var timelineTimeToNextBurst = !hasPartyBuffer && hasTimelineBurstWindows
-                ? (timelineInBurst ? 0L : timelineClock.UntilNextBurstStartMs)
-                : long.MaxValue;
-            if (!hasPartyBuffer && timelineInBurst)
-            {
-                var burstEnd = Timeline.CurrentAllowedBurstEndMs(effectiveNowMs);
-                var tlRem = burstEnd is { } end ? Math.Max(1L, end - effectiveNowMs) : PartySupportDurationMs;
-                supportRemainingMs = Math.Max(supportRemainingMs, tlRem);
-            }
-
-            var inSupportWindow = raidBuffRemainingMs > 0 || cycleInSupport || (!hasPartyBuffer && timelineInBurst);
-            var timeToNextSupportMs = raidBuffRemainingMs > 0
+            var timeToNextSupportMs = inSupportWindow
                 ? 0L
-                : hasPartyBuffer
-                    ? cycleTimeToNextSupport
-                    : timelineTimeToNextBurst;
+                : (hasPartyBuffer ? snap.UntilNextBurstMs : long.MaxValue);
             return new(
                 hasPartyCoordination,
                 inSupportWindow,
                 timeToNextSupportMs,
-                inSupportWindow ? supportRemainingMs : 0L,
-                waitingForDriftedBuff);
+                supportRemainingMs);
         }
     }
 
@@ -394,9 +297,9 @@ internal readonly ref struct MachinistContext
 
             var support = SupportWindow;
             var deferMs = (long)Math.Round(MachinistTuning.Active.SupportLeadDeferMs);
-            var waitMs = support.WaitingForDriftedBuff
+            var waitMs = support.TimeToNextSupportMs is > 0 && support.TimeToNextSupportMs <= deferMs
                 ? support.TimeToNextSupportMs
-                : (support.TimeToNextSupportMs is > 0 && support.TimeToNextSupportMs <= deferMs ? support.TimeToNextSupportMs : 0L);
+                : 0L;
             return support.HasPartyCoordination
                 && !support.InSupportWindow
                 && waitMs > 0
@@ -441,11 +344,11 @@ internal readonly ref struct MachinistContext
         && Burst
         && !SaveDyingTrash
         && TimelineBurstAllowed
-        && !SupportWindow.WaitingForDriftedBuff
         && EffectiveRemainingMs >= DowntimeWildfireMinMs
         && (Attack.Target.IsBoss == true || !WildfireBossOnly);
 
     public ActionStateSnapshot? WildfireState => FrameQuery.Action(Frame, MachinistActions.Wildfire.Key);
+    public ActionStateSnapshot? BarrelState => FrameQuery.Action(Frame, MachinistActions.Barrel.Key);
 
     public bool WildfireReady => AllowWildfire && Ready(WildfireState, MachinistActions.Wildfire, Attack.NativeTarget);
 
@@ -536,7 +439,7 @@ internal readonly ref struct MachinistContext
 
             var support = SupportWindow;
             var mini = MachinistMicroRollout.FromContext(in this, NextGcd, support);
-            return MachinistMicroRollout.EvaluateAutomaticQueen(in mini, support.WaitingForDriftedBuff);
+            return MachinistMicroRollout.EvaluateAutomaticQueen(in mini);
         }
     }
 

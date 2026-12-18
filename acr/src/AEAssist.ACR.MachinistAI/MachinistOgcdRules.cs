@@ -126,17 +126,15 @@ internal static class MachinistOgcdRules
         }
 
         var support = ctx.SupportWindow;
-        if (support.WaitingForDriftedBuff)
-            return false;
-
+        var burst = ctx.BurstClock;
         var inBurstWindow = ctx.WildfireReady
             || ctx.WildfireUp
             || ctx.OgcdFullMetal
             || support.InSupportWindow
             || (support.HasPartyCoordination && support.TimeToNextSupportMs is >= 0 and <= 5_000)
             || (!support.HasPartyCoordination
-                && (ctx.BurstClock.ObservedBurstCount == 0
-                    || ctx.BurstClock.IsWithinBurstWindow(22_000, preStartMs: 2_500)));
+                && (!burst.HasOpenedBurst
+                    || burst.IsWithinBurstWindow(22_000, preStartMs: 2_500)));
         if (!inBurstWindow)
             return false;
 

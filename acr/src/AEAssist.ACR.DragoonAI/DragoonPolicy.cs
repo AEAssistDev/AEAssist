@@ -19,8 +19,8 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     private const long SecondaryDotRefreshThresholdMs = 8_000;
     internal const long CoreBuffWaitMs = 2_500;
 
-    internal static readonly PartyBurstOptions BurstOptions = new(
-        ExpectedBuffStartMs: 5_000,
+    internal static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: 5_000,
         ExcludePlayerSource: true,
         CarryHorizonMs: 15_000);
 
@@ -63,14 +63,11 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
         _gcdForecastMemo.Reset();
     }
 
-    /// <summary>按帧刷新时间轴并追踪入战时刻与相对爆发锚点。</summary>
+    /// <summary>按帧刷新时间轴并追踪入战时刻与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame)
     {
         _timeline.Refresh(timelineSource);
-        var target = TargetQuery.TryAttackTarget(frame, out var attackTarget, out _, RangedReach)
-            ? attackTarget
-            : (EntitySnapshot?)null;
-        _tracker.Observe(frame, _timeline, target);
+        _tracker.Observe(frame);
     }
 
     internal DragoonTrackerSnapshot TrackerSnapshot => _tracker.Snapshot;
