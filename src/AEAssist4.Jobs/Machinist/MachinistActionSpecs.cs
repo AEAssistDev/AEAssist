@@ -71,6 +71,7 @@ public static class MachinistActionSpecs
             {
                 AoeRadiusYalms = AbilityAoeRadiusYalms,
                 AoeSecondaryPotencyMultiplier = ToolSplashMultiplier,
+                GuaranteedCriticalDirectHit = true,
                 GuaranteedCriticalDirectHitStatus = 0,
                 Preconditions = [SimulatedActionCondition.OwnsStatus(FullMetalMachinist)],
                 ConsumedStatuses = [FullMetalMachinist]

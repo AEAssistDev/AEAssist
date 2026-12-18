@@ -36,7 +36,19 @@
   - 双预设：`preset.high_end`（关闭 `dungeon-save-burst`、开启 `auto-true-north` 与 `hold-gyoten-moving`）与 `preset.dungeon`（开启 `dungeon-save-burst`、`auto-true-north`、`hold-gyoten-moving`，关闭 `potion` 与 `countdown-pull`）。
   - 独立调试面板 `sam.debug` 展示剑气/剑压进度条、雪月花闪、燕回返、风月/风花、明镜/意气冲天冷却及最近 24 条决策轨迹。
 
-## 基准回归快照（`eval-acr`，Seeds=`1,2,3`）
+## 仅必暴计分与回归门槛
+
+乱雪月花、回返雪月花、奥义斩浪、回返斩浪及天道的两种雪月花只保证暴击。按模拟器基准面板，直击率为 33.2%，这些战技的直击期望倍率从 1.25 变为 `1 + 0.332 × 0.25 = 1.083`。同一组出招在新旧计分下的原始威力一致。
+
+`eval-acr` 使用种子 1、2、3，六场景平均计权威力为 473.92 rPPS。对受影响的三项回归下限，按 `旧门槛 × 新评分 / 旧评分` 换算后向上取到 5 的整数倍，使允许的相对降幅不增加。M2S 门槛保持 250，覆盖率、爆发对齐和失败动作断言均保持原值。
+
+| 场景 | 原始威力 | 旧评分 | 新评分 | 旧门槛 | 新门槛 |
+|---|---:|---:|---:|---:|---:|
+| `free-390` | 112940 | 519.13 | 485.78 | 490 | 460 |
+| `lindwurm` | 109890 | 521.99 | 488.54 | 495 | 465 |
+| `m1s` | 149370 | 517.30 | 484.35 | 495 | 465 |
+
+## 旧计分基准快照（`eval-acr`，Seeds=`1,2,3`）
 
 - **Phase 3 栈上微前瞻与 Route A 接缝（`SamuraiMicroRollout` / `SamuraiMiniState` ≤ 64 B + `SamuraiResidualOverride`）**：新增 `SamuraiMiniState`（60 B）与 `SamuraiMicroRollout`，覆盖小怪跳过彼岸花、`<= 6*GcdMs` 终战天下五剑/天道五剑/叶隐收敛与 8y 拉远奥义波切处理，并接入 `SamuraiResidualOverride`（34 GCD / 35 oGCD 特征、`Batch2OptimizationRegressionTests` 与 `0.00 B/frame`）。`eval-acr` 6 场景均值 **`500.17 rPPS`**、`--suite stress` **`492.83 rPPS`**（Phase 2 `492.47`）、`audit-acr --grid --grid-suite all` **`23/23 PASS`**。
 - 6 场景均值：rPPS `500.17`（vs 基线 `498.37`，`+1.80` / `+0.36%`）| 贡献 `222254.0`（vs 基线 `221421.7`，`+832.3` / `+0.38%`）| 团辅窗占比 `29.66%` | 失败动作 `0`
