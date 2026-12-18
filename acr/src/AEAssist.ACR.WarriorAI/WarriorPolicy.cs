@@ -42,6 +42,7 @@ internal sealed class WarriorPolicy
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private SelfBurstCadenceTracker _burstCadence;
+    private readonly TankHpToOneTracker _hpToOne = new();
 
     internal SelfBurstCadenceSnapshot BurstCadence => _burstCadence.Snapshot;
 
@@ -51,12 +52,17 @@ internal sealed class WarriorPolicy
         _packMemo.Reset();
         _raidMemo.Reset();
         _burstCadence.Reset();
+        _hpToOne.Reset();
     }
+
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
 
     /// <summary>在每帧更新时观测战斗起止与自身核心爆发节拍（60 秒奇偶轮）。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
         _ = timeline;
+        _hpToOne.Observe(frame);
         var ownBurstActive = frame.Encounter.InCombat == true
             && (HasStatus(frame, ReleaseStatus)
                 || HasStatus(frame, BerserkStatus)

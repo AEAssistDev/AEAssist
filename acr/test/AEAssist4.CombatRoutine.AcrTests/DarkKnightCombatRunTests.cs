@@ -562,11 +562,29 @@ public sealed class DarkKnightCombatRunTests
         {
             if (elapsed == 100)
                 App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
-        });
+        }, ("auto-invuln", true));
         Assert.Single(enabled, a => a.ActualId == LivingDeadId && a.TargetObjectId == world.Player.ObjectId);
         Assert.Contains(enabled, a => a.ActualId == TheBlackestNightId);
         Assert.Contains(enabled, a => a.ActualId == OblationId);
         Assert.DoesNotContain(enabled, a => a.ActualId == GritId);
+
+        // 自动减伤开启但无敌开关关闭：仍交至黑之夜/献奉，但不交行尸走肉。
+        var withoutAutoInvuln = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", false));
+        Assert.DoesNotContain(withoutAutoInvuln, a => a.ActualId == LivingDeadId);
+        Assert.Contains(withoutAutoInvuln, a => a.ActualId == TheBlackestNightId);
+
+        // 无敌开关开启，但血量被机制压到恰好 1：不自动交行尸走肉。
+        var oneHpWithAutoInvuln = RunWithFrames(World(hp: 1), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", true));
+        Assert.DoesNotContain(oneHpWithAutoInvuln, a => a.ActualId == LivingDeadId);
+        Assert.Contains(oneHpWithAutoInvuln, a => a.ActualId == TheBlackestNightId);
     }
 
     [Theory]
@@ -834,7 +852,7 @@ public sealed class DarkKnightCombatRunTests
         {
             if (elapsed == 100)
                 App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
-        });
+        }, ("auto-invuln", true));
         Assert.Single(criticalHp, a => a.ActualId == LivingDeadId);
         Assert.Contains(criticalHp, a => a.ActualId == TheBlackestNightId);
         Assert.Contains(criticalHp, a => a.ActualId == OblationId);
@@ -1003,6 +1021,7 @@ public sealed class DarkKnightCombatRunTests
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.False(loaded.Ui.ContractSettings["emergency-ally-tbn"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
 
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
@@ -1019,6 +1038,7 @@ public sealed class DarkKnightCombatRunTests
         Assert.Contains("potion", result.Item1);
         Assert.DoesNotContain("auto-interrupt", result.Item1);
         Assert.Contains("dungeon-save-burst", result.Item1);
+        Assert.Contains("auto-invuln", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);

@@ -19,12 +19,17 @@ internal static class DarkKnightDefense
     private static readonly uint[] PartyShieldStatuses = [DarkMissionaryStatus];
 
     /// <summary>常规战斗中按血量兜底自身减伤；Boss 读条窗口内暂留短减与长减给死刑规划器。</summary>
-    public static ResolverResult? Personal(ICombatFrame frame)
+    public static ResolverResult? Personal(
+        ICombatFrame frame,
+        ICallbackContext? context = null,
+        bool suppressAutoInvuln = false)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
 
         if (hp <= 12
+            && !suppressAutoInvuln
+            && TankMitigationQuery.AutoInvulnEnabled(context)
             && !HasInvuln(frame)
             && !PendingEffectQuery.IsActionOnDebounce(frame, LivingDead.Key, DefensiveDedupWindowMs)
             && Ready(frame, LivingDead))
@@ -238,7 +243,8 @@ internal static class DarkKnightDefense
                 TertiaryAction = Oblation,
                 TertiaryStatus = OblationStatus,
                 InvulnAction = LivingDead,
-                InvulnStatuses = InvulnStatuses
+                InvulnStatuses = InvulnStatuses,
+                AllowInvuln = TankMitigationQuery.AutoInvulnEnabled(context)
             });
     }
 
