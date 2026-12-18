@@ -241,6 +241,81 @@ public sealed class DancerCombatRunTests
     }
 
     [Fact]
+    public void TechnicalFinishSpendsStoredLastDanceOnTheFirstGcdWhenStandardStepIsDue()
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - 8_000);
+        world.SetStatuses([new StatusSnapshot(player, DancerJobFacts.LastDanceReadyStatus, player, 20_000, 1)]);
+
+        var run = Run(world, 18_000);
+        var gcds = run.Where(a => a.ActionKind == ActionKind.Gcd).Select(a => a.ActualId).ToArray();
+        var finish = Array.IndexOf(gcds, QuadrupleTechnicalFinishId);
+        Assert.InRange(finish, 0, gcds.Length - 2);
+        Assert.Equal(LastDanceId, gcds[finish + 1]);
+        Assert.Contains(FinishingMoveId, gcds.Skip(finish + 2));
+    }
+
+    [Theory]
+    [InlineData(2_500, 0, 3_500, false, "last-dance")]
+    [InlineData(2_500, 0, 3_501, false, "dance-of-the-dawn")]
+    [InlineData(2_400, 0, 3_360, true, "last-dance")]
+    [InlineData(2_400, 0, 3_361, true, "dance-of-the-dawn")]
+    [InlineData(1_500, 400, 2_500, true, "last-dance")]
+    [InlineData(1_500, 400, 2_501, true, "dance-of-the-dawn")]
+    [InlineData(null, 0, 3_500, true, "last-dance")]
+    [InlineData(2_500, 0, 0, true, "dance-of-the-dawn", false)]
+    [InlineData(2_500, 0, 0, true, "dance-of-the-dawn", true, 2_000)]
+    [InlineData(2_500, 0, 0, true, "dance-of-the-dawn", true, 20_000, 2_000)]
+    public void LastDanceUsesSharedRecastAtTheNextGcdOnlyDuringOwnTechnicalFinish(
+        int? duration, int remaining, int cooldown, bool finishingMove, string expected,
+        bool ownFinish = true, int dawnRemaining = 20_000, int downtimeIn = 60_000)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - cooldown);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(50, 0, 0, false, 0) });
+        var statuses = new List<StatusSnapshot>
+        {
+            new(player, TechnicalFinishStatus, ownFinish ? player : FirstAlly, 18_000, 1),
+            new(player, DancerJobFacts.LastDanceReadyStatus, player, 12_000, 1),
+            new(player, DancerJobFacts.DanceOfTheDawnReadyStatus, player, dawnRemaining, 1),
+        };
+        if (finishingMove)
+            statuses.Add(new(player, DancerJobFacts.FinishingMoveReadyStatus, player, 25_000, 1));
+        world.SetStatuses([.. statuses]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var gcd = frozen.ResolverHandlers[frozen.Resolvers.Single(static r => r.Lane == ResolverLane.Gcd).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        Assert.True(publisher.TryPublish(frame =>
+        {
+            var combatFrame = frame with
+            {
+                ExecutionWindow = OpenDancerWindow() with { GcdDurationMs = duration, GcdRemainingMs = remaining },
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = downtimeIn }
+            };
+            var result = gcd(combatFrame, new ResolverContext(1, default));
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expected, result.Intent.ActionKey.Value);
+
+            if (!finishingMove)
+                return;
+
+            // 仅通过标准舞步的变招提供结束动作时，仍使用相同的共享复唱边界。
+            var states = combatFrame.ActionStates.ToArray().Where(s => s.CanonicalId != FinishingMoveId).ToArray();
+            var step = Array.FindIndex(states, s => s.CanonicalId == StandardStepId);
+            states[step] = states[step] with { ResolvedId = FinishingMoveId };
+            var replaced = gcd(combatFrame with { ActionIndex = default, ActionStates = states }, new ResolverContext(1, default));
+            Assert.Equal(ResolverOutcome.Execute, replaced.Outcome);
+            Assert.Equal(expected, replaced.Intent.ActionKey.Value);
+        }));
+    }
+
+    [Fact]
     public void UsesLastDanceBeforeFinishingMoveGrantsAnother()
     {
         var world = World();

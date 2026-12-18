@@ -41,6 +41,7 @@ internal static class DancerGcdRules
         new("dnc.gcd.urgent-finishing-move", UrgentFinishingMove),
         new("dnc.gcd.urgent-last-dance", UrgentLastDance),
         new("dnc.gcd.technical-step", TechnicalStepRule),
+        new("dnc.gcd.post-technical-last-dance", PostTechnicalLastDance),
         new("dnc.gcd.dance-of-the-dawn", DanceOfTheDawnRule),
         new("dnc.gcd.tillana", TillanaRule),
         new("dnc.gcd.starfall-dance", StarfallDanceRule),
@@ -250,6 +251,30 @@ internal static class DancerGcdRules
 
     private static bool CanEvaluateFiller(in DancerGcdContext ctx) =>
         CanEvaluateCombatGcd(in ctx) && !ReserveTechnicalStep(in ctx);
+
+    // 自己的大舞结束后，从下次可出手时算起，共享复唱剩余不超过 1.4 个 GCD 就先消耗旧落幕舞。
+    private static ResolverResult PostTechnicalLastDance(in DancerGcdContext ctx)
+    {
+        var window = ctx.Frame.ExecutionWindow;
+        var nextGcd = Math.Max(0, window.GcdRemainingMs ?? 0);
+        if (ctx.LastDanceLeft <= nextGcd || Remaining(ctx.Frame, TechnicalFinishStatus) <= nextGcd
+            || !ctx.TargetInFinishRange || ctx.SaveDying
+            || Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs) <= nextGcd + BaseGcdMs)
+            return ResolverResult.NoDecision;
+
+        var gcdMs = window.GcdDurationMs is > 0 and { } duration ? duration : BaseGcdMs;
+        var deadline = nextGcd + gcdMs * 14 / 10;
+        // 实机可由标准舞步变招，模拟器也可直接提供结束动作。
+        var step = FrameQuery.Action(ctx.Frame, StandardStep.Key);
+        var due = ctx.FinishingMoveLeft > nextGcd && step?.ResolvedId != FinishingMoveId
+            ? ActionReadyQuery.TryReadyByResolved(FrameQuery.Action(ctx.Frame, FinishingMove.Key), FinishingMove,
+                deadline, ctx.Frame.AoeDisabled, out var moveId) && moveId == FinishingMoveId
+            : ActionReadyQuery.TryReadyByResolved(step, StandardStep, deadline, ctx.Frame.AoeDisabled, out var stepId)
+                && stepId is StandardStepId or FinishingMoveId;
+        return due && ReadyOnTarget(ctx.Frame, LastDance, in ctx.Target, ctx.Native, ctx.Forecast)
+            ? Hit(LastDance)
+            : ResolverResult.NoDecision;
+    }
 
     // 满级爆发期核心循环：拂晓舞 -> 提拉纳（防灵光溢出） -> 流星舞 -> 结束动作 -> 剑舞 -> 落幕舞
     private static ResolverResult DanceOfTheDawnRule(in DancerGcdContext ctx) =>
