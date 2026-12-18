@@ -118,6 +118,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(cr.AutoAntiKnockback == initialAntiKnockback, "AutoAntiKnockback did not flip back after second click");
 
             var initialSkipRepelling = cr.IsDashSafetySkipped(112);
+            session.Locate(MainWin, UiWidgetRole.Checkbox, label: "退避射击").ExpectVisible();
             var skipRepellingCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##actions-bmr-skip-dash-112");
             skipRepellingCheckbox.Click();
             Require(cr.IsDashSafetySkipped(112) == !initialSkipRepelling, "BossModSkipDashSafetyActionIds(112) did not flip after checkbox click");
@@ -278,9 +279,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.TreeNode, label: App.Loc($"automation.phantom_job.{firstJob.RowId}")).Click();
             var firstAction = firstJob.Actions[0];
             var wasEnabled = duty.IsActionEnabled(firstAction.Id);
-            session.Locate(MainWin, UiWidgetRole.Checkbox).At(1).Click();
+            var firstActionCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: "魔急救");
+            firstActionCheckbox.ExpectVisible();
+            firstActionCheckbox.Click();
             Require(duty.IsActionEnabled(firstAction.Id) == !wasEnabled, "Phantom action enabled flag did not toggle");
 
+            session.StepFrame(8);
             session.CaptureWindow(MainWin, "04_automation_module.png");
 
             // 多变技能按动作分组为折叠树，展开首项并切换其启用开关。
