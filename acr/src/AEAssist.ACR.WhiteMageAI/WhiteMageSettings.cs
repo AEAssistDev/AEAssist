@@ -20,6 +20,8 @@ internal static class WhiteMageSettings
     public const string MutEsunaOn = "mut.esuna.on";
     public const string MutMovingLilyOn = "mut.moving_lily.on";
     public const string MutMovingLilyOff = "mut.moving_lily.off";
+    public const string MutBuildBloodLilyOn = "mut.build_blood_lily.on";
+    public const string MutBuildBloodLilyOff = "mut.build_blood_lily.off";
     public const string MutDelayCaressOff = "mut.delay_caress.off";
     public const string MutPotionOff = "mut.potion.off";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
@@ -131,6 +133,12 @@ internal static class WhiteMageSettings
                 MovingLily,
                 "Spend lilies while moving",
                 "Hold non-capped lilies while moving")
+            .AddBoolMutations(
+                MutBuildBloodLilyOn,
+                MutBuildBloodLilyOff,
+                BuildBloodLily,
+                "Build Blood Lily while stationary",
+                "Reserve lilies for healing and overcap protection while stationary")
             .AddMutation(MutDelayCaressOff, DelayCaress, SettingValue.FromBool(false), "Cast Divine Caress immediately after Temperance")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst mind potion")
             .AddBoolMutations(
@@ -144,6 +152,7 @@ internal static class WhiteMageSettings
                 MutHealOff,
                 MutEsunaOn,
                 MutMovingLilyOff,
+                MutBuildBloodLilyOn,
                 MutDungeonSaveBurstOff,
                 MutDelayCaressOff)
             .AddPreset(
@@ -151,6 +160,7 @@ internal static class WhiteMageSettings
                 MutHealOn,
                 MutEsunaOn,
                 MutMovingLilyOn,
+                MutBuildBloodLilyOff,
                 MutDungeonSaveBurstOn,
                 MutDelayCaressOff,
                 MutPotionOff)

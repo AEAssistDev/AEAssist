@@ -12,8 +12,9 @@ internal sealed class WhiteMageHealing
 {
     internal const int CriticalHp = 25;
     private const int EmergencyGcdHp = 35;
-    private const int CureIIHp = 15;
-    private const int SolaceHp = 25;
+    private const int CureIIHp = 25;
+    private const int CureIIWithoutLilyHp = 50;
+    private const int SolaceHp = 35;
     private const int CriticalGroupHp = 45;
     internal const int SingleGcdHp = 55;
     private const int GroupGcdHp = 65;
@@ -61,8 +62,7 @@ internal sealed class WhiteMageHealing
         AcrTimelineView? timeline = null,
         long timelineNowMs = 0)
     {
-        var hasLily = gauge is { Lily: > 0 };
-        var bloodFull = gauge is { BloodLily: >= LilyCap };
+        var hasLily = frame.Player.Level >= LilyLevel && gauge is { Lily: > 0 };
 
         // 暗骑「死而不僵」列为最高优先级单奶急救，优先于常规血线阈值判断。
         if (party.WalkingDead is { } walkingDead
@@ -80,7 +80,7 @@ internal sealed class WhiteMageHealing
         if (GroupGcd(frame, party, gauge) is { } group)
             return group;
         if (lowest is { Hp: <= SingleGcdHp } single)
-            return Single(frame, single, hasLily && !bloodFull) ?? Single(frame, single, hasLily);
+            return Single(frame, single, hasLily);
         return null;
     }
 
@@ -100,7 +100,7 @@ internal sealed class WhiteMageHealing
 
         if (party.HurtNearPlayer(GroupHealRadius, GroupGcdHp) >= GroupSize)
         {
-            if (hasLily && !bloodFull && CanCast(frame, Rapture))
+            if (hasLily && (!bloodFull || frame.Player.IsMoving == true) && CanCast(frame, Rapture))
                 return IntentBuild.Gcd(Rapture.Key, ActionTarget.Self);
             if (CanCast(frame, MedicaII) && !HasStatus(frame, self, MedicaIIStatus, 2500)
                 && !HasStatus(frame, self, MedicaIIIStatus, 2500))
@@ -380,17 +380,18 @@ internal sealed class WhiteMageHealing
         return frame.Player.PositionYalms is { } self && Geometry.IsFinite(self) ? self : null;
     }
 
-    private static ResolverResult? Single(ICombatFrame frame, in HealerAlly ally, bool useLily, bool walkingDead = false)
+    private static ResolverResult? Single(ICombatFrame frame, in HealerAlly ally, bool hasLily, bool walkingDead = false)
     {
         if (IsBenedictionPendingOn(frame, ally.Id))
             return null;
 
         var target = ally.Target(frame);
-        if (useLily && (walkingDead || ally.Hp <= SolaceHp) && CanCast(frame, Solace))
+        if (hasLily && (walkingDead || ally.Hp <= SolaceHp) && CanCast(frame, Solace))
             return IntentBuild.Gcd(Solace.Key, target);
-        // 血量未达到救疗阈值时，不因压低阈值改读低阶治疗。等级同步或无法读条仍保留原有兜底。
+        // 仅未解锁安慰之心或确实无花时放宽救疗阈值，红花已满不影响治疗用花。
+        var cureThreshold = hasLily ? CureIIHp : CureIIWithoutLilyHp;
         if (CanCast(frame, CureII))
-            return walkingDead || ally.Hp <= CureIIHp ? IntentBuild.Gcd(CureII.Key, target) : null;
+            return walkingDead || ally.Hp <= cureThreshold ? IntentBuild.Gcd(CureII.Key, target) : null;
         if (CanCast(frame, Cure))
             return IntentBuild.Gcd(Cure.Key, target);
         if (CanCast(frame, Regen) && !HasStatus(frame, ally.Id, RegenStatus, 2500))

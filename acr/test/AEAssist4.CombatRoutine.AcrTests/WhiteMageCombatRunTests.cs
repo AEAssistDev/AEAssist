@@ -852,15 +852,17 @@ public sealed class WhiteMageCombatRunTests
     }
 
     [Theory]
-    [InlineData(false, 16531u)]
-    [InlineData(true, 16534u)]
-    public void MovingLilyOffStillHealsInjuredAllies(bool group, uint expectedSpell)
+    [InlineData(false, 0, 16531u)]
+    [InlineData(false, 3, 16531u)]
+    [InlineData(true, 0, 16534u)]
+    [InlineData(true, 3, 16534u)]
+    public void MovingLilyOffStillHealsInjuredAllies(bool group, byte blood, uint expectedSpell)
     {
         var world = group
             ? World(100, Ally(FirstAlly, 2, 63, 4), Ally(FirstAlly + 1, 3, 62, 5), Ally(FirstAlly + 2, 4, 62, 6))
-            : World(100, Ally(FirstAlly, 2, 25, 5));
+            : World(100, Ally(FirstAlly, 2, 35, 5));
         world.SetPlayer(world.Player with { IsMoving = true });
-        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, 0, 20_000) });
+        world.SetGauge(new(JobGaugeKind.WhiteMage, 1, null) { WhiteMage = new(1, blood, 20_000) });
 
         var run = Run(world, 2_500, movingLily: false);
 
@@ -869,12 +871,32 @@ public sealed class WhiteMageCombatRunTests
     }
 
     [Theory]
+    [InlineData(false, 2500, true)]
+    [InlineData(false, 2501, false)]
+    [InlineData(true, 2500, true)]
+    [InlineData(true, 2501, false)]
+    public void DisabledLilySpendingStillProtectsTheLastGcdBeforeCap(bool moving, long remaining, bool spend)
+    {
+        InRotation(World(), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, moving, [],
+                [Hostile(Enemy, 3).Snapshot], [new StatusSnapshot(Enemy, WhiteMageJobFacts.DiaStatus, 1, 20_000, 1)],
+                new WhiteMageGauge(2, 0, remaining), true, false);
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var result = rotation.Resolve(frame, gcd, combat.Snapshot.Epoch);
+            Assert.Equal(spend, result.Outcome == ResolverOutcome.Execute && result.Intent.ActionKey == WhiteMageActions.Rapture.Key);
+            return true;
+        }, movingLily: false);
+    }
+
+    [Theory]
     [InlineData(15, 0, "cure-ii")]
-    [InlineData(16, 0, "stone")]
+    [InlineData(50, 0, "cure-ii")]
+    [InlineData(51, 0, "stone")]
     [InlineData(15, 1, "afflatus-solace")]
     [InlineData(25, 1, "afflatus-solace")]
-    [InlineData(26, 1, "stone")]
-    [InlineData(35, 0, "stone")]
+    [InlineData(35, 1, "afflatus-solace")]
+    [InlineData(36, 1, "stone")]
     [InlineData(50, 1, "stone")]
     public void SingleTargetGcdHealingHonorsSeparateHpThresholds(byte hp, byte lilies, string expected)
     {
@@ -889,6 +911,26 @@ public sealed class WhiteMageCombatRunTests
             Assert.Equal(ResolverOutcome.Execute, result.Outcome);
             Assert.Equal(expected, result.Intent.ActionKey.Value);
             Assert.Equal(ActionTarget.ForObjectId(expected == "stone" ? Enemy : ally.ObjectId), result.Intent.Target);
+            return true;
+        });
+    }
+
+    [Theory]
+    [InlineData(51, 0, 50, "cure-ii")]
+    [InlineData(51, 0, 51, "stone")]
+    [InlineData(100, 1, 25, "cure-ii")]
+    [InlineData(100, 1, 26, "stone")]
+    public void CureIIThresholdDependsOnLilyStockWhenSolaceUnavailable(byte level, byte lilies, byte hp, string expected)
+    {
+        var ally = Ally(FirstAlly, 2, hp, 4);
+        InRotation(World(level, ally), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var frame = BuildWhiteMageResolveFrame(rotation.ActionCatalog, false, [ally],
+                [Hostile(Enemy, 3).Snapshot], [], new WhiteMageGauge(lilies, 0, 15_000), true, false,
+                new() { ["afflatus-solace"] = 10_000, ["aero"] = 10_000 });
+            frame = frame with { Player = frame.Player with { Level = level } };
+            var gcd = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            Assert.Equal(expected, rotation.Resolve(frame, gcd, combat.Snapshot.Epoch).Intent.ActionKey.Value);
             return true;
         });
     }
@@ -1323,13 +1365,14 @@ public sealed class WhiteMageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.dungeon");
+            Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
 
             Assert.True(ui.ApplyPreset("preset.high_end"));
             ui.PublishFrame();
             Assert.False(ui.ContractSettings["heal"].Bool);
             Assert.True(ui.ContractSettings["esuna"].Bool);
             Assert.False(ui.ContractSettings["moving_lily"].Bool);
-            Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
+            Assert.True(ui.ContractSettings["build_blood_lily"].Bool);
             Assert.False(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.False(ui.ContractSettings["delay_caress"].Bool);
 
@@ -1338,9 +1381,19 @@ public sealed class WhiteMageCombatRunTests
             Assert.True(ui.ContractSettings["heal"].Bool);
             Assert.True(ui.ContractSettings["esuna"].Bool);
             Assert.True(ui.ContractSettings["moving_lily"].Bool);
+            Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
             Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.False(ui.ContractSettings["delay_caress"].Bool);
             Assert.False(ui.ContractSettings["potion"].Bool);
+            Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(true)));
+            ui.PublishFrame();
+            Assert.True(ui.ContractSettings["build_blood_lily"].Bool);
+            Assert.True(ui.ApplyPreset("preset.dungeon"));
+            ui.PublishFrame();
+            Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
+            Assert.True(ui.ApplyPreset("preset.high_end"));
+            ui.PublishFrame();
+            Assert.True(ui.ContractSettings["build_blood_lily"].Bool);
             return true;
         });
 

@@ -62,9 +62,9 @@ internal sealed class WhiteMagePolicy
         var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
         var lilies = frame.JobGauge?.WhiteMage;
         var tracker = _tracker.CaptureSnapshot();
-        // 站定与移动分别授权输出用花。满花仍可防溢出，治疗独立判断。
+        // 输出开关关闭时仅提前一轮防溢出，不为填补空转额外消耗蓝花。
         var allowLilyForDamage = !(heal && Healing.StackPlenary.Active)
-            && (spendLily || lilies is { Lily: >= LilyCap });
+            && (spendLily || WhiteMageDamage.NeedsLilyCapProtection(lilies, frame.ExecutionWindow.GcdRemainingMs ?? 0));
 
         var ctx = new WhiteMageContext(
             Healing,
