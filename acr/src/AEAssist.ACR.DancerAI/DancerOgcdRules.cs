@@ -11,6 +11,7 @@ internal static class DancerOgcdRules
 {
     private const long UrgentProcMs = 4_500;
     private const long MaxBurstWeaveWaitMs = 100;
+    internal const string BurstWeaveWaitRuleId = "dnc.ogcd.reserve-burst-weave";
     private const long HoldFeathersBeforeFlourishMs = 1_000;
     private const long ClearFanDanceBeforeFlourishMs = 5_000;
     private const long ImprovisationDoubleWeaveGcdMs = 1_300;
@@ -32,7 +33,7 @@ internal static class DancerOgcdRules
     [
         new("dnc.ogcd.flourish", FlourishRule),
         new("dnc.ogcd.urgent-fan-dance-iv", UrgentFanDanceIvRule),
-        new("dnc.ogcd.reserve-burst-weave", ReserveBurstWeave),
+        new(BurstWeaveWaitRuleId, ReserveBurstWeave),
         new("dnc.ogcd.fan-dance-iii", FanDanceIiiRule),
         new("dnc.ogcd.overcap-feather", OvercapFeatherRule),
         new("dnc.ogcd.fan-dance-iv", FanDanceIvRule),
@@ -121,9 +122,8 @@ internal static class DancerOgcdRules
             || window.EstimatedLatencyMs is not >= 0 || window.SafetyMarginMs is not >= 0)
             return 0;
 
-        var spare = window.GcdRemainingMs.Value - window.WeaveLockBudgetMs.Value
-            - window.EstimatedLatencyMs.Value - window.SafetyMarginMs.Value;
-        return Math.Clamp(spare, 0, MaxBurstWeaveWaitMs);
+        return Math.Max(0, window.GcdRemainingMs.Value - window.WeaveLockBudgetMs.Value
+            - window.EstimatedLatencyMs.Value - window.SafetyMarginMs.Value);
     }
 
     private static ResolverResult DevilmentRule(in DancerOgcdContext ctx) =>
@@ -135,7 +135,7 @@ internal static class DancerOgcdRules
     private static ResolverResult ReserveFinishDevilment(in DancerOgcdContext ctx) =>
         ctx.Frame.ExecutionWindow.GcdDurationMs == FinishGcdMs
         && ctx.TechBuffLeft > TechnicalFinishDurationMs - FinishGcdMs
-        && BurstWeaveWaitMs(in ctx) is > 0 and var wait
+        && Math.Min(MaxBurstWeaveWaitMs, BurstWeaveWaitMs(in ctx)) is > 0 and var wait
         && DueWithin(in ctx, Devilment, wait) && CanPlanDevilment(in ctx)
         && !(ctx.FourfoldLeft is > 0 and <= UrgentProcMs && ctx.FanDanceFourReady)
         && !(Remaining(ctx.Frame, ThreefoldFanDanceStatus) is > 0 and <= UrgentProcMs && ctx.FanDanceReady)
@@ -183,8 +183,8 @@ internal static class DancerOgcdRules
         if (wait == 0)
             return ResolverResult.NoDecision;
 
-        var reserveDevilment = DueWithin(in ctx, Devilment, wait) && CanPlanDevilment(in ctx);
-        var reserveFlourish = DueWithin(in ctx, Flourish, wait) && CanPlanFlourish(in ctx);
+        var reserveDevilment = DueWithin(in ctx, Devilment, Math.Min(wait, MaxBurstWeaveWaitMs)) && CanPlanDevilment(in ctx);
+        var reserveFlourish = FlourishWaitCooldown(in ctx, out _) is not null;
         if (!reserveDevilment && !reserveFlourish)
             return ResolverResult.NoDecision;
 
@@ -193,6 +193,23 @@ internal static class DancerOgcdRules
             return ResolverResult.NoDecision;
 
         return ResolverResult.StopLane;
+    }
+
+    internal static long? FlourishWaitCooldown(in DancerOgcdContext ctx, out long weaveBudgetMs)
+    {
+        weaveBudgetMs = BurstWeaveWaitMs(in ctx);
+        if (weaveBudgetMs <= 0 || !CanPlanFlourish(in ctx))
+            return null;
+        var state = FrameQuery.Action(ctx.Frame, Flourish.Key);
+        if (!ActionReadyQuery.TryReadyByResolved(state, Flourish, Math.Min(weaveBudgetMs, MaxBurstWeaveWaitMs),
+                ctx.Frame.AoeDisabled, out var resolved) || resolved != FlourishId)
+            return null;
+        if (state is { CooldownRemainingMs: > 0 and var cooldown })
+            return cooldown;
+        return state is { CooldownRemainingMs: 0, IsUsable: false }
+            && ctx.Tracker.FlourishWait is { } wait && wait.Matches(ctx.Frame, resolved) && wait.CanHoldAtZero(ctx.Frame)
+            ? 0L
+            : null;
     }
 
     // 百花前 1 秒只拦会生成扇舞·急的序和破，不占用其他能力技的穿插机会。

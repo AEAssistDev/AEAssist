@@ -9,9 +9,11 @@ namespace AEAssist.ACR.DancerAI;
 /// <summary>舞者 GCD 分层纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class DancerGcdRules
 {
+    internal const string SharedDanceWaitRuleId = "dnc.gcd.reserve-standard-step";
     private const long UrgentProcMs = 4_500;
     private const long ComboUrgentMs = 4_500;
-    private const long StandardDanceDurationMs = DanceStartGcdMs + StandardStepsRequired * StepGcdMs + FinishGcdMs;
+    private const long StandardDanceFinishAtMs = DanceStartGcdMs + StandardStepsRequired * StepGcdMs;
+    private const long StandardDanceDurationMs = StandardDanceFinishAtMs + FinishGcdMs;
     private const long LastDanceHoldBeforeTechMs = 9_000;
     private const double TechnicalAlignGcdFraction = 0.6;
     private const byte EspritSpendOutsideBurst = 80;
@@ -43,7 +45,10 @@ internal static class DancerGcdRules
         new("dnc.gcd.urgent-last-dance", UrgentLastDance),
         new("dnc.gcd.technical-step", TechnicalStepRule),
         new("dnc.gcd.post-technical-last-dance", PostTechnicalLastDance),
-        new("dnc.gcd.reserve-standard-step", ReserveStandardStep),
+    ];
+
+    private static readonly PriorityRule<DancerGcdContext>[] RemainingBurstFinisherRules =
+    [
         new("dnc.gcd.dance-of-the-dawn", DanceOfTheDawnRule),
         new("dnc.gcd.tillana", TillanaRule),
         new("dnc.gcd.starfall-dance", StarfallDanceRule),
@@ -78,7 +83,10 @@ internal static class DancerGcdRules
         PriorityPhase<DancerGcdContext>.Table(CanEvaluatePull, PullRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateDanceStep, DanceStepRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, BurstFinisherRules),
+        PriorityPhase<DancerGcdContext>.SubChain(CanEvaluateCombatGcd, ReserveStandardStep, SharedDanceWaitRuleId),
+        PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, RemainingBurstFinisherRules),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateCombatGcd, UrgentProcAndComboRules),
+        PriorityPhase<DancerGcdContext>.Rule(SharedDanceWaitRuleId, ReserveTerminalFinishingMove, CanEvaluateCombatGcd),
         PriorityPhase<DancerGcdContext>.Table(CanEvaluateFiller, FillerRules),
         PriorityPhase<DancerGcdContext>.SubChain(CanEvaluateIdleOgcdFallback, IdleOgcdFallback),
     ];
@@ -193,32 +201,32 @@ internal static class DancerGcdRules
 
     // 临期高威预备抢救（防止 proc 过期）
     private static ResolverResult UrgentStarfall(in DancerGcdContext ctx) =>
-        ctx.StarfallLeft > ctx.NextGcdMs && ctx.StarfallLeft <= UrgentProcMs
+        ctx.StarfallLeft > ctx.GcdRemainingMs && ctx.StarfallLeft <= UrgentProcMs
         && ReadyOnTarget(ctx.Frame, StarfallDance, in ctx.Target, ctx.Native, ctx.Forecast)
             ? Hit(StarfallDance)
             : ResolverResult.NoDecision;
 
     private static ResolverResult UrgentTillana(in DancerGcdContext ctx) =>
-        ctx.TillanaLeft > ctx.NextGcdMs && ctx.TillanaLeft <= UrgentProcMs && ctx.TargetInFinishRange
+        ctx.TillanaLeft > ctx.GcdRemainingMs && ctx.TillanaLeft <= UrgentProcMs && ctx.TargetInFinishRange
         && PickTillana(ctx.Frame, ctx.Forecast) is { } urgentTillana
             ? SelfGcd(urgentTillana)
             : ResolverResult.NoDecision;
 
     private static ResolverResult UrgentDawn(in DancerGcdContext ctx) =>
         ctx.Level >= DanceOfTheDawnLevel && ctx.Gauge.Esprit >= EspritCost
-        && ctx.DawnLeft > ctx.NextGcdMs && ctx.DawnLeft <= UrgentProcMs
+        && ctx.DawnLeft > ctx.GcdRemainingMs && ctx.DawnLeft <= UrgentProcMs
         && PickDanceOfTheDawn(ctx.Frame, in ctx.Target, ctx.Native, ctx.Forecast) is { } urgentDawn
             ? Hit(urgentDawn)
             : ResolverResult.NoDecision;
 
     private static ResolverResult UrgentFinishingMove(in DancerGcdContext ctx) =>
-        ctx.FinishingMoveLeft > ctx.NextGcdMs && ctx.FinishingMoveLeft <= UrgentProcMs && ctx.TargetInFinishRange
+        ctx.FinishingMoveLeft > ctx.GcdRemainingMs && ctx.FinishingMoveLeft <= UrgentProcMs && ctx.TargetInFinishRange
         && PickFinishingMove(ctx.Frame, ctx.Forecast) is { } urgentFinishing
             ? SelfGcd(urgentFinishing)
             : ResolverResult.NoDecision;
 
     private static ResolverResult UrgentLastDance(in DancerGcdContext ctx) =>
-        ctx.LastDanceLeft > ctx.NextGcdMs && ctx.LastDanceLeft <= UrgentProcMs
+        ctx.LastDanceLeft > ctx.GcdRemainingMs && ctx.LastDanceLeft <= UrgentProcMs
         && ReadyOnTarget(ctx.Frame, LastDance, in ctx.Target, ctx.Native, ctx.Forecast)
             ? Hit(LastDance)
             : ResolverResult.NoDecision;
@@ -266,7 +274,7 @@ internal static class DancerGcdRules
         CanEvaluateCombatGcd(in ctx) && !ReserveTechnicalStep(in ctx);
 
     // 标准舞步与结束动作共用复唱。兼容由标准舞步变招和独立采样的结束动作。
-    private static bool TrySharedRecast(in DancerGcdContext ctx, long deadline, out long cooldown, out uint resolved)
+    internal static bool TrySharedRecast(in DancerGcdContext ctx, long deadline, out long cooldown, out uint resolved)
     {
         var entry = StandardStep;
         var state = FrameQuery.Action(ctx.Frame, entry.Key);
@@ -278,7 +286,9 @@ internal static class DancerGcdRules
 
         cooldown = state?.CooldownRemainingMs ?? long.MaxValue;
         return ActionReadyQuery.TryReadyByResolved(state, entry, deadline, ctx.Frame.AoeDisabled, out resolved)
-            && (resolved == entry.CanonicalId || resolved == FinishingMoveId);
+            && (resolved == FinishingMoveId
+                ? ctx.FinishingMoveLeft > Math.Max(ctx.GcdRemainingMs, cooldown)
+                : resolved == entry.CanonicalId);
     }
 
     // 大舞后仅在后续确实有机会重新获得落幕舞时，才提前消耗旧预备。
@@ -305,17 +315,33 @@ internal static class DancerGcdRules
     }
 
     // 从下次可出手时算起预留 0.4 个 GCD。旧落幕舞和百花变招过渡仍按各自的规则处理。
-    private static ResolverResult ReserveStandardStep(in DancerGcdContext ctx)
+    private static ResolverResult ReserveStandardStep(in DancerGcdContext ctx, out string? matchedRuleId)
+    {
+        var result = PickStandardStepReservation(in ctx);
+        matchedRuleId = null;
+        if (result.Outcome != ResolverOutcome.StopLane)
+            return result;
+
+        // 等待期间可以抢救临期触发和连击，由实际选中的规则记录诊断。
+        var urgent = PriorityChain.Evaluate<DancerGcdContext>(UrgentProcAndComboRules, in ctx, out var urgentRuleId);
+        if (urgent.Outcome == ResolverOutcome.NoDecision)
+            return result;
+
+        matchedRuleId = urgentRuleId;
+        return urgent;
+    }
+
+    private static ResolverResult PickStandardStepReservation(in DancerGcdContext ctx)
     {
         var nextGcd = ctx.GcdRemainingMs;
         if (ctx.Frame.Encounter.InCombat != true || ctx.Frame.AoeDisabled || ctx.LastDanceLeft > nextGcd
-            || !TrySharedRecast(in ctx, nextGcd + ctx.WeaponskillGcdMs * 4 / 10, out var cooldown, out var resolved))
+            || !TrySharedRecast(in ctx, ctx.SharedDanceDeadlineMs, out var cooldown, out var resolved))
             return ResolverResult.NoDecision;
 
         var start = Math.Max(nextGcd, cooldown);
         if (resolved == FinishingMoveId)
         {
-            if (!CanPlanFinishingMove(in ctx, start) || Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs) <= start + BaseGcdMs)
+            if (!CanPlanFinishingMove(in ctx, start) || Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs) <= start + ctx.WeaponskillGcdMs)
                 return ResolverResult.NoDecision;
             if (PickFinishingMove(ctx.Frame, ctx.Forecast) is { } move)
                 return SelfGcd(move);
@@ -328,11 +354,24 @@ internal static class DancerGcdRules
                 return SelfGcd(StandardStep);
         }
 
-        // 复唱已好但技能不可用时不能一直等；等待期间仍允许临期触发和连击抢救。
-        if (cooldown <= 0)
+        // 复唱已好但技能不可用时不能一直等。
+        return cooldown > 0 || (cooldown == 0 && ctx.IsSharedDanceReadinessReserved(resolved))
+            ? ResolverResult.StopLane : ResolverResult.NoDecision;
+    }
+
+    // 最后一个 GCD 可等待结束动作就绪。
+    private static ResolverResult ReserveTerminalFinishingMove(in DancerGcdContext ctx)
+    {
+        var nextGcd = ctx.GcdRemainingMs;
+        var end = Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs);
+        if (end > nextGcd + ctx.WeaponskillGcdMs
+            || !TrySharedRecast(in ctx, ctx.SharedDanceDeadlineMs, out var cooldown, out var resolved)
+            || resolved != FinishingMoveId
+            || (cooldown <= 0 && !ctx.IsSharedDanceReadinessReserved(resolved)))
             return ResolverResult.NoDecision;
-        var urgent = PriorityChain.Evaluate<DancerGcdContext>(UrgentProcAndComboRules, in ctx, out _);
-        return urgent.Outcome == ResolverOutcome.NoDecision ? ResolverResult.StopLane : urgent;
+
+        var start = Math.Max(nextGcd, cooldown);
+        return end > start && CanPlanFinishingMove(in ctx, start) ? ResolverResult.StopLane : ResolverResult.NoDecision;
     }
 
     // 起舞后不能穿插百花。若它最迟在第一步时转好，预留和直接起舞都应让位给可穿插的战技。
@@ -352,31 +391,31 @@ internal static class DancerGcdRules
 
     // 满级爆发期核心循环：拂晓舞 -> 提拉纳（防灵光溢出） -> 流星舞 -> 结束动作 -> 剑舞 -> 落幕舞
     private static ResolverResult DanceOfTheDawnRule(in DancerGcdContext ctx) =>
-        ctx.Level >= DanceOfTheDawnLevel && ctx.Gauge.Esprit >= EspritCost && ctx.DawnLeft > ctx.NextGcdMs
+        ctx.Level >= DanceOfTheDawnLevel && ctx.Gauge.Esprit >= EspritCost && ctx.DawnLeft > ctx.GcdRemainingMs
         && PickDanceOfTheDawn(ctx.Frame, in ctx.Target, ctx.Native, ctx.Forecast) is { } dawn
             ? Hit(dawn)
             : ResolverResult.NoDecision;
 
     private static ResolverResult TillanaRule(in DancerGcdContext ctx) =>
-        ctx.TillanaLeft > ctx.NextGcdMs && ctx.TargetInFinishRange
+        ctx.TillanaLeft > ctx.GcdRemainingMs && ctx.TargetInFinishRange
         && (ctx.Gauge.Esprit <= EspritCap - TillanaEspritGain || ctx.FightEnding || ctx.DowntimeImminent)
         && PickTillana(ctx.Frame, ctx.Forecast) is { } tillana
             ? SelfGcd(tillana)
             : ResolverResult.NoDecision;
 
     private static ResolverResult StarfallDanceRule(in DancerGcdContext ctx) =>
-        ctx.StarfallLeft > ctx.NextGcdMs && ReadyOnTarget(ctx.Frame, StarfallDance, in ctx.Target, ctx.Native, ctx.Forecast)
+        ctx.StarfallLeft > ctx.GcdRemainingMs && ReadyOnTarget(ctx.Frame, StarfallDance, in ctx.Target, ctx.Native, ctx.Forecast)
             ? Hit(StarfallDance)
             : ResolverResult.NoDecision;
 
     private static ResolverResult PreTillanaSaber(in DancerGcdContext ctx) =>
-        ctx.TillanaLeft > ctx.NextGcdMs && ctx.Gauge.Esprit >= EspritCost
+        ctx.TillanaLeft > ctx.GcdRemainingMs && ctx.Gauge.Esprit >= EspritCost
         && PickSaberDance(ctx.Frame, in ctx.Target, ctx.Native, ctx.Forecast) is { } preTillanaSaber
             ? Hit(preTillanaSaber)
             : ResolverResult.NoDecision;
 
     private static ResolverResult TillanaFallback(in DancerGcdContext ctx) =>
-        ctx.TillanaLeft > ctx.NextGcdMs && ctx.TargetInFinishRange
+        ctx.TillanaLeft > ctx.GcdRemainingMs && ctx.TargetInFinishRange
         && PickTillana(ctx.Frame, ctx.Forecast) is { } tillanaFallback
             ? SelfGcd(tillanaFallback)
             : ResolverResult.NoDecision;
@@ -408,7 +447,7 @@ internal static class DancerGcdRules
 
     // 落幕舞：优先留在团辅内，或不覆盖下次标准舞步/结束动作
     private static ResolverResult LastDanceRule(in DancerGcdContext ctx) =>
-        ctx.LastDanceLeft > ctx.NextGcdMs
+        ctx.LastDanceLeft > ctx.GcdRemainingMs
         && (ctx.InBurst || ctx.FightEnding || ctx.DowntimeImminent || ctx.Frame.BurstDisabled
             || ctx.TechCd > LastDanceHoldBeforeTechMs || ctx.LastDanceLeft <= ctx.TechCd + 7_000)
         && ReadyOnTarget(ctx.Frame, LastDance, in ctx.Target, ctx.Native, ctx.Forecast)
@@ -417,14 +456,34 @@ internal static class DancerGcdRules
 
     // 起舞、两步和收尾锁都能在大舞前完成时允许起舞，预留时计入等待时间。
     private static bool CanFitStandardStep(in DancerGcdContext ctx, long start) =>
-        !ctx.Frame.AoeDisabled && ctx.TargetInFinishRange && ctx.FinishingMoveLeft <= ctx.NextGcdMs && !ctx.SaveDying
+        !ctx.Frame.AoeDisabled && ctx.TargetInFinishRange && ctx.FinishingMoveLeft <= ctx.GcdRemainingMs && !ctx.SaveDying
         && !ctx.IsFlourishPending && !ctx.IsDevilmentStarfallPending
         && Math.Min(ctx.FightRemainingMs, ctx.NextDowntimeInMs) > start + 6_500
         && (ctx.Frame.BurstDisabled || ctx.FightRemainingMs <= 12_000 || ctx.TechCd >= start + StandardDanceDurationMs);
 
     // 落幕舞本身可以穿插百花，只有准备起舞或为起舞等待时才需要额外让位。
     private static bool CanPlanStandardStep(in DancerGcdContext ctx, long start) =>
-        CanFitStandardStep(in ctx, start) && !ShouldWeaveFlourishBeforeStep(in ctx, start);
+        CanFitStandardStep(in ctx, start) && !ShouldWeaveFlourishBeforeStep(in ctx, start)
+        && !ShouldSpendBurstProcBeforeStandardStep(in ctx, start);
+
+    private static bool ShouldSpendBurstProcBeforeStandardStep(in DancerGcdContext ctx, long start)
+    {
+        var next = ctx.GcdRemainingMs;
+        var buff = Remaining(ctx.Frame, TechnicalFinishStatus);
+        var afterDance = start + StandardDanceDurationMs;
+        if (buff <= next || buff > afterDance)
+            return false;
+
+        // 若连小舞收尾也赶不上团辅，先让仍能吃到团辅的高威技能出手。
+        // 否则仅当已有预备会在收尾锁结束前过期时打破小舞节奏。
+        var finishMissesBuff = buff <= start + StandardDanceFinishAtMs;
+        return (ctx.DawnLeft > next && (finishMissesBuff || ctx.DawnLeft <= afterDance)
+                && DanceOfTheDawnRule(in ctx).Outcome == ResolverOutcome.Execute)
+            || (ctx.TillanaLeft > next && (finishMissesBuff || ctx.TillanaLeft <= afterDance)
+                && TillanaFallback(in ctx).Outcome == ResolverOutcome.Execute)
+            || (ctx.StarfallLeft > next && (finishMissesBuff || ctx.StarfallLeft <= afterDance)
+                && StarfallDanceRule(in ctx).Outcome == ResolverOutcome.Execute);
+    }
 
     private static ResolverResult StandardStepRule(in DancerGcdContext ctx)
     {
@@ -438,12 +497,12 @@ internal static class DancerGcdRules
 
     // 临期对称/非对称触发与连击续段
     private static ResolverResult UrgentFlow(in DancerGcdContext ctx) =>
-        ctx.FlowLeft > ctx.NextGcdMs && ctx.FlowLeft <= UrgentProcMs
+        ctx.FlowLeft > ctx.GcdRemainingMs && ctx.FlowLeft <= UrgentProcMs
             ? ResolveFlow(in ctx)
             : ResolverResult.NoDecision;
 
     private static ResolverResult UrgentSymmetry(in DancerGcdContext ctx) =>
-        ctx.SymmetryLeft > ctx.NextGcdMs && ctx.SymmetryLeft <= UrgentProcMs
+        ctx.SymmetryLeft > ctx.GcdRemainingMs && ctx.SymmetryLeft <= UrgentProcMs
             ? ResolveSymmetry(in ctx)
             : ResolverResult.NoDecision;
 
@@ -455,17 +514,18 @@ internal static class DancerGcdRules
 
     // 常规触发（高威力优先）与 1-2 连击填充
     private static ResolverResult ProcFlow(in DancerGcdContext ctx) =>
-        ctx.FlowLeft > ctx.NextGcdMs
+        ctx.FlowLeft > ctx.GcdRemainingMs
             ? ResolveFlow(in ctx)
             : ResolverResult.NoDecision;
 
     private static ResolverResult ProcSymmetry(in DancerGcdContext ctx) =>
-        ctx.SymmetryLeft > ctx.NextGcdMs
+        ctx.SymmetryLeft > ctx.GcdRemainingMs
             ? ResolveSymmetry(in ctx)
             : ResolverResult.NoDecision;
 
     private static ResolverResult ComboFinisher(in DancerGcdContext ctx) =>
-        PickComboFinisher(ctx.Frame, ctx.AoeFiller, ctx.SelfHits, in ctx.Target, ctx.Native, ctx.Forecast) is { } combo
+        ctx.ComboRemainingMs > 0
+        && PickComboFinisher(ctx.Frame, ctx.AoeFiller, ctx.SelfHits, in ctx.Target, ctx.Native, ctx.Forecast) is { } combo
             ? combo.TargetCompatibility == ActionTargetCompatibility.Self ? SelfGcd(combo) : Hit(combo)
             : ResolverResult.NoDecision;
 

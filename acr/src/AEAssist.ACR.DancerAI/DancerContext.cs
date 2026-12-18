@@ -64,7 +64,10 @@ internal readonly ref struct DancerGcdContext
 
     public long GcdRemainingMs => Math.Max(0, Frame.ExecutionWindow.GcdRemainingMs ?? 0);
     public long WeaponskillGcdMs => DancerTracker.SampleWeaponskillGcd(Frame) ?? Tracker.LastWeaponskillGcdMs ?? BaseGcdMs;
-    public long NextGcdMs => Forecast ? GcdRemainingMs : 0;
+    public long SharedDanceDeadlineMs => GcdRemainingMs + WeaponskillGcdMs * 4 / 10;
+    public bool IsSharedDanceReadinessReserved(uint resolvedId) =>
+        GcdRemainingMs == 0
+        && Tracker.SharedDanceWait is { } wait && wait.Matches(Frame, resolvedId) && wait.CanHoldAtZero(Frame);
     public long NowMs => Tracker.TimelineNowMs(Frame);
     public long FightRemainingMs => Policy.Timeline.FightRemainingMs(NowMs);
     public long NextDowntimeInMs => Policy.EffectiveNextDowntimeInMs(Frame, NowMs);
@@ -75,19 +78,19 @@ internal readonly ref struct DancerGcdContext
     public bool TimelineDanceHold => Policy.IsTimelineDanceHeld(NowMs, FightRemainingMs);
 
     public bool InBurst =>
-        Remaining(Frame, TechnicalFinishStatus) > NextGcdMs
-        || Remaining(Frame, DevilmentStatus) > NextGcdMs
+        Remaining(Frame, TechnicalFinishStatus) > GcdRemainingMs
+        || Remaining(Frame, DevilmentStatus) > GcdRemainingMs
         || IsDevilmentStarfallPending
-        || Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > NextGcdMs;
+        || Policy.GetAllyRaidBuffRemainingMs(Frame, Target.ObjectId) > GcdRemainingMs;
 
     public bool IsFlourishPending =>
         Level >= FinishingMoveLevel
-        && FinishingMoveLeft <= NextGcdMs
+        && FinishingMoveLeft <= GcdRemainingMs
         && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Flourish.Key, TransitionGraceMs, FinishingMoveFollowUpIds);
 
     public bool IsDevilmentStarfallPending =>
         Level >= StarfallDanceLevel
-        && StarfallLeft <= NextGcdMs
+        && StarfallLeft <= GcdRemainingMs
         && PendingEffectQuery.IsTransitionPending(Frame, DancerActions.Devilment.Key, TransitionGraceMs, StarfallFollowUpIds);
 
     public long TechCd => Policy.EffectiveTechnicalCooldown(TechnicalCooldown(Frame), NowMs, FightRemainingMs);
@@ -105,7 +108,7 @@ internal readonly ref struct DancerGcdContext
     public long LastDanceLeft => Remaining(Frame, LastDanceReadyStatus);
     public long FlowLeft => MaxStatusRemaining(Frame, SilkenFlowStatus, FlourishingFlowStatus);
     public long SymmetryLeft => MaxStatusRemaining(Frame, SilkenSymmetryStatus, FlourishingSymmetryStatus);
-    public long ComboRemainingMs => DancerPolicy.ComboRemainingMs(Frame, NextGcdMs);
+    public long ComboRemainingMs => DancerPolicy.ComboRemainingMs(Frame, GcdRemainingMs);
 }
 
 /// <summary>

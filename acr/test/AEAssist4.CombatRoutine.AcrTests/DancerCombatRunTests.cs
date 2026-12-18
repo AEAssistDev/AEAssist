@@ -286,9 +286,14 @@ public sealed class DancerCombatRunTests
     [InlineData(2_500, 0, 800, true, "tillana", 60_000, 2_000)]
     [InlineData(2_500, 0, 800, false, "cascade", 60_000, 60_000, true)]
     [InlineData(2_500, 0, 800, false, "cascade", 60_000, 60_000, false, 21f)]
+    [InlineData(2_500, 400, 700, false, null, 60_000, 60_000, false, 3f, 100)]
+    [InlineData(2_500, 400, 700, false, "fountain", 60_000, 60_000, false, 3f, 401)]
+    [InlineData(2_500, 400, 15_000, false, "cascade", 60_000, 60_000, false, 3f, 400)]
+    [InlineData(2_500, 400, 15_000, false, "fountain", 60_000, 60_000, false, 3f, 401)]
     public void SharedRecastReservationUsesCurrentGcdAndLeavesRoomForTechnicalStep(
         int? duration, int remaining, int cooldown, bool finishingMove, string? expected,
-        int techRemaining = 60_000, int downtimeIn = 60_000, bool aoeDisabled = false, float distance = 3f)
+        int techRemaining = 60_000, int downtimeIn = 60_000, bool aoeDisabled = false, float distance = 3f,
+        int comboMs = 0)
     {
         var world = World();
         var player = world.Player.ObjectId;
@@ -310,6 +315,7 @@ public sealed class DancerCombatRunTests
         {
             var combatFrame = frame with
             {
+                Player = comboMs > 0 ? frame.Player with { Combo = new ComboSnapshot(CascadeId, comboMs) } : frame.Player,
                 ExecutionWindow = OpenDancerWindow() with { GcdDurationMs = duration, GcdRemainingMs = remaining },
                 WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = downtimeIn },
                 AoeDisabled = aoeDisabled
@@ -338,6 +344,96 @@ public sealed class DancerCombatRunTests
         states[step] = states[move] with { ActionKey = DancerActions.StandardStep.Key, CanonicalId = StandardStepId };
         states[move] = default;
         return frame with { ActionIndex = default, ActionStates = states };
+    }
+
+    [Theory]
+    [InlineData(StandardStepId, "standard-step", "cascade")]
+    [InlineData(FinishingMoveId, "finishing-move", "starfall-dance")]
+    [InlineData(FinishingMoveId, "standard-step", "starfall-dance", true)]
+    [InlineData(FlourishId, "flourish", "fan-dance")]
+    public void DanceAndFlourishBridgeOnlyTheReservedCooldownOnTheSameGcd(
+        uint action, string ready, string fallback, bool replacement = false)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        var weave = action == FlourishId;
+        world.PutOnRecast(TechnicalStepId, 10_000);
+        world.PutOnRecast(DevilmentId, 10_000);
+        world.PutOnRecast(FlourishId, 30_000);
+        world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(5, 3, 0, false, 0) });
+        if (action == FinishingMoveId)
+            world.SetStatuses([
+                new(player, TechnicalFinishStatus, player, 11_824, 1),
+                new(player, DancerJobFacts.FinishingMoveReadyStatus, player, 23_992, 1),
+                new(player, DancerJobFacts.FlourishingStarfallStatus, player, 12_443, 1)
+            ]);
+        else if (weave)
+            world.SetStatuses([new(player, TechnicalFinishStatus, player, 18_172, 1)]);
+
+        var frozen = LoadFrozenDancerRotation();
+        var lane = weave ? ResolverLane.Ogcd : ResolverLane.Gcd;
+        var resolve = frozen.ResolverHandlers[frozen.Resolvers.Single(r => r.Lane == lane).Key];
+        var publisher = new CombatFramePublisher(world, new TargetMemory());
+        publisher.ConfigureActions([.. frozen.ActionCatalog.Entries.Select(static e => new ActionSamplerEntry(
+            e.Key, e.CanonicalId, (byte)e.Kind, (byte)e.TargetCompatibility, e.RequiresReplacementResolution))]);
+        var cycle = 1L;
+        var lead = weave ? 97 : 10;
+        Check(0, false, fallback); // 只有零读数不能开始等待。
+        Reserve(lead);
+        Check(0, false, null);
+        world.Advance(5);
+        Check(0, true, ready);
+        Check(0, false, fallback); // 已出手，历史不再生效。
+
+        Reserve(lead);
+        cycle++;
+        Check(0, false, fallback);
+        Reserve(lead);
+        Check(0, false, null);
+        world.Advance(99);
+        Check(0, false, null);
+        world.Advance(1);
+        Check(0, false, fallback);
+
+        // 不能超过原有 0.4 GCD 或一次安全穿插的预算。
+        var limit = weave ? 880 : 0;
+        Reserve(weave ? 97 : 990, limit);
+        Check(0, false, null, weave ? 783 : 0);
+        world.Advance(weave ? 3 : 10);
+        Check(0, false, fallback, weave ? 780 : 0);
+
+        void Reserve(int cooldown, int? remaining = null)
+        {
+            cycle++;
+            Check(cooldown, false, null, remaining ?? (weave ? 1_648 : 0));
+            world.Advance(cooldown);
+        }
+
+        void Check(int cooldown, bool usable, string? expected, int? remaining = null)
+        {
+            Assert.True(publisher.TryPublish(frame =>
+            {
+                var states = frame.ActionStates.ToArray();
+                var index = Array.FindIndex(states, s => s.CanonicalId == action);
+                states[index] = states[index] with
+                {
+                    CooldownRemainingMs = cooldown, IsUsable = usable, IsOffCooldown = usable,
+                    IsResourceSufficient = true, CurrentCharges = usable ? (byte)1 : (byte)0
+                };
+                var window = OpenDancerWindow() with
+                {
+                    GcdCycle = cycle, GcdRemainingMs = remaining ?? (weave ? 1_551 : 0), CanSubmitGcd = !weave,
+                    CanSubmitOgcd = weave, EstimatedLatencyMs = 80, SafetyMarginMs = 100, WeaveLockBudgetMs = 600
+                };
+                var input = frame with { ActionIndex = default, ActionStates = states, ExecutionWindow = window };
+                if (replacement)
+                    input = WithFinishingMoveOnStandardStep(input);
+                var result = resolve(input, new ResolverContext(1, default));
+                Assert.Equal(expected is null ? ResolverOutcome.StopLane : ResolverOutcome.Execute, result.Outcome);
+                if (expected is not null)
+                    Assert.Equal(expected, result.Intent.ActionKey.Value);
+            }));
+        }
     }
 
     [Theory]
@@ -445,6 +541,88 @@ public sealed class DancerCombatRunTests
             if (action is not null)
                 Assert.Equal(action, result.Intent.ActionKey.Value);
         }
+    }
+
+    [Theory]
+    [InlineData(90, 0, 4_300, DancerJobFacts.FlourishingStarfallStatus, 4_950, StarfallDanceId)]
+    [InlineData(100, 0, 4_300, DancerJobFacts.FlourishingStarfallStatus, 4_950, StarfallDanceId)]
+    [InlineData(100, 0, 4_300, DancerJobFacts.FlourishingStarfallStatus, 5_200, StandardStepId)]
+    [InlineData(90, 500, 2_500, DancerJobFacts.FlourishingFinishStatus, 12_500, TillanaId)]
+    [InlineData(100, 500, 2_500, DancerJobFacts.DanceOfTheDawnReadyStatus, 12_500, DanceOfTheDawnId)]
+    [InlineData(100, 500, 2_500, DancerJobFacts.FlourishingStarfallStatus, 6_000, StarfallDanceId)]
+    [InlineData(100, 500, 8_000, DancerJobFacts.FlourishingStarfallStatus, 9_000, StandardStepId)]
+    public void StandardStepConsidersTheFinishAndTheNextWeaponskillAtTheEndOfBurst(
+        byte level, int stepCd, int buffMs, uint proc, int procMs, uint first)
+    {
+        var world = World(level);
+        var player = world.Player.ObjectId;
+        // 第一帧在 100ms。起跳后 3.5s 收尾，5s 才能再用战技。
+        world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - stepCd - 100);
+        world.PutOnRecast(TechnicalStepId, 16_000);
+        world.PutOnRecast(DevilmentId, 16_000);
+        world.PutOnRecast(FlourishId, 16_000);
+        if (proc == DancerJobFacts.DanceOfTheDawnReadyStatus)
+            world.SetGauge(new(JobGaugeKind.Dancer, 1, null) { Dancer = new(50, 0, 0, false, 0) });
+        world.SetStatuses([new(player, TechnicalFinishStatus, player, buffMs + 100, 1),
+            new(player, proc, player, procMs + 100, 1)]);
+
+        var run = Run(world, 6_000);
+
+        Assert.Equal(first, run.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        Assert.DoesNotContain(world.QueuedFires, fire => !fire.Succeeded);
+        if (proc == DancerJobFacts.FlourishingStarfallStatus)
+            Assert.Contains(world.UseLog, use => use.ActionId == StarfallDanceId);
+    }
+
+    [Theory]
+    [InlineData(DancerJobFacts.FinishingMoveReadyStatus, 200, StandardStepId)]
+    [InlineData(DancerJobFacts.FinishingMoveReadyStatus, 400, StandardStepId)]
+    [InlineData(DancerJobFacts.FinishingMoveReadyStatus, 401, FinishingMoveId)]
+    [InlineData(DancerJobFacts.LastDanceReadyStatus, 200, CascadeId)]
+    [InlineData(DancerJobFacts.LastDanceReadyStatus, 400, CascadeId)]
+    [InlineData(DancerJobFacts.LastDanceReadyStatus, 401, LastDanceId)]
+    public void QueuedDanceProcMustSurviveUntilTheGcdFires(uint proc, int procMs, uint first)
+    {
+        var world = World();
+        world.PutOnRecast(CascadeId, 2_000); // 首帧 GCD 剩 400ms。
+        world.PutOnRecast(TechnicalStepId, 16_000);
+        world.PutOnRecast(DevilmentId, 16_000);
+        world.PutOnRecast(FlourishId, 16_000);
+        if (proc == DancerJobFacts.LastDanceReadyStatus)
+            world.PutOnRecast(StandardStepId, 15_000);
+        world.SetStatuses([new(world.Player.ObjectId, proc, world.Player.ObjectId, procMs + 100, 1)]);
+
+        Run(world, 900);
+
+        Assert.DoesNotContain(world.QueuedFires, fire => !fire.Succeeded);
+        Assert.Equal(first, world.UseLog.First().ActionId);
+    }
+
+    [Theory]
+    [InlineData(2_000, 500, FinishingMoveId)]
+    [InlineData(2_000, 0, FinishingMoveId)]
+    [InlineData(2_000, 1_001, CascadeId)]
+    [InlineData(500, 500, CascadeId)]
+    [InlineData(2_000, 500, TillanaId, true)]
+    public void FinalGcdWaitsForFinishingMoveOnlyOverFillerAndOnlyIfItFits(
+        int fightMs, int cooldown, uint first, bool tillana = false)
+    {
+        var world = World();
+        var player = world.Player.ObjectId;
+        world.PutOnRecast(TechnicalStepId, 16_000);
+        world.PutOnRecast(DevilmentId, 16_000);
+        world.PutOnRecast(FlourishId, 16_000);
+        world.PutOnRecast(StandardStepId, DancerJobFacts.StandardStepRecastMs - cooldown - 100);
+        var statuses = new List<StatusSnapshot> { new(player, DancerJobFacts.FinishingMoveReadyStatus, player, 20_000, 1) };
+        if (tillana)
+            statuses.Add(new(player, DancerJobFacts.FlourishingFinishStatus, player, 20_000, 1));
+        world.SetStatuses([.. statuses]);
+        var timeline = new StaticCombatTimeline(new TimelineSchedule(fightMs + 100, [], [], [], []));
+
+        Run(world, Math.Min(1_500, fightMs), timeline: timeline);
+
+        var cast = Assert.Single(world.UseLog.Where(a => a.ActionId == first));
+        Assert.Equal(first == FinishingMoveId ? cooldown + 100 : 100, cast.AtMs);
     }
 
     [Fact]
