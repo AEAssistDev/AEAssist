@@ -1365,6 +1365,7 @@ public sealed class WhiteMageCombatRunTests
             var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
             Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(ui.Definition.Presets, p => p.Key == "preset.dungeon");
+            Assert.True(ui.ContractSettings["moving_lily"].Bool);
             Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
 
             Assert.True(ui.ApplyPreset("preset.high_end"));
@@ -1380,16 +1381,19 @@ public sealed class WhiteMageCombatRunTests
             ui.PublishFrame();
             Assert.True(ui.ContractSettings["heal"].Bool);
             Assert.True(ui.ContractSettings["esuna"].Bool);
-            Assert.True(ui.ContractSettings["moving_lily"].Bool);
+            Assert.False(ui.ContractSettings["moving_lily"].Bool);
             Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
             Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.False(ui.ContractSettings["delay_caress"].Bool);
             Assert.False(ui.ContractSettings["potion"].Bool);
+            Assert.True(ui.SetControl("moving_lily", SettingValue.FromBool(true)));
             Assert.True(ui.SetControl("build_blood_lily", SettingValue.FromBool(true)));
             ui.PublishFrame();
+            Assert.True(ui.ContractSettings["moving_lily"].Bool);
             Assert.True(ui.ContractSettings["build_blood_lily"].Bool);
             Assert.True(ui.ApplyPreset("preset.dungeon"));
             ui.PublishFrame();
+            Assert.False(ui.ContractSettings["moving_lily"].Bool);
             Assert.False(ui.ContractSettings["build_blood_lily"].Bool);
             Assert.True(ui.ApplyPreset("preset.high_end"));
             ui.PublishFrame();

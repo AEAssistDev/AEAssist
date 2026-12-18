@@ -159,7 +159,7 @@ internal static class WhiteMageSettings
                 PresetDungeon,
                 MutHealOn,
                 MutEsunaOn,
-                MutMovingLilyOn,
+                MutMovingLilyOff,
                 MutBuildBloodLilyOff,
                 MutDungeonSaveBurstOn,
                 MutDelayCaressOff,
