@@ -242,6 +242,7 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
         session.RecordStep("Inspect Repositories tab", () =>
         {
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##combat-module-tabs-1").Click();
+            session.StepFrame(24); // 等页签高亮弹簧回弹完再截图
             session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("combat.repo_refresh_all")).ExpectVisible();
             session.CaptureWindow(MainWin, "08_combat_repositories.png");
         });
@@ -249,6 +250,7 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
         session.RecordStep("Expand Developer tree nodes and capture developer tab", () =>
         {
             session.Locate(MainWin, UiWidgetRole.Tab, label: App.Loc("combat.tab_dev")).Click();
+            session.StepFrame(24); // 等页签高亮弹簧回弹完再截图
 
             session.Locate(MainWin, UiWidgetRole.TreeNode, label: App.Loc("combat.dev_acr_info")).Click();
             session.Locate(MainWin, UiWidgetRole.TreeNode, label: App.Loc("combat.dev_runtime_state")).Click();
