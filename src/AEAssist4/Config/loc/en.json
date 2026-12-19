@@ -118,6 +118,8 @@
   "actions.auto_tank_stance_hint": "With combat scheduling enabled, tanks enter their stance in and out of PvE combat. No active ACR is required.",
   "actions.auto_cleanse": "Automatic Esuna",
   "actions.auto_cleanse_hint": "With combat scheduling enabled, healers automatically cast Esuna on party members with dispellable debuffs in PvE. No active ACR is required.",
+  "actions.living_dead_guard": "Living Dead Guard",
+  "actions.living_dead_guard_hint": "Global host control (off by default, opt-in): during normal PvE combat, while a DRK has Living Dead (810, untriggered), the host blocks only automatic single-target heals cast by healers (including Benediction, delayed heals, healing shields/mitigations) and adds 20% HP headroom to the party snapshot passed to ACRs. Incidental healing such as Kardia is not counted. Walking Dead (811) is unaffected; manual actions are never blocked.",
   "actions.auto_autos": "Automatic auto-attack management",
   "actions.auto_autos_hint": "With combat scheduling enabled, suppresses auto-attacks during pull countdowns and stop-action windows to prevent early pulls or reflected damage.",
   "actions.casting": "Casting",

@@ -295,6 +295,14 @@ internal sealed class ActionsModule : IModule
         }
         UiTooltip.ForLast(App.Loc("actions.auto_cleanse_hint")); // 自动康复说明
 
+        var livingDeadGuard = settings.LivingDeadGuard;
+        if (ConfigCheckbox.Draw(App.Loc("actions.living_dead_guard"), ref livingDeadGuard)) // 行尸走肉保护
+        {
+            settings.LivingDeadGuard = livingDeadGuard;
+            _changed = true;
+        }
+        UiTooltip.ForLast(App.Loc("actions.living_dead_guard_hint")); // 行尸走肉保护说明
+
         var hpThreshold = settings.EffectiveSecondWindHpThresholdPercent;
         using (UiLayout.WithItemWidth(ControlWidth))
         {

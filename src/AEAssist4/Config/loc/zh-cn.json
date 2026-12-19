@@ -114,6 +114,8 @@
   "actions.auto_tank_stance_hint": "启用调度后，坦克在 PvE 战斗内外自动开启盾姿，无需选择 ACR。",
   "actions.auto_cleanse": "自动康复",
   "actions.auto_cleanse_hint": "启用战斗调度后，治疗职业在 PvE 中自动对持有可驱散负面状态的小队成员使用康复，无需选择 ACR。",
+  "actions.living_dead_guard": "行尸走肉保护",
+  "actions.living_dead_guard_hint": "总控开关（默认关闭，按需开启）：普通 PvE 战斗中，暗骑处于「行尸走肉」（810，待触发）时，宿主只拦截四奶自动施放的单体直接治疗（含白魔天赐祝福、延迟治疗、带治疗的护盾/减伤），并把传给 ACR 的队伍血量估算上浮 20% 以预留奶量空档；心关等技能附带治疗不计入；「死而不僵」（811）不受影响，手动施放不拦截。关闭后不做任何干预。",
   "actions.auto_autos": "自动平 A 管理",
   "actions.auto_autos_hint": "启用战斗调度后，在开怪倒计时或停手抑制期间自动关闭平 A，避免提前开怪或触发反伤致死。",
   "actions.interrupts": "打断",
