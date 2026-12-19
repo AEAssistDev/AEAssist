@@ -40,7 +40,7 @@
 
 - 公共异步出口返回 `ContextFreeTask`（例外：`SwitchToFrameworkThread()` → `FrameworkThreadHandoff`、`TimerManager.Wait()` → `TimerDelay`），禁止通过 `AsTask()` 泄露裸 `Task`。
 - `CoreLogger` 主日志 async sink 满时静默丢行，热路径先判断 `CoreLogger.IsDebugEnabled && gate.ShouldLog(...)` 再格式化；限流门控仅限框架线程使用、状态归实例字段，换 rotation / resume / restart 时 `Reset`。`Initialize(logDir)` 后 `SetMinimumLevel` 生效，退出须调 `Shutdown()` 刷盘。
-- `CombatLog` 静态门面先以 `volatile` 会话与 `IsFightActive` 拦截热路径零分配；`CombatLogSession` 在 `{LogDirectory}/combats/` 按 `combat-log-v1`（见 `docs/combat-log-schema-v1.md`）写单场 `.jsonl` 并滚动保留 `50` 份；`CombatLogWriter`（豁免 `AEAS0010`）以 `Channel(16384, DropWrite)` 后台流式落盘（`FileShare.ReadWrite | FileShare.Delete`），满时丢写累计并在下条前补写 `log.dropped`、结束保底写出 `combat.end`；`CombatLogToolsLauncher` 定位并调用 `pack-combat-logs.bat`。
+- `CombatLog` 静态门面以 `volatile` 会话与 `IsFightActive` 拦截热路径零分配。`CombatLogSession` 在 `{LogDirectory}/combats/` 按 `combat-log-v1`（见 `docs/combat-log-schema-v1.md`）写单场 `.jsonl` 并滚动保留 `50` 份，创建失败后间隔 `5s` 重试。`CombatLogWriter`（豁免 `AEAS0010`）以 `Channel(16384, Wait)` 后台流式落盘（`FileShare.ReadWrite | FileShare.Delete`），事件用非阻塞 `TryWrite`，满时丢写累计，在序号缺口或收尾时补写 `log.dropped`，保底写出 `combat.end`。`CombatLogToolsLauncher` 定位并调用 `pack-combat-logs.bat`。
 
 ## Diagnostics
 
