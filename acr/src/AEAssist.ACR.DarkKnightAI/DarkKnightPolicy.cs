@@ -39,6 +39,7 @@ internal sealed class DarkKnightPolicy
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private SelfBurstCadenceTracker _burstCadence;
+    private readonly TankHpToOneTracker _hpToOne = new();
     private long _lastOutOfMeleeObservedAtMs = -1;
     private long _outOfMeleeDurationMs;
 
@@ -52,14 +53,19 @@ internal sealed class DarkKnightPolicy
         _packMemo.Reset();
         _raidMemo.Reset();
         _burstCadence.Reset();
+        _hpToOne.Reset();
         _lastOutOfMeleeObservedAtMs = -1;
         _outOfMeleeDurationMs = 0;
     }
+
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
 
     /// <summary>在每帧更新时观测战斗起止、脱战/近战距离时长与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
         _ = timeline;
+        _hpToOne.Observe(frame);
         if (frame.Encounter.InCombat != true)
         {
             _lastOutOfMeleeObservedAtMs = -1;
