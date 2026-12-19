@@ -910,6 +910,56 @@ public sealed class MonkCombatRunTests
     }
 
     [Fact]
+    public void AutoTrueNorthChecksPlayerSectorAndLateWeaveWindow()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:monk-ogcd"];
+        var trueNorthCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["auto-true-north"] = SettingValue.FromBool(true)
+        });
+        // CoeurlFury == 0 时猛豹身形下一发为破碎拳（背面身位）。
+        var rearGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        CombatFrame BuildSectorFrame(float enemyFacingRadians, long gcdRemainingMs)
+        {
+            var frame = BuildResolverFrame(frozen.ActionCatalog, rearGauge, inCombat: true,
+                nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+                statuses: [new StatusSnapshot(1, CoeurlFormStatus, 1, 20_000, 1)],
+                entities:
+                [
+                    new EntitySnapshot(
+                        7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, enemyFacingRadians,
+                        false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)
+                ],
+                actionOverride: s => s.ActionKey.Value switch
+                {
+                    "brotherhood" or "riddle-of-fire" or "riddle-of-wind" or "perfect-balance"
+                        => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 },
+                    "true-north" => s with { CurrentCharges = 1, MaximumCharges = 2, IsUsable = true, IsOffCooldown = true },
+                    _ => s
+                });
+            return frame with { ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = gcdRemainingMs } };
+        }
+
+        // 玩家位于 (0,0,0)，目标位于 (+2,0,0)：pi/2 -> 背面；-pi/2 -> 正面。
+        var rearCorrect = BuildSectorFrame(MathF.PI * 0.5f, 700);
+        frozen.Update?.Invoke(rearCorrect, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(rearCorrect, trueNorthCtx).Outcome);
+
+        var frontEarly = BuildSectorFrame(-MathF.PI * 0.5f, 1_500);
+        frozen.Update?.Invoke(frontEarly, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frontEarly, trueNorthCtx).Outcome);
+
+        var frontLate = BuildSectorFrame(-MathF.PI * 0.5f, 700);
+        frozen.Update?.Invoke(frontLate, lifecycleCtx);
+        var tn = ogcd(frontLate, trueNorthCtx);
+        Assert.Equal(ResolverOutcome.Execute, tn.Outcome);
+        Assert.Equal("true-north", tn.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void FullChakraYieldsWhenRiddleOfFireOrBrotherhoodIsWithinOneSecond()
     {
         var frozen = LoadFrozenRotation();
