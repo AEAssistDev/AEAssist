@@ -1725,6 +1725,214 @@ public sealed class ScholarCombatRunTests
         });
     }
 
+    [Fact]
+    public void DissolveUnionAutoCancelsWhenTetheredAllyRecoversAndRespectsSafetyGuards()
+    {
+        const ulong petSourceId = 9999;
+        var tankFull = Ally(FirstAlly, 2, 100, 4);
+        var tankThreshold = Ally(FirstAlly, 2, 95, 4);
+        var tankHurt = Ally(FirstAlly, 2, 80, 4);
+        var timeline = new StaticCombatTimeline(new TimelineSchedule(
+            60_000,
+            [],
+            [],
+            [],
+            [],
+            [
+                new TimelineEncounterEvent("tb-1", 2_500, 9001, "Tank Buster", 1_000, 2_000,
+                    TimelineEncounterEventKind.TankBuster, TimelineDamageType.Physical, TimelineEventSeverity.High)
+            ]));
+        var idleBoss = HostileWithHp(Enemy, 10, 100_000, 100_000, isBoss: true).Snapshot with
+        {
+            CurrentTargetObjectId = FirstAlly
+        };
+        var castingTbBoss = idleBoss with
+        {
+            IsCasting = true,
+            CastActionId = 9001,
+            CastRemainingMs = 2_500,
+            CastTargetObjectId = FirstAlly,
+            IsCastInterruptible = false
+        };
+
+        StatusSnapshot[] LiveUnionStatuses(params StatusSnapshot[] extra) =>
+        [
+            // 真机常驻/引导状态剩余时间可能报 0ms，且目标状态来源为小仙女 ObjectId。
+            new StatusSnapshot(1, ScholarJobFacts.FeyUnionCasterStatus, 1, 0, 1),
+            new StatusSnapshot(FirstAlly, ScholarJobFacts.FeyUnionTargetStatus, petSourceId, 0, 1),
+            .. extra
+        ];
+
+        InRotation(World(100, tankFull), mitigate: false, heal: true, (_, combat, rotation) =>
+        {
+            var ui = Assert.IsAssignableFrom<IRotationUiSession>(App.Resolve<IRotationUiService>().Current);
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var gcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Ogcd).Key;
+            var epoch = combat.Snapshot.Epoch;
+
+            CombatFrame Frame(
+                PartyMemberSnapshot tank,
+                EntitySnapshot enemy,
+                StatusSnapshot[] statuses,
+                bool canSubmitGcd = false,
+                bool canSubmitOgcd = true,
+                bool? canSubmitIdleOgcd = null,
+                ExecutionHistoryEntry[]? history = null)
+            {
+                var built = BuildScholarResolveFrame(
+                    rotation.ActionCatalog,
+                    allies: [tank],
+                    enemies: [enemy],
+                    statuses: statuses,
+                    gauge: new ScholarGauge(0, 40, 0, ScholarDismissedFairy.None) { HasPet = true },
+                    canSubmitGcd: canSubmitGcd,
+                    canSubmitOgcd: canSubmitOgcd,
+                    cooldownsMs: new()
+                    {
+                        ["aetherflow"] = 30_000,
+                        ["chain-stratagem"] = 60_000,
+                        ["dissipation"] = 30_000,
+                        ["excogitation"] = 30_000,
+                        ["recitation"] = 60_000,
+                        ["protraction"] = 60_000
+                    }) with
+                {
+                    Header = new(2_000, 1, 1),
+                    ExecutionHistory = history is null ? default : new(history)
+                };
+                if (canSubmitIdleOgcd == true)
+                {
+                    built = built with
+                    {
+                        ExecutionWindow = built.ExecutionWindow with
+                        {
+                            GcdRemainingMs = 0,
+                            OgcdQueueOpen = true,
+                            CanSubmitOgcd = false,
+                            CanSubmitGcd = false
+                        }
+                    };
+                }
+
+                return built;
+            }
+
+            // 100% 与 95% 血线均自动解除连线，目标为自身。
+            var dissolveAt100 = rotation.Resolve(Frame(tankFull, idleBoss, LiveUnionStatuses()), ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, dissolveAt100.Outcome);
+            Assert.Equal(ScholarActions.DissolveUnion.Key, dissolveAt100.Intent.ActionKey);
+            Assert.Equal(ActionTarget.Self, dissolveAt100.Intent.Target);
+
+            var dissolveAt95 = rotation.Resolve(Frame(tankThreshold, idleBoss, LiveUnionStatuses()), ogcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, dissolveAt95.Outcome);
+            Assert.Equal(ScholarActions.DissolveUnion.Key, dissolveAt95.Intent.ActionKey);
+
+            // 80% 血量仍需继续治疗，不解除。
+            var keepAt80 = rotation.Resolve(Frame(tankHurt, idleBoss, LiveUnionStatuses()), ogcdKey, epoch);
+            Assert.NotEqual(ScholarActions.DissolveUnion.Key, keepAt80.Intent.ActionKey);
+
+            // 死而不僵期间不解除。
+            var keepOnWalkingDead = rotation.Resolve(
+                Frame(tankFull, idleBoss, LiveUnionStatuses(new StatusSnapshot(FirstAlly, 811, FirstAlly, 8_000, 1))),
+                ogcdKey,
+                epoch);
+            Assert.NotEqual(ScholarActions.DissolveUnion.Key, keepOnWalkingDead.Intent.ActionKey);
+
+            // 5s 内即将命中该目标的死刑读条期间不解除。
+            var keepForTb = rotation.Resolve(Frame(tankFull, castingTbBoss, LiveUnionStatuses()), ogcdKey, epoch);
+            Assert.NotEqual(ScholarActions.DissolveUnion.Key, keepForTb.Intent.ActionKey);
+
+            // 刚施放以太契约 1.5s 防抖期内不立即解除。
+            var recentAetherpact = new ExecutionHistoryEntry(
+                1, new AttemptId(1, 1), null, ScholarActions.Aetherpact.Key, ScholarActions.Aetherpact.CanonicalId,
+                1, FirstAlly, null, 1_000, ExecutionHistoryState.Confirmed, ExecutionEvidenceKind.RequestAccepted);
+            var keepDuringDebounce = rotation.Resolve(
+                Frame(tankFull, idleBoss, LiveUnionStatuses(), history: [recentAetherpact]),
+                ogcdKey,
+                epoch);
+            Assert.NotEqual(ScholarActions.DissolveUnion.Key, keepDuringDebounce.Intent.ActionKey);
+
+            // GCD 就绪时不抢占攻击 GCD（避免卡 GCD）。
+            var readyGcd = rotation.Resolve(
+                Frame(tankFull, idleBoss, LiveUnionStatuses(new StatusSnapshot(Enemy, ScholarJobFacts.BiolysisStatus, 1, 20_000, 1)),
+                    canSubmitGcd: true, canSubmitOgcd: true),
+                gcdKey,
+                epoch);
+            Assert.Equal(ResolverOutcome.Execute, readyGcd.Outcome);
+            Assert.Equal(ScholarActions.Filler.Key, readyGcd.Intent.ActionKey);
+
+            // 无敌对目标/空闲窗口时通过 AllowIdleOgcd 解除连线。
+            var idleFrame = Frame(tankFull, idleBoss, LiveUnionStatuses(), canSubmitGcd: false, canSubmitOgcd: false, canSubmitIdleOgcd: true) with
+            {
+                Entities = new[] { Self().Snapshot, PartyEntity(tankFull).Snapshot },
+                CurrentTarget = default
+            };
+            var idleDissolve = rotation.Resolve(idleFrame, gcdKey, epoch);
+            Assert.Equal(ResolverOutcome.Execute, idleDissolve.Outcome);
+            Assert.Equal(ScholarActions.DissolveUnion.Key, idleDissolve.Intent.ActionKey);
+            Assert.True(idleDissolve.Intent.AllowIdleOgcd);
+
+            // 关闭自动治疗开关时不自动解除。
+            Assert.True(ui.SetControl("heal", SettingValue.FromBool(false)));
+            ui.PublishFrame();
+            rotation.SettingsValues = ui.ContractSettings;
+            var healOff = rotation.Resolve(Frame(tankFull, idleBoss, LiveUnionStatuses()), ogcdKey, epoch);
+            Assert.NotEqual(ScholarActions.DissolveUnion.Key, healOff.Intent.ActionKey);
+            return true;
+        }, timeline);
+    }
+
+    [Fact]
+    public void SimulationAutoCastsAetherpactOnLowTankAndDissolvesUnionOnceToppedOff()
+    {
+        var lowTank = Ally(FirstAlly, 2, 60, 4);
+        var fullTank = Ally(FirstAlly, 2, 100, 4);
+        var world = World(100, lowTank);
+        world.SetEncounter(world.Encounter with { InCombat = true });
+        world.SetGauge(new(JobGaugeKind.Scholar, 1, null) { Scholar = new(0, 50, 0, ScholarDismissedFairy.None) { HasPet = true } });
+        world.PutOnRecast(ScholarActions.Aetherflow.CanonicalId, 30_000);
+        world.PutOnRecast(ScholarActions.Excogitation.CanonicalId, 30_000);
+        world.PutOnRecast(ScholarActions.Recitation.CanonicalId, 60_000);
+        world.PutOnRecast(ScholarActions.Protraction.CanonicalId, 60_000);
+        world.PutOnRecast(ScholarActions.ChainStratagem.CanonicalId, 60_000);
+        world.PutOnRecast(ScholarActions.Dissipation.CanonicalId, 60_000);
+        world.SetStatuses([new StatusSnapshot(Enemy, ScholarJobFacts.BiolysisStatus, world.Player.ObjectId, 28_000, 1)]);
+
+        InRotation(world, mitigate: false, heal: true, (host, combat, _rotation) =>
+        {
+            combat.IsEnabled = true;
+            for (var elapsed = 0; elapsed < 5_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                if (world.TryGetStatus(ScholarJobFacts.FeyUnionCasterStatus, (uint)world.Player.ObjectId, out _))
+                    break;
+            }
+
+            Assert.Contains(combat.Snapshot.Attempts, a => a.ActualId == ScholarActions.Aetherpact.CanonicalId && a.State == ActionAttemptState.Confirmed);
+            Assert.True(world.TryGetStatus(ScholarJobFacts.FeyUnionCasterStatus, (uint)world.Player.ObjectId, out _));
+
+            world.SetParty([fullTank]);
+            world.SetEntities([Self(), Hostile(Enemy, 3, dummy: true), PartyEntity(fullTank)]);
+            for (var elapsed = 0; elapsed < 4_000; elapsed += 100)
+            {
+                world.Advance(100);
+                host.MockFramework.TriggerFrame();
+                host.MockFramework.TriggerFrame();
+                if (!world.TryGetStatus(ScholarJobFacts.FeyUnionCasterStatus, (uint)world.Player.ObjectId, out _))
+                    break;
+            }
+
+            Assert.Single(combat.Snapshot.Attempts, a => a.ActualId == ScholarJobFacts.DissolveUnionId && a.State == ActionAttemptState.Confirmed);
+            Assert.False(world.TryGetStatus(ScholarJobFacts.FeyUnionCasterStatus, (uint)world.Player.ObjectId, out _));
+            Assert.Equal(0u, world.LastFailureActionId);
+            return true;
+        });
+    }
+
     private static CombatFrame BuildScholarResolveFrame(
         ActionCatalog catalog,
         PartyMemberSnapshot[] allies,
