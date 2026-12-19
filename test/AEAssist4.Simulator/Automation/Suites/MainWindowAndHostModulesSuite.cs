@@ -163,6 +163,17 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             // 4. 治疗与恢复控制
             catRecovery.Click();
             catRecovery.ExpectChecked(true);
+            var initialLivingDead = cr.LivingDeadGuard;
+            var livingDeadCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.living_dead_guard"));
+            livingDeadCheckbox.ExpectVisible();
+            session.StepFrame(4);
+            session.CaptureWindow(MainWin, "02b_actions_recovery.png");
+            livingDeadCheckbox.Click();
+            Require(cr.LivingDeadGuard == !initialLivingDead, "LivingDeadGuard did not flip after checkbox click");
+            session.StepFrame(4);
+            session.CaptureWindow(MainWin, "02c_actions_recovery_enabled.png");
+            livingDeadCheckbox.Click();
+            Require(cr.LivingDeadGuard == initialLivingDead, "LivingDeadGuard did not flip back after second click");
             session.Locate(MainWin, UiWidgetRole.SliderInt, label: App.Loc("actions.second_wind_hp")).SetSlider("55");
             Require(cr.EffectiveSecondWindHpThresholdPercent == 55, $"Expected SecondWindHp=55, got {cr.EffectiveSecondWindHpThresholdPercent}");
 
