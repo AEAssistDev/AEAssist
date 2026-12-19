@@ -375,15 +375,17 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             pane.PushGeometry = false;
         }
 
-        // 热键格子之间比开关之间多留一点：键位角标会伸出格子，间距太小就压到隔壁。
+        // 项间距、内边距与角标留位统一由 metrics 推导。
         var isHotkeys = pane.Kind == OverlayPaneKind.Hotkeys;
-        var spacing = Math.Clamp(layout.ItemSpacing, OverlayLayoutLimits.MinItemSpacing, OverlayLayoutLimits.MaxItemSpacing)
-            + (isHotkeys ? OverlayLayoutLimits.HotkeyExtraSpacing : 0f);
-        var spacingPx = spacing * ImGuiHelpers.GlobalScale;
+        var metrics = OverlayPaneMetrics.ForPane(pane.Kind, layout.ItemSpacing);
+        var spacingPx = metrics.ItemSpacing * ImGuiHelpers.GlobalScale;
         var accent = OverlayItemHelper.ToVector4(layout.AccentColor);
-        var panel = isHotkeys
-            ? new IslandPanelStyle((float)windowLayout.Alpha, Radius: 14f, PaddingX: 10f, PaddingY: 8f, ExtraBottom: 4f)
-            : new IslandPanelStyle((float)windowLayout.Alpha);
+        var panel = new IslandPanelStyle(
+            (float)windowLayout.Alpha,
+            Radius: isHotkeys ? 14f : 16f,
+            PaddingX: metrics.PaddingX,
+            PaddingY: metrics.PaddingY,
+            ExtraBottom: metrics.ExtraBottom);
         using var fade = UiLayout.WithAlpha(shown);
         using var theme = IslandTheme.Push(accent);
         using var spacingStyle = UiLayout.WithItemSpacing(new Vector2(spacingPx, spacingPx));
@@ -406,9 +408,15 @@ public sealed class RotationOverlayRenderer : IFrameworkUpdate, IUiOverlayRender
             // 面板左上角的小标题（"AI 热键"、"AI 控制"）：一眼分得清哪块是哪块；可在外观页关掉。
             if (layout.PaneTitles)
             {
+                var titleInset = OverlayLayoutLimits.PaneTitleInsetX * ImGuiHelpers.GlobalScale;
                 var titleSize = UiFont.Measure(title, UiFont.SmallSize);
-                UiLayout.Placeholder(new Vector2(titleSize.X, titleSize.Y));
-                UiFont.Draw(ImGui.GetWindowDrawList(), UiFont.Snap(ImGui.GetItemRectMin()), ImGui.GetColorU32(UiColors.IslandGrip), title, UiFont.SmallSize);
+                UiLayout.Placeholder(new Vector2(titleSize.X + titleInset, titleSize.Y));
+                UiFont.Draw(
+                    ImGui.GetWindowDrawList(),
+                    UiFont.Snap(ImGui.GetItemRectMin() + new Vector2(titleInset, 0f)),
+                    ImGui.GetColorU32(UiColors.IslandGrip),
+                    title,
+                    UiFont.SmallSize);
             }
 
             if (pane.Kind == OverlayPaneKind.Controls)
