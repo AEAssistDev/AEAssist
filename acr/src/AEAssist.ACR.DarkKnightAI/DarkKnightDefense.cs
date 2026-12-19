@@ -99,7 +99,7 @@ internal static class DarkKnightDefense
     }
 
     /// <summary>为 30 码内低血量存活队友提供至黑之夜与献奉急救（开启紧急破低保且队友 HP ≤ 30% 时可破 6000 MP 保留）。</summary>
-    public static ResolverResult? AllyEmergency(ICombatFrame frame, byte level, IResolverContext? context = null)
+    public static ResolverResult? AllyEmergency(ICombatFrame frame, byte level, ICallbackContext? context = null)
     {
         if (!frame.AutoMitigationEnabled)
             return null;

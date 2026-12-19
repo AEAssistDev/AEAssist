@@ -71,6 +71,20 @@ internal sealed class WarriorPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(WarriorPolicy policy, ICallbackContext? context, AcrTimelineView? timeline)
+    {
+        public readonly WarriorPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, out ruleId, candidate);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => WarriorTargeting.CanAim(frame, in candidate, key);
+
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
@@ -79,13 +93,36 @@ internal sealed class WarriorPolicy
         MotionStateTracker? motion = null)
     {
         _ = motion;
+        var state = new AdviceEvalState(this, context, timeline);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                CircleRadius,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, timeline, out matchedRuleId, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
+        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var ctx = new WarriorGcdContext(
             this,
             frame,

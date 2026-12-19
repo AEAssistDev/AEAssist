@@ -89,6 +89,17 @@ internal sealed class GunbreakerPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(GunbreakerPolicy policy, ICallbackContext? context, AcrTimelineView? timeline)
+    {
+        public readonly GunbreakerPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, out ruleId, candidate);
+
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
@@ -97,6 +108,28 @@ internal sealed class GunbreakerPolicy
         MotionStateTracker? motion = null)
     {
         _ = motion;
+        var state = new AdviceEvalState(this, context, timeline);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                MeleeRange,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, timeline, out matchedRuleId, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
@@ -109,7 +142,7 @@ internal sealed class GunbreakerPolicy
             this,
             timeline,
             level,
-            ResolveTarget(frame, context));
+            aimedAt ?? ResolveTarget(frame, context));
 
         return GunbreakerGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
@@ -147,7 +180,7 @@ internal sealed class GunbreakerPolicy
         return GunbreakerOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
-    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, IResolverContext context) =>
+    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, ICallbackContext? context) =>
         AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
 
     internal static ResolverResult? TryPickContinuation(
