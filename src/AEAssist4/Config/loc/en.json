@@ -534,6 +534,8 @@
   "config.dock_icon_size": "Floating icon size",
   "config.dock_icon_reset": "Reset size",
   "config.dock_icon_size_hint": "Size of the icon shown when the main window is closed. Ctrl-click the slider to enter a value.",
+  "config.keep_windows_in_screen": "Keep windows within screen",
+  "config.keep_windows_in_screen_hint": "Keeps plugin windows and overlays inside the game viewport so they cannot be lost off-screen or after resolution changes. Turn off to drag windows freely or onto another monitor.",
   "config.glass_effect": "Frosted glass and cursor glow",
   "config.glass_opacity": "Window opacity",
   "config.glass_panel_opacity": "Overlay opacity",

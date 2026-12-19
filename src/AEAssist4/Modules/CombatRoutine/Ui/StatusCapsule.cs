@@ -137,8 +137,11 @@ internal sealed class StatusCapsule
             var viewport = ImGui.GetMainViewport();
             if (layout.CapsuleX is { } x && layout.CapsuleY is { } y)
             {
+                var saved = new Vector2(x, y);
                 ImGui.SetNextWindowPos(
-                    ClampToViewport(new Vector2(x, y), viewport.Pos, viewport.Size, KeepVisible * scale),
+                    UiWindow.KeepInViewport
+                        ? ClampToViewport(saved, viewport.Pos, viewport.Size, KeepVisible * scale)
+                        : saved,
                     ImGuiCond.Always);
             }
             else
