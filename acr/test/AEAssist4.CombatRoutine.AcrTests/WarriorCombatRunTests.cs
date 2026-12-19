@@ -1559,8 +1559,10 @@ public sealed class WarriorCombatRunTests
             Assert.Equal(ResolverOutcome.Execute, bloodwhetting.Outcome);
             Assert.Equal(WarriorActions.Intuition.Key, bloodwhetting.Intent.ActionKey);
 
-            // 机制把血压到恰好 1：即使开关开启也不自动交死斗或其它个人自保。
+            // 机制把血压到恰好 1：自动无敌被暂缓，但泰然自若等非无敌自保仍可使用。
             var oneHp = rotation.Resolve(FrameWith(1, true, true, true), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, oneHp.Outcome);
+            Assert.Equal(WarriorActions.Equilibrium.Key, oneHp.Intent.ActionKey);
             Assert.NotEqual(WarriorActions.Holmgang.Key, oneHp.Intent.ActionKey);
             Assert.False(rotation.Faulted);
             return true;
@@ -1744,6 +1746,9 @@ public sealed class WarriorCombatRunTests
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
@@ -1751,10 +1756,14 @@ public sealed class WarriorCombatRunTests
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["hold-onslaught-moving"].Bool);
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());

@@ -1017,6 +1017,9 @@ public sealed class DarkKnightCombatRunTests
             Assert.Contains(loaded.Ui.Definition.Settings, s => s.Key == "emergency-ally-tbn");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
@@ -1024,10 +1027,14 @@ public sealed class DarkKnightCombatRunTests
             Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());

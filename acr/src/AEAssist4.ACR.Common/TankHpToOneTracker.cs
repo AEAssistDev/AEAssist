@@ -11,7 +11,8 @@ public sealed class TankHpToOneTracker
     private const long SuppressWindowMs = 6_000;
 
     private readonly int _emergencyHpPercent;
-    private long _suppressUntilMs;
+    private long _suppressUntilMs = long.MinValue;
+    private bool _sawLowHp;
 
     /// <summary>按职业自动减伤无敌阈值配置抑制解除线（默认 12%）。</summary>
     public TankHpToOneTracker(int emergencyHpPercent = 12)
@@ -20,7 +21,11 @@ public sealed class TankHpToOneTracker
     }
 
     /// <summary>清空跟踪状态（切换/重载循环时调用）。</summary>
-    public void Reset() => _suppressUntilMs = 0;
+    public void Reset()
+    {
+        _suppressUntilMs = long.MinValue;
+        _sawLowHp = false;
+    }
 
     /// <summary>
     /// 观测当前帧：已知强制 1 血技能结算或玩家 HP 恰为 1 时开启/续期抑制窗；
@@ -30,12 +35,20 @@ public sealed class TankHpToOneTracker
     {
         var now = frame.Header.SampledAtMs;
         var player = frame.Player;
+        var observedPercent = FrameQuery.HpPercent(player);
         var sawKnownAction = false;
         var events = frame.Events.Events.Span;
         for (var i = 0; i < events.Length; i++)
         {
             ref readonly var ev = ref events[i];
             if (ev.Kind is not (CombatEventKind.ActionEffect or CombatEventKind.CastFinished))
+                continue;
+            // 只点名单个/部分队员的 1 血技能，不应因他人命中而给无关坦克加抑制窗。
+            if (ev.Kind == CombatEventKind.ActionEffect
+                && ev.TargetObjectId is { } target
+                && target != 0
+                && target != ev.ActorObjectId
+                && target != player.ObjectId)
                 continue;
             if (ev.ActionId == 0 || ev.ActorObjectId == player.ObjectId || !IsKnownHpToOneAction(ev.ActionId))
                 continue;
@@ -47,13 +60,24 @@ public sealed class TankHpToOneTracker
         {
             // 强制 1 血机制留下的 1 HP，不按低血量濒死处理。
             _suppressUntilMs = Math.Max(_suppressUntilMs, now + SuppressWindowMs);
+            _sawLowHp = true;
             return;
         }
 
-        // 本帧刚命中名单时即使血量还高也不清窗（伤害/血量快照可能晚一帧才落地）。
-        if (!sawKnownAction && FrameQuery.HpPercent(player) is { } observedPercent
-            && observedPercent > _emergencyHpPercent)
-            _suppressUntilMs = 0;
+        if (observedPercent is { } percent && percent <= _emergencyHpPercent)
+            _sawLowHp = true;
+        else if (sawKnownAction)
+            _sawLowHp = false;
+
+        // 事件后血量快照可能晚很多帧才落地；在真正见到低血量并恢复之前，不要提前清窗。
+        if (!sawKnownAction
+            && _sawLowHp
+            && observedPercent is { } recoveredPercent
+            && recoveredPercent > _emergencyHpPercent)
+        {
+            _suppressUntilMs = long.MinValue;
+            _sawLowHp = false;
+        }
     }
 
     /// <summary>

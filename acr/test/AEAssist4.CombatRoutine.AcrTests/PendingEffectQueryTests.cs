@@ -522,6 +522,55 @@ public sealed class PendingEffectQueryTests
         }
     }
 
+    [Fact]
+    public void TankHpToOneTrackerWaitsForDelayedHpDropAndIgnoresOtherTargets()
+    {
+        var tracker = new TankHpToOneTracker();
+        var fullHp = BasePlayer(JobId.Paladin, 100) with { CurrentHp = 100, MaxHp = 100 };
+        var castFinished = new CombatEventBatch(1_900, 2_000, new EventLoss(EventLossKind.Complete, null),
+            new[] { new CombatEvent(CombatEventKind.CastFinished, 99, 27687u, 2_000, 0, 1) });
+        var castFrame = BaseFrame(2_000) with { Player = fullHp, Events = castFinished };
+        Assert.False(tracker.IsSuppressed(castFrame));
+
+        // CastFinished 后血量可能多帧后才落地；中间的高血量空事件帧不能提前清窗。
+        for (var t = 2_016L; t <= 2_400L; t += 16)
+            Assert.False(tracker.IsSuppressed(castFrame with { Header = new(t, 1, 1), Events = default }));
+
+        var delayedDrop = castFrame with
+        {
+            Header = new(2_500, 1, 1),
+            Events = default,
+            Player = fullHp with { CurrentHp = 10 }
+        };
+        Assert.True(tracker.IsSuppressed(delayedDrop));
+
+        var recovered = delayedDrop with
+        {
+            Header = new(2_600, 1, 1),
+            Player = fullHp with { CurrentHp = 50 }
+        };
+        Assert.False(tracker.IsSuppressed(recovered));
+        Assert.False(tracker.IsSuppressed(recovered with
+        {
+            Header = new(2_700, 1, 1),
+            Player = fullHp with { CurrentHp = 10 }
+        }));
+
+        // 初始/Reset 后的 0 毫秒时间戳不应与旧的 0 值抑制窗误匹配。
+        Assert.False(new TankHpToOneTracker().IsSuppressed(
+            BaseFrame(0) with { Player = fullHp with { CurrentHp = 10 } }));
+        var zeroTracker = new TankHpToOneTracker();
+        Assert.True(zeroTracker.IsSuppressed(BaseFrame(0) with { Player = fullHp with { CurrentHp = 1 } }));
+        zeroTracker.Reset();
+        Assert.False(zeroTracker.IsSuppressed(BaseFrame(0) with { Player = fullHp with { CurrentHp = 10 } }));
+
+        // ActionEffect 明确命中其他玩家时，不应给无关坦克开启抑制窗。
+        var otherTarget = new CombatEventBatch(3_400, 3_500, new EventLoss(EventLossKind.Complete, null),
+            new[] { new CombatEvent(CombatEventKind.ActionEffect, 99, 27687u, 3_500, 0, 1, TargetId) });
+        Assert.False(new TankHpToOneTracker().IsSuppressed(
+            BaseFrame(3_500) with { Player = fullHp with { CurrentHp = 10 }, Events = otherTarget }));
+    }
+
     private static ExecutionHistoryEntry HistoryEntry(
         long sequence,
         ActionCatalogKey key,

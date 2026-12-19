@@ -112,12 +112,14 @@ internal static class WarriorSettings
                 PresetHighEnd,
                 MutAutoPullOff,
                 MutDungeonSaveBurstOff,
-                MutHoldOnslaughtMovingOn)
+                MutHoldOnslaughtMovingOn,
+                MutAutoInvulnOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPullOn,
                 MutDungeonSaveBurstOn,
-                MutPotionOff)
+                MutPotionOff,
+                MutAutoInvulnOn)
             .AddChangelog(
                 "4.2.1",
                 "2026-12-18",

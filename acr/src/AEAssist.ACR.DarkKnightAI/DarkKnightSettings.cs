@@ -112,12 +112,14 @@ internal static class DarkKnightSettings
                 PresetHighEnd,
                 MutAutoPullOff,
                 MutEmergencyAllyTbnOff,
-                MutDungeonSaveBurstOff)
+                MutDungeonSaveBurstOff,
+                MutAutoInvulnOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPullOn,
                 MutDungeonSaveBurstOn,
-                MutPotionOff)
+                MutPotionOff,
+                MutAutoInvulnOn)
             .AddChangelog(
                 "4.2.0",
                 "2026-12-18",
