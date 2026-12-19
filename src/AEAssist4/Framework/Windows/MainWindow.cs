@@ -31,6 +31,7 @@ internal sealed class MainWindow : Window
     private readonly string _stackedVersionText;
     private IslandTheme.Scope _theme;
     private bool _openedForSettings;
+    private uint _windowId;
 
     /// <summary>右侧是否正显示宿主设置页（而不是某个模块）。</summary>
     public bool SettingsOpen => _activeView == ActiveView.Settings;
@@ -98,6 +99,8 @@ internal sealed class MainWindow : Window
     {
         // 毛玻璃由 UiGlass 统一画（强度、圆角与其余窗口一致），不用 Dalamud 按用户样式自动加的那一层，免得模糊两遍。
         AllowBackgroundBlur = false;
+        ForceMainWindow = UiWindow.KeepInViewport;
+        UiWindow.ClampWindowToViewport(_windowId);
         // 不要标题栏上的折叠按钮：浮岛主题的控件内边距较大，ImGui 把折叠和关闭两个按钮的点击范围算得互相重叠，点 X 会点成折叠。
         Flags |= ImGuiWindowFlags.NoCollapse;
         _theme = IslandTheme.Push(fadeId: 0xAE000001u);
@@ -107,10 +110,12 @@ internal sealed class MainWindow : Window
 
     public override void Draw()
     {
+        _windowId = UiWindow.CurrentWindowId();
         UiGlass.WindowBackdrop();
         if (_activeView == ActiveView.Module && _releaseNotes.Pending)
             _activeView = ActiveView.ReleaseNotesRecent;
         NavRailLayout.Draw("##main-nav", RailLogicalWidth, DrawLeftPanel, DrawRightPanel);
+        UiWindow.ClampCurrentWindowToViewport();
         LastPosition = ImGui.GetWindowPos();
     }
 
@@ -141,21 +146,6 @@ internal sealed class MainWindow : Window
             }
         }
 
-        if (NavRailLayout.Item("##main-release-notes", App.Loc("main.release_notes"), // 更新日志
-                _activeView is ActiveView.ReleaseNotesRecent or ActiveView.ReleaseNotesHistory,
-                role: UiWidgetRole.Selectable))
-        {
-            _activeView = ActiveView.ReleaseNotesHistory;
-            _openedForSettings = false;
-        }
-
-        if (NavRailLayout.Item("##main-about", App.Loc("main.about"), // 关于
-                _activeView == ActiveView.About, role: UiWidgetRole.Selectable))
-        {
-            _activeView = ActiveView.About;
-            _openedForSettings = false;
-        }
-
         DrawRailFooter();
     }
 
@@ -163,13 +153,35 @@ internal sealed class MainWindow : Window
     {
         var scale = ImGuiHelpers.GlobalScale;
         var availW = MathF.Max(1f, ImGui.GetContentRegionAvail().X);
+        var releaseNotesLabel = App.Loc("main.release_notes"); // 更新日志
+        var releaseNotesH = NavRailLayout.ItemHeight(releaseNotesLabel);
+        var aboutLabel = App.Loc("main.about"); // 关于
+        var aboutH = NavRailLayout.ItemHeight(aboutLabel);
         var btnH = ImGui.GetFrameHeight();
         var spacingY = ImGui.GetStyle().ItemSpacing.Y;
-        var footerH = spacingY + btnH;
+        var gap = 4f * scale;
+        var footerH = releaseNotesH + aboutH + btnH + spacingY * 3f + gap;
 
         var pushDown = ImGui.GetContentRegionAvail().Y - footerH;
         if (pushDown > 0f)
             UiLayout.Placeholder(new Vector2(0f, pushDown));
+
+        if (NavRailLayout.Item("##main-release-notes", releaseNotesLabel,
+                _activeView is ActiveView.ReleaseNotesRecent or ActiveView.ReleaseNotesHistory,
+                role: UiWidgetRole.Selectable))
+        {
+            _activeView = ActiveView.ReleaseNotesHistory;
+            _openedForSettings = false;
+        }
+
+        if (NavRailLayout.Item("##main-about", aboutLabel,
+                _activeView == ActiveView.About, role: UiWidgetRole.Selectable))
+        {
+            _activeView = ActiveView.About;
+            _openedForSettings = false;
+        }
+
+        ImGui.SetCursorPosY(ImGui.GetCursorPosY() + gap);
 
         var settingsLabel = SettingsOpen
             ? App.Loc("home.action_close_settings") // 关闭宿主设置

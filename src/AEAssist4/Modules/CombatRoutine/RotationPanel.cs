@@ -56,7 +56,6 @@ internal sealed partial class RotationPanel
     private string _reloadFolderName;
     private string? _studioLaunchError;
     private readonly Action _drawDutyModeOptions;
-    private readonly HostWindowSwitchboard? _hostWindows;
     private readonly ILocalization? _localization;
 
     public RotationPanel(ICombatRoutineService combatRoutine, RotationManager rotationManager,
@@ -64,7 +63,7 @@ internal sealed partial class RotationPanel
         IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture, IMemApiIcon icons,
         AcrRepositoryService? repositoryService = null, IRotationUiService? uiService = null,
         IClock? clock = null, RuntimePathLayout? pathLayout = null,
-        TimelineRepositoryService? timelineRepositoryService = null, HostWindowSwitchboard? hostWindows = null,
+        TimelineRepositoryService? timelineRepositoryService = null,
         ILocalization? localization = null)
     {
         _combatRoutine = combatRoutine;
@@ -81,7 +80,6 @@ internal sealed partial class RotationPanel
         _pathLayout = pathLayout;
         _reloadFolderName = configuration.CombatRoutine.LastReloadFolder;
         _drawDutyModeOptions = DrawDutyModeOptions;
-        _hostWindows = hostWindows;
         _localization = localization;
     }
 
@@ -719,28 +717,6 @@ internal sealed partial class RotationPanel
 
     private void DrawSchedulingPolicy(IRotationUiSession ui)
     {
-        ConfigCheckbox.Draw(App.Loc("combat.show_melee_positional_indicator"),
-            _configuration.CombatRoutine.ShowMeleePositionalIndicator, show => // 近战身位提示器
-            {
-                _configuration.CombatRoutine.ShowMeleePositionalIndicator = show;
-                SaveConfiguration();
-            });
-        UiTooltip.ForLast(App.Loc("combat.show_melee_positional_indicator_hint")); // 身位提示器的显示条件
-        if (_hostWindows?.CanOpenMeleePositional == true)
-        {
-            ImGui.SameLine();
-            if (ScaledButton.Draw(App.Loc("combat.melee_positional_appearance"))) // 身位设置
-                _hostWindows.OpenMeleePositional();
-        }
-
-        var simulateHotbarPress = _configuration.CombatRoutine.SimulateHotbarPress;
-        if (ConfigCheckbox.Draw(App.Loc("combat.simulate_hotbar_press"), ref simulateHotbarPress)) // 热键栏模拟按键效果
-        {
-            _configuration.CombatRoutine.SimulateHotbarPress = simulateHotbarPress;
-            SaveConfiguration();
-        }
-        UiTooltip.ForLast(App.Loc("combat.simulate_hotbar_press_hint")); // 热键栏模拟按键效果说明
-
         ConfigCheckbox.Draw(App.Loc("combat.allow_triple_weave"), _configuration.CombatRoutine.AllowTripleWeave, allowTriple => // 允许第三插
         {
             _configuration.CombatRoutine.AllowTripleWeave = allowTriple;
