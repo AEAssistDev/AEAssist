@@ -2,6 +2,7 @@ using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
+using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Services;
@@ -26,12 +27,12 @@ public sealed class CombatRoutineModule : IModule
         Configuration configuration, IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture,
         IMemApiIcon icons, AcrRepositoryService repositoryService, IClock? clock = null,
         RuntimePathLayout? pathLayout = null, TimelineRepositoryService? timelineRepositoryService = null,
-        HostWindowSwitchboard? hostWindows = null)
+        HostWindowSwitchboard? hostWindows = null, ILocalization? localization = null)
     {
         _combatRoutine = combatRoutine;
         _rotationPanel = new RotationPanel(combatRoutine, rotationManager, bindingDispatcher,
             configuration, pluginInterface, hotkeyCapture, icons, repositoryService, uiService, clock, pathLayout,
-            timelineRepositoryService, hostWindows);
+            timelineRepositoryService, hostWindows, localization);
     }
 
     public ModuleInfo Info { get; } = new("combat", "module.combat", ModuleOrder.CombatRoutine, "");
