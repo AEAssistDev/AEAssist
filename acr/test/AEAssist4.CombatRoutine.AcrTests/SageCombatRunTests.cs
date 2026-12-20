@@ -157,6 +157,7 @@ public sealed class SageCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == 24318u && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 37033u && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 24314u && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId is 24289u or 24307u or 24313u && a.TargetObjectId == Enemy);
     }
 
     [Theory]

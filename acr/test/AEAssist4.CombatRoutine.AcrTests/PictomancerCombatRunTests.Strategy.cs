@@ -119,7 +119,7 @@ public sealed partial class PictomancerCombatRunTests
 
     [Theory]
     [InlineData(false, 34662u)]
-    [InlineData(true, 34681u)]
+    [InlineData(true, 34650u)]
     public void TwoTargetCleaveUsesHolyWhenPaintIsAbundantAndRespectsAoeSwitch(bool disableAoe, uint expectedFirstGcd)
     {
         var attempts = Run(100, enemyCount: 2, duration: 2_500, disableAoe: disableAoe, prepare: world =>
@@ -134,6 +134,8 @@ public sealed partial class PictomancerCombatRunTests
 
         var firstGcd = attempts.First(x => x.ActionKind == ActionKind.Gcd);
         Assert.Equal(expectedFirstGcd, firstGcd.ActualId);
+        if (disableAoe)
+            Assert.DoesNotContain(attempts, x => x.ActualId is >= 34656 and <= 34661);
     }
 
     [Fact]

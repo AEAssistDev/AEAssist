@@ -663,8 +663,8 @@ internal sealed class ActivityCapsule
 
             case CombatActivityKind.HostTargetSwitch:
                 badge = App.Loc("combat.activity_badge_host_target"); // 宿主·选敌
-                reason = string.Empty;
-                action = App.Loc("combat.activity_action_switch_target"); // 已切换至优先目标
+                reason = hasDetail ? App.Loc(detail!) : App.Loc("combat.activity_reason_duty_target"); // 副本专属规则
+                action = App.Loc("combat.activity_action_switch_target"); // 切换至优先目标
                 return;
 
             case CombatActivityKind.HostAntiKnockback:

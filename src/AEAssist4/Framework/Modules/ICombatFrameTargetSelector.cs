@@ -32,4 +32,10 @@ public interface ICombatFrameTargetSelector
 
     /// <summary>注入当前生效的时间轴日程（供无头测试或显式覆盖使用；默认读取宿主 <c>CombatTimelineService</c>）。</summary>
     void SetTimelineSchedule(TimelineSchedule? schedule) { }
+
+    /// <summary>最近一次目标切换是否由副本专属选敌规则（<c>IDutyTargetRule</c>）介入触发。</summary>
+    bool LastSwitchTriggeredByDutyRule => false;
+
+    /// <summary>最近一次由副本专属选敌规则触发切换时对应的规则名称本地化键。</summary>
+    string? LastSwitchDutyRuleNameKey => null;
 }

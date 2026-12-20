@@ -600,6 +600,7 @@
   "combat.activity_reason_bmr_dash": "落点存在危险",
   "combat.activity_reason_timeline_window": "对齐后续阶段",
   "combat.activity_reason_timeline_cmd": "轴脚本派发",
+  "combat.activity_reason_duty_target": "副本专属规则",
   "combat.activity_reason_anti_kb": "击退预警响应",
   "combat.activity_reason_interrupt": "目标咏唱可打断",
   "combat.activity_reason_raise": "队友倒地",
