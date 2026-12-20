@@ -777,12 +777,38 @@ public sealed class CombatScheduler
         if (deferredPlanIntent is { } deferred)
             return new(deferred, DecisionSource.Plan, null, false);
 
+        // 宿主自动真北兜底：未声明 ManagesAutoTrueNorth() 的近战 ACR 在本帧未给出动作时，于末段插槽补发真北。
+        if (TryAfterRotationTrueNorth(in packageFrame, in hostState, rotation, out var afterRotationTrueNorth))
+            return afterRotationTrueNorth;
+
         // 特殊迷宫探索的锐眼追击只在这里补一个能力技：ACR 本帧没有可用动作时才轮到它，
         // 不抢占 ACR 的循环或能力技插槽，也不在激活中的 plan 里占用下一拍插槽。
         if (TryAfterRotationDuty(in packageFrame, in hostState, castGate, out var afterRotation))
             return afterRotation;
 
         return default;
+    }
+
+    private bool TryAfterRotationTrueNorth(in CombatFrame packageFrame, in ExecutionHostState hostState,
+        IRotationCallbackHost? rotation, out FrameDecision decision)
+    {
+        decision = default;
+        if (rotation is null || rotation.ManagesAutoTrueNorth
+            || _plan.State == PlanState.Active || _frameworkActionDecision is null
+            || !LastWindow.CanSubmitOgcd
+            || !ExecutionWindowGates.AllowsFrameworkOgcd(LastWindow, hostState))
+            return false;
+
+        // 必须传 resolvedGcdActionId: 0，避免拿上一发已打出的 GCD 误判下一发身位。
+        var desiredPositional = MeleePositionalAdvisor.Evaluate(
+            in packageFrame,
+            resolvedGcdActionId: 0,
+            acrForecastPositional: rotation.TryReadDesiredPositional());
+        if (_frameworkActionDecision.SelectTrueNorth(in packageFrame, desiredPositional, _hasSubmittedAction) is not { } choice)
+            return false;
+
+        decision = PrepareFrameworkAction(in packageFrame, choice);
+        return decision.Intent is not null;
     }
 
     private bool TryAfterRotationDuty(in CombatFrame packageFrame, in ExecutionHostState hostState,
@@ -1478,6 +1504,7 @@ public sealed class CombatScheduler
             AoeDisabled = frame.AoeDisabled || _settings?.AoeEnabled == false,
             ExecutionWindow = LastWindow,
             AutoMitigationEnabled = _settings?.AutoMitigation ?? frame.AutoMitigationEnabled,
+            AutoTrueNorthEnabled = _settings?.AutoTrueNorth ?? frame.AutoTrueNorthEnabled,
             ExecutionHistory = _attempts.Snapshot(),
             PriorityRequestHistory = _priority.Queue.Snapshot(),
             HoldCasts = holdCasts || frame.HoldCasts

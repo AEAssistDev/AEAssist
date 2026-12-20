@@ -1912,6 +1912,7 @@ public sealed class ReaperCombatRunTests
 
         return captured with
         {
+            AutoTrueNorthEnabled = true,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,
                 GcdDurationMs: 2_500,
@@ -1963,6 +1964,7 @@ public sealed class ReaperCombatRunTests
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
         public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
         public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
@@ -2117,6 +2119,10 @@ public sealed class ReaperCombatRunTests
         };
         frozen.Update?.Invoke(lateWeaveRightSector, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, ogcd(lateWeaveRightSector, ctx).Outcome);
+
+        var hostDisabled = lateWeaveWrongSector with { AutoTrueNorthEnabled = false };
+        frozen.Update?.Invoke(hostDisabled, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(hostDisabled, ctx).Outcome);
     }
 
     [Fact]
@@ -2188,7 +2194,7 @@ public sealed class ReaperCombatRunTests
 
         var report = InRotation(world, (host, combat, loaded) =>
         {
-            Assert.True(loaded.Ui.SetControl("auto-true-north", SettingValue.FromBool(true)));
+            Assert.DoesNotContain(loaded.Ui.Definition.Controls, c => c.Key == "auto-true-north");
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = true;
             combat.IsBurstEnabled = true;

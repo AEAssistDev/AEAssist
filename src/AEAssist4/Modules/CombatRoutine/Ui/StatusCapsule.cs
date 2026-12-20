@@ -487,7 +487,7 @@ internal sealed class StatusCapsule
 
         if (IslandButton.Draw("##quick-lock", lockLabel, IslandButtonKind.Check, _accent, isOn: anyUnlocked, rowHeight: row))
             _apply(OverlayLayoutEdit.SetAllLocked(_current(), anyUnlocked));
-        UiTooltip.ForLast(App.Loc("combat.capsule_adjust_tip")); // 打开后按住浮层空白处或边缘即可拖动摆位置；浮层内的开关和热键仍可正常点击，摆好后关掉
+        UiTooltip.ForLast(App.Loc("combat.capsule_adjust_tip")); // 开启后拖动浮层空白处或边缘即可移动位置，摆好后关闭。
 
         var compactHideLabel = App.Loc("combat.capsule_compact_hide_overlays"); // 隐藏其他浮层
         var compactHideWidth = IslandButton.Measure(compactHideLabel, IslandButtonKind.Check).X;
@@ -496,7 +496,7 @@ internal sealed class StatusCapsule
         ImGui.SameLine(right - compactHideWidth, 0f);
         if (IslandButton.Draw("##quick-compact-hide", compactHideLabel, IslandButtonKind.Check, _accent, isOn: view.CapsuleCompactHidesOverlays, rowHeight: row))
             _apply(OverlayLayoutEdit.SetCapsuleCompactHidesOverlays(_current(), !view.CapsuleCompactHidesOverlays));
-        UiTooltip.ForLast(App.Loc("combat.capsule_compact_hide_overlays_tip")); // 开启后，收成精简模式时同步隐藏热键、开关与独立弹出面板，只保留状态胶囊；展开后按原样恢复
+        UiTooltip.ForLast(App.Loc("combat.capsule_compact_hide_overlays_tip")); // 收成精简模式时一并隐藏其他浮层与独立面板，展开后恢复。
 
         // 页脚：左边是"隐藏状态胶囊"，右边是进入全部设置的主按钮。
         UiLayout.Placeholder(new Vector2(1f, QuickFooterGap * scale));

@@ -88,7 +88,7 @@ internal sealed class ConfigWindow
         // 配置文件可能没有这一段（或被人手动改成 null）：渲染路径不许因此崩，补一份默认值。
         _configuration.Probe ??= new ProbeSettings();
         UiText.Label(App.Loc("config.probe_section")); // 世界探针
-        UiText.Wrapped(App.Loc("config.probe_hint")); // 把战斗循环每帧实际看到的复唱、动画锁、射程、量谱与状态写进日志（每行以 WORLD 开头），用于对照离线模拟环境。默认开启。
+        UiText.Wrapped(App.Loc("config.probe_hint")); // 将每帧战斗状态（WORLD 行）写入日志，仅排障时开启（默认关闭）。
 
         ConfigCheckbox.Draw(App.Loc("config.probe_enabled"), _configuration.Probe.Enabled, enabled => // 记录世界探针日志
         {
@@ -103,8 +103,8 @@ internal sealed class ConfigWindow
         _configuration.WaymarkPeerDiscovery ??= new WaymarkPeerDiscoverySettings();
         var settings = _configuration.WaymarkPeerDiscovery;
 
-        UiText.Label(_localization.Translate("config.waymark_peers_section")); // 标点侧信道查同款（实验性）
-        UiText.Wrapped(_localization.Translate("config.waymark_peers_hint")); // 仅在脱战副本内使用公开场地标点千分位坐标查询队内同款插件用户
+        UiText.Label(_localization.Translate("config.waymark_peers_section")); // 查询同队AE用户
+        UiText.Wrapped(_localization.Translate("config.waymark_peers_hint")); // 默认关闭。仅副本脱战时可用，关闭后既不发起也不应答他人查询；结果仅显示在本地聊天栏。
 
         ConfigCheckbox.Draw(_localization.Translate("config.waymark_peers_enabled"), settings.Enabled, enabled => // 启用查询与自动应答
         {
@@ -150,7 +150,7 @@ internal sealed class ConfigWindow
     private void DrawCombatLogSection()
     {
         UiText.Label(App.Loc("config.combat_log_section")); // 战斗日志
-        UiText.Wrapped(App.Loc("config.combat_log_hint")); // 战斗日志按场次保存在 Log/combats 目录。反馈问题时可打开目录，或一键打包最近 10 场战斗日志。
+        UiText.Wrapped(App.Loc("config.combat_log_hint")); // 按场次保存在 Log/combats，反馈问题时可一键打包最近 10 场。
 
         if (ScaledButton.Draw(App.Loc("config.combat_log_open_dir"))) // 打开日志目录
         {
@@ -206,7 +206,7 @@ internal sealed class ConfigWindow
     private void DrawDebugRpcSection()
     {
         UiText.Label(App.Loc("config.debug_rpc_section")); // 调试接口
-        UiText.Wrapped(App.Loc("config.debug_rpc_hint")); // 在回环地址上开一个只读的取数端点，供排障使用。默认关闭；端口与令牌写在日志目录的 debug-rpc.json 里。
+        UiText.Wrapped(App.Loc("config.debug_rpc_hint")); // 在本地开启只读调试接口供排障用（默认关闭；端口与令牌见日志目录 debug-rpc.json）。
 
         ConfigCheckbox.Draw(App.Loc("config.debug_rpc_enabled"), _configuration.DebugRpc.Enabled, enabled => // 启用调试接口
         {

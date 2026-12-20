@@ -70,7 +70,6 @@ internal readonly record struct ReaperBudgetPlan(
     ReaperHarvestMoonMode HarvestMoonMode,
     bool PotionEnabled,
     bool AutoEnshroud,
-    bool AutoTrueNorth,
     bool DungeonSaveBurst,
     int DeathsDesignRefreshMs,
     long TimeToNextBurstMs,
@@ -131,7 +130,6 @@ internal static class ReaperBudget
         var harvestMoonMode = ParseHarvestMoonMode(SettingQuery.ReadOptionOrDefault(context, ReaperSettings.HarvestMoonMode, ReaperSettings.HarvestMoonSmart));
         var potionEnabled = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.Potion, false);
         var autoEnshroud = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoEnshroud, true);
-        var autoTrueNorth = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoTrueNorth, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
         var ddRefreshMs = Math.Clamp(SettingQuery.ReadIntOrDefault(context, ReaperSettings.DeathsDesignRefreshMs, 4_500), 2_000, 8_000);
 
@@ -261,7 +259,6 @@ internal static class ReaperBudget
             harvestMoonMode,
             potionEnabled,
             autoEnshroud,
-            autoTrueNorth,
             dungeonSaveBurst,
             ddRefreshMs,
             timeToNextBurst,

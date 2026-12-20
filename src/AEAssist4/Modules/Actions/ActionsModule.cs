@@ -163,6 +163,14 @@ internal sealed class ActionsModule : IModule
             _changed = true;
         }
         UiTooltip.ForLast(App.Loc("actions.auto_anti_knockback_hint")); // 自动防击退说明
+
+        var autoTrueNorth = settings.AutoTrueNorth;
+        if (ConfigCheckbox.Draw(App.Loc("actions.auto_true_north"), ref autoTrueNorth)) // 自动真北
+        {
+            settings.AutoTrueNorth = autoTrueNorth;
+            _changed = true;
+        }
+        UiTooltip.ForLast(App.Loc("actions.auto_true_north_hint")); // 自动真北说明
     }
 
     private void DrawItemControlContent()

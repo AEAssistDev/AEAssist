@@ -502,6 +502,7 @@ public sealed class RotationManager : IDisposable
         return new PackageCallbackMap { Resolvers = resolvers, Commands = commands, Plans = plans, Enter = enter, Exit = exit, Update = update,
             ExecutionEvent = executionEvent, AoeTargeting = targeting, Mitigation = mitigation, TankBusterMitigation = tankBusterMitigation,
             IncludePartyTankBusterTargets = rotation.IncludePartyTankBusterTargets,
+            ManagesAutoTrueNorth = rotation.ManagesAutoTrueNorth,
             CustomUiTabKeys = customUiTabKeys, CustomUiTabs = customUiTabs,
             StandalonePanels = standalonePanels, StandalonePanelCallbacks = standalonePanelCallbacks };
     }

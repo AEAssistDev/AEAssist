@@ -242,7 +242,7 @@ internal sealed class OnlineDataModule(OnlineDataCenter dataCenter, EnemyAoeReco
             configuration.RecordEnemyAoes = enabled;
             configuration.Save(pluginInterface);
         });
-        UiTooltip.ForLast(App.Loc("online_data.record_hint")); // 记录至少四人小队全员受伤的未收录敌方读条。记录仅保存在本地。
+        UiTooltip.ForLast(App.Loc("online_data.record_hint")); // 副本中自动记录使 4 人及以上全员受伤的未收录读条（仅存本地，减伤仍按在线名单）。
         if (recorder.CaptureFailure is { } failure)
         {
             StatusBadge.Error(App.Loc("online_data.record_unavailable")); // AoE记录不可用
