@@ -14,6 +14,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
     {
         if (frame.AoeDisabled || frame.Player.JobId != JobId.Machinist || targets.Enemies.Length < 2)
             return default;
+        var wildfireTarget = CurrentWildfireTarget(frame, in targets);
         var best = default(AoeTargetingDecision);
         var bestPriority = double.NegativeInfinity;
         try
@@ -32,7 +33,7 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
                 if (IsConeAction(intent.Intent.ActionKey)
                     && !TargetQuery.CanReach(frame, intent.Intent.ActionKey, candidate.Entity, MachinistJobFacts.AoeRangeYalms))
                     continue;
-                var decision = Score(frame, targets, candidate, action, intent.Intent.ActionKey);
+                var decision = Score(frame, targets, candidate, action, intent.Intent.ActionKey, in wildfireTarget);
                 if (!AoeTargetingQuery.IsBetter(decision, candidate, best, bestPriority, targets.CurrentTargetObjectId))
                     continue;
                 best = decision;
@@ -44,6 +45,20 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         {
             _preview.Clear();
         }
+    }
+
+    // 只保留当前仍在准入名单内的本人野火目标，换目标、退场或下一拍前到期时不再干预选优。
+    private static EntitySnapshot CurrentWildfireTarget(ICombatFrame frame, in AoeTargetingContext targets)
+    {
+        if (targets.CurrentTargetObjectId is not { } current || frame.CurrentTarget.ObjectId != current
+            || FrameQuery.OwnedStatusRemaining(frame, current, MachinistJobFacts.WildfireStatus) is not { } remaining
+            || remaining <= Math.Max(0, frame.ExecutionWindow.GcdRemainingMs ?? 0))
+            return default;
+
+        foreach (ref readonly var candidate in targets.Candidates.Span)
+            if (candidate.Entity.ObjectId == current && candidate.Entity.PositionYalms.HasValue)
+                return candidate.Entity;
+        return default;
     }
 
     private static bool HasMultiTargetGeometryHit(
@@ -93,8 +108,20 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         || key == MachinistActions.Bioblaster.Key
         || key == MachinistActions.Crossbow.Key;
 
+    private static AoeTargetingDecision ScoreArea<TShape>(ICombatFrame frame, in AoeTargetingContext targets,
+        in AoeTargetCandidate candidate, ActionCatalogKey key, in EntitySnapshot wildfireTarget,
+        in TShape shape, in AoeTargetDamage damage) where TShape : struct, IAoeShape
+    {
+        // 允许换圆心或朝向，只要仍能命中野火。原目标已不可达时保留正常范围建议。
+        if (wildfireTarget.ObjectId != 0 && !shape.Contains(wildfireTarget)
+            && AoeTargetingHelper.CanAim(frame, in wildfireTarget, key,
+                IsConeAction(key) ? MachinistJobFacts.AoeRangeYalms : MachinistJobFacts.WeaponRangeYalms))
+            return default;
+        return AoeTargetingQuery.Score(frame, targets, candidate, key, shape, damage);
+    }
+
     private static AoeTargetingDecision Score(ICombatFrame frame, in AoeTargetingContext targets,
-        in AoeTargetCandidate candidate, uint action, ActionCatalogKey key)
+        in AoeTargetCandidate candidate, uint action, ActionCatalogKey key, in EntitySnapshot wildfireTarget)
     {
         if (frame.Player.PositionYalms is not { } origin || candidate.Entity.PositionYalms is not { } position)
             return default;
@@ -104,26 +131,26 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
         switch (action)
         {
             case MachinistJobFacts.SpreadShot:
-                return AoeTargetingQuery.Score(frame, targets, candidate, key, cone, new(MachinistJobFacts.SpreadPotency, MachinistJobFacts.SpreadPotency));
+                return ScoreArea(frame, targets, candidate, key, wildfireTarget, cone, new(MachinistJobFacts.SpreadPotency, MachinistJobFacts.SpreadPotency));
             case MachinistJobFacts.Scattergun:
-                return AoeTargetingQuery.Score(frame, targets, candidate, key, cone, new(MachinistJobFacts.ScattergunPotency, MachinistJobFacts.ScattergunPotency));
+                return ScoreArea(frame, targets, candidate, key, wildfireTarget, cone, new(MachinistJobFacts.ScattergunPotency, MachinistJobFacts.ScattergunPotency));
             case MachinistJobFacts.AutoCrossbow:
                 var level = RoutineGuard.EffectiveLevel(frame);
                 var potency = level >= MachinistJobFacts.EnhancedDrillLevel
                     ? MachinistJobFacts.AutoCrossbowPotency : MachinistJobFacts.BasicAutoCrossbowPotency;
-                return AoeTargetingQuery.Score(frame, targets, candidate, key, cone, new(potency, potency));
+                return ScoreArea(frame, targets, candidate, key, wildfireTarget, cone, new(potency, potency));
             case MachinistJobFacts.Bioblaster:
-                return AoeTargetingQuery.Score(frame, targets, candidate, key, cone,
+                return ScoreArea(frame, targets, candidate, key, wildfireTarget, cone,
                     new(MachinistJobFacts.BioblasterPotency, MachinistJobFacts.BioblasterPotency,
                         MachinistJobFacts.BioblasterStatus, MachinistJobFacts.BioblasterDurationMs, 3_000, MachinistJobFacts.BioblasterDotPotency));
             case MachinistJobFacts.ChainSaw:
-                return AoeTargetingQuery.Score(frame, targets, candidate, key,
+                return ScoreArea(frame, targets, candidate, key, wildfireTarget,
                     new AoeRect(origin, facing, MachinistJobFacts.WeaponRangeYalms, MachinistJobFacts.ChainSawHalfWidthYalms),
                     new(MachinistJobFacts.ToolPotency, MachinistJobFacts.ToolPotency * MachinistJobFacts.ToolSplashMultiplier));
             case MachinistJobFacts.Excavator:
             case MachinistJobFacts.FullMetalField:
                 var primary = action == MachinistJobFacts.FullMetalField ? MachinistJobFacts.FullMetalPotency : MachinistJobFacts.ToolPotency;
-                return AoeTargetingQuery.Score(frame, targets, candidate, key,
+                return ScoreArea(frame, targets, candidate, key, wildfireTarget,
                     new AoeCircle(position, MachinistJobFacts.AbilityAoeRadiusYalms),
                     new(primary, primary * MachinistJobFacts.ToolSplashMultiplier));
             default:
