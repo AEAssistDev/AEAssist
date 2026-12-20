@@ -775,6 +775,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (ctx.Gauge is not { IsRobotActive: false, IsOverheated: false } gauge
             || gauge.Battery + MachinistJobFacts.ComboBattery != MachinistJobFacts.GaugeMax
             || !UsesAutomaticBattery(ctx.CallbackContext, out _)
+            || !ctx.CanWeaveAfterNormalGcd
             || ctx.UptimeRemainingMs <= DowntimeQueenDumpMs
             || ctx.TargetRemainingMs <= deadlineMs
             || (support.RaidBuffRemainingMs > 0 && support.RaidBuffRemainingMs <= deadlineMs - ctx.NextGcdMs)

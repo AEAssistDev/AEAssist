@@ -69,6 +69,8 @@ internal static class MachinistOgcdRules
     [
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.channel-guard", ChannelGuardRule),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.wildfire-hypercharge", WildfireHyperchargeRule, CanEvaluateCombat),
+        // 即使电量将溢出，也不能挤掉最后一次能完整结算的野火。
+        PriorityPhase<MachinistContext>.Rule("mch.ogcd.wildfire-last-weave", LastWildfireRule, CanEvaluateCombat),
         // 下一拍会截断电量时优先保住召唤槽，避免爆发药或枪管加热占掉最后一次插入。
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.automaton-queen-overcap", AutomatonQueenOvercapRule, CanEvaluateQueen),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.potion", BurstPotionRule, CanEvaluateCombat),
@@ -96,6 +98,9 @@ internal static class MachinistOgcdRules
             ? Self(MachinistActions.Hypercharge)
             : ResolverResult.NoDecision;
 
+    private static ResolverResult LastWildfireRule(in MachinistContext ctx) =>
+        ctx.LastWildfireWeave ? WildfireRule(in ctx) : ResolverResult.NoDecision;
+
     private static bool CanUseBarrel(in MachinistContext ctx) =>
         ctx.Burst && !ctx.SaveDyingTrash
         && ctx.TimelineBurstAllowed && ctx.UptimeRemainingMs >= DowntimeBarrelMinMs
@@ -114,12 +119,13 @@ internal static class MachinistOgcdRules
 
     private static ResolverResult AutomatonQueenRule(in MachinistContext ctx) =>
         ctx.CanSummon && !ctx.SaveDyingTrash && ctx.QueenDispatch.SummonNow
+            // 防溢已有独立优先级。普通召唤不能拿走当前野火最后一个可用的晚插位。
+            && (ctx.HasSecondWeave || !ctx.CanSubmitWildfire)
             ? Self(MachinistActions.Robot)
             : ResolverResult.NoDecision;
 
     private static ResolverResult AutomatonQueenOvercapRule(in MachinistContext ctx) =>
         ctx.QueenDispatch.PreventBatteryOvercap
-        && ctx.Gauge.Battery + BatteryGain(ctx.NextGcd) > MachinistJobFacts.GaugeMax
             ? Self(MachinistActions.Robot)
             : ResolverResult.NoDecision;
 

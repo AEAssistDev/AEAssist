@@ -540,6 +540,43 @@ internal readonly ref struct MachinistContext
         && Gauge.Battery >= MachinistJobFacts.RobotMinimumBattery
         && Ready(Frame, MachinistActions.Robot);
 
+    // 两次锁之间至少要等到下一次采样。宿主的插槽计数只能说明当前周期的上限。
+    private long TwoLockBudgetMs => 2 * (Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs)
+        + TimingMarginMs + Math.Clamp(Tracker.SampleGapMs, 0L, 100L);
+
+    public bool HasSecondWeave => Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
+        && OgcdNextGcdMs > TwoLockBudgetMs;
+
+    // 先插其他能力技后，野火最早也要等这一插解锁。没有第二插时还要等下一战技解锁。
+    public bool LastWildfireWeave
+    {
+        get
+        {
+            var remainingMs = TargetRemainingMs;
+            var lockMs = Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
+            return remainingMs >= DowntimeWildfireMinMs
+                && remainingMs < DowntimeWildfireMinMs + lockMs + (HasSecondWeave ? 0 : OgcdNextGcdMs)
+                && CanSubmitWildfire;
+        }
+    }
+
+    internal long NextNormalGcdDurationMs =>
+        Frame.ExecutionWindow.GcdDurationMs is > MachinistJobFacts.BlazingGcdMs and var measured
+            ? measured : MachinistJobFacts.BaseGcdMs;
+
+    public bool CanWeaveAfterNormalGcd => NextNormalGcdDurationMs > TwoLockBudgetMs;
+
+    // 飞锯自身的动作锁与人偶插入都要放进同一拍。若放不下，掘地的回电也要提前结算。
+    internal int BatteryGainBeforeWeave(ActionCatalogEntry? nextGcd)
+    {
+        var gain = BatteryGain(nextGcd);
+        if (nextGcd != MachinistActions.ChainSaw || Level < MachinistJobFacts.ExcavatorLevel)
+            return gain;
+
+        return !CanWeaveAfterNormalGcd && UptimeRemainingMs > OgcdNextGcdMs + NextNormalGcdDurationMs
+            ? gain + MachinistJobFacts.ToolBattery : gain;
+    }
+
     public MachinistQueenDispatch QueenDispatch
     {
         get
@@ -559,7 +596,7 @@ internal readonly ref struct MachinistContext
 
             var summonNow = dispatch.SummonNow || (Burst && support.RaidBuffRemainingMs >= QueenRaidBuffMinMs);
             var nextGcdMs = OgcdNextGcdMs;
-            var projectedBattery = mini.Battery + mini.NextGcdBatteryGain;
+            var projectedBattery = mini.Battery + mini.BatteryGainBeforeWeave;
             if (summonNow && mini.Battery < MachinistJobFacts.GaugeMax
                 && (projectedBattery == MachinistJobFacts.GaugeMax
                     || (mini.Battery == 70 && nextGcd == MachinistActions.Excavator && support.InSupportWindow))
@@ -572,7 +609,7 @@ internal readonly ref struct MachinistContext
 
             // 团辅能在第二插开始前到来时，先让枪管占第一插；若爆发药将占满整个插入窗则保住人偶。
             if (projectedBattery > MachinistJobFacts.GaugeMax
-                && Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
+                && HasSecondWeave
                 && Burst && mini.TimelineBurstAllowed
                 && support.TimeToNextSupportMs is > 0
                 && support.TimeToNextSupportMs <= (Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs)
@@ -589,7 +626,7 @@ internal readonly ref struct MachinistContext
                 summonNow = true;
             }
 
-            return new(true, summonNow);
+            return new(projectedBattery > MachinistJobFacts.GaugeMax, summonNow);
         }
     }
 
