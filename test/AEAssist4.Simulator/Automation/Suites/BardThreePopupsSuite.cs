@@ -369,6 +369,36 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             Require(session.TryFindWindow(Popup2Win) is { Visible: true }, "Controls pane should restore after expanding");
             Require(session.TryFindWindow(DebugPopoutWin) is { Visible: true }, "Standalone panel should restore after expanding");
 
+            // 实时决策提示胶囊：触发示例后应出现在状态胶囊下方，快捷面板展开时避让隐藏，关闭开关后立即收起。
+            const string ActivityWin = "###aeassist-activity-capsule";
+            var activityUi = CurrentBardSession(session);
+            activityUi.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleActivityVisible(activityUi.OverlayLayout, true));
+            session.CombatRoutine.TriggerActivityPreview();
+            session.StepFrame(20);
+            var activityWindow = session.RequireWindow(ActivityWin);
+            var anchorWindow = session.RequireWindow(CapsuleWin);
+            Require(activityWindow.Visible && activityWindow.Pos.Y > anchorWindow.Pos.Y,
+                "Activity capsule should appear below the status capsule after triggering preview");
+            session.Input.MoveMouse(new System.Numerics.Vector2(1400f, 880f));
+            session.StepFrame(4);
+            session.CaptureFullViewport("19f_capsule_activity.png", auditLayout: false);
+
+            // 打开快捷面板时提示胶囊应自动避让收起，关闭快捷面板后仍在 TTL 内恢复可见。
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-quick").Click();
+            session.StepFrame(20);
+            Require(session.TryFindWindow(ActivityWin) is not { Visible: true },
+                "Activity capsule should hide while the quick panel is open");
+            session.Locate(CapsuleWin, UiWidgetRole.Button, idContains: "##capsule-quick").Click();
+            session.StepFrame(20);
+
+            // 关闭显示开关后隐藏，再恢复默认开启。
+            activityUi.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleActivityVisible(CurrentBardSession(session).OverlayLayout, false));
+            session.StepFrame(20);
+            Require(session.TryFindWindow(ActivityWin) is not { Visible: true },
+                "Activity capsule should stay hidden when CapsuleActivityVisible is false");
+            activityUi.ApplyOverlayLayout(OverlayLayoutEdit.SetCapsuleActivityVisible(CurrentBardSession(session).OverlayLayout, true));
+            session.StepFrame(2);
+
             var cleanupUi = CurrentBardSession(session);
             var cleaned = OverlayLayoutEdit.SetCapsuleCompactHidesOverlays(cleanupUi.OverlayLayout, false);
             cleaned = OverlayLayoutEdit.UpdateStandalonePanel(cleaned, "bard.debug", static p => p with { PoppedOut = false, Visible = false });

@@ -17,6 +17,7 @@
 | 界面 | 职责 | 入口代码（`src/AEAssist4/`） |
 |---|---|---|
 | 状态胶囊 | 状态点 + 状态文字 + ACR 名 + 暂停/继续 + 停止 + 主动攻击 + 快捷 + 设置；精简模式保留状态、暂停/继续、停止与主动攻击，可选联动暂隐其他战斗浮层 | `Modules/CombatRoutine/Ui/StatusCapsule.cs` |
+| 实时决策提示胶囊 | 有宿主控制或 ACR 关键决策时，在状态胶囊正下方平滑弹出单行浮岛胶囊（图标 + 来源标签、依据 → 动作、可选倒计时与 `+N` 并发角标；不显示推理耗时），静默超时或展开快捷/设置面板时自动上收 | `Modules/CombatRoutine/Ui/ActivityCapsule.cs`、`Scheduling/CombatActivityFeed.cs` |
 | 快捷面板 | 起手选择、当前时间轴、副本模式、浮层显隐开关、「调整位置」开关与精简模式联动隐藏浮层开关 | `StatusCapsule.cs`（经 `IslandFlyout`） |
 | 设置面板 | 循环 / 热键 / 外观 / 日志四页；支持搜索、已修改标记与单项恢复；左下角提供主窗口与宿主设置开关 | `Modules/CombatRoutine/Ui/SettingsDrawer.cs`、`SettingRows.cs` |
 | 热键面板、开关面板 | 战斗浮层：44 像素热键格与 4×2 紧凑胶囊开关 | `Modules/CombatRoutine/Ui/RotationOverlayRenderer.cs` |

@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.Localization;
@@ -32,6 +33,7 @@ internal sealed class InterfaceModule : IModule
     private readonly ILocalization _localization;
     private readonly IOverlayStyleForceApplier _overlayStyleForceApplier;
     private readonly IRotationUiService? _rotationUiService;
+    private readonly ICombatRoutineService? _combatRoutine;
 
     private readonly string[] _tabLabels = new string[3];
     private readonly Action _drawLanguage;
@@ -58,13 +60,15 @@ internal sealed class InterfaceModule : IModule
         IDalamudPluginInterface pluginInterface,
         ILocalization localization,
         IOverlayStyleForceApplier overlayStyleForceApplier,
-        IRotationUiService? rotationUiService = null)
+        IRotationUiService? rotationUiService = null,
+        ICombatRoutineService? combatRoutine = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _localization = localization;
         _overlayStyleForceApplier = overlayStyleForceApplier;
         _rotationUiService = rotationUiService;
+        _combatRoutine = combatRoutine;
 
         _drawLanguage = DrawLanguageSection;
         _drawAppearance = DrawAppearanceSection;
@@ -311,6 +315,7 @@ internal sealed class InterfaceModule : IModule
         var visible = session?.OverlayLayout.CapsuleVisible ?? shared?.Visible ?? true;
         var compact = session?.OverlayLayout.CapsuleCompact ?? shared?.Compact ?? false;
         var compactHidesOverlays = session?.OverlayLayout.CapsuleCompactHidesOverlays ?? shared?.CompactHidesOverlays ?? false;
+        var activityVisible = session?.OverlayLayout.CapsuleActivityVisible ?? shared?.ActivityCapsuleVisible ?? true;
 
         if (ConfigCheckbox.Draw(App.Loc("interface.capsule_visible"), visible, next => // 显示状态胶囊
             UpdateCapsule(
@@ -338,6 +343,15 @@ internal sealed class InterfaceModule : IModule
         }
         UiTooltip.ForLast(App.Loc("combat.capsule_compact_hide_overlays_tip")); // 收成精简模式时一并隐藏其他浮层与独立面板，展开后恢复。
 
+        if (ConfigCheckbox.Draw(App.Loc("interface.capsule_activity_visible"), activityVisible, next => // 显示实时决策提示
+            UpdateCapsule(
+                layout => OverlayLayoutEdit.SetCapsuleActivityVisible(layout, next),
+                settings => settings with { ActivityCapsuleVisible = next })))
+        {
+            activityVisible = !activityVisible;
+        }
+        UiTooltip.ForLast(App.Loc("interface.capsule_activity_visible_hint")); // 有宿主或 ACR 内部操作时，在状态胶囊下方短暂弹出提示（无操作时自动收起）。
+
         if (ScaledButton.Draw($"{App.Loc("interface.capsule_reset_position")}##interface-capsule-reset")) // 重置胶囊位置
         {
             UpdateCapsule(
@@ -345,6 +359,14 @@ internal sealed class InterfaceModule : IModule
                 static settings => settings with { X = null, Y = null });
         }
         UiTooltip.ForLast(App.Loc("interface.capsule_reset_position_hint")); // 恢复到屏幕顶部居中。
+
+        if (_combatRoutine is not null)
+        {
+            ImGui.SameLine();
+            if (ScaledButton.Draw($"{App.Loc("interface.capsule_activity_preview")}##interface-capsule-activity-preview")) // 预览决策提示
+                _combatRoutine.TriggerActivityPreview();
+            UiTooltip.ForLast(App.Loc("interface.capsule_activity_preview_hint")); // 触发一条示例提示，预览胶囊下方弹出效果。
+        }
     }
 
     private void UpdateCapsule(

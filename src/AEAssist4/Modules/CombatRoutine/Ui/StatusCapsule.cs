@@ -78,6 +78,7 @@ internal sealed class StatusCapsule
     private string? _cachedQuickPositionLang;
     private string? _cachedQuickPositionLabel;
     private readonly IslandFlyout _quick = new(QuickWindowId);
+    private readonly ActivityCapsule _activity;
     private IRotationUiSession? _session;
     private Vector4 _accent;
     private bool _dragging;
@@ -96,6 +97,7 @@ internal sealed class StatusCapsule
         _drawTimelineOptions = DrawTimelineOptions;
         _drawDutyModeOptions = DrawDutyModeOptions;
         _drawPartyPositionOptions = DrawPartyPositionOptions;
+        _activity = new ActivityCapsule(combatRoutine, localization);
     }
 
     private string? CurrentUiLanguage =>
@@ -131,6 +133,7 @@ internal sealed class StatusCapsule
         {
             _dragging = false;
             _quick.Reset();
+            _activity.Reset();
             return;
         }
 
@@ -138,9 +141,14 @@ internal sealed class StatusCapsule
         _accent = OverlayItemHelper.ToVector4(layout.AccentColor);
         if (DrawCapsule(layout, acrName, out var quickX))
         {
+            // 先拷贝垫底矩形：后续绘制快捷面板或实时提示胶囊都会改写 IslandPanel 的静态 LastBacking*。
+            var capsuleMin = IslandPanel.LastBackingMin;
+            var capsuleMax = IslandPanel.LastBackingMax;
             // 快捷面板与设置面板都贴着胶囊展开：下方放得下就往下，放不下而上方更宽敞就往上。
-            _drawer.SetAnchor(IslandPanel.LastBackingMin, IslandPanel.LastBackingMax);
-            _quick.Draw(quickX, IslandPanel.LastBackingMin, IslandPanel.LastBackingMax, QuickWidth, _accent, _drawQuick, PopupGap);
+            _drawer.SetAnchor(capsuleMin, capsuleMax);
+            _quick.Draw(quickX, capsuleMin, capsuleMax, QuickWidth, _accent, _drawQuick, PopupGap);
+            var suppressedByFlyout = _quick.IsOpen || _quick.Progress > 0.01f || _drawer.IsOpen || _drawer.Progress > 0.01f;
+            _activity.Draw(layout, capsuleMin, capsuleMax, _accent, suppressedByFlyout);
         }
     }
 

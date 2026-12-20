@@ -46,6 +46,7 @@ public sealed class CombatScheduler
     private readonly DutyActionAutomation? _dutyActions;
     private readonly Func<uint, bool> _hasSubmittedAction;
     private readonly Func<bool>? _isServerActionEffectAvailable;
+    private readonly Action<CommittedActionNotice>? _onActionCommitted;
     private long _epoch = 1;
     private long _executingFrame = long.MinValue;
     // 最后一次已知的帧时间戳（供帧外暂停/停止/卸载/换 scope 使用）；首帧前为 0。
@@ -103,13 +104,15 @@ public sealed class CombatScheduler
         Func<IReadOnlyList<TimelineEncounterEvent>?>? timelineEvents = null,
         Action<ulong, long>? onLineOfSightBlocked = null,
         Func<(TimelineSchedule? Schedule, TimelinePhaseState PhaseState)>? timelineContext = null,
-        Func<bool>? isServerActionEffectAvailable = null)
+        Func<bool>? isServerActionEffectAvailable = null,
+        Action<CommittedActionNotice>? onActionCommitted = null)
         : this(diagnosticsEnabled, actions, onLineOfSightBlocked, isServerActionEffectAvailable: isServerActionEffectAvailable)
     {
         _settings = settings;
         _mitigation = new(aoeActions, tankBusterActions, damageMarkers, timelineEvents, timelineContext);
         _frameworkActionDecision = frameworkActionDecision;
         _dutyActions = dutyActions;
+        _onActionCommitted = onActionCommitted;
     }
 
     private bool IsServerActionEffectAvailable => _isServerActionEffectAvailable?.Invoke() ?? true;
@@ -1089,9 +1092,11 @@ public sealed class CombatScheduler
         _diagnostics.NoteCommitSuccess();
         if (decision.PrioritySource is { } priority)
             _priority.Queue.RecordSelected(priority, hostState.NowMs);
-        LastResult = Submit(intent, in packageFrame, hostState, host, rotation, decision, castGate, out var castDeferred);
+        LastResult = Submit(intent, in packageFrame, hostState, host, rotation, decision, castGate, out var castDeferred, out var submittedActionId);
         if (castDeferred)
             return LastResult;
+        if (LastResult.Succeeded)
+            NotifyCommittedAction(decision, intent, submittedActionId, hostState.NowMs, rotation);
         if (decision.Mitigation is { } mitigation)
             _mitigation?.Record(mitigation.Request, LastResult.AttemptId, hostState.NowMs, decision.MitigationPreparation);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
@@ -1133,10 +1138,152 @@ public sealed class CombatScheduler
         return LastResult;
     }
 
+    private void NotifyCommittedAction(
+        FrameDecision decision,
+        in ActionIntent intent,
+        uint actualActionId,
+        long nowMs,
+        IRotationCallbackHost? rotation)
+    {
+        if (_onActionCommitted is not { } sink)
+            return;
+
+        CombatActivitySource source;
+        CombatActivityTone tone;
+        CombatActivityKind kind;
+        long? countdownUntilMs = null;
+
+        switch (decision.Source)
+        {
+            case DecisionSource.FrameworkAction:
+                source = CombatActivitySource.Host;
+                if (FrameworkActionDecision.IsAntiKnockback(intent.ActionKey))
+                {
+                    kind = CombatActivityKind.HostAntiKnockback;
+                    tone = CombatActivityTone.Warning;
+                }
+                else if (FrameworkActionDecision.IsInterrupt(intent.ActionKey))
+                {
+                    kind = CombatActivityKind.HostInterrupt;
+                    tone = CombatActivityTone.Warning;
+                }
+                else if (FrameworkActionDecision.IsRaise(intent.ActionKey))
+                {
+                    kind = CombatActivityKind.HostRaise;
+                    tone = CombatActivityTone.Info;
+                }
+                else if (FrameworkActionDecision.IsCleanse(intent.ActionKey))
+                {
+                    kind = CombatActivityKind.HostCleanse;
+                    tone = CombatActivityTone.Info;
+                }
+                else if (FrameworkActionDecision.IsTrueNorth(intent.ActionKey))
+                {
+                    kind = CombatActivityKind.HostTrueNorth;
+                    tone = CombatActivityTone.Info;
+                }
+                else if (FrameworkActionDecision.IsTankStance(intent.ActionKey))
+                {
+                    kind = CombatActivityKind.HostTankStance;
+                    tone = CombatActivityTone.Info;
+                }
+                else
+                {
+                    kind = CombatActivityKind.HostFrameworkUtility;
+                    tone = CombatActivityTone.Info;
+                }
+                break;
+
+            case DecisionSource.DutyAction:
+                source = CombatActivitySource.Host;
+                tone = CombatActivityTone.Info;
+                kind = CombatActivityKind.HostDutyAction;
+                break;
+
+            case DecisionSource.Utility:
+                source = CombatActivitySource.Host;
+                tone = CombatActivityTone.Info;
+                kind = CombatActivityKind.HostUtilityAction;
+                break;
+
+            case DecisionSource.ManualAction:
+                source = CombatActivitySource.Host;
+                tone = CombatActivityTone.Info;
+                kind = CombatActivityKind.HostManualQueue;
+                break;
+
+            case DecisionSource.ForcedRequest:
+            case DecisionSource.HighRequest:
+                source = CombatActivitySource.Host;
+                if (decision.PrioritySource?.SourceKind == InvocationKind.Timeline)
+                {
+                    tone = CombatActivityTone.Info;
+                    kind = CombatActivityKind.HostTimelineCommand;
+                }
+                else
+                {
+                    tone = CombatActivityTone.Info;
+                    kind = CombatActivityKind.HostHotkeyQueue;
+                }
+                break;
+
+            case DecisionSource.Mitigation:
+                source = CombatActivitySource.Acr;
+                tone = CombatActivityTone.Accent;
+                kind = CombatActivityKind.AcrMitigation;
+                countdownUntilMs = decision.Mitigation?.Request.ImpactAtMs;
+                break;
+
+            case DecisionSource.TankBusterMitigation:
+                source = CombatActivitySource.Acr;
+                tone = CombatActivityTone.Warning;
+                kind = CombatActivityKind.AcrTankBusterMitigation;
+                countdownUntilMs = decision.Mitigation?.Request.ImpactAtMs;
+                break;
+
+            case DecisionSource.Plan:
+                source = CombatActivitySource.Acr;
+                tone = CombatActivityTone.Accent;
+                kind = CombatActivityKind.AcrPlanStep;
+                break;
+
+            case DecisionSource.Pull:
+                source = CombatActivitySource.Acr;
+                tone = CombatActivityTone.Accent;
+                kind = CombatActivityKind.AcrPullPrep;
+                break;
+
+            case DecisionSource.Resolver:
+                if (intent.Kind == ActionKind.Potion)
+                {
+                    source = CombatActivitySource.Acr;
+                    tone = CombatActivityTone.Accent;
+                    kind = CombatActivityKind.AcrPotion;
+                    break;
+                }
+                if (rotation is not null
+                    && rotation.ActionCatalog.TryGetEntry(intent.ActionKey, out var entry)
+                    && entry.StartsBurst)
+                {
+                    source = CombatActivitySource.Acr;
+                    tone = CombatActivityTone.Accent;
+                    kind = CombatActivityKind.AcrBurstStart;
+                    break;
+                }
+                return;
+
+            default:
+                return;
+        }
+
+        sink(new CommittedActionNotice(source, tone, kind, actualActionId, intent.ActionKey, nowMs, countdownUntilMs));
+    }
+
     private ContractExecutionResult Submit(ActionIntent intent, in CombatFrame frame, ExecutionHostState state, IActionExecutionHost host,
-        IRotationCallbackHost? rotation, FrameDecision decision, CastSubmissionGate castGate, out bool castDeferred)
+        IRotationCallbackHost? rotation, FrameDecision decision, CastSubmissionGate castGate, out bool castDeferred, out uint submittedActionId)
     {
         castDeferred = false;
+        submittedActionId = 0;
         // 请求门在调用前关闭，因此 host 重入也不能在同一 frame 发起第二次游戏请求。
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
@@ -1292,6 +1439,7 @@ public sealed class CombatScheduler
             }
         }
         Deliver(rotation, in frame, attempt, true);
+        submittedActionId = frozen.ActualId;
         return ContractExecutionResult.Submitted(id);
     }
 

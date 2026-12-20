@@ -82,6 +82,10 @@ public interface ICombatRoutineService
         => BuildTimelineRecapMarkdown();
     /// <summary>读取 BossModReborn 实时联动状态快照（供宿主界面展示）。</summary>
     BossModStatusSnapshot BossModStatus => default;
+    /// <summary>读取状态胶囊下方实时决策提示的零堆分配快照。</summary>
+    CombatActivitySnapshot ReadActivitySnapshot() => default;
+    /// <summary>触发一条轮播示例提示，便于设置页预览与界面自动化校验。</summary>
+    void TriggerActivityPreview() { }
 }
 
 // 调度服务反向调用的宿主接口（设置当前 rotation）。
