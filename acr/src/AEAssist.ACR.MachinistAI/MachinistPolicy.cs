@@ -389,7 +389,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return heatReady ? MachinistActions.HeatShot : null;
     }
 
-    internal static ActionCatalogEntry? PickTool(in MachinistContext ctx, long? forecastMs, bool reassembled, bool allowSupportDefer = true)
+    internal static ActionCatalogEntry? PickTool(in MachinistContext ctx, long? forecastMs, bool reassembled,
+        bool allowSupportDefer = true, long? protectedDrillCapMs = null)
     {
         var frame = ctx.Frame;
         var attack = ctx.Attack;
@@ -403,9 +404,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var support = ctx.SupportWindow;
         var uptimeRemainingMs = ctx.UptimeRemainingMs;
         var anchorReady = ReadyForGcd(frame, MachinistActions.Anchor, attack.NativeTarget, forecastMs);
-        var drillState = FrameQuery.Action(frame, MachinistActions.Drill.Key);
-        var drillReady = ReadyForGcd(frame, MachinistActions.Drill, attack.NativeTarget, forecastMs);
-        var holdDrillForDungeon = IsDrillHeldForDungeon(in pack, saveBurst, attack.Level, reassembled, drillState, forecastMs);
+        var sawReady = ReadyForGcd(frame, MachinistActions.ChainSaw, attack.NativeTarget, forecastMs);
+        var atMs = Math.Max(0, forecastMs ?? frame.ExecutionWindow.GcdRemainingMs ?? 0);
         var canReachSupport = support.HasPartyCoordination
             && !support.InSupportWindow
             && support.TimeToNextSupportMs > 0
@@ -416,15 +416,44 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && !reassembled
             && uptimeRemainingMs > DowntimeAbilityDumpMs
             && support.TimeToNextSupportMs <= SupportLeadDeferMs;
-        // 锚或飞锯将补满电量时仍按原拍施放，让人偶在窗前避开溢出或带满电进窗。
+        // 团辅前只能借一拍。下拍有冲突、本拍没有填充或当前工具将补满电量时直接启动复唱。
         var deferBatteryTool = deferForImminentSupport
             && support.TimeToNextSupportMs <= (long)Math.Round(tune.ToolSupportDeferMaxMs)
-            && ctx.Gauge.Battery + MachinistJobFacts.ToolBattery < MachinistJobFacts.GaugeMax;
+            && ctx.Gauge.Battery + MachinistJobFacts.ToolBattery < MachinistJobFacts.GaugeMax
+            && ctx.FillerReady
+            && (!sawReady || CanDeferSawForSupport(in ctx, atMs + ctx.NormalGcdMs));
+
+        // 掘地只剩这一拍时不能让满层钻头把预备挤掉。
+        var excavatorMs = FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.ExcavatorReady) ?? 0;
+        var excavatorReady = excavatorMs > atMs && ReadyForGcd(frame, MachinistActions.Excavator, attack.NativeTarget, forecastMs);
+        if (excavatorReady && excavatorMs <= atMs + ctx.NormalGcdMs + ctx.TimingMarginMs)
+            return MachinistActions.Excavator;
+
+        // 从本拍出手算起，顺延一拍会让下一轮飞锯或其掘地落到停手后时优先保次数。
+        if (sawReady && uptimeRemainingMs > MachinistJobFacts.ChainSawRecastMs
+            && uptimeRemainingMs <= MachinistJobFacts.ChainSawRecastMs
+                + (attack.Level >= MachinistJobFacts.ExcavatorLevel ? 2 : 1) * ctx.NormalGcdMs)
+        {
+            // 飞锯的回转也是钻头的第三轮回转。满钻同时会少一发时，按默认顺位先打满钻。
+            return protectedDrillCapMs <= atMs && uptimeRemainingMs <= MachinistJobFacts.ChainSawRecastMs + ctx.NormalGcdMs
+                ? MachinistActions.Drill : MachinistActions.ChainSaw;
+        }
 
         // 空气锚先开启 40 秒复唱并获取电能；未升级的热弹仍排在钻头之后。
         if (anchorReady && !deferBatteryTool && attack.Level >= MachinistJobFacts.AirAnchorLevel)
             return MachinistActions.Anchor;
 
+        // 满层保护已验证钻头可打。下拍前才会满时，已就绪的飞锯仍应开复唱，可顺延的掘地则让位。
+        if (protectedDrillCapMs is { } capMs)
+        {
+            return capMs > atMs && !deferBatteryTool && sawReady
+                ? MachinistActions.ChainSaw
+                : MachinistActions.Drill;
+        }
+
+        var drillState = FrameQuery.Action(frame, MachinistActions.Drill.Key);
+        var drillReady = ReadyForGcd(frame, MachinistActions.Drill, attack.NativeTarget, forecastMs);
+        var holdDrillForDungeon = IsDrillHeldForDungeon(in pack, saveBurst, attack.Level, reassembled, drillState, forecastMs);
         if (drillReady && !holdDrillForDungeon
             && (attack.Level < MachinistJobFacts.AirAnchorLevel || drillState?.CurrentCharges >= 2))
         {
@@ -434,19 +463,21 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (anchorReady && !deferBatteryTool)
             return MachinistActions.Anchor;
 
-        if (ReadyForGcd(frame, MachinistActions.Excavator, attack.NativeTarget, forecastMs)
-            && HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0)
+        if (excavatorReady
             && !(deferForImminentSupport
-                && (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.ExcavatorReady) ?? 0)
-                    > Math.Max(0L, ctx.StrategyLeadMs) + support.TimeToNextSupportMs + ctx.NormalGcdMs))
+                && excavatorMs > Math.Max(0L, ctx.StrategyLeadMs) + support.TimeToNextSupportMs + ctx.NormalGcdMs))
         {
             return MachinistActions.Excavator;
         }
 
-        if (!deferBatteryTool && ReadyForGcd(frame, MachinistActions.ChainSaw, attack.NativeTarget, forecastMs))
+        if (!deferBatteryTool && sawReady)
             return MachinistActions.ChainSaw;
 
         if (!drillReady || holdDrillForDungeon)
+            return null;
+
+        if (!reassembled && attack.Level >= MachinistJobFacts.EnhancedDrillLevel
+            && CanPairLastDrillWithReassemble(in ctx, atMs, drillState))
             return null;
 
         // 双充能钻头即使临近团辅，也必须先核对满层时间。
@@ -464,7 +495,6 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             var capRemainingMs = drillState.Value.CurrentCharges == 0
                 ? nextDrillMs + MachinistJobFacts.DrillRecastMs
                 : nextDrillMs;
-            var atMs = Math.Max(0, forecastMs ?? frame.ExecutionWindow.GcdRemainingMs ?? 0);
             // 满层比团辅早一整拍以上时先用一层。能配对野火时，还要为整段过热留出余量。
             var reserveMs = Math.Max(
                 ctx.CanPrepareWildfire ? HeatSequenceMs + ctx.TimingMarginMs : DrillNearCapMs,
@@ -495,6 +525,36 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         }
 
         return MachinistActions.Drill;
+    }
+
+    private static bool CanDeferSawForSupport(in MachinistContext ctx, long nextMs)
+    {
+        var target = ctx.Attack.NativeTarget;
+        var window = ctx.Frame.ExecutionWindow;
+        return !ReadyBy(ctx.Frame, MachinistActions.Anchor, nextMs, target)
+            && !DrillCapsBy(ctx.Frame, target, nextMs)
+            && (!ctx.FullMetal || CanDeferFullMetal(in window, ctx.FullMetalRemainingMs, nextMs));
+    }
+
+    // 终战前只剩一发单层钻头，整备即将转好时允许先填充。若能开过热，也须留出打完后整备钻头的时间。
+    private static bool CanPairLastDrillWithReassemble(in MachinistContext ctx, long atMs, ActionStateSnapshot? drill)
+    {
+        var fightMs = ctx.FightRemainingMs;
+        if (fightMs >= MachinistJobFacts.DrillRecastMs || atMs != ctx.NextGcdMs
+            || !ctx.Burst || ctx.IsDungeonTrash || ctx.IsOverheated || ctx.WildfireUp || ctx.SupportWindow.InSupportWindow)
+            return false;
+
+        var leadMs = Math.Max(0L, ctx.StrategyLeadMs);
+        var endMs = fightMs + leadMs;
+        var lockMs = ctx.Frame.ExecutionWindow.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs;
+        var latestWeaveMs = atMs + ctx.NormalGcdMs - lockMs - ctx.TimingMarginMs;
+        var neededMs = ctx.NormalGcdMs + ctx.TimingMarginMs + (ctx.CanHeat ? HeatSequenceMs : 0);
+        return ctx.TargetRemainingMs + leadMs > atMs + neededMs
+            && DrillChargeCapMs(drill) > endMs
+            && !FixedToolReadyBy(ctx.Frame, ctx.Attack.NativeTarget, false, endMs)
+            && !ReadyBy(ctx.Frame, MachinistActions.Reassemble, atMs, null)
+            && ReadyBy(ctx.Frame, MachinistActions.Reassemble, latestWeaveMs, null)
+            && ctx.FillerReady;
     }
 
     internal static bool ReassembleTargetReady(in MachinistContext ctx, ActionCatalogEntry? nextGcd)
@@ -572,8 +632,17 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             ? MachinistAoe.MeasureCone(frame, in target, enemies, in cone, Unlocked(frame, MachinistActions.Bioblaster, nativeTarget))
             : default;
 
-    internal static bool ReadyForGcd(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget, long? forecastMs) =>
-        forecastMs is { } at ? ReadyBy(frame, entry, at, nativeTarget) : Ready(frame, entry, nativeTarget);
+    internal static bool ReadyForGcd(ICombatFrame frame, ActionCatalogEntry entry, ulong? nativeTarget, long? forecastMs)
+    {
+        if (forecastMs is { } at)
+            return ReadyBy(frame, entry, at, nativeTarget);
+
+        // 能提前排队不代表飞锯能赶上这个 GCD。与能力技前瞻共用出手边界，不推迟公共冷却。
+        var state = FrameQuery.Action(frame, entry.Key);
+        return Ready(state, entry, nativeTarget, frame.AoeDisabled)
+            && (entry != MachinistActions.ChainSaw || state?.CooldownRemainingMs is not { } remaining
+                || remaining <= (frame.ExecutionWindow.GcdRemainingMs ?? 0));
+    }
 
     internal static bool CanUseSpread(ICombatFrame frame, bool effectiveReassembled)
     {
@@ -748,10 +817,16 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && ReadyBy(frame, MachinistActions.ChainSaw, lead + gcd, nativeTarget);
     }
 
-    // 只为可用的钻头留战技位。第一层在过热内转好仍可留作第六发。
+    // 只考虑现在能消耗的双充能钻头，0/2 在过热内恢复第一层时仍可留作第六发。
+    internal static long DrillChargeCapMs(ActionStateSnapshot? drill) => drill switch
+    {
+        { CurrentCharges: >= 2 } => 0,
+        { CurrentCharges: 1, MaximumCharges: not 1, NextChargeRemainingMs: { } next } => next,
+        _ => long.MaxValue,
+    };
+
     internal static bool DrillCapsBy(ICombatFrame frame, ulong? nativeTarget, long deadlineMs) =>
-        FrameQuery.Action(frame, MachinistActions.Drill.Key) is { CurrentCharges: > 0 } drill
-        && (drill.CurrentCharges >= 2 || drill.NextChargeRemainingMs <= deadlineMs)
+        DrillChargeCapMs(FrameQuery.Action(frame, MachinistActions.Drill.Key)) <= deadlineMs
         && ReadyBy(frame, MachinistActions.Drill, deadlineMs, nativeTarget);
 
     // 按与 CompareCharge 相同的贪心释放顺序逐步模拟五发烈焰弹：每发先推进两组复唱并消耗较紧迫一组的一层，

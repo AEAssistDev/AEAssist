@@ -151,7 +151,11 @@ internal static class MachinistOgcdRules
         if (IsTool(nextGcd) && !support.InSupportWindow && support.HasPartyCoordination)
         {
             var mini = MachinistMicroRollout.FromContext(in ctx, nextGcd, support);
-            if (MachinistMicroRollout.ShouldDeferReassembleForSupport(in mini, nextGcdIsPreSupportTool: true))
+            // 满层整备能随飞锯进团辅时提前插入，避免拖到下一件工具才开始回转。
+            var sawInSupport = nextGcd == MachinistActions.ChainSaw && mini.ReassembleCharges >= 2
+                && ctx.OgcdNextGcdMs >= support.TimeToNextSupportMs;
+            if (MachinistMicroRollout.ShouldDeferReassembleForSupport(in mini,
+                    nextGcdIsPreSupportTool: !sawInSupport))
                 return ResolverResult.NoDecision;
         }
 

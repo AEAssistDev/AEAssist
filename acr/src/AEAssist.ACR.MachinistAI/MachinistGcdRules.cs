@@ -25,6 +25,7 @@ internal static class MachinistGcdRules
     /// <summary>机械师三大件与全金属爆发优先级规则表。</summary>
     public static readonly PriorityRule<MachinistContext>[] MajorToolRules =
     [
+        new("mch.gcd.drill-cap", DrillCapRule),
         new("mch.gcd.full-metal", FullMetalRule),
         new("mch.gcd.combo-save", ComboSaveRule),
         new("mch.gcd.full-metal-before-drill", FullMetalBeforeDrillRule),
@@ -60,7 +61,40 @@ internal static class MachinistGcdRules
             ? IntentBuild.Gcd(heatGcd.Key)
             : ResolverResult.NoDecision;
 
-    // 全金属预备允许先开空气锚／飞锯的复唱，满层钻头也先消耗；最后一层留作野火第六发。
+    // 排队和整备预测都以战技出手时刻判断满层。
+    private static ResolverResult DrillCapRule(in MachinistContext ctx)
+    {
+        if (ctx.Attack.Level < MachinistJobFacts.EnhancedDrillLevel)
+            return ResolverResult.NoDecision;
+
+        var capMs = DrillChargeCapMs(FrameQuery.Action(ctx.Frame, MachinistActions.Drill.Key));
+        var nextMs = ctx.NextGcdMs + ctx.NormalGcdMs;
+        if (capMs > nextMs || ctx.Coverage.IsPack
+            || !ReadyForGcd(ctx.Frame, MachinistActions.Drill, ctx.Attack.NativeTarget, ctx.ForecastMs))
+            return ResolverResult.NoDecision;
+
+        // 脱战主动开怪时先用上一战残留且即将消失的全金属预备。
+        var window = ctx.Frame.ExecutionWindow;
+        if (ctx.Frame.Encounter.InCombat == false && ctx.FullMetal
+            && !CanDeferFullMetal(in window, ctx.FullMetalRemainingMs, ctx.NextGcdMs))
+            return ResolverResult.NoDecision;
+
+        if (capMs > ctx.NextGcdMs)
+        {
+            // 下拍恰好满层且能立刻打钻头时无损。全金属或连击只剩这一拍时允许先保留它们。
+            if ((capMs == nextMs && !FixedToolReadyBy(ctx.Frame, ctx.Attack.NativeTarget, false, nextMs))
+                || (ComboExpiresBy(ctx.Frame, ctx.ComboDeadlineMs) && !ctx.EffectiveReassembled && ctx.FillerReady)
+                || (ctx.FullMetal && (ctx.UptimeRemainingMs <= ctx.NormalGcdMs + ctx.TimingMarginMs
+                    || !CanDeferFullMetal(in window, ctx.FullMetalRemainingMs, ctx.NextGcdMs))))
+                return ResolverResult.NoDecision;
+        }
+
+        return PickTool(in ctx, ctx.ForecastMs, ctx.EffectiveReassembled, protectedDrillCapMs: capMs) is { } tool
+            ? IntentBuild.Gcd(tool.Key)
+            : ResolverResult.NoDecision;
+    }
+
+    // 全金属预备允许先开空气锚／飞锯的复唱，安全时最后一层钻头留作野火第六发。
     private static ResolverResult FullMetalRule(in MachinistContext ctx)
     {
         if (!ctx.FullMetal || ctx.HoldFullMetalForSupport)
@@ -96,8 +130,7 @@ internal static class MachinistGcdRules
             return ResolverResult.NoDecision;
 
         var tool = ResolveTool(in ctx);
-        return tool is null || (tool == MachinistActions.Drill && !ctx.EffectiveReassembled
-            && FrameQuery.Action(ctx.Frame, MachinistActions.Drill.Key)?.CurrentCharges is not >= 2)
+        return tool is null || (tool == MachinistActions.Drill && !ctx.EffectiveReassembled)
             ? IntentBuild.Gcd(MachinistActions.FullMetal.Key)
             : ResolverResult.NoDecision;
     }
@@ -124,10 +157,11 @@ internal static class MachinistGcdRules
         if ((!ctx.Forecast && ctx.ReassemblePending) || !ctx.FillerReady || ctx.Filler is not { } filler)
             return ResolverResult.NoDecision;
 
-        // 群攻覆盖变化后，只有能在整备到期前打出工具技时才延后填充。
+        // 群攻覆盖变化后，只有能在整备到期前打出工具技时才延后填充。飞锯在两拍之间转好时不空等。
         var toolDeadlineMs = ctx.ReassembleRemainingMs - ctx.TimingMarginMs;
         if (ctx.Frame.Encounter.InCombat == true && toolDeadlineMs > ctx.NextGcdMs
             && PickTool(in ctx, toolDeadlineMs, reassembled: true) is { } upcomingTool
+            && upcomingTool != MachinistActions.ChainSaw
             && FrameQuery.Action(ctx.Frame, upcomingTool.Key)?.CooldownRemainingMs is > 0)
         {
             return ResolverResult.NoDecision;

@@ -1,0 +1,242 @@
+using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Jobs;
+using AEAssist4.Jobs.Machinist;
+using AEAssist4.Simulation;
+using Xunit;
+using static AEAssist4.Jobs.Machinist.MachinistJobFacts;
+
+namespace AEAssist4.CombatRoutine.Tests;
+
+/// <summary>按实战排队帧还原钻头第二层、全金属预备和飞锯回转的冲突。</summary>
+public sealed partial class MachinistCombatRunTests
+{
+    // 最后一发单层钻头在整备转好前 600ms 到达。只在没有后续工具时借一拍，不为等整备空转。
+    [Theory]
+    [InlineData(17_900, 600, false, false, true)]
+    [InlineData(17_900, 600, true, false, false)]
+    [InlineData(17_900, 600, false, true, false)]
+    [InlineData(17_900, 2_300, false, false, false)]
+    [InlineData(2_000, 600, false, false, false)]
+    [InlineData(6_500, 600, false, false, false, 50)]
+    public void FinalSingleDrillCanTradeOneFillerForReassemble(int fightMs, int reassembleMs,
+        bool fullDrill, bool anchorLater, bool defer, byte heat = 0)
+    {
+        var trace = Run(Math.Min(fightMs, 4_000), enableBurst: true, stepMs: 50,
+            timeline: new TimelineSchedule(100_000 + fightMs, [], [], [], []),
+            prepare: world =>
+            {
+                world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 100_000 });
+                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                {
+                    Machinist = new MachinistGauge { Heat = heat }
+                });
+                world.PutOnRecast(SplitShot, BaseGcdMs);
+                world.PutOnRecast(Drill, fullDrill ? 2 * DrillRecastMs : DrillRecastMs);
+                world.PutOnRecast(AirAnchor, anchorLater ? AirAnchorRecastMs - 6_000 : 0);
+                world.PutOnRecast(Reassemble, ReassembleRecastMs - reassembleMs);
+                foreach (var id in new[] { ChainSaw, Wildfire, BarrelStabilizer, GaussRound, Ricochet })
+                    world.PutOnRecast(id, 0);
+            },
+            onFrame: (world, ms) => world.SetEncounter(world.Encounter with { CombatElapsedMs = 100_000 + ms }));
+        var first = trace.First(x => x.Kind == SimulatedActionKind.Gcd);
+        Assert.InRange(first.Ms, 0, 50);
+        Assert.Equal(defer ? HeatedSplitShot : Drill, first.Id);
+        if (defer)
+        {
+            var drill = Assert.Single(trace, x => x.Id == Drill);
+            Assert.InRange(drill.Ms - first.Ms, BaseGcdMs, BaseGcdMs + 50);
+            Assert.InRange(Assert.Single(trace, x => x.Id == Reassemble).Ms, reassembleMs, drill.Ms - 1);
+        }
+    }
+
+    // 团辅在能力技插槽后、飞锯实际出手前开启。整备已满，无需拖到下一件工具。
+    [Theory]
+    [InlineData(1_100, true)]
+    [InlineData(900, false)]
+    public void ReassembleChecksWhenTheToolLandsInsteadOfWhenTheWeaveStarts(int gcdMs, bool useNow)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Reassemble or ChainSaw or SplitShot,
+                state => state.CanonicalId == Reassemble
+                    ? state with { CurrentCharges = 2, MaximumCharges = 2 }
+                    : state);
+            var frame = SingleTargetFrame(4_000, gcdMs, states, 0) with { Party = BuildMachinistBardParty() };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            Assert.Equal(useNow, result.Intent.ActionKey == MachinistActions.Reassemble.Key);
+        });
+    }
+
+    // 第 3 场 04:25.944 满层早于出手 26 ms，第 4 场 04:26.112 晚于出手 416 ms。
+    // 分别覆盖剩最后一拍、还能安全补全金属，以及下拍恰好满层。
+    [Theory]
+    [InlineData(444, 418, 5_253, 1_800, Drill)]
+    [InlineData(449, 865, 5_369, 1_800, FullMetalField)]
+    [InlineData(449, 865, 5_369, 18_000, Drill)]
+    [InlineData(400, 0, 1_000, 18_000, Drill)]
+    [InlineData(400, 399, 1_000, 18_000, Drill)]
+    [InlineData(400, 400, 1_000, 18_000, Drill)]
+    [InlineData(400, 401, 1_000, 18_000, FullMetalField)]
+    [InlineData(400, 2_899, 20_000, 18_000, Drill)]
+    [InlineData(400, 2_900, 20_000, 18_000, FullMetalField)]
+    [InlineData(400, 2_901, 20_000, 18_000, FullMetalField)]
+    public void QueuedFullMetalRespectsDrillReadyAtExecution(
+        int gcdMs, int capMs, int procMs, int downtimeMs, uint expected)
+    {
+        InMachinistRotation((rotation, gcdKey, _) =>
+        {
+            var player = SimulatedPlayer.Default.ObjectId;
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Drill or FullMetalField or SplitShot or SpreadShot,
+                state => state.CanonicalId == Drill
+                    ? state with { CurrentCharges = (byte)(capMs == 0 ? 2 : 1), MaximumCharges = 2, NextChargeRemainingMs = capMs }
+                    : state);
+            var frame = SingleTargetFrame(265_944, gcdMs, states, 0) with
+            {
+                Entities = Pack(2).Select(x => x.Snapshot).ToArray(),
+                Statuses = new[] { new StatusSnapshot(player, FullMetalMachinist, player, procMs, 1) },
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = downtimeMs }
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expected, states.Single(s => s.ActionKey == result.Intent.ActionKey).ResolvedId);
+        });
+    }
+
+    // 第 3 场 02:02.111 与 06:00.398。连击尚可续时先消耗钻头，真正临期只在满层前抢救。
+    [Theory]
+    [InlineData(260, 20_000, Drill)]
+    [InlineData(2_845, 20_000, Drill)]
+    [InlineData(446, 2_000, Drill)]
+    [InlineData(447, 2_000, HeatedSlugShot)]
+    public void ComboAndDrillUseTheSameExecutionDeadline(int capMs, int comboMs, uint expected)
+    {
+        InMachinistRotation((rotation, gcdKey, _) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Drill or ChainSaw or SplitShot or SlugShot,
+                state => state.CanonicalId switch
+                {
+                    Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = capMs },
+                    ChainSaw => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 2_851 },
+                    _ => state,
+                });
+            var frame = SingleTargetFrame(122_111, 446, states, 0);
+            frame = frame with
+            {
+                Player = frame.Player with { Combo = new ComboSnapshot(HeatedSplitShot, comboMs) },
+                Party = BuildMachinistBardParty()
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expected, states.Single(s => s.ActionKey == result.Intent.ActionKey).ResolvedId);
+        });
+    }
+
+    // 第 3 场 02:02 飞锯下拍可用。第 4 场 05:19 则是第一层钻头将回、飞锯在两拍之间转好。
+    [Theory]
+    [InlineData(446, 260, 2_851, true)]
+    [InlineData(442, 402, 1_752, false)]
+    [InlineData(442, 402, 1_062, false)]
+    public void DrillKeepsTheFirstLegalChainSawSlot(int gcdMs, int chargeMs, int sawMs, bool secondCharge)
+    {
+        var trace = Run(4_000, enableBurst: false, stepMs: 10, prepare: world =>
+        {
+            world.PutOnRecast(AirAnchor, 0);
+            world.PutOnRecast(Drill, (secondCharge ? 2 : 1) * DrillRecastMs - chargeMs);
+            world.PutOnRecast(ChainSaw, ChainSawRecastMs - sawMs);
+            world.PutOnRecast(SplitShot, BaseGcdMs - gcdMs);
+        });
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        Assert.Equal(new[] { Drill, ChainSaw }, gcds.Select(x => x.Id));
+        Assert.InRange(gcds[0].Ms, gcdMs, gcdMs + 10);
+        Assert.InRange(gcds[1].Ms - gcds[0].Ms, BaseGcdMs, BaseGcdMs + 10);
+    }
+
+    // 同一绝对出手时间，先观察整备预判，再观察两个排队帧。第一层恢复或不可施放不触发满层保护。
+    [Theory]
+    [InlineData(1, -26, true, true)]
+    [InlineData(1, 416, true, true)]
+    [InlineData(1, 2_500, true, false)]
+    [InlineData(0, -26, true, false)]
+    [InlineData(1, -26, false, false)]
+    public void DrillAndReassembleAgreeWhenFullMetalIsAvailable(
+        byte startingCharges, int chargeOffsetMs, bool usable, bool drillFirst)
+    {
+        InMachinistRotation((rotation, gcdKey, ogcdKey) =>
+        {
+            var player = SimulatedPlayer.Default.ObjectId;
+            foreach (var gcdMs in new[] { 900, 444, 0 })
+            {
+                var untilCharge = chargeOffsetMs + gcdMs;
+                var charges = (byte)(startingCharges + (untilCharge <= 0 ? 1 : 0));
+                var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                    id => id is Drill or FullMetalField or SplitShot or Reassemble,
+                    state => state.CanonicalId == Drill
+                        ? state with
+                        {
+                            CurrentCharges = charges, MaximumCharges = 2,
+                            IsUsable = usable && charges > 0, IsResourceSufficient = usable,
+                            IsOffCooldown = charges > 0, CooldownRemainingMs = charges > 0 ? 0 : untilCharge,
+                            NextChargeRemainingMs = untilCharge > 0 ? untilCharge : charges == 2 ? 0 : untilCharge + DrillRecastMs,
+                        }
+                        : state);
+                var frame = SingleTargetFrame(266_388 - gcdMs, gcdMs, states, 0) with
+                {
+                    Statuses = new[] { new StatusSnapshot(player, FullMetalMachinist, player, 4_809 + gcdMs, 1) },
+                };
+                rotation.OnUpdate(frame, 1);
+                if (gcdMs == 900)
+                {
+                    var weave = rotation.Resolve(frame, ogcdKey, 1);
+                    Assert.Equal(drillFirst ? ResolverOutcome.Execute : ResolverOutcome.NoDecision, weave.Outcome);
+                    if (drillFirst)
+                        Assert.Equal(MachinistActions.Reassemble.Key, weave.Intent.ActionKey);
+                }
+                else
+                {
+                    var result = rotation.Resolve(frame, gcdKey, 1);
+                    Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+                    Assert.Equal(drillFirst ? MachinistActions.Drill.Key : MachinistActions.FullMetal.Key, result.Intent.ActionKey);
+                }
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(418, 2_000, 0, Excavator)]
+    [InlineData(418, 12_000, 0, Drill)]
+    [InlineData(865, 2_000, 0, Excavator)]
+    [InlineData(865, 12_000, 0, Drill)]
+    [InlineData(865, 12_000, HotShot, AirAnchor)]
+    [InlineData(865, 0, ChainSaw, ChainSaw)]
+    [InlineData(418, 0, ChainSaw, Drill)]
+    public void CappingDrillRespectsToolDeadlines(int capMs, int procMs, uint otherTool, uint expected)
+    {
+        InMachinistRotation((rotation, gcdKey, _) =>
+        {
+            var player = SimulatedPlayer.Default.ObjectId;
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Drill or FullMetalField || id == otherTool || (id == Excavator && procMs > 0),
+                state => state.CanonicalId == Drill
+                    ? state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = capMs }
+                    : state);
+            var frame = SingleTargetFrame(265_944, 444, states, 0) with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(player, FullMetalMachinist, player, 5_253, 1),
+                    new StatusSnapshot(player, ExcavatorReady, player, procMs, 1)
+                }
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(expected, states.Single(s => s.ActionKey == result.Intent.ActionKey).ResolvedId);
+        });
+    }
+}
