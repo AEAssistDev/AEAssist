@@ -65,6 +65,13 @@ public sealed partial class CombatRoutineService
                 if (frame.Header.RuntimeSessionId == 0 || result.BurstSuppressionMs <= 0)
                     return false;
                 _burstSuppressedUntilMs = Math.Max(_burstSuppressedUntilMs, checked(frame.Header.SampledAtMs + result.BurstSuppressionMs));
+                _activity.Record(
+                    CombatActivitySource.Host,
+                    CombatActivityTone.Info,
+                    CombatActivityKind.HostTimelineHoldBurst,
+                    detail: null,
+                    frame.Header.SampledAtMs,
+                    countdownUntilMs: _burstSuppressedUntilMs);
                 CoreLogger.Info($"ACR state: burst suppressed for {result.BurstSuppressionMs}ms");
                 if (CombatLog.IsActive)
                 {

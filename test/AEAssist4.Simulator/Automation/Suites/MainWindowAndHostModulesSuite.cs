@@ -610,6 +610,16 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require((session.Configuration.StatusCapsule?.CompactHidesOverlays ?? false) == initialCapsule.CompactHidesOverlays,
                 "StatusCapsule.CompactHidesOverlays did not restore");
 
+            var capsuleActivity = session.Locate(MainWin, UiWidgetRole.Checkbox,
+                label: App.Loc("interface.capsule_activity_visible"));
+            capsuleActivity.ExpectChecked(initialCapsule.ActivityCapsuleVisible);
+            capsuleActivity.Click();
+            Require((session.Configuration.StatusCapsule?.ActivityCapsuleVisible ?? true) == !initialCapsule.ActivityCapsuleVisible,
+                "StatusCapsule.ActivityCapsuleVisible did not flip");
+            capsuleActivity.Click();
+            Require((session.Configuration.StatusCapsule?.ActivityCapsuleVisible ?? true) == initialCapsule.ActivityCapsuleVisible,
+                "StatusCapsule.ActivityCapsuleVisible did not restore");
+
             session.Locate(MainWin, UiWidgetRole.Button, idContains: "##interface-capsule-reset").Click();
             Require(session.Configuration.StatusCapsule?.X is null && session.Configuration.StatusCapsule?.Y is null,
                 "Reset capsule position should clear saved X/Y");

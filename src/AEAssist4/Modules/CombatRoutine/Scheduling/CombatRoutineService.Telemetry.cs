@@ -55,6 +55,7 @@ public sealed partial class CombatRoutineService
 
     private void OnDutyWiped(IDutyStateEventArgs args)
     {
+        ClearActivityState();
         if (CombatLog.IsActive)
             _wipeObserved = true;
     }

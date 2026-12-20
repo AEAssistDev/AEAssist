@@ -52,6 +52,10 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         || FrameworkRaiseDecision.OwnsKey(key) || FrameworkInterruptDecision.OwnsKey(key);
 
     public static bool IsRaise(ActionCatalogKey key) => FrameworkRaiseDecision.IsRaise(key);
+    public static bool IsInterrupt(ActionCatalogKey key) => FrameworkInterruptDecision.OwnsKey(key);
+    public static bool IsAntiKnockback(ActionCatalogKey key) => key == ArmsLengthKey || key == SurecastKey;
+    public static bool IsCleanse(ActionCatalogKey key) => key == EsunaKey;
+    public static bool IsTrueNorth(ActionCatalogKey key) => key == TrueNorthKey;
     public static bool IsTankStance(ActionCatalogKey key) => key == TankStanceKey;
 
     public void NoteFailure(ActionCatalogKey key, long nowMs)
