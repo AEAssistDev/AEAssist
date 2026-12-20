@@ -2637,15 +2637,16 @@ public sealed partial class MachinistCombatRunTests
             world.PutOnRecast(Ricochet, ChargeShotRecastMs);
         }
 
-        // 1. 已知终战剩 5s：倾泻人偶、双将/将死，并允许部分过热（>=3.5s）；不开野火。
+        // 1. 已知终战剩 5s 时人偶首击来不及，保留直伤插槽，允许部分过热，不开野火。
         var fightEndSchedule = new TimelineSchedule(5_000, [], [], [], []);
         var fightEndTrace = Run(4_800, enableBurst: true, party: party, timeline: fightEndSchedule,
             prepare: w => SetupCommon(w),
             onFrame: (w, _) => w.SetEncounter(w.Encounter with { CombatElapsedMs = w.MonotonicTimeMs }));
         Assert.DoesNotContain(fightEndTrace, x => x.Id == Wildfire);
-        Assert.Contains(fightEndTrace, x => x.Id == AutomatonQueen);
+        Assert.DoesNotContain(fightEndTrace, x => x.Id == AutomatonQueen);
         Assert.Contains(fightEndTrace, x => x.Id == Hypercharge);
         Assert.Contains(fightEndTrace, x => x.Id == DoubleCheck);
+        Assert.Contains(fightEndTrace, x => x.Id == Checkmate);
 
         // 2. Boss 暂离剩 5s 但战斗继续（240s）：保留热量（<7.5s）与电量（<=7.5s），不开野火。
         var downtimeSchedule = new TimelineSchedule(240_000,

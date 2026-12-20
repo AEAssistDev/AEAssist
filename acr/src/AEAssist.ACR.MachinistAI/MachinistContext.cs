@@ -604,6 +604,8 @@ internal readonly ref struct MachinistContext
             var support = SupportWindow;
             var nextGcd = NextGcd;
             var mini = MachinistMicroRollout.FromContext(in this, nextGcd, support);
+            if (MachinistQueenPlanner.PlanTransition(in this, in mini, nextGcd) is { } transition)
+                return transition;
             var dispatch = MachinistMicroRollout.EvaluateAutomaticQueen(in mini);
             if (!dispatch.PreventBatteryOvercap)
                 return dispatch;
