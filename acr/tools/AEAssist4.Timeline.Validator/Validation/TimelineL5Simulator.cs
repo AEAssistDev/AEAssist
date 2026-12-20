@@ -415,6 +415,11 @@ public static class TimelineL5Simulator
             if (jobDefinition is not null)
             {
                 world.DeclareRange(jobDefinition.World.ActionsForLevel(100));
+                if (jobDefinition.World.Potion is { } potion)
+                {
+                    world.Declare(potion);
+                    world.SetPotionItemId(potion.ActionId);
+                }
                 world.SetGauge(jobDefinition.World.CreateGaugeModel().GetPayload());
             }
 
@@ -686,6 +691,17 @@ public static class TimelineL5Simulator
                         watch.CommandName!,
                         watch.AllowedPositions));
                     break;
+
+                case TimelineWatchKind.Countdown:
+                    result.Add(new ExpectedMitigation(
+                        $"countdown@{watch.CountdownRemainingMs}ms",
+                        null,
+                        -watch.CountdownRemainingMs,
+                        -watch.CountdownRemainingMs + Math.Max(500L, watch.WindowMs),
+                        watch.CommandName!,
+                        watch.AllowedPositions,
+                        IsCountdown: true));
+                    break;
             }
         }
 
@@ -762,6 +778,48 @@ public static class TimelineL5Simulator
         {
             if (!item.AllowedPositions.Matches(activePosition))
                 continue;
+            if (item.IsCountdown)
+            {
+                var cdMatches = result.Dispatches
+                    .Where(d => d.Kind == BindingKind.Command
+                        && string.Equals(d.Name, item.Command, StringComparison.Ordinal)
+                        && d.WorldMs <= 500L)
+                    .ToList();
+                var cdDispatched = cdMatches.FirstOrDefault(static d => d.Outcome != BindingDispatchOutcome.Rejected)
+                    ?? cdMatches.FirstOrDefault();
+                if (cdDispatched is null)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-MITIGATION-NOT-FIRED",
+                        $"Trajectory '{traj.Name}': scheduled pre-pull command '{item.Command}' for '{item.EventId}' did not dispatch.",
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["trajectory"] = traj.Name,
+                            ["command"] = item.Command,
+                            ["eventId"] = item.EventId,
+                        }));
+                }
+                else if (cdDispatched.Outcome == BindingDispatchOutcome.Rejected)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-MITIGATION-REJECTED",
+                        $"Trajectory '{traj.Name}': scheduled pre-pull command '{item.Command}' for '{item.EventId}' was rejected at {cdDispatched.WorldMs}ms.",
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["trajectory"] = traj.Name,
+                            ["command"] = item.Command,
+                            ["eventId"] = item.EventId,
+                        }));
+                }
+                continue;
+            }
+
             var matchingVisits = item.PhaseId is null
                 ? [new PhaseVisitRecord("global", 0, traj.SimDurationMs)]
                 : result.PhaseVisits.Where(v => string.Equals(v.PhaseId, item.PhaseId, StringComparison.Ordinal)).ToList();
@@ -772,11 +830,14 @@ public static class TimelineL5Simulator
                     continue;
 
                 var expectedWorldMs = visit.EnterWorldMs + Math.Max(0, item.TriggerOffsetMs - visit.EntryOffsetMs);
-                var dispatched = result.Dispatches.FirstOrDefault(d =>
-                    d.Kind == BindingKind.Command
-                    && string.Equals(d.Name, item.Command, StringComparison.Ordinal)
-                    && d.WorldMs >= visit.EnterWorldMs - 100
-                    && d.WorldMs <= expectedWorldMs + 1_500);
+                var matchingDispatches = result.Dispatches
+                    .Where(d => d.Kind == BindingKind.Command
+                        && string.Equals(d.Name, item.Command, StringComparison.Ordinal)
+                        && d.WorldMs >= visit.EnterWorldMs - 100
+                        && d.WorldMs <= expectedWorldMs + 1_500)
+                    .ToList();
+                var dispatched = matchingDispatches.FirstOrDefault(static d => d.Outcome != BindingDispatchOutcome.Rejected)
+                    ?? matchingDispatches.FirstOrDefault();
 
                 if (dispatched is null)
                 {
@@ -1173,7 +1234,7 @@ public static class TimelineL5Simulator
 
     private sealed record ExpectedBurstWindow(string? PhaseId, long StartMs, long EndMs, bool Allowed);
 
-    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command, PartyPositionMask AllowedPositions = PartyPositionMask.All);
+    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command, PartyPositionMask AllowedPositions = PartyPositionMask.All, bool IsCountdown = false);
 
     private sealed class PhaseVisitRecord(string phaseId, long enterWorldMs, long maxElapsedMs, long entryOffsetMs = 0)
     {
@@ -1259,22 +1320,24 @@ public static class TimelineL5Simulator
                         return false;
                     }
                 }
+
+                // 存在阶段图且已声明多目标时，停手窗已由 phase.Windows 在阶段本地时间精确建模，避免跨轨迹绝对时间漂移误判不可选中。
+                if (_schedule.Targets.Count > 1)
+                    return true;
             }
 
-            var focus = _schedule.Targets.FirstOrDefault(static t => t.Role == TimelineTargetRole.Focus);
-            if (focus is not null && focus.Targetable.Count > 0)
+            var targetsWithIntervals = _schedule.Targets.Where(static t => t.Targetable.Count > 0).ToArray();
+            if (targetsWithIntervals.Length > 0)
             {
-                var insideAny = false;
-                foreach (var interval in focus.Targetable)
+                foreach (var target in targetsWithIntervals)
                 {
-                    if (elapsed >= interval.StartMs && elapsed < interval.EndMs)
+                    foreach (var interval in target.Targetable)
                     {
-                        insideAny = true;
-                        break;
+                        if (elapsed >= interval.StartMs && elapsed < interval.EndMs)
+                            return true;
                     }
                 }
-                if (!insideAny)
-                    return false;
+                return false;
             }
 
             return true;
@@ -1483,6 +1546,17 @@ public static class TimelineL5Simulator
                     ObjectId = 0x5000_0002UL, DataId = hp.EntityDataId ?? PrimaryBossDataId, BattleNpcNameId = hp.BnpcNameId,
                     Category = CombatEntityCategory.Hostile, IsBoss = true, IsHostile = true, InCombat = true,
                     IsTargetable = !retired, CurrentHp = retired ? 1u : BossMaxHp, MaxHp = BossMaxHp,
+                }];
+            }
+            if (tr.Trigger.Kind == TimelinePhaseTriggerKind.TargetableChanged && tr.Trigger.Targetable)
+            {
+                var triggerAt = Math.Max(500L, EstimateTriggerOffset(phase) + _traj.PerturbMs + tr.EntryOffsetMs);
+                var nowTargetable = phaseElapsed >= triggerAt;
+                return [default(EntitySnapshot) with
+                {
+                    ObjectId = 0x5000_0003UL, DataId = tr.Trigger.EntityDataId ?? PrimaryBossDataId, BattleNpcNameId = tr.Trigger.BnpcNameId,
+                    Category = CombatEntityCategory.Hostile, IsBoss = true, IsHostile = true, InCombat = true,
+                    IsTargetable = nowTargetable, CurrentHp = BossMaxHp, MaxHp = BossMaxHp,
                 }];
             }
             if (tr.Trigger.Kind == TimelinePhaseTriggerKind.ActorDespawn)

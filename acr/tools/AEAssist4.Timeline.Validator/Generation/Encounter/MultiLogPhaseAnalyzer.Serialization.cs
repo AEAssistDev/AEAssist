@@ -116,7 +116,8 @@ public static partial class MultiLogPhaseAnalyzer
             writer.WriteStartObject();
             writer.WriteString("id", target.Id);
             writer.WriteNumber("dataId", target.DataId);
-            if (target.BnpcNameId is { } bnid)
+            var resolvedBnpcNameId = target.BnpcNameId ?? StudioGameDictionaryLoader.TryGetTargetBnpcNameId(dict, target.DataId);
+            if (resolvedBnpcNameId is { } bnid)
                 writer.WriteNumber("bnpcNameId", bnid);
             if (!string.IsNullOrWhiteSpace(target.Name))
                 writer.WriteString("name", target.Name);
@@ -125,6 +126,18 @@ public static partial class MultiLogPhaseAnalyzer
             writer.WriteNumber("spawnMs", target.SpawnMs);
             if (target.DespawnMs is { } dm)
                 writer.WriteNumber("despawnMs", dm);
+            if (target.Targetable.Count > 0)
+            {
+                writer.WriteStartArray("targetable");
+                foreach (var interval in target.Targetable)
+                {
+                    writer.WriteStartArray();
+                    writer.WriteNumberValue(interval.StartMs);
+                    writer.WriteNumberValue(interval.EndMs);
+                    writer.WriteEndArray();
+                }
+                writer.WriteEndArray();
+            }
             writer.WriteEndObject();
         }
         writer.WriteEndArray();

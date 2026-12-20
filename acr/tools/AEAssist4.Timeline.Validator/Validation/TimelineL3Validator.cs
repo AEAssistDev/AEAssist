@@ -882,17 +882,26 @@ public static class TimelineL3Validator
     {
         var potionCdMs = profile?.BurstProfile.PotionCooldownMs ?? DefaultPotionCooldownMs;
         var monotonicFalseFlags = ComputeMonotonicFalseFlags(plan);
-        var potionUses = new List<(string? PhaseId, long OffsetMs, string Source, bool IsConditional, IReadOnlyList<string> MonotonicOnceGuardFlags)>();
+        var initialPhaseId = schedule.PhaseGraph?.InitialPhaseId;
+        var potionUses = new List<(string? PhaseId, long OffsetMs, long PrePullLeadMs, bool IsCountdown, string Source, bool IsConditional, IReadOnlyList<string> MonotonicOnceGuardFlags)>();
 
         foreach (var watch in plan.Watches)
         {
-            if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime))
+            if (watch.Kind is not (TimelineWatchKind.Mechanic or TimelineWatchKind.PhaseTime or TimelineWatchKind.Countdown))
                 continue;
 
-            var phaseId = NormalizePhaseForNavigator(watch.ResolvedPhaseId ?? watch.PhaseId, schedule);
-            var offsetMs = watch.Kind == TimelineWatchKind.Mechanic
-                ? (watch.TriggerOffsetMs ?? -1L)
-                : watch.OffsetMs;
+            var isCountdown = watch.Kind == TimelineWatchKind.Countdown;
+            var phaseId = isCountdown
+                ? initialPhaseId
+                : NormalizePhaseForNavigator(watch.ResolvedPhaseId ?? watch.PhaseId, schedule);
+            var offsetMs = watch.Kind switch
+            {
+                TimelineWatchKind.Mechanic => watch.TriggerOffsetMs ?? -1L,
+                TimelineWatchKind.PhaseTime => watch.OffsetMs,
+                TimelineWatchKind.Countdown => 0L,
+                _ => -1L,
+            };
+            var prePullLeadMs = isCountdown ? Math.Max(0L, watch.CountdownRemainingMs) : 0L;
             if (offsetMs < 0)
                 continue;
 
@@ -906,7 +915,7 @@ public static class TimelineL3Validator
 
             if (!string.IsNullOrWhiteSpace(directKey) && directKey!.Contains("potion", StringComparison.OrdinalIgnoreCase))
             {
-                potionUses.Add((phaseId, offsetMs, FormatLocation(watch.SourceSpan), IsConditional: false, []));
+                potionUses.Add((phaseId, offsetMs, prePullLeadMs, isCountdown, FormatLocation(watch.SourceSpan), IsConditional: false, []));
                 continue;
             }
 
@@ -921,6 +930,8 @@ public static class TimelineL3Validator
                     potionUses.Add((
                         phaseId,
                         offsetMs,
+                        prePullLeadMs,
+                        isCountdown,
                         FormatLocation(watch.HandlerMethodSpan ?? watch.SourceSpan),
                         IsConditional: true,
                         FilterMonotonicOnceFlags(fx.OnceGuardFlags, monotonicFalseFlags)));
@@ -943,8 +954,30 @@ public static class TimelineL3Validator
                 var b = potionUses[j];
                 if (SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                     continue;
-                if (navigator.TryMinElapsedMs(a.PhaseId, a.OffsetMs, b.PhaseId, b.OffsetMs, out var gapMs)
-                    && gapMs < potionCdMs)
+
+                long gapMs;
+                if (a.IsCountdown && b.IsCountdown)
+                {
+                    if (i > j)
+                        continue;
+                    gapMs = Math.Abs(a.PrePullLeadMs - b.PrePullLeadMs);
+                }
+                else if (a.IsCountdown)
+                {
+                    if (!navigator.TryMinElapsedMs(initialPhaseId, 0L, b.PhaseId, b.OffsetMs, out var postPullMs))
+                        continue;
+                    gapMs = a.PrePullLeadMs + postPullMs;
+                }
+                else if (b.IsCountdown)
+                {
+                    continue;
+                }
+                else if (!navigator.TryMinElapsedMs(a.PhaseId, a.OffsetMs, b.PhaseId, b.OffsetMs, out gapMs))
+                {
+                    continue;
+                }
+
+                if (gapMs < potionCdMs)
                 {
                     var severity = (a.IsConditional || b.IsConditional)
                         ? ValidationSeverity.Warning
