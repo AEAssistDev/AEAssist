@@ -27,6 +27,16 @@ public interface ICombatRoutineService
     bool IsProactiveAttackEnabled { get; set; }
     /// <summary>副本战斗模式覆盖：自动识别、强制日常或强制高难。</summary>
     CombatDutyMode DutyMode { get; set; }
+    /// <summary>当前生效的本地玩家队内位置标记（临时覆盖优先于职业偏好与内置默认）。</summary>
+    PartyPosition PartyPosition => PartyPosition.None;
+    /// <summary>本场战斗临时覆盖的队内位置（允许战斗中切换，不落盘，换职业/切图自动清空；null 表示跟随职业偏好）。</summary>
+    PartyPosition? PartyPositionOverride { get => null; set { } }
+    /// <summary>读取指定职业的长期偏好位置（优先用户持久化设置，缺失时回退内置默认）。</summary>
+    PartyPosition GetPreferredPartyPosition(JobId job) => PartyPosition.None;
+    /// <summary>判断指定职业是否存在用户自定义的持久化偏好位置。</summary>
+    bool HasCustomPreferredPartyPosition(JobId job) => false;
+    /// <summary>设置并持久化指定职业的偏好位置（传入 null 或 None 时恢复内置默认）。</summary>
+    void SetPreferredPartyPosition(JobId job, PartyPosition? position) { }
     /// <summary>当前生效的禁咏唱/临时停手状态 id；无停手状态时为 null（供用户面轻量查询，避免构造全量 Snapshot）。</summary>
     uint? NoCastingStatusId => null;
     /// <summary>最近一帧是否处于 PVP 区域（供浮层轻量查询，避免构造全量 Snapshot）。</summary>

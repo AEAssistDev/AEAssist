@@ -19,7 +19,7 @@ namespace AEAssist4.Timeline.Scripting;
 public static class TimelineScriptShapeAnalyzer
 {
     /// <summary>形状规则版本（参与编译缓存哈希键计算）。</summary>
-    public const string ShapeRuleVersion = "shape-v2";
+    public const string ShapeRuleVersion = "shape-v3";
 
     private static readonly HashSet<string> WatchStarterMethods = new(StringComparer.Ordinal)
     {

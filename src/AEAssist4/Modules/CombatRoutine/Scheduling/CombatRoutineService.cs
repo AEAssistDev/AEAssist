@@ -92,6 +92,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private long _externalNoCastingUntilMs = long.MinValue;
     private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _burstScope;
     private bool _burstObservedInCombat;
+    private PartyPosition? _partyPositionOverride;
+    private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _partyPositionOverrideScope;
+    private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _lastObservedPartyPositionScope;
+    private JobId? _lastObservedJobId;
+    private JobRole? _lastObservedJobRole;
     private uint? _noCastingStatusId;
     private bool _disposed;
     private const float MaxExternalNoCastingSeconds = 30f;
@@ -277,6 +282,106 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _configuration.Save(_pluginInterface);
             CoreLogger.Info($"ACR state: dutyMode={normalized}");
         }
+    }
+
+    public PartyPosition PartyPosition
+        => ResolveEffectivePartyPosition(CurrentObservedJobId(), _lastObservedJobRole);
+
+    public PartyPosition? PartyPositionOverride
+    {
+        get => _partyPositionOverride;
+        set
+        {
+            var normalized = value is { } pos && Enum.IsDefined(pos) && pos != PartyPosition.None
+                ? pos
+                : (PartyPosition?)null;
+            if (_partyPositionOverride == normalized)
+                return;
+
+            var prevEffective = PartyPosition;
+            _partyPositionOverride = normalized;
+            _partyPositionOverrideScope = normalized.HasValue ? _lastObservedPartyPositionScope : null;
+            var nextEffective = PartyPosition;
+            var overrideText = normalized?.ToShortCode() ?? "none";
+            var effectiveText = nextEffective != PartyPosition.None ? nextEffective.ToShortCode() : "none";
+            CoreLogger.Info($"ACR state: partyPositionOverride={overrideText} effective={effectiveText}");
+            if (CombatLog.IsActive)
+            {
+                CombatLog.Info(
+                    CombatLogCategory.Acr,
+                    "acr.state.party_position",
+                    nameof(CombatRoutineService),
+                    null,
+                    CombatLog.Field("oldVal", prevEffective.ToShortCode()),
+                    CombatLog.Field("newVal", nextEffective.ToShortCode()),
+                    CombatLog.Field("isOverride", normalized.HasValue),
+                    CombatLog.Field("source", "override"));
+            }
+        }
+    }
+
+    public PartyPosition GetPreferredPartyPosition(JobId job)
+        => _configuration.CombatRoutine.TryGetPreferredPartyPosition(job, out var custom)
+            ? custom
+            : PartyPositionDefaults.For(job);
+
+    public bool HasCustomPreferredPartyPosition(JobId job)
+        => _configuration.CombatRoutine.TryGetPreferredPartyPosition(job, out _);
+
+    public void SetPreferredPartyPosition(JobId job, PartyPosition? position)
+    {
+        var map = _configuration.CombatRoutine.JobPartyPositions ??= new();
+        var prevEffective = PartyPosition;
+        var changed = false;
+        var normalized = position is { } pos && Enum.IsDefined(pos) && pos != PartyPosition.None
+            ? pos
+            : (PartyPosition?)null;
+
+        if (!normalized.HasValue)
+        {
+            changed = map.Remove(job);
+        }
+        else if (!map.TryGetValue(job, out var existing) || existing != normalized.Value)
+        {
+            map[job] = normalized.Value;
+            changed = true;
+        }
+
+        if (!changed)
+            return;
+
+        _configuration.Save(_pluginInterface);
+        var nextPref = GetPreferredPartyPosition(job);
+        CoreLogger.Info($"ACR state: preferredPartyPosition job={job} value={nextPref.ToShortCode()} custom={normalized.HasValue}");
+
+        if (CombatLog.IsActive && CurrentObservedJobId() == job && !_partyPositionOverride.HasValue)
+        {
+            CombatLog.Info(
+                CombatLogCategory.Acr,
+                "acr.state.party_position",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("oldVal", prevEffective.ToShortCode()),
+                CombatLog.Field("newVal", PartyPosition.ToShortCode()),
+                CombatLog.Field("isOverride", false),
+                CombatLog.Field("source", "preference"));
+        }
+    }
+
+    private JobId? CurrentObservedJobId()
+        => _lastObservedJobId ?? _execution.LastFrame.Player.JobId ?? _client.CurrentJob;
+
+    private PartyPosition ResolveEffectivePartyPosition(JobId? jobId, JobRole? role)
+    {
+        if (_partyPositionOverride is { } overridden && overridden != PartyPosition.None)
+            return overridden;
+
+        if (jobId is { } job)
+            return _configuration.CombatRoutine.TryGetPreferredPartyPosition(job, out var custom)
+                ? custom
+                : PartyPositionDefaults.For(job, role);
+
+        return PartyPositionDefaults.For(null, role);
     }
 
     private void SetEnabled(bool value)
@@ -490,14 +595,36 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _burstScope = currentBurstScope;
         _burstObservedInCombat = inCombatNow;
 
+        if (_partyPositionOverride.HasValue)
+        {
+            if (_partyPositionOverrideScope is { } prevPosScope && prevPosScope != currentBurstScope)
+            {
+                _partyPositionOverride = null;
+                _partyPositionOverrideScope = null;
+                CoreLogger.Info($"ACR state: partyPositionOverride cleared on scope change (territory={publishedFrame.Header.TerritoryId}, job={publishedFrame.Player.JobId})");
+            }
+            else if (_partyPositionOverrideScope is null)
+            {
+                _partyPositionOverrideScope = currentBurstScope;
+            }
+        }
+        _lastObservedPartyPositionScope = currentBurstScope;
+        _lastObservedJobId = publishedFrame.Player.JobId;
+        _lastObservedJobRole = publishedFrame.Player.Role;
+
         var initialBurstDisabled = BurstDisabledAt(publishedFrame.Header.SampledAtMs);
         var aoeDisabled = !IsAoeEnabled;
         var overriddenEncounter = ApplyDutyModeOverride(publishedFrame.Encounter, _configuration.CombatRoutine.EffectiveDutyMode);
+        var effectivePartyPosition = ResolveEffectivePartyPosition(publishedFrame.Player.JobId, publishedFrame.Player.Role);
+        var overriddenPlayer = publishedFrame.Player.PartyPosition == effectivePartyPosition
+            ? publishedFrame.Player
+            : publishedFrame.Player with { PartyPosition = effectivePartyPosition };
         var frame = publishedFrame.BurstDisabled == initialBurstDisabled
             && publishedFrame.AoeDisabled == aoeDisabled
             && overriddenEncounter == publishedFrame.Encounter
+            && overriddenPlayer == publishedFrame.Player
             ? publishedFrame
-            : publishedFrame with { BurstDisabled = initialBurstDisabled, AoeDisabled = aoeDisabled, Encounter = overriddenEncounter };
+            : publishedFrame with { BurstDisabled = initialBurstDisabled, AoeDisabled = aoeDisabled, Encounter = overriddenEncounter, Player = overriddenPlayer };
         ObserveCombatLogStartAndScope(in frame);
         EmitFrameEventsAndLoss(in frame);
         ObserveCountdownLog(in frame);

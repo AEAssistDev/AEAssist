@@ -825,6 +825,7 @@ public sealed class TimelineInterpreter(
         TimelineScriptHost? scriptHost)
     {
         var watch = _watches[idx];
+        var positionMatches = watch.AllowedPositions.Matches(frame.Player.PartyPosition);
 
         switch (watch.Kind)
         {
@@ -843,6 +844,16 @@ public sealed class TimelineInterpreter(
                     _watchCompletedThisVisit[idx] = true;
                     _watchPollingActive[idx] = false;
                     EmitWatchExpire(idx, watch, effectivePhaseId, "window_elapsed");
+                    return;
+                }
+
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
                     return;
                 }
 
@@ -884,6 +895,16 @@ public sealed class TimelineInterpreter(
                     return;
                 }
 
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
+                    return;
+                }
+
                 if (watch.ActionKind != TimelineWatchActionKind.Poll)
                     EmitWatchFire(idx, watch, effectivePhaseId);
                 else if (!_watchPollingActive[idx])
@@ -909,6 +930,17 @@ public sealed class TimelineInterpreter(
                 if (_watchCompletedThisVisit[idx])
                     return;
 
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
+                    _watchCompletedThisVisit[idx] = true;
+                    return;
+                }
+
                 if (watch.ActionKind != TimelineWatchActionKind.Poll)
                     EmitWatchFire(idx, watch, effectivePhaseId);
                 else if (!_watchPollingActive[idx])
@@ -931,6 +963,16 @@ public sealed class TimelineInterpreter(
 
             case TimelineWatchKind.PhaseFrame:
             {
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
+                    return;
+                }
+
                 if (watch.ActionKind == TimelineWatchActionKind.Poll)
                 {
                     if (_watchCompletedThisVisit[idx])
@@ -960,6 +1002,16 @@ public sealed class TimelineInterpreter(
                 var currMet = HasScopedStatus(in frame, watch.StatusScope, watch.StatusId, watch.MinStacks, watch.MinRemainingMs);
                 var prevMet = _watchPrevConditionMet[idx];
                 _watchPrevConditionMet[idx] = currMet;
+
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
+                    return;
+                }
 
                 var edge = (!prevMet && currMet) || HasStatusAppliedEvent(in frame, watch.StatusScope, watch.StatusId, watch.MinStacks);
                 if (watch.ActionKind == TimelineWatchActionKind.Poll)
@@ -1009,6 +1061,16 @@ public sealed class TimelineInterpreter(
                     }
                 }
 
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
+                    return;
+                }
+
                 if (watch.ActionKind == TimelineWatchActionKind.Poll)
                 {
                     if (triggered)
@@ -1046,6 +1108,16 @@ public sealed class TimelineInterpreter(
                         _watchCompletedThisVisit[idx] = true;
                         triggered = true;
                     }
+                }
+
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
+                    return;
                 }
 
                 if (watch.ActionKind == TimelineWatchActionKind.Poll)

@@ -99,6 +99,9 @@ public sealed class CombatRoutineSettings
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。
     public Dictionary<PotionStat, uint> PotionChoices { get; set; } = new();
 
+    // 用户为各职业配置的默认队内位置偏好（MT..D4）；缺失或 None 时回退到内置默认偏好。
+    public Dictionary<JobId, PartyPosition> JobPartyPositions { get; set; } = new();
+
     // 用户配置的外部 ACR 仓库地址列表（GitHub / Gitee / acr-repo.json 直链）。
     public List<ExternalAcrSourceEntry> ExternalAcrSources { get; set; } = [];
 
@@ -141,4 +144,19 @@ public sealed class CombatRoutineSettings
     internal bool SetDashSafetySkipped(uint actionId, bool skipped) => skipped
         ? _bossModSkipDashSafetyActionIds.Add(actionId)
         : _bossModSkipDashSafetyActionIds.Remove(actionId);
+
+    internal bool TryGetPreferredPartyPosition(JobId job, out PartyPosition position)
+    {
+        if (JobPartyPositions is { } map
+            && map.TryGetValue(job, out var configured)
+            && Enum.IsDefined(configured)
+            && configured != PartyPosition.None)
+        {
+            position = configured;
+            return true;
+        }
+
+        position = PartyPosition.None;
+        return false;
+    }
 }

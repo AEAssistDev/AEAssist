@@ -571,7 +571,7 @@ public static class TimelineL3Validator
                     if (matchedEvent is not null)
                         ValidateMitigationAgainstEvent(cmd!, meta, matchedEvent, eventId, loc, isConditional: false, findings);
                     if (meta is not null)
-                        entries.Add(new ResolvedMitigationUse(entries.Count, eventId, phaseId, triggerOffsetMs, cmd!, meta, loc, IsConditional: false, []));
+                        entries.Add(new ResolvedMitigationUse(entries.Count, eventId, phaseId, triggerOffsetMs, cmd!, meta, loc, IsConditional: false, [], watch.AllowedPositions));
                 }
             }
             else if (watch.ActionKind is TimelineWatchActionKind.Run or TimelineWatchActionKind.Poll
@@ -597,7 +597,8 @@ public static class TimelineL3Validator
                         meta,
                         loc,
                         IsConditional: true,
-                        guardFlags));
+                        guardFlags,
+                        watch.AllowedPositions));
                 }
             }
         }
@@ -620,6 +621,7 @@ public static class TimelineL3Validator
                 if (b.Meta is null
                     || !string.Equals(a.Meta.ExclusivityGroup, b.Meta.ExclusivityGroup, StringComparison.Ordinal)
                     || string.Equals(a.Command, b.Command, StringComparison.Ordinal)
+                    || (a.AllowedPositions & b.AllowedPositions) == PartyPositionMask.None
                     || SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                 {
                     continue;
@@ -671,6 +673,8 @@ public static class TimelineL3Validator
                         if (i == j)
                             continue;
                         var b = group[j];
+                        if ((a.AllowedPositions & b.AllowedPositions) == PartyPositionMask.None)
+                            continue;
                         if (SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                             continue;
                         if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
@@ -723,7 +727,7 @@ public static class TimelineL3Validator
             visited[i] = true;
             foreach (var gf in group[i].MonotonicOnceGuardFlags)
                 activeOnceFlags.Add(gf);
-            Dfs(i, i, 0, 0L, ref visits);
+            Dfs(i, i, 0, 0L, group[i].AllowedPositions, ref visits);
             foreach (var gf in group[i].MonotonicOnceGuardFlags)
                 activeOnceFlags.Remove(gf);
             visited[i] = false;
@@ -731,7 +735,7 @@ public static class TimelineL3Validator
                 break;
         }
 
-        void Dfs(int startIdx, int currentIdx, int steps, long accumulatedMs, ref int visits)
+        void Dfs(int startIdx, int currentIdx, int steps, long accumulatedMs, PartyPositionMask activeMask, ref int visits)
         {
             if (++visits > MaxVisitsPerStart)
                 return;
@@ -779,6 +783,9 @@ public static class TimelineL3Validator
                 if (visited[nextIdx])
                     continue;
                 var next = group[nextIdx];
+                var nextMask = activeMask & next.AllowedPositions;
+                if (nextMask == PartyPositionMask.None)
+                    continue;
                 if (next.MonotonicOnceGuardFlags.Any(activeOnceFlags.Contains))
                     continue;
                 if (!navigator.TryMinElapsedMs(cur.PhaseId, cur.TriggerOffsetMs, next.PhaseId, next.TriggerOffsetMs, out var stepGap))
@@ -799,7 +806,7 @@ public static class TimelineL3Validator
                     if (activeOnceFlags.Add(gf))
                         addedFlags.Add(gf);
                 }
-                Dfs(startIdx, nextIdx, nextSteps, nextElapsed, ref visits);
+                Dfs(startIdx, nextIdx, nextSteps, nextElapsed, nextMask, ref visits);
                 foreach (var gf in addedFlags)
                     activeOnceFlags.Remove(gf);
                 visited[nextIdx] = false;
@@ -1201,5 +1208,6 @@ public static class TimelineL3Validator
         MitigationSkillMeta? Meta,
         string SourceOrigin,
         bool IsConditional,
-        IReadOnlyList<string> MonotonicOnceGuardFlags);
+        IReadOnlyList<string> MonotonicOnceGuardFlags,
+        PartyPositionMask AllowedPositions = PartyPositionMask.All);
 }
