@@ -884,10 +884,7 @@ public sealed class MonkCombatRunTests
         frozen.Update?.Invoke(chakraDebounceFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, ogcd(chakraDebounceFrame, resolverCtx).Outcome);
 
-        var trueNorthCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["auto-true-north"] = SettingValue.FromBool(true)
-        });
+        var trueNorthCtx = new ResolverContext(1, default);
         var trueNorthDebounceFrame = BuildResolverFrame(frozen.ActionCatalog, baseGauge,
             inCombat: true, nowMs: 11_000, combatElapsedMs: 11_000, canSubmitGcd: false, canSubmitOgcd: true,
             statuses: new StatusSnapshot[] { new(1, CoeurlFormStatus, 1, 20_000, 1) },
@@ -915,10 +912,7 @@ public sealed class MonkCombatRunTests
         var frozen = LoadFrozenRotation();
         var lifecycleCtx = new LifecycleContext(1, default);
         var ogcd = frozen.ResolverHandlers["Ogcd:monk-ogcd"];
-        var trueNorthCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["auto-true-north"] = SettingValue.FromBool(true)
-        });
+        var trueNorthCtx = new ResolverContext(1, default);
         // CoeurlFury == 0 时猛豹身形下一发为破碎拳（背面身位）。
         var rearGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
 
@@ -957,6 +951,10 @@ public sealed class MonkCombatRunTests
         var tn = ogcd(frontLate, trueNorthCtx);
         Assert.Equal(ResolverOutcome.Execute, tn.Outcome);
         Assert.Equal("true-north", tn.Intent.ActionKey.Value);
+
+        var hostDisabled = frontLate with { AutoTrueNorthEnabled = false };
+        frozen.Update?.Invoke(hostDisabled, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(hostDisabled, trueNorthCtx).Outcome);
     }
 
     [Fact]
@@ -2307,6 +2305,7 @@ public sealed class MonkCombatRunTests
 
         return captured with
         {
+            AutoTrueNorthEnabled = true,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,
                 GcdDurationMs: 1_940,
@@ -2354,6 +2353,7 @@ public sealed class MonkCombatRunTests
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
         public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
         public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;

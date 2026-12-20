@@ -1131,28 +1131,26 @@ public sealed class NinjaCombatRunTests
             loaded.Ui.PublishFrame();
             var highEndCountdown = loaded.Ui.ContractSettings["countdown-pull"].Bool;
             var highEndAutoHide = loaded.Ui.ContractSettings["auto-hide"].Bool;
-            var highEndTrueNorth = loaded.Ui.ContractSettings["auto-true-north"].Bool;
             var highEndSaveBurst = loaded.Ui.ContractSettings["dungeon-save-burst"].Bool;
 
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             var dungeonAutoHide = loaded.Ui.ContractSettings["auto-hide"].Bool;
-            var dungeonTrueNorth = loaded.Ui.ContractSettings["auto-true-north"].Bool;
             var dungeonSaveBurst = loaded.Ui.ContractSettings["dungeon-save-burst"].Bool;
             var dungeonPotion = loaded.Ui.ContractSettings["potion"].Bool;
 
             var hotkeysPane = Assert.Single(loaded.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
-            return (highEndCountdown, highEndAutoHide, highEndTrueNorth, highEndSaveBurst,
-                dungeonAutoHide, dungeonTrueNorth, dungeonSaveBurst, dungeonPotion, hotkeysPane.ItemKeys.Count);
+            Assert.DoesNotContain(loaded.Ui.Definition.Controls, c => c.Key == "auto-true-north");
+            Assert.DoesNotContain(loaded.Ui.Definition.Settings, s => s.Key == "auto-true-north");
+            return (highEndCountdown, highEndAutoHide, highEndSaveBurst,
+                dungeonAutoHide, dungeonSaveBurst, dungeonPotion, hotkeysPane.ItemKeys.Count);
         });
 
         Assert.True(result.highEndCountdown);
         Assert.True(result.highEndAutoHide);
-        Assert.True(result.highEndTrueNorth);
         Assert.False(result.highEndSaveBurst);
 
         Assert.True(result.dungeonAutoHide);
-        Assert.True(result.dungeonTrueNorth);
         Assert.True(result.dungeonSaveBurst);
         Assert.False(result.dungeonPotion);
         Assert.Equal(4, result.Count);
@@ -1206,6 +1204,10 @@ public sealed class NinjaCombatRunTests
         var tn = ogcd(frontLate, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, tn.Outcome);
         Assert.Equal("true-north", tn.Intent.ActionKey.Value);
+
+        var hostDisabled = frontLate with { AutoTrueNorthEnabled = false };
+        frozen.Update?.Invoke(hostDisabled, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(hostDisabled, resolverCtx).Outcome);
     }
 
     [Fact]
@@ -1607,6 +1609,7 @@ public sealed class NinjaCombatRunTests
 
         return captured with
         {
+            AutoTrueNorthEnabled = true,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,
                 GcdDurationMs: 2_120,
@@ -1658,6 +1661,7 @@ public sealed class NinjaCombatRunTests
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
         public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
         public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;

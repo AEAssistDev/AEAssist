@@ -121,6 +121,12 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(cr.AutoAntiKnockback == !initialAntiKnockback, "AutoAntiKnockback did not flip after checkbox click");
             antiKnockbackCheckbox.Click();
             Require(cr.AutoAntiKnockback == initialAntiKnockback, "AutoAntiKnockback did not flip back after second click");
+            var initialTrueNorth = cr.AutoTrueNorth;
+            var trueNorthCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.auto_true_north"));
+            trueNorthCheckbox.Click();
+            Require(cr.AutoTrueNorth == !initialTrueNorth, "AutoTrueNorth did not flip after checkbox click");
+            trueNorthCheckbox.Click();
+            Require(cr.AutoTrueNorth == initialTrueNorth, "AutoTrueNorth did not flip back after second click");
             session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##actions-bmr-skip-dash-112").ExpectCount(0);
 
             catAction.Click();

@@ -16,8 +16,6 @@
   "ai.nin.potion": "Use dexterity potion in even-minute burst windows",
   "ai.nin.potion_hint": "Automatically use dexterity potions during even-minute raid buffs or Kunai's Bane windows (gated by framework burst toggle).",
   "ai.nin.short.potion": "Potion",
-  "ai.nin.auto_true_north": "Auto True North positional guard",
-  "ai.nin.auto_true_north_hint": "Automatically use True North on Aeolian Edge or Armor Crush when charges near cap.",
   "ai.nin.hotkey.feint": "Feint",
   "ai.nin.hotkey.shade_shift": "Shade Shift",
   "ai.nin.hotkey.true_north": "True North",

@@ -419,7 +419,7 @@ public sealed class SamuraiCombatRunTests
         }
 
         var ui = Assert.IsType<RotationUi>(frozen.Ui);
-        Assert.Contains(ui.Controls, c => c.Key == "auto-true-north");
+        Assert.DoesNotContain(ui.Controls, c => c.Key == "auto-true-north");
         Assert.Contains(ui.Controls, c => c.Key == "potion");
         Assert.Contains(ui.Controls, c => c.Key == "countdown-pull");
         Assert.Contains(ui.Controls, c => c.Key == "dungeon-save-burst");
@@ -1165,7 +1165,6 @@ public sealed class SamuraiCombatRunTests
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
         Assert.False(highEndValues["dungeon-save-burst"]);
-        Assert.True(highEndValues["auto-true-north"]);
         Assert.True(highEndValues["hold-gyoten-moving"]);
 
         var dungeonValues = dungeon.MutationKeys.ToDictionary(
@@ -1173,7 +1172,6 @@ public sealed class SamuraiCombatRunTests
             k => mutations[k].Value.Bool,
             StringComparer.Ordinal);
         Assert.True(dungeonValues["dungeon-save-burst"]);
-        Assert.True(dungeonValues["auto-true-north"]);
         Assert.True(dungeonValues["hold-gyoten-moving"]);
         Assert.False(dungeonValues["potion"]);
         Assert.False(dungeonValues["countdown-pull"]);
@@ -1303,6 +1301,10 @@ public sealed class SamuraiCombatRunTests
         var tnHighLat = ogcd(frontGekkoHighLatency, resolverCtx);
         Assert.Equal(ResolverOutcome.Execute, tnHighLat.Outcome);
         Assert.Equal("true-north", tnHighLat.Intent.ActionKey.Value);
+
+        var hostDisabled = frontGekkoLate with { AutoTrueNorthEnabled = false };
+        frozen.Update?.Invoke(hostDisabled, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(hostDisabled, resolverCtx).Outcome);
     }
 
     [Fact]
@@ -1966,6 +1968,7 @@ public sealed class SamuraiCombatRunTests
 
         return captured with
         {
+            AutoTrueNorthEnabled = true,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,
                 GcdDurationMs: 2_500,
@@ -2017,6 +2020,7 @@ public sealed class SamuraiCombatRunTests
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
         public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
         public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;

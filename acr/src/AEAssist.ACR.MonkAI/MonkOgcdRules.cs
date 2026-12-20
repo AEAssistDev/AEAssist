@@ -328,8 +328,7 @@ internal static class MonkOgcdRules
     // 7. 可选自动真北（目标非全向、下一发真实 GCD 需要背/侧身位，且末段插槽玩家仍未站对身位时开启）
     private static ResolverResult OgcdTrueNorth(in MonkOgcdContext ctx)
     {
-        if (SettingQuery.ReadBoolOrDefault(ctx.Context, MonkSettings.AutoTrueNorth, false)
-            && ctx.MeleeReachable
+        if (ctx.MeleeReachable
             && ctx.Target is { } target
             && ctx.Level >= TrueNorthLevel
             && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, in TrueNorth, in target, debounceMs: MonkPolicy.TrueNorthDebounceMs)

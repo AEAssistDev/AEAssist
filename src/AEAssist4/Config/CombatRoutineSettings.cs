@@ -79,6 +79,8 @@ public sealed class CombatRoutineSettings
     public bool AutoPeloton { get; set; }
     // 在副本战斗中收到 BMR 击退预测时自动使用亲疏自行或沉稳咏唱。
     public bool AutoAntiKnockback { get; set; }
+    // 近战职业在非全向目标的身位技能前，仅在 GCD 末段插槽且当前站位未满足背/侧身位时自动使用真北。
+    public bool AutoTrueNorth { get; set; } = true;
     // 在 PvE 战斗内外维持坦克盾姿。
     public bool AutoTankStance { get; set; }
     // 在 PvE 战斗中按当前职能自动使用伤头（远敏）或插言（坦克）打断敌人的可打断读条。

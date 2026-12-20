@@ -394,7 +394,6 @@ internal static class ReaperOgcdRules
     {
         if (ctx.Level >= TrueNorthLevel
             && ctx.WithinMelee
-            && SettingQuery.ReadBoolOrDefault(ctx.Context, ReaperSettings.AutoTrueNorth, true)
             && ReaperPositional.CanWeaveTrueNorth(ctx.Frame, TrueNorth, in ctx.Target, ctx.DowntimeInMs)
             && ReaperPositional.NeedsTrueNorth(
                 ctx.Frame.Player,

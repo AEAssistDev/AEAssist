@@ -1189,6 +1189,7 @@ public sealed class AuditRemediationRegressionTests
             AoeDisabled = aoeDisabled,
             HoldCasts = holdCasts,
             AutoMitigationEnabled = true,
+            AutoTrueNorthEnabled = true,
             HasAnyDispellableStatus = hasAnyDispellableStatus ?? captured.HasAnyDispellableStatus,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,

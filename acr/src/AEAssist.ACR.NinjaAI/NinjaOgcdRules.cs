@@ -129,7 +129,6 @@ internal static class NinjaOgcdRules
         if (ctx.Level >= TrueNorthLevel
             && ctx.MeleeReachable
             && ctx.Target is { } target
-            && SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.AutoTrueNorth, true)
             && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId }
             && comboId == GustSlash.CanonicalId
             && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, in TrueNorth, in target)

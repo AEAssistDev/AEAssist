@@ -285,7 +285,7 @@ internal static class SamuraiOgcdRules
         var midBranchCombo = lastCombo == Jinpu.CanonicalId || lastCombo == Shifu.CanonicalId;
 
         if (ctx.MeleeReach && ctx.Target is { } target
-            && ctx.Level >= TrueNorthLevel && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, SamuraiSettings.AutoTrueNorth, true)
+            && ctx.Level >= TrueNorthLevel
             && ((ctx.HasMeikyo && ctx.SenCount < 3) || midBranchCombo)
             && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, in TrueNorth, in target, debounceMs: TrueNorthDebounceMs)
             && MeleePositionalQuery.NeedsTrueNorth(

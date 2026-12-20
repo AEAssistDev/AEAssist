@@ -6,20 +6,17 @@ namespace AEAssist4.ACR.Common;
 /// <summary>近战六职业共用的下一发 GCD 期望身位统一推导与几何身位扇区判定原语（零堆分配）。</summary>
 public static class MeleePositionalQuery
 {
-    private const float QuarterPi = MathF.PI * 0.25f;
-    private const float ThreeQuarterPi = MathF.PI * 0.75f;
+    /// <inheritdoc cref="JobActionPositional.DefaultTrueNorthWeaveWindowMs"/>
+    public const long DefaultTrueNorthWeaveWindowMs = JobActionPositional.DefaultTrueNorthWeaveWindowMs;
 
-    /// <summary>自动真北默认末段插槽窗口兜底值（毫秒）：仅在宿主未提供动画锁预算时回退使用。</summary>
-    public const long DefaultTrueNorthWeaveWindowMs = 950;
+    /// <inheritdoc cref="JobActionPositional.DefaultTrueNorthWeaveMarginMs"/>
+    public const long DefaultTrueNorthWeaveMarginMs = JobActionPositional.DefaultTrueNorthWeaveMarginMs;
 
-    /// <summary>自动真北在宿主最晚可行插槽之上预留的缓冲余量（毫秒）。</summary>
-    public const long DefaultTrueNorthWeaveMarginMs = 100;
+    /// <inheritdoc cref="JobActionPositional.DefaultTrueNorthDebounceMs"/>
+    public const long DefaultTrueNorthDebounceMs = JobActionPositional.DefaultTrueNorthDebounceMs;
 
-    /// <summary>自动真北默认防抖窗口（毫秒）：防止高延迟下服务端状态未落地前连交第二层充能。</summary>
-    public const long DefaultTrueNorthDebounceMs = 1_500;
-
-    /// <summary>距离停手低于该阈值（毫秒）时不开启自动真北，避免浪费充能。</summary>
-    public const long DefaultTrueNorthMinDowntimeMs = 1_500;
+    /// <inheritdoc cref="JobActionPositional.DefaultTrueNorthMinDowntimeMs"/>
+    public const long DefaultTrueNorthMinDowntimeMs = JobActionPositional.DefaultTrueNorthMinDowntimeMs;
 
     /// <summary>
     /// 校验当前帧是否满足身位预测前提：已进战、非 PvP、玩家存活、未持真北状态、
@@ -65,67 +62,22 @@ public static class MeleePositionalQuery
             : JobActionPositional.None;
     }
 
-    /// <summary>
-    /// 计算玩家相对目标面向所在的 FF14 身位扇区：
-    /// 正面 <c>[0°, 45°]</c> → <see cref="JobActionPositional.Front"/>，
-    /// 背面 <c>[135°, 180°]</c> → <see cref="JobActionPositional.Rear"/>，
-    /// 侧面 <c>(45°, 135°)</c> → <see cref="JobActionPositional.Flank"/>；
-    /// 坐标或面向不可用、与圆心重合或含非有限值时返回 <see cref="JobActionPositional.None"/>。
-    /// </summary>
-    public static byte EvaluatePlayerSector(in PlayerSnapshot player, in EntitySnapshot target)
-    {
-        if (player.PositionYalms is not { } playerPos
-            || target.PositionYalms is not { } targetPos
-            || target.FacingRadians is not { } targetFacing
-            || !Geometry.TryBearing(targetPos, playerPos, out var bearingFromTarget)
-            || !Geometry.TryShortestTurn(targetFacing, bearingFromTarget, out var delta))
-        {
-            return JobActionPositional.None;
-        }
+    /// <inheritdoc cref="JobActionPositional.EvaluatePlayerSector"/>
+    public static byte EvaluatePlayerSector(in PlayerSnapshot player, in EntitySnapshot target) =>
+        JobActionPositional.EvaluatePlayerSector(in player, in target);
 
-        var absDelta = MathF.Abs(delta);
-        if (absDelta >= ThreeQuarterPi)
-            return JobActionPositional.Rear;
-        if (absDelta <= QuarterPi)
-            return JobActionPositional.Front;
-        return JobActionPositional.Flank;
-    }
+    /// <inheritdoc cref="JobActionPositional.NeedsTrueNorth"/>
+    public static bool NeedsTrueNorth(in PlayerSnapshot player, in EntitySnapshot target, byte requiredPositional) =>
+        JobActionPositional.NeedsTrueNorth(in player, in target, requiredPositional);
 
-    /// <summary>
-    /// 判断玩家当前几何站位是否未满足下一发战技所需身位；
-    /// 对全向目标、无身位技能或几何不可用场景保守返回 <c>false</c>。
-    /// </summary>
-    public static bool NeedsTrueNorth(in PlayerSnapshot player, in EntitySnapshot target, byte requiredPositional)
-    {
-        if (requiredPositional is not (JobActionPositional.Rear or JobActionPositional.Flank)
-            || target.IsOmnidirectional == true)
-        {
-            return false;
-        }
-
-        var currentSector = EvaluatePlayerSector(in player, in target);
-        return currentSector != JobActionPositional.None && currentSector != requiredPositional;
-    }
-
-    /// <summary>
-    /// 按当前帧动画锁预算、估计延迟与安全余量动态计算自动真北的最晚触发窗口（毫秒），零堆分配。
-    /// 宿主未提供有效预算时回退到 <see cref="DefaultTrueNorthWeaveWindowMs"/>。
-    /// </summary>
+    /// <inheritdoc cref="JobActionPositional.ComputeTrueNorthWeaveWindowMs"/>
     public static long ComputeTrueNorthWeaveWindowMs(
         in ExecutionWindow window,
-        long weaveMarginMs = DefaultTrueNorthWeaveMarginMs)
-    {
-        if (window.WeaveLockBudgetMs is not > 0)
-            return DefaultTrueNorthWeaveWindowMs;
-
-        return window.WeaveLockBudgetMs.Value
-            + Math.Max(0L, window.EstimatedLatencyMs.GetValueOrDefault())
-            + Math.Max(0L, window.SafetyMarginMs.GetValueOrDefault())
-            + Math.Max(0L, weaveMarginMs);
-    }
+        long weaveMarginMs = DefaultTrueNorthWeaveMarginMs) =>
+        JobActionPositional.ComputeTrueNorthWeaveWindowMs(in window, weaveMarginMs);
 
     /// <summary>
-    /// 快速预检当前帧是否处于可穿插自动真北的末段窗口且技能就绪（零堆分配，不触发 GCD 前瞻）。
+    /// 快速预检当前帧是否满足宿主自动真北总开关、处于可穿插的末段窗口且技能就绪（零堆分配，不触发 GCD 前瞻）。
     /// </summary>
     public static bool CanWeaveTrueNorth(
         ICombatFrame frame,
@@ -135,7 +87,8 @@ public static class MeleePositionalQuery
         long? lateWeaveWindowMs = null,
         long debounceMs = DefaultTrueNorthDebounceMs)
     {
-        if (frame.Encounter.InCombat != true
+        if (!frame.AutoTrueNorthEnabled
+            || frame.Encounter.InCombat != true
             || frame.Encounter.IsPvp == true
             || frame.Player.IsDead == true
             || target.IsDead == true
