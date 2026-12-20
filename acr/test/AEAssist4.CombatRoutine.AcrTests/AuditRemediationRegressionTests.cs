@@ -856,7 +856,7 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(SageActions.Esuna.Key, esunaGcd.Intent.ActionKey);
     }
 
-    /// <summary>绘灵法师：TemperaGrassa 命令可通过 TemperaCoat 替换变体触发；AoeDisabled 战中对活跃目标不硬读 0 威力画布。</summary>
+    /// <summary>绘灵法师：TemperaGrassa 命令可通过 TemperaCoat 替换变体触发；AoeDisabled 下仍允许绘制单体必打溅射技所需的生物/武器画布，且不放纯群攻。</summary>
     [Fact]
     public void Pictomancer_TemperaGrassaReplacementCommandAndAoeDisabledCombatGuard()
     {
@@ -885,7 +885,7 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(NamedCommandOutcome.Execute, cmdResult.Outcome);
         Assert.Equal(PictomancerActions.TemperaCoat.Key, cmdResult.Intent.ActionKey);
 
-        // 战中持有有效目标且开启 AoeDisabled 时，不浪费 3s GCD 硬画生物/武器画布，应打基础攻击魔法。
+        // 战中关闭 AoeDisabled 时，对应生物/武器技能均为单体必打溅射技（DealsAreaDamage），应允许正常绘制画布而不放纯群攻。
         var combatAoeDisabled = BuildFrame(
             pct.ActionCatalog,
             JobId.Pictomancer,
@@ -899,7 +899,9 @@ public sealed class AuditRemediationRegressionTests
             aoeDisabled: true);
         var combatGcd = InvokeLane(pct, ResolverLane.Gcd, combatAoeDisabled, new ResolverContext(1, default));
         Assert.Equal(ResolverOutcome.Execute, combatGcd.Outcome);
-        Assert.Equal(PictomancerActions.Red.Key, combatGcd.Intent.ActionKey);
+        Assert.NotEqual(PictomancerActions.AreaRed.Key, combatGcd.Intent.ActionKey);
+        Assert.NotEqual(PictomancerActions.AreaCyan.Key, combatGcd.Intent.ActionKey);
+        Assert.Equal(PictomancerActions.PomMotif.Key, combatGcd.Intent.ActionKey);
     }
 
     /// <summary>跨职业 IsOffensiveAoe 与 DealsAreaDamage 拆分契约：纯多目标替换技受 AoeDisabled 拦截，单体必打溅射终结技放行，自身中心范围伤害脱战仍受防误开怪保护。</summary>

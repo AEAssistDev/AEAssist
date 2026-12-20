@@ -727,7 +727,7 @@ internal static class SageDamage
         {
             get
             {
-                if (Eukrasia || Frame.AoeDisabled)
+                if (Eukrasia)
                     return false;
 
                 var target = Target;

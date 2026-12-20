@@ -46,7 +46,6 @@ internal static class WhiteMageDamage
         new("whm.gcd.lily-blood-feed", static (in GcdContext ctx) =>
             ctx.AllowLilyForDamage
             && ctx.Frame.Encounter.InCombat == true
-            && !ctx.Frame.AoeDisabled
             && ctx.Level >= BloodLilyLevel
             && ctx.Gauge is { Lily: > 0, BloodLily: < LilyCap }
                 ? ctx.SelectLilySpell()
@@ -763,9 +762,6 @@ internal static class WhiteMageDamage
 
                 if (CannotHardcast && !CanHoly && !CanCastFiller)
                     return true;
-
-                if (Frame.AoeDisabled)
-                    return false;
 
                 var target = Target;
                 var hasPresence = HasStatus(Frame, SelfId, PresenceStatus);

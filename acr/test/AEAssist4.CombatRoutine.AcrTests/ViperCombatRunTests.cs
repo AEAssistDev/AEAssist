@@ -391,20 +391,23 @@ public sealed class ViperCombatRunTests
     }
 
     [Fact]
-    public void FullGaugesWithAoeDisabledDoNotLockOutSingleTargetVicewinder()
+    public void FullGaugesWithAoeDisabledSpendSingleTargetSplashWithoutPureAoe()
     {
         var world = World();
         world.SetGauge(new(JobGaugeKind.Viper, 1, null)
         {
             Viper = new(3, 100, 0, ViperDreadCombo.None, ViperSerpentCombo.None)
         });
-        var attempts = RunWithFrames(world, 1_500, (_, elapsed) =>
+        var attempts = RunWithFrames(world, 16_000, (_, elapsed) =>
         {
             if (elapsed == 100)
                 App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
         });
 
-        Assert.Equal(VicewinderId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        Assert.Contains(attempts, a => a.ActualId is ReawakenId or UncoiledFuryId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is SteelMawId or ReavingMawId or HuntersBiteId or SwiftskinsBiteId
+            or JaggedMawId or BloodiedMawId or VicepitId or HuntersDenId or SwiftskinsDenId
+            or LastLashId or TwinfangThreshId or TwinbloodThreshId);
     }
 
     [Fact]

@@ -252,7 +252,7 @@ internal static class AstrologianDamage
 
     private static bool IsLordOfCrownsReady(ICombatFrame frame, AstrologianGauge? gauge)
     {
-        if (frame.AoeDisabled || !Ready(frame, MinorArcana))
+        if (!Ready(frame, MinorArcana))
             return false;
 
         var resolvedId = FrameQuery.Action(frame, MinorArcana.Key)?.ResolvedId ?? 0u;
@@ -684,8 +684,8 @@ internal static class AstrologianDamage
                 if (!Ready(Frame, AstralDraw))
                     return false;
 
-                // 仅当手头没有进攻性牌（Play I）和红王冠（或已被禁 AoE）时再抽卡，防止覆盖未打出的进攻收益。
-                var hasUnspentOffensiveCard = Ready(Frame, PlayI) || (LordReady && !Frame.AoeDisabled);
+                // 仅当手头没有进攻性牌（Play I）和红王冠时再抽卡，防止覆盖未打出的进攻收益。
+                var hasUnspentOffensiveCard = Ready(Frame, PlayI) || LordReady;
                 return !hasUnspentOffensiveCard;
             }
         }
@@ -763,7 +763,6 @@ internal static class AstrologianDamage
 
         public bool ShouldOracle =>
             Level >= OracleLevel
-            && !Frame.AoeDisabled
             && Ready(Frame, Oracle)
             && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(Frame, Oracle.Key), NativeTarget);
 
@@ -794,7 +793,7 @@ internal static class AstrologianDamage
         {
             get
             {
-                if (Star.Linked || Frame.AoeDisabled || Star.GiantRemainingMs is not { } remaining || remaining <= 0)
+                if (Star.Linked || Star.GiantRemainingMs is not { } remaining || remaining <= 0)
                     return null;
 
                 return ShouldDetonateEarthlyStar(
@@ -816,7 +815,6 @@ internal static class AstrologianDamage
         public Vector3? StarLocation =>
             !HoldDungeonBurst
             && !Star.Linked
-            && !Frame.AoeDisabled
             && AstrologianStar.CanPlace(Frame)
             && FightRemainingMs >= 4_000
             && NextDowntimeInMs >= 4_000
