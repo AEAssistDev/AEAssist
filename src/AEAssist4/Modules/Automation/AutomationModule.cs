@@ -283,7 +283,7 @@ internal sealed class AutomationModule : IModule
                 });
 
             if (action.Id is 41636 or 46598)
-                UiTooltip.ForLast(App.Loc("automation.occult_crescent.followups")); // 至少启用一种后续技能后才会自动发动。预言有落空风险。
+                UiTooltip.ForLast(App.Loc("automation.occult_crescent.followups")); // 需至少勾选一项后续技能才会自动释放；预言存在落空风险。
             else if (action.Id is 41606 or 41631 or 41633 or 41635)
                 UiTooltip.ForLast(App.Loc("automation.occult_crescent.consumable")); // 自动使用会消耗对应的辅助道具。
             else if (action.Id == 41640)
@@ -325,7 +325,7 @@ internal sealed class AutomationModule : IModule
                 });
 
                 using (UiColors.Push(ImGuiCol.Text, UiColors.TextMuted()))
-                    UiText.Wrapped(App.Loc("automation.variant_dungeon.help")); // 在特殊迷宫探索中自动使用已勾选的多变技能
+                    UiText.Wrapped(App.Loc("automation.variant_dungeon.help")); // 在特殊迷宫探索中自动使用已勾选的多变技能（默认关闭）。
             },
         }.Draw();
 

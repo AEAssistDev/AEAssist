@@ -405,7 +405,7 @@ internal sealed partial class RotationPanel
 
                 if (layout.Clickthrough)
                 {
-                    StatusBadge.Warning(App.Loc("combat.overview_clickthrough_active")); // 浮层当前开启了鼠标穿透（可在「ACR 总览 -> 自定义样式」关闭）
+                    StatusBadge.Warning(App.Loc("combat.overview_clickthrough_active")); // 浮层已开启鼠标穿透（可在「界面 → 浮层与胶囊」关闭）
                 }
 
                 if (!layout.HubOpen)
@@ -722,7 +722,7 @@ internal sealed partial class RotationPanel
             _configuration.CombatRoutine.AllowTripleWeave = allowTriple;
             SaveConfiguration();
         });
-        UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
+        UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 允许单 GCD 内最多三插（关闭为双插）；会轻微延迟下个 GCD，适合爆发期抢插。
 
         var allowMovementRead = ui.ReadPreference(HostPreferenceKey.AllowMovementActions, SettingValueKind.Bool);
         var allowMovement = allowMovementRead.Kind == HostPreferenceReadKind.Found ? allowMovementRead.Value.Bool : true;
@@ -753,7 +753,7 @@ internal sealed partial class RotationPanel
 
         using (UiLayout.WithItemWidth(200f))
             UiSelect.Combo(App.Loc("combat.duty_mode.label"), StatusCapsule.DutyModeOptionLabel(_combatRoutine.DutyMode), _drawDutyModeOptions); // 副本模式
-        UiTooltip.ForLast(App.Loc("combat.duty_mode.tip")); // 自动：根据当前副本自动识别高难或日常（含木人讨伐歼灭战）。日常 / 高难：强制覆盖副本战斗模式。
+        UiTooltip.ForLast(App.Loc("combat.duty_mode.tip")); // 自动：按当前副本识别高难或日常（含木人讨伐歼灭战）；也可手动强制指定。
 
         UiLayout.Divider();
         DrawFrameworkToggle(FrameworkCombatToggle.AutoMitigation);
