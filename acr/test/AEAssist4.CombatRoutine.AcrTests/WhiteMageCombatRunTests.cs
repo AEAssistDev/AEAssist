@@ -104,8 +104,10 @@ public sealed class WhiteMageCombatRunTests
 
         var attempts = Run(world, 12_000, aoeEnabled: false);
 
-        Assert.DoesNotContain(attempts, a => a.ActualId is 139 or 25860 or 37009 or 16535 or 3571);
-        Assert.Contains(attempts, a => a.ActualId == 25859 && a.TargetObjectId == Enemy);
+        Assert.DoesNotContain(attempts, a => a.ActualId is 139 or 25860);
+        Assert.Contains(attempts, a => a.ActualId == 16535 && a.TargetObjectId == Enemy);
+        Assert.Contains(attempts, a => a.ActualId == 3571);
+        Assert.Contains(attempts, a => a.ActualId == 37009 && a.TargetObjectId == Enemy);
     }
 
     [Theory]
@@ -936,7 +938,7 @@ public sealed class WhiteMageCombatRunTests
     [InlineData(74, true, false, 1, 0, 0)]
     [InlineData(100, false, true, 2, 0, 0)]
     [InlineData(100, false, true, 3, 3, 0)]
-    [InlineData(100, true, false, 3, 3, 0)]
+    [InlineData(100, true, false, 3, 3, 1)]
     public void MovingLilyOffOnlySpendsAtCapWithBloodLilySpace(
         byte level, bool hasTarget, bool aoeEnabled, byte lily, byte bloodLily, int expectedSpent)
     {

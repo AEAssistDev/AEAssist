@@ -418,10 +418,8 @@ public sealed class ViperCombatRunTests
 
         Assert.DoesNotContain(attempts, a => a.ActualId is SteelMawId or ReavingMawId or HuntersBiteId or SwiftskinsBiteId
             or JaggedMawId or BloodiedMawId or VicepitId or HuntersDenId or SwiftskinsDenId
-            or LastLashId or TwinfangThreshId or TwinbloodThreshId
-            or ReawakenId or FirstGenerationId or SecondGenerationId or ThirdGenerationId or FourthGenerationId or OuroborosId
-            or FirstLegacyId or SecondLegacyId or ThirdLegacyId or FourthLegacyId
-            or UncoiledFuryId or UncoiledTwinfangId or UncoiledTwinbloodId);
+            or LastLashId or TwinfangThreshId or TwinbloodThreshId);
+        Assert.Contains(attempts, a => a.ActualId == ReawakenId);
         Assert.Contains(attempts, a => a.ActualId == VicewinderId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == TwinfangBiteId && a.TargetObjectId == Enemy);
     }

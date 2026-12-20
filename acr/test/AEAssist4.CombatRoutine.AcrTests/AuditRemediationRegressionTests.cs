@@ -902,6 +902,73 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(PictomancerActions.Red.Key, combatGcd.Intent.ActionKey);
     }
 
+    /// <summary>跨职业 IsOffensiveAoe 与 DealsAreaDamage 拆分契约：纯多目标替换技受 AoeDisabled 拦截，单体必打溅射终结技放行，自身中心范围伤害脱战仍受防误开怪保护。</summary>
+    [Fact]
+    public void DealsAreaDamageSplit_CatalogDistinguishesPureAoeFromSingleTargetSplash()
+    {
+        ActionCatalogEntry[] pureAoeEntries =
+        [
+            PictomancerActions.AreaRed,
+            PictomancerActions.AreaCyan,
+            AEAssist4.Jobs.Dancer.DancerActions.Windmill,
+            AEAssist4.Jobs.Warrior.WarriorActions.Overpower,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.Holy,
+            AEAssist4.Jobs.Astrologian.AstrologianActions.Gravity,
+            AEAssist4.Jobs.Sage.SageActions.Dyskrasia,
+            AEAssist4.Jobs.Scholar.ScholarActions.ArtOfWar,
+            AEAssist4.Jobs.Viper.ViperActions.SteelMaw,
+            AEAssist4.Jobs.Dragoon.DragoonActions.DoomSpike,
+            AEAssist4.Jobs.Machinist.MachinistActions.Spread,
+            AEAssist4.Jobs.Samurai.SamuraiActions.Fuko,
+        ];
+        foreach (var entry in pureAoeEntries)
+        {
+            Assert.True(entry.IsOffensiveAoe, $"{entry.Key.Value} should be IsOffensiveAoe");
+            Assert.True(entry.HasAreaDamage, $"{entry.Key.Value} should have HasAreaDamage");
+            Assert.True(entry.HasOffensiveAoe(), $"{entry.Key.Value} should match HasOffensiveAoe()");
+        }
+
+        ActionCatalogEntry[] singleTargetSplashEntries =
+        [
+            PictomancerActions.Comet,
+            AEAssist4.Jobs.Dancer.DancerActions.StandardFinish,
+            AEAssist4.Jobs.Gunbreaker.GunbreakerActions.DoubleDown,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.GlareIV,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.Misery,
+            AEAssist4.Jobs.WhiteMage.WhiteMageActions.Assize,
+            AEAssist4.Jobs.Astrologian.AstrologianActions.EarthlyStar,
+            AEAssist4.Jobs.DarkKnight.DarkKnightActions.SaltedEarth,
+            AEAssist4.Jobs.Viper.ViperActions.Reawaken,
+            AEAssist4.Jobs.Paladin.PaladinActions.Confiteor,
+            AEAssist4.Jobs.Warrior.WarriorActions.Rend,
+            AEAssist4.Jobs.Dragoon.DragoonActions.Geirskogul,
+            AEAssist4.Jobs.Machinist.MachinistActions.ChainSaw,
+            AEAssist4.Jobs.Samurai.SamuraiActions.OgiNamikiri,
+            AEAssist4.Jobs.Sage.SageActions.Phlegma,
+            AEAssist4.Jobs.Scholar.ScholarActions.BanefulImpaction,
+            AEAssist4.Jobs.BlackMage.BlackMageActions.FlareStar,
+            AEAssist4.Jobs.Reaper.ReaperActions.Communio,
+            AEAssist4.Jobs.RedMage.RedMageActions.Verflare,
+        ];
+        foreach (var entry in singleTargetSplashEntries)
+        {
+            Assert.False(entry.IsOffensiveAoe, $"{entry.Key.Value} must not be IsOffensiveAoe");
+            Assert.True(entry.DealsAreaDamage, $"{entry.Key.Value} should be DealsAreaDamage");
+            Assert.True(entry.HasAreaDamage, $"{entry.Key.Value} should have HasAreaDamage");
+            Assert.False(entry.HasOffensiveAoe(), $"{entry.Key.Value} must not be blocked by AoeDisabled");
+            Assert.True(entry.HasAreaDamageAt(), $"{entry.Key.Value} must remain guarded out of combat");
+        }
+
+        // 自身/单体基础动作在替换形态造成单体必打溅射伤害时：不受 AoeDisabled 拦截，但脱战防误开怪可识别替换形态。
+        Assert.False(AEAssist4.Jobs.Astrologian.AstrologianActions.MinorArcana.HasOffensiveAoe(AEAssist4.Jobs.Astrologian.AstrologianActions.LordOfCrownsId));
+        Assert.True(AEAssist4.Jobs.Astrologian.AstrologianActions.MinorArcana.HasAreaDamageAt(AEAssist4.Jobs.Astrologian.AstrologianActions.LordOfCrownsId));
+        Assert.False(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasOffensiveAoe(AEAssist4.Jobs.Reaper.ReaperJobFacts.HarvestMoonId));
+        Assert.True(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasAreaDamageAt(AEAssist4.Jobs.Reaper.ReaperJobFacts.HarvestMoonId));
+        Assert.False(AEAssist4.Jobs.Reaper.ReaperActions.Soulsow.HasAreaDamageAt(AEAssist4.Jobs.Reaper.ReaperJobFacts.SoulsowId));
+        Assert.False(AEAssist4.Jobs.Machinist.MachinistActions.Gauss.HasOffensiveAoe(AEAssist4.Jobs.Machinist.MachinistJobFacts.DoubleCheck));
+        Assert.True(AEAssist4.Jobs.Machinist.MachinistActions.Gauss.HasAreaDamageAt(AEAssist4.Jobs.Machinist.MachinistJobFacts.DoubleCheck));
+    }
+
     /// <summary>武僧义结金兰与钐镰客神秘环在队友已开启同职业团辅时不互相顶掉。</summary>
     [Fact]
     public void MeleePartyBuffOverlap_MonkAndReaperHoldWhenAllyBuffActive()

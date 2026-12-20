@@ -381,8 +381,8 @@ public sealed class SamuraiCombatRunTests
                 App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
         });
         Assert.DoesNotContain(stAttempts, a => a.ActualId is FugaId or FukoId or MangetsuId or OkaId
-            or TenkaGokenId or TendoGokenId or KaeshiGokenId or TendoKaeshiGokenId or KyutenId or GurenId
-            or OgiNamikiriId or KaeshiNamikiriId or ZanshinId or ShohaId);
+            or TenkaGokenId or TendoGokenId or KaeshiGokenId or TendoKaeshiGokenId or KyutenId or GurenId);
+        Assert.Contains(stAttempts, a => a.ActualId is OgiNamikiriId or ZanshinId);
         Assert.Contains(stAttempts, a => a.ActualId is GyofuId or GekkoId or KashaId);
     }
 

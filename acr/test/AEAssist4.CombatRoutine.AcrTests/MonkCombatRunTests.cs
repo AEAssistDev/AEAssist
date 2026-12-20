@@ -209,8 +209,7 @@ public sealed class MonkCombatRunTests
         });
 
         Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId
-            or FourPointFuryId or RockbreakerId or EnlightenmentId
-            or ElixirBurstId or RisingPhoenixId or PhantomRushId or FiresReplyId or WindsReplyId);
+            or FourPointFuryId or RockbreakerId or EnlightenmentId);
         Assert.Contains(attempts, a => a.ActualId is DragonKickId or LeapingOpoId);
     }
 

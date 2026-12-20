@@ -119,7 +119,7 @@ public sealed partial class PictomancerCombatRunTests
 
     [Theory]
     [InlineData(false, 34662u)]
-    [InlineData(true, 34650u)]
+    [InlineData(true, 34681u)]
     public void TwoTargetCleaveUsesHolyWhenPaintIsAbundantAndRespectsAoeSwitch(bool disableAoe, uint expectedFirstGcd)
     {
         var attempts = Run(100, enemyCount: 2, duration: 2_500, disableAoe: disableAoe, prepare: world =>

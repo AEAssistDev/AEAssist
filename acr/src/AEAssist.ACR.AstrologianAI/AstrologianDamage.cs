@@ -648,11 +648,12 @@ internal static class AstrologianDamage
                 if (!TargetQuery.IsBossOrHighEndTarget(Frame, Target))
                     return true;
                 var burstWindow = BurstWindow;
-                if (Timeline.HasBurstWindows)
-                    return burstWindow.RemainingMs > 0 || burstWindow.ExpectedInMs is not > 0;
-                return burstWindow.HasOpenedBurst
-                    || burstWindow.ActiveRaidBuffRemainingMs > 0
-                    || TimelineNowMs >= OpenerDivinationMs;
+                return !burstWindow.IsWaitingForOpenerBurst(
+                    Timeline,
+                    TimelineNowMs,
+                    OpenerDivinationMs,
+                    _tracker.BurstCadence.HasOwnBurst,
+                    treatForbiddenAsWaiting: true);
             }
         }
         private bool DivinationPending =>
@@ -694,9 +695,11 @@ internal static class AstrologianDamage
             get
             {
                 var burstWindow = BurstWindow;
-                var openerDelay = Timeline.HasBurstWindows
-                    ? (burstWindow.RemainingMs <= 0 ? (burstWindow.ExpectedInMs ?? 0L) : 0L)
-                    : (OpenerReady ? 0L : Math.Max(0L, OpenerDivinationMs - TimelineNowMs));
+                var openerDelay = burstWindow.RemainingOpenerDelayMs(
+                    Timeline,
+                    TimelineNowMs,
+                    OpenerDivinationMs,
+                    _tracker.BurstCadence.HasOwnBurst);
                 return AstrologianStar.Preplace(Frame, Timeline, TimelineNowMs, Math.Max(DivinationCd, openerDelay));
             }
         }
@@ -715,8 +718,7 @@ internal static class AstrologianDamage
                     return false;
 
                 var burstWindow = BurstWindow;
-                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstWindow.HasOpenedBurst)
-                    || burstWindow.IsWithinBurstWindow(22_000, preStartMs: 3_000);
+                var inTwoMinutePhase = burstWindow.IsInTwoMinuteBurstPhase(Timeline, _tracker.BurstCadence.HasOwnBurst);
                 if (!inTwoMinutePhase)
                     return false;
 
