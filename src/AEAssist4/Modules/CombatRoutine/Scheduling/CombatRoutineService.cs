@@ -1421,52 +1421,72 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var maxLeadMs = BossModRebornIpc.KnockbackLeadMs + 1_000L;
         long? earliest = null;
 
-        if (phaseState.PhaseId is { } phaseId)
-        {
-            if (schedule.PhaseGraph is { } graph)
-            {
-                var phases = graph.Phases;
-                for (var p = 0; p < phases.Count; p++)
-                {
-                    if (!string.Equals(phases[p].Id, phaseId, StringComparison.Ordinal))
-                        continue;
-                    ConsiderKnockbackEvents(phases[p].Events, requirePhaseId: null, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
-                    break;
-                }
-            }
+        var phaseId = phaseState.PhaseId;
+        var hasGlobalCombatTime = frame.Encounter is { InCombat: true, CombatElapsedMs: { } };
+        var combatElapsedMs = hasGlobalCombatTime ? frame.Encounter.CombatElapsedMs!.Value : 0L;
 
-            ConsiderKnockbackEvents(schedule.Events, requirePhaseId: phaseId, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
+        if (phaseId is not null && schedule.PhaseGraph is { } graph)
+        {
+            var phases = graph.Phases;
+            for (var p = 0; p < phases.Count; p++)
+            {
+                if (!string.Equals(phases[p].Id, phaseId, StringComparison.Ordinal))
+                    continue;
+                ConsiderKnockbackEvents(phases[p].Events, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
+                break;
+            }
         }
 
-        if (frame.Encounter is { InCombat: true, CombatElapsedMs: { } combatElapsedMs })
-            ConsiderKnockbackEvents(schedule.Events, requirePhaseId: null, combatElapsedMs, now, maxLeadMs, ref earliest, onlyGlobal: true);
+        if (phaseId is not null || hasGlobalCombatTime)
+        {
+            var events = schedule.Events;
+            for (var index = 0; index < events.Count; index++)
+            {
+                var ev = events[index];
+                if (ev.Kind != TimelineEncounterEventKind.Knockback)
+                    continue;
+
+                long elapsedMs;
+                if (ev.PhaseId is null)
+                {
+                    if (!hasGlobalCombatTime)
+                        continue;
+                    elapsedMs = combatElapsedMs;
+                }
+                else if (phaseId is not null && string.Equals(ev.PhaseId, phaseId, StringComparison.Ordinal))
+                {
+                    elapsedMs = phaseState.PhaseElapsedMs;
+                }
+                else
+                {
+                    continue;
+                }
+
+                var remaining = ev.ImpactAtMs - elapsedMs;
+                if (remaining <= 0 || remaining > maxLeadMs)
+                    continue;
+
+                var candidate = now + remaining;
+                if (earliest is null || candidate < earliest.Value)
+                    earliest = candidate;
+            }
+        }
 
         return earliest;
     }
 
     private static void ConsiderKnockbackEvents(
         IReadOnlyList<TimelineEncounterEvent> events,
-        string? requirePhaseId,
         long elapsedMs,
         long now,
         long maxLeadMs,
-        ref long? earliest,
-        bool onlyGlobal = false)
+        ref long? earliest)
     {
         for (var index = 0; index < events.Count; index++)
         {
             var ev = events[index];
             if (ev.Kind != TimelineEncounterEventKind.Knockback)
                 continue;
-            if (onlyGlobal)
-            {
-                if (ev.PhaseId is not null)
-                    continue;
-            }
-            else if (requirePhaseId is not null && !string.Equals(ev.PhaseId, requirePhaseId, StringComparison.Ordinal))
-            {
-                continue;
-            }
 
             var remaining = ev.ImpactAtMs - elapsedMs;
             if (remaining <= 0 || remaining > maxLeadMs)

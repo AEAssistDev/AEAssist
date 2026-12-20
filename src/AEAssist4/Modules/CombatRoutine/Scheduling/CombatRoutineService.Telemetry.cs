@@ -144,15 +144,6 @@ public sealed partial class CombatRoutineService
 
         if (frame.Encounter.InCombat == true)
             _fightEnteredCombat = true;
-
-        session.UpdateContext(
-            sampledAtMs,
-            frame.Encounter.CombatElapsedMs,
-            frame.Encounter.CountdownRemainingMs,
-            frameSeq,
-            phaseState.PhaseId,
-            phaseState.PhaseElapsedMs,
-            frame.Encounter.InCombat == true);
     }
 
     private void UpdateCombatLogTimelineAndPhase(in CombatFrame frame)

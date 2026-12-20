@@ -19,6 +19,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
     // 与生产帧分区容量一致：不会为了给敌人补齐血量而逐个线扫实体快照。
     private readonly HashSet<ulong> _listed = new(64);
     private readonly HashSet<ulong> _blocked = new(16);
+    private readonly List<TimelineTarget> _activeTimelineFocusTargets = new(8);
     private readonly EntitySnapshot[] _enemies = new EntitySnapshot[256];
     private readonly EntitySnapshot[] _excluded = new EntitySnapshot[256];
     private readonly AoeTargetCandidate[] _candidates = new AoeTargetCandidate[256];
@@ -30,7 +31,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
         IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false,
         ulong? automaticTargetId = null, IReadOnlyList<TimelineTarget>? timelineTargets = null,
-        TargetSelectorPriority? priorityOverride = null)
+        TargetSelectorPriority? priorityOverride = null, IReadOnlySet<ulong>? blockedTargets = null)
     {
         aoeDecision = default;
         var context = targetingContext ?? SmartTargetContext.Resolve(frame);
@@ -51,10 +52,31 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
             foreach (ref readonly var entry in enemyList.Entries.Span)
                 _listed.Add(entry.ObjectId);
 
-        _blocked.Clear();
-        foreach (ref readonly var entry in frame.BlockedTargets.Span)
-            if (entry.ExpiresAtMs > frame.Header.SampledAtMs)
-                _blocked.Add(entry.ObjectId);
+        IReadOnlySet<ulong> blocked;
+        if (blockedTargets is not null)
+        {
+            blocked = blockedTargets;
+        }
+        else
+        {
+            _blocked.Clear();
+            foreach (ref readonly var entry in frame.BlockedTargets.Span)
+                if (entry.ExpiresAtMs > frame.Header.SampledAtMs)
+                    _blocked.Add(entry.ObjectId);
+            blocked = _blocked;
+        }
+
+        _activeTimelineFocusTargets.Clear();
+        if (timelineTargets is { Count: > 0 })
+        {
+            var combatElapsedMs = frame.Encounter.CombatElapsedMs;
+            for (var t = 0; t < timelineTargets.Count; t++)
+            {
+                var target = timelineTargets[t];
+                if (target.Role == TimelineTargetRole.Focus && IsTimelineTargetActive(target, combatElapsedMs))
+                    _activeTimelineFocusTargets.Add(target);
+            }
+        }
 
         var entities = frame.Entities.Span;
         var current = frame.CurrentTarget.ObjectId ?? 0;
@@ -103,7 +125,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
             var partyCombatTarget = inDutyCombat && restrictToList && !onEnemyList && hostile && entity.InCombat == true
                 && IsPartyTarget(frame, entity.CurrentTargetObjectId);
             var treasureEnemy = SmartTargetContext.IsFieldTreasureHuntEnemy(frame, entity);
-            if (_blocked.Contains(id)
+            if (blocked.Contains(id)
                 || entity.CurrentHp == 1
                 || excludedTargets?.Contains(id) == true
                 || settings.ExcludeTrainingDummies && entity.IsDummy == true
@@ -117,8 +139,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                     canUseAoe = false;
                 continue;
             }
-            if (timelineTargets is { Count: > 0 })
-                dutyPriority += GetTimelineTargetPriority(timelineTargets, in entity, frame.Encounter.CombatElapsedMs);
+            if (_activeTimelineFocusTargets.Count > 0)
+                dutyPriority += GetTimelineTargetPriority(_activeTimelineFocusTargets, in entity);
             if (canUseAoe && enemyCount < _enemies.Length)
                 _enemies[enemyCount++] = entity;
             else
@@ -235,20 +257,16 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         return true;
     }
 
-    private static long GetTimelineTargetPriority(IReadOnlyList<TimelineTarget> targets, in EntitySnapshot entity, long? combatElapsedMs)
+    private static long GetTimelineTargetPriority(List<TimelineTarget> activeFocusTargets, in EntitySnapshot entity)
     {
-        for (var i = 0; i < targets.Count; i++)
+        for (var i = 0; i < activeFocusTargets.Count; i++)
         {
-            var target = targets[i];
-            if (target.Role != TimelineTargetRole.Focus)
-                continue;
+            var target = activeFocusTargets[i];
             var matched = target.ObjectId != 0
                 ? target.ObjectId == entity.ObjectId
                 : target.DataId == entity.DataId
                   && (target.BnpcNameId is null || target.BnpcNameId == entity.BattleNpcNameId);
-            if (!matched)
-                continue;
-            if (IsTimelineTargetActive(target, combatElapsedMs))
+            if (matched)
                 return TimelineFocusPriorityBoost;
         }
         return 0L;

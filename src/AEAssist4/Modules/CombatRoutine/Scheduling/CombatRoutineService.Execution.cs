@@ -759,7 +759,9 @@ public sealed partial class CombatRoutineService
 
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.NativeActionKind.Item : Framework.MemApi.NativeActionKind.Action, target);
         if (result.Succeeded && intent.PrePull && actualId == AEAssist4.Jobs.RedMage.RedMageActions.Acceleration.CanonicalId)
-            _actions.SchedulePrepullAccelerationRemoval(Math.Max(0L, (_execution.LastFrame.Encounter.CountdownRemainingMs ?? 15_000) - 10_000));
+            _actions.ScheduleOwnedStatusRemoval(
+                AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus,
+                Math.Max(0L, (_execution.LastFrame.Encounter.CountdownRemainingMs ?? 15_000) - 10_000));
         if (result.Succeeded && before is not null)
         {
             var after = _actions.ReadActionQueue();

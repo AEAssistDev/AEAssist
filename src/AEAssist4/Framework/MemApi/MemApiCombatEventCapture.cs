@@ -137,6 +137,7 @@ internal sealed unsafe class MemApiCombatEventCapture(
         var advance = Math.Min(count, _count);
         _head = (_head + advance) % RingCapacity;
         _count -= advance;
+        // 溢出状态已在本次 CopyPendingEvents 随帧上报，发布即确认并清除，避免后续分批读取持续掩盖 DestinationTruncated。
         _overflowed = false;
     }
 
@@ -615,8 +616,8 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 hook.Dispose();
                 throw new InvalidOperationException("Hook target address is not executable.");
             }
-            hook.Enable();
             Volatile.Write(ref field, hook);
+            hook.Enable();
         }
         catch (Exception exception)
         {
@@ -641,14 +642,14 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 return;
 
             var h4 = interop.HookFromAddress<ProcessMultiMapEffectDelegate>(matches[0], OnMultiMapEffect4);
+            Volatile.Write(ref _multiMapEffectHook4, h4);
             var h8 = interop.HookFromAddress<ProcessMultiMapEffectDelegate>(matches[1], OnMultiMapEffect8);
+            Volatile.Write(ref _multiMapEffectHook8, h8);
             var h12 = interop.HookFromAddress<ProcessMultiMapEffectDelegate>(matches[2], OnMultiMapEffect12);
+            Volatile.Write(ref _multiMapEffectHook12, h12);
             h4.Enable();
             h8.Enable();
             h12.Enable();
-            Volatile.Write(ref _multiMapEffectHook4, h4);
-            Volatile.Write(ref _multiMapEffectHook8, h8);
-            Volatile.Write(ref _multiMapEffectHook12, h12);
         }
         catch (Exception exception)
         {
@@ -671,8 +672,8 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 return;
 
             var hook = interop.HookFromAddress<EventFramework.Delegates.SetDirectorData>(address, OnSetDirectorData);
-            hook.Enable();
             Volatile.Write(ref _setDirectorDataHook, hook);
+            hook.Enable();
         }
         catch (Exception exception)
         {

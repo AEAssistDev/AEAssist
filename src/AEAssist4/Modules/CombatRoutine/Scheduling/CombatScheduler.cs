@@ -74,6 +74,8 @@ public sealed class CombatScheduler
     private IRotationCallbackHost? _settleRotation;
     private CombatFrame? _settleFrame;
     private bool _settleDeliver;
+    private bool _settleHoldCasts;
+    private bool _acrDeclaresSwiftcast;
 
 
     public CombatScheduler(bool diagnosticsEnabled = true) : this(diagnosticsEnabled, null) { }
@@ -166,6 +168,7 @@ public sealed class CombatScheduler
         _priority.Session = rotation.SessionKey;
         _plan.Install(plans);
         _priority.InstallCommands(namedCommands.Select(item => item.Name));
+        _acrDeclaresSwiftcast = AcrDeclaresSwiftcast(rotation);
     }
 
     public void UnloadPublication()
@@ -193,6 +196,7 @@ public sealed class CombatScheduler
         _rangeChecks.Clear();
         _diagnostics.SetCastSettleHoldOnly(false);
         _diagnostics.ResetGates();
+        _acrDeclaresSwiftcast = false;
         _epoch++;
     }
 
@@ -365,6 +369,7 @@ public sealed class CombatScheduler
         _observedInCombat = false;
         _plan.ClearActivation();
         _diagnostics.ResetGates();
+        _acrDeclaresSwiftcast = false;
         _epoch++;
     }
 
@@ -392,6 +397,7 @@ public sealed class CombatScheduler
         _settleRotation = rotation;
         _settleFrame = frame;
         _settleDeliver = true;
+        _settleHoldCasts = false;
         _attempts.CancelSubmitted(_onAttemptTransition, _settleAtMs);
         _priority.ClearQueue(PriorityRequestHistoryState.Cancelled, ContractErrorCode.CapabilityDenied, frame.Header.SampledAtMs);
         _plan.ActivePlan?.Observe(_attempts.Attempts, frame.Header.SampledAtMs);
@@ -413,6 +419,7 @@ public sealed class CombatScheduler
         _plan.ClearActivation();
         _attempts.Reset();
         _diagnostics.ResetGates();
+        _acrDeclaresSwiftcast = false;
         _epoch++;
         Enter(rotation);
     }
@@ -432,6 +439,7 @@ public sealed class CombatScheduler
         _settleRotation = rotation;
         _settleFrame = frame;
         _settleDeliver = deliver;
+        _settleHoldCasts = false;
         _attempts.CancelSubmittedForCast(actionId, targetObjectId, _onAttemptTransition, _settleAtMs);
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
     }
@@ -442,6 +450,7 @@ public sealed class CombatScheduler
         _settleRotation = rotation;
         _settleFrame = frame;
         _settleDeliver = deliver;
+        _settleHoldCasts = false;
         var cancelled = _attempts.CancelAttempt(id, nowMs, _onAttemptTransition);
         if (cancelled)
             _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);
@@ -587,7 +596,8 @@ public sealed class CombatScheduler
         if (enabled && !paused && !_stopped)
             TryActivateOpener(in frame, rawPullWindowOpen);
         var pullWindowOpen = IsPullWindowOpenForFrame(in frame);
-        Settle(in frame, hostState.NowMs, rotation, enabled && !paused && !_stopped);
+        var holdCasts = hostState.HoldCasts || hostState.ForceCancelCast;
+        Settle(in frame, hostState.NowMs, rotation, enabled && !paused && !_stopped, holdCasts);
         _priority.Queue.Expire(hostState.NowMs);
         var effectiveHostState = WithEffectiveAnimationLock(in hostState);
         LastWindow = CalculateWindow(effectiveHostState, PrePullOpenMsOf(in frame, pullWindowOpen), pullWindowOpen);
@@ -598,7 +608,7 @@ public sealed class CombatScheduler
                 frame.BurstDisabled,
                 frame.AoeDisabled,
                 cancelForcedBurst: !hostState.BurstHeldByTimeline || _settings?.BurstEnabled == false);
-        var packageFrame = PackageView(in frame, hostState.HoldCasts || hostState.ForceCancelCast);
+        var packageFrame = PackageView(in frame, holdCasts);
         LastFrame = packageFrame;
         LastHostState = hostState;
         // 帧时间轴的"最后一次已知时间"就在这一行定下来：它是帧外入口（Stop / UnloadPublication /
@@ -928,7 +938,7 @@ public sealed class CombatScheduler
                 suppressInterrupt: hostState.HoldInterrupt || rotation?.HasDeclaredSetting("auto-interrupt") == true,
                 suppressCleanse: rotation?.HasDeclaredSetting("esuna") == true,
                 urgentOnly: _plan.State == PlanState.Active,
-                acrUsesSwiftcast: AcrDeclaresSwiftcast(rotation),
+                acrUsesSwiftcast: _acrDeclaresSwiftcast,
                 cleansePartyMask: hostState.CleansePartyMask);
             if (selection is { } action && !castGate.Blocks(action.Intent.Kind, action.CastTimeMs, action.Intent.ActionKey, action.ActionId)
                 && PrepareFrameworkAction(frame, action) is { Intent: not null } prepared)
@@ -1350,6 +1360,7 @@ public sealed class CombatScheduler
             _settleRotation = rotation;
             _settleFrame = frame;
             _settleDeliver = true;
+            _settleHoldCasts = false;
             _attempts.CancelSubmittedGcds(_onAttemptTransition, _settleAtMs);
             _plan.ActivePlan?.Observe(_attempts.Attempts, state.NowMs);
             _lastGcdActionId = frozen.ActualId;
@@ -1468,12 +1479,13 @@ public sealed class CombatScheduler
     }
 
     // 结算：事件关联 + 超时（状态变化副作用经 OnAttemptTransition），plan 观察随后。
-    private void Settle(in CombatFrame frame, long nowMs, IRotationCallbackHost? rotation, bool deliver)
+    private void Settle(in CombatFrame frame, long nowMs, IRotationCallbackHost? rotation, bool deliver, bool holdCasts = false)
     {
         _settleAtMs = frame.Header.SampledAtMs;
         _settleRotation = rotation;
         _settleFrame = frame;
         _settleDeliver = deliver;
+        _settleHoldCasts = holdCasts;
         _attempts.Correlate(frame.Events, _epoch, _onAttemptTransition, IsServerActionEffectAvailable, _onAttemptLocallyDispatched);
         // 道具/药水没有动作事件，改看道具自己的复唱有没有起转——那是"喝下去了"的唯一证据。
         _attempts.ConfirmItems(frame, _onAttemptTransition);
@@ -1502,6 +1514,7 @@ public sealed class CombatScheduler
         _settleRotation = null;
         _settleFrame = null;
         _settleDeliver = false;
+        _settleHoldCasts = false;
     }
 
     private void OnAttemptLocallyDispatched(ActionAttempt attempt, long dispatchedAtMs)
@@ -1574,7 +1587,7 @@ public sealed class CombatScheduler
                     : CombatLog.FieldNull("targetId"));
         }
         if (_settleFrame is { } settleFrame)
-            Deliver(_settleRotation, settleFrame, attempt, _settleDeliver);
+            Deliver(_settleRotation, settleFrame, attempt, _settleDeliver, _settleHoldCasts);
     }
 
     // 超时/被拒诊断输出复唱状态：在复唱里（剩余 > 0）说明动作确实执行过但未关联到事件；不在复唱中说明动作未被服务端执行。
@@ -1740,11 +1753,11 @@ public sealed class CombatScheduler
         }
     }
 
-    private void Deliver(IRotationCallbackHost? rotation, in CombatFrame frame, ActionAttempt attempt, bool deliver)
+    private void Deliver(IRotationCallbackHost? rotation, in CombatFrame frame, ActionAttempt attempt, bool deliver, bool holdCasts = false)
     {
         if (!deliver || rotation == null) return;
         // 投递可能发生在本帧 PackageView 之前（Settle 阶段），所以要先把视图刷成这一帧的样子。
-        PackageView(in frame);
+        PackageView(in frame, holdCasts);
         try { rotation.OnExecutionEvent(new(ExecutionEventKind.AttemptTransition, attempt.Id, attempt.State, string.Empty, ContractErrorCode.None), _callbackFrame); }
         catch (Exception exception)
         {

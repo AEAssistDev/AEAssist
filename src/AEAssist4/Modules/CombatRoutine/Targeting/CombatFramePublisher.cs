@@ -372,10 +372,10 @@ public sealed class CombatFramePublisher
             return GaugeDropReason.SchemaVersion;
         if (!Enum.IsDefined(value.Kind))
             return GaugeDropReason.UndefinedKind;
+        if (value.FilledSlotCount > 1)
+            return GaugeDropReason.MultipleSlots;
         if (!SlotFilledForKind(value))
             return GaugeDropReason.SlotMismatch;
-        if (!SingleSlot(value))
-            return GaugeDropReason.MultipleSlots;
         return GaugeDropReason.None;
     }
 

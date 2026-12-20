@@ -1552,9 +1552,9 @@ public sealed class TimelineSessionCoordinator : IDisposable
             _activeCts = null;
             if (cts is not null)
             {
+                // CTS 由后台 Task.Run 的 finally 负责释放，避免 Roslyn 编译仍持有 token 时触发 ObjectDisposedException。
                 try { cts.Cancel(); }
                 catch (ObjectDisposedException) { }
-                cts.Dispose();
             }
 
             if (wasPending && CombatLog.IsActive && TryMarkGenerationDiscarded(prevGeneration))
@@ -1586,43 +1586,64 @@ public sealed class TimelineSessionCoordinator : IDisposable
 
             _ = Task.Run(() =>
             {
-                if (token.IsCancellationRequested)
-                    return;
-
-                TimelineScriptCompileOutcome? encounterOutcome = null;
-                if (encounterRequest is not null)
-                    encounterOutcome = CompileSafely(encounterRequest, token);
-
-                if (token.IsCancellationRequested)
-                {
-                    encounterOutcome?.CompiledScript?.Dispose();
-                    return;
-                }
-
-                TimelineScriptCompileOutcome? jobOutcome = null;
-                if (jobRequest is not null)
-                    jobOutcome = CompileSafely(jobRequest, token);
-
-                if (token.IsCancellationRequested)
-                {
-                    encounterOutcome?.CompiledScript?.Dispose();
-                    jobOutcome?.CompiledScript?.Dispose();
-                    return;
-                }
-
-                var elapsedMs = Math.Max(0L, NowMs() - startMs);
                 try
                 {
-                    dispatcher.Post(() => onCompleted(generation, elapsedMs, jobOutcome, encounterOutcome));
+                    if (_disposed || token.IsCancellationRequested)
+                        return;
+
+                    TimelineScriptCompileOutcome? encounterOutcome = null;
+                    if (encounterRequest is not null)
+                        encounterOutcome = CompileSafely(encounterRequest, token);
+
+                    if (_disposed || token.IsCancellationRequested)
+                    {
+                        DisposeOutcome(encounterOutcome);
+                        return;
+                    }
+
+                    TimelineScriptCompileOutcome? jobOutcome = null;
+                    if (jobRequest is not null)
+                        jobOutcome = CompileSafely(jobRequest, token);
+
+                    if (_disposed || token.IsCancellationRequested)
+                    {
+                        DisposeOutcome(encounterOutcome);
+                        DisposeOutcome(jobOutcome);
+                        return;
+                    }
+
+                    var elapsedMs = Math.Max(0L, NowMs() - startMs);
+                    try
+                    {
+                        dispatcher.Post(() => onCompleted(generation, elapsedMs, jobOutcome, encounterOutcome));
+                    }
+                    catch (Exception ex)
+                    {
+                        DisposeOutcome(encounterOutcome);
+                        DisposeOutcome(jobOutcome);
+                        if (ex is not (InvalidOperationException or ObjectDisposedException))
+                            CoreLogger.Warning($"Timeline script background compile post failed: {ex.Message}");
+                    }
                 }
-                catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
+                catch (Exception ex)
                 {
-                    encounterOutcome?.CompiledScript?.Dispose();
-                    jobOutcome?.CompiledScript?.Dispose();
+                    if (ex is not (InvalidOperationException or ObjectDisposedException))
+                        CoreLogger.Warning($"Timeline script background compile failed: {ex.Message}");
+                }
+                finally
+                {
+                    try { cts.Dispose(); }
+                    catch (ObjectDisposedException) { }
                 }
             }, CancellationToken.None);
 
             return generation;
+        }
+
+        private static void DisposeOutcome(TimelineScriptCompileOutcome? outcome)
+        {
+            try { outcome?.CompiledScript?.Dispose(); }
+            catch (Exception ex) { CoreLogger.Warning($"Failed to dispose discarded script: {ex.Message}"); }
         }
 
         private long NowMs()

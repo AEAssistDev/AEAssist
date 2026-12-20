@@ -142,6 +142,10 @@ internal sealed class TargetSelectorService(
         if (_scope != scope)
         {
             _scope = scope;
+            _excludedTargets.Clear();
+            _blockedTargets.Clear();
+            _timelineRequestedTargetId = 0;
+            _timelineRequestedTargetExpiresAtMs = 0;
             _observedTarget = current;
             _automaticTarget = null;
             _nextEvaluationAtMs = now;
@@ -252,7 +256,8 @@ internal sealed class TargetSelectorService(
             out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
             automaticTargetId: _automaticTarget?.ObjectId,
             timelineTargets: timelineTargets,
-            priorityOverride: priorityOverride);
+            priorityOverride: priorityOverride,
+            blockedTargets: _blockedTargets);
         _aoeDecision = aoeDecision;
         _aoeHostileCount = aoeDecision.IsValid ? liveHostileCount : 0;
         if (!settings.Enabled || _timelineAutoTargetSuspended)

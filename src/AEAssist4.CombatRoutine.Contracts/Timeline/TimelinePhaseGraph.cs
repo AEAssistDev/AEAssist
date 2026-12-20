@@ -492,6 +492,94 @@ public sealed record TimelinePhaseTrigger
         TimelinePhaseTriggerKind.WeatherChanged => string.Create(CultureInfo.InvariantCulture, $"weather {WeatherId ?? 0}x{Occurrence}"),
         _ => string.Create(CultureInfo.InvariantCulture, $"unknown({(byte)Kind})"),
     };
+
+    /// <summary>按值比较触发器及组合子节点。</summary>
+    public bool Equals(TimelinePhaseTrigger? other)
+    {
+        if (ReferenceEquals(this, other))
+            return true;
+        if (other is null)
+            return false;
+
+        if (Kind != other.Kind
+            || AtMs != other.AtMs
+            || !HpPercent.Equals(other.HpPercent)
+            || ActionId != other.ActionId
+            || Occurrence != other.Occurrence
+            || CastStage != other.CastStage
+            || NameId != other.NameId
+            || AllCleared != other.AllCleared
+            || !string.Equals(Text, other.Text, StringComparison.Ordinal)
+            || YellId != other.YellId
+            || StatusId != other.StatusId
+            || StatusGained != other.StatusGained
+            || MinStacks != other.MinStacks
+            || IconId != other.IconId
+            || TetherId != other.TetherId
+            || Active != other.Active
+            || MapIndex != other.MapIndex
+            || MapState != other.MapState
+            || DirectorUpdateId != other.DirectorUpdateId
+            || DirectorParam1 != other.DirectorParam1
+            || ActionTimelineId != other.ActionTimelineId
+            || WeatherId != other.WeatherId
+            || !string.Equals(VariableName, other.VariableName, StringComparison.Ordinal)
+            || !string.Equals(VariableValue, other.VariableValue, StringComparison.Ordinal)
+            || EntityDataId != other.EntityDataId
+            || BnpcNameId != other.BnpcNameId
+            || Targetable != other.Targetable)
+        {
+            return false;
+        }
+
+        var children = Children;
+        var otherChildren = other.Children;
+        if (children.Count != otherChildren.Count)
+            return false;
+        for (var i = 0; i < children.Count; i++)
+        {
+            if (!EqualityComparer<TimelinePhaseTrigger>.Default.Equals(children[i], otherChildren[i]))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>计算触发器及组合子节点的值哈希。</summary>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Kind);
+        hash.Add(AtMs);
+        hash.Add(HpPercent);
+        hash.Add(ActionId);
+        hash.Add(Occurrence);
+        hash.Add(CastStage);
+        hash.Add(NameId);
+        hash.Add(AllCleared);
+        hash.Add(Text, StringComparer.Ordinal);
+        hash.Add(YellId);
+        hash.Add(StatusId);
+        hash.Add(StatusGained);
+        hash.Add(MinStacks);
+        hash.Add(IconId);
+        hash.Add(TetherId);
+        hash.Add(Active);
+        hash.Add(MapIndex);
+        hash.Add(MapState);
+        hash.Add(DirectorUpdateId);
+        hash.Add(DirectorParam1);
+        hash.Add(ActionTimelineId);
+        hash.Add(WeatherId);
+        hash.Add(VariableName, StringComparer.Ordinal);
+        hash.Add(VariableValue, StringComparer.Ordinal);
+        hash.Add(EntityDataId);
+        hash.Add(BnpcNameId);
+        hash.Add(Targetable);
+        var children = Children;
+        for (var i = 0; i < children.Count; i++)
+            hash.Add(children[i]);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>阶段转移边：当 <see cref="Trigger"/> 成立时跳转到 <see cref="TargetPhaseId"/>；按优先级降序竞争。</summary>

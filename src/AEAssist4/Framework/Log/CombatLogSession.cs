@@ -286,9 +286,12 @@ public sealed class CombatLogSession : IDisposable
         string ev,
         string? src,
         string? msg,
-        params CombatLogField[] fields)
+        params ReadOnlySpan<CombatLogField> fields)
     {
-        WriteCore(level, category, ev, src, msg, fields);
+        if (!_isFightActive || Volatile.Read(ref _writer) is null)
+            return;
+
+        WriteCore(level, category, ev, src, msg, fields.IsEmpty ? null : fields.ToArray());
     }
 
     public void EndFight(CombatEndReason reason)
