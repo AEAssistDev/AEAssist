@@ -21,6 +21,7 @@
   "ai.bard.section.opener": "起手",
   "ai.bard.opener": "双团辅落点",
   "ai.bard.opener_hint": "选择双团辅对齐第几个 GCD 开启，到点自动释放猛者与团辅。",
+  "ai.bard.opener.1g100": "1G100：第 1 个 GCD 压缩开双团辅（战声与光明神先发，猛者紧随）",
   "ai.bard.opener.2g100": "2G100：第 2 个 GCD 开双团辅（猛者在第 1 个窗口）",
   "ai.bard.opener.3g100": "3G100：第 3 个 GCD 开双团辅（猛者在第 2 个窗口）",
   "ai.bard.opener.4g100": "4G100：第 4 个 GCD 开双团辅（猛者在第 3 个窗口）",

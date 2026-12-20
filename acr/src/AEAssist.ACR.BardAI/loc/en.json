@@ -21,6 +21,7 @@
   "ai.bard.section.opener": "Opener",
   "ai.bard.opener": "Party buff landing",
   "ai.bard.opener_hint": "Choose which GCD aligns your raid buffs; holds Raging Strikes and buffs until then.",
+  "ai.bard.opener.1g100": "1G100 - compressed 1st-GCD party buffs (Battle Voice + Radiant Finale first, then Raging Strikes)",
   "ai.bard.opener.2g100": "2G100 - both party buffs on the 2nd GCD (Raging Strikes one window earlier)",
   "ai.bard.opener.3g100": "3G100 - both party buffs on the 3rd GCD (Raging Strikes one window earlier)",
   "ai.bard.opener.4g100": "4G100 - both party buffs on the 4th GCD (Raging Strikes one window earlier)",
