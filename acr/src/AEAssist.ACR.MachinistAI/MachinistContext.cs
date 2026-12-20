@@ -474,9 +474,27 @@ internal readonly ref struct MachinistContext
         && !FixedToolReadyBy(Frame, Attack.NativeTarget, Coverage.IsPack, HeatDeadlineMs)
         && !DrillCaps;
 
+    // 独立超荷只看野火本身的回转，免费状态临期、时间轴延后或暂时无法提交都不应抢跑。
+    private bool OverlapsWildfire(long heatWaitMs)
+    {
+        if (!AllowWildfire || WildfireState is not
+            {
+                Availability: Availability.Available,
+                IsUnlocked: true,
+                ResolvedId: MachinistJobFacts.Wildfire,
+            } wf || !AcceptsTarget(wf, Attack.NativeTarget))
+            return false;
+
+        // 只有明确已转好时才以零代替缺失的 CD 读数。不能把暂时无法使用等同于冷却中。
+        if (wf.CooldownRemainingMs is not { } cooldownMs)
+            return wf.IsOffCooldown == true;
+        return cooldownMs >= 0 && cooldownMs <= heatWaitMs + HeatSequenceMs
+            && TargetRemainingMs >= cooldownMs + DowntimeWildfireMinMs;
+    }
+
     public bool StandaloneHeat =>
         CanHeat && !OgcdFullMetal && !SaveDyingTrash && Frame.ExecutionWindow.GcdRemainingMs is > 0
-        && !WildfireReady && !ReserveHeat;
+        && !WildfireReady && !OverlapsWildfire(0) && !ReserveHeat;
 
     public long HeatDeadlineMs => OgcdNextGcdMs + HeatSequenceMs + TimingMarginMs;
 
@@ -671,9 +689,6 @@ internal readonly ref struct MachinistContext
             if (!drainFirst && !drainSecond)
                 return true;
 
-            if (!WildfireSoon)
-                return true;
-
             var drainWeaves = (drainFirst ? Math.Max(1, (FirstCharge!.Value.CurrentCharges ?? 2) - 1) : 0)
                 + (drainSecond ? Math.Max(1, (SecondCharge!.Value.CurrentCharges ?? 2) - 1) : 0);
             var window = Frame.ExecutionWindow;
@@ -683,7 +698,8 @@ internal readonly ref struct MachinistContext
             var heatWaitMs = window.RemainingWeaveCapacity > drainWeaves
                 ? drainWeaves * weaveLockMs
                 : OgcdNextGcdMs + remainingDrains / 2 * NormalGcdMs + (1 + remainingDrains % 2) * weaveLockMs;
-            return WildfireLeadMs - heatWaitMs >= MachinistJobFacts.HyperchargeRecastMs;
+            return !OverlapsWildfire(heatWaitMs)
+                && (!WildfireSoon || WildfireLeadMs - heatWaitMs >= MachinistJobFacts.HyperchargeRecastMs);
         }
     }
 

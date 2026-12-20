@@ -35,6 +35,7 @@ internal sealed class MachinistTracker
     private long _combatStartSampledAtMs = long.MinValue;
     private byte _lastOverheatStacks;
     private long _confirmedOverheatSequence;
+    private AttemptId? _confirmedOverheatAttempt;
     private SelfBurstCadenceTracker _burstCadence;
     private bool _hasReassembleTrackAttempt;
     private AttemptId _reassembleTrackAttemptId;
@@ -95,8 +96,12 @@ internal sealed class MachinistTracker
         if (overheatStacks < _lastOverheatStacks
             || (overheatStacks >= MachinistJobFacts.OverheatStacks && _lastOverheatStacks == 0))
         {
-            if (FrameQuery.TryFindLatestActiveAction(in frame, OverheatSpendKeys, OverheatSpendDebounceMs, out var latestHeat))
-                _confirmedOverheatSequence = Math.Max(_confirmedOverheatSequence, latestHeat.Sequence);
+            if (FrameQuery.TryFindLatestActiveAction(in frame, OverheatSpendKeys, OverheatSpendDebounceMs, out var latestHeat)
+                && latestHeat.Sequence > _confirmedOverheatSequence)
+            {
+                _confirmedOverheatSequence = latestHeat.Sequence;
+                _confirmedOverheatAttempt = latestHeat.AttemptId;
+            }
         }
         _lastOverheatStacks = overheatStacks;
 
@@ -218,7 +223,8 @@ internal sealed class MachinistTracker
     public bool IsLastOverheatStackSpent(ICombatFrame frame) =>
         FrameQuery.Status(frame, frame.Player.ObjectId, MachinistJobFacts.OverheatedStatus) is { Stacks: <= 1 }
         && FrameQuery.TryFindLatestActiveAction(in frame, OverheatSpendKeys, OverheatSpendDebounceMs, out var latest)
-        && latest.Sequence > _confirmedOverheatSequence;
+        // 降到一层可能早于第四发的确认，同一次提交的确认序号虽更新，仍然只消耗一层。
+        && latest.Sequence > _confirmedOverheatSequence && latest.AttemptId != _confirmedOverheatAttempt;
 
     /// <summary>记录倒计时归零首发后暂缓再次施放整备的截止时刻。</summary>
     public void BeginCountdownPull(ICombatFrame frame, long normalGcdMs) =>
@@ -393,6 +399,7 @@ internal sealed class MachinistTracker
         _combatStartSampledAtMs = long.MinValue;
         _lastOverheatStacks = 0;
         _confirmedOverheatSequence = 0;
+        _confirmedOverheatAttempt = null;
         _burstCadence.Reset();
         ClearVolatileCombatMemory();
     }

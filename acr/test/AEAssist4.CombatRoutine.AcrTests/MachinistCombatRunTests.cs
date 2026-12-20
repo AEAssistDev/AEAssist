@@ -23,7 +23,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>通过生产包加载、决策、提交与确认验收机工的单体、AoE循环和等级同步。</summary>
 [Collection("CoreLogger Dalamud sink")]
-public sealed class MachinistCombatRunTests
+public sealed partial class MachinistCombatRunTests
 {
     private const ulong DummyId = 10;
     private const string PackageFolder = "MachinistAI";
@@ -1319,12 +1319,13 @@ public sealed class MachinistCombatRunTests
     [InlineData(20, 2_300, 20_000, true)]
     [InlineData(50, 7_000, 20_000, true)]
     [InlineData(20, 12_000, 20_000, true)]
-    [InlineData(20, 7_000, 4_000, false)]
+    [InlineData(20, 7_000, 4_000, true)]
     [InlineData(50, 12_000, 20_000, false)]
     public void ReservesFreeHyperchargeWhenSpendingItWouldDelayWildfire(
         byte heat, long wildfireCooldownMs, long freeHeatRemainingMs, bool reserve)
     {
-        var trace = Run(25_000, enableBurst: true, prepare: world =>
+        var rebuildHeat = heat < HeatCost && freeHeatRemainingMs < wildfireCooldownMs;
+        var trace = Run(rebuildHeat ? 28_000 : 25_000, enableBurst: true, prepare: world =>
         {
             var player = SimulatedPlayer.Default.ObjectId;
             world.SetStatuses([new StatusSnapshot(player, Hypercharged, player, freeHeatRemainingMs, 0)]);
@@ -1347,7 +1348,16 @@ public sealed class MachinistCombatRunTests
         }
 
         var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
-        Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+        if (rebuildHeat)
+        {
+            // 免费状态在野火前消失，需先从 20 热打完两套连击攒到 50 热。
+            Assert.Equal(6, trace.Count(x => x.Ms < wildfire.Ms && ComboActions.Contains(x.Id)));
+            Assert.InRange(wildfire.Ms, 6 * BaseGcdMs, 7 * BaseGcdMs);
+        }
+        else
+        {
+            Assert.InRange(wildfire.Ms, wildfireCooldownMs, wildfireCooldownMs + BaseGcdMs);
+        }
         Assert.InRange(firstHeat.Ms - wildfire.Ms, 1, 1_000);
         Assert.Equal(6, trace.Count(x => x.Kind == SimulatedActionKind.Gcd
             && x.Ms > wildfire.Ms && x.Ms < wildfire.Ms + WildfireDurationMs));
