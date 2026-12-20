@@ -10,14 +10,14 @@ namespace AEAssist.ACR.DarkKnightAI;
 /// <summary>单帧只读暗黑骑士 GCD 决策上下文（轻量帧核 + 按需只读属性，零堆分配栈结构体）。</summary>
 internal readonly ref struct DarkKnightGcdContext(
     ICombatFrame frame,
-    IResolverContext context,
+    ICallbackContext? context,
     DarkKnightPolicy policy,
     AcrTimelineView? timeline,
     byte level,
     EntitySnapshot? target)
 {
     public readonly ICombatFrame Frame = frame;
-    public readonly IResolverContext Context = context;
+    public readonly ICallbackContext? Context = context;
     public readonly DarkKnightPolicy Policy = policy;
     public readonly AcrTimelineView? Timeline = timeline;
     public readonly byte Level = level;
@@ -57,16 +57,8 @@ internal readonly ref struct DarkKnightGcdContext(
         || FrameQuery.RecentlyUsedAction(Frame, LivingShadow.Key, 22_000)
         || FrameQuery.RecentlyUsedAction(Frame, BloodWeapon.Key, 16_000);
 
-    public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
-    public BurstRelativeClock BurstClock
-    {
-        get
-        {
-            var raid = Raid;
-            return Policy.ReadBurstClock(Frame, Timeline, TimelineNowMs, raid.RemainingMs, raid.ExpectedInMs);
-        }
-    }
-    public bool ExpectedSoon => !DumpBeforeFightEnd && Raid.ExpectedSoon(GcdMs);
+    public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
+    public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
     public bool SoloCasualBurst => !RaidBuffQuery.HasPartyBuffer(Frame)
         && Frame.Encounter.IsHighEndDuty != true
         && InOwnBurst;
@@ -117,21 +109,23 @@ internal readonly ref struct DarkKnightGcdContext(
 /// <summary>单帧只读暗黑骑士 oGCD 决策上下文（轻量帧核 + 按需只读属性，零堆分配栈结构体）。</summary>
 internal readonly ref struct DarkKnightOgcdContext(
     ICombatFrame frame,
-    IResolverContext context,
+    ICallbackContext? context,
     DarkKnightPolicy policy,
     AcrTimelineView? timeline,
     byte level,
     EntitySnapshot? target,
-    bool isSettled)
+    bool isSettled,
+    int? lineHits = null)
 {
     private static readonly ActionCatalogKey[] DarksideTriggerKeys = [EdgeOfDarkness.Key, FloodOfDarkness.Key];
     public readonly ICombatFrame Frame = frame;
-    public readonly IResolverContext Context = context;
+    public readonly ICallbackContext? Context = context;
     public readonly DarkKnightPolicy Policy = policy;
     public readonly AcrTimelineView? Timeline = timeline;
     public readonly byte Level = level;
     public readonly EntitySnapshot? Target = target;
     public readonly bool IsSettled = isSettled;
+    public readonly int? LineHits = lineHits;
 
     public ActionTarget Hostile => Target is { } selected ? ActionTarget.ForObjectId(selected.ObjectId) : default;
     public float? Distance => Target is { } enemy ? FrameQuery.HitboxDistanceYalms(Frame.Player, enemy) : null;
@@ -171,16 +165,8 @@ internal readonly ref struct DarkKnightOgcdContext(
         || FrameQuery.RecentlyUsedAction(Frame, LivingShadow.Key, 22_000)
         || FrameQuery.RecentlyUsedAction(Frame, BloodWeapon.Key, 16_000);
 
-    public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
-    public BurstRelativeClock BurstClock
-    {
-        get
-        {
-            var raid = Raid;
-            return Policy.ReadBurstClock(Frame, Timeline, TimelineNowMs, raid.RemainingMs, raid.ExpectedInMs);
-        }
-    }
-    public bool ExpectedSoon => !DumpBeforeFightEnd && Raid.ExpectedSoon(GcdMs);
+    public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
+    public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
     public bool SoloCasualBurst => !RaidBuffQuery.HasPartyBuffer(Frame)
         && Frame.Encounter.IsHighEndDuty != true
         && InOwnBurst;
@@ -191,7 +177,7 @@ internal readonly ref struct DarkKnightOgcdContext(
         Target,
         WithinMeleeRange,
         Distance,
-        Hits,
+        LineHits is { } explicitLineHits ? Math.Max(Hits, explicitLineHits) : Hits,
         PreferArea);
 
     public bool DarksidePending => DarksideMs == 0

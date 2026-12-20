@@ -1602,6 +1602,70 @@ public sealed class MachinistCombatRunTests
         world.PutOnRecast(SplitShot, BaseGcdMs - 1_800);
     }
 
+    // 首插后宿主仍可能放行下一次请求。最后一发退热也必须守住 1.5 秒短窗，普通战技仍可双插。
+    [Theory]
+    [InlineData(BlazingShot, true, false, 4_000, 16_000, DoubleCheck)]
+    [InlineData(BlazingShot, true, true, 16_000, 4_000, Checkmate)]
+    [InlineData(BlazingShot, false, false, 8_000, 8_000, DoubleCheck)]
+    [InlineData(HeatedSplitShot, false, false, 16_000, 4_000, Checkmate)]
+    public void HeatShotWeavesOnlyTheChargeNearestToCap(
+        uint gcd, bool overheated, bool pending, int doubleMs, int mateMs, uint expected)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is GaussRound or Ricochet,
+                state => state with
+                {
+                    CurrentCharges = 2, MaximumCharges = 3,
+                    NextChargeRemainingMs = state.CanonicalId == GaussRound ? doubleMs : mateMs
+                });
+            var shortGcd = gcd == BlazingShot;
+            var duration = shortGcd ? BlazingGcdMs : BaseGcdMs;
+            var shot = Confirmed(1, shortGcd ? MachinistActions.HeatShot : MachinistActions.Split, DummyId, 10_000)
+                with { ActualId = gcd };
+            var frame = SingleTargetFrame(10_600, (int)duration - 600, states, 0, gcdDurationMs: duration) with
+            {
+                ExecutionHistory = new ExecutionHistory(new[] { shot }),
+                JobGauge = new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                {
+                    Machinist = new MachinistGauge { IsOverheated = overheated, OverheatRemainingMs = overheated ? 6_000 : 0 }
+                }
+            };
+            rotation.OnUpdate(frame, 1);
+            var first = rotation.Resolve(frame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, first.Outcome);
+            Assert.Equal(expected, states.Single(s => s.ActionKey == first.Intent.ActionKey).ResolvedId);
+
+            var weave = Confirmed(2, expected == DoubleCheck ? MachinistActions.Gauss : MachinistActions.Ricochet,
+                DummyId, 10_600) with { ActualId = expected };
+            if (pending)
+                weave = weave with { State = ExecutionHistoryState.Submitted, Evidence = ExecutionEvidenceKind.RequestAccepted };
+            // 模拟动画锁采样已清零，但同一 GCD 周期的插槽已被占用。
+            var second = frame with
+            {
+                Header = frame.Header with { SampledAtMs = 10_650 },
+                ExecutionHistory = new ExecutionHistory(new[] { shot, weave }),
+                ActionStates = states.Select(s => s.ResolvedId == expected ? s with { CurrentCharges = 1 } : s).ToArray(),
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    GcdRemainingMs = duration - 650, AllowedWeaves = 2, RemainingWeaveCapacity = 1,
+                    ConfirmedWeaveCount = pending ? 0 : 1, SubmittedWeaveReservations = pending ? 1 : 0,
+                    SubmittedReservations = pending ? 1 : 0
+                }
+            };
+            Assert.True(second.ExecutionWindow.CanSubmitOgcd);
+            rotation.OnUpdate(second, 1);
+            var next = rotation.Resolve(second, ogcdKey, 1);
+            if (shortGcd)
+                Assert.Equal(ResolverOutcome.NoDecision, next.Outcome);
+            else
+            {
+                Assert.Equal(ResolverOutcome.Execute, next.Outcome);
+                Assert.Equal(MachinistActions.Gauss.Key, next.Intent.ActionKey);
+            }
+        });
+    }
+
     // 两侧相继接近满层，首个短复唱只能插一个能力。单侧压力可控时不推迟野火。
     [Theory]
     [InlineData(27_000, 28_000, true)]
@@ -2938,8 +3002,14 @@ public sealed class MachinistCombatRunTests
     {
         var party = BuildMachinistBardParty();
 
+        var schedule = new TimelineSchedule(
+            lengthMs: 240_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [new TimelineBurstWindow(125_000, 145_000, TimelineBurstMode.Allowed)]);
         const long startMs = 122_000; // 距 125_000 团辅窗仅 3 秒。
-        var trace = Run(6_000, enableBurst: true, party: party,
+        var trace = Run(6_000, enableBurst: true, party: party, timeline: schedule,
             prepare: world =>
             {
                 world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = startMs });
@@ -3064,6 +3134,7 @@ public sealed class MachinistCombatRunTests
                 world.PutOnRecast(SplitShot, 1_000);
                 foreach (var action in new[] { Drill, Reassemble, AirAnchor, Wildfire, BarrelStabilizer, GaussRound, Ricochet })
                     world.PutOnRecast(action, 0);
+                world.PutOnRecast(BarrelStabilizer, BurstRecastMs - (42_000 - 4_300));
                 world.PutOnRecast(ChainSaw, ChainSawRecastMs - 42_000);
             },
             onFrame: (world, elapsed) => world.SetEncounter(world.Encounter with { CombatElapsedMs = startMs + elapsed }));
@@ -3077,8 +3148,14 @@ public sealed class MachinistCombatRunTests
     [InlineData(false)]
     public void OvercapQueenWinsBeforePotionAndBarrelInTwoWeaveWindow(bool autoPotion)
     {
-        const long startMs = 124_500; // 距 125_000 团辅仅 500ms（<= 600ms 单插预算），双插窗充裕。
-        var trace = Run(4_000, enableBurst: true, party: BuildMachinistBardParty(), potion: autoPotion,
+        const long startMs = 4_500; // 距 1_000 + 4_000 = 5_000 团辅仅 500ms（<= 600ms 单插预算），双插窗充裕。
+        var schedule = new TimelineSchedule(
+            lengthMs: 240_000,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: [new TimelineBurstWindow(1_000, 25_000, TimelineBurstMode.Allowed)]);
+        var trace = Run(4_000, enableBurst: true, party: BuildMachinistBardParty(), timeline: schedule, potion: autoPotion,
             prepare: world =>
             {
                 var enemy = EnemyEntity(DummyId, new(0, 0, 3));
@@ -3252,11 +3329,15 @@ public sealed class MachinistCombatRunTests
             var canPair = wildfireReady && hyperchargeCooldownMs == 0;
             CombatFrame At(int gcdRemMs)
             {
+                var gcdAtMs = canPair ? 115_400 : 120_000;
+                var nowMs = gcdAtMs - gcdRemMs;
+                var barrelCdMs = Math.Max(0, 125_000 - nowMs - 4_300);
                 var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
-                    id => id is Drill or HotShot or ChainSaw or SplitShot || (wildfireReady && id is Wildfire or Hypercharge or HeatBlast),
+                    id => id is Drill or HotShot or ChainSaw or SplitShot or BarrelStabilizer || (wildfireReady && id is Wildfire or Hypercharge or HeatBlast),
                     state => state.CanonicalId switch
                     {
                         Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = capAfterGcdMs + gcdRemMs },
+                        BarrelStabilizer => state with { IsUsable = barrelCdMs == 0, IsOffCooldown = barrelCdMs == 0, CooldownRemainingMs = barrelCdMs },
                         Hypercharge when hyperchargeCooldownMs > 0 => state with
                         {
                             IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = hyperchargeCooldownMs + gcdRemMs
@@ -3264,8 +3345,7 @@ public sealed class MachinistCombatRunTests
                         HotShot or ChainSaw => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 20_000 },
                         _ => state,
                     });
-                var gcdAtMs = canPair ? 115_400 : 120_000;
-                return SingleTargetFrame(gcdAtMs - gcdRemMs, gcdRemMs, states, HeatCost) with { Party = BuildMachinistBardParty() };
+                return SingleTargetFrame(nowMs, gcdRemMs, states, HeatCost) with { Party = BuildMachinistBardParty() };
             }
 
             var weave = At(900);
@@ -3298,14 +3378,14 @@ public sealed class MachinistCombatRunTests
         return SingleTargetFrame(nowMs, 0, states, 0) with { Party = BuildMachinistBardParty() };
     }
 
-    // 团辅预计 125s 开启，宽泛的时间轴允许窗本身不算团辅。已生效的 25s 易伤不能按 20s 团辅反推为 5s 后开窗。
+    // 时间轴爆发窗自 125s 开启，已生效的 25s 易伤在 115s 直接放行钻头；未易伤时则保留至 125s 爆发窗。
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void ActiveWorldVulnerabilityReleasesDrillBeforeExpectedPartyBuff(bool vulnerable)
     {
         var schedule = new TimelineSchedule(240_000, [], [], [],
-            [new TimelineBurstWindow(110_000, 145_000, TimelineBurstMode.Allowed)]);
+            [new TimelineBurstWindow(125_000, 145_000, TimelineBurstMode.Allowed)]);
         InMachinistRotation((rotation, gcdKey, _) =>
         {
             var frame = SingleChargeDrillFrame(rotation, 115_000) with
@@ -4174,14 +4254,29 @@ public sealed class MachinistCombatRunTests
         scenario.World.PutOnRecast(Wildfire, 0);
         Assert.True(scenario.Publisher.TryPublish(frame =>
         {
+            static CombatFrame WithCooldowns(CombatFrame source, long wildfireCdMs, long barrelCdMs)
+            {
+                var copy = source.ActionStates.ToArray();
+                for (var i = 0; i < copy.Length; i++)
+                {
+                    if (copy[i].CanonicalId == Wildfire)
+                        copy[i] = copy[i] with { IsUsable = wildfireCdMs == 0, IsOffCooldown = wildfireCdMs == 0, CooldownRemainingMs = wildfireCdMs };
+                    else if (copy[i].CanonicalId == BarrelStabilizer)
+                        copy[i] = copy[i] with { IsUsable = barrelCdMs == 0, IsOffCooldown = barrelCdMs == 0, CooldownRemainingMs = barrelCdMs };
+                }
+
+                return source with { ActionStates = copy };
+            }
+
             scenario.Observe(PotionScenario.At(frame, 65_000,
                 new StatusSnapshot(DummyId, WildfireStatus, frame.Player.ObjectId, 10_000, 0)));
-            // 以 65 秒的野火为锚，覆盖本轮 22 秒尾界和下轮提前 2.5 秒的开窗边界。
-            Assert.True(scenario.WouldUsePotionAt(frame, 87_000));
-            Assert.False(scenario.WouldUsePotionAt(frame, 87_001));
-            Assert.False(scenario.WouldUsePotionAt(frame, 125_000));
-            Assert.False(scenario.WouldUsePotionAt(frame, 182_499));
-            Assert.True(scenario.WouldUsePotionAt(frame, 182_500));
+            // 以 65 秒的野火为锚，覆盖本轮 22 秒尾界与后续基于自身真实冷却的 2.5 秒开窗边界。
+            var coolingFrame = WithCooldowns(frame, wildfireCdMs: 60_000, barrelCdMs: 60_000);
+            Assert.True(scenario.WouldUsePotionAt(coolingFrame, 87_000));
+            Assert.False(scenario.WouldUsePotionAt(coolingFrame, 87_001));
+            Assert.False(scenario.WouldUsePotionAt(coolingFrame, 125_000));
+            Assert.False(scenario.WouldUsePotionAt(WithCooldowns(frame, wildfireCdMs: 2_501, barrelCdMs: 2_501), 182_499));
+            Assert.True(scenario.WouldUsePotionAt(WithCooldowns(frame, wildfireCdMs: 2_500, barrelCdMs: 2_500), 182_500));
         }));
     }
 
@@ -4193,13 +4288,28 @@ public sealed class MachinistCombatRunTests
         scenario.World.PutOnRecast(Wildfire, 0);
         Assert.True(scenario.Publisher.TryPublish(frame =>
         {
+            static CombatFrame WithCooldowns(CombatFrame source, long wildfireCdMs, long barrelCdMs)
+            {
+                var copy = source.ActionStates.ToArray();
+                for (var i = 0; i < copy.Length; i++)
+                {
+                    if (copy[i].CanonicalId == Wildfire)
+                        copy[i] = copy[i] with { IsUsable = wildfireCdMs == 0, IsOffCooldown = wildfireCdMs == 0, CooldownRemainingMs = wildfireCdMs };
+                    else if (copy[i].CanonicalId == BarrelStabilizer)
+                        copy[i] = copy[i] with { IsUsable = barrelCdMs == 0, IsOffCooldown = barrelCdMs == 0, CooldownRemainingMs = barrelCdMs };
+                }
+
+                return source with { ActionStates = copy };
+            }
+
             var buff = new StatusSnapshot(frame.Player.ObjectId, BardJobStatusIds.BattleVoice, 1002, 20_000, 0);
             scenario.Observe(PotionScenario.At(frame, 65_000, buff));
-            Assert.False(scenario.WouldUsePotionAt(frame, 125_000));
-            Assert.True(scenario.WouldUsePotionAt(frame, 182_500));
-            // 预测起点已过，实际团辅延迟两秒才出现。
-            Assert.False(scenario.WouldUsePotionAt(frame, 185_100));
-            Assert.True(scenario.WouldUsePotionAt(frame, 187_000, buff));
+            // 零取模与不盲信队友周期漂移：窗外无真实团辅且自身爆发在冷却时不喝药，自身枪管临近（<=5s）或真实团辅落地时立即喝药。
+            var coolingFrame = WithCooldowns(frame, wildfireCdMs: 60_000, barrelCdMs: 60_000);
+            Assert.False(scenario.WouldUsePotionAt(coolingFrame, 125_000));
+            Assert.True(scenario.WouldUsePotionAt(WithCooldowns(frame, wildfireCdMs: 5_000, barrelCdMs: 700), 182_500));
+            Assert.False(scenario.WouldUsePotionAt(coolingFrame, 185_100));
+            Assert.True(scenario.WouldUsePotionAt(coolingFrame, 187_000, buff));
         }));
     }
 

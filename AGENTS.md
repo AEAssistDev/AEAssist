@@ -105,7 +105,7 @@ macOS（社群实测，main 不承诺支持）：Apple Silicon + XIV on Mac 可�
 3. **每帧管线**：实现 `IFrameworkUpdate`，`Priority` 取 `Config/UpdatePriorities.cs`；Core 仅 `App` 订阅 `IFramework.Update`（`AEAS0003`）。
 4. **MemApi 边界**：FFXIVClientStructs 限定在 `Framework/MemApi/`；业务依赖 `Framework/MemApiInterface/` 的 `IMemApiXxx`。
 5. **禁止裸 `await Task`**：`src/AEAssist4/**` 与 `test/AEAssist4.Simulator/**` 设 CA2007 为 Error；Core 公共异步出口返回 `ContextFreeTask`。
-6. **i18n 与中文字面量**：字面量禁含中文（`AEAS0001`）；文案走 `App.Loc("key")`（`Config/loc/{lang}.json`）并附中文注释，ACR `LabelKey`/`TabNameKey` 同此。
+6. **i18n 与中文字面量**：字面量禁含中文（`AEAS0001`）；文案走 `App.Loc("key")`（`Config/loc/{lang}.json`）并附中文注释，ACR `LabelKey`/`TabNameKey` 同此；新增/修改 UI 文案须遵守 `docs/conventions/comments-and-i18n.md`「UI 文案写作规范」并通过 `node tools/check-ui-copy.mjs`。
 7. **文件组织**：一类一文件（紧密相关纯值/枚举/消息可同文件）；顶层类型至少一行中文注释。
 8. **Loader 标识**：`AEAssist4.Loader` 的 `InternalName` 不可改。
 9. **配置与日志**：配置经 `IPluginConfiguration` 持久化（集中于 `src/AEAssist4/Config/`）；文本日志走 `IPluginLog` 与 `CoreLogger`，单场战斗结构化事件走 `CombatLog`（`docs/combat-log-schema-v1.md`）。

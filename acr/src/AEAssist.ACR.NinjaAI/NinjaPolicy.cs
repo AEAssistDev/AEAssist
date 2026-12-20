@@ -46,11 +46,14 @@ internal sealed class NinjaPolicy
         public readonly MotionStateTracker? Motion = motion;
     }
 
-    private static readonly PartyBurstOptions BurstOptions = new(
-        ExpectedBuffStartMs: 8_500,
-        ReactiveBurstEndMs: 24_000,
+    private static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: 8_500,
+        SelfBurstDurationMs: 20_000,
         CarryHorizonMs: 15_000,
-        AllowNullBossInHighEndDuty: true);
+        ExcludePlayerSource: true,
+        AllowNullBossInHighEndDuty: true,
+        TimelineSettleDelayMs: 3_500,
+        MinSettledWindowMs: 15_000);
 
     private static readonly GcdForecastEvaluator<GcdForecastState> GcdForecastEvaluator = EvaluateGcdForecast;
 
@@ -74,9 +77,9 @@ internal sealed class NinjaPolicy
         _gcdForecastMemo.Reset();
     }
 
-    /// <summary>按帧观测战斗状态、相对爆发锚点与倒计时水遁追踪状态。</summary>
+    /// <summary>按帧观测战斗状态、自身爆发节拍与倒计时水遁追踪状态。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null) =>
-        _tracker.Observe(frame, timeline, AttackTarget(frame));
+        _tracker.Observe(frame, AttackTarget(frame));
 
     /// <summary>求值脱战隐遁刷新忍术充能决策。</summary>
     public ResolverResult Pull(ICombatFrame frame, IResolverContext? context = null) =>
@@ -127,6 +130,29 @@ internal sealed class NinjaPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(
+        NinjaPolicy policy,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        MotionStateTracker? motion)
+    {
+        public readonly NinjaPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+        public readonly MotionStateTracker? Motion = motion;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, state.Motion, GcdEvalMode.Execute, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateOgcdCore(frame, state.Context, state.Timeline, state.Motion, candidate, out ruleId);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => NinjaTargeting.CanAim(frame, in candidate, key);
+
     /// <summary>求值当前帧 GCD 动作并输出命中规则标识，同时在规则求值外部提交结印意图。</summary>
     public ResolverResult Gcd(
         ICombatFrame frame,
@@ -140,6 +166,20 @@ internal sealed class NinjaPolicy
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
+        }
+
+        var adviceState = new AdviceEvalState(this, context, timeline, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                25f,
+                in adviceState,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            _tracker.CommitGcdDecision(frame, in suggested, MudraGoal.None);
+            return suggested;
         }
 
         var target = AttackTarget(frame);
@@ -176,12 +216,6 @@ internal sealed class NinjaPolicy
         out string? matchedRuleId,
         MotionStateTracker? motion = null)
     {
-        if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
-        {
-            matchedRuleId = null;
-            return ResolverResult.NoDecision;
-        }
-
         // 结印或天地人（含本地派发/落地过渡期）期间严禁插入任何能力技，否则会立刻打断忍术或结印失败（变兔子）。
         if (IsMudraOrTcjLocked(frame))
         {
@@ -189,7 +223,37 @@ internal sealed class NinjaPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame);
+        var adviceState = new AdviceEvalState(this, context, timeline, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                25f,
+                in adviceState,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateOgcdCore(frame, context, timeline, motion, aimedAt: null, out matchedRuleId);
+    }
+
+    internal ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        MotionStateTracker? motion,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId)
+    {
+        if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true || IsMudraOrTcjLocked(frame))
+        {
+            matchedRuleId = null;
+            return ResolverResult.NoDecision;
+        }
+
+        var target = aimedAt ?? AttackTarget(frame);
         var snapshot = _tracker.CaptureSnapshot();
         var ctx = new NinjaOgcdContext(
             this,
@@ -240,13 +304,14 @@ internal sealed class NinjaPolicy
         out string? matchedRuleId) =>
         state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, state.Motion, mode, out matchedRuleId);
 
-    private ResolverResult EvaluateGcdCore(
+    internal ResolverResult EvaluateGcdCore(
         ICombatFrame frame,
         ICallbackContext? context,
         AcrTimelineView? timeline,
         MotionStateTracker? motion,
         GcdEvalMode mode,
-        out string? matchedRuleId)
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
     {
         if (!TryLevel(frame, out var level))
         {
@@ -254,7 +319,7 @@ internal sealed class NinjaPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame);
+        var target = aimedAt ?? AttackTarget(frame);
         var snapshot = _tracker.CaptureSnapshot();
         var ctx = new NinjaGcdContext(
             this,
@@ -273,7 +338,7 @@ internal sealed class NinjaPolicy
         FrameMemo.GetDungeonPack(ref _trashMemo, frame, in target);
 
     internal long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong? targetObjectId) =>
-        FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId);
+        FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId, excludePlayerSource: true);
 
     internal int GetSelfHitsCached(ICombatFrame frame)
     {
@@ -322,7 +387,7 @@ internal sealed class NinjaPolicy
         || HasTargetDebuff(frame, target, TrickAttackDebuffStatus)
         || HasTargetDebuff(frame, target, DokumoriDebuffStatus);
 
-    internal bool HasOwn120Burst(ICombatFrame frame, EntitySnapshot? target) =>
+    internal static bool HasOwn120Burst(ICombatFrame frame, EntitySnapshot? target) =>
         HasTargetDebuff(frame, target, DokumoriDebuffStatus)
         || HasTargetDebuff(frame, target, MugDebuffStatus);
 
@@ -346,23 +411,27 @@ internal sealed class NinjaPolicy
             : long.MaxValue;
     }
 
-    internal PartyBurstWindow ReadPartyBurst(
+    internal BurstWindowSnapshot ReadBurstWindow(
         ICombatFrame frame,
         EntitySnapshot? target,
         AcrTimelineView? timeline,
         long timelineNowMs,
-        BurstRelativeClock? burstClock = null)
+        in NinjaTrackerSnapshot tracker)
     {
-        var inOwnBurst = HasOwnBurst(frame, target);
-        return PartyBurstWindow.Read(
+        var mugState = FrameQuery.Action(frame, Mug.Key);
+        long? ownCycleCd = mugState is { IsUnlocked: true, CooldownRemainingMs: >= 0 and < long.MaxValue and var cd }
+            ? cd
+            : null;
+        return BurstWindowSnapshot.Read(
             frame,
             target,
             timeline,
             timelineNowMs,
-            inOwnBurst,
+            tracker.BurstCadence,
+            HasOwn120Burst(frame, target),
+            ownCycleCd,
             in BurstOptions,
-            cachedRaidRemainingMs: ReadRaidBuffRemainingCached(frame, target?.ObjectId),
-            burstClock: burstClock);
+            cachedRaidRemainingMs: ReadRaidBuffRemainingCached(frame, target?.ObjectId));
     }
 
     internal static long TimelineNowMs(ICombatFrame frame) =>

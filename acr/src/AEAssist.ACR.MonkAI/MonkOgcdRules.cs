@@ -17,10 +17,10 @@ internal static class MonkOgcdRules
         new("mnk.ogcd.brotherhood", OgcdBrotherhood),
         new("mnk.ogcd.riddle-of-fire", OgcdRiddleOfFire),
         new("mnk.ogcd.potion", OgcdPotion),
-        new("mnk.ogcd.chakra-spender", OgcdChakraSpender),
-        new("mnk.ogcd.riddle-of-wind", OgcdRiddleOfWind),
         new("mnk.ogcd.perfect-balance", OgcdPerfectBalance),
         new("mnk.ogcd.true-north", OgcdTrueNorth),
+        new("mnk.ogcd.chakra-spender", OgcdChakraSpender),
+        new("mnk.ogcd.riddle-of-wind", OgcdRiddleOfWind),
     ];
 
     /// <summary>分层路由求值的静态 oGCD 优先级阶段表。</summary>
@@ -178,19 +178,21 @@ internal static class MonkOgcdRules
         var preBurstLead = 3L * ctx.GcdMs / 2L;
         if (!SettingQuery.ReadBoolOrDefault(ctx.Context, MonkSettings.Potion, false)
             || ctx.HoldLongTrashBurst
-            || !ctx.HasUptime
-            || !ctx.BurstClock.IsWithinBurstWindow(postStartMs: 25_000, preStartMs: preBurstLead))
+            || !ctx.HasUptime)
         {
             return ResolverResult.NoDecision;
         }
 
-        var raid = ctx.ReadRaidWindow();
+        var burst = ctx.BurstClock;
+        if (!burst.IsWithinBurstWindow(postStartMs: 25_000, preStartMs: preBurstLead))
+            return ResolverResult.NoDecision;
+
         var twoMinuteAnchorOk = ctx.Level < BrotherhoodLevel
             || ctx.BrotherhoodActive
             || ctx.BrotherhoodCd <= preBurstLead
             || ctx.BrotherhoodCd >= 95_000
-            || raid.RemainingMs > 0
-            || raid.ExpectedInMs <= preBurstLead;
+            || burst.RemainingMs > 0
+            || burst.ExpectedInMs <= preBurstLead;
         if (!twoMinuteAnchorOk)
             return ResolverResult.NoDecision;
 
@@ -199,7 +201,7 @@ internal static class MonkOgcdRules
             && ctx.AllowBurstWindow
             && ctx.Level >= RiddleOfFireLevel
             && (ctx.RofCd <= preBurstLead || ctx.BrotherhoodCd <= preBurstLead)
-            && (raid.RemainingMs > 0 || raid.ExpectedInMs <= preBurstLead || ctx.BurstClock.UntilNextBurstStartMs <= preBurstLead);
+            && (burst.RemainingMs > 0 || burst.ExpectedInMs <= preBurstLead || burst.UntilNextBurstMs <= preBurstLead);
         if ((burstActive || preBurstReady)
             && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
@@ -298,7 +300,7 @@ internal static class MonkOgcdRules
             || ctx.Gauge.OpoOpoFury > 0
             || ctx.Gauge.RaptorFury > 0
             || ctx.Gauge.CoeurlFury > 0
-            || ctx.BurstClock.HasObservedBurst
+            || ctx.BurstClock.HasOpenedBurst
             || ctx.Tracker.EngagementGcdCount >= 1
             || (ctx.Frame.ExecutionWindow.GcdRemainingMs ?? 0) > 0;
         var preBurstLeadMs = MonkMicroRollout.ComputeOptimalPbPreBurstLeadMs(in mini);
@@ -323,19 +325,18 @@ internal static class MonkOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 7. 可选自动真北（目标非全向且下一发真实 GCD 需要背/侧身位）
+    // 7. 可选自动真北（目标非全向、下一发真实 GCD 需要背/侧身位，且末段插槽玩家仍未站对身位时开启）
     private static ResolverResult OgcdTrueNorth(in MonkOgcdContext ctx)
     {
-        if (SettingQuery.ReadBoolOrDefault(ctx.Context, MonkSettings.AutoTrueNorth, false)
-            && ctx.MeleeReachable
-            && ctx.Target is not { IsOmnidirectional: true }
+        if (ctx.MeleeReachable
+            && ctx.Target is { } target
             && ctx.Level >= TrueNorthLevel
-            && !MonkPolicy.HasStatus(ctx.Frame, TrueNorthStatus)
-            && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, TrueNorth.Key, MonkPolicy.TrueNorthDebounceMs)
-            && ctx.Frame.ExecutionWindow.RemainingWeaveCapacity >= 1
-            && MonkPolicy.Ready(ctx.Frame, TrueNorth)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, in TrueNorth, in target, debounceMs: MonkPolicy.TrueNorthDebounceMs)
             && ctx.Policy.ForecastGcd(ctx.Frame, ctx.Context, GcdEvalMode.ForecastConstrained, out _) is { Outcome: ResolverOutcome.Execute, Intent.Kind: ActionKind.Gcd } nextGcd
-            && MeleePositionalQuery.FromPredictedGcd(ctx.Frame, TrueNorthStatus, in nextGcd) is JobActionPositional.Rear or JobActionPositional.Flank)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in target,
+                MeleePositionalQuery.FromPredictedGcd(ctx.Frame, TrueNorthStatus, in nextGcd)))
         {
             return MonkPolicy.SelfOgcd(TrueNorth);
         }

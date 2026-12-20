@@ -84,6 +84,15 @@ public interface ITimelineWatchBuilder
     /// <summary>附加作者说明文本（用于诊断与 Gantt 视图展示，不影响运行行为）。</summary>
     ITimelineWatchBuilder Note(string text);
 
+    /// <summary>附加双语作者说明文本（中文与英文，用于诊断与 Studio/Gantt 多语言展示，不影响运行行为）。</summary>
+    ITimelineWatchBuilder Note(string zhCn, string en) => Note(zhCn);
+
+    /// <summary>限定本条监听仅在玩家处于指定队内位置之一时触发（可与 <see cref="Note(string)"/> 任意组合）。</summary>
+    ITimelineWatchBuilder ForPositions(params PartyPosition[] positions) => this;
+
+    /// <summary>限定本条监听仅在玩家处于指定队内位置位掩码内时触发。</summary>
+    ITimelineWatchBuilder ForPositions(PartyPositionMask positions) => this;
+
     /// <summary>派发无参命名命令，并可继续链式配置 <see cref="ITimelineCommandConfirmBuilder.Confirm"/>。</summary>
     ITimelineCommandConfirmBuilder UseCommand(string commandName);
 

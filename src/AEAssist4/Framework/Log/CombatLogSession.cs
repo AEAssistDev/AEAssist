@@ -19,6 +19,7 @@ public sealed class CombatLogSession : IDisposable
     private readonly int[] _countsByCategory = new int[9];
 
     private CombatLogWriter? _writer;
+    private LogPeriodicGate _openRetryGate;
     private string? _defaultCoreVersion;
     private volatile bool _isFightActive;
     private volatile string? _activeFilePath;
@@ -100,7 +101,9 @@ public sealed class CombatLogSession : IDisposable
         if (_isFightActive)
             EndFight(CombatEndReason.ScopeChanged);
 
-        Directory.CreateDirectory(CombatsDirectory);
+        // 日志目录不可写时让战斗继续，避免后续每帧都发起文件操作。
+        if (!_openRetryGate.ShouldLog(info.StartedAtMonoMs, 5_000))
+            return;
 
         var utcNow = UtcNow();
         var startedAtUtc = utcNow.ToString("O", CultureInfo.InvariantCulture);
@@ -113,9 +116,19 @@ public sealed class CombatLogSession : IDisposable
         var fightId = Path.GetFileNameWithoutExtension(fileName);
         var filePath = Path.Combine(CombatsDirectory, fileName);
 
-        PruneOldFiles(CombatsDirectory, MaxRetainedFiles - 1, filePath);
+        CombatLogWriter writer;
+        try
+        {
+            writer = new CombatLogWriter(filePath, _clock);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            CoreLogger.Warning($"Cannot start combat log: {ex.Message}");
+            return;
+        }
 
-        var writer = new CombatLogWriter(filePath, _clock);
+        _openRetryGate.Reset();
+        PruneOldFiles(CombatsDirectory, MaxRetainedFiles - 1, filePath);
 
         var hadCombat = info.Trigger == CombatStartTrigger.InCombat || info.CombatElapsedMs.HasValue;
         var hadCountdown = info.Trigger == CombatStartTrigger.Countdown || info.CountdownRemainingMs.HasValue;
@@ -193,6 +206,8 @@ public sealed class CombatLogSession : IDisposable
             startFields.Add(CombatLogField.Bool("proactiveAttack", info.ProactiveAttackEnabled.Value));
         if (!string.IsNullOrWhiteSpace(info.DutyMode))
             startFields.Add(CombatLogField.Str("dutyMode", info.DutyMode));
+        if (!string.IsNullOrWhiteSpace(info.PartyPosition))
+            startFields.Add(CombatLogField.Str("partyPosition", info.PartyPosition));
 
         writer.WriteStartRecord(
             seq: 1,

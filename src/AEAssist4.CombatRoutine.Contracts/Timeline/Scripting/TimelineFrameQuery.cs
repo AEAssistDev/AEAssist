@@ -5,6 +5,14 @@ namespace AEAssist4.CombatRoutine.Contracts;
 /// </summary>
 public static class TimelineFrameQuery
 {
+    /// <summary>检查本地玩家当前生效的队内位置是否等于指定位置（<see cref="PartyPosition.None"/> 恒返回 false）。</summary>
+    public static bool IsPartyPosition(this in CombatFrame frame, PartyPosition position)
+        => position != PartyPosition.None && frame.Player.PartyPosition == position;
+
+    /// <summary>检查本地玩家当前生效的队内位置是否属于指定位掩码（<see cref="PartyPositionMask.All"/> 恒返回 true）。</summary>
+    public static bool IsPartyPositionIn(this in CombatFrame frame, PartyPositionMask mask)
+        => mask.Matches(frame.Player.PartyPosition);
+
     /// <summary>检查本地玩家身上是否存在指定状态（可选最小剩余持续毫秒数）。</summary>
     public static bool HasPlayerStatus(this in CombatFrame frame, uint statusId, long minRemainingMs = 0)
         => HasStatusOnTarget(in frame, frame.Player.ObjectId, statusId, minRemainingMs);

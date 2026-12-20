@@ -26,12 +26,11 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
 
     private static readonly GcdForecastEvaluator<ForecastEvalState> ForecastEvaluator = EvaluateGcdForecast;
 
-    private static readonly PartyBurstOptions BurstOptions = new(
-        ExpectedBuffStartMs: 5_000,
+    private static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: 5_000,
+        SelfBurstDurationMs: 20_000,
         CarryHorizonMs: 35_000,
-        MinSettledWindowMs: 15_000,
-        AllowNullBossInHighEndDuty: true,
-        RequireOwnBurstForPhaseFallback: false);
+        AllowNullBossInHighEndDuty: true);
 
     private readonly AcrTimelineView _timeline = new();
     private readonly ViperTracker _tracker = new();
@@ -51,14 +50,11 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
         _gcdForecastMemo.Reset();
     }
 
-    /// <summary>按帧刷新时间轴视图快照并追踪入战时刻与相对爆发锚点。</summary>
+    /// <summary>按帧刷新时间轴视图快照并追踪入战时刻与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame)
     {
         _timeline.Refresh(timelineSource);
-        var target = TargetQuery.TryAttackTarget(frame, out var attackTarget, out _, RangedReach)
-            ? attackTarget
-            : (EntitySnapshot?)null;
-        _tracker.Observe(frame, _timeline, target);
+        _tracker.Observe(frame);
     }
 
     internal ViperTrackerSnapshot TrackerSnapshot => _tracker.Snapshot;
@@ -80,10 +76,40 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
         return MeleePositionalQuery.FromPredictedGcd(frame, TrueNorthStatus, in predicted);
     }
 
+    private readonly ref struct AdviceEvalState(ViperPolicy policy, ICallbackContext? context)
+    {
+        public readonly ViperPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, GcdEvalMode.Execute, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.PickOgcd(frame, state.Context, candidate, out ruleId);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => ViperTargeting.CanAim(frame, in candidate, key);
+
     /// <summary>求值蝰蛇剑士 GCD 动作并返回命中规则标识。</summary>
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
     {
         _timeline.Refresh(timelineSource);
+        var state = new AdviceEvalState(this, context);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedReach,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
         return EvaluateGcdCore(frame, context, GcdEvalMode.Execute, out matchedRuleId);
     }
 
@@ -91,13 +117,43 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
     {
         _timeline.Refresh(timelineSource);
+        var state = new AdviceEvalState(this, context);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedReach,
+                in state,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return PickOgcd(frame, context, aimedAt: null, out matchedRuleId);
+    }
+
+    internal ResolverResult PickGcd(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        GcdEvalMode mode,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId) =>
+        EvaluateGcdCore(frame, context, mode, out matchedRuleId, aimedAt);
+
+    internal ResolverResult PickOgcd(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId)
+    {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true)
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
         }
 
-        var ctx = CreateContext(frame, context, level, hasGauge: true, gauge, GcdEvalMode.Execute, isOgcd: true);
+        var ctx = CreateContext(frame, context, level, hasGauge: true, gauge, GcdEvalMode.Execute, isOgcd: true, aimedAt);
         return ViperOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
@@ -134,7 +190,8 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
         ICombatFrame frame,
         ICallbackContext? context,
         GcdEvalMode mode,
-        out string? matchedRuleId)
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
     {
         if (!TryLevel(frame, out var level))
         {
@@ -150,7 +207,7 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        var ctx = CreateContext(frame, context, level, hasGauge, gauge, mode, isOgcd: false);
+        var ctx = CreateContext(frame, context, level, hasGauge, gauge, mode, isOgcd: false, aimedAt);
         return ViperGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
@@ -161,9 +218,22 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
         bool hasGauge,
         ViperGauge gauge,
         GcdEvalMode mode,
-        bool isOgcd)
+        bool isOgcd,
+        EntitySnapshot? aimedAt = null)
     {
-        var hasTarget = TargetQuery.TryAttackTarget(frame, out var target, out var native, RangedReach);
+        bool hasTarget;
+        EntitySnapshot target;
+        ulong? native;
+        if (aimedAt is { } explicitTarget)
+        {
+            hasTarget = true;
+            target = explicitTarget;
+            native = null;
+        }
+        else
+        {
+            hasTarget = TargetQuery.TryAttackTarget(frame, out target, out native, RangedReach);
+        }
         return new ViperContext(
             frame,
             context,
@@ -216,23 +286,24 @@ internal sealed class ViperPolicy(ICombatTimeline? timelineSource = null)
     internal DungeonPackMetrics MeasureTrash(ICombatFrame frame, in EntitySnapshot target) =>
         FrameMemo.GetDungeonPack(ref _trashMemo, frame, in target);
 
-    internal PartyBurstWindow ReadPartyBurst(
+    internal BurstWindowSnapshot ReadBurstWindow(
         ICombatFrame frame,
         EntitySnapshot? targetOpt,
-        long effectiveNowMs,
+        long timelineNowMs,
         bool inOwnBurst,
         long gcdLeadMs,
-        BurstRelativeClock? burstClock = null) =>
-        PartyBurstWindow.Read(
+        long? ownMajorCdRemainingMs) =>
+        BurstWindowSnapshot.Read(
             frame,
             targetOpt,
             _timeline,
-            effectiveNowMs,
+            timelineNowMs,
+            _tracker.Snapshot.BurstCadence,
             inOwnBurst,
+            ownMajorCdRemainingMs,
             in BurstOptions,
-            gcdLeadMs,
-            ReadRaidBuffRemaining(frame, targetOpt?.ObjectId),
-            burstClock: burstClock);
+            leadMs: gcdLeadMs,
+            cachedRaidRemainingMs: ReadRaidBuffRemaining(frame, targetOpt?.ObjectId));
 
     internal long ReadRaidBuffRemaining(ICombatFrame frame, ulong? targetObjectId) =>
         FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId);

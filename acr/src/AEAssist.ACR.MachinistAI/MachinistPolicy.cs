@@ -64,6 +64,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
                 aimedAt: candidate,
                 out matchedRuleId);
 
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? matchedRuleId) =>
+            state.Policy.EvaluateOgcdCore(frame, state.Context, candidate, isPreview: false, out matchedRuleId);
+
     private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> CanAimAdvice =
         static (frame, candidate, key) =>
             (frame.Encounter.InCombat == true || candidate.ObjectId == frame.CurrentTarget.ObjectId)
@@ -174,7 +178,52 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     /// <summary>评估当前帧 oGCD 动作并输出命中规则标识。</summary>
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, out string? ruleId)
     {
-        var ctx = MachinistContext.ForOgcd(frame, context, this, _tracker, _timeline);
+        // 过热尾发会立即退热，按本次短 GCD 限制单插，待确认的能力技也占槽。
+        var window = frame.ExecutionWindow;
+        if (window.GcdDurationMs is > 0 and <= MachinistJobFacts.BlazingGcdMs
+            && (window.ConfirmedWeaveCount > 0 || window.SubmittedWeaveReservations > 0))
+        {
+            ruleId = null;
+            return ResolverResult.NoDecision;
+        }
+
+        var fallback = EvaluateOgcdCore(frame, context, aimedAt: null, isPreview: false, out var fallbackRuleId);
+        if (fallback.Outcome == ResolverOutcome.Execute
+            && fallback.Intent.ActionKey == frame.AoeTargeting.ActionKey
+            && !_tracker.IsCountdownCancelled
+            && !ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)
+            && window.CanSubmitOgcd)
+        {
+            var adviceState = new AdviceEvalState(this, context);
+            if (AoeTargetingHelper.TryResolveAdvice(
+                    frame,
+                    MachinistJobFacts.WeaponRangeYalms,
+                    in adviceState,
+                    OgcdAdviceEvaluator,
+                    out var suggested,
+                    out ruleId,
+                    CanAimAdvice))
+            {
+                return suggested;
+            }
+        }
+
+        ruleId = fallbackRuleId;
+        return fallback;
+    }
+
+    /// <summary>无副作用只读预估 oGCD 动作（用于选敌预览）。</summary>
+    internal ResolverResult PreviewOgcd(ICombatFrame frame, ICallbackContext? context = null) =>
+        EvaluateOgcdCore(frame, context, aimedAt: null, isPreview: true, out _);
+
+    private ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        EntitySnapshot? aimedAt,
+        bool isPreview,
+        out string? ruleId)
+    {
+        var ctx = MachinistContext.ForOgcd(frame, context, this, _tracker, _timeline, aimedAt, isPreview);
         var result = MachinistOgcdRules.Evaluate(in ctx, out ruleId);
         if (ruleId == MachinistOgcdRules.WildfireWaitRuleId && result.Outcome == ResolverOutcome.StopLane)
         {
@@ -633,6 +682,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return drainForHeat || TimeToChargeCap(state) <= nearCapMs;
     }
 
+    // 两组充能上限与单层复唱相同，层数多者先满，同层优先下一层剩余冷却更短的一组。
     internal static int CompareCharge(in ActionStateSnapshot a, in ActionStateSnapshot b)
     {
         var charge = (a.CurrentCharges ?? 0).CompareTo(b.CurrentCharges ?? 0);

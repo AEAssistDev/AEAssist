@@ -28,11 +28,14 @@ description: 修改或新增 AEAssist4 宿主界面（浮岛风格）时使用�
 - **存档迁移**：改默认值须升 `OverlayLayoutLimits.SchemaVersion`，并在 `OverlayLayoutReconcile` 中仅迁移仍为旧默认值的字段，配旧存档测试。
 - **双向交互与开关入口**：开/关、显/隐、锁/解、展/收正反双测；窗口经 `HostWindowSwitchboard` 开关控制且默认关闭。
 - **渲染与性能**：共用滑动指示条最后画；滚轮事件只归单层消费；`Draw` 热路径零分配（不 `new`/拼串/建委托，缓存 `Action` 字段）。
-- **双语文案**：使用 `App.Loc("key")` 并附中文注释，同步更新 `src/AEAssist4/Config/loc/zh-cn.json` 与 `en.json`。
+- **双语文案**：使用 `App.Loc("key")` 并附中文注释，同步更新 `src/AEAssist4/Config/loc/zh-cn.json` 与 `en.json`；遵守 `docs/conventions/comments-and-i18n.md`「UI 文案写作规范」。
 
 ### 3. 三段验证
 
 ```powershell
+# 0) UI 文案校验
+node tools/check-ui-copy.mjs
+
 # 1) 宿主测试
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope host -Fast
 

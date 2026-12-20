@@ -436,6 +436,25 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
             Require(session.CombatRoutine.DutyMode == CombatDutyMode.Auto, $"Expected DutyMode=Auto, got {session.CombatRoutine.DutyMode}");
             session.Locate(null, UiWidgetRole.Button, label: App.Loc("combat.duty_mode.auto_high_end"), idContains: "##quick-duty-mode").ExpectVisible();
 
+            // 快捷面板切换队内位置：默认 (D3) -> D4 (临时) -> 跟随职业偏好 (D3)。
+            var initialPosLabel = App.Loc("combat.party_position.default_quick", "D3");
+            session.Locate(null, UiWidgetRole.Button, label: initialPosLabel, idContains: "##quick-party-position").ExpectVisible();
+            session.Locate(null, UiWidgetRole.Button, idContains: "##quick-party-position").Click();
+            session.StepFrame(4);
+            session.Locate(null, UiWidgetRole.Selectable, label: "D4").InPopup().Click();
+            session.StepFrame(3);
+            Require(session.CombatRoutine.PartyPositionOverride == PartyPosition.D4 && session.CombatRoutine.PartyPosition == PartyPosition.D4,
+                $"Expected PartyPositionOverride=D4, got {session.CombatRoutine.PartyPositionOverride} / {session.CombatRoutine.PartyPosition}");
+            session.Locate(null, UiWidgetRole.Button, label: App.Loc("combat.party_position.override_quick", "D4"), idContains: "##quick-party-position").ExpectVisible();
+
+            session.Locate(null, UiWidgetRole.Button, idContains: "##quick-party-position").Click();
+            session.StepFrame(4);
+            session.Locate(null, UiWidgetRole.Selectable, label: App.Loc("combat.party_position.default_option", "D3")).InPopup().Click();
+            session.StepFrame(3);
+            Require(session.CombatRoutine.PartyPositionOverride is null && session.CombatRoutine.PartyPosition == PartyPosition.D3,
+                $"Expected PartyPosition restored to D3 preference, got {session.CombatRoutine.PartyPositionOverride} / {session.CombatRoutine.PartyPosition}");
+            session.Locate(null, UiWidgetRole.Button, label: initialPosLabel, idContains: "##quick-party-position").ExpectVisible();
+
             session.Locate(null, UiWidgetRole.Button, idContains: "##quick-opener").Click();
             session.StepFrame(4);
             session.CaptureFullViewport("20b_quick_opener_options.png", auditLayout: false);
@@ -662,6 +681,12 @@ internal sealed class BardThreePopupsSuite : IUiTestSuite
 
             session.Locate(Popup3Win, UiWidgetRole.SliderFloat, label: App.Loc("combat.hub_pill_height")).SetSlider("30");
             Require(Math.Abs(ui.OverlayLayout.PillHeight - 30f) < 0.5f, $"Expected PillHeight=30, got {ui.OverlayLayout.PillHeight}");
+
+            // 项间距也驱动预览内边距：拉大截图后恢复默认。
+            session.Locate(Popup3Win, UiWidgetRole.SliderFloat, label: App.Loc("combat.hub_item_spacing")).SetSlider("14");
+            Require(Math.Abs(ui.OverlayLayout.ItemSpacing - 14f) < 0.5f, $"Expected ItemSpacing=14, got {ui.OverlayLayout.ItemSpacing}");
+            session.CaptureWindow(Popup3Win, "15b_bard_hub_style_spacing.png");
+            session.Locate(Popup3Win, UiWidgetRole.SliderFloat, label: App.Loc("combat.hub_item_spacing")).SetSlider("10");
 
             // 点击实时预览胶囊
             session.Locate(Popup3Win, UiWidgetRole.PillToggle, idContains: "##hub-preview-pill").Click();

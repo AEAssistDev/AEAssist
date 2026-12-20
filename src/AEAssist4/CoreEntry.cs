@@ -83,8 +83,6 @@ public class CoreEntry : IDisposable
             _windowHost.Add(_mainWindow);
             // 主界面关闭后留下的 AE2Logo 小图标；点击它把主界面恢复回来。
             _windowHost.Add(_mainWindowDock);
-            var positionalSettings = provider.GetRequiredService<MeleePositionalSettingsWindow>();
-            _windowHost.Add(positionalSettings);
 
             // 动态浮层不是静态 Window 子类（窗格数量由运行期数据决定）：各模块经 IUiOverlayRenderer 暴露，
             // CoreEntry 按容器集合统一订阅到 IUiBuilder.Draw，避免核心入口与框架窗口层耦合具体业务模块。
@@ -98,6 +96,7 @@ public class CoreEntry : IDisposable
             // 毛玻璃同理：只有真机的渲染器认"模糊背后画面"这条绘制回调。
             AEAssist4.ImGuiEx.Effects.UiGlass.Supported = _uiFonts is not null;
             var glassConfig = provider.GetService<Configuration>();
+            AEAssist4.ImGuiEx.Primitives.UiWindow.KeepInViewport = glassConfig?.KeepWindowsInScreen ?? true;
             AEAssist4.ImGuiEx.Effects.UiGlass.Enabled = glassConfig?.GlassEffect ?? true;
             AEAssist4.ImGuiEx.Effects.UiGlass.Opacity = glassConfig?.GlassOpacity ?? AEAssist4.ImGuiEx.Effects.UiGlass.WindowSurfaceAlpha;
             AEAssist4.ImGuiEx.Effects.UiGlass.PanelOpacity = glassConfig?.GlassPanelOpacity ?? AEAssist4.ImGuiEx.Effects.UiGlass.PanelSurfaceAlpha;
@@ -105,7 +104,7 @@ public class CoreEntry : IDisposable
             AEAssist4.ImGuiEx.Effects.UiGlass.Blur = glassConfig?.GlassBlur ?? AEAssist4.ImGuiEx.Effects.UiGlass.DefaultBlur;
             _hostWindows = provider.GetService<HostWindowSwitchboard>();
             _hostWindows?.Attach(OpenMainUi, OpenConfigUi, () => _mainWindow?.IsOpen ?? false,
-                () => _mainWindow?.SettingsShowing ?? false, positionalSettings.Open);
+                () => _mainWindow?.SettingsShowing ?? false);
             _uiBuilder.Draw += _windowHost.Draw;
             foreach (var overlayRenderer in _overlayRenderers)
                 _uiBuilder.Draw += overlayRenderer.Draw;

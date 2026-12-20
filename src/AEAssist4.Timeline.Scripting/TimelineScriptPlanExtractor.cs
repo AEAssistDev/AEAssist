@@ -308,7 +308,11 @@ public static class TimelineScriptPlanExtractor
                     recorded.ActionCallback,
                     recorded.PollingCallback,
                     handlerSpan,
-                    handlerEffects));
+                    handlerEffects)
+                {
+                    NoteI18n = recorded.NoteI18n,
+                    AllowedPositions = recorded.AllowedPositions,
+                });
             }
         }
 
@@ -404,6 +408,9 @@ public static class TimelineScriptPlanExtractor
             if (watch.Occurrence < 0)
                 AddError(diagnostics, "TLPL013", $"OnCombatEvent occurrence ({watch.Occurrence}) must be >= 0.", span);
         }
+
+        if (watch.HasInvalidPositionFilter)
+            AddError(diagnostics, "TLPL013", "ForPositions(...) requires at least one valid non-None PartyPosition (MT..D4).", span);
 
         if (watch.ActionKind == TimelineWatchActionKind.Command && watch.ConfirmActionKey is not null)
         {
@@ -965,6 +972,35 @@ public static class TimelineScriptPlanExtractor
         public ITimelineWatchBuilder Note(string text)
         {
             watch.Note = text;
+            watch.NoteI18n = null;
+            return this;
+        }
+
+        public ITimelineWatchBuilder Note(string zhCn, string en)
+        {
+            watch.Note = !string.IsNullOrWhiteSpace(zhCn) ? zhCn : en;
+            watch.NoteI18n = TimelineLocale.CreateBilingualMap(zhCn, en);
+            return this;
+        }
+
+        public ITimelineWatchBuilder ForPositions(params PartyPosition[] positions)
+        {
+            var mask = positions is { Length: > 0 }
+                ? PartyPositionExtensions.Combine(positions)
+                : PartyPositionMask.None;
+            if (mask == PartyPositionMask.None)
+                watch.HasInvalidPositionFilter = true;
+            else
+                watch.AllowedPositions = mask;
+            return this;
+        }
+
+        public ITimelineWatchBuilder ForPositions(PartyPositionMask positions)
+        {
+            if (positions == PartyPositionMask.None)
+                watch.HasInvalidPositionFilter = true;
+            else
+                watch.AllowedPositions = positions;
             return this;
         }
 
@@ -1042,6 +1078,7 @@ public static class TimelineScriptPlanExtractor
         public TimelineWatchKind Kind { get; set; }
         public string PhaseId { get; set; } = string.Empty;
         public string? Note { get; set; }
+        public IReadOnlyDictionary<string, string>? NoteI18n { get; set; }
         public string? RequestedEventId { get; set; }
         public uint? RequestedActionId { get; set; }
         public int? RequestedOccurrence { get; set; }
@@ -1071,5 +1108,7 @@ public static class TimelineScriptPlanExtractor
         public bool HoldBurstPhaseBound { get; set; }
         public TimelineActionCallback? ActionCallback { get; set; }
         public TimelinePollingCallback? PollingCallback { get; set; }
+        public PartyPositionMask AllowedPositions { get; set; } = PartyPositionMask.All;
+        public bool HasInvalidPositionFilter { get; set; }
     }
 }

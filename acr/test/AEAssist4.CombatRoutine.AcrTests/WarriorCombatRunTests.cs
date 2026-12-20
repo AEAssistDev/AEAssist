@@ -207,7 +207,7 @@ public sealed class WarriorCombatRunTests
         world.PutOnRecast(WarriorActions.InnerReleaseId, 0);
         var attempts = RunWithFrames(world, 8000, (scenario, elapsed) =>
         {
-            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 127_000 + elapsed });
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 7_000 + elapsed });
             if (receivesBuff && elapsed == arrival)
                 scenario.SetStatuses([new(player, 2677, player, 40_000, 1), new(player, 141, 23, 15_000, 1)]);
         });
@@ -236,7 +236,7 @@ public sealed class WarriorCombatRunTests
 
         var attempts = RunWithFrames(world, 9000, (scenario, elapsed) =>
         {
-            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 122_000 + elapsed });
+            scenario.SetEncounter(scenario.Encounter with { CombatElapsedMs = 2_000 + elapsed });
             if (hasPartyBuffer && elapsed == arrival)
                 scenario.SetStatuses([tempest, chaos with { RemainingMs = 20_000 - arrival }, new(player, 141, 23, 15_000, 1)]);
         });
@@ -678,7 +678,15 @@ public sealed class WarriorCombatRunTests
             world.Declare(SimulatedActionSpec.Item(itemId, recastMs: 270_000, animationLockMs: 1100));
         }
 
-        var attempts = Run(world, 6500, ("potion", enabled));
+        TimelineSchedule? offWindowTimeline = enabled && configured && !expected
+            ? new TimelineSchedule(
+                lengthMs: 180_000,
+                segments: [],
+                dotBlacklist: [],
+                targets: [],
+                burstWindows: [new TimelineBurstWindow(120_000, 145_000, TimelineBurstMode.Allowed)])
+            : null;
+        var attempts = RunWithTimeline(world, offWindowTimeline, 6500, null, ("potion", enabled));
         if (expected)
         {
             var potion = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
@@ -997,11 +1005,30 @@ public sealed class WarriorCombatRunTests
         {
             if (elapsed == 100)
                 App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
-        });
+        }, ("auto-invuln", true));
         Assert.Single(enabled, a => a.ActualId == 43 && a.TargetObjectId == world.Player.ObjectId);
         Assert.Contains(enabled, a => a.ActualId == 3552);
         Assert.Contains(enabled, a => a.ActualId == 25751);
         Assert.DoesNotContain(enabled, a => a.ActualId == 48);
+
+        // 自动减伤开启但无敌开关关闭：仍交泰然自若/血气，但不交死斗。
+        var mitigationNoInvuln = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", false));
+        Assert.DoesNotContain(mitigationNoInvuln, a => a.ActualId == 43);
+        Assert.Contains(mitigationNoInvuln, a => a.ActualId == 3552);
+        Assert.Contains(mitigationNoInvuln, a => a.ActualId == 25751);
+
+        // 无敌开关开启，但血量被机制压到恰好 1：不自动交死斗。
+        var oneHpWithAutoInvuln = RunWithFrames(World(hp: 1), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", true));
+        Assert.DoesNotContain(oneHpWithAutoInvuln, a => a.ActualId == 43);
+        Assert.Contains(oneHpWithAutoInvuln, a => a.ActualId == 3552);
     }
 
     [Theory]
@@ -1507,6 +1534,18 @@ public sealed class WarriorCombatRunTests
             var held = rotation.Resolve(FrameWith(60, true, true, true), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.NoDecision, held.Outcome);
 
+            // 关闭自动无敌：低血量先用泰然自若/血气，不自动交死斗。
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var withoutAutoInvuln = rotation.Resolve(FrameWith(10, true, true, true), ogcdKey, 1);
+            Assert.NotEqual(WarriorActions.Holmgang.Key, withoutAutoInvuln.Intent.ActionKey);
+
+            // 默认开启：普通低血量恢复死斗兜底。
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+
             var holmgang = rotation.Resolve(FrameWith(10, true, true, true), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, holmgang.Outcome);
             Assert.Equal(WarriorActions.Holmgang.Key, holmgang.Intent.ActionKey);
@@ -1519,6 +1558,12 @@ public sealed class WarriorCombatRunTests
             var bloodwhetting = rotation.Resolve(FrameWith(10, false, false, true, holmgangActive), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, bloodwhetting.Outcome);
             Assert.Equal(WarriorActions.Intuition.Key, bloodwhetting.Intent.ActionKey);
+
+            // 机制把血压到恰好 1：自动无敌被暂缓，但泰然自若等非无敌自保仍可使用。
+            var oneHp = rotation.Resolve(FrameWith(1, true, true, true), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, oneHp.Outcome);
+            Assert.Equal(WarriorActions.Equilibrium.Key, oneHp.Intent.ActionKey);
+            Assert.NotEqual(WarriorActions.Holmgang.Key, oneHp.Intent.ActionKey);
             Assert.False(rotation.Faulted);
             return true;
         });
@@ -1701,16 +1746,24 @@ public sealed class WarriorCombatRunTests
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["hold-onslaught-moving"].Bool);
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
@@ -1721,6 +1774,7 @@ public sealed class WarriorCombatRunTests
         Assert.Contains("potion", result.Item1);
         Assert.DoesNotContain("auto-interrupt", result.Item1);
         Assert.Contains("dungeon-save-burst", result.Item1);
+        Assert.Contains("auto-invuln", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);
@@ -2274,7 +2328,7 @@ public sealed class WarriorCombatRunTests
                 },
                 ActionStates = BuildActionStates(catalog, entry =>
                     entry.CanonicalId is 38 or 52
-                        ? ((byte)0, (byte)1, 30_000L, false)
+                        ? ((byte)0, (byte)1, 14_000L, false)
                         : ((byte)1, (byte)1, 0L, true))
             };
 

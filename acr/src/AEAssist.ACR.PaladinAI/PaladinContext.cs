@@ -17,7 +17,7 @@ internal readonly ref struct PaladinGcdContext
     public PaladinGcdContext(
         PaladinPolicy policy,
         ICombatFrame frame,
-        IResolverContext context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
         byte level,
         bool hasTarget,
@@ -34,7 +34,7 @@ internal readonly ref struct PaladinGcdContext
 
     public PaladinPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public bool HasTarget { get; }
@@ -76,15 +76,7 @@ internal readonly ref struct PaladinGcdContext
 
     public bool BurstTransitionPending => FightOrFlightPending || RequiescatPending;
 
-    public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
-    public BurstRelativeClock BurstClock
-    {
-        get
-        {
-            var raid = Raid;
-            return Policy.ReadBurstClock(Frame, Timeline, TimelineNowMs, raid.RemainingMs, raid.ExpectedInMs);
-        }
-    }
+    public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
 }
 
 /// <summary>
@@ -98,7 +90,7 @@ internal readonly ref struct PaladinOgcdContext
     public PaladinOgcdContext(
         PaladinPolicy policy,
         ICombatFrame frame,
-        IResolverContext context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
         byte level,
         bool hasTarget,
@@ -117,7 +109,7 @@ internal readonly ref struct PaladinOgcdContext
 
     public PaladinPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public bool HasTarget { get; }
@@ -162,15 +154,7 @@ internal readonly ref struct PaladinOgcdContext
 
     public bool BurstTransitionPending => FightOrFlightPending || RequiescatPending;
 
-    public PartyBurstWindow Raid => Policy.ReadPartyBurst(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
-    public BurstRelativeClock BurstClock
-    {
-        get
-        {
-            var raid = Raid;
-            return Policy.ReadBurstClock(Frame, Timeline, TimelineNowMs, raid.RemainingMs, raid.ExpectedInMs);
-        }
-    }
+    public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
     public bool IsSettled => Motion?.IsSettled(Frame, 1_000) ?? (Frame.Player.IsMoving != true);
 
     public DungeonPackMetrics Pack
