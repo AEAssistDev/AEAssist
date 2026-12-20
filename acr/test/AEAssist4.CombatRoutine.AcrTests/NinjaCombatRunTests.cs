@@ -1159,6 +1159,56 @@ public sealed class NinjaCombatRunTests
     }
 
     [Fact]
+    public void AutoTrueNorthChecksPlayerSectorAndLateWeaveWindow()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:ninja-ogcd"];
+        // 风缠 1 层 + 绝风连击：下一发为强甲破点突（侧面身位）。
+        var gauge = new NinjaGauge(20, 1);
+
+        CombatFrame BuildSectorFrame(float enemyFacingRadians, long gcdRemainingMs)
+        {
+            var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+                nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+                entities:
+                [
+                    new EntitySnapshot(
+                        7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, enemyFacingRadians,
+                        false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)
+                ],
+                actionOverride: s => s.ActionKey.Value switch
+                {
+                    "ten" or "mug" or "trick-attack" or "kassatsu" or "ten-chi-jin" or "bunshin" or "assassinate" or "meisui"
+                        => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 },
+                    "true-north" => s with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 30_000, IsUsable = true, IsOffCooldown = true },
+                    _ => s
+                });
+            return frame with
+            {
+                Player = frame.Player with { Combo = new ComboSnapshot(GustSlashId, 20_000) },
+                ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = gcdRemainingMs }
+            };
+        }
+
+        // 玩家位于 (0,0,0)，目标位于 (+2,0,0)：0 -> 侧面；-pi/2 -> 正面。
+        var flankCorrect = BuildSectorFrame(0f, 700);
+        frozen.Update?.Invoke(flankCorrect, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(flankCorrect, resolverCtx).Outcome);
+
+        var frontEarly = BuildSectorFrame(-MathF.PI * 0.5f, 1_500);
+        frozen.Update?.Invoke(frontEarly, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frontEarly, resolverCtx).Outcome);
+
+        var frontLate = BuildSectorFrame(-MathF.PI * 0.5f, 700);
+        frozen.Update?.Invoke(frontLate, lifecycleCtx);
+        var tn = ogcd(frontLate, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, tn.Outcome);
+        Assert.Equal("true-north", tn.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void PredictiveMudraAndTcjUseLocalDispatchAdvanceWithin900msAndClearRabbitImmediately()
     {
         var frozen = LoadFrozenRotation();

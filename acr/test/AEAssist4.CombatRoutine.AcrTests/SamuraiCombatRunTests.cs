@@ -1224,6 +1224,88 @@ public sealed class SamuraiCombatRunTests
     }
 
     [Fact]
+    public void AutoTrueNorthChecksPlayerSectorAndLateWeaveWindow()
+    {
+        var frozen = FreezeSamuraiRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:samurai-ogcd"];
+
+        static ActionStateSnapshot OnlyTrueNorthReady(ActionStateSnapshot state) =>
+            state.CanonicalId is IkishotenId or MeikyoShisuiId or SeneiId or GurenId
+                or ShohaId or ZanshinId or HagakureId or ShintenId or KyutenId
+                ? state with { IsUsable = false }
+                : state;
+
+        CombatFrame BuildSectorFrame(uint comboId, float enemyFacingRadians, long gcdRemainingMs)
+        {
+            var frame = BuildSamuraiFrame(
+                frozen.ActionCatalog,
+                new SamuraiGauge(0, 0, SamuraiSen.None, SamuraiKaeshi.None),
+                isBoss: true,
+                statuses:
+                [
+                    new StatusSnapshot(1, FugetsuStatus, 1, 30_000, 1),
+                    new StatusSnapshot(1, FukaStatus, 1, 30_000, 1)
+                ],
+                actionOverride: OnlyTrueNorthReady);
+            var entities = frame.Entities.ToArray();
+            for (var i = 0; i < entities.Length; i++)
+            {
+                if (entities[i].ObjectId == Enemy)
+                    entities[i] = entities[i] with { FacingRadians = enemyFacingRadians };
+            }
+            return frame with
+            {
+                Entities = entities,
+                Player = frame.Player with { Combo = new ComboSnapshot(comboId, 10_000) },
+                ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = gcdRemainingMs }
+            };
+        }
+
+        // 玩家位于 (0,0,0)，目标位于 (+2.5,0,0)：
+        // 面向 +X (pi/2) -> 玩家在背面；面向 -X (-pi/2) -> 玩家在正面；面向 +Z (0) -> 玩家在侧面。
+        var rearGekko = BuildSectorFrame(JinpuId, MathF.PI * 0.5f, 700);
+        frozen.Update?.Invoke(rearGekko, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(rearGekko, resolverCtx).Outcome);
+
+        var frontGekkoEarly = BuildSectorFrame(JinpuId, -MathF.PI * 0.5f, 1_500);
+        frozen.Update?.Invoke(frontGekkoEarly, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frontGekkoEarly, resolverCtx).Outcome);
+
+        var frontGekkoLate = BuildSectorFrame(JinpuId, -MathF.PI * 0.5f, 700);
+        frozen.Update?.Invoke(frontGekkoLate, lifecycleCtx);
+        var trueNorthCast = ogcd(frontGekkoLate, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, trueNorthCast.Outcome);
+        Assert.Equal("true-north", trueNorthCast.Intent.ActionKey.Value);
+
+        var flankKasha = BuildSectorFrame(ShifuId, 0f, 700);
+        frozen.Update?.Invoke(flankKasha, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(flankKasha, resolverCtx).Outcome);
+
+        // 动态延迟窗口：默认预算(600)+延迟(50)+余量(100)+缓冲(100)=850ms，900ms 暂缓，850ms 开启。
+        var frontGekko900 = BuildSectorFrame(JinpuId, -MathF.PI * 0.5f, 900);
+        frozen.Update?.Invoke(frontGekko900, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frontGekko900, resolverCtx).Outcome);
+
+        var frontGekko850 = BuildSectorFrame(JinpuId, -MathF.PI * 0.5f, 850);
+        frozen.Update?.Invoke(frontGekko850, lifecycleCtx);
+        var tn850 = ogcd(frontGekko850, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, tn850.Outcome);
+        Assert.Equal("true-north", tn850.Intent.ActionKey.Value);
+
+        // 高延迟（150ms）时窗口自动放宽至 950ms，900ms 即可提前触发避免漏插。
+        var frontGekkoHighLatency = frontGekko900 with
+        {
+            ExecutionWindow = frontGekko900.ExecutionWindow with { EstimatedLatencyMs = 150 }
+        };
+        frozen.Update?.Invoke(frontGekkoHighLatency, lifecycleCtx);
+        var tnHighLat = ogcd(frontGekkoHighLatency, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, tnHighLat.Outcome);
+        Assert.Equal("true-north", tnHighLat.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void NullCountdownOutOfCombatDoesNotPullEvenWhenCountdownPullIsEnabled()
     {
         var frozen = FreezeSamuraiRotation();
