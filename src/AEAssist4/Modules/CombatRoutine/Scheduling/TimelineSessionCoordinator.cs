@@ -92,9 +92,6 @@ public sealed class TimelineSessionCoordinator : IDisposable
     internal TimelineSchedule? CurrentSchedule => _activeTimeline?.Schedule;
     internal TimelinePhaseState CurrentPhaseState => _lastObservedPhaseState;
 
-    // 当前队伍位置的读取入口（宿主设置/职业偏好）；为 null 时脚本读到 None。
-    public Func<PartyPosition>? PartyPositionProvider { get; set; }
-
     public string EffectiveTimelinesDirectory =>
         _explicitTimelinesDirectory
         ?? _pathLayout?.TimelinesDirectory
@@ -281,7 +278,6 @@ public sealed class TimelineSessionCoordinator : IDisposable
         var preTickTimelineBurst = _timelineHoldsBurst;
         var preTickScopeBurst = _scopeHoldsBurst;
         var preTickInterrupt = _timelineHoldsInterrupt;
-        scriptHost?.SetPartyPosition(PartyPositionProvider?.Invoke() ?? AEAssist4.CombatRoutine.Contracts.PartyPosition.None);
         timeline.Tick(frame, active.Rotation.FactSource, scriptHost, encounterSensorHost);
         _scopeHoldsBurst = timeline.ScopeHoldsBurst;
         if (timeline.RunGeneration != run || timeline.RunGeneration != _lastObservedRunGeneration)

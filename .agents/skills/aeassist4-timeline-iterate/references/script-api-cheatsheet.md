@@ -45,6 +45,8 @@ public interface ITimelineJobPlan
 public interface ITimelineWatchBuilder
 {
     ITimelineWatchBuilder Note(string text);
+    ITimelineWatchBuilder ForPositions(params PartyPosition[] positions);
+    ITimelineWatchBuilder ForPositions(PartyPositionMask positions);
     ITimelineCommandConfirmBuilder UseCommand(string commandName);
     ITimelineCommandConfirmBuilder UseCommand(string commandName, string argName, TimelineValue argValue);
     ITimelineCommandConfirmBuilder UseCommand(string commandName, params (string Name, TimelineValue Value)[] args);
@@ -99,14 +101,13 @@ public interface ITimelineJobContext
 }
 ```
 
-`PartyPosition` is the host-provided party position marker for the current job (`MT`/`ST`/`H1`/`H2`/`D1`-`D4`, or `None` when unset). The player can change it from the host UI (currently the Home page), including mid-combat; scripts see the new value on the next frame.
-
 Zero-allocation `in CombatFrame` helpers (`TimelineFrameQuery`):
 - `frame.HasPlayerStatus(uint statusId, long minRemainingMs = 0)`
 - `frame.HasPartyStatus(uint statusId, long minRemainingMs = 0)`
 - `frame.HasBossStatus(uint statusId, long minRemainingMs = 0)`
 - `frame.HasTargetableEnemy(uint dataId)`
 - `frame.CountInjuredParty(double ratioThreshold, out double hpSpread)`
+- `frame.IsPartyPosition(PartyPosition position)` / `frame.IsPartyPositionIn(PartyPositionMask mask)` (also `frame.Player.PartyPosition` & `ctx.PartyPosition`)
 
 ---
 

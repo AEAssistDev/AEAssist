@@ -91,7 +91,8 @@ public sealed record JobPlanMechanicWatchProjection(
     [property: JsonPropertyName("sourceSpan")] JobPlanSourceSpan SourceSpan,
     [property: JsonPropertyName("handlerMethodSpan")] JobPlanSourceSpan? HandlerMethodSpan,
     [property: JsonPropertyName("eventNameI18n"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? EventNameI18n = null,
-    [property: JsonPropertyName("noteI18n"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? NoteI18n = null);
+    [property: JsonPropertyName("noteI18n"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? NoteI18n = null,
+    [property: JsonPropertyName("allowedPositions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? AllowedPositions = null);
 
 /// <summary>反应式监听的结构化触发参数（供前端多语言渲染触发摘要）。</summary>
 public sealed record JobPlanReactiveTriggerParams
@@ -165,7 +166,8 @@ public sealed record JobPlanReactiveWatchProjection(
     [property: JsonPropertyName("sourceSpan")] JobPlanSourceSpan SourceSpan,
     [property: JsonPropertyName("handlerMethodSpan")] JobPlanSourceSpan? HandlerMethodSpan,
     [property: JsonPropertyName("noteI18n"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<string, string>? NoteI18n = null,
-    [property: JsonPropertyName("triggerParams"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JobPlanReactiveTriggerParams? TriggerParams = null);
+    [property: JsonPropertyName("triggerParams"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JobPlanReactiveTriggerParams? TriggerParams = null,
+    [property: JsonPropertyName("allowedPositions"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? AllowedPositions = null);
 
 /// <summary>未被任何机制监听覆盖的高危/致死/击退副本事件。</summary>
 public sealed record JobPlanUncoveredEventProjection(
@@ -376,7 +378,8 @@ public static class JobPlanProjector
                     ToSpan(watch.SourceSpan),
                     watch.HandlerMethodSpan is { } hs ? ToSpan(hs) : null,
                     matchedEvent?.NameI18n,
-                    watch.NoteI18n));
+                    watch.NoteI18n,
+                    watch.AllowedPositions == PartyPositionMask.All ? null : watch.AllowedPositions.ToShortCodes()));
             }
             else
             {
@@ -399,7 +402,8 @@ public static class JobPlanProjector
                     ToSpan(watch.SourceSpan),
                     watch.HandlerMethodSpan is { } hs ? ToSpan(hs) : null,
                     watch.NoteI18n,
-                    BuildReactiveTriggerParams(watch)));
+                    BuildReactiveTriggerParams(watch),
+                    watch.AllowedPositions == PartyPositionMask.All ? null : watch.AllowedPositions.ToShortCodes()));
             }
         }
 

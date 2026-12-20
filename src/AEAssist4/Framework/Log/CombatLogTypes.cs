@@ -110,7 +110,8 @@ public sealed record CombatLogStartInfo(
     bool? AutoMitigationEnabled = null,
     bool? AutoInterruptEnabled = null,
     bool? ProactiveAttackEnabled = null,
-    string? DutyMode = null);
+    string? DutyMode = null,
+    string? PartyPosition = null);
 
 // 结构化日志字段值的类型标记。
 public enum CombatLogFieldKind : byte

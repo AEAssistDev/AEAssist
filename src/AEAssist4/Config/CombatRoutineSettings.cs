@@ -67,8 +67,6 @@ public sealed class CombatRoutineSettings
     public bool AutoMitigation { get; set; }
     // 副本战斗模式覆盖：自动识别、强制日常或强制高难。
     public CombatDutyMode DutyMode { get; set; } = CombatDutyMode.Auto;
-    // 每个职业偏好的队伍位置（MT/ST/H1/H2/D1-D4）；缺失或无效时按职业默认位置回退。
-    public Dictionary<JobId, PartyPosition> PartyPositionByJob { get; set; } = new();
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动醒梦。
@@ -102,6 +100,9 @@ public sealed class CombatRoutineSettings
     // 用户为每种主属性选定的爆发药物品 id（0 或缺失表示还没选）。这是全局偏好，与具体 ACR 无关；
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。
     public Dictionary<PotionStat, uint> PotionChoices { get; set; } = new();
+
+    // 用户为各职业配置的默认队内位置偏好（MT..D4）；缺失或 None 时回退到内置默认偏好。
+    public Dictionary<JobId, PartyPosition> JobPartyPositions { get; set; } = new();
 
     // 用户配置的外部 ACR 仓库地址列表（GitHub / Gitee / acr-repo.json 直链）。
     public List<ExternalAcrSourceEntry> ExternalAcrSources { get; set; } = [];
@@ -145,4 +146,19 @@ public sealed class CombatRoutineSettings
     internal bool SetDashSafetySkipped(uint actionId, bool skipped) => skipped
         ? _bossModSkipDashSafetyActionIds.Add(actionId)
         : _bossModSkipDashSafetyActionIds.Remove(actionId);
+
+    internal bool TryGetPreferredPartyPosition(JobId job, out PartyPosition position)
+    {
+        if (JobPartyPositions is { } map
+            && map.TryGetValue(job, out var configured)
+            && Enum.IsDefined(configured)
+            && configured != PartyPosition.None)
+        {
+            position = configured;
+            return true;
+        }
+
+        position = PartyPosition.None;
+        return false;
+    }
 }

@@ -16,8 +16,8 @@ public interface ITimelineJobContext
     /// <summary>当前战斗已流逝毫秒数（不可用时为 0）。</summary>
     long CombatElapsedMs { get; }
 
-    /// <summary>宿主提供的当前队伍位置标记（MT/ST/H1/H2/D1-D4）；未设置时为 <see cref="PartyPosition.None"/>。</summary>
-    PartyPosition PartyPosition => AEAssist4.CombatRoutine.Contracts.PartyPosition.None;
+    /// <summary>当前生效的本地玩家队内位置标记（允许战斗中临时切换，下一帧生效）。</summary>
+    PartyPosition PartyPosition => PartyPosition.None;
 
     /// <summary>读取当前 run 中通过 <c>DeclareFlag</c> 声明的布尔标志值。</summary>
     bool GetFlag(string name);

@@ -66,9 +66,9 @@ public sealed class TimelineScriptHost : IDisposable
     private TimelinePhaseState _currentPhaseState;
     private ITimelineFactSource? _currentFacts;
     private Dictionary<string, TimelineValue>? _externalVariablesMirror;
-    private PartyPosition _currentPartyPosition;
     private long _currentSampledAtMs;
     private long _currentCombatElapsedMs;
+    private PartyPosition _currentPartyPosition;
 
     private double _infoLogTokens = LogMaxTokens;
     private long _lastInfoLogRefillMs = long.MinValue;
@@ -286,12 +286,6 @@ public sealed class TimelineScriptHost : IDisposable
     /// <summary>当前帧上下文实例（仅供受控回调与单元测试只读/写入）。</summary>
     internal ITimelineJobContext Context => _context;
 
-    /// <summary>更新当前帧供时间轴脚本读取的队伍位置标记（无效值按 None 处理）。</summary>
-    public void SetPartyPosition(PartyPosition position)
-        => _currentPartyPosition = Enum.IsDefined(position)
-            ? position
-            : AEAssist4.CombatRoutine.Contracts.PartyPosition.None;
-
     private bool HasActiveBacking =>
         (_compiled is not null && _compiled.Scripts.Count > 0)
         || _directScripts.Length > 0
@@ -323,6 +317,7 @@ public sealed class TimelineScriptHost : IDisposable
             _variablesMirror[_intNames[i]] = TimelineValue.FromInt64(value);
         }
 
+        _currentPartyPosition = PartyPosition.None;
         ClearBufferedOutputs();
     }
 
@@ -338,6 +333,7 @@ public sealed class TimelineScriptHost : IDisposable
         _externalVariablesMirror = variableMirror;
         _currentSampledAtMs = frame.Header.SampledAtMs;
         _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+        _currentPartyPosition = frame.Player.PartyPosition;
         _currentFrameTicks = 0;
         _inFrame = true;
     }
@@ -363,6 +359,7 @@ public sealed class TimelineScriptHost : IDisposable
         {
             _currentSampledAtMs = frame.Header.SampledAtMs;
             _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+            _currentPartyPosition = frame.Player.PartyPosition;
             _currentFrameTicks = 0;
         }
 
@@ -396,6 +393,7 @@ public sealed class TimelineScriptHost : IDisposable
         {
             _currentSampledAtMs = frame.Header.SampledAtMs;
             _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+            _currentPartyPosition = frame.Player.PartyPosition;
             _currentFrameTicks = 0;
         }
 
@@ -462,6 +460,7 @@ public sealed class TimelineScriptHost : IDisposable
             return;
 
         _disposed = true;
+        _currentPartyPosition = PartyPosition.None;
         ClearBufferedOutputs();
         _currentFacts = null;
         _externalVariablesMirror = null;
@@ -536,6 +535,7 @@ public sealed class TimelineScriptHost : IDisposable
             return;
         _tripped = true;
         _tripReason = reason;
+        _currentPartyPosition = PartyPosition.None;
         ClearBufferedOutputs();
         _logWarning($"Timeline script circuit breaker tripped ({reason}); script disabled while declarative timeline continues.");
         if (CombatLog.IsActive)

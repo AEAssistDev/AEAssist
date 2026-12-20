@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework.Localization;
@@ -11,6 +12,7 @@ using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
 using AEAssist4.ImGuiEx.Primitives;
 using Dalamud.Bindings.ImGui;
+using Dalamud.Interface.Utility.Raii;
 
 namespace AEAssist4.Home;
 
@@ -78,11 +80,16 @@ public class HomeModule : IModule
                 MetricGrid.MetricRow(App.Loc("home.job_label"), jobText); // 当前职业：
                 MetricGrid.MetricRow(App.Loc("home.acr_label"), acrText, highlight: _rotationManager.Snapshot.CurrentRotation is not null); // 当前 ACR：
 
-                UiText.Disabled(App.Loc("home.party_position_label")); // 队伍位置：
+                var currentPosition = _combatRoutine.PartyPosition;
+                var currentPositionIsOverride = _combatRoutine.PartyPositionOverride.HasValue;
+                UiText.Disabled(App.Loc("home.party_position_label")); // 队内位置：
                 ImGui.SameLine();
                 using (UiLayout.WithItemWidth(200f))
-                    UiSelect.Combo("##home-party-position", PartyPositionPreferences.Label(_combatRoutine.PartyPosition), DrawPartyPositionOptions);
-                UiTooltip.ForLast(App.Loc("combat.party_position.tip")); // 标记自己在队伍中的站位，时间轴可直接读取，战斗中也能切换。
+                    UiSelect.Combo(
+                        "##home-party-position",
+                        StatusCapsule.PartyPositionQuickLabel(currentPosition, currentPositionIsOverride),
+                        DrawPartyPositionOptions);
+                UiTooltip.ForLast(App.Loc("combat.party_position.tip")); // 指定队内站位（MT..D4），支持战斗中临时切换并下一帧生效；团灭保留，切职业或切图恢复。
 
                 UiLayout.Spacer();
 
@@ -96,12 +103,22 @@ public class HomeModule : IModule
 
     private void DrawPartyPositionOptions()
     {
-        var current = _combatRoutine.PartyPosition;
-        for (var i = 0; i < PartyPositionPreferences.Options.Length; i++)
+        var currentOverride = _combatRoutine.PartyPositionOverride;
+        var currentJob = _client.CurrentJob ?? _combatRoutine.Snapshot?.LastFrame.Player.JobId;
+        var preferred = currentJob is { } job
+            ? _combatRoutine.GetPreferredPartyPosition(job)
+            : _combatRoutine.PartyPosition;
+
+        if (UiSelect.Selectable(StatusCapsule.PartyPositionDefaultOptionLabel(preferred), currentOverride is null))
+            _combatRoutine.PartyPositionOverride = null;
+
+        UiLayout.Divider();
+        for (var i = 0; i < StatusCapsule.AllPartyPositions.Length; i++)
         {
-            var position = PartyPositionPreferences.Options[i];
-            if (UiSelect.Selectable(PartyPositionPreferences.Label(position), position == current))
-                _combatRoutine.PartyPosition = position;
+            var position = StatusCapsule.AllPartyPositions[i];
+            using var id = ImRaii.PushId(i);
+            if (UiSelect.Selectable(position.ToShortCode(), currentOverride == position))
+                _combatRoutine.PartyPositionOverride = position;
         }
     }
 

@@ -206,6 +206,8 @@ public sealed class CombatLogSession : IDisposable
             startFields.Add(CombatLogField.Bool("proactiveAttack", info.ProactiveAttackEnabled.Value));
         if (!string.IsNullOrWhiteSpace(info.DutyMode))
             startFields.Add(CombatLogField.Str("dutyMode", info.DutyMode));
+        if (!string.IsNullOrWhiteSpace(info.PartyPosition))
+            startFields.Add(CombatLogField.Str("partyPosition", info.PartyPosition));
 
         writer.WriteStartRecord(
             seq: 1,

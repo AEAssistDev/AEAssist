@@ -311,6 +311,7 @@ public static class TimelineScriptPlanExtractor
                     handlerEffects)
                 {
                     NoteI18n = recorded.NoteI18n,
+                    AllowedPositions = recorded.AllowedPositions,
                 });
             }
         }
@@ -407,6 +408,9 @@ public static class TimelineScriptPlanExtractor
             if (watch.Occurrence < 0)
                 AddError(diagnostics, "TLPL013", $"OnCombatEvent occurrence ({watch.Occurrence}) must be >= 0.", span);
         }
+
+        if (watch.HasInvalidPositionFilter)
+            AddError(diagnostics, "TLPL013", "ForPositions(...) requires at least one valid non-None PartyPosition (MT..D4).", span);
 
         if (watch.ActionKind == TimelineWatchActionKind.Command && watch.ConfirmActionKey is not null)
         {
@@ -979,6 +983,27 @@ public static class TimelineScriptPlanExtractor
             return this;
         }
 
+        public ITimelineWatchBuilder ForPositions(params PartyPosition[] positions)
+        {
+            var mask = positions is { Length: > 0 }
+                ? PartyPositionExtensions.Combine(positions)
+                : PartyPositionMask.None;
+            if (mask == PartyPositionMask.None)
+                watch.HasInvalidPositionFilter = true;
+            else
+                watch.AllowedPositions = mask;
+            return this;
+        }
+
+        public ITimelineWatchBuilder ForPositions(PartyPositionMask positions)
+        {
+            if (positions == PartyPositionMask.None)
+                watch.HasInvalidPositionFilter = true;
+            else
+                watch.AllowedPositions = positions;
+            return this;
+        }
+
         public ITimelineCommandConfirmBuilder UseCommand(string commandName)
         {
             watch.ActionKind = TimelineWatchActionKind.Command;
@@ -1083,5 +1108,7 @@ public static class TimelineScriptPlanExtractor
         public bool HoldBurstPhaseBound { get; set; }
         public TimelineActionCallback? ActionCallback { get; set; }
         public TimelinePollingCallback? PollingCallback { get; set; }
+        public PartyPositionMask AllowedPositions { get; set; } = PartyPositionMask.All;
+        public bool HasInvalidPositionFilter { get; set; }
     }
 }
