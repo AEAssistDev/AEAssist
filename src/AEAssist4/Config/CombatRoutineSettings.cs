@@ -67,6 +67,8 @@ public sealed class CombatRoutineSettings
     public bool AutoMitigation { get; set; }
     // 副本战斗模式覆盖：自动识别、强制日常或强制高难。
     public CombatDutyMode DutyMode { get; set; } = CombatDutyMode.Auto;
+    // 每个职业偏好的队伍位置（MT/ST/H1/H2/D1-D4）；缺失或无效时按职业默认位置回退。
+    public Dictionary<JobId, PartyPosition> PartyPositionByJob { get; set; } = new();
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动醒梦。

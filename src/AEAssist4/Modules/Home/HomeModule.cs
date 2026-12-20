@@ -78,6 +78,12 @@ public class HomeModule : IModule
                 MetricGrid.MetricRow(App.Loc("home.job_label"), jobText); // 当前职业：
                 MetricGrid.MetricRow(App.Loc("home.acr_label"), acrText, highlight: _rotationManager.Snapshot.CurrentRotation is not null); // 当前 ACR：
 
+                UiText.Disabled(App.Loc("home.party_position_label")); // 队伍位置：
+                ImGui.SameLine();
+                using (UiLayout.WithItemWidth(200f))
+                    UiSelect.Combo("##home-party-position", PartyPositionPreferences.Label(_combatRoutine.PartyPosition), DrawPartyPositionOptions);
+                UiTooltip.ForLast(App.Loc("combat.party_position.tip")); // 标记自己在队伍中的站位，时间轴可直接读取，战斗中也能切换。
+
                 UiLayout.Spacer();
 
                 RotationPanel.DrawControlBar("home-state-bar", _combatRoutine);
@@ -86,6 +92,17 @@ public class HomeModule : IModule
                 DrawPotionIndicator(job);
             },
         }.Draw();
+    }
+
+    private void DrawPartyPositionOptions()
+    {
+        var current = _combatRoutine.PartyPosition;
+        for (var i = 0; i < PartyPositionPreferences.Options.Length; i++)
+        {
+            var position = PartyPositionPreferences.Options[i];
+            if (UiSelect.Selectable(PartyPositionPreferences.Label(position), position == current))
+                _combatRoutine.PartyPosition = position;
+        }
     }
 
     private void DrawPotionIndicator(AEAssist4.CombatRoutine.Contracts.JobId? job)

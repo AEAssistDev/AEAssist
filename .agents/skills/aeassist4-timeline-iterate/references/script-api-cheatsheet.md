@@ -78,6 +78,7 @@ public interface ITimelineJobContext
     TimelinePhaseState PhaseState { get; }
     TimelineSchedule? Schedule { get; }
     long CombatElapsedMs { get; }
+    PartyPosition PartyPosition { get; }
 
     bool GetFlag(string name);
     long GetInt(string name);
@@ -97,6 +98,8 @@ public interface ITimelineJobContext
     void LogWarning(string message);
 }
 ```
+
+`PartyPosition` is the host-provided party position marker for the current job (`MT`/`ST`/`H1`/`H2`/`D1`-`D4`, or `None` when unset). The player can change it from the host UI (currently the Home page), including mid-combat; scripts see the new value on the next frame.
 
 Zero-allocation `in CombatFrame` helpers (`TimelineFrameQuery`):
 - `frame.HasPlayerStatus(uint statusId, long minRemainingMs = 0)`

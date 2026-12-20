@@ -77,7 +77,8 @@ public interface ITimelineJobScript
 
 ### `ITimelineJobContext` 与 `TimelineFrameQuery`
 
-- 回调上下文提供只读帧辅助（`PhaseState`、`Schedule`、`CombatElapsedMs`、`TryGetFact`）与受控读写接口（`GetFlag`/`SetFlag`、`GetInt`/`SetInt`、`InvokeCommand` 3 重载、`ApplyMutation`、`InvokeHotkey`、`HoldBurst`/`ReleaseBurst`、限流 `LogInfo`/`LogWarning`）。
+- 回调上下文提供只读帧辅助（`PhaseState`、`Schedule`、`CombatElapsedMs`、`PartyPosition`、`TryGetFact`）与受控读写接口（`GetFlag`/`SetFlag`、`GetInt`/`SetInt`、`InvokeCommand` 3 重载、`ApplyMutation`、`InvokeHotkey`、`HoldBurst`/`ReleaseBurst`、限流 `LogInfo`/`LogWarning`）。
+- `PartyPosition` 是宿主提供的当前职业队伍位置标记（`MT`/`ST`/`H1`/`H2`/`D1`-`D4`，未设置时为 `None`），在首页按职业修改，战斗中切换后下一帧即对时间轴脚本生效。
 - `TimelineFrameQuery` 提供零分配只读扩展：`HasPlayerStatus`、`HasPartyStatus`、`HasBossStatus`、`HasTargetableEnemy`、`CountInjuredParty`。
 
 ## 可选副本感知脚本契约（`ITimelineEncounterScript`）

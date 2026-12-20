@@ -289,6 +289,7 @@ public sealed record AcrTimelineApiDocument(
         sb.Append("    }\n\n");
         sb.Append("    private static void OnCustomCheck(in CombatFrame frame, ITimelineJobContext context)\n");
         sb.Append("    {\n");
+        sb.Append("        // context.PartyPosition is MT, ST, H1, H2, D1-D4, or None (set by the host).\n");
         if (Facts.Count > 0)
         {
             sb.Append("        if (context.TryGetFact(\"").Append(EscapeCSharpString(Facts[0].Name)).Append("\", out var factVal))\n");

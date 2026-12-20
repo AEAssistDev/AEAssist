@@ -163,6 +163,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             frameworkDispatcher,
             clock,
             pathLayout);
+        _timelineCoordinator.PartyPositionProvider = () => PartyPosition;
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions, data, configuration.DutyActions, _duty),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
@@ -276,6 +277,21 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _configuration.CombatRoutine.DutyMode = normalized;
             _configuration.Save(_pluginInterface);
             CoreLogger.Info($"ACR state: dutyMode={normalized}");
+        }
+    }
+
+    /// <summary>当前职业的队伍位置偏好；设置后立即影响时间轴脚本，战斗中也可切换。</summary>
+    public PartyPosition PartyPosition
+    {
+        get => PartyPositionPreferences.Resolve(_configuration.CombatRoutine, _client.CurrentJob);
+        set
+        {
+            if (_client.CurrentJob is not { } job)
+                return;
+            if (!PartyPositionPreferences.Set(_configuration.CombatRoutine, job, value))
+                return;
+            _configuration.Save(_pluginInterface);
+            CoreLogger.Info($"ACR state: partyPosition={PartyPositionPreferences.Resolve(_configuration.CombatRoutine, job)}");
         }
     }
 

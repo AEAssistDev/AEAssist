@@ -12,7 +12,7 @@
 - `VirtualKeys.cs` — `VirtualKeys`。
 
 直属子目录：
-- `Identity/` — `PackageIdentity`、`CombatRoutineContractVersion`、`CombatRoutinePackageAttribute`、`JobId`、`JobRole`。
+- `Identity/` — `PackageIdentity`、`CombatRoutineContractVersion`、`CombatRoutinePackageAttribute`、`JobId`、`JobRole`、`PartyPosition`。
 - `Callback/` — `ICallbackContext`（`TrySetFact`/`SetFact`）/`IResolverContext`/`INamedCommandContext`/`ICustomUiTabContext`/`IAcrPanelContext`、`ICustomUiTab`、`IAcrStandalonePanel`、`INamedValueSink`、`ResolverCallback`。
 - `CombatFrame/` — `CombatFrame`、`ICombatFrame`（`HoldCasts`、`HasAnyDispellableStatus`）、`FrameQuery`（`CannotHardcast`）、`FrameIndex`、`Availability`、`ActionState`、`BlockedTargets`、`EnemyList`、`ExecutionHistory`、`PriorityRequest`、`Events`（`CombatEventKind` `0..16` 含 `CastFinished`/`Headmarker`/`Tether`/`TetherBroken`/`MapEffect`/`DirectorUpdate`/`PlayActionTimeline`/`EventObjectState`/`EventObjectAnimation`/`NpcYell`，`CombatEvent` 末位可选 `AuxiliaryValue`）、`Encounter`、`HeaderAndSnapshots`（`EntitySnapshot.IsOmnidirectional`）、`TargetMemory`、`TargetSelection`。
 - `CombatFrame/JobGauge/` — `JobGaugeKind`（23 职业，含青魔/驯兽师）、`JobGaugePayload`、22 个非托管 `XxxGauge`。

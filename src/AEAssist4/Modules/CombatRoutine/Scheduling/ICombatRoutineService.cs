@@ -27,6 +27,12 @@ public interface ICombatRoutineService
     bool IsProactiveAttackEnabled { get; set; }
     /// <summary>副本战斗模式覆盖：自动识别、强制日常或强制高难。</summary>
     CombatDutyMode DutyMode { get; set; }
+    /// <summary>当前职业的队伍位置偏好（MT/ST/H1/H2/D1-D4）；写入会落盘并立即供时间轴读取。</summary>
+    PartyPosition PartyPosition
+    {
+        get => AEAssist4.CombatRoutine.Contracts.PartyPosition.None;
+        set { }
+    }
     /// <summary>当前生效的禁咏唱/临时停手状态 id；无停手状态时为 null（供用户面轻量查询，避免构造全量 Snapshot）。</summary>
     uint? NoCastingStatusId => null;
     /// <summary>最近一帧是否处于 PVP 区域（供浮层轻量查询，避免构造全量 Snapshot）。</summary>

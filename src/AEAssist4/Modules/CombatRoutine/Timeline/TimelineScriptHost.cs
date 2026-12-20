@@ -66,6 +66,7 @@ public sealed class TimelineScriptHost : IDisposable
     private TimelinePhaseState _currentPhaseState;
     private ITimelineFactSource? _currentFacts;
     private Dictionary<string, TimelineValue>? _externalVariablesMirror;
+    private PartyPosition _currentPartyPosition;
     private long _currentSampledAtMs;
     private long _currentCombatElapsedMs;
 
@@ -284,6 +285,12 @@ public sealed class TimelineScriptHost : IDisposable
 
     /// <summary>当前帧上下文实例（仅供受控回调与单元测试只读/写入）。</summary>
     internal ITimelineJobContext Context => _context;
+
+    /// <summary>更新当前帧供时间轴脚本读取的队伍位置标记（无效值按 None 处理）。</summary>
+    public void SetPartyPosition(PartyPosition position)
+        => _currentPartyPosition = Enum.IsDefined(position)
+            ? position
+            : AEAssist4.CombatRoutine.Contracts.PartyPosition.None;
 
     private bool HasActiveBacking =>
         (_compiled is not null && _compiled.Scripts.Count > 0)
@@ -609,6 +616,7 @@ public sealed class TimelineScriptHost : IDisposable
         public TimelinePhaseState PhaseState => host._currentPhaseState;
         public TimelineSchedule? Schedule => host._schedule;
         public long CombatElapsedMs => host._currentCombatElapsedMs;
+        public PartyPosition PartyPosition => host._currentPartyPosition;
 
         public bool GetFlag(string name)
         {
