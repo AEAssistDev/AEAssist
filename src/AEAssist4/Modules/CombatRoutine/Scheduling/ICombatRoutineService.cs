@@ -59,8 +59,18 @@ public interface ICombatRoutineService
     IReadOnlyList<TimelineCandidate> TimelineCandidateEntries => [];
     /// <summary>当前生效的时间轴显示名；null 表示这个场景没有可用时间轴。</summary>
     string? ActiveTimelineName => null;
-    /// <summary>临时指定本会话使用哪一份候选（null 或空串 = 回到自动挑第一份）。不落盘，换 rotation 或重载即失效。</summary>
+    /// <summary>当前生效时间轴声明的用户可配策略选项列表。</summary>
+    IReadOnlyList<TimelineOptionDefinition> ActiveTimelineOptions => [];
+    /// <summary>当前生效时间轴的阶段 ID 列表。</summary>
+    IReadOnlyList<string> ActiveTimelinePhaseIds => [];
+    /// <summary>读取当前生效时间轴指定策略选项的值。</summary>
+    string GetTimelineOptionValue(string key) => string.Empty;
+    /// <summary>设置并持久化当前生效时间轴指定策略选项的值。</summary>
+    bool SetTimelineOptionValue(string key, string value) => false;
+    /// <summary>选择当前场景与 ACR 使用的候选时间轴并持久化（null 或空串 = 回到自动挑第一份）。</summary>
     void SelectTimeline(string? candidateName) { }
+    /// <summary>仅限调试模式或模拟器的手动阶段跳转入口。</summary>
+    bool TryDebugJumpToPhase(string phaseId, long entryOffsetMs = 0) => false;
     /// <summary>请求下一帧强制从磁盘重新加载当前场景时间轴。</summary>
     void ReloadTimeline() { }
     /// <summary>当前时间轴运行时状态快照（含加载结果、阶段、脚本状态与复盘事件数）。</summary>

@@ -947,6 +947,10 @@ public static partial class MultiLogPhaseAnalyzer
                     spec.EntityDataId,
                     spec.BnpcNameId,
                     spec.Occurrence ?? 1);
+            case "weather-changed" or "WeatherChanged" or "weatherChanged":
+                return TimelinePhaseTrigger.WeatherChanged(
+                    spec.WeatherId ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'weather-changed' trigger without weatherId."),
+                    spec.Occurrence ?? 1);
             case "variable":
                 return TimelinePhaseTrigger.Variable(
                     spec.VariableName ?? throw new InvalidOperationException($"Phase '{phaseId}' has a 'variable' trigger without variableName."),

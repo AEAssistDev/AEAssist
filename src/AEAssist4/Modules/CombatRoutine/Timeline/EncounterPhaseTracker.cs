@@ -38,6 +38,7 @@ public sealed class EncounterPhaseTracker
     private Dictionary<(ulong TargetObjectId, uint StatusId), uint> _currStatuses = new(InitialEntityCacheCapacity);
     private readonly HashSet<ulong> _statusDiffDedup = new(64);
     private readonly List<string> _voiceLines = new(8);
+    private byte? _lastWeatherId;
 
     /// <summary>当前阶段状态快照。</summary>
     public TimelinePhaseState CurrentState { get; private set; }
@@ -135,6 +136,56 @@ public sealed class EncounterPhaseTracker
             _voiceLines.Add(text);
     }
 
+    /// <summary>仅限调试或模拟器使用的手动阶段跳转；阶段不存在或未装载阶段图时返回 false。</summary>
+    public bool TryJumpToPhase(string phaseId, long nowMs, long entryOffsetMs = 0)
+    {
+        if (_graph is null || _phases.Length == 0 || string.IsNullOrWhiteSpace(phaseId))
+            return false;
+
+        var targetIndex = -1;
+        for (var i = 0; i < _phases.Length; i++)
+        {
+            if (string.Equals(_phases[i].Id, phaseId, StringComparison.Ordinal))
+            {
+                targetIndex = i;
+                break;
+            }
+        }
+        if (targetIndex < 0)
+            return false;
+
+        var fromPhase = (uint)_phaseIndex < (uint)_phases.Length ? _phases[_phaseIndex].Id : null;
+        var clampedOffset = Math.Max(0L, entryOffsetMs);
+        _running = true;
+        _phaseIndex = targetIndex;
+        _phaseStartMs = nowMs;
+        _clockOffsetMs = clampedOffset;
+        _transitionCount++;
+        if ((uint)targetIndex < (uint)_visitedPhases.Length)
+            _visitedPhases[targetIndex] = true;
+        if (_syncFired.Length > 0)
+            Array.Clear(_syncFired);
+        _phases[targetIndex].ClearCounts();
+        _phaseSeenActors.Clear();
+
+        var state = new TimelinePhaseState(_phases[targetIndex].Id, clampedOffset, _transitionCount);
+        CurrentState = state;
+
+        if (CombatLog.IsActive)
+        {
+            CombatLog.Info(
+                CombatLogCategory.Enc,
+                "enc.phase.jump",
+                nameof(EncounterPhaseTracker),
+                null,
+                fromPhase is null ? CombatLog.FieldNull("fromPhase") : CombatLog.Field("fromPhase", fromPhase),
+                CombatLog.Field("toPhase", _phases[targetIndex].Id),
+                CombatLog.Field("entryOffsetMs", clampedOffset),
+                CombatLog.Field("transitionCount", (long)_transitionCount));
+        }
+        return true;
+    }
+
     /// <summary>复位状态机回到初始阶段（脱战或运行时会话切换时调用）。</summary>
     public void Reset()
     {
@@ -164,6 +215,7 @@ public sealed class EncounterPhaseTracker
         _currStatuses.Clear();
         _statusDiffDedup.Clear();
         _voiceLines.Clear();
+        _lastWeatherId = null;
         CurrentState = _phaseIndex >= 0 && _phaseIndex < _phases.Length
             ? new TimelinePhaseState(_phases[_phaseIndex].Id, 0, 0)
             : default;
@@ -401,6 +453,7 @@ public sealed class EncounterPhaseTracker
             case TimelinePhaseTriggerKind.MapEffect:
             case TimelinePhaseTriggerKind.DirectorUpdate:
             case TimelinePhaseTriggerKind.ActionTimeline:
+            case TimelinePhaseTriggerKind.WeatherChanged:
                 return trigger.Occurrence > 1
                     ? _phases[_phaseIndex].Counts[trigger] >= trigger.Occurrence
                     : ObserveCountedTrigger(trigger, in frame) > 0;
@@ -657,7 +710,8 @@ public sealed class EncounterPhaseTracker
         or TimelinePhaseTriggerKind.Tether
         or TimelinePhaseTriggerKind.MapEffect
         or TimelinePhaseTriggerKind.DirectorUpdate
-        or TimelinePhaseTriggerKind.ActionTimeline;
+        or TimelinePhaseTriggerKind.ActionTimeline
+        or TimelinePhaseTriggerKind.WeatherChanged;
 
     private int ObserveCountedTrigger(TimelinePhaseTrigger trigger, in CombatFrame frame) => trigger.Kind switch
     {
@@ -669,6 +723,7 @@ public sealed class EncounterPhaseTracker
         TimelinePhaseTriggerKind.MapEffect => ObserveMapEffect(trigger, in frame),
         TimelinePhaseTriggerKind.DirectorUpdate => ObserveDirectorUpdate(trigger, in frame),
         TimelinePhaseTriggerKind.ActionTimeline => ObserveActionTimeline(trigger, in frame),
+        TimelinePhaseTriggerKind.WeatherChanged => ObserveWeatherChanged(trigger, in frame),
         _ => 0,
     };
 
@@ -847,6 +902,19 @@ public sealed class EncounterPhaseTracker
         return observed;
     }
 
+    private int ObserveWeatherChanged(TimelinePhaseTrigger trigger, in CombatFrame frame)
+    {
+        if (trigger.WeatherId is not { } expectedWeather || expectedWeather == 0)
+            return 0;
+        if (frame.Encounter.WeatherId is not { } currentWeather || currentWeather == 0)
+            return 0;
+        return _lastWeatherId is { } prevWeather
+            && prevWeather != currentWeather
+            && currentWeather == expectedWeather
+            ? 1
+            : 0;
+    }
+
     private static bool MatchesEntityFilter(
         in EntitySnapshot entity,
         uint? entityDataId,
@@ -894,6 +962,8 @@ public sealed class EncounterPhaseTracker
         }
 
         (_prevStatuses, _currStatuses) = (_currStatuses, _prevStatuses);
+        if (frame.Encounter.WeatherId is { } weatherId)
+            _lastWeatherId = weatherId;
         _voiceLines.Clear();
     }
 

@@ -71,6 +71,7 @@ Allowed properties per phase:
 - `map-effect`: `{ "kind": "map-effect", "index": <byte>, "state": <uint>, "occurrence"?: <1..64> }`
 - `director-update`: `{ "kind": "director-update", "updateId": <uint>0, "param1"?: <uint>, "occurrence"?: <1..64> }`
 - `action-timeline`: `{ "kind": "action-timeline", "timelineId": <ushort>0, "entityDataId"?: <uint>, "bnpcNameId"?: <uint>, "occurrence"?: <1..64> }`
+- `weather-changed`: `{ "kind": "weather-changed", "weatherId": <byte>0, "occurrence"?: <1..64> }` (reads `EncounterSnapshot.WeatherId` from memory, fires on edge transition to `weatherId`; aliases `weatherChanged` / `WeatherChanged` accepted; useful for arena/skybox phase transitions or alongside boss casts/untargetable fallbacks)
 - `variable`: `{ "kind": "variable", "variableName": "<string>", "variableValue"?: <scalar|null> }`
 - `any` / `all`: `{ "kind": "any"|"all", "children"|"triggers": [ <Trigger>, ... ] }` (non-empty array)
 

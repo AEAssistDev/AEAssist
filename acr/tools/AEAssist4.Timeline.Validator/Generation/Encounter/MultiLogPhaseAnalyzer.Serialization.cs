@@ -399,6 +399,13 @@ public static partial class MultiLogPhaseAnalyzer
                 if (trigger.Occurrence > 1)
                     writer.WriteNumber("occurrence", trigger.Occurrence);
                 break;
+            case TimelinePhaseTriggerKind.WeatherChanged:
+                writer.WriteString("kind", "weather-changed");
+                if (trigger.WeatherId is { } weatherId)
+                    writer.WriteNumber("weatherId", weatherId);
+                if (trigger.Occurrence > 1)
+                    writer.WriteNumber("occurrence", trigger.Occurrence);
+                break;
             case TimelinePhaseTriggerKind.Variable:
                 writer.WriteString("kind", "variable");
                 writer.WriteString("variableName", trigger.VariableName);

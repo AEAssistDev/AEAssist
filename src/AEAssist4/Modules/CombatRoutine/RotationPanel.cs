@@ -54,6 +54,9 @@ internal sealed partial class RotationPanel
     private readonly IClock? _clock;
     private readonly RuntimePathLayout? _pathLayout;
     private UiToastState _recapCopyToast;
+    private IReadOnlyList<TimelineOptionDefinition>? _cachedTimelineOptions;
+    private string[] _cachedOptionControlIds = [];
+    private string[][] _cachedOptionItemIds = [];
     private string _reloadFolderName;
     private string? _studioLaunchError;
     private readonly Action _drawDutyModeOptions;
@@ -511,6 +514,8 @@ internal sealed partial class RotationPanel
             });
         }
 
+        DrawTimelineOptions();
+
         if (ScaledButton.Draw(App.Loc("combat.timeline_reload"))) // 重载时间轴
             _combatRoutine.ReloadTimeline();
 
@@ -545,6 +550,98 @@ internal sealed partial class RotationPanel
 
         if (status.ScriptState == TimelineScriptRuntimeState.Tripped)
             UiBanner.Error(App.Loc("combat.timeline_script_tripped", status.ScriptTripReason ?? string.Empty)); // 时间轴脚本已熔断：{0}
+    }
+
+    private void DrawTimelineOptions()
+    {
+        var options = _combatRoutine.ActiveTimelineOptions;
+        if (options.Count == 0)
+            return;
+
+        EnsureTimelineOptionLabelCache(options);
+        UiLayout.Spacer();
+        UiText.Disabled(App.Loc("combat.timeline_options_header")); // 策略选项
+
+        var accent = UiColors.Accent();
+        for (var i = 0; i < options.Count; i++)
+        {
+            var option = options[i];
+            var currentValue = _combatRoutine.GetTimelineOptionValue(option.Key);
+            if (string.IsNullOrEmpty(currentValue))
+                currentValue = option.DefaultValue;
+
+            if (IsBooleanTimelineOption(option))
+            {
+                var isOn = string.Equals(currentValue, "true", StringComparison.Ordinal);
+                if (IslandSwitch.Draw(_cachedOptionControlIds[i], option.Label, isOn, accent))
+                    _combatRoutine.SetTimelineOptionValue(option.Key, isOn ? "false" : "true");
+                if (!string.IsNullOrWhiteSpace(option.Description))
+                    UiTooltip.ForLast(option.Description);
+                UiLayout.SameLine(() =>
+                {
+                    UiText.Label(option.Label);
+                    if (!string.IsNullOrWhiteSpace(option.Description))
+                        UiTooltip.ForLast(option.Description);
+                });
+            }
+            else
+            {
+                var optionIndex = i;
+                var preview = currentValue;
+                UiLayout.Width(200f, () =>
+                {
+                    UiSelect.Combo(_cachedOptionControlIds[optionIndex], preview, () =>
+                    {
+                        var allowed = option.AllowedValues;
+                        var itemIds = _cachedOptionItemIds[optionIndex];
+                        for (var j = 0; j < allowed.Count; j++)
+                        {
+                            var val = allowed[j];
+                            var selected = string.Equals(val, preview, StringComparison.Ordinal);
+                            if (UiSelect.Selectable(itemIds[j], selected))
+                                _combatRoutine.SetTimelineOptionValue(option.Key, val);
+                        }
+                    });
+                });
+                if (!string.IsNullOrWhiteSpace(option.Description))
+                    UiTooltip.ForLast(option.Description);
+            }
+        }
+        UiLayout.Spacer();
+    }
+
+    private void EnsureTimelineOptionLabelCache(IReadOnlyList<TimelineOptionDefinition> options)
+    {
+        if (ReferenceEquals(_cachedTimelineOptions, options))
+            return;
+
+        _cachedTimelineOptions = options;
+        var count = options.Count;
+        var controlIds = new string[count];
+        var itemIds = new string[count][];
+        for (var i = 0; i < count; i++)
+        {
+            var opt = options[i];
+            controlIds[i] = IsBooleanTimelineOption(opt)
+                ? $"##timeline-opt-sw-{opt.Key}"
+                : $"{opt.Label}##timeline-opt-{opt.Key}";
+            var allowed = opt.AllowedValues;
+            var items = new string[allowed.Count];
+            for (var j = 0; j < allowed.Count; j++)
+                items[j] = $"{allowed[j]}##timeline-opt-{opt.Key}-{allowed[j]}";
+            itemIds[i] = items;
+        }
+        _cachedOptionControlIds = controlIds;
+        _cachedOptionItemIds = itemIds;
+    }
+
+    internal static bool IsBooleanTimelineOption(TimelineOptionDefinition option)
+    {
+        var allowed = option.AllowedValues;
+        if (allowed.Count != 2)
+            return false;
+        return (string.Equals(allowed[0], "true", StringComparison.Ordinal) && string.Equals(allowed[1], "false", StringComparison.Ordinal))
+            || (string.Equals(allowed[0], "false", StringComparison.Ordinal) && string.Equals(allowed[1], "true", StringComparison.Ordinal));
     }
 
     private static void DrawTimelineScriptBadge(TimelineScriptRuntimeState state)

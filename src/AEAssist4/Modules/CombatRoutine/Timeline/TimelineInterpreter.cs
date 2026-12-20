@@ -29,6 +29,8 @@ public sealed class TimelineInterpreter(
     private string?[] _prebuiltNodeIds = [];
     private Dictionary<string, int[]> _phaseWatchBuckets = new(StringComparer.Ordinal);
     private int[] _wildcardWatchIndices = [];
+    private int[] _countdownWatchIndices = [];
+    private int[] _pullInitWatchIndices = [];
 
     private Dictionary<string, TimelineBurstWindow[]> _phaseBurstSpans = new(StringComparer.Ordinal);
     private TimelineBurstWindow[] _wildcardBurstSpans = [];
@@ -45,6 +47,10 @@ public sealed class TimelineInterpreter(
     private bool[] _watchPrevConditionMet = [];
     private int[] _watchMatchCountThisVisit = [];
     private bool[] _watchPollingActive = [];
+    private bool[] _watchRetryFireLogged = [];
+    private long[] _watchRetryArmedNowMs = [];
+    private long[] _watchRetryArmedWatermark = [];
+    private int[] _watchRetryArmedTransitionCount = [];
 
     // 副本机制感知器与阶段分桶（Publish 时一次性构造，稳态 Tick 只读数组下标）。
     private TimelineCompiledEncounterSensor[] _encounterSensors = [];
@@ -69,10 +75,13 @@ public sealed class TimelineInterpreter(
     // 派发缓冲：按 _actionCapacity 预分配，计数消费。
     private TimelineTriggerAction[] _dispatched = [];
     private string?[] _dispatchedNodeIds = [];
+    private int[] _dispatchedWatchIndices = [];
     private int _dispatchedCount;
 
     // 声明标志/整数镜像（供 RotationFactStore.TryGet、EncounterPhaseTracker 与诊断读取）。
     private readonly Dictionary<string, TimelineValue> _variableValues = new(StringComparer.Ordinal);
+
+    private const long CountdownRestartJumpThresholdMs = 1_000;
 
     private PackageSessionKey _ownerSessionKey;
     private bool _paused;
@@ -84,6 +93,7 @@ public sealed class TimelineInterpreter(
     private int _lastObservedTransitionCount;
     private ulong _lastRuntimeSessionId;
     private long _runGeneration;
+    private long? _lastCountdownRemainingMs;
 
     // 动态 HoldBurst 租约状态。
     private bool _dynamicHoldActive;
@@ -96,8 +106,39 @@ public sealed class TimelineInterpreter(
     /// <summary>当前阶段状态机快照。</summary>
     public TimelinePhaseState PhaseState => _phaseTracker.CurrentState;
 
+    /// <summary>本帧是否发生了真实的阶段切换（不含首次进战进入初始阶段）。</summary>
+    public bool PhaseTransitionedThisTick { get; private set; }
+
     /// <summary>向内部阶段追踪器投递台词文本线索，供 <see cref="TimelinePhaseTriggerKind.VoiceLine"/> 匹配。</summary>
     public void NotifyVoiceLine(string text) => _phaseTracker.NotifyVoiceLine(text);
+
+    /// <summary>仅限调试或模拟器使用的手动阶段跳转，同时复位目标阶段监听状态并结算阶段绑定租约。</summary>
+    public bool TryDebugJumpToPhase(string phaseId, long nowMs, long entryOffsetMs = 0)
+    {
+        if (!_hasPublication || !_hasPhaseGraph)
+            return false;
+
+        var exitedPhaseId = _lastEffectivePhaseId;
+        if (!_phaseTracker.TryJumpToPhase(phaseId, nowMs, entryOffsetMs))
+            return false;
+
+        var phaseState = _phaseTracker.CurrentState;
+        if (_hadCombatPhaseEntry && exitedPhaseId is not null)
+            EmitPhaseExitWatchExpirations(exitedPhaseId);
+
+        _running = true;
+        _combatStarted = true;
+        _hadCombatPhaseEntry = true;
+        _lastEffectivePhaseId = phaseState.PhaseId;
+        _lastObservedTransitionCount = phaseState.TransitionCount;
+        PhaseTransitionedThisTick = true;
+
+        var effectivePhaseId = phaseState.PhaseId ?? string.Empty;
+        ResetPhaseVisitState(effectivePhaseId, resetWildcardPrevCondition: false);
+        ResetEncounterSensorVisitState(effectivePhaseId, resetWildcardPrevCondition: false);
+        UpdateDynamicHoldLease(nowMs, phaseState.TransitionCount);
+        return true;
+    }
 
     /// <summary>当前 run 的标志与整数只读镜像视图（供 <see cref="RotationFactStore"/> 与诊断读取）。</summary>
     public IReadOnlyDictionary<string, TimelineValue> Variables => _variableValues;
@@ -193,6 +234,8 @@ public sealed class TimelineInterpreter(
             _prebuiltNodeIds = [];
             _phaseWatchBuckets = new Dictionary<string, int[]>(StringComparer.Ordinal);
             _wildcardWatchIndices = [];
+            _countdownWatchIndices = [];
+            _pullInitWatchIndices = [];
             _phaseBurstSpans = new Dictionary<string, TimelineBurstWindow[]>(StringComparer.Ordinal);
             _wildcardBurstSpans = [];
             _scheduleBurstSpans = emptyScheduleBurstSpans;
@@ -205,6 +248,10 @@ public sealed class TimelineInterpreter(
             _watchPrevConditionMet = [];
             _watchMatchCountThisVisit = [];
             _watchPollingActive = [];
+            _watchRetryFireLogged = [];
+            _watchRetryArmedNowMs = [];
+            _watchRetryArmedWatermark = [];
+            _watchRetryArmedTransitionCount = [];
             _encounterSensors = compiledSensors;
             _phaseEncounterSensorBuckets = phaseSensorBuckets;
             _wildcardEncounterSensorIndices = wildcardSensors;
@@ -216,6 +263,7 @@ public sealed class TimelineInterpreter(
             _sensorMatchCountThisVisit = compiledSensors.Length > 0 ? new int[compiledSensors.Length] : [];
             _dispatched = new TimelineTriggerAction[_actionCapacity];
             _dispatchedNodeIds = new string?[_actionCapacity];
+            _dispatchedWatchIndices = new int[_actionCapacity];
             _ownerSessionKey = currentSessionKey;
             _phaseTracker.SetGraph(schedule?.PhaseGraph);
             ResetRun("publish");
@@ -261,7 +309,12 @@ public sealed class TimelineInterpreter(
             prebuiltNodeIds[i] = BuildWatchId(w);
         }
 
-        var phaseWatchBuckets = BuildPhaseIndexBuckets(compiledWatches, static w => w.PhaseId, schedule?.PhaseGraph, out var wildcardWatches);
+        var phaseWatchBuckets = BuildJobWatchBuckets(
+            compiledWatches,
+            schedule?.PhaseGraph,
+            out var wildcardWatches,
+            out var countdownWatches,
+            out var pullInitWatches);
         var hasPhaseBursts = jobPlan.PhaseBurstWindows.Count > 0;
         TimelineBurstWindow[] wildcardBurstSpans;
         Dictionary<string, TimelineBurstWindow[]> phaseBurstSpans;
@@ -290,6 +343,8 @@ public sealed class TimelineInterpreter(
         _prebuiltNodeIds = prebuiltNodeIds;
         _phaseWatchBuckets = phaseWatchBuckets;
         _wildcardWatchIndices = wildcardWatches;
+        _countdownWatchIndices = countdownWatches;
+        _pullInitWatchIndices = pullInitWatches;
         _phaseBurstSpans = phaseBurstSpans;
         _wildcardBurstSpans = wildcardBurstSpans;
         _scheduleBurstSpans = scheduleBurstSpans;
@@ -302,6 +357,10 @@ public sealed class TimelineInterpreter(
         _watchPrevConditionMet = new bool[compiledWatches.Length];
         _watchMatchCountThisVisit = new int[compiledWatches.Length];
         _watchPollingActive = new bool[compiledWatches.Length];
+        _watchRetryFireLogged = new bool[compiledWatches.Length];
+        _watchRetryArmedNowMs = new long[compiledWatches.Length];
+        _watchRetryArmedWatermark = new long[compiledWatches.Length];
+        _watchRetryArmedTransitionCount = new int[compiledWatches.Length];
         _encounterSensors = compiledSensors;
         _phaseEncounterSensorBuckets = phaseSensorBuckets;
         _wildcardEncounterSensorIndices = wildcardSensors;
@@ -313,6 +372,7 @@ public sealed class TimelineInterpreter(
         _sensorMatchCountThisVisit = compiledSensors.Length > 0 ? new int[compiledSensors.Length] : [];
         _dispatched = new TimelineTriggerAction[_actionCapacity];
         _dispatchedNodeIds = new string?[_actionCapacity];
+        _dispatchedWatchIndices = new int[_actionCapacity];
         _ownerSessionKey = currentSessionKey;
         _phaseTracker.SetGraph(schedule?.PhaseGraph);
         ResetRun("publish");
@@ -329,6 +389,8 @@ public sealed class TimelineInterpreter(
         _prebuiltNodeIds = [];
         _phaseWatchBuckets = new Dictionary<string, int[]>(StringComparer.Ordinal);
         _wildcardWatchIndices = [];
+        _countdownWatchIndices = [];
+        _pullInitWatchIndices = [];
         _phaseBurstSpans = new Dictionary<string, TimelineBurstWindow[]>(StringComparer.Ordinal);
         _wildcardBurstSpans = [];
         _scheduleBurstSpans = [];
@@ -341,6 +403,10 @@ public sealed class TimelineInterpreter(
         _watchPrevConditionMet = [];
         _watchMatchCountThisVisit = [];
         _watchPollingActive = [];
+        _watchRetryFireLogged = [];
+        _watchRetryArmedNowMs = [];
+        _watchRetryArmedWatermark = [];
+        _watchRetryArmedTransitionCount = [];
         _encounterSensors = [];
         _phaseEncounterSensorBuckets = new Dictionary<string, int[]>(StringComparer.Ordinal);
         _wildcardEncounterSensorIndices = [];
@@ -352,6 +418,7 @@ public sealed class TimelineInterpreter(
         _sensorMatchCountThisVisit = [];
         _dispatched = [];
         _dispatchedNodeIds = [];
+        _dispatchedWatchIndices = [];
         _ownerSessionKey = default;
         _phaseTracker.SetGraph(null);
         ResetRun("clear");
@@ -369,6 +436,7 @@ public sealed class TimelineInterpreter(
         TimelineScriptHost? scriptHost = null,
         EncounterSensorHost? encounterSensorHost = null)
     {
+        PhaseTransitionedThisTick = false;
         if (!_hasPublication)
             return;
 
@@ -403,7 +471,48 @@ public sealed class TimelineInterpreter(
             _combatStartMs = nowMs;
         }
 
-        if (inCombat)
+        if (!inCombat)
+        {
+            // 倒计时前导阶段：仅评估 OnPullInit 与 OnCountdown，绝不推进 EncounterPhaseTracker 战斗时钟。
+            if (frame.Encounter.CountdownRemainingMs is >= 0 and var countdownMs)
+            {
+                if (_lastCountdownRemainingMs is { } prevCountdown
+                    && countdownMs > prevCountdown + CountdownRestartJumpThresholdMs)
+                {
+                    ResetCountdownVisitState();
+                }
+                _lastCountdownRemainingMs = countdownMs;
+
+                var prePullPhaseState = _phaseTracker.CurrentState;
+                UpdateDynamicHoldLease(nowMs, prePullPhaseState.TransitionCount);
+                UpdatePendingConfirmations(in frame, nowMs, prePullPhaseState.TransitionCount);
+
+                scriptHost?.BeginFrame(in frame, prePullPhaseState, facts, _variableValues);
+
+                for (var i = 0; i < _pullInitWatchIndices.Length; i++)
+                    EvaluatePullInitWatch(_pullInitWatchIndices[i], in frame, nowMs, prePullPhaseState.TransitionCount, scriptHost);
+
+                for (var i = 0; i < _countdownWatchIndices.Length; i++)
+                    EvaluateCountdownWatch(_countdownWatchIndices[i], countdownMs, in frame, nowMs, prePullPhaseState.TransitionCount, scriptHost);
+
+                if (scriptHost is not null && scriptHost.TryConsumePendingBurstHold(out var preHold, out var preMaxMs, out var prePhaseBound))
+                {
+                    if (preHold)
+                        ArmDynamicHold(nowMs, preMaxMs, prePhaseBound, prePullPhaseState.TransitionCount);
+                    else
+                        _dynamicHoldActive = false;
+                }
+
+                scriptHost?.EndFrame();
+            }
+
+            BurstState = TimelineBurstState.Empty;
+            ScopeHoldsBurst = _dynamicHoldActive;
+            return;
+        }
+
+        _lastCountdownRemainingMs = null;
+
         {
             var prePhaseState = _phaseTracker.CurrentState;
             encounterSensorHost?.BeginFrame(in frame, prePhaseState, _variableValues);
@@ -424,18 +533,21 @@ public sealed class TimelineInterpreter(
         var effectivePhaseId = _hasPhaseGraph ? (phaseState.PhaseId ?? string.Empty) : "global";
         var phaseElapsedMs = _hasPhaseGraph
             ? phaseState.PhaseElapsedMs
-            : (inCombat ? Math.Max(0L, nowMs - _combatStartMs) : 0L);
+            : Math.Max(0L, nowMs - _combatStartMs);
 
         // 1. 阶段进入 / 重入切换时复位当前阶段监听项与感知器的单次访问状态，并触发 OnPhaseEnter 感知器。
-        if (inCombat)
         {
             var phaseEntered = !_hadCombatPhaseEntry
                 || (_hasPhaseGraph && phaseState.TransitionCount != _lastObservedTransitionCount);
             if (phaseEntered)
             {
                 var isInitialCombatEntry = !_hadCombatPhaseEntry;
-                if (!isInitialCombatEntry && _lastEffectivePhaseId is { } exitedPhaseId)
-                    EmitPhaseExitWatchExpirations(exitedPhaseId);
+                if (!isInitialCombatEntry)
+                {
+                    PhaseTransitionedThisTick = true;
+                    if (_lastEffectivePhaseId is { } exitedPhaseId)
+                        EmitPhaseExitWatchExpirations(exitedPhaseId);
+                }
                 _hadCombatPhaseEntry = true;
                 _lastEffectivePhaseId = effectivePhaseId;
                 _lastObservedTransitionCount = phaseState.TransitionCount;
@@ -460,7 +572,6 @@ public sealed class TimelineInterpreter(
 
         // 3. 战斗中评估静态阶段爆发窗与监听项。
         var staticPhaseHold = false;
-        if (inCombat)
         {
             var combatElapsedMs = frame.Encounter.CombatElapsedMs is { } elapsed
                 ? Math.Max(0L, elapsed)
@@ -476,6 +587,10 @@ public sealed class TimelineInterpreter(
                 out var windowElapsedMs);
 
             scriptHost?.BeginFrame(in frame, phaseState, facts, _variableValues);
+
+            // 若无倒计时直接进战，确保 OnPullInit 在进战首帧执行一次（已在倒计时触发过则跳过）。
+            for (var i = 0; i < _pullInitWatchIndices.Length; i++)
+                EvaluatePullInitWatch(_pullInitWatchIndices[i], in frame, nowMs, phaseState.TransitionCount, scriptHost);
 
             var watchIndices = ResolvePhaseWatchIndices(effectivePhaseId);
             for (var i = 0; i < watchIndices.Length; i++)
@@ -522,10 +637,6 @@ public sealed class TimelineInterpreter(
                 BurstState = TimelineBurstState.Empty;
             }
         }
-        else
-        {
-            BurstState = TimelineBurstState.Empty;
-        }
 
         ScopeHoldsBurst = _dynamicHoldActive || staticPhaseHold;
     }
@@ -541,8 +652,60 @@ public sealed class TimelineInterpreter(
     internal string? GetDispatchedNodeId(int index)
         => (uint)index < (uint)_dispatchedNodeIds.Length ? _dispatchedNodeIds[index] : null;
 
+    internal int GetDispatchedWatchIndex(int index)
+        => (uint)index < (uint)_dispatchedWatchIndices.Length ? _dispatchedWatchIndices[index] : -1;
+
+    /// <summary>向解释器回报本帧已派发命名命令的受理结果，供 <c>RetryUntilWindowEnd</c> 决定是否完成或继续在窗口内重试。</summary>
+    public void ReportDispatchedCommandResult(int watchIndex, bool accepted)
+    {
+        if ((uint)watchIndex >= (uint)_watches.Length)
+            return;
+
+        var watch = _watches[watchIndex];
+        if (!watch.RetryUntilWindowEnd || watch.ActionKind != TimelineWatchActionKind.Command)
+            return;
+
+        if (!accepted)
+            return;
+
+        _watchCompletedThisVisit[watchIndex] = true;
+        if (watch.ConfirmActionKey is { } confirmKey)
+        {
+            ArmPendingConfirmation(
+                watch.CommandName,
+                new ActionCatalogKey(confirmKey),
+                _watchRetryArmedNowMs[watchIndex],
+                _watchRetryArmedNowMs[watchIndex] + watch.ConfirmTimeoutMs,
+                _watchRetryArmedWatermark[watchIndex],
+                watch.ConfirmPhaseBound,
+                _watchRetryArmedTransitionCount[watchIndex]);
+        }
+    }
+
     private static bool IsCombatRelevant(in CombatFrame frame) =>
-        frame.Encounter.InCombat == true || frame.Encounter.CountdownRemainingMs is not null;
+        frame.Encounter.InCombat == true || frame.Encounter.CountdownRemainingMs is >= 0;
+
+    private void ResetCountdownVisitState()
+    {
+        for (var i = 0; i < _countdownWatchIndices.Length; i++)
+        {
+            var idx = _countdownWatchIndices[i];
+            _watchCompletedThisVisit[idx] = false;
+            _watchMatchCountThisVisit[idx] = 0;
+            _watchPollingActive[idx] = false;
+            _watchRetryFireLogged[idx] = false;
+            _watchPrevConditionMet[idx] = false;
+        }
+        for (var i = 0; i < _pullInitWatchIndices.Length; i++)
+        {
+            var idx = _pullInitWatchIndices[i];
+            _watchCompletedThisVisit[idx] = false;
+            _watchMatchCountThisVisit[idx] = 0;
+            _watchPollingActive[idx] = false;
+            _watchRetryFireLogged[idx] = false;
+            _watchPrevConditionMet[idx] = false;
+        }
+    }
 
     private void ResetPhaseVisitState(string effectivePhaseId, bool resetWildcardPrevCondition)
     {
@@ -553,7 +716,8 @@ public sealed class TimelineInterpreter(
             _watchCompletedThisVisit[idx] = false;
             _watchMatchCountThisVisit[idx] = 0;
             _watchPollingActive[idx] = false;
-            if (_watches[idx].PhaseId != "*" || resetWildcardPrevCondition)
+            _watchRetryFireLogged[idx] = false;
+            if ((_watches[idx].PhaseId != "*" && _watches[idx].PhaseId.Length > 0) || resetWildcardPrevCondition)
                 _watchPrevConditionMet[idx] = false;
         }
     }
@@ -815,6 +979,109 @@ public sealed class TimelineInterpreter(
         }
     }
 
+    private void EvaluateCountdownWatch(
+        int idx,
+        long countdownRemainingMs,
+        in CombatFrame frame,
+        long nowMs,
+        int transitionCount,
+        TimelineScriptHost? scriptHost)
+    {
+        if (_watchCompletedThisVisit[idx])
+            return;
+
+        var watch = _watches[idx];
+        var startRemainingMs = watch.CountdownRemainingMs;
+        var endRemainingMs = startRemainingMs - watch.WindowMs;
+        if (countdownRemainingMs > startRemainingMs)
+            return;
+
+        if (countdownRemainingMs < endRemainingMs)
+        {
+            _watchCompletedThisVisit[idx] = true;
+            _watchPollingActive[idx] = false;
+            EmitWatchExpire(idx, watch, "countdown", "window_elapsed");
+            return;
+        }
+
+        if (!watch.AllowedPositions.Matches(frame.Player.PartyPosition))
+        {
+            if (_watchPollingActive[idx])
+            {
+                _watchPollingActive[idx] = false;
+                EmitWatchExpire(idx, watch, "countdown", "position_mismatch");
+            }
+            return;
+        }
+
+        var isRetryableCommand = watch.ActionKind == TimelineWatchActionKind.Command && watch.RetryUntilWindowEnd;
+        if (watch.ActionKind == TimelineWatchActionKind.Poll)
+        {
+            if (!_watchPollingActive[idx])
+            {
+                _watchPollingActive[idx] = true;
+                EmitWatchFire(idx, watch, "countdown");
+            }
+        }
+        else if (!isRetryableCommand || !_watchRetryFireLogged[idx])
+        {
+            if (isRetryableCommand)
+                _watchRetryFireLogged[idx] = true;
+            EmitWatchFire(idx, watch, "countdown");
+        }
+
+        if (ExecuteWatchAction(idx, "countdown", in frame, nowMs, transitionCount, scriptHost))
+        {
+            _watchCompletedThisVisit[idx] = true;
+            if (watch.ActionKind == TimelineWatchActionKind.Poll)
+            {
+                _watchPollingActive[idx] = false;
+                EmitWatchExpire(idx, watch, "countdown", "poll_completed");
+            }
+        }
+    }
+
+    private void EvaluatePullInitWatch(
+        int idx,
+        in CombatFrame frame,
+        long nowMs,
+        int transitionCount,
+        TimelineScriptHost? scriptHost)
+    {
+        if (_watchCompletedThisVisit[idx])
+            return;
+
+        var watch = _watches[idx];
+        if (!watch.AllowedPositions.Matches(frame.Player.PartyPosition))
+        {
+            if (_watchPollingActive[idx])
+            {
+                _watchPollingActive[idx] = false;
+                EmitWatchExpire(idx, watch, "pull_init", "position_mismatch");
+            }
+            _watchCompletedThisVisit[idx] = true;
+            return;
+        }
+
+        if (watch.ActionKind != TimelineWatchActionKind.Poll)
+            EmitWatchFire(idx, watch, "pull_init");
+        else if (!_watchPollingActive[idx])
+        {
+            _watchPollingActive[idx] = true;
+            EmitWatchFire(idx, watch, "pull_init");
+        }
+
+        if (ExecuteWatchAction(idx, "pull_init", in frame, nowMs, transitionCount, scriptHost))
+        {
+            _watchCompletedThisVisit[idx] = true;
+            if (watch.ActionKind == TimelineWatchActionKind.Poll)
+            {
+                _watchPollingActive[idx] = false;
+                EmitWatchExpire(idx, watch, "pull_init", "poll_completed");
+            }
+        }
+    }
+
     private void EvaluateWatch(
         int idx,
         string effectivePhaseId,
@@ -857,11 +1124,19 @@ public sealed class TimelineInterpreter(
                     return;
                 }
 
-                if (watch.ActionKind != TimelineWatchActionKind.Poll)
-                    EmitWatchFire(idx, watch, effectivePhaseId);
-                else if (!_watchPollingActive[idx])
+                var isRetryableCommand = watch.ActionKind == TimelineWatchActionKind.Command && watch.RetryUntilWindowEnd;
+                if (watch.ActionKind == TimelineWatchActionKind.Poll)
                 {
-                    _watchPollingActive[idx] = true;
+                    if (!_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = true;
+                        EmitWatchFire(idx, watch, effectivePhaseId);
+                    }
+                }
+                else if (!isRetryableCommand || !_watchRetryFireLogged[idx])
+                {
+                    if (isRetryableCommand)
+                        _watchRetryFireLogged[idx] = true;
                     EmitWatchFire(idx, watch, effectivePhaseId);
                 }
 
@@ -905,11 +1180,19 @@ public sealed class TimelineInterpreter(
                     return;
                 }
 
-                if (watch.ActionKind != TimelineWatchActionKind.Poll)
-                    EmitWatchFire(idx, watch, effectivePhaseId);
-                else if (!_watchPollingActive[idx])
+                var isRetryableCommand = watch.ActionKind == TimelineWatchActionKind.Command && watch.RetryUntilWindowEnd;
+                if (watch.ActionKind == TimelineWatchActionKind.Poll)
                 {
-                    _watchPollingActive[idx] = true;
+                    if (!_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = true;
+                        EmitWatchFire(idx, watch, effectivePhaseId);
+                    }
+                }
+                else if (!isRetryableCommand || !_watchRetryFireLogged[idx])
+                {
+                    if (isRetryableCommand)
+                        _watchRetryFireLogged[idx] = true;
                     EmitWatchFire(idx, watch, effectivePhaseId);
                 }
 
@@ -1043,6 +1326,44 @@ public sealed class TimelineInterpreter(
                 return;
             }
 
+            case TimelineWatchKind.StatusRemoved:
+            {
+                var currPresent = HasScopedStatus(in frame, watch.StatusScope, watch.StatusId, minStacks: 1, minRemainingMs: 0);
+                var prevPresent = _watchPrevConditionMet[idx];
+                _watchPrevConditionMet[idx] = currPresent;
+
+                if (!positionMatches)
+                {
+                    if (_watchPollingActive[idx])
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "position_mismatch");
+                    }
+                    return;
+                }
+
+                var edge = (prevPresent && !currPresent) || HasStatusRemovedEvent(in frame, watch.StatusScope, watch.StatusId);
+                if (watch.ActionKind == TimelineWatchActionKind.Poll)
+                {
+                    if (edge)
+                    {
+                        _watchPollingActive[idx] = true;
+                        EmitWatchFire(idx, watch, effectivePhaseId);
+                    }
+                    if (_watchPollingActive[idx] && ExecuteWatchAction(idx, effectivePhaseId, in frame, nowMs, transitionCount, scriptHost))
+                    {
+                        _watchPollingActive[idx] = false;
+                        EmitWatchExpire(idx, watch, effectivePhaseId, "poll_completed");
+                    }
+                }
+                else if (edge)
+                {
+                    EmitWatchFire(idx, watch, effectivePhaseId);
+                    ExecuteWatchAction(idx, effectivePhaseId, in frame, nowMs, transitionCount, scriptHost);
+                }
+                return;
+            }
+
             case TimelineWatchKind.BossCast:
             {
                 var matches = CountBossCastMatches(in frame, watch.CastActionId, watch.CastStage);
@@ -1158,9 +1479,11 @@ public sealed class TimelineInterpreter(
             case TimelineWatchActionKind.Mutation:
             case TimelineWatchActionKind.Hotkey:
             {
+                var isRetryableCommand = watch.ActionKind == TimelineWatchActionKind.Command && watch.RetryUntilWindowEnd;
                 if (_dispatchedCount < _dispatched.Length && _prebuiltActions[idx] is { } action)
                 {
                     _dispatchedNodeIds[_dispatchedCount] = _prebuiltNodeIds[idx];
+                    _dispatchedWatchIndices[_dispatchedCount] = idx;
                     _dispatched[_dispatchedCount++] = action;
                 }
                 else if (_dispatchedCount >= _dispatched.Length && CombatLog.IsActive)
@@ -1179,16 +1502,25 @@ public sealed class TimelineInterpreter(
                 {
                     var history = frame.ExecutionHistory.Entries.Span;
                     var watermark = history.IsEmpty ? 0L : history[^1].Sequence;
-                    ArmPendingConfirmation(
-                        watch.CommandName,
-                        new ActionCatalogKey(confirmKey),
-                        nowMs,
-                        nowMs + watch.ConfirmTimeoutMs,
-                        watermark,
-                        watch.ConfirmPhaseBound,
-                        transitionCount);
+                    if (isRetryableCommand)
+                    {
+                        _watchRetryArmedNowMs[idx] = nowMs;
+                        _watchRetryArmedWatermark[idx] = watermark;
+                        _watchRetryArmedTransitionCount[idx] = transitionCount;
+                    }
+                    else
+                    {
+                        ArmPendingConfirmation(
+                            watch.CommandName,
+                            new ActionCatalogKey(confirmKey),
+                            nowMs,
+                            nowMs + watch.ConfirmTimeoutMs,
+                            watermark,
+                            watch.ConfirmPhaseBound,
+                            transitionCount);
+                    }
                 }
-                return true;
+                return !isRetryableCommand;
             }
 
             case TimelineWatchActionKind.HoldBurst:
@@ -1516,6 +1848,28 @@ public sealed class TimelineInterpreter(
         return false;
     }
 
+    private static bool HasStatusRemovedEvent(
+        in CombatFrame frame,
+        TimelineStatusScope statusScope,
+        uint statusId)
+    {
+        var events = frame.Events.Events.Span;
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var ev = ref events[i];
+            if (ev.Kind != CombatEventKind.StatusRemoved || ev.ActionId != statusId)
+                continue;
+
+            var targetId = ev.TargetObjectId ?? ev.ActorObjectId;
+            if (targetId == 0)
+                continue;
+
+            if (MatchesStatusScopeTarget(in frame, targetId, statusScope))
+                return true;
+        }
+        return false;
+    }
+
     private static bool MatchesStatusScopeTarget(in CombatFrame frame, ulong targetId, TimelineStatusScope scope)
     {
         switch (scope)
@@ -1756,6 +2110,8 @@ public sealed class TimelineInterpreter(
         _hadCombatPhaseEntry = false;
         _lastEffectivePhaseId = null;
         _lastObservedTransitionCount = 0;
+        _lastCountdownRemainingMs = null;
+        PhaseTransitionedThisTick = false;
         _dispatchedCount = 0;
         _dynamicHoldActive = false;
         _dynamicHoldDeadlineMs = 0;
@@ -1775,6 +2131,8 @@ public sealed class TimelineInterpreter(
             Array.Clear(_watchMatchCountThisVisit);
         if (_watchPollingActive.Length > 0)
             Array.Clear(_watchPollingActive);
+        if (_watchRetryFireLogged.Length > 0)
+            Array.Clear(_watchRetryFireLogged);
         if (_sensorCompletedThisVisit.Length > 0)
             Array.Clear(_sensorCompletedThisVisit);
         if (_sensorPrevConditionMet.Length > 0)
@@ -1946,7 +2304,10 @@ public sealed class TimelineInterpreter(
 
     private static bool ValidateWatch(TimelineCompiledWatch watch, bool hasPhaseGraph)
     {
-        if (string.IsNullOrWhiteSpace(watch.PhaseId)
+        var allowEmptyPhase = watch.Kind is TimelineWatchKind.Countdown
+            or TimelineWatchKind.PullInit
+            or TimelineWatchKind.StatusRemoved;
+        if ((!allowEmptyPhase && string.IsNullOrWhiteSpace(watch.PhaseId))
             || !Enum.IsDefined(watch.Kind)
             || !Enum.IsDefined(watch.ActionKind))
         {
@@ -1970,6 +2331,14 @@ public sealed class TimelineInterpreter(
                     return false;
                 break;
 
+            case TimelineWatchKind.Countdown:
+                if (watch.OffsetMs < 0 || watch.WindowMs <= 0)
+                    return false;
+                break;
+
+            case TimelineWatchKind.PullInit:
+                break;
+
             case TimelineWatchKind.StatusApplied:
                 if (watch.StatusId == 0
                     || !Enum.IsDefined(watch.StatusScope)
@@ -1978,6 +2347,11 @@ public sealed class TimelineInterpreter(
                 {
                     return false;
                 }
+                break;
+
+            case TimelineWatchKind.StatusRemoved:
+                if (watch.StatusId == 0 || !Enum.IsDefined(watch.StatusScope))
+                    return false;
                 break;
 
             case TimelineWatchKind.BossCast:
@@ -2065,6 +2439,72 @@ public sealed class TimelineInterpreter(
             default:
                 return null;
         }
+    }
+
+    private static Dictionary<string, int[]> BuildJobWatchBuckets(
+        TimelineCompiledWatch[] watches,
+        TimelinePhaseGraph? phaseGraph,
+        out int[] wildcardIndices,
+        out int[] countdownIndices,
+        out int[] pullInitIndices)
+    {
+        var allPhaseIds = new HashSet<string>(StringComparer.Ordinal);
+        if (phaseGraph is not null)
+        {
+            for (var i = 0; i < phaseGraph.Phases.Count; i++)
+                allPhaseIds.Add(phaseGraph.Phases[i].Id);
+        }
+        else
+        {
+            allPhaseIds.Add("global");
+        }
+
+        var wildcardList = new List<int>();
+        var countdownList = new List<int>();
+        var pullInitList = new List<int>();
+        for (var i = 0; i < watches.Length; i++)
+        {
+            var watch = watches[i];
+            if (watch.Kind == TimelineWatchKind.Countdown)
+            {
+                countdownList.Add(i);
+                continue;
+            }
+            if (watch.Kind == TimelineWatchKind.PullInit)
+            {
+                pullInitList.Add(i);
+                continue;
+            }
+
+            if (string.IsNullOrEmpty(watch.PhaseId) || watch.PhaseId == "*")
+                wildcardList.Add(i);
+            else
+                allPhaseIds.Add(watch.PhaseId);
+        }
+
+        wildcardIndices = wildcardList.ToArray();
+        countdownIndices = countdownList.ToArray();
+        pullInitIndices = pullInitList.ToArray();
+
+        var buckets = new Dictionary<string, int[]>(allPhaseIds.Count, StringComparer.Ordinal);
+        foreach (var phaseId in allPhaseIds)
+        {
+            var list = new List<int>();
+            for (var i = 0; i < watches.Length; i++)
+            {
+                var watch = watches[i];
+                if (watch.Kind is TimelineWatchKind.Countdown or TimelineWatchKind.PullInit)
+                    continue;
+                if (string.IsNullOrEmpty(watch.PhaseId) || watch.PhaseId == "*"
+                    || string.Equals(watch.PhaseId, phaseId, StringComparison.Ordinal))
+                {
+                    list.Add(i);
+                }
+            }
+            buckets[phaseId] = list.ToArray();
+        }
+
+        return buckets;
     }
 
     private static Dictionary<string, int[]> BuildPhaseIndexBuckets<T>(
@@ -2499,6 +2939,9 @@ public sealed class TimelineInterpreter(
         TimelineWatchKind.CombatEvent => string.Create(CultureInfo.InvariantCulture, $"ev={watch.EventKind}:{watch.CombatEventActionId}x{watch.Occurrence}"),
         TimelineWatchKind.PhaseEnter => "enter",
         TimelineWatchKind.PhaseFrame => "frame",
+        TimelineWatchKind.Countdown => string.Create(CultureInfo.InvariantCulture, $"countdown={watch.OffsetMs}+{watch.WindowMs}ms"),
+        TimelineWatchKind.PullInit => "pull-init",
+        TimelineWatchKind.StatusRemoved => string.Create(CultureInfo.InvariantCulture, $"status-removed={watch.StatusId} scope={watch.StatusScope}"),
         _ => watch.Kind.ToString(),
     };
 

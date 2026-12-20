@@ -65,6 +65,9 @@ public enum TimelinePhaseTriggerKind : byte
 
     /// <summary>实体播放指定动作时间轴时触发。</summary>
     ActionTimeline = 16,
+
+    /// <summary>区域天气 ID 变化为指定天气时触发。</summary>
+    WeatherChanged = 17,
 }
 
 /// <summary>
@@ -142,6 +145,9 @@ public sealed record TimelinePhaseTrigger
 
     /// <summary><see cref="TimelinePhaseTriggerKind.ActionTimeline"/> 使用的动作时间轴 ID。</summary>
     public ushort ActionTimelineId { get; private init; }
+
+    /// <summary><see cref="TimelinePhaseTriggerKind.WeatherChanged"/> 使用的天气 ID。</summary>
+    public byte? WeatherId { get; private init; }
 
     /// <summary><see cref="TimelinePhaseTriggerKind.Variable"/> 使用的变量名。</summary>
     public string? VariableName { get; private init; }
@@ -403,6 +409,19 @@ public sealed record TimelinePhaseTrigger
         };
     }
 
+    /// <summary>构造天气变化触发器。</summary>
+    public static TimelinePhaseTrigger WeatherChanged(byte weatherId, int occurrence = 1)
+    {
+        if (weatherId == 0)
+            throw new ArgumentOutOfRangeException(nameof(weatherId), weatherId, "WeatherId must be positive.");
+        return new()
+        {
+            Kind = TimelinePhaseTriggerKind.WeatherChanged,
+            WeatherId = weatherId,
+            Occurrence = ValidateOccurrence(occurrence),
+        };
+    }
+
     /// <summary>构造变量匹配触发器。</summary>
     public static TimelinePhaseTrigger Variable(string variableName, string? variableValue)
     {
@@ -470,6 +489,7 @@ public sealed record TimelinePhaseTrigger
             CultureInfo.InvariantCulture,
             $"director {DirectorUpdateId:X8}{(DirectorParam1 is { } p1 ? $":{p1:X8}" : string.Empty)}x{Occurrence}"),
         TimelinePhaseTriggerKind.ActionTimeline => string.Create(CultureInfo.InvariantCulture, $"action-timeline {ActionTimelineId}x{Occurrence}"),
+        TimelinePhaseTriggerKind.WeatherChanged => string.Create(CultureInfo.InvariantCulture, $"weather {WeatherId ?? 0}x{Occurrence}"),
         _ => string.Create(CultureInfo.InvariantCulture, $"unknown({(byte)Kind})"),
     };
 }

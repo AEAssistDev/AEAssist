@@ -200,7 +200,15 @@ public static class TimelineL3Validator
         List<ValidationFinding> findings)
     {
         var mutationKeys = new HashSet<string>(manifest.MutationKeys, StringComparer.Ordinal);
+        mutationKeys.Add(FrameworkBurst.Enable);
+        mutationKeys.Add(FrameworkBurst.Disable);
+        mutationKeys.Add(FrameworkInterrupt.Enable);
+        mutationKeys.Add(FrameworkInterrupt.Disable);
+        mutationKeys.Add(FrameworkAoe.Enable);
+        mutationKeys.Add(FrameworkAoe.Disable);
         var commandNames = new HashSet<string>(manifest.CommandNames, StringComparer.Ordinal);
+        foreach (var hostCmd in FrameworkHostCommands.All)
+            commandNames.Add(hostCmd);
         var hotkeyKeys = new HashSet<string>(manifest.HotkeyKeys, StringComparer.Ordinal);
         var actionKeys = new HashSet<string>(manifest.ActionKeys, StringComparer.Ordinal);
         var factNames = new HashSet<string>(manifest.FactNames, StringComparer.Ordinal);
@@ -224,7 +232,7 @@ public static class TimelineL3Validator
                             watchLoc,
                             new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = cmdName }));
                     }
-                    else if (commandSpecs is not null && commandSpecs.TryGetValue(cmdName, out var spec))
+                    else if (ResolveCommandSpec(cmdName, commandSpecs) is { } spec)
                     {
                         ValidateDirectCommandArgs(cmdName, spec, watch.CommandArgs, watchLoc, findings);
                     }
@@ -291,7 +299,7 @@ public static class TimelineL3Validator
                             handlerLoc,
                             new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = cmd.CommandName }));
                     }
-                    else if (commandSpecs is not null && commandSpecs.TryGetValue(cmd.CommandName, out var spec))
+                    else if (ResolveCommandSpec(cmd.CommandName, commandSpecs) is { } spec)
                     {
                         ValidateExtractedCommandArgs(cmd.CommandName, spec, cmd.Args, handlerLoc, findings);
                     }
@@ -339,6 +347,15 @@ public static class TimelineL3Validator
                 }
             }
         }
+    }
+
+    private static CommandSpec? ResolveCommandSpec(
+        string commandName,
+        IReadOnlyDictionary<string, CommandSpec>? commandSpecs)
+    {
+        if (commandSpecs is not null && commandSpecs.TryGetValue(commandName, out var spec))
+            return spec;
+        return FrameworkHostCommands.TryGetSpec(commandName);
     }
 
     private static void ValidateDirectCommandArgs(

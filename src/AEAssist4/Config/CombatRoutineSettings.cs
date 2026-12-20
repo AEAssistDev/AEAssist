@@ -110,6 +110,25 @@ public sealed class CombatRoutineSettings
     // 用户配置的外部时间轴仓库地址列表（GitHub / Gitee / timeline-repo.json 直链）。
     public List<TimelineRepositorySourceEntry> TimelineRepositorySources { get; set; } = [];
 
+    // 是否启用时间轴脚本发出的受控原生界面提示（Toast/Warning）。
+    public bool TimelineNotificationsEnabled { get; set; } = true;
+
+    private Dictionary<string, string> _selectedTimelines = new(StringComparer.Ordinal);
+    // 按 "{territoryId}:{acrId}" 持久化的用户选中时间轴候选名。
+    public Dictionary<string, string> SelectedTimelines
+    {
+        get => _selectedTimelines;
+        set => _selectedTimelines = value is null ? new(StringComparer.Ordinal) : new(value, StringComparer.Ordinal);
+    }
+
+    private Dictionary<string, Dictionary<string, string>> _timelineOptions = new(StringComparer.Ordinal);
+    // 按 "{territoryId}:{acrId}:{timelineId}" 持久化的时间轴策略选项覆盖值。
+    public Dictionary<string, Dictionary<string, string>> TimelineOptions
+    {
+        get => _timelineOptions;
+        set => _timelineOptions = value is null ? new(StringComparer.Ordinal) : new(value, StringComparer.Ordinal);
+    }
+
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
     internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(
@@ -160,5 +179,76 @@ public sealed class CombatRoutineSettings
 
         position = PartyPosition.None;
         return false;
+    }
+
+    internal static string MakeTimelineSelectionKey(uint territoryId, string acrId)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{territoryId}:{acrId}");
+
+    internal static string MakeTimelineOptionsKey(uint territoryId, string acrId, string timelineId)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{territoryId}:{acrId}:{timelineId}");
+
+    internal string? GetSelectedTimeline(uint territoryId, string acrId)
+    {
+        if (territoryId == 0 || string.IsNullOrWhiteSpace(acrId))
+            return null;
+        var key = MakeTimelineSelectionKey(territoryId, acrId);
+        return _selectedTimelines.TryGetValue(key, out var name) && !string.IsNullOrWhiteSpace(name)
+            ? name
+            : null;
+    }
+
+    internal bool SetSelectedTimeline(uint territoryId, string acrId, string? candidateName)
+    {
+        if (territoryId == 0 || string.IsNullOrWhiteSpace(acrId))
+            return false;
+        var key = MakeTimelineSelectionKey(territoryId, acrId);
+        if (string.IsNullOrWhiteSpace(candidateName))
+            return _selectedTimelines.Remove(key);
+        if (_selectedTimelines.TryGetValue(key, out var existing)
+            && string.Equals(existing, candidateName, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        _selectedTimelines[key] = candidateName;
+        return true;
+    }
+
+    internal IReadOnlyDictionary<string, string>? GetTimelineOptions(uint territoryId, string acrId, string timelineId)
+    {
+        if (territoryId == 0 || string.IsNullOrWhiteSpace(acrId) || string.IsNullOrWhiteSpace(timelineId))
+            return null;
+        var key = MakeTimelineOptionsKey(territoryId, acrId, timelineId);
+        return _timelineOptions.TryGetValue(key, out var map) ? map : null;
+    }
+
+    internal bool SetTimelineOption(uint territoryId, string acrId, string timelineId, string optionKey, string? value)
+    {
+        if (territoryId == 0
+            || string.IsNullOrWhiteSpace(acrId)
+            || string.IsNullOrWhiteSpace(timelineId)
+            || string.IsNullOrWhiteSpace(optionKey))
+        {
+            return false;
+        }
+
+        var key = MakeTimelineOptionsKey(territoryId, acrId, timelineId);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            if (!_timelineOptions.TryGetValue(key, out var existingMap) || !existingMap.Remove(optionKey))
+                return false;
+            if (existingMap.Count == 0)
+                _timelineOptions.Remove(key);
+            return true;
+        }
+
+        if (!_timelineOptions.TryGetValue(key, out var map) || map is null)
+        {
+            map = new Dictionary<string, string>(StringComparer.Ordinal);
+            _timelineOptions[key] = map;
+        }
+        if (map.TryGetValue(optionKey, out var existing) && string.Equals(existing, value, StringComparison.Ordinal))
+            return false;
+        map[optionKey] = value;
+        return true;
     }
 }

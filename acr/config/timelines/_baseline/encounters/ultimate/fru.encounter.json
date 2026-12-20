@@ -26,7 +26,63 @@
           "en": "Pandora"
         },
         "role": "focus",
-        "spawnMs": 0
+        "spawnMs": 854372
+      },
+      {
+        "id": "p25_crystal_of_light",
+        "dataId": 17827,
+        "name": "Crystal of Light",
+        "nameI18n": {
+          "zh-CN": "光水晶",
+          "en": "Crystal of Light"
+        },
+        "role": "aoe",
+        "spawnMs": 372740,
+        "despawnMs": 439568
+      },
+      {
+        "id": "p25_ice_veil",
+        "dataId": 17829,
+        "name": "Ice Veil",
+        "nameI18n": {
+          "zh-CN": "永久冰晶",
+          "en": "Ice Veil"
+        },
+        "role": "focus",
+        "spawnMs": 372740,
+        "despawnMs": 439568
+      },
+      {
+        "id": "p4_usurper_of_frost",
+        "dataId": 17833,
+        "name": "Usurper of Frost",
+        "nameI18n": {
+          "zh-CN": "霜之篡位者",
+          "en": "Usurper of Frost"
+        },
+        "role": "focus",
+        "spawnMs": 611537,
+        "despawnMs": 772053,
+        "targetable": [
+          [611537, 705823],
+          [754665, 772053]
+        ]
+      },
+      {
+        "id": "p4_oracle_of_darkness",
+        "dataId": 17835,
+        "name": "Oracle of Darkness",
+        "nameI18n": {
+          "zh-CN": "暗之巫女",
+          "en": "Oracle of Darkness"
+        },
+        "role": "focus",
+        "spawnMs": 611537,
+        "despawnMs": 772053,
+        "targetable": [
+          [611537, 705823],
+          [754665, 772053]
+        ]
       }
     ],
     "phaseGraph": {

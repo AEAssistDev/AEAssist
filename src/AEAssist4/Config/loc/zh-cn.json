@@ -260,6 +260,7 @@
   "combat.select_rotation": "选择当前 ACR",
   "combat.timeline_current": "当前时间轴：{0}",
   "combat.timeline_select": "选择时间轴",
+  "combat.timeline_options_header": "策略选项",
   "combat.timeline_reload": "重载时间轴",
   "combat.timeline_open_dir": "打开时间轴目录",
   "combat.timeline_open_studio": "打开时间轴编辑器",

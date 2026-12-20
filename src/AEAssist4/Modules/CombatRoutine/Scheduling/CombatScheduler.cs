@@ -196,9 +196,9 @@ public sealed class CombatScheduler
     public PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation)
         => SubmitPriorityRequest(template, ownerSession, epoch, source, frame, host, rotation, allowIdleOgcd: false);
 
-    internal PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation, bool allowIdleOgcd)
+    internal PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation, bool allowIdleOgcd, bool prePull = false, bool allowExplicitBurst = false)
     {
-        var result = SubmitPriorityRequestCore(template, ownerSession, epoch, source, frame, host, rotation, allowIdleOgcd);
+        var result = SubmitPriorityRequestCore(template, ownerSession, epoch, source, frame, host, rotation, allowIdleOgcd, prePull, allowExplicitBurst);
         // 统一在此处记录被拒日志，覆盖全部请求入口（见 SchedulerDiagnostics.LogRequestRejected）。
         _diagnostics.LogRequestRejected(template.SourceKey, template.ActionKey.Value, result.Outcome, result.Reason, frame.Header.SampledAtMs);
 
@@ -206,14 +206,15 @@ public sealed class CombatScheduler
     }
 
     // 仅校验帧管线停机与 epoch 一致性；身份/模板/目录/容量校验在门面完成。
-    private PriorityRequestResult SubmitPriorityRequestCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation, bool allowIdleOgcd)
+    private PriorityRequestResult SubmitPriorityRequestCore(PriorityRequestTemplate template, PackageSessionKey ownerSession, long epoch, InvocationIdentity source, CombatFrame frame, IActionExecutionHost host, IRotationCallbackHost rotation, bool allowIdleOgcd, bool prePull, bool allowExplicitBurst)
     {
         if (_stopped) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
         if (!ReferenceEquals(rotation, _resolvers.Owner) && _priority.Session != rotation.SessionKey)
             _priority.Session = rotation.SessionKey;
         if (epoch != _epoch)
             return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
-        return _priority.SubmitCore(template, ownerSession, epoch, source, ApplyActionToggles(frame), host, rotation, allowIdleOgcd);
+        var effectiveAllowExplicitBurst = allowExplicitBurst && _settings?.BurstEnabled != false;
+        return _priority.SubmitCore(template, ownerSession, epoch, source, ApplyActionToggles(frame), host, rotation, allowIdleOgcd, prePull, effectiveAllowExplicitBurst);
     }
 
     internal PriorityRequestResult SubmitCustomHotkeyAction(
@@ -255,6 +256,9 @@ public sealed class CombatScheduler
 
     internal PriorityRequestResult CancelPriorityRequest(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
         => _priority.Cancel(requestId, ownerSession, nowMs);
+
+    internal int CancelPriorityRequestsBySource(InvocationKind sourceKind, long nowMs)
+        => _priority.CancelBySourceKind(sourceKind, nowMs);
 
     public NamedCommandResult InvokeNamedCommand(string name, CombatFrame frame, IRotationCallbackHost rotation)
         => InvokeNamedCommand(name, frame, rotation, null);
@@ -550,7 +554,11 @@ public sealed class CombatScheduler
         LastWindow = CalculateWindow(effectiveHostState, PrePullOpenMsOf(in frame, pullWindowOpen), pullWindowOpen);
         // 包侧回调统一看到补齐后的帧：发布帧 + 本帧执行窗口 + scheduler 持有的两份历史。每帧只构造一次并只装箱一次。
         if (frame.BurstDisabled || frame.AoeDisabled)
-            _priority.Queue.CancelDisabledActions(hostState.NowMs, frame.BurstDisabled, frame.AoeDisabled);
+            _priority.Queue.CancelDisabledActions(
+                hostState.NowMs,
+                frame.BurstDisabled,
+                frame.AoeDisabled,
+                cancelForcedBurst: !hostState.BurstHeldByTimeline || _settings?.BurstEnabled == false);
         var packageFrame = PackageView(in frame, hostState.HoldCasts || hostState.ForceCancelCast);
         LastFrame = packageFrame;
         LastHostState = hostState;
@@ -1097,7 +1105,12 @@ public sealed class CombatScheduler
         if (_executingFrame != frame.Header.SampledAtMs || _submittedThisFrame)
             return Fail(ContractErrorCode.WindowUnavailable, intent);
         var manual = decision.Source == DecisionSource.ManualAction || decision.PrioritySource?.IsCustomHotkey == true;
-        var toggleRejection = manual ? ContractErrorCode.None : CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog);
+        var allowExplicitBurst = decision.Source == DecisionSource.ForcedRequest
+            && state.BurstHeldByTimeline
+            && _settings?.BurstEnabled != false;
+        var toggleRejection = manual
+            ? ContractErrorCode.None
+            : CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, allowExplicitBurst: allowExplicitBurst);
         if (toggleRejection != ContractErrorCode.None)
             return Fail(toggleRejection, intent);
 
@@ -1133,7 +1146,7 @@ public sealed class CombatScheduler
         var preparationOnly = decision.Source == DecisionSource.Pull && _settings?.ProactiveAttackEnabled != true;
         if (!manual && (frame.AoeDisabled || preparationOnly))
         {
-            var rejection = CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId, preparationOnly);
+            var rejection = CombatActionToggleGate.RejectionReason(frame, intent, rotation?.ActionCatalog, frozen.ActualId, preparationOnly, allowExplicitBurst);
             if (rejection != ContractErrorCode.None)
                 return Fail(rejection, intent);
         }

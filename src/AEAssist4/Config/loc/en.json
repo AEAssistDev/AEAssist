@@ -260,6 +260,7 @@
   "combat.select_rotation": "Select Current ACR",
   "combat.timeline_current": "Timeline: {0}",
   "combat.timeline_select": "Select timeline",
+  "combat.timeline_options_header": "Strategy Options",
   "combat.timeline_reload": "Reload Timeline",
   "combat.timeline_open_dir": "Open Timelines Folder",
   "combat.timeline_open_studio": "Open Timeline Studio",

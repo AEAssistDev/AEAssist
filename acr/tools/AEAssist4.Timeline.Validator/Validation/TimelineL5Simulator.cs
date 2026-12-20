@@ -126,6 +126,7 @@ public static class TimelineL5Simulator
 
             var expectedBurstWindows = BuildExpectedBurstWindows(jobPlan);
             var expectedMitigations = BuildExpectedMitigations(jobPlan);
+            var prePullCountdownMs = ComputePrePullCountdownMs(jobPlan);
             metrics["expectedMitigations"] = expectedMitigations.Count;
             metrics["expectedBurstWindows"] = expectedBurstWindows.Count;
 
@@ -170,7 +171,8 @@ public static class TimelineL5Simulator
                     effectiveContext.ResolvedEncounterScriptSources,
                     jobOrigin: jobOrigin,
                     captureTimeline: true,
-                    partyPositionOverride: defaultPosition);
+                    partyPositionOverride: defaultPosition,
+                    prePullCountdownMs: prePullCountdownMs);
 
                 if (!result.TimelineActivated)
                 {
@@ -258,7 +260,8 @@ public static class TimelineL5Simulator
                     effectiveContext.ResolvedEncounterScriptSources,
                     jobOrigin: jobOrigin,
                     captureTimeline: true,
-                    partyPositionOverride: extraPos);
+                    partyPositionOverride: extraPos,
+                    prePullCountdownMs: prePullCountdownMs);
 
                 if (!posResult.TimelineActivated)
                 {
@@ -348,10 +351,11 @@ public static class TimelineL5Simulator
                 if (!string.IsNullOrEmpty(voiceText))
                     tracker.NotifyVoiceLine(voiceText);
 
+                var weatherId = driver.GetWeatherId(tracker.CurrentState.PhaseId, tracker.CurrentState.PhaseElapsedMs);
                 var frame = default(CombatFrame) with
                 {
                     Header = new CombatFrameHeader(1000 + elapsed, 1, 1),
-                    Encounter = new EncounterSnapshot(true, elapsed, null, 1, 1, DutyState.InProgress, 1, false, true, false, 100),
+                    Encounter = new EncounterSnapshot(true, elapsed, null, 1, 1, DutyState.InProgress, weatherId, false, true, false, 100),
                     Entities = entities,
                     Statuses = synthStatuses,
                     Events = new CombatEventBatch(1000 + elapsed, 1000 + elapsed, new EventLoss(EventLossKind.Complete, null), synthEvents),
@@ -391,7 +395,8 @@ public static class TimelineL5Simulator
         IReadOnlyList<TimelineScriptSource> resolvedEncounterScriptSources,
         string? jobOrigin,
         bool captureTimeline,
-        PartyPosition? partyPositionOverride = null)
+        PartyPosition? partyPositionOverride = null,
+        long prePullCountdownMs = 0)
     {
         var tempConfigDir = Path.Combine(Path.GetTempPath(), "ae-l5-sim-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempConfigDir);
@@ -423,6 +428,7 @@ public static class TimelineL5Simulator
             world.SetSchedule(new FightSchedule(schedule));
 
             var dispatches = new List<RecordedDispatch>();
+            long combatStartWorldMs = 0;
             var host = new MockDalamudHost(world, tempConfigDir);
             var services = new ServiceCollection();
             services.AddSingleton<IDalamudHost>(host);
@@ -438,7 +444,7 @@ public static class TimelineL5Simulator
                     var inner = new BindingDispatcher(
                         sp.GetRequiredService<ICombatRoutineService>(),
                         sp.GetRequiredService<IRotationUiService>());
-                    return new RecordingBindingDispatcher(inner, dispatches, world);
+                    return new RecordingBindingDispatcher(inner, dispatches, world, () => combatStartWorldMs);
                 });
             });
 
@@ -476,11 +482,43 @@ public static class TimelineL5Simulator
             long lastPhaseTransitionCount = -1;
             PhaseVisitRecord? currentVisit = null;
             ulong simSeq = 0;
+            byte lastWeatherId = 1;
+
+            if (captureTimeline && prePullCountdownMs > 0)
+            {
+                world.SetEncounter(world.Encounter with
+                {
+                    InCombat = false,
+                    CombatElapsedMs = null,
+                    CountdownRemainingMs = prePullCountdownMs,
+                    WeatherId = lastWeatherId,
+                });
+                for (long pre = 0; pre < prePullCountdownMs; pre += StepMs)
+                {
+                    world.Advance(StepMs);
+                    host.MockFramework.TriggerFrame();
+                }
+
+                combatStartWorldMs = world.MonotonicTimeMs;
+                world.SetEncounter(world.Encounter with
+                {
+                    InCombat = true,
+                    CombatElapsedMs = 0,
+                    CountdownRemainingMs = null,
+                    WeatherId = lastWeatherId,
+                });
+            }
 
             for (long elapsed = 0; elapsed <= traj.SimDurationMs; elapsed += StepMs)
             {
                 var currentPhaseId = interpreter.PhaseState.PhaseId;
                 var currentPhaseElapsed = interpreter.PhaseState.PhaseElapsedMs;
+                var weatherId = driver.GetWeatherId(currentPhaseId, currentPhaseElapsed);
+                if (weatherId != lastWeatherId)
+                {
+                    world.SetEncounter(world.Encounter with { WeatherId = weatherId });
+                    lastWeatherId = weatherId;
+                }
                 var bossHp = driver.ComputeBossHp(elapsed);
                 var bossEntity = CreateBossSimEntity(driver, elapsed, bossHp, driver.GetActiveCast(elapsed, currentPhaseId, currentPhaseElapsed), currentPhaseId, currentPhaseElapsed);
                 world.SetEntities(BuildWorldEntities(world.Player, bossEntity, initialParty, driver, elapsed, currentPhaseId, currentPhaseElapsed));
@@ -652,6 +690,30 @@ public static class TimelineL5Simulator
         }
 
         return result;
+    }
+
+    private static long ComputePrePullCountdownMs(TimelineCompiledJobPlan jobPlan)
+    {
+        var hasPrePull = false;
+        long maxCountdownMs = 0;
+        foreach (var watch in jobPlan.Watches)
+        {
+            if (watch.Kind == TimelineWatchKind.Countdown)
+            {
+                hasPrePull = true;
+                if (watch.CountdownRemainingMs > maxCountdownMs)
+                    maxCountdownMs = watch.CountdownRemainingMs;
+            }
+            else if (watch.Kind == TimelineWatchKind.PullInit)
+            {
+                hasPrePull = true;
+            }
+        }
+
+        if (!hasPrePull)
+            return 0;
+
+        return Math.Clamp(maxCountdownMs + 500L, 1_000L, 15_000L);
     }
 
     private static List<PartyPosition> CollectExtraPositions(IReadOnlyList<ExpectedMitigation> expected, PartyPosition defaultPosition)
@@ -1317,7 +1379,7 @@ public static class TimelineL5Simulator
             {
                 foreach (var child in trigger.Children)
                 {
-                    if (child.Kind is TimelinePhaseTriggerKind.AbilityCast or TimelinePhaseTriggerKind.ActionEffect)
+                    if (child.Kind is TimelinePhaseTriggerKind.AbilityCast or TimelinePhaseTriggerKind.ActionEffect or TimelinePhaseTriggerKind.WeatherChanged)
                         return child;
                 }
                 return UnwrapSynthesizableTrigger(trigger.Children[0]);
@@ -1327,12 +1389,60 @@ public static class TimelineL5Simulator
             {
                 foreach (var child in trigger.Children)
                 {
-                    if (child.Kind is TimelinePhaseTriggerKind.AbilityCast or TimelinePhaseTriggerKind.ActionEffect)
+                    if (child.Kind is TimelinePhaseTriggerKind.AbilityCast or TimelinePhaseTriggerKind.ActionEffect or TimelinePhaseTriggerKind.WeatherChanged)
                         return child;
                 }
             }
 
             return trigger;
+        }
+
+        public byte GetWeatherId(string? phaseId, long phaseElapsed)
+        {
+            if (phaseId is null || !_phasesById.TryGetValue(phaseId, out var phase) || phase.Transitions.Count == 0)
+                return 1;
+
+            _ = EnsureVisitTracked(phaseId);
+
+            var chosenIdx = ResolveChosenTransitionIndex(phase);
+            if (chosenIdx < 0 || chosenIdx >= phase.Transitions.Count)
+                return 1;
+
+            var tr = phase.Transitions[chosenIdx];
+            var weatherTrigger = FindWeatherTrigger(tr.Trigger);
+            if (weatherTrigger?.WeatherId is not { } targetWeather || targetWeather == 0)
+                return 1;
+
+            var neutral = targetWeather == 1 ? (byte)2 : (byte)1;
+            var triggerAt = Math.Max(500L, EstimateTriggerOffset(phase) + _traj.PerturbMs + tr.EntryOffsetMs);
+            var since = phaseElapsed - triggerAt;
+            if (since < 0)
+                return neutral;
+
+            var occCount = Math.Max(1, weatherTrigger.Occurrence);
+            var slot = (int)(since / 1000L);
+            if (slot < occCount)
+                return since % 1000L < 500L ? targetWeather : neutral;
+
+            return targetWeather;
+        }
+
+        private static TimelinePhaseTrigger? FindWeatherTrigger(TimelinePhaseTrigger trigger)
+        {
+            if (trigger.Kind == TimelinePhaseTriggerKind.WeatherChanged)
+                return trigger;
+
+            if (trigger.Kind is TimelinePhaseTriggerKind.Any or TimelinePhaseTriggerKind.All)
+            {
+                foreach (var child in trigger.Children)
+                {
+                    var found = FindWeatherTrigger(child);
+                    if (found is not null)
+                        return found;
+                }
+            }
+
+            return null;
         }
 
         public EntitySnapshot[] BuildEntities(long elapsed, EntitySnapshot boss, string? phaseId, long phaseElapsed)
@@ -1530,12 +1640,13 @@ public static class TimelineL5Simulator
     private sealed class RecordingBindingDispatcher(
         IBindingDispatcher inner,
         List<RecordedDispatch> dispatches,
-        SimulatedCombatWorld world) : IBindingDispatcher
+        SimulatedCombatWorld world,
+        Func<long> combatStartOffset) : IBindingDispatcher
     {
         public BindingDispatchResult Dispatch(Binding binding, PackageSessionKey? sessionKey = null, string? invokerKey = null)
         {
             var result = inner.Dispatch(binding, sessionKey, invokerKey);
-            dispatches.Add(new RecordedDispatch(world.MonotonicTimeMs, binding.Kind, binding.Name, result.Outcome));
+            dispatches.Add(new RecordedDispatch(world.MonotonicTimeMs - combatStartOffset(), binding.Kind, binding.Name, result.Outcome));
             return result;
         }
 

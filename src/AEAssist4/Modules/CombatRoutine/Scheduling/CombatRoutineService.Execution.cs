@@ -53,6 +53,9 @@ public sealed partial class CombatRoutineService
         if (_rotation is null || string.IsNullOrWhiteSpace(name))
             return false;
 
+        if (string.Equals(name, FrameworkHostCommands.Sprint, StringComparison.Ordinal))
+            return InvokeHostSprintCommand(invokerKey ?? FrameworkHostCommands.Sprint);
+
         try
         {
             var frame = _activeTimelineFrame ?? _execution.LastFrame;
@@ -80,8 +83,13 @@ public sealed partial class CombatRoutineService
                 return result.Outcome != NamedCommandOutcome.Rejected;
 
             var sourceKey = invokerKey ?? name;
-            return SubmitPriorityRequest(CodePathRequest(sourceKey, result.Intent), InvocationKind.NamedCommand,
-                sourceKey, result.Intent.AllowIdleOgcd).Outcome == PriorityRequestSubmitOutcome.Accepted;
+            var sourceKind = _inTimelineDispatch ? InvocationKind.Timeline : InvocationKind.NamedCommand;
+            return SubmitPriorityRequest(
+                CodePathRequest(sourceKey, result.Intent),
+                sourceKind,
+                sourceKey,
+                result.Intent.AllowIdleOgcd,
+                result.Intent.PrePull).Outcome == PriorityRequestSubmitOutcome.Accepted;
         }
         catch (Exception exception)
         {
@@ -99,6 +107,17 @@ public sealed partial class CombatRoutineService
             }
             return false;
         }
+    }
+
+    private bool InvokeHostSprintCommand(string source)
+    {
+        if (!_actions.IsActionOffCooldown(SharedCombatFacts.SprintActionId)
+            || _actions.GetCooldownMs(SharedCombatFacts.SprintActionId) > 0f)
+        {
+            return false;
+        }
+
+        return RequestSprint(source).Succeeded;
     }
 
     // 包装为 Forced 请求（含宿主默认 TTL 与打断 plan 策略）；internal 供单测直接验证策略。
@@ -216,13 +235,28 @@ public sealed partial class CombatRoutineService
         return null;
     }
 
-    // 命令转成强制请求时保留显式的空闲许可；普通模板仍须等待插槽，不改变公开契约。
-    private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd)
+    // 命令转成强制请求时保留显式的空闲许可与预拉标记；普通模板仍须等待插槽，不改变公开契约。
+    private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd, bool prePull = false)
     {
         if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
         var frame = _activeTimelineFrame ?? _execution.LastFrame;
-        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
-        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation, allowIdleOgcd);
+        var allowExplicitBurst = template.PriorityClass == PriorityClass.Forced && IsBurstEnabled;
+        frame = frame with
+        {
+            BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs),
+            AoeDisabled = AoeDisabledAt(),
+        };
+        return _execution.SubmitPriorityRequest(
+            template,
+            _rotation.SessionKey,
+            _execution.Epoch,
+            new(_rotation.Identity, sourceKind, sourceKey),
+            frame,
+            this,
+            _rotation.Rotation,
+            allowIdleOgcd,
+            prePull,
+            allowExplicitBurst);
     }
 
     // 宿主通用动作请求；药水由 ACR catalog 声明 CanonicalId=0 并按用户配置解析。

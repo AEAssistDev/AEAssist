@@ -8,6 +8,7 @@ namespace AEAssist4.TargetSelector;
 internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, Func<ulong, uint, bool>? canAttackUnflaggedBattleNpc = null)
 {
     private const float SelectionRangeYalms = 30f;
+    private const long TimelineFocusPriorityBoost = 100L;
 
     private readonly Dictionary<uint, IDutyTargetRule[]> _dutyRules = dutyRules
         .SelectMany(rule => rule.TerritoryIds.Select(territoryId => (territoryId, rule)))
@@ -27,7 +28,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
     public EntitySnapshot? Pick(in CombatFrame frame, TargetSelectorSettings settings, bool preserveCurrent,
         out AoeTargetingDecision aoeDecision, IAoeTargetingProvider? aoe = null, long epoch = 0,
         IReadOnlySet<ulong>? excludedTargets = null, SmartTargetContext? targetingContext = null, bool treasureHuntOnly = false,
-        ulong? automaticTargetId = null)
+        ulong? automaticTargetId = null, IReadOnlyList<TimelineTarget>? timelineTargets = null,
+        TargetSelectorPriority? priorityOverride = null)
     {
         aoeDecision = default;
         var context = targetingContext ?? SmartTargetContext.Resolve(frame);
@@ -58,12 +60,12 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         var keepCurrent = settings.KeepCurrentTarget && current != 0;
         var bestIndex = -1;
         (long Duty, int AttackMarker, int Activity, double Score, bool Current, float Distance, ulong ObjectOrder) bestRank = default;
-        var priority = context.Scene switch
+        var priority = priorityOverride ?? (context.Scene switch
         {
             SmartTargetScene.Fixed => settings.Priority,
             SmartTargetScene.Fate => TargetSelectorPriority.LowestCurrentHp,
             _ => TargetSelectorPriority.Nearest
-        };
+        });
         var enemyCount = 0;
         var excludedCount = 0;
         var candidateCount = 0;
@@ -114,6 +116,8 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                     canUseAoe = false;
                 continue;
             }
+            if (timelineTargets is { Count: > 0 })
+                dutyPriority += GetTimelineTargetPriority(timelineTargets, in entity);
             if (canUseAoe && enemyCount < _enemies.Length)
                 _enemies[enemyCount++] = entity;
             else
@@ -228,6 +232,23 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 priority += value;
             }
         return true;
+    }
+
+    private static long GetTimelineTargetPriority(IReadOnlyList<TimelineTarget> targets, in EntitySnapshot entity)
+    {
+        for (var i = 0; i < targets.Count; i++)
+        {
+            var target = targets[i];
+            var matched = target.ObjectId != 0
+                ? target.ObjectId == entity.ObjectId
+                : target.DataId == entity.DataId
+                  && (target.BnpcNameId is null || target.BnpcNameId == entity.BattleNpcNameId);
+            if (!matched)
+                continue;
+            if (target.Role == TimelineTargetRole.Focus)
+                return TimelineFocusPriorityBoost;
+        }
+        return 0L;
     }
 
     private static double Score(TargetSelectorPriority priority, in EntitySnapshot entity, float distance) => priority switch

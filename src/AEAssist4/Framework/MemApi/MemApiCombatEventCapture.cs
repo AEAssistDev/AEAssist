@@ -87,7 +87,6 @@ internal sealed unsafe class MemApiCombatEventCapture(
         if (_started)
             return;
         _started = true;
-        _ = objectTable;
 
         TryInstallActionEffectObserver();
         TryInstallHook(ref _actorControlHook, ActorControlSignature, OnActorControl, WarnFlag.ActorControl, "ActorControl");
@@ -144,7 +143,8 @@ internal sealed unsafe class MemApiCombatEventCapture(
     public void Dispose() => Stop();
 
     internal void Enqueue(CombatEventKind kind, ulong actorObjectId, uint actionId, long observedAtMs,
-        ulong? targetObjectId = null, uint auxiliaryValue = 0)
+        ulong? targetObjectId = null, uint auxiliaryValue = 0,
+        Vector3? effectPositionYalms = null, bool targetsLocalPlayer = false)
     {
         var ev = new CombatEvent(
             kind,
@@ -155,7 +155,11 @@ internal sealed unsafe class MemApiCombatEventCapture(
             _nextSequence++,
             targetObjectId,
             ErrorCode.None,
-            auxiliaryValue);
+            auxiliaryValue)
+        {
+            EffectPositionYalms = effectPositionYalms,
+            TargetsLocalPlayer = targetsLocalPlayer,
+        };
 
         if (_count == RingCapacity)
         {
@@ -177,9 +181,32 @@ internal sealed unsafe class MemApiCombatEventCapture(
         GameObjectId* targets,
         out uint actionId,
         out ulong? firstTargetObjectId)
+        => TryDecodeActionEffect(
+            source,
+            position: null,
+            header,
+            targets,
+            localPlayerObjectId: 0,
+            out actionId,
+            out firstTargetObjectId,
+            out _,
+            out _);
+
+    internal static bool TryDecodeActionEffect(
+        uint source,
+        Vector3* position,
+        ActionEffectHandler.Header* header,
+        GameObjectId* targets,
+        ulong localPlayerObjectId,
+        out uint actionId,
+        out ulong? firstTargetObjectId,
+        out Vector3? effectPositionYalms,
+        out bool targetsLocalPlayer)
     {
         actionId = 0;
         firstTargetObjectId = null;
+        effectPositionYalms = null;
+        targetsLocalPlayer = false;
 
         if (source == 0)
             return false;
@@ -190,6 +217,17 @@ internal sealed unsafe class MemApiCombatEventCapture(
             return false;
 
         actionId = action.ActionId;
+        if (position != null)
+        {
+            Span<Vector3> positionCopy = stackalloc Vector3[1];
+            if (NativeCaptureMemory.TryCopy(position, positionCopy))
+            {
+                var p = positionCopy[0];
+                if (float.IsFinite(p.X) && float.IsFinite(p.Y) && float.IsFinite(p.Z))
+                    effectPositionYalms = p;
+            }
+        }
+
         if (action.NumTargets == 0)
             return true;
 
@@ -200,11 +238,12 @@ internal sealed unsafe class MemApiCombatEventCapture(
         for (var i = 0; i < targetIds.Length; i++)
         {
             var sanitized = SanitizeObjectId(targetIds[i]);
-            if (sanitized != 0)
-            {
-                firstTargetObjectId = sanitized;
-                break;
-            }
+            if (sanitized == 0)
+                continue;
+
+            firstTargetObjectId ??= sanitized;
+            if (localPlayerObjectId != 0 && sanitized == localPlayerObjectId)
+                targetsLocalPlayer = true;
         }
 
         return true;
@@ -351,8 +390,28 @@ internal sealed unsafe class MemApiCombatEventCapture(
             return;
 
         var nowMs = clock.ElapsedMs;
-        if (TryDecodeActionEffect(source, header, targets, out var actionId, out var firstTarget))
-            Enqueue(CombatEventKind.ActionEffect, source, actionId, nowMs, firstTarget);
+        var localPlayerId = SanitizeObjectId(objectTable.LocalPlayer?.EntityId ?? 0UL);
+        if (TryDecodeActionEffect(
+                source,
+                position,
+                header,
+                targets,
+                localPlayerId,
+                out var actionId,
+                out var firstTarget,
+                out var effectPosition,
+                out var targetsLocalPlayer))
+        {
+            Enqueue(
+                CombatEventKind.ActionEffect,
+                source,
+                actionId,
+                nowMs,
+                firstTarget,
+                auxiliaryValue: 0,
+                effectPositionYalms: effectPosition,
+                targetsLocalPlayer: targetsLocalPlayer);
+        }
     }
 
     private void OnActorControl(

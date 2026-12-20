@@ -73,6 +73,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private TargetSelectionDiagnostics _targetSelectionDiagnostics;
     private LoadedRotation? _rotation;
     private CombatFrame? _activeTimelineFrame;
+    private TimelineInterpreter? _lastTimelineInterpreter;
+    private bool _inTimelineDispatch;
     private bool _updating;
     private bool _enabled;
     private bool _paused;
@@ -135,7 +137,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IMemApiTarget? targets = null,
         IMemApiCombatEventCapture? eventCapture = null,
         IRotationUiService? rotationUi = null,
-        IMemApiWorldProjection? worldProjection = null)
+        IMemApiWorldProjection? worldProjection = null,
+        IToastGui? toastGui = null)
     {
         _actions = actions;
         _data = data;
@@ -167,7 +170,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             timelineSnapshot,
             frameworkDispatcher,
             clock,
-            pathLayout);
+            pathLayout,
+            configuration,
+            targetSelector,
+            toastGui);
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions, data, configuration.DutyActions, _duty),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
@@ -227,6 +233,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     private bool BurstDisabledAt(long nowMs) =>
         !IsBurstEnabled || (_timelineCoordinator?.HoldsBurst == true) || nowMs < _burstSuppressedUntilMs;
+
+    private bool BurstHeldByTimelineOnlyAt(long nowMs) =>
+        IsBurstEnabled && ((_timelineCoordinator?.HoldsBurst == true) || nowMs < _burstSuppressedUntilMs);
+
+    private bool AoeDisabledAt() =>
+        !IsAoeEnabled || (_timelineCoordinator?.HoldsAoe == true);
 
     public bool IsAoeEnabled
     {
@@ -613,7 +625,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _lastObservedJobRole = publishedFrame.Player.Role;
 
         var initialBurstDisabled = BurstDisabledAt(publishedFrame.Header.SampledAtMs);
-        var aoeDisabled = !IsAoeEnabled;
+        var aoeDisabled = AoeDisabledAt();
         var overriddenEncounter = ApplyDutyModeOverride(publishedFrame.Encounter, _configuration.CombatRoutine.EffectiveDutyMode);
         var effectivePartyPosition = ResolveEffectivePartyPosition(publishedFrame.Player.JobId, publishedFrame.Player.Role);
         var overriddenPlayer = publishedFrame.Player.PartyPosition == effectivePartyPosition
@@ -746,18 +758,23 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             }
         }
         timeline.SetPaused(effectivePaused || IsStopped || !executionEnabled);
+        _lastTimelineInterpreter = timeline;
         if (_rotation is { } active && _timelineCoordinator is { } coordinator)
         {
             var timelineFrame = frame with { ExecutionHistory = _execution.TimelineHistory };
             _activeTimelineFrame = timelineFrame;
+            _inTimelineDispatch = true;
             try
             {
                 coordinator.Tick(in timelineFrame, active, timeline, dispatcher);
             }
             finally
             {
+                _inTimelineDispatch = false;
                 _activeTimelineFrame = null;
             }
+            if (timeline.PhaseTransitionedThisTick)
+                _execution.CancelPriorityRequestsBySource(InvocationKind.Timeline, frame.Header.SampledAtMs);
         }
         UpdateCombatLogTimelineAndPhase(in frame);
 
@@ -768,10 +785,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
 
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
-        if (finalBurstDisabled != frame.BurstDisabled)
-            frame = frame with { BurstDisabled = finalBurstDisabled };
-        if (_timelineCoordinator?.HoldsInterrupt == true)
-            state = state with { HoldInterrupt = true };
+        var finalAoeDisabled = AoeDisabledAt();
+        if (finalBurstDisabled != frame.BurstDisabled || finalAoeDisabled != frame.AoeDisabled)
+            frame = frame with { BurstDisabled = finalBurstDisabled, AoeDisabled = finalAoeDisabled };
+        var holdInterrupt = _timelineCoordinator?.HoldsInterrupt == true;
+        var burstHeldByTimelineOnly = BurstHeldByTimelineOnlyAt(frame.Header.SampledAtMs);
+        if (holdInterrupt || burstHeldByTimelineOnly)
+            state = state with { HoldInterrupt = holdInterrupt, BurstHeldByTimeline = burstHeldByTimelineOnly };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
         if (!executionEnabled || effectivePaused || IsStopped)
             ResetQueuedGcdTracking();
