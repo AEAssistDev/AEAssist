@@ -18,6 +18,7 @@ An `.encounter.json` document describes boss/encounter facts only (job-agnostic)
 | `patch` | Optional | Patch label (e.g., `"7.5"`) |
 | `layout` | Optional | Spatial arena layout metadata |
 | `schedule` | Yes | Encounter schedule object (see below) |
+| `scripts` | Optional | Relative `.cs` encounter sensor script paths (`ITimelineEncounterScript`; `..` traversal and absolute paths rejected) |
 | `evidence` | Optional | Array of `{ kind, claim, sources?, metrics? }` provenance records |
 | `unresolved` | Optional | Array of `{ id, kind, detail, currentDefault? }` open questions |
 

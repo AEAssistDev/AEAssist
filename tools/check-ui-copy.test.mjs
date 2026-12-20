@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import test from 'node:test'
-import { checkRepoUiCopy, validateLocPair } from './check-ui-copy.mjs'
+import { checkRepoUiCopy, extractHostLocKeyCalls, validateHostLocKeyReferences, validateLocPair } from './check-ui-copy.mjs'
 
 test('accepts concise, aligned bilingual entries', () => {
   const errors = validateLocPair(
@@ -126,6 +129,68 @@ test('exempts changelog and diagnostics from style checks but still enforces par
   )
   assert.equal(errors.length, 1)
   assert.ok(errors[0].includes('combat.diag_mismatch') && errors[0].includes('占位符不一致'))
+})
+
+test('extractHostLocKeyCalls finds static App.Loc and _localization.Translate calls while ignoring comments and strings', () => {
+  const sample = [
+    'public class Demo {',
+    '  // App.Loc("in.line_comment")',
+    '  /* _localization.Translate("in.block_comment") */',
+    '  string s1 = "App.Loc(\\"in.string\\")";',
+    '  string s2 = @"_localization.Translate(""in.verbatim"")";',
+    '  string s3 = """App.Loc("in.raw")""";',
+    '  char c = \'"\';',
+    '  void Run() {',
+    '    var a = App.Loc("real.one");',
+    '    var b = _localization.Translate(',
+    '      "real.two", 123);',
+    '    var d = MyApp.Loc("not.host");',
+    '    var e = App.Loc(dynamicKey);',
+    '    var f = App.Loc($"interp.{x}");',
+    '  }',
+    '}',
+  ].join('\n')
+
+  const calls = extractHostLocKeyCalls(sample)
+  assert.deepEqual(
+    calls.map(c => [c.callee, c.key, c.line]),
+    [
+      ['App.Loc', 'real.one', 9],
+      ['_localization.Translate', 'real.two', 10],
+    ],
+  )
+})
+
+test('validateHostLocKeyReferences catches missing zh/en keys and skips bin/obj', () => {
+  const tempRoot = mkdtempSync(path.join(os.tmpdir(), 'ae4-loc-test-'))
+  try {
+    const srcDir = path.join(tempRoot, 'src/AEAssist4/Sample')
+    const binDir = path.join(srcDir, 'bin')
+    const objDir = path.join(srcDir, 'obj')
+    mkdirSync(binDir, { recursive: true })
+    mkdirSync(objDir, { recursive: true })
+
+    writeFileSync(
+      path.join(srcDir, 'Widget.cs'),
+      'var ok = App.Loc("ui.ok");\nvar missEn = _localization.Translate("ui.only_zh");\nvar missBoth = App.Loc("ui.missing");\n',
+    )
+    writeFileSync(path.join(binDir, 'Generated.cs'), 'var ignored = App.Loc("ui.in_bin");\n')
+    writeFileSync(path.join(objDir, 'Generated.cs'), 'var ignored = App.Loc("ui.in_obj");\n')
+
+    const errors = validateHostLocKeyReferences(
+      tempRoot,
+      { 'ui.ok': '好', 'ui.only_zh': '仅中文' },
+      { 'ui.ok': 'OK' },
+    )
+
+    assert.equal(errors.length, 3)
+    assert.ok(errors.some(e => e.includes('src/AEAssist4/Sample/Widget.cs:2') && e.includes('ui.only_zh') && e.includes('英文')))
+    assert.ok(errors.some(e => e.includes('src/AEAssist4/Sample/Widget.cs:3') && e.includes('ui.missing') && e.includes('中文')))
+    assert.ok(errors.some(e => e.includes('src/AEAssist4/Sample/Widget.cs:3') && e.includes('ui.missing') && e.includes('英文')))
+    assert.ok(!errors.some(e => e.includes('ui.in_bin') || e.includes('ui.in_obj')))
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true })
+  }
 })
 
 test('current repository passes UI copy validation cleanly', () => {

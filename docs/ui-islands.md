@@ -83,7 +83,7 @@
 # 宿主测试（增量构建 + 相关测试）
 powershell -NoProfile -ExecutionPolicy Bypass -File .agents/scripts/verify.ps1 -Scope host -Fast
 
-# 模拟器界面自动化：22 步，截图输出至 artifacts/ui-tests/zh-cn/screenshots/
+# 模拟器界面自动化：26 步，截图输出至 artifacts/ui-tests/zh-cn/screenshots/
 dotnet build test/AEAssist4.Simulator -c Debug -p:Platform=x64
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/ui-test/run-ui-tests.ps1 -Configuration Debug -NoBuild
 
@@ -93,5 +93,5 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 ```
 
 - 纯逻辑测试位于 `test/AEAssist4.CombatRoutine.Tests/Ui/`（`IslandFxTests`、`SettingsDrawerTests`、`UiAutomationTests`）与 `OverlayLayoutReconcileTests`。
-- 自动化步骤位于 `test/AEAssist4.Simulator/Automation/Suites/`（`MainWindowAndHostModulesSuite`、`CombatRoutineMainPanelSuite`、`BardThreePopupsSuite` 共 22 步，详见 [imgui-ui-automation.md](imgui-ui-automation.md)）。
+- 自动化步骤位于 `test/AEAssist4.Simulator/Automation/Suites/`（`MainWindowAndHostModulesSuite`、`CombatRoutineMainPanelSuite`、`BardThreePopupsSuite` 共 26 步，详见 [imgui-ui-automation.md](imgui-ui-automation.md)）。
 - 真机专属验证项（模拟器底色不透明、无游戏字体系统且点击均经 ImGui）：毛玻璃与鼠标光、字体清晰度、点游戏画面收起面板及实际动画手感。

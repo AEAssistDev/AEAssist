@@ -9,7 +9,7 @@ description: 修改或新增 AEAssist4 宿主界面（浮岛风格）时使用�
 
 必读约束：
 - [AGENTS.md](../../../AGENTS.md)：无中文字面量（`AEAS0001`）、一类一文件、中文注释。
-- [`src/AEAssist4.ImGuiEx/AGENTS.md`](../../../src/AEAssist4.ImGuiEx/AGENTS.md)：硬规则 1–17 与「交互与动效守则」1–12，以及完整控件表。
+- [`src/AEAssist4.ImGuiEx/AGENTS.md`](../../../src/AEAssist4.ImGuiEx/AGENTS.md)：硬规则 1–11 与「交互与动效守则」1–6，以及完整控件表。
 - [`docs/ui-islands.md`](../../../docs/ui-islands.md)：界面全貌、关键决策与已知问题。
 
 ## 工作流检查清单
@@ -49,7 +49,7 @@ dotnet build AEAssist4.sln -c Release -p:Platform=x64
 ```
 
 - 新交互在 `test/AEAssist4.Simulator/Automation/Suites/` 补充正反双向步骤（浮层/胶囊/面板放入 `BardThreePopupsSuite`）；纯布局/迁移逻辑在 `test/AEAssist4.CombatRoutine.Tests/Ui/` 单元测试。
-- 自动化基线：共 **22 步**（`BardThreePopupsSuite` 10 + `CombatRoutineMainPanelSuite` 5 + `MainWindowAndHostModulesSuite` 7），`LayoutErrors=0`；须亲自查看生成截图。
+- 自动化基线：共 **26 步**（`BardThreePopupsSuite` 11 + `CombatRoutineMainPanelSuite` 5 + `MainWindowAndHostModulesSuite` 10），`LayoutErrors=0`；须亲自查看生成截图。
 - 真机必查（模拟器不可覆盖）：毛玻璃与鼠标光、字体清晰度、点游戏画面收起面板、动画手感（编译后在 Dalamud 重载 `Output/Debug/AEAssist4/AEAssist4.Loader.dll` 或 `Output/Release/AEAssist4/AEAssist4.Loader.dll`）。
 
 ### 4. 收尾
