@@ -107,6 +107,11 @@ jobs:
         shell: powershell
         run: powershell -NoProfile -ExecutionPolicy Bypass -File tools/gate/check-powershell.ps1
 
+      # 第 0.5 条：UI 文案规范门禁（毫秒级，校验键对齐、占位符、术语与长度护栏）。
+      - name: UI copy gate
+        shell: powershell
+        run: node tools/check-ui-copy.mjs
+
       # 第 1 条：宿主整体构建。Loader 不在测试工程的引用闭包里，只有整体构建才编译它。
       - name: Build host
         shell: powershell
