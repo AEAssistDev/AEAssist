@@ -273,8 +273,51 @@ public sealed class AcrTimelineView
     public long? NextDowntimeStartMs(long timelineNowMs) =>
         NextWindowStartMs(timelineNowMs, DowntimeWindowMask);
 
-    private long? NextWindowStartMs(long timelineNowMs, TimelineWindowFlags mask)
+    /// <summary>查询指定时刻之后的下一次停手，仍用当前帧时钟换算阶段偏移。</summary>
+    public long? NextDowntimeStartMs(long timelineNowMs, long afterMs) =>
+        NextWindowStartMs(timelineNowMs, DowntimeWindowMask, Math.Max(timelineNowMs, afterMs));
+
+    /// <summary>
+    /// 返回覆盖指定时刻的连续停手区间的绝对结束时刻。未命中返回 null，结束时刻可晚于终战。
+    /// 按当前帧的时间轴时刻把阶段脚本投影到全局时间。只看目标时不计自身死亡和行动锁。
+    /// </summary>
+    public long? DowntimeEndMs(long timelineNowMs, long atMs, bool targetOnly = false)
     {
+        var mask = targetOnly ? UntargetableWindowMask : DowntimeWindowMask | TimelineWindowFlags.PlayerDead;
+        var windows = _timeline.Windows;
+        var local = CurrentWindows();
+        var phaseStartMs = timelineNowMs - _phaseState.PhaseElapsedMs;
+        var end = atMs;
+        long previous;
+        // 两份列表都不要求有序。每次只向后延伸，直到没有相接或重叠的窗口。
+        do
+        {
+            previous = end;
+            for (var i = 0; i < windows.Count; i++)
+            {
+                var window = windows[i];
+                if ((window.Window & mask) != 0 && window.StartMs <= end && window.EndMs > end)
+                    end = window.EndMs;
+            }
+
+            for (var i = 0; i < local.Count; i++)
+            {
+                var window = local[i];
+                if (window.TargetId is not null || (window.Window & mask) == 0
+                    || phaseStartMs > long.MaxValue - window.OffsetMs)
+                    continue;
+                var start = phaseStartMs + window.OffsetMs;
+                if (start <= end)
+                    end = start > long.MaxValue - window.DurationMs ? long.MaxValue : Math.Max(end, start + window.DurationMs);
+            }
+        } while (end > previous);
+
+        return end > atMs ? end : null;
+    }
+
+    private long? NextWindowStartMs(long timelineNowMs, TimelineWindowFlags mask, long? afterMs = null)
+    {
+        var fromMs = afterMs ?? timelineNowMs;
         long? earliest = null;
         var windows = _timeline.Windows;
         for (var i = 0; i < windows.Count; i++)
@@ -283,7 +326,7 @@ public sealed class AcrTimelineView
             var flags = window.Window;
             if ((flags & TimelineWindowFlags.PlayerDead) != 0)
                 flags |= TimelineWindowFlags.ActionLocked;
-            if ((flags & mask) == 0 || window.StartMs <= timelineNowMs)
+            if ((flags & mask) == 0 || window.StartMs <= fromMs)
                 continue;
             if (earliest is null || window.StartMs < earliest.Value)
                 earliest = window.StartMs;
@@ -300,7 +343,7 @@ public sealed class AcrTimelineView
             if (window.TargetId is not null || delta <= 0 || timelineNowMs > long.MaxValue - delta
                 || (flags & mask) == 0)
                 continue;
-            if (earliest is null || timelineNowMs + delta < earliest.Value)
+            if (timelineNowMs + delta > fromMs && (earliest is null || timelineNowMs + delta < earliest.Value))
                 earliest = timelineNowMs + delta;
         }
         return earliest;

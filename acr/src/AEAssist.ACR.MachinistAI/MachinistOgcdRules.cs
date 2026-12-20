@@ -71,6 +71,7 @@ internal static class MachinistOgcdRules
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.wildfire-hypercharge", WildfireHyperchargeRule, CanEvaluateCombat),
         // 即使电量将溢出，也不能挤掉最后一次能完整结算的野火。
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.wildfire-last-weave", LastWildfireRule, CanEvaluateCombat),
+        PriorityPhase<MachinistContext>.Rule("mch.ogcd.queen-overdrive", QueenOverdriveRule, CanEvaluateCombat),
         // 下一拍会截断电量时优先保住召唤槽，避免爆发药或枪管加热占掉最后一次插入。
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.automaton-queen-overcap", AutomatonQueenOvercapRule, CanEvaluateQueen),
         PriorityPhase<MachinistContext>.Rule("mch.ogcd.potion", BurstPotionRule, CanEvaluateCombat),
@@ -100,6 +101,11 @@ internal static class MachinistOgcdRules
 
     private static ResolverResult LastWildfireRule(in MachinistContext ctx) =>
         ctx.LastWildfireWeave ? WildfireRule(in ctx) : ResolverResult.NoDecision;
+
+    private static ResolverResult QueenOverdriveRule(in MachinistContext ctx) =>
+        MachinistOverdrive.ShouldUse(in ctx)
+            ? IntentBuild.Ogcd(MachinistActions.Overdrive.Key, target: ActionTarget.ForObjectId(ctx.Attack.Target.ObjectId))
+            : ResolverResult.NoDecision;
 
     private static bool CanUseBarrel(in MachinistContext ctx) =>
         ctx.Burst && !ctx.SaveDyingTrash

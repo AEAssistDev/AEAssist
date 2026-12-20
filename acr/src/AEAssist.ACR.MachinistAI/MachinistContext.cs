@@ -171,6 +171,20 @@ internal readonly ref struct MachinistContext
             ? Math.Max(0L, hintMs - Math.Max(0L, StrategyLeadMs))
             : Timeline.NextDowntimeInMs(EffectiveNowMs);
 
+    /// <summary>与停手预告使用同一时钟和来源。没有有效结束时刻时，不推断回场。</summary>
+    public long? DowntimeEndInMs(long stopMs, bool targetOnly = false)
+    {
+        if (Timeline.HasFacts)
+        {
+            var now = EffectiveNowMs;
+            return Timeline.DowntimeEndMs(now, now + stopMs, targetOnly) - now;
+        }
+        if (Frame.WorldHints is not { IsAvailable: true, NextDowntimeEndInMs: < int.MaxValue and var end })
+            return null;
+        var restart = end - Math.Max(0L, StrategyLeadMs);
+        return restart > stopMs ? restart : null;
+    }
+
     public long TargetDespawnRemainingMs =>
         HasAttack && Timeline.TargetDespawnMs(Attack.Target.DataId) is { } despawnMs
             ? Math.Max(0L, despawnMs - EffectiveNowMs)
