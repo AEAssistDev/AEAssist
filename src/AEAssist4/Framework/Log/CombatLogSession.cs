@@ -173,7 +173,7 @@ public sealed class CombatLogSession : IDisposable
             ? info.CoreVersion
             : _defaultCoreVersion ?? CoreVersionInfo.Create(null).DisplayText;
 
-        var startFields = new List<CombatLogField>(22)
+        var startFields = new List<CombatLogField>(24)
         {
             CombatLogField.Int("schemaVersion", 1),
             CombatLogField.Str("fightId", fightId),
@@ -208,6 +208,8 @@ public sealed class CombatLogSession : IDisposable
             startFields.Add(CombatLogField.Str("dutyMode", info.DutyMode));
         if (!string.IsNullOrWhiteSpace(info.PartyPosition))
             startFields.Add(CombatLogField.Str("partyPosition", info.PartyPosition));
+        if (info.WeatherId is > 0 and var weatherId)
+            startFields.Add(CombatLogField.Int("weatherId", weatherId));
 
         writer.WriteStartRecord(
             seq: 1,

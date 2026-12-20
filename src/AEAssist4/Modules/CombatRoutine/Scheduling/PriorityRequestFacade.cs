@@ -158,6 +158,52 @@ internal sealed class PriorityRequestFacade
         return new(PriorityRequestSubmitOutcome.Accepted, id, PriorityRequestReason.None);
     }
 
+    // 宿主共通动作直通提交（如 host.potion）：跳过 ACR 目录校验，但仍保留爆发门控与实时道具校验。
+    public PriorityRequestResult SubmitHostAction(
+        PriorityRequestTemplate template,
+        PackageSessionKey ownerSession,
+        long epoch,
+        InvocationIdentity source,
+        CombatFrame frame,
+        IRotationCallbackHost rotation,
+        ActionIntent intent,
+        FrozenSubmission frozen,
+        bool allowExplicitBurst = false)
+    {
+        if (ownerSession != rotation.SessionKey || ownerSession != Session || source.Rotation.PackageId.Value is null
+            || source.Kind is not (InvocationKind.Timeline or InvocationKind.NamedCommand or InvocationKind.Hotkey))
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
+        if (string.IsNullOrWhiteSpace(template.SourceKey) || template.TtlMs <= 0 || template.DeadlineMs is < 0
+            || !Enum.IsDefined(template.Lane) || !Enum.IsDefined(template.Weave)
+            || !Enum.IsDefined(template.PriorityClass) || !Enum.IsDefined(template.InterruptionPolicy))
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.InvalidTemplate);
+        var requiresBurst = intent.Kind == ActionKind.Potion;
+        var bypassBurstHold = allowExplicitBurst && template.PriorityClass == PriorityClass.Forced;
+        if (frame.BurstDisabled && !bypassBurstHold && requiresBurst)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.BurstDisabled);
+        if (frozen.ErrorCode != ContractErrorCode.None || frozen.Target is null || frozen.ActualId == 0)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.InvalidTarget);
+        if (_priority.IsFull && string.IsNullOrEmpty(template.ReplacementKey))
+            return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Capacity);
+
+        var nowMs = frame.Header.SampledAtMs;
+        var id = new RequestId(_priority.NextRequestSequence());
+        if (!string.IsNullOrEmpty(template.ReplacementKey))
+        {
+            var replaced = _priority.FindReplacement(ownerSession, template.ReplacementKey);
+            if (replaced >= 0) _priority.TerminalAt(replaced, PriorityRequestHistoryState.Replaced, ContractErrorCode.None, nowMs);
+        }
+        if (_priority.IsFull)
+            return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Capacity);
+
+        _priority.Enqueue(new(id, ownerSession, epoch, _priority.NextCreationSequence(), template, intent, frozen, nowMs, checked(nowMs + template.TtlMs))
+        {
+            RequiresBurst = requiresBurst,
+            SourceKind = source.Kind,
+        });
+        return new(PriorityRequestSubmitOutcome.Accepted, id, PriorityRequestReason.None);
+    }
+
     public PriorityRequestResult Cancel(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
     {
         var index = _priority.IndexOf(requestId);

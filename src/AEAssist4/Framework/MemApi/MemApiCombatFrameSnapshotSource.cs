@@ -261,6 +261,23 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         return false;
     }
 
+    public bool TryReadEntityName(ulong objectId, out string? name)
+    {
+        if (objectId is > 0 and <= uint.MaxValue
+            && objectTable.SearchByEntityId((uint)objectId) is { } gameObject)
+        {
+            var text = gameObject.Name.TextValue;
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                name = text;
+                return true;
+            }
+        }
+
+        name = null;
+        return false;
+    }
+
     public bool TryCopyParty(Span<PartyMemberSnapshot> destination, out int count)
     {
         count = 0;

@@ -9,6 +9,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
 {
     private const float SelectionRangeYalms = 30f;
     private const long TimelineFocusPriorityBoost = 100L;
+    internal const long TimelineTargetDriftToleranceMs = 2_000L;
 
     private readonly Dictionary<uint, IDutyTargetRule[]> _dutyRules = dutyRules
         .SelectMany(rule => rule.TerritoryIds.Select(territoryId => (territoryId, rule)))
@@ -117,7 +118,7 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
                 continue;
             }
             if (timelineTargets is { Count: > 0 })
-                dutyPriority += GetTimelineTargetPriority(timelineTargets, in entity);
+                dutyPriority += GetTimelineTargetPriority(timelineTargets, in entity, frame.Encounter.CombatElapsedMs);
             if (canUseAoe && enemyCount < _enemies.Length)
                 _enemies[enemyCount++] = entity;
             else
@@ -234,21 +235,54 @@ internal sealed class EnemyTargetRanker(IEnumerable<IDutyTargetRule> dutyRules, 
         return true;
     }
 
-    private static long GetTimelineTargetPriority(IReadOnlyList<TimelineTarget> targets, in EntitySnapshot entity)
+    private static long GetTimelineTargetPriority(IReadOnlyList<TimelineTarget> targets, in EntitySnapshot entity, long? combatElapsedMs)
     {
         for (var i = 0; i < targets.Count; i++)
         {
             var target = targets[i];
+            if (target.Role != TimelineTargetRole.Focus)
+                continue;
             var matched = target.ObjectId != 0
                 ? target.ObjectId == entity.ObjectId
                 : target.DataId == entity.DataId
                   && (target.BnpcNameId is null || target.BnpcNameId == entity.BattleNpcNameId);
             if (!matched)
                 continue;
-            if (target.Role == TimelineTargetRole.Focus)
+            if (IsTimelineTargetActive(target, combatElapsedMs))
                 return TimelineFocusPriorityBoost;
         }
         return 0L;
+    }
+
+    // 仅在目标声明的存活期与可选中区间内提权（带 ±2s 战斗节奏漂移容差）；未声明边界的条目保持常驻生效。
+    private static bool IsTimelineTargetActive(TimelineTarget target, long? combatElapsedMs)
+    {
+        var targetable = target.Targetable;
+        if (target.SpawnMs == 0 && target.DespawnMs is null && targetable.Count == 0)
+            return true;
+
+        if (combatElapsedMs is not { } nowMs)
+            return false;
+
+        if (nowMs < target.SpawnMs - TimelineTargetDriftToleranceMs)
+            return false;
+        if (target.DespawnMs is { } despawnMs && nowMs > despawnMs + TimelineTargetDriftToleranceMs)
+            return false;
+
+        if (targetable.Count == 0)
+            return true;
+
+        for (var i = 0; i < targetable.Count; i++)
+        {
+            var interval = targetable[i];
+            if (nowMs >= interval.StartMs - TimelineTargetDriftToleranceMs
+                && nowMs <= interval.EndMs + TimelineTargetDriftToleranceMs)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static double Score(TargetSelectorPriority priority, in EntitySnapshot entity, float distance) => priority switch

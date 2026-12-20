@@ -254,6 +254,42 @@ public sealed class CombatScheduler
         return _priority.SubmitCustomAction(template, ownerSession, epoch, source, frame, rotation, intent, frozen, requiresDeadTarget, isFriendlyTarget);
     }
 
+    internal PriorityRequestResult SubmitHostAction(
+        PriorityRequestTemplate template,
+        PackageSessionKey ownerSession,
+        long epoch,
+        InvocationIdentity source,
+        CombatFrame frame,
+        IRotationCallbackHost rotation,
+        ActionIntent intent,
+        FrozenSubmission frozen,
+        bool allowExplicitBurst = false)
+    {
+        var result = SubmitHostActionCore(template, ownerSession, epoch, source, frame, rotation, intent, frozen, allowExplicitBurst);
+        _diagnostics.LogRequestRejected(template.SourceKey, template.ActionKey.Value, result.Outcome, result.Reason, frame.Header.SampledAtMs);
+        return result;
+    }
+
+    private PriorityRequestResult SubmitHostActionCore(
+        PriorityRequestTemplate template,
+        PackageSessionKey ownerSession,
+        long epoch,
+        InvocationIdentity source,
+        CombatFrame frame,
+        IRotationCallbackHost rotation,
+        ActionIntent intent,
+        FrozenSubmission frozen,
+        bool allowExplicitBurst)
+    {
+        if (_stopped) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
+        if (!ReferenceEquals(rotation, _resolvers.Owner) && _priority.Session != rotation.SessionKey)
+            _priority.Session = rotation.SessionKey;
+        if (epoch != _epoch)
+            return new(PriorityRequestSubmitOutcome.Rejected, null, PriorityRequestReason.StaleSession);
+        var effectiveAllowExplicitBurst = allowExplicitBurst && _settings?.BurstEnabled != false;
+        return _priority.SubmitHostAction(template, ownerSession, epoch, source, ApplyActionToggles(frame), rotation, intent, frozen, effectiveAllowExplicitBurst);
+    }
+
     internal PriorityRequestResult CancelPriorityRequest(RequestId requestId, PackageSessionKey ownerSession, long nowMs)
         => _priority.Cancel(requestId, ownerSession, nowMs);
 

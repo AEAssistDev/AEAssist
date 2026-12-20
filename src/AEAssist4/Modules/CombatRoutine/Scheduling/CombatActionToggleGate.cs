@@ -23,9 +23,14 @@ internal static class CombatActionToggleGate
             // 坦克迷宫自动拉怪由职业开关独立授权，不放宽爆发、AoE 或目标准入限制。
             var restrictAttack = preparationOnly && !(intent.DungeonTrash && frame.Player.Role == JobRole.Tank
                 && TargetSelection.IsDungeonTrashPhase(frame.Encounter));
-            if ((frame.AoeDisabled || restrictAttack) && entry.HasOffensiveAoe(resolvedId
-                ?? (entry.AoeReplacementId == 0 ? null : FrameQuery.Action(frame, entry.Key)?.ResolvedId)))
-                return frame.AoeDisabled ? ErrorCode.AoeDisabled : ErrorCode.CapabilityDenied;
+            var effectiveResolvedId = resolvedId
+                ?? (entry.AoeReplacementId == 0 && entry.AreaDamageReplacementId == 0
+                    ? null
+                    : FrameQuery.Action(frame, entry.Key)?.ResolvedId);
+            if (frame.AoeDisabled && entry.HasOffensiveAoe(effectiveResolvedId))
+                return ErrorCode.AoeDisabled;
+            if (restrictAttack && entry.HasAreaDamageAt(effectiveResolvedId))
+                return ErrorCode.CapabilityDenied;
             if (restrictAttack && !IsPreparationTarget(entry.TargetCompatibility, intent.Target, frame.Player.ObjectId))
                 return ErrorCode.CapabilityDenied;
             return ErrorCode.None;

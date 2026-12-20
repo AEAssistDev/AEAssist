@@ -56,6 +56,9 @@ public sealed partial class CombatRoutineService
         if (string.Equals(name, FrameworkHostCommands.Sprint, StringComparison.Ordinal))
             return InvokeHostSprintCommand(invokerKey ?? FrameworkHostCommands.Sprint);
 
+        if (string.Equals(name, FrameworkHostCommands.Potion, StringComparison.Ordinal))
+            return InvokeHostPotionCommand(invokerKey ?? FrameworkHostCommands.Potion);
+
         try
         {
             var frame = _activeTimelineFrame ?? _execution.LastFrame;
@@ -118,6 +121,80 @@ public sealed partial class CombatRoutineService
         }
 
         return RequestSprint(source).Succeeded;
+    }
+
+    private bool InvokeHostPotionCommand(string source)
+    {
+        if (_rotation is null || !IsBurstEnabled)
+            return false;
+
+        var frame = _activeTimelineFrame ?? _execution.LastFrame;
+        if (frame.Player.ObjectId == 0)
+            return false;
+
+        var itemId = ResolveHostPotionItemId(in frame);
+        if (itemId == 0)
+            return false;
+
+        var item = _actions.ReadItemState(itemId);
+        if (!item.Owned || item.RecastRemainingMs > 0f)
+            return false;
+
+        var inCombat = frame.Encounter.InCombat == true;
+        var intent = new ActionIntent(
+            new ActionCatalogKey(FrameworkHostCommands.Potion),
+            Contracts.ActionKind.Potion,
+            ActionLane.Ogcd,
+            ActionTarget.Self,
+            Source: source)
+        {
+            AllowIdleOgcd = true,
+            PrePull = !inCombat,
+        };
+        var frozen = new FrozenSubmission(
+            ContractErrorCode.None,
+            itemId,
+            ResolvedActionTarget.ForObjectId(frame.Player.ObjectId));
+        var template = CodePathRequest(source, intent);
+        var sourceKind = _inTimelineDispatch ? InvocationKind.Timeline : InvocationKind.NamedCommand;
+        var effectiveFrame = frame with
+        {
+            BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs),
+            AoeDisabled = AoeDisabledAt(),
+        };
+        return _execution.SubmitHostAction(
+            template,
+            _rotation.SessionKey,
+            _execution.Epoch,
+            new(_rotation.Identity, sourceKind, source),
+            effectiveFrame,
+            _rotation.Rotation,
+            intent,
+            frozen,
+            allowExplicitBurst: IsBurstEnabled).Outcome == PriorityRequestSubmitOutcome.Accepted;
+    }
+
+    private uint ResolveHostPotionItemId(in CombatFrame frame)
+    {
+        var job = frame.Player.JobId ?? _client.CurrentJob;
+        if (_potions.ResolveForJob(job) is > 0 and var configuredId)
+            return configuredId;
+
+        if (_rotation?.Rotation.ActionCatalog.Entries is { } entries)
+        {
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (entry.Kind != Contracts.ActionKind.Potion)
+                    continue;
+                if (FrameQuery.Action(frame, entry.Key)?.ResolvedId is > 0 and var frameId)
+                    return frameId;
+                if (entry.CanonicalId > 0)
+                    return entry.CanonicalId;
+            }
+        }
+
+        return 0u;
     }
 
     // 包装为 Forced 请求（含宿主默认 TTL 与打断 plan 策略）；internal 供单测直接验证策略。
@@ -462,9 +539,9 @@ public sealed partial class CombatRoutineService
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
             && _rotation?.Rotation.ActionCatalog is { } catalog
             && catalog.TryGetEntry(intent.ActionKey, out var catalogEntry)
-            && catalogEntry.AoeReplacementId != 0
-            && !catalogEntry.HasOffensiveAoe(actual)
-            && catalogEntry.HasOffensiveAoe(_actions.CheckActionChange(actual)))
+            && (catalogEntry.AoeReplacementId != 0 || catalogEntry.AreaDamageReplacementId != 0)
+            && !catalogEntry.HasAreaDamageAt(actual)
+            && catalogEntry.HasAreaDamageAt(_actions.CheckActionChange(actual)))
             return ContractErrorCode.ActionUnavailable;
         // 窗口已由 CombatScheduler.Submit 判定，此处不重复检查以避免覆盖 plan 第三插物理上限。
         // 道具/药水直接检查背包持有与复唱；缺任一立即失败并由 plan 按跳过处理。

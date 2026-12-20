@@ -54,6 +54,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly IMemApiClient _client;
     private readonly IMemApiDuty? _duty;
     private readonly IDutyState? _dutyState;
+    private readonly IPotionItemResolver _potions;
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly CombatFramePublisher _frames;
@@ -151,6 +152,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _client = client;
         _duty = duty;
         _dutyState = dutyState;
+        _potions = new PotionItemResolver(configuration);
         if (_dutyState is not null)
             _dutyState.DutyWiped += OnDutyWiped;
         _configuration = configuration;
@@ -777,6 +779,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _execution.CancelPriorityRequestsBySource(InvocationKind.Timeline, frame.Header.SampledAtMs);
         }
         UpdateCombatLogTimelineAndPhase(in frame);
+        ObserveEncounterTelemetry(in frame);
 
         if (executionEnabled && !IsPaused && !IsStopped && state.KnockbackAtMs is null
             && ComputeTimelineKnockbackAtMs(in frame) is { } timelineKnockbackAtMs)
