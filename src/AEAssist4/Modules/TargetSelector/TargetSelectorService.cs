@@ -51,6 +51,11 @@ internal sealed class TargetSelectorService(
     private bool _timelinePriorityPhaseBound;
     private ulong _timelineRequestedTargetId;
     private long _timelineRequestedTargetExpiresAtMs;
+    private bool _lastSwitchTriggeredByDutyRule;
+    private string? _lastSwitchDutyRuleNameKey;
+
+    public bool LastSwitchTriggeredByDutyRule => _lastSwitchTriggeredByDutyRule;
+    public string? LastSwitchDutyRuleNameKey => _lastSwitchDutyRuleNameKey;
 
     internal TargetSelectorService(Configuration configuration, IMemApiTarget targets, IEnumerable<IDutyTargetRule> dutyRules,
         Func<IReadOnlySet<uint>?> invincibleStatus) : this(configuration, targets, dutyRules)
@@ -119,6 +124,8 @@ internal sealed class TargetSelectorService(
     {
         selectedObjectId = 0;
         aoeDecision = default;
+        _lastSwitchTriggeredByDutyRule = false;
+        _lastSwitchDutyRuleNameKey = null;
         var inDeepDungeon = frame.Encounter.InDeepDungeon == true;
         // 通用副本等待起始圈解开。深层迷宫检查敌人自身的进战状态。
         var waitingForDuty = frame.Encounter.IsDutyStarted == false && !inDeepDungeon;
@@ -249,7 +256,7 @@ internal sealed class TargetSelectorService(
         var timelineTargets = (_explicitTimelineSchedule ?? timeline?.Current)?.Targets;
         var priorityOverride = MapTimelinePriority(_timelinePriorityOverride);
         var ranked = _ranker.Pick(frame, settings, preserveCurrent: now < _preserveCurrentUntilMs,
-            out aoeDecision, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
+            out aoeDecision, out var triggeredDutyRule, canScoreAoe ? aoe : null, epoch, _excludedTargets, context, treasureHuntOnly: waitingForDuty,
             automaticTargetId: _automaticTarget?.ObjectId,
             timelineTargets: timelineTargets,
             priorityOverride: priorityOverride);
@@ -303,6 +310,8 @@ internal sealed class TargetSelectorService(
         _observedTarget = selectedObjectId = candidate.ObjectId;
         _automaticTarget = (candidate.ObjectId, candidate.DataId);
         _preserveCurrentUntilMs = now;
+        _lastSwitchTriggeredByDutyRule = triggeredDutyRule is not null;
+        _lastSwitchDutyRuleNameKey = triggeredDutyRule?.Info?.NameKey;
         if (CombatLog.IsActive)
         {
             CombatLog.Info(

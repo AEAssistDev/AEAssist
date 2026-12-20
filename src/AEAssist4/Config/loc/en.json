@@ -605,6 +605,7 @@
   "combat.activity_reason_bmr_dash": "Unsafe landing",
   "combat.activity_reason_timeline_window": "Phase alignment",
   "combat.activity_reason_timeline_cmd": "Script dispatch",
+  "combat.activity_reason_duty_target": "Duty target rule",
   "combat.activity_reason_anti_kb": "Knockback ahead",
   "combat.activity_reason_interrupt": "Interruptible cast",
   "combat.activity_reason_raise": "Ally down",

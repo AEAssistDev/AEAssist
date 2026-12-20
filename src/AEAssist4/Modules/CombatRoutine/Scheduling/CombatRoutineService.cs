@@ -1384,13 +1384,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 Player = frame.Player with { CurrentTargetObjectId = confirmedTarget }
             };
             _source.OnProgrammaticTargetSelected(objectId);
-            if (objectId != 0 && objectId != previousTargetId)
+            if (objectId != 0 && objectId != previousTargetId && selector.LastSwitchTriggeredByDutyRule)
             {
                 _activity.Record(
                     CombatActivitySource.Host,
                     CombatActivityTone.Info,
                     CombatActivityKind.HostTargetSwitch,
-                    detail: null,
+                    detail: selector.LastSwitchDutyRuleNameKey,
                     frame.Header.SampledAtMs);
             }
         }
