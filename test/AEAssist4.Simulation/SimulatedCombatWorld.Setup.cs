@@ -145,6 +145,10 @@ public sealed partial class SimulatedCombatWorld
         _untargetableMs = 0;
         _timelineTargetCount = 0;
         _dotBlacklistCount = 0;
+        ResetPhaseState();
+        _hookActionTargetObjectId = 0;
+        _hasHookCastGauge = false;
+        _hookCastGauge = default;
         LastResurrectionAtMs = 0;
         ResurrectionCount = 0;
         PostResurrectionPotency = 0;
