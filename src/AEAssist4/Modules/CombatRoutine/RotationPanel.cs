@@ -6,9 +6,11 @@ using AEAssist4.CombatRoutine.Repository;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Framework;
+using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
+using AEAssist4.Jobs;
 using AEAssist4.Framework.Windows;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
@@ -55,14 +57,18 @@ internal sealed partial class RotationPanel
     private string _reloadFolderName;
     private string? _studioLaunchError;
     private readonly Action _drawDutyModeOptions;
-    private readonly HostWindowSwitchboard? _hostWindows;
+    private readonly Action _drawCurrentPartyPositionOptions;
+    private readonly Action _drawCurrentJobPrefPositionOptions;
+    private readonly Action _drawAllJobPartyPositions;
+    private readonly ILocalization? _localization;
 
     public RotationPanel(ICombatRoutineService combatRoutine, RotationManager rotationManager,
         IBindingDispatcher bindingDispatcher, Configuration configuration,
         IDalamudPluginInterface pluginInterface, HotkeyCapture hotkeyCapture, IMemApiIcon icons,
         AcrRepositoryService? repositoryService = null, IRotationUiService? uiService = null,
         IClock? clock = null, RuntimePathLayout? pathLayout = null,
-        TimelineRepositoryService? timelineRepositoryService = null, HostWindowSwitchboard? hostWindows = null)
+        TimelineRepositoryService? timelineRepositoryService = null,
+        ILocalization? localization = null)
     {
         _combatRoutine = combatRoutine;
         _rotationManager = rotationManager;
@@ -78,8 +84,16 @@ internal sealed partial class RotationPanel
         _pathLayout = pathLayout;
         _reloadFolderName = configuration.CombatRoutine.LastReloadFolder;
         _drawDutyModeOptions = DrawDutyModeOptions;
-        _hostWindows = hostWindows;
+        _drawCurrentPartyPositionOptions = DrawCurrentPartyPositionOptions;
+        _drawCurrentJobPrefPositionOptions = DrawCurrentJobPrefPositionOptions;
+        _drawAllJobPartyPositions = DrawAllJobPartyPositions;
+        _localization = localization;
     }
+
+    private string? CurrentUiLanguage =>
+        _localization?.CurrentLanguage
+        ?? App.GetService<ILocalization>()?.CurrentLanguage
+        ?? _configuration.UiLanguage;
 
     private long NowMs() => _clock?.ElapsedMs ?? (_combatRoutine?.Snapshot.LastFrame.Header.SampledAtMs ?? 0L);
 
@@ -398,7 +412,7 @@ internal sealed partial class RotationPanel
 
                 if (layout.Clickthrough)
                 {
-                    StatusBadge.Warning(App.Loc("combat.overview_clickthrough_active")); // 浮层当前开启了鼠标穿透（可在「ACR 总览 -> 自定义样式」关闭）
+                    StatusBadge.Warning(App.Loc("combat.overview_clickthrough_active")); // 浮层已开启鼠标穿透（可在「界面 → 浮层与胶囊」关闭）
                 }
 
                 if (!layout.HubOpen)
@@ -449,20 +463,40 @@ internal sealed partial class RotationPanel
     private void DrawTimelineSelector()
     {
         var status = _combatRoutine.TimelineStatus;
+        var candidateEntries = _combatRoutine.TimelineCandidateEntries;
         var candidates = _combatRoutine.TimelineCandidates;
         var activeName = status.ActiveName ?? _combatRoutine.ActiveTimelineName;
+        var lang = CurrentUiLanguage;
+        var activeDisplayName = status.GetDisplayName(lang) ?? activeName;
         var nowMs = NowMs();
 
-        UiText.Label(App.Loc("combat.timeline_current", activeName ?? App.Loc("combat.none"))); // 当前时间轴：{0} / 无
+        UiText.Label(App.Loc("combat.timeline_current", activeDisplayName ?? App.Loc("combat.none"))); // 当前时间轴：{0} / 无
         UiLayout.SameLine(() => DrawTimelineScriptBadge(status.ScriptState));
 
-        var phaseName = string.IsNullOrWhiteSpace(status.CurrentPhaseId) ? "-" : status.CurrentPhaseId;
+        var phaseDisplay = status.GetCurrentPhaseDisplayName(lang);
+        var phaseName = string.IsNullOrWhiteSpace(phaseDisplay) ? "-" : phaseDisplay;
         MetricGrid.MetricRow(App.Loc("combat.timeline_phase_label"), $"{phaseName} ({FormatPhaseElapsed(status.PhaseElapsedMs)})"); // 当前阶段与耗时
         MetricGrid.MetricRow(App.Loc("combat.timeline_recap_count_label"), status.RecapEventCount.ToString(CultureInfo.InvariantCulture)); // 复盘事件数量
 
-        if (candidates.Count > 1)
+        if (candidateEntries.Count > 1)
         {
-            var preview = activeName ?? candidates[0];
+            var preview = activeDisplayName ?? candidateEntries[0].GetDisplayName(lang);
+            UiLayout.Width(260f, () =>
+            {
+                UiSelect.Combo(App.Loc("combat.timeline_select"), preview, () => // 选择时间轴
+                {
+                    foreach (var candidate in candidateEntries)
+                    {
+                        var selected = string.Equals(candidate.Name, activeName, StringComparison.Ordinal);
+                        if (UiSelect.Selectable($"{candidate.GetDisplayName(lang)}##timeline-{candidate.Name}", selected))
+                            _combatRoutine.SelectTimeline(candidate.Name);
+                    }
+                });
+            });
+        }
+        else if (candidates.Count > 1)
+        {
+            var preview = activeDisplayName ?? candidates[0];
             UiLayout.Width(260f, () =>
             {
                 UiSelect.Combo(App.Loc("combat.timeline_select"), preview, () => // 选择时间轴
@@ -494,7 +528,7 @@ internal sealed partial class RotationPanel
 
         if (ScaledButton.Draw(App.Loc("combat.timeline_copy_recap"))) // 复制复盘给 AI
         {
-            ImGui.SetClipboardText(_combatRoutine.BuildTimelineRecapMarkdown());
+            ImGui.SetClipboardText(_combatRoutine.BuildTimelineRecapMarkdown(App.Loc, lang));
             _recapCopyToast.Show(App.Loc("combat.copied_toast"), nowMs); // 已复制
         }
 
@@ -504,7 +538,10 @@ internal sealed partial class RotationPanel
             StatusBadge.Warning(_studioLaunchError);
 
         if (!string.IsNullOrWhiteSpace(status.LastDiagnostic))
-            UiBanner.Error(App.Loc("combat.timeline_load_error", status.LastDiagnostic)); // 时间轴加载失败：{0}
+        {
+            var localizedDiag = TimelineUiLocalizer.LocalizeTimelineDiagnostic(status.LastDiagnostic, App.Loc);
+            UiBanner.Error(App.Loc("combat.timeline_load_error", localizedDiag)); // 时间轴加载失败：{0}
+        }
 
         if (status.ScriptState == TimelineScriptRuntimeState.Tripped)
             UiBanner.Error(App.Loc("combat.timeline_script_tripped", status.ScriptTripReason ?? string.Empty)); // 时间轴脚本已熔断：{0}
@@ -643,29 +680,14 @@ internal sealed partial class RotationPanel
                 return;
             }
 
-            if (!string.IsNullOrWhiteSpace(timelinesDir))
-            {
-                startInfo.ArgumentList.Add("--timelines-dir");
-                startInfo.ArgumentList.Add(timelinesDir);
-            }
-
             var acrDir = _rotationManager.AcrRootDirectory;
-            if (!string.IsNullOrWhiteSpace(acrDir) && Directory.Exists(acrDir))
-            {
-                startInfo.ArgumentList.Add("--acr-dir");
-                startInfo.ArgumentList.Add(acrDir);
-            }
-
-            if (!string.IsNullOrWhiteSpace(encounterPath) && File.Exists(encounterPath))
-            {
-                startInfo.ArgumentList.Add("--encounter");
-                startInfo.ArgumentList.Add(encounterPath);
-            }
-            else if (!string.IsNullOrWhiteSpace(jobPath) && File.Exists(jobPath))
-            {
-                startInfo.ArgumentList.Add("--job");
-                startInfo.ArgumentList.Add(jobPath);
-            }
+            AppendTimelineStudioArguments(
+                startInfo.ArgumentList,
+                timelinesDir,
+                !string.IsNullOrWhiteSpace(acrDir) && Directory.Exists(acrDir) ? acrDir : null,
+                !string.IsNullOrWhiteSpace(encounterPath) && File.Exists(encounterPath) ? encounterPath : null,
+                !string.IsNullOrWhiteSpace(jobPath) && File.Exists(jobPath) ? jobPath : null,
+                CurrentUiLanguage);
 
             using var _ = Process.Start(startInfo);
         }
@@ -684,6 +706,41 @@ internal sealed partial class RotationPanel
         => path.Length >= 2 && path[1] == ':'
             ? "/" + path[2..].Replace('\\', '/').TrimStart('/')
             : path.Replace('\\', '/');
+    // 纯函数：拼装传给 Timeline Studio CLI 的命令行参数（含当前宿主语言 `--lang`），供无头单元测试直接验证。
+    internal static void AppendTimelineStudioArguments(
+        IList<string> args,
+        string? timelinesDir,
+        string? acrDir,
+        string? encounterPath,
+        string? jobPath,
+        string? uiLanguage)
+    {
+        args.Add("--lang");
+        args.Add(TimelineLocale.Normalize(uiLanguage));
+
+        if (!string.IsNullOrWhiteSpace(timelinesDir))
+        {
+            args.Add("--timelines-dir");
+            args.Add(timelinesDir);
+        }
+
+        if (!string.IsNullOrWhiteSpace(acrDir))
+        {
+            args.Add("--acr-dir");
+            args.Add(acrDir);
+        }
+
+        if (!string.IsNullOrWhiteSpace(encounterPath))
+        {
+            args.Add("--encounter");
+            args.Add(encounterPath);
+        }
+        else if (!string.IsNullOrWhiteSpace(jobPath))
+        {
+            args.Add("--job");
+            args.Add(jobPath);
+        }
+    }
 
     private static void OpenTimelinesDirectory(string rootDirectory)
     {
@@ -714,34 +771,12 @@ internal sealed partial class RotationPanel
 
     private void DrawSchedulingPolicy(IRotationUiSession ui)
     {
-        ConfigCheckbox.Draw(App.Loc("combat.show_melee_positional_indicator"),
-            _configuration.CombatRoutine.ShowMeleePositionalIndicator, show => // 近战身位提示器
-            {
-                _configuration.CombatRoutine.ShowMeleePositionalIndicator = show;
-                SaveConfiguration();
-            });
-        UiTooltip.ForLast(App.Loc("combat.show_melee_positional_indicator_hint")); // 身位提示器的显示条件
-        if (_hostWindows?.CanOpenMeleePositional == true)
-        {
-            ImGui.SameLine();
-            if (ScaledButton.Draw(App.Loc("combat.melee_positional_appearance"))) // 身位设置
-                _hostWindows.OpenMeleePositional();
-        }
-
-        var simulateHotbarPress = _configuration.CombatRoutine.SimulateHotbarPress;
-        if (ConfigCheckbox.Draw(App.Loc("combat.simulate_hotbar_press"), ref simulateHotbarPress)) // 热键栏模拟按键效果
-        {
-            _configuration.CombatRoutine.SimulateHotbarPress = simulateHotbarPress;
-            SaveConfiguration();
-        }
-        UiTooltip.ForLast(App.Loc("combat.simulate_hotbar_press_hint")); // 热键栏模拟按键效果说明
-
         ConfigCheckbox.Draw(App.Loc("combat.allow_triple_weave"), _configuration.CombatRoutine.AllowTripleWeave, allowTriple => // 允许第三插
         {
             _configuration.CombatRoutine.AllowTripleWeave = allowTriple;
             SaveConfiguration();
         });
-        UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 开启后一次 GCD 里允许安排三个能力技…
+        UiTooltip.ForLast(App.Loc("combat.allow_triple_weave_hint")); // 允许单 GCD 内最多三插（关闭为双插）；会轻微延迟下个 GCD，适合爆发期抢插。
 
         var allowMovementRead = ui.ReadPreference(HostPreferenceKey.AllowMovementActions, SettingValueKind.Bool);
         var allowMovement = allowMovementRead.Kind == HostPreferenceReadKind.Found ? allowMovementRead.Value.Bool : true;
@@ -772,7 +807,30 @@ internal sealed partial class RotationPanel
 
         using (UiLayout.WithItemWidth(200f))
             UiSelect.Combo(App.Loc("combat.duty_mode.label"), StatusCapsule.DutyModeOptionLabel(_combatRoutine.DutyMode), _drawDutyModeOptions); // 副本模式
-        UiTooltip.ForLast(App.Loc("combat.duty_mode.tip")); // 自动：根据当前副本自动识别高难或日常（含木人讨伐歼灭战）。日常 / 高难：强制覆盖副本战斗模式。
+        UiTooltip.ForLast(App.Loc("combat.duty_mode.tip")); // 自动：按当前副本识别高难或日常（含木人讨伐歼灭战）；也可手动强制指定。
+
+        var currentPos = _combatRoutine.PartyPosition;
+        var currentPosIsOverride = _combatRoutine.PartyPositionOverride.HasValue;
+        using (UiLayout.WithItemWidth(200f))
+            UiSelect.Combo(
+                $"{App.Loc("combat.party_position.label")}##combat-party-position-current",
+                StatusCapsule.PartyPositionQuickLabel(currentPos, currentPosIsOverride),
+                _drawCurrentPartyPositionOptions); // 队内位置
+        UiTooltip.ForLast(App.Loc("combat.party_position.tip")); // 为当前场次指定队内站位（MT..D4），允许战斗中临时切换。
+
+        var currentJob = ResolveCurrentJob();
+        var prefPreview = currentJob is { } activeJob
+            ? StatusCapsule.PartyPositionCodeLabel(_combatRoutine.GetPreferredPartyPosition(activeJob))
+            : App.Loc("combat.party_position.none"); // 未指定
+        using (UiLayout.Disabled(!currentJob.HasValue))
+        using (UiLayout.WithItemWidth(200f))
+            UiSelect.Combo(
+                $"{App.Loc("combat.party_position.pref_label")}##combat-party-position-pref",
+                prefPreview,
+                _drawCurrentJobPrefPositionOptions); // 当前职业偏好位置
+        UiTooltip.ForLast(App.Loc("combat.party_position.pref_tip")); // 按职业持久化保存默认队内位置。
+
+        UiLayout.TreeNode($"{App.Loc("combat.party_position.all_jobs_header")}##combat-party-position-all", _drawAllJobPartyPositions); // 全部职业偏好位置
 
         UiLayout.Divider();
         DrawFrameworkToggle(FrameworkCombatToggle.AutoMitigation);
@@ -789,6 +847,78 @@ internal sealed partial class RotationPanel
             var mode = DutyModes[i];
             if (UiSelect.Selectable(StatusCapsule.DutyModeOptionLabel(mode), mode == current))
                 _combatRoutine.DutyMode = mode;
+        }
+    }
+
+    private JobId? ResolveCurrentJob()
+        => _rotationManager.CurrentJob ?? _combatRoutine.Snapshot?.LastFrame.Player.JobId;
+
+    private void DrawCurrentPartyPositionOptions()
+    {
+        var currentOverride = _combatRoutine.PartyPositionOverride;
+        var currentJob = ResolveCurrentJob();
+        var preferred = currentJob is { } job
+            ? _combatRoutine.GetPreferredPartyPosition(job)
+            : _combatRoutine.PartyPosition;
+
+        if (UiSelect.Selectable(StatusCapsule.PartyPositionDefaultOptionLabel(preferred), currentOverride is null))
+            _combatRoutine.PartyPositionOverride = null;
+
+        UiLayout.Divider();
+        for (var i = 0; i < StatusCapsule.AllPartyPositions.Length; i++)
+        {
+            var pos = StatusCapsule.AllPartyPositions[i];
+            using var id = ImRaii.PushId(i);
+            if (UiSelect.Selectable(pos.ToShortCode(), currentOverride == pos))
+                _combatRoutine.PartyPositionOverride = pos;
+        }
+    }
+
+    private void DrawCurrentJobPrefPositionOptions()
+    {
+        if (ResolveCurrentJob() is not { } job)
+            return;
+
+        DrawJobPreferredPositionOptions(job);
+    }
+
+    private void DrawJobPreferredPositionOptions(JobId job)
+    {
+        var hasCustom = _combatRoutine.HasCustomPreferredPartyPosition(job);
+        var builtIn = PartyPositionDefaults.For(job);
+        var effectivePref = _combatRoutine.GetPreferredPartyPosition(job);
+
+        if (UiSelect.Selectable(App.Loc("combat.party_position.pref_builtin", builtIn.ToShortCode()), !hasCustom)) // 恢复内置默认 ({0})
+            _combatRoutine.SetPreferredPartyPosition(job, null);
+
+        UiLayout.Divider();
+        for (var i = 0; i < StatusCapsule.AllPartyPositions.Length; i++)
+        {
+            var pos = StatusCapsule.AllPartyPositions[i];
+            using var id = ImRaii.PushId(i);
+            if (UiSelect.Selectable(pos.ToShortCode(), hasCustom && effectivePref == pos))
+                _combatRoutine.SetPreferredPartyPosition(job, pos);
+        }
+    }
+
+    private void DrawAllJobPartyPositions()
+    {
+        var jobs = PartyPositionDefaults.AllCombatJobs;
+        if (ScaledButton.Draw($"{App.Loc("combat.party_position.reset_all")}##combat-party-position-reset-all")) // 全部恢复默认
+        {
+            for (var i = 0; i < jobs.Count; i++)
+                _combatRoutine.SetPreferredPartyPosition(jobs[i], null);
+        }
+
+        UiLayout.Spacer();
+        for (var i = 0; i < jobs.Count; i++)
+        {
+            var job = jobs[i];
+            var pref = _combatRoutine.GetPreferredPartyPosition(job);
+            var jobName = JobLocalization.GetDisplayName(job);
+            using var id = ImRaii.PushId((int)job);
+            using (UiLayout.WithItemWidth(140f))
+                UiSelect.Combo($"{jobName}##job-pos-pref", StatusCapsule.PartyPositionCodeLabel(pref), () => DrawJobPreferredPositionOptions(job));
         }
     }
 

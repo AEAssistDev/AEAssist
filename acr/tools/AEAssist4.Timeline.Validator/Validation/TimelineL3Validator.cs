@@ -136,7 +136,8 @@ public static class TimelineL3Validator
                 ValidationSeverity.Error,
                 "L3-MISSING-CAPABILITY-MANIFEST",
                 $"No AcrCapabilityManifest could be resolved for acrId '{acrId}'. Supply --capabilities or --acr-dir.",
-                origin));
+                origin,
+                new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = acrId }));
             return findings;
         }
 
@@ -220,7 +221,8 @@ public static class TimelineL3Validator
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-COMMAND",
                             $"Timeline watch references undeclared command '{cmdName}'.",
-                            watchLoc));
+                            watchLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = cmdName }));
                     }
                     else if (commandSpecs is not null && commandSpecs.TryGetValue(cmdName, out var spec))
                     {
@@ -234,7 +236,8 @@ public static class TimelineL3Validator
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-ACTION",
                             $"Timeline confirmation references undeclared actionKey '{confirmKey}'.",
-                            watchLoc));
+                            watchLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = confirmKey }));
                     }
                     break;
                 }
@@ -249,7 +252,8 @@ public static class TimelineL3Validator
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-MUTATION",
                             $"Timeline watch references undeclared mutationKey '{mutKey}'.",
-                            watchLoc));
+                            watchLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = mutKey }));
                     }
                     break;
                 }
@@ -264,7 +268,8 @@ public static class TimelineL3Validator
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-HOTKEY",
                             $"Timeline watch references undeclared hotkeyKey '{hkKey}'.",
-                            watchLoc));
+                            watchLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = hkKey }));
                     }
                     break;
                 }
@@ -283,7 +288,8 @@ public static class TimelineL3Validator
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-COMMAND",
                             $"Timeline handler references undeclared command '{cmd.CommandName}'.",
-                            handlerLoc));
+                            handlerLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = cmd.CommandName }));
                     }
                     else if (commandSpecs is not null && commandSpecs.TryGetValue(cmd.CommandName, out var spec))
                     {
@@ -300,7 +306,8 @@ public static class TimelineL3Validator
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-MUTATION",
                             $"Timeline handler references undeclared mutationKey '{mutKey}'.",
-                            handlerLoc));
+                            handlerLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = mutKey }));
                     }
                 }
 
@@ -313,7 +320,8 @@ public static class TimelineL3Validator
                             ValidationSeverity.Error,
                             "L3-UNKNOWN-HOTKEY",
                             $"Timeline handler references undeclared hotkeyKey '{hkKey}'.",
-                            handlerLoc));
+                            handlerLoc,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["acrId"] = manifest.AcrId, ["key"] = hkKey }));
                     }
                 }
 
@@ -563,7 +571,7 @@ public static class TimelineL3Validator
                     if (matchedEvent is not null)
                         ValidateMitigationAgainstEvent(cmd!, meta, matchedEvent, eventId, loc, isConditional: false, findings);
                     if (meta is not null)
-                        entries.Add(new ResolvedMitigationUse(entries.Count, eventId, phaseId, triggerOffsetMs, cmd!, meta, loc, IsConditional: false, []));
+                        entries.Add(new ResolvedMitigationUse(entries.Count, eventId, phaseId, triggerOffsetMs, cmd!, meta, loc, IsConditional: false, [], watch.AllowedPositions));
                 }
             }
             else if (watch.ActionKind is TimelineWatchActionKind.Run or TimelineWatchActionKind.Poll
@@ -589,7 +597,8 @@ public static class TimelineL3Validator
                         meta,
                         loc,
                         IsConditional: true,
-                        guardFlags));
+                        guardFlags,
+                        watch.AllowedPositions));
                 }
             }
         }
@@ -612,6 +621,7 @@ public static class TimelineL3Validator
                 if (b.Meta is null
                     || !string.Equals(a.Meta.ExclusivityGroup, b.Meta.ExclusivityGroup, StringComparison.Ordinal)
                     || string.Equals(a.Command, b.Command, StringComparison.Ordinal)
+                    || (a.AllowedPositions & b.AllowedPositions) == PartyPositionMask.None
                     || SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                 {
                     continue;
@@ -663,6 +673,8 @@ public static class TimelineL3Validator
                         if (i == j)
                             continue;
                         var b = group[j];
+                        if ((a.AllowedPositions & b.AllowedPositions) == PartyPositionMask.None)
+                            continue;
                         if (SharesMonotonicOnceGuard(a.MonotonicOnceGuardFlags, b.MonotonicOnceGuardFlags))
                             continue;
                         if (navigator.TryMinElapsedMs(a.PhaseId, a.TriggerOffsetMs, b.PhaseId, b.TriggerOffsetMs, out var gapMs)
@@ -676,7 +688,13 @@ public static class TimelineL3Validator
                                 severity,
                                 "L3-CD-CONFLICT",
                                 $"Cooldown conflict for '{b.Command}': min elapsed from '{a.PhaseId ?? "global"}@{a.TriggerOffsetMs}ms' ({a.EventId}) to '{b.PhaseId ?? "global"}@{b.TriggerOffsetMs}ms' ({b.EventId}) is {gapMs}ms < cooldown {cooldownMs}ms.",
-                                b.SourceOrigin));
+                                b.SourceOrigin,
+                                new Dictionary<string, string>(StringComparer.Ordinal)
+                                {
+                                    ["command"] = b.Command,
+                                    ["gapMs"] = gapMs.ToString(CultureInfo.InvariantCulture),
+                                    ["cooldownMs"] = cooldownMs.ToString(CultureInfo.InvariantCulture),
+                                }));
                         }
                     }
                 }
@@ -709,7 +727,7 @@ public static class TimelineL3Validator
             visited[i] = true;
             foreach (var gf in group[i].MonotonicOnceGuardFlags)
                 activeOnceFlags.Add(gf);
-            Dfs(i, i, 0, 0L, ref visits);
+            Dfs(i, i, 0, 0L, group[i].AllowedPositions, ref visits);
             foreach (var gf in group[i].MonotonicOnceGuardFlags)
                 activeOnceFlags.Remove(gf);
             visited[i] = false;
@@ -717,7 +735,7 @@ public static class TimelineL3Validator
                 break;
         }
 
-        void Dfs(int startIdx, int currentIdx, int steps, long accumulatedMs, ref int visits)
+        void Dfs(int startIdx, int currentIdx, int steps, long accumulatedMs, PartyPositionMask activeMask, ref int visits)
         {
             if (++visits > MaxVisitsPerStart)
                 return;
@@ -743,7 +761,13 @@ public static class TimelineL3Validator
                             severity,
                             "L3-CD-CONFLICT",
                             $"Cooldown conflict for {charges}-charge '{end.Command}': {steps + 1} uses between '{start.PhaseId ?? "global"}@{start.TriggerOffsetMs}ms' ({start.EventId}) and '{end.PhaseId ?? "global"}@{end.TriggerOffsetMs}ms' ({end.EventId}) span {effectiveGap}ms < required {requiredMs}ms.",
-                            end.SourceOrigin));
+                            end.SourceOrigin,
+                            new Dictionary<string, string>(StringComparer.Ordinal)
+                            {
+                                ["command"] = end.Command,
+                                ["gapMs"] = effectiveGap.ToString(CultureInfo.InvariantCulture),
+                                ["cooldownMs"] = requiredMs.ToString(CultureInfo.InvariantCulture),
+                            }));
                     }
                     return;
                 }
@@ -759,6 +783,9 @@ public static class TimelineL3Validator
                 if (visited[nextIdx])
                     continue;
                 var next = group[nextIdx];
+                var nextMask = activeMask & next.AllowedPositions;
+                if (nextMask == PartyPositionMask.None)
+                    continue;
                 if (next.MonotonicOnceGuardFlags.Any(activeOnceFlags.Contains))
                     continue;
                 if (!navigator.TryMinElapsedMs(cur.PhaseId, cur.TriggerOffsetMs, next.PhaseId, next.TriggerOffsetMs, out var stepGap))
@@ -779,7 +806,7 @@ public static class TimelineL3Validator
                     if (activeOnceFlags.Add(gf))
                         addedFlags.Add(gf);
                 }
-                Dfs(startIdx, nextIdx, nextSteps, nextElapsed, ref visits);
+                Dfs(startIdx, nextIdx, nextSteps, nextElapsed, nextMask, ref visits);
                 foreach (var gf in addedFlags)
                     activeOnceFlags.Remove(gf);
                 visited[nextIdx] = false;
@@ -1181,5 +1208,6 @@ public static class TimelineL3Validator
         MitigationSkillMeta? Meta,
         string SourceOrigin,
         bool IsConditional,
-        IReadOnlyList<string> MonotonicOnceGuardFlags);
+        IReadOnlyList<string> MonotonicOnceGuardFlags,
+        PartyPositionMask AllowedPositions = PartyPositionMask.All);
 }

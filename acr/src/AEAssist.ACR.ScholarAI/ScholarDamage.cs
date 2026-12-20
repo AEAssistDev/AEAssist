@@ -21,12 +21,47 @@ internal static class ScholarDamage
     private const int DyingSaveBurstTrashHpPercent = 25;
     private const int DissipationHealthyHp = 85;
     private const int AoeDotCutoverCount = 5;
-    private static readonly PartyBurstOptions BurstOptions = new(
-        ExpectedBuffStartMs: OpenerChainMs,
-        ReactiveBurstEndMs: 25_000,
+    private static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: OpenerChainMs,
+        SelfBurstDurationMs: 20_000,
         CarryHorizonMs: 35_000,
+        ExcludePlayerSource: true,
         AllowNullBossInHighEndDuty: true,
-        RequireOwnBurstForPhaseFallback: false);
+        TimelineSettleDelayMs: OpenerChainMs,
+        MinSettledWindowMs: 15_000);
+
+    private static BurstWindowSnapshot ReadBurstWindow(
+        ICombatFrame frame,
+        EntitySnapshot? target,
+        AcrTimelineView timeline,
+        in ScholarTrackerSnapshot tracker,
+        long timelineNowMs,
+        bool? hasChainOverride = null,
+        long? chainCdOverride = null,
+        long? cachedRaidRemainingMs = null)
+    {
+        var hasChain = hasChainOverride ?? (target is { } t && HasStatus(frame, t.ObjectId, ChainStratagemStatus));
+        long? chainCd = chainCdOverride;
+        if (chainCd is null)
+        {
+            var cd = Ready(frame, ChainStratagem)
+                ? 0L
+                : (FrameQuery.Action(frame, ChainStratagem.Key)?.CooldownRemainingMs ?? long.MaxValue);
+            if (cd is >= 0 and < long.MaxValue)
+                chainCd = cd;
+        }
+
+        return BurstWindowSnapshot.Read(
+            frame,
+            target,
+            timeline,
+            timelineNowMs,
+            tracker.BurstCadence,
+            hasChain,
+            chainCd,
+            in BurstOptions,
+            cachedRaidRemainingMs: cachedRaidRemainingMs);
+    }
 
     private static readonly PriorityRule<DamageContext>[] TargetPrimaryGcdRules =
     [
@@ -77,7 +112,7 @@ internal static class ScholarDamage
         PriorityPhase<OgcdContext>.Rule(
             "sch.ogcd.aetherflow",
             AetherflowRule,
-            static (in OgcdContext ctx) => ctx.Frame.Encounter.InCombat == true && ctx.RawAetherflow == 0 && !ctx.HoldOpenerAetherflowForDissipation),
+            CanEvaluateAetherflow),
         PriorityPhase<OgcdContext>.Table(static (in OgcdContext ctx) => ctx.HasTarget, TargetOgcdRules),
     ];
 
@@ -113,19 +148,37 @@ internal static class ScholarDamage
         ScholarGauge? gauge,
         HealerPartySnapshot allies,
         bool heal,
+        ScholarAetherflowReserveMode aetherflowReserveMode,
+        ScholarRuntimeCounters? counters,
         AcrTimelineView timeline,
         in ScholarTrackerSnapshot tracker,
         bool dungeonSaveBurst,
         bool usePotion,
-        out string? ruleId)
+        out string? ruleId,
+        EntitySnapshot? aimedAt = null)
     {
-        var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
+        bool hasTarget;
+        EntitySnapshot target;
+        ulong? nativeTarget;
+        if (aimedAt is { } explicitTarget)
+        {
+            hasTarget = true;
+            target = explicitTarget;
+            nativeTarget = explicitTarget.IsHostile == true ? null : (ulong?)explicitTarget.ObjectId;
+        }
+        else
+        {
+            hasTarget = AttackTarget(frame, out target, out nativeTarget);
+        }
+
         var ctx = new OgcdContext(
             frame,
             level,
             gauge,
             allies,
             heal,
+            aetherflowReserveMode,
+            counters,
             timeline,
             tracker,
             dungeonSaveBurst,
@@ -142,7 +195,19 @@ internal static class ScholarDamage
             ? IntentBuild.Gcd(ArtOfWar.Key, ActionTarget.Self)
             : ResolverResult.NoDecision;
 
-    // 1. 以太超流：在战斗中且叠层为 0 时立即施放（回 20% MP 并补充 3 层）。
+    // 压力/濒危储备顶到上限且以太超流已转好时，允许先续到 3 层而不是让冷却空转；健康时仍留给能量吸收泄到 0 再续。
+    private static bool CanEvaluateAetherflow(in OgcdContext ctx)
+    {
+        if (ctx.Frame.Encounter.InCombat != true || ctx.HoldOpenerAetherflowForDissipation)
+            return false;
+        if (ctx.RawAetherflow == 0)
+            return true;
+        return ctx.RawAetherflow < AetherflowCap
+            && Ready(ctx.Frame, Aetherflow)
+            && ctx.RawAetherflow <= ctx.ReserveStackForHeal(0);
+    }
+
+    // 1. 以太超流：在战斗中且叠层为 0 时立即施放（回 20% MP 并补充 3 层）；压力下储备已满时可提前续层。
     private static ResolverResult AetherflowRule(in OgcdContext ctx) =>
         !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Aetherflow.Key, 1_500)
         && Ready(ctx.Frame, Aetherflow)
@@ -182,27 +247,32 @@ internal static class ScholarDamage
             ? IntentBuild.Ogcd(BanefulImpaction.Key, target: ctx.PrimaryTarget)
             : ResolverResult.NoDecision;
 
-    // 4. 能量吸收倾泻：即将刷新以太超流前、终战/停手前、或处于连环计/团辅爆发内倾泻剩余以太超流；高压团伤前保留 1 颗豆子给罩子/不屈。
+    // 4. 能量吸收倾泻：即将刷新以太超流前、终战/停手前、或处于连环计/团辅爆发内倾泻剩余以太超流；按「能量吸收保留以太」设置守住治疗储备。
     private static ResolverResult EnergyDrainRule(in OgcdContext ctx)
     {
         if (ctx.Aetherflow == 0
             || !Ready(ctx.Frame, EnergyDrain)
             || !ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(ctx.Frame, EnergyDrain.Key), ctx.NativeTarget))
         {
+            ctx.Counters?.ObserveReserveBlock(false);
             return ResolverResult.NoDecision;
         }
 
         var aetherflowCd = ctx.AetherflowCooldownMs;
+        var reserve = ctx.ReserveStackForHeal(aetherflowCd);
+        var dumpBeforeEnd = ScholarAetherflowReserve.ShouldDumpBeforeEnd(ctx.FightRemainingMs, ctx.NextDowntimeInMs);
         var dumpBeforeRefresh = !ctx.HoldOpenerAetherflowForDissipation && aetherflowCd <= Math.Max(5_000L, ctx.Aetherflow * 3_000L);
-        var dumpBeforeEnd = ctx.FightRemainingMs <= 8_000 || ctx.NextDowntimeInMs <= 4_000;
         var waitForOpenerChain = !ctx.Frame.BurstDisabled
             && !ctx.HoldBurstForDyingTrash
             && ctx.Timeline.IsBurstAllowed(ctx.TimelineNowMs)
             && (ctx.DelayOpenerChain || Ready(ctx.Frame, ChainStratagem));
-        var dumpInBurst = !ctx.Frame.BurstDisabled && ctx.InBurstNow && ctx.Aetherflow > ctx.ReserveStackForHeal(aetherflowCd);
+        var dumpInBurst = !ctx.Frame.BurstDisabled && ctx.InBurstNow;
         var dumpForNextAetherflow = !ctx.Heal && ctx.Aetherflow > 0 && aetherflowCd <= 20_000 && !ctx.BurstExpectedSoon;
+        var wantsDump = dumpBeforeEnd || (!waitForOpenerChain && (dumpBeforeRefresh || dumpInBurst || dumpForNextAetherflow));
+        var blockedByReserve = wantsDump && !dumpBeforeEnd && ctx.Aetherflow <= reserve;
+        ctx.Counters?.ObserveReserveBlock(blockedByReserve);
 
-        return dumpBeforeEnd || (!waitForOpenerChain && (dumpBeforeRefresh || dumpInBurst || dumpForNextAetherflow))
+        return wantsDump && !blockedByReserve
             ? IntentBuild.Ogcd(EnergyDrain.Key, target: ctx.PrimaryTarget)
             : ResolverResult.NoDecision;
     }
@@ -525,19 +595,21 @@ internal static class ScholarDamage
                     return false;
                 }
 
+                var target = Target;
                 var chainCd = Ready(Frame, ChainStratagem)
                     ? 0L
                     : (FrameQuery.Action(Frame, ChainStratagem.Key)?.CooldownRemainingMs ?? long.MaxValue);
-                var burstClock = Tracker.ReadBurstClock(
+                var burstWindow = ReadBurstWindow(
                     Frame,
+                    target,
                     Timeline,
+                    in Tracker,
                     TimelineNowMs,
-                    RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId),
-                    raidExpectedInMs: null,
-                    ownAnchorActive: true,
-                    chainCd is > 0 and < long.MaxValue ? chainCd : null);
-                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstClock.HasObservedBurst)
-                    || burstClock.IsWithinBurstWindow(22_000, preStartMs: 3_000);
+                    hasChainOverride: true,
+                    chainCdOverride: chainCd is >= 0 and < long.MaxValue ? chainCd : null,
+                    cachedRaidRemainingMs: RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId, excludePlayerSource: true));
+                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstWindow.HasOpenedBurst)
+                    || burstWindow.IsWithinBurstWindow(22_000, preStartMs: 3_000);
                 return inTwoMinutePhase && CanCastOnTarget(Frame, RuinII, NativeTarget);
             }
         }
@@ -562,6 +634,8 @@ internal static class ScholarDamage
         public readonly ScholarGauge? Gauge;
         public readonly HealerPartySnapshot Allies;
         public readonly bool Heal;
+        public readonly ScholarAetherflowReserveMode ReserveMode;
+        public readonly ScholarRuntimeCounters? Counters;
         public readonly AcrTimelineView Timeline;
         public readonly ScholarTrackerSnapshot Tracker;
         public readonly long TimelineNowMs;
@@ -577,6 +651,8 @@ internal static class ScholarDamage
             ScholarGauge? gauge,
             HealerPartySnapshot allies,
             bool heal,
+            ScholarAetherflowReserveMode reserveMode,
+            ScholarRuntimeCounters? counters,
             AcrTimelineView timeline,
             in ScholarTrackerSnapshot tracker,
             bool dungeonSaveBurst,
@@ -590,6 +666,8 @@ internal static class ScholarDamage
             Gauge = gauge;
             Allies = allies;
             Heal = heal;
+            ReserveMode = reserveMode;
+            Counters = counters;
             Timeline = timeline;
             Tracker = tracker;
             TimelineNowMs = tracker.TimelineNowMs(frame);
@@ -607,13 +685,9 @@ internal static class ScholarDamage
         public long FightRemainingMs => Timeline.FightRemainingMs(TimelineNowMs);
         public long NextDowntimeInMs => Timeline.NextDowntimeInMs(TimelineNowMs);
 
-        private BurstRelativeClock BaseBurstClock => Tracker.ReadBurstClock(
-            Frame,
-            Timeline,
-            TimelineNowMs,
-            HasTarget ? RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId) : 0,
-            raidExpectedInMs: null,
-            HasTarget && HasStatus(Frame, Target.ObjectId, ChainStratagemStatus));
+        private BurstWindowSnapshot BurstWindow => HasTarget
+            ? ReadBurstWindow(Frame, Target, Timeline, in Tracker, TimelineNowMs)
+            : default;
 
         public bool HoldBurstForDyingTrash
         {
@@ -640,16 +714,17 @@ internal static class ScholarDamage
                 if (!chainReadyOrSoon)
                     return false;
 
-                var burstClock = Tracker.ReadBurstClock(
+                var burstWindow = ReadBurstWindow(
                     Frame,
+                    Target,
                     Timeline,
+                    in Tracker,
                     TimelineNowMs,
-                    RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId),
-                    raidExpectedInMs: null,
-                    hasChain,
-                    chainCd is > 0 and < long.MaxValue ? chainCd : null);
-                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstClock.HasObservedBurst)
-                    || burstClock.IsWithinBurstWindow(22_000, preStartMs: 3_000);
+                    hasChainOverride: hasChain,
+                    chainCdOverride: chainCd is >= 0 and < long.MaxValue ? chainCd : null,
+                    cachedRaidRemainingMs: RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId, excludePlayerSource: true));
+                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstWindow.HasOpenedBurst)
+                    || burstWindow.IsWithinBurstWindow(22_000, preStartMs: 3_000);
                 if (!inTwoMinutePhase)
                     return false;
 
@@ -667,23 +742,13 @@ internal static class ScholarDamage
 
                 if (Timeline.HasBurstWindows)
                 {
-                    var target = Target;
-                    var hasChain = HasStatus(Frame, Target.ObjectId, ChainStratagemStatus);
-                    var activeRaidRem = RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId);
-                    var burst = PartyBurstWindow.Read(
-                        Frame,
-                        target,
-                        Timeline,
-                        TimelineNowMs,
-                        inOwnBurst: hasChain,
-                        in BurstOptions,
-                        cachedRaidRemainingMs: activeRaidRem,
-                        burstClock: BaseBurstClock);
+                    var burst = BurstWindow;
                     return burst.RemainingMs <= 0 && burst.ExpectedInMs is > 0;
                 }
 
                 return RaidBuffQuery.HasPartyBuffer(Frame)
-                    && !BaseBurstClock.IsAnchored
+                    && !Tracker.BurstCadence.HasOwnBurst
+                    && RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId, excludePlayerSource: true) == 0
                     && TimelineNowMs < OpenerChainMs;
             }
         }
@@ -695,7 +760,7 @@ internal static class ScholarDamage
             && Level >= 60
             && TargetQuery.IsBossOrHighEndTarget(Frame, Target)
             && (Frame.Encounter.IsHighEndDuty == true || Target.IsDummy == true || !Heal)
-            && (!BaseBurstClock.IsAnchored || BaseBurstClock.ObservedBurstCount <= 1)
+            && (!Tracker.BurstCadence.HasOwnBurst || Tracker.BurstCadence.OwnBurstCount <= 1)
             && TimelineNowMs < 15_000
             && (Frame.Player.CurrentMp ?? 10_000u) >= 8_000u
             && CountHits(Frame, Frame.Player.PositionYalms, 10f) <= 1
@@ -724,16 +789,7 @@ internal static class ScholarDamage
         {
             get
             {
-                var target = Target;
-                var hasChain = HasStatus(Frame, Target.ObjectId, ChainStratagemStatus);
-                var burst = PartyBurstWindow.Read(
-                    Frame,
-                    target,
-                    Timeline,
-                    TimelineNowMs,
-                    inOwnBurst: hasChain,
-                    in BurstOptions,
-                    burstClock: BaseBurstClock);
+                var burst = BurstWindow;
                 return burst.RemainingMs > 0 || burst.ExpectedInMs is > 0 and <= 20_000;
             }
         }
@@ -754,58 +810,42 @@ internal static class ScholarDamage
                     return false;
                 }
 
-                var target = Target;
-                var hasChain = HasStatus(Frame, Target.ObjectId, ChainStratagemStatus);
-                var baseBurstClock = BaseBurstClock;
-                var burst = PartyBurstWindow.Read(
-                    Frame,
-                    target,
-                    Timeline,
-                    TimelineNowMs,
-                    inOwnBurst: hasChain,
-                    in BurstOptions,
-                    burstClock: baseBurstClock);
+                var burst = BurstWindow;
                 if (burst.RemainingMs > 0 || burst.ExpectedInMs is <= 30_000)
                     return false;
 
-                var chainCd = Ready(Frame, ChainStratagem)
-                    ? 0L
-                    : (FrameQuery.Action(Frame, ChainStratagem.Key)?.CooldownRemainingMs ?? long.MaxValue);
-                var burstClock = Tracker.ReadBurstClock(
-                    Frame,
-                    Timeline,
-                    TimelineNowMs,
-                    burst.RemainingMs,
-                    burst.ExpectedInMs,
-                    hasChain,
-                    chainCd is > 0 and < long.MaxValue ? chainCd : null);
-                return burstClock.HasObservedBurst
-                    && !burstClock.InActiveBurst
-                    && burstClock.SinceLastBurstStartMs is >= 20_000 and <= 85_000
-                    && (Timeline.HasBurstWindows || burstClock.UntilNextBurstStartMs > 30_000);
+                var sinceLastBurst = burst.SinceBurstStartMs
+                    ?? Tracker.BurstCadence.SinceLastOwnBurstMs(Frame)
+                    ?? (Timeline.HasBurstWindows && Timeline.LastAllowedBurstStartMs(TimelineNowMs) is { } lastAllowed
+                        ? Math.Max(0L, TimelineNowMs - lastAllowed)
+                        : (long?)null);
+                var untilNextBurst = Timeline.HasBurstWindows
+                    ? burst.NextTimelineBurstInMs
+                    : burst.UntilNextBurstMs;
+                return (burst.HasOpenedBurst || sinceLastBurst is not null)
+                    && !burst.InActiveBurst
+                    && sinceLastBurst is >= 20_000 and <= 85_000
+                    && untilNextBurst > 30_000;
             }
         }
 
         public bool InBurstNow =>
             HasStatus(Frame, Target.ObjectId, ChainStratagemStatus)
-            || RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId) > 0;
+            || RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId, excludePlayerSource: true) > 0;
 
-        public long AetherflowCooldownMs => Ready(Frame, ScholarActions.Aetherflow)
-            ? 0L
-            : FrameQuery.Action(Frame, ScholarActions.Aetherflow.Key)?.CooldownRemainingMs ?? long.MaxValue;
+        public long AetherflowCooldownMs => ScholarAetherflowReserve.CooldownMs(Frame);
 
         public int ReserveStackForHeal(long aetherflowCd)
         {
-            var incomingHighParty = HealerThreatQuery.HasIncomingPartyDamage(
+            return ScholarAetherflowReserve.Evaluate(
                 Frame,
+                Allies,
+                ReserveMode,
                 Timeline,
                 TimelineNowMs,
-                10_000,
-                out var partyImpactMs,
-                out _,
-                out _,
-                TimelineEventSeverity.High);
-            return Heal && incomingHighParty && aetherflowCd > Math.Min(partyImpactMs + 1_500, 12_000) ? 1 : 0;
+                aetherflowCd,
+                FightRemainingMs,
+                NextDowntimeInMs).Stacks;
         }
 
         public bool AvoidDissipationForThreat =>

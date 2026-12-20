@@ -12,6 +12,10 @@ namespace AEAssist.ACR.WhiteMageAI;
 /// <summary>以纯优先级规则链、时间轴前瞻与团辅对齐裁决白魔法师伤害 GCD 与 oGCD（零堆分配）。</summary>
 internal static class WhiteMageDamage
 {
+    internal static bool NeedsLilyCapProtection(WhiteMageGauge? gauge, long queueMs) =>
+        gauge is { Lily: >= LilyCap }
+        || gauge is { Lily: LilyCap - 1 } lilies && lilies.LilyRemainingMs <= 2_500 + Math.Max(0, queueMs);
+
     private const long DotRefreshMs = 2400;
     private const long DotMovementRefreshMs = 7500;
     private const long OpenerPresenceMs = 5000;
@@ -28,12 +32,12 @@ internal static class WhiteMageDamage
     private const long AssizeBurstHoldMs = 5_000;
     private const long AssizeCooldownMs = 40_000;
     private static readonly uint[] GlareIVFollowUpIds = [GlareIV.CanonicalId];
-    private static readonly PartyBurstOptions BurstOptions = new(
-        ExpectedBuffStartMs: OpenerPresenceMs,
-        ReactiveBurstEndMs: 25_000,
+    private static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: OpenerPresenceMs,
+        SelfBurstDurationMs: 20_000,
         CarryHorizonMs: MiseryPoolWindowMs,
-        AllowNullBossInHighEndDuty: true,
-        RequireOwnBurstForPhaseFallback: false);
+        ExcludePlayerSource: true,
+        AllowNullBossInHighEndDuty: true);
 
     private static readonly PriorityRule<GcdContext>[] NoTargetGcdRules =
     [
@@ -132,9 +136,23 @@ internal static class WhiteMageDamage
         bool allowLilyForDamage,
         bool dungeonSaveBurst,
         bool usePotion,
-        out string? ruleId)
+        out string? ruleId,
+        EntitySnapshot? aimedAt = null)
     {
-        var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
+        bool hasTarget;
+        EntitySnapshot target;
+        ulong? nativeTarget;
+        if (aimedAt is { } explicitTarget)
+        {
+            hasTarget = true;
+            target = explicitTarget;
+            nativeTarget = explicitTarget.IsHostile == true ? null : (ulong?)explicitTarget.ObjectId;
+        }
+        else
+        {
+            hasTarget = AttackTarget(frame, out target, out nativeTarget);
+        }
+
         var ctx = new GcdContext(
             frame,
             level,
@@ -187,6 +205,41 @@ internal static class WhiteMageDamage
         return false;
     }
 
+    private static BurstWindowSnapshot ReadBurstWindow(
+        ICombatFrame frame,
+        EntitySnapshot? target,
+        AcrTimelineView timeline,
+        in WhiteMageTrackerSnapshot tracker,
+        long timelineNowMs,
+        long leadMs = 0,
+        long? cachedRaidRemainingMs = null,
+        bool? hasPresenceOverride = null,
+        long? presenceCdOverride = null)
+    {
+        var hasPresence = hasPresenceOverride ?? HasStatus(frame, frame.Player.ObjectId, PresenceStatus);
+        long? presenceCd = presenceCdOverride;
+        if (presenceCd is null)
+        {
+            var cd = Ready(frame, Presence)
+                ? 0L
+                : (FrameQuery.Action(frame, Presence.Key)?.CooldownRemainingMs ?? long.MaxValue);
+            if (cd is >= 0 and < long.MaxValue)
+                presenceCd = cd;
+        }
+
+        return BurstWindowSnapshot.Read(
+            frame,
+            target,
+            timeline,
+            timelineNowMs,
+            tracker.BurstCadence,
+            hasPresence,
+            presenceCd,
+            in BurstOptions,
+            leadMs: leadMs,
+            cachedRaidRemainingMs: cachedRaidRemainingMs);
+    }
+
     private static bool ShouldHoldMisery(
         ICombatFrame frame,
         in EntitySnapshot target,
@@ -201,22 +254,26 @@ internal static class WhiteMageDamage
         bool hasInstantGlare,
         bool hasAlternativeGcd)
     {
-        if (frame.BurstDisabled)
+        // 满红花时防溢出需要先打苦难，再用下一轮 GCD 消耗蓝花。
+        if (frame.BurstDisabled || NeedsLilyCapProtection(gauge, gcdLeadMs + gcdMs))
             return false;
 
         var self = frame.Player.ObjectId;
         var hasPresenceBuff = HasStatus(frame, self, PresenceStatus);
-        var raidBuffRem = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId);
+        var raidBuffRem = RaidBuffQuery.ActiveRemainingMs(frame, target.ObjectId, excludePlayerSource: true);
         var presenceState = FrameQuery.Action(frame, Presence.Key);
         var presenceReady = Ready(frame, Presence);
         var presenceCd = presenceReady ? 0L : (presenceState?.CooldownRemainingMs ?? long.MaxValue);
-        var baseBurstClock = tracker.ReadBurstClock(
+        var burstWindow = ReadBurstWindow(
             frame,
+            target,
             timeline,
+            in tracker,
             timelineNowMs,
-            raidBuffRem,
-            raidExpectedInMs: null,
-            hasPresenceBuff);
+            leadMs: gcdLeadMs,
+            cachedRaidRemainingMs: raidBuffRem,
+            hasPresenceOverride: hasPresenceBuff,
+            presenceCdOverride: presenceCd is >= 0 and < long.MaxValue ? presenceCd : null);
 
         // 爆发药已就绪且手头有瞬发闪飒时，先打闪飒开出稳定织入窗喝药，再让 1400 威力苦难吃满强化药加成。
         var fightRemainingMs = timeline.FightRemainingMs(timelineNowMs);
@@ -231,16 +288,8 @@ internal static class WhiteMageDamage
             && fightRemainingMs > BurstPotionGuard.DefaultMinRemainingMs
             && nextDowntimeInMs > BurstPotionGuard.DefaultMinRemainingMs)
         {
-            var potionBurstClock = tracker.ReadBurstClock(
-                frame,
-                timeline,
-                timelineNowMs,
-                raidBuffRem,
-                raidExpectedInMs: null,
-                hasPresenceBuff,
-                presenceCd is > 0 and < long.MaxValue ? presenceCd : null);
-            var inTwoMinutePhase = (!timeline.HasBurstWindows && !potionBurstClock.HasObservedBurst)
-                || potionBurstClock.IsWithinBurstWindow(22_000, preStartMs: 3_000);
+            var inTwoMinutePhase = (!timeline.HasBurstWindows && !burstWindow.HasOpenedBurst)
+                || burstWindow.IsWithinBurstWindow(22_000, preStartMs: 3_000);
             if (inTwoMinutePhase)
                 return true;
         }
@@ -251,35 +300,30 @@ internal static class WhiteMageDamage
             return false;
 
         var hasPartySupport = raidBuffRem > 0;
-        var burstWindow = PartyBurstWindow.Read(
-            frame,
-            target,
-            timeline,
-            timelineNowMs,
-            hasPresenceBuff,
-            in BurstOptions,
-            gcdLeadMs,
-            raidBuffRem,
-            baseBurstClock);
+        var waitingForOpenerTimeline = timeline.HasBurstWindows
+            && !tracker.BurstCadence.HasOwnBurst
+            && burstWindow.IsTimelineAllowed
+            && burstWindow.TimelineWindowRemainingMs > 15_000
+            && timelineNowMs + gcdLeadMs < OpenerPresenceMs;
         var waitingForCycleSupport = hasPartyBuffer
             && !hasPartySupport
             && (timeline.HasBurstWindows
-                ? (burstWindow.RemainingMs <= 0 && burstWindow.ExpectedInMs is > 0 and <= OpenerPresenceMs)
-                : (!baseBurstClock.IsAnchored && timelineNowMs + gcdLeadMs < OpenerPresenceMs));
-        var inTimelineBurst = timeline.HasBurstWindows
-            && timeline.CurrentAllowedBurstEndMs(timelineNowMs + gcdLeadMs) is not null
+                ? (waitingForOpenerTimeline || (burstWindow.RemainingMs <= 0 && burstWindow.ExpectedInMs is > 0 and <= OpenerPresenceMs))
+                : (!burstWindow.HasOpenedBurst && timelineNowMs + gcdLeadMs < OpenerPresenceMs));
+        var inTimelineBurst = burstWindow.IsTimelineAllowed
             && !waitingForCycleSupport
-            && !(burstWindow.RemainingMs <= 0 && burstWindow.ExpectedInMs is > 0);
+            && burstWindow.RemainingMs > 0;
 
         // 已处于己方神速咏唱或队友团辅窗内时立即打出。
         if (hasPresenceBuff || hasPartySupport)
             return false;
         if (burstWindow.RemainingMs > 0)
         {
-            // 已身处团辅窗内，仅在神速咏唱 1 个 GCD 内就绪且时间轴允许爆发时等 1 拍；否则立即打出，避免为了追漂移神速拖出团辅窗。
+            // 已身处团辅窗内，若神速咏唱即将就绪且剩余窗长足以覆盖神速落齐后再打出苦难，则短暂等待先开神速；否则立即打出。
+            var presenceWaitCapMs = burstWindow.RemainingMs >= presenceCd + 8_000 ? 5_500L : 3_500L;
             return hasAlternativeGcd
                 && (frame.Player.CurrentMp ?? 0u) >= 800
-                && presenceCd is >= 0 and <= 3_500
+                && presenceCd is >= 0 && presenceCd <= presenceWaitCapMs
                 && timeline.IsBurstAllowed(timelineNowMs + gcdLeadMs);
         }
 
@@ -287,7 +331,7 @@ internal static class WhiteMageDamage
         if (inTimelineBurst && !presenceReady && presenceCd > 12_000)
             return false;
 
-        var nextBurstInMs = EstimateNextBurstInMs(timeline, timelineNowMs, gcdLeadMs, presenceCd, inTimelineBurst, waitingForCycleSupport, burstWindow.ExpectedInMs, in baseBurstClock);
+        var nextBurstInMs = EstimateNextBurstInMs(timeline, timelineNowMs, gcdLeadMs, presenceCd, inTimelineBurst, waitingForCycleSupport, in burstWindow);
 
         if (fightRemainingMs <= FightEndDumpMs || nextBurstInMs >= fightRemainingMs - 5000)
             return false;
@@ -329,34 +373,33 @@ internal static class WhiteMageDamage
         long presenceCd,
         bool inTimelineBurst,
         bool waitingForCycleSupport,
-        long? partyBurstExpectedInMs,
-        in BurstRelativeClock burstClock)
+        in BurstWindowSnapshot burstWindow)
     {
         if (waitingForCycleSupport)
-            return timeline.HasBurstWindows && partyBurstExpectedInMs is > 0 and var settledWait
+            return timeline.HasBurstWindows && burstWindow.ExpectedInMs is > 0 and var settledWait
                 ? settledWait
                 : Math.Max(0L, OpenerPresenceMs - (timelineNowMs + gcdLeadMs));
 
         if (timeline.HasBurstWindows)
         {
-            if (inTimelineBurst)
+            if (inTimelineBurst || timeline.CurrentAllowedBurstEndMs(timelineNowMs + gcdLeadMs) is not null)
                 return presenceCd < 15_000 ? presenceCd : 0;
-            var nextAllowed = partyBurstExpectedInMs is > 0 and var settledIn
+            var nextAllowed = burstWindow.ExpectedInMs is > 0 and var settledIn
                 ? settledIn
                 : timeline.NextAllowedBurstInMs(timelineNowMs + gcdLeadMs);
             return presenceCd < long.MaxValue ? Math.Max(presenceCd, nextAllowed) : nextAllowed;
         }
 
-        if (partyBurstExpectedInMs is > 0 and var partyExpected)
+        if (burstWindow.ExpectedInMs is > 0 and var partyExpected)
             return presenceCd is >= 0 and < long.MaxValue ? Math.Min(presenceCd, partyExpected) : partyExpected;
 
         if (presenceCd is >= 0 and < long.MaxValue)
             return presenceCd;
 
-        if (burstClock.HasObservedBurst)
-            return Math.Max(0L, burstClock.UntilNextBurstStartMs - gcdLeadMs);
+        if (burstWindow.UntilNextBurstMs > 0)
+            return burstWindow.UntilNextBurstMs;
 
-        if (timelineNowMs + gcdLeadMs < OpenerPresenceMs)
+        if (!burstWindow.HasOpenedBurst && timelineNowMs + gcdLeadMs < OpenerPresenceMs)
             return OpenerPresenceMs - (timelineNowMs + gcdLeadMs);
 
         return long.MaxValue;
@@ -712,7 +755,7 @@ internal static class WhiteMageDamage
         public bool ShouldRescueLilyCap =>
             ShouldSpendLilyForBloodState
             && DotRemainingMs > 0
-            && Gauge is { Lily: >= LilyCap } or { Lily: LilyCap - 1, LilyRemainingMs: <= 2_500 };
+            && NeedsLilyCapProtection(Gauge, GcdLeadMs);
 
         public bool ShouldSpendLilyForBloodState
         {
@@ -730,17 +773,10 @@ internal static class WhiteMageDamage
                 var target = Target;
                 var hasPresence = HasStatus(Frame, SelfId, PresenceStatus);
                 var presenceRem = FrameQuery.OwnedStatusRemaining(Frame, SelfId, PresenceStatus) ?? 0;
-                var raidBuffRem = RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId);
+                var raidBuffRem = RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId, excludePlayerSource: true);
                 var hasMedicated = HasStatus(Frame, SelfId, BurstPotionGuard.MedicatedStatusId);
-                var baseBurstClock = _tracker.ReadBurstClock(
-                    Frame,
-                    Timeline,
-                    TimelineNowMs,
-                    raidBuffRem,
-                    raidExpectedInMs: null,
-                    hasPresence);
                 var burstWindow = !Frame.BurstDisabled
-                    ? PartyBurstWindow.Read(Frame, target, Timeline, TimelineNowMs, hasPresence, in BurstOptions, GcdLeadMs, raidBuffRem, baseBurstClock)
+                    ? ReadBurstWindow(Frame, target, Timeline, in _tracker, TimelineNowMs, GcdLeadMs, raidBuffRem, hasPresence)
                     : default;
                 var burstRemainingMs = Math.Max(burstWindow.RemainingMs, Math.Max(presenceRem, raidBuffRem));
                 var inBurstNow = hasPresence || raidBuffRem > 0 || hasMedicated || burstWindow.RemainingMs > 0;
@@ -812,14 +848,6 @@ internal static class WhiteMageDamage
         public bool HasTarget { get; }
         public EntitySnapshot Target { get; }
 
-        private BurstRelativeClock BaseBurstClock => _tracker.ReadBurstClock(
-            Frame,
-            Timeline,
-            TimelineNowMs,
-            HasTarget ? RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId) : 0,
-            raidExpectedInMs: null,
-            HasStatus(Frame, Frame.Player.ObjectId, PresenceStatus));
-
         private bool SaveBurstOnDyingTrash
         {
             get
@@ -854,16 +882,17 @@ internal static class WhiteMageDamage
                 if (!presenceReadyOrSoon)
                     return false;
 
-                var burstClock = _tracker.ReadBurstClock(
+                var burstWindow = ReadBurstWindow(
                     Frame,
+                    Target,
                     Timeline,
+                    in _tracker,
                     TimelineNowMs,
-                    RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId),
-                    raidExpectedInMs: null,
-                    hasPresence,
-                    presenceCd is > 0 and < long.MaxValue ? presenceCd : null);
-                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstClock.HasObservedBurst)
-                    || burstClock.IsWithinBurstWindow(22_000, preStartMs: 3_000);
+                    cachedRaidRemainingMs: RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId, excludePlayerSource: true),
+                    hasPresenceOverride: hasPresence,
+                    presenceCdOverride: presenceCd is >= 0 and < long.MaxValue ? presenceCd : null);
+                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstWindow.HasOpenedBurst)
+                    || burstWindow.IsWithinBurstWindow(22_000, preStartMs: 3_000);
                 if (!inTwoMinutePhase)
                     return false;
 
@@ -884,23 +913,26 @@ internal static class WhiteMageDamage
                 if (Level < SacredSightLevel || !TargetQuery.IsBossOrHighEndTarget(Frame, Target))
                     return true;
 
+                var burstWindow = ReadBurstWindow(Frame, Target, Timeline, in _tracker, TimelineNowMs);
                 if (Timeline.HasBurstWindows)
                 {
-                    var activeRaidRem = RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId);
-                    var hasPresence = HasStatus(Frame, Frame.Player.ObjectId, PresenceStatus);
-                    var burstWindow = PartyBurstWindow.Read(
-                        Frame,
-                        Target,
-                        Timeline,
-                        TimelineNowMs,
-                        hasPresence,
-                        in BurstOptions,
-                        cachedRaidRemainingMs: activeRaidRem,
-                        burstClock: BaseBurstClock);
+                    if (burstWindow.IsTimelineForbidden)
+                        return false;
+
+                    if (!_tracker.BurstCadence.HasOwnBurst
+                        && burstWindow.ActiveRaidBuffRemainingMs == 0
+                        && burstWindow.TimelineWindowRemainingMs > 15_000
+                        && TimelineNowMs < OpenerPresenceMs)
+                    {
+                        return false;
+                    }
+
                     return burstWindow.RemainingMs > 0 || burstWindow.ExpectedInMs is not > 0;
                 }
 
-                return BaseBurstClock.IsAnchored || TimelineNowMs >= OpenerPresenceMs;
+                return burstWindow.HasOpenedBurst
+                    || burstWindow.ActiveRaidBuffRemainingMs > 0
+                    || TimelineNowMs >= OpenerPresenceMs;
             }
         }
 
@@ -931,9 +963,16 @@ internal static class WhiteMageDamage
                     && (RaidBuffQuery.HasPartyBuffer(Frame) || Timeline.HasBurstWindows)
                     && (Frame.Player.CurrentMp ?? 0u) >= 5_000
                     && !HasStatus(Frame, Frame.Player.ObjectId, PresenceStatus)
-                    && RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId) == 0)
+                    && RaidBuffQuery.ActiveRemainingMs(Frame, Target.ObjectId, excludePlayerSource: true) == 0)
                 {
-                    var burstWindow = PartyBurstWindow.Read(Frame, Target, Timeline, TimelineNowMs, inOwnBurst: false, in BurstOptions, burstClock: BaseBurstClock);
+                    var burstWindow = ReadBurstWindow(
+                        Frame,
+                        Target,
+                        Timeline,
+                        in _tracker,
+                        TimelineNowMs,
+                        cachedRaidRemainingMs: 0L,
+                        hasPresenceOverride: false);
                     if (burstWindow.RemainingMs <= 0 && burstWindow.ExpectedInMs is > 0 and <= AssizeBurstHoldMs)
                     {
                         var fightRem = Timeline.FightRemainingMs(TimelineNowMs);

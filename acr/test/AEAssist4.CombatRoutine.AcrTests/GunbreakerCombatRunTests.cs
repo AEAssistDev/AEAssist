@@ -344,7 +344,16 @@ public sealed class GunbreakerCombatRunTests
             world.SetPotionItemId(potion.ActionId);
         }
 
-        var attempts = Run(world, 8_000, ("potion", enabled));
+        TimelineSchedule? offWindowTimeline = enabled && configured && !expected
+            ? new TimelineSchedule(
+                lengthMs: 180_000,
+                segments: [],
+                dotBlacklist: [],
+                targets: [],
+                burstWindows: [new TimelineBurstWindow(120_000, 145_000, TimelineBurstMode.Allowed)])
+            : null;
+
+        var attempts = RunWithTimeline(world, offWindowTimeline, 8_000, null, ("potion", enabled));
         if (expected)
         {
             var used = Assert.Single(attempts, a => a.ActionKind == ActionKind.Potion);
@@ -750,6 +759,18 @@ public sealed class GunbreakerCombatRunTests
             var held = rotation.Resolve(BuildFrame(60, 4_000, auroraReady: false, []), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.NoDecision, held.Outcome);
 
+            // 关闭自动无敌：极危血量先交极光，不自动交超火流星。
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var withoutAutoInvuln = rotation.Resolve(BuildFrame(10, 4_000, auroraReady: true, []), ogcdKey, 1);
+            Assert.NotEqual("superbolide", withoutAutoInvuln.Intent.ActionKey.Value);
+
+            // 默认开启：普通极危血量恢复超火流星兜底。
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+
             // hp = 10% 极危血量：即使存在 4_000ms Boss 死刑读条，仍依次触发超火流星、极光、刚玉之心。
             var superbolide = rotation.Resolve(BuildFrame(10, 4_000, auroraReady: true, []), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, superbolide.Outcome);
@@ -767,6 +788,16 @@ public sealed class GunbreakerCombatRunTests
                 ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, corundum.Outcome);
             Assert.Equal("heart-of-stone", corundum.Intent.ActionKey.Value);
+
+            // 机制把血压到恰好 1：自动无敌被暂缓，但仍然可以使用极光等非无敌自保。
+            var oneHpBase = BuildFrame(10, 4_000, auroraReady: true, []);
+            var oneHpFrame = oneHpBase with
+            {
+                Player = oneHpBase.Player with { CurrentHp = 1, MaxHp = 100_000 }
+            };
+            var oneHp = rotation.Resolve(oneHpFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, oneHp.Outcome);
+            Assert.Equal("aurora", oneHp.Intent.ActionKey.Value);
             return true;
         });
     }
@@ -840,11 +871,29 @@ public sealed class GunbreakerCombatRunTests
         {
             if (elapsed == 100)
                 App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
-        });
+        }, ("auto-invuln", true));
         Assert.Single(enabled, a => a.ActualId == SuperbolideId && a.TargetObjectId == world.Player.ObjectId);
         Assert.Contains(enabled, a => a.ActualId == AuroraId);
         Assert.Contains(enabled, a => a.ActualId == HeartOfCorundumId);
         Assert.DoesNotContain(enabled, a => a.ActualId == RoyalGuardId);
+
+        // 自动减伤开启但无敌开关关闭：仍交极光/刚玉之心，但不交超火流星。
+        var withoutAutoInvuln = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", false));
+        Assert.DoesNotContain(withoutAutoInvuln, a => a.ActualId == SuperbolideId);
+        Assert.Contains(withoutAutoInvuln, a => a.ActualId == AuroraId);
+
+        // 无敌开关开启，但血量被机制压到恰好 1：不自动交超火流星。
+        var oneHpWithAutoInvuln = RunWithFrames(World(hp: 1), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", true));
+        Assert.DoesNotContain(oneHpWithAutoInvuln, a => a.ActualId == SuperbolideId);
+        Assert.Contains(oneHpWithAutoInvuln, a => a.ActualId == AuroraId);
     }
 
     [Theory]
@@ -870,15 +919,23 @@ public sealed class GunbreakerCombatRunTests
 
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
@@ -889,6 +946,7 @@ public sealed class GunbreakerCombatRunTests
         Assert.Contains("potion", result.Item1);
         Assert.DoesNotContain("auto-interrupt", result.Item1);
         Assert.Contains("dungeon-save-burst", result.Item1);
+        Assert.Contains("auto-invuln", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);
@@ -1302,6 +1360,9 @@ public sealed class GunbreakerCombatRunTests
                 CurrentTarget = new(Enemy),
                 JobGauge = new(JobGaugeKind.Gunbreaker, 1, null) { Gunbreaker = new(3, 0) }
             };
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
 
             // 1. 无情待落地期间：阻止 GCD 晶壤消费/连击，并阻断血壤/弓形冲波/危险领域抢跑。
             var recentNoMercy = default(ExecutionHistoryEntry) with
@@ -1779,9 +1840,13 @@ public sealed class GunbreakerCombatRunTests
             10_000, 10_000, null, IsDummy: id == Enemy), $"Actor {id}");
 
     private static ActionAttempt[] Run(SimulatedCombatWorld world, int duration, params (string Key, bool Enabled)[] toggles) =>
-        RunWithFrames(world, duration, null, toggles);
+        RunWithTimeline(world, null, duration, null, toggles);
 
     private static ActionAttempt[] RunWithFrames(SimulatedCombatWorld world, int duration,
+        Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
+        RunWithTimeline(world, null, duration, beforeFrame, toggles);
+
+    private static ActionAttempt[] RunWithTimeline(SimulatedCombatWorld world, TimelineSchedule? timeline, int duration,
         Action<SimulatedCombatWorld, int>? beforeFrame, params (string Key, bool Enabled)[] toggles) =>
         InRotation(world, (host, loaded) =>
         {
@@ -1804,9 +1869,10 @@ public sealed class GunbreakerCombatRunTests
             Assert.DoesNotContain(combat.Snapshot.Attempts,
                 attempt => attempt.State is ActionAttemptState.Rejected or ActionAttemptState.TimedOut);
             return combat.Snapshot.Attempts.Where(a => a.State is ActionAttemptState.Confirmed or ActionAttemptState.Submitted).ToArray();
-        });
+        }, timeline);
 
-    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run)
+    private static T InRotation<T>(SimulatedCombatWorld world, Func<MockDalamudHost, LoadedRotation, T> run,
+        TimelineSchedule? timeline = null)
     {
         var pack = JobCatalog.For(JobId.Gunbreaker)!;
         using var directory = new TemporaryDirectory();
@@ -1817,6 +1883,15 @@ public sealed class GunbreakerCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+                overrides.AddSingleton<ICombatTimeline>(new StaticTimeline(timeline));
+            }
         });
 
         try
@@ -1849,6 +1924,12 @@ public sealed class GunbreakerCombatRunTests
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(source, target, true);
         }
+    }
+
+    private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
     }
 
     /// <summary>离线环境热键空输入。</summary>

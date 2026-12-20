@@ -16,6 +16,9 @@ public interface ITimelineJobContext
     /// <summary>当前战斗已流逝毫秒数（不可用时为 0）。</summary>
     long CombatElapsedMs { get; }
 
+    /// <summary>当前生效的本地玩家队内位置标记（允许战斗中临时切换，下一帧生效）。</summary>
+    PartyPosition PartyPosition => PartyPosition.None;
+
     /// <summary>读取当前 run 中通过 <c>DeclareFlag</c> 声明的布尔标志值。</summary>
     bool GetFlag(string name);
 

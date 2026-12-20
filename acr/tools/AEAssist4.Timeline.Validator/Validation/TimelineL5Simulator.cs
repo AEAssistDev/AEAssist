@@ -151,6 +151,7 @@ public static class TimelineL5Simulator
                 jobOrigin: jobOrigin,
                 captureTimeline: false);
 
+            var defaultPosition = PartyPositionDefaults.For(pkg.PrimaryJob, InferJobRole(pkg.PrimaryJob));
             metrics["baselinePotency"] = baselineResult.TotalPotency;
             metrics["trajectoryCount"] = trajectories.Count;
 
@@ -168,7 +169,8 @@ public static class TimelineL5Simulator
                     effectiveContext.ResolvedScriptSources,
                     effectiveContext.ResolvedEncounterScriptSources,
                     jobOrigin: jobOrigin,
-                    captureTimeline: true);
+                    captureTimeline: true,
+                    partyPositionOverride: defaultPosition);
 
                 if (!result.TimelineActivated)
                 {
@@ -182,7 +184,7 @@ public static class TimelineL5Simulator
                 }
 
                 // 1. 断言无条件命令监听按时触发且未被 ACR 拒绝。
-                VerifyScheduledMitigations(traj, result, expectedMitigations, origin, findings);
+                VerifyScheduledMitigations(traj, result, expectedMitigations, defaultPosition, origin, findings);
                 metrics[$"{traj.Name}.confirmations"] = result.Confirmations;
                 metrics[$"{traj.Name}.unconfirmedCommands"] = result.UnconfirmedCommands;
                 metrics[$"{traj.Name}.undecidableConfirmations"] = result.UndecidableConfirmations;
@@ -228,9 +230,56 @@ public static class TimelineL5Simulator
                                 ValidationSeverity.Error,
                                 "L5-DPS-REGRESSION",
                                 $"Severe simulated DPS drop on trajectory '{traj.Name}': timeline potency {result.TotalPotency:F0} vs baseline {baselineResult.TotalPotency:F0} ({ratio:P1}).",
-                                origin));
+                                origin,
+                                new Dictionary<string, string>(StringComparer.Ordinal)
+                                {
+                                    ["trajectory"] = traj.Name,
+                                    ["ratio"] = ratio.ToString("P1", System.Globalization.CultureInfo.InvariantCulture),
+                                }));
                         }
                     }
+                }
+            }
+
+            // 若脚本包含限定到其它队内位置的减伤监听（如双 T 同轴的 ST 分支），补跑对应位置的主轨迹校验。
+            var extraPositions = CollectExtraPositions(expectedMitigations, defaultPosition);
+            foreach (var extraPos in extraPositions)
+            {
+                var posTrajName = $"{normalTrajectory.Name}@{extraPos.ToShortCode()}";
+                var posResult = ExecuteTrajectory(
+                    normalTrajectory,
+                    schedule,
+                    pkg,
+                    resolvedAcrDir,
+                    encounterJson,
+                    jobJson,
+                    effectiveContext.EncounterId,
+                    effectiveContext.ResolvedScriptSources,
+                    effectiveContext.ResolvedEncounterScriptSources,
+                    jobOrigin: jobOrigin,
+                    captureTimeline: true,
+                    partyPositionOverride: extraPos);
+
+                if (!posResult.TimelineActivated)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-INTERPRETER-REJECTED",
+                        $"Trajectory '{posTrajName}': timeline was not activated or was rejected by TimelineInterpreter ({posResult.ErrorDetail ?? "unknown reason"}).",
+                        origin));
+                    continue;
+                }
+
+                VerifyScheduledMitigations(normalTrajectory with { Name = posTrajName }, posResult, expectedMitigations, extraPos, origin, findings);
+                if (posResult.UnconfirmedCommands > 0)
+                {
+                    findings.Add(new ValidationFinding(
+                        ValidationLevel.L5,
+                        ValidationSeverity.Error,
+                        "L5-UNCONFIRMED-COMMAND",
+                        $"Trajectory '{posTrajName}': {posResult.UnconfirmedCommands} command confirmations expired.",
+                        origin));
                 }
             }
 
@@ -341,7 +390,8 @@ public static class TimelineL5Simulator
         IReadOnlyList<TimelineScriptSource> resolvedScriptSources,
         IReadOnlyList<TimelineScriptSource> resolvedEncounterScriptSources,
         string? jobOrigin,
-        bool captureTimeline)
+        bool captureTimeline,
+        PartyPosition? partyPositionOverride = null)
     {
         var tempConfigDir = Path.Combine(Path.GetTempPath(), "ae-l5-sim-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(tempConfigDir);
@@ -416,6 +466,8 @@ public static class TimelineL5Simulator
             combat.IsEnabled = true;
             combat.IsBurstEnabled = true;
             combat.IsAoeEnabled = true;
+            if (partyPositionOverride is { } posOverride && posOverride != PartyPosition.None)
+                combat.PartyPositionOverride = posOverride;
 
             var phaseVisits = new List<PhaseVisitRecord>();
             var burstSamples = new List<(long ElapsedMs, bool BurstDisabled)>();
@@ -573,7 +625,8 @@ public static class TimelineL5Simulator
                         phaseId,
                         trig,
                         trig + Math.Max(0L, watch.WindowMs),
-                        watch.CommandName!));
+                        watch.CommandName!,
+                        watch.AllowedPositions));
                     break;
 
                 case TimelineWatchKind.PhaseTime:
@@ -582,7 +635,8 @@ public static class TimelineL5Simulator
                         phaseId,
                         watch.OffsetMs,
                         watch.OffsetMs + watch.WindowMs,
-                        watch.CommandName!));
+                        watch.CommandName!,
+                        watch.AllowedPositions));
                     break;
 
                 case TimelineWatchKind.PhaseEnter:
@@ -591,7 +645,8 @@ public static class TimelineL5Simulator
                         phaseId,
                         0L,
                         2_000L,
-                        watch.CommandName!));
+                        watch.CommandName!,
+                        watch.AllowedPositions));
                     break;
             }
         }
@@ -599,15 +654,52 @@ public static class TimelineL5Simulator
         return result;
     }
 
+    private static List<PartyPosition> CollectExtraPositions(IReadOnlyList<ExpectedMitigation> expected, PartyPosition defaultPosition)
+    {
+        var union = PartyPositionMask.None;
+        for (var i = 0; i < expected.Count; i++)
+        {
+            var mask = expected[i].AllowedPositions;
+            if (mask != PartyPositionMask.All && !mask.Matches(defaultPosition))
+                union |= mask;
+        }
+
+        if (union == PartyPositionMask.None)
+            return [];
+
+        var covered = defaultPosition.ToMask();
+        var positions = new List<PartyPosition>();
+        for (var i = 0; i < expected.Count; i++)
+        {
+            var mask = expected[i].AllowedPositions;
+            if (mask == PartyPositionMask.All || (mask & covered) != PartyPositionMask.None)
+                continue;
+
+            for (var bit = 0; bit < 8; bit++)
+            {
+                var bitMask = (PartyPositionMask)(1 << bit);
+                if ((mask & bitMask) == PartyPositionMask.None)
+                    continue;
+                positions.Add((PartyPosition)(bit + 1));
+                covered |= bitMask;
+                break;
+            }
+        }
+        return positions;
+    }
+
     private static void VerifyScheduledMitigations(
         SimulationTrajectory traj,
         TrajectoryRunResult result,
         IReadOnlyList<ExpectedMitigation> expected,
+        PartyPosition activePosition,
         string origin,
         List<ValidationFinding> findings)
     {
         foreach (var item in expected)
         {
+            if (!item.AllowedPositions.Matches(activePosition))
+                continue;
             var matchingVisits = item.PhaseId is null
                 ? [new PhaseVisitRecord("global", 0, traj.SimDurationMs)]
                 : result.PhaseVisits.Where(v => string.Equals(v.PhaseId, item.PhaseId, StringComparison.Ordinal)).ToList();
@@ -631,7 +723,13 @@ public static class TimelineL5Simulator
                         ValidationSeverity.Error,
                         "L5-MITIGATION-NOT-FIRED",
                         $"Trajectory '{traj.Name}': scheduled mitigation '{item.Command}' for event '{item.EventId}' (phase '{item.PhaseId ?? "global"}'@{item.TriggerOffsetMs}ms) did not dispatch.",
-                        origin));
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["trajectory"] = traj.Name,
+                            ["command"] = item.Command,
+                            ["eventId"] = item.EventId,
+                        }));
                 }
                 else if (dispatched.Outcome == BindingDispatchOutcome.Rejected)
                 {
@@ -640,7 +738,13 @@ public static class TimelineL5Simulator
                         ValidationSeverity.Error,
                         "L5-MITIGATION-REJECTED",
                         $"Trajectory '{traj.Name}': scheduled mitigation '{item.Command}' for event '{item.EventId}' was rejected at {dispatched.WorldMs}ms (likely on cooldown or unavailable).",
-                        origin));
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["trajectory"] = traj.Name,
+                            ["command"] = item.Command,
+                            ["eventId"] = item.EventId,
+                        }));
                 }
             }
         }
@@ -690,7 +794,12 @@ public static class TimelineL5Simulator
                         ValidationSeverity.Error,
                         "L5-BURST-CONTROL-VIOLATED",
                         $"Trajectory '{traj.Name}': burst window [{win.StartMs},{win.EndMs}) in phase '{win.PhaseId ?? "global"}' mode={(win.Allowed ? "allowed" : "forbidden")} expected BurstDisabled={expectedDisabled} at {sample.ElapsedMs}ms, observed {sample.BurstDisabled}.",
-                        origin));
+                        origin,
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["trajectory"] = traj.Name,
+                            ["phaseId"] = win.PhaseId ?? "global",
+                        }));
                 }
             }
         }
@@ -1002,7 +1111,7 @@ public static class TimelineL5Simulator
 
     private sealed record ExpectedBurstWindow(string? PhaseId, long StartMs, long EndMs, bool Allowed);
 
-    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command);
+    private sealed record ExpectedMitigation(string EventId, string? PhaseId, long TriggerOffsetMs, long DeadlineMs, string Command, PartyPositionMask AllowedPositions = PartyPositionMask.All);
 
     private sealed class PhaseVisitRecord(string phaseId, long enterWorldMs, long maxElapsedMs, long entryOffsetMs = 0)
     {

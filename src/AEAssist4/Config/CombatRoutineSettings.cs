@@ -79,12 +79,17 @@ public sealed class CombatRoutineSettings
     public bool AutoPeloton { get; set; }
     // 在副本战斗中收到 BMR 击退预测时自动使用亲疏自行或沉稳咏唱。
     public bool AutoAntiKnockback { get; set; }
+    // 近战职业在非全向目标的身位技能前，仅在 GCD 末段插槽且当前站位未满足背/侧身位时自动使用真北。
+    public bool AutoTrueNorth { get; set; } = true;
     // 在 PvE 战斗内外维持坦克盾姿。
     public bool AutoTankStance { get; set; }
     // 在 PvE 战斗中按当前职能自动使用伤头（远敏）或插言（坦克）打断敌人的可打断读条。
     public bool AutoInterrupt { get; set; } = true;
     // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）。
     public bool AutoCleanse { get; set; }
+    // 行尸走肉保护（总控，默认关闭的 opt-in）：暗骑处于待触发「行尸走肉」（810）时，
+    // 宿主拦截自动直接单奶/治疗触发型动作，并在队伍血量估算中为其预留 20% 空档；「死而不僵」（811）不受影响。
+    public bool LivingDeadGuard { get; set; }
     // 开启后在开怪倒计时与机制停手抑制期自动关闭自动攻击（不取消读条）。
     public bool AutoAutos { get; set; }
     // 读条因移动被打断后的防抖窗口时长（ms）；未设置时使用默认值 500，设为 0 关闭。
@@ -95,6 +100,9 @@ public sealed class CombatRoutineSettings
     // 用户为每种主属性选定的爆发药物品 id（0 或缺失表示还没选）。这是全局偏好，与具体 ACR 无关；
     // 具体职业该看哪一项由 PotionItemResolver 的职业表决定，作者侧不参与。
     public Dictionary<PotionStat, uint> PotionChoices { get; set; } = new();
+
+    // 用户为各职业配置的默认队内位置偏好（MT..D4）；缺失或 None 时回退到内置默认偏好。
+    public Dictionary<JobId, PartyPosition> JobPartyPositions { get; set; } = new();
 
     // 用户配置的外部 ACR 仓库地址列表（GitHub / Gitee / acr-repo.json 直链）。
     public List<ExternalAcrSourceEntry> ExternalAcrSources { get; set; } = [];
@@ -138,4 +146,19 @@ public sealed class CombatRoutineSettings
     internal bool SetDashSafetySkipped(uint actionId, bool skipped) => skipped
         ? _bossModSkipDashSafetyActionIds.Add(actionId)
         : _bossModSkipDashSafetyActionIds.Remove(actionId);
+
+    internal bool TryGetPreferredPartyPosition(JobId job, out PartyPosition position)
+    {
+        if (JobPartyPositions is { } map
+            && map.TryGetValue(job, out var configured)
+            && Enum.IsDefined(configured)
+            && configured != PartyPosition.None)
+        {
+            position = configured;
+            return true;
+        }
+
+        position = PartyPosition.None;
+        return false;
+    }
 }

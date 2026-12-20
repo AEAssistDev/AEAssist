@@ -201,6 +201,19 @@ foreach ($p in $changedProj) {
     if (-not $covered -and -not $buildList.Contains($p)) { $buildList.Add($p) }
 }
 
+# ── UI 文案校验（改到任一 loc JSON 或校验器，或 -Scope all 时立即检查） ──────
+$runUiCopy = ($Scope -eq 'all') -or @($changedFiles | Where-Object {
+        $_ -match '^(src/AEAssist4/Config/loc/.*\.json|src/AEAssist4\.Loader/Updater/loader-loc\.json|acr/src/[^/]+/loc/.*\.json|templates/ExternalAcr/StarterAcr/loc/.*\.json|tools/check-ui-copy(\.test)?\.mjs)$'
+    }).Count -gt 0
+if ($runUiCopy) {
+    $uiCopyOut = & node (Join-Path $root 'tools\check-ui-copy.mjs') 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        $uiCopyOut | Select-Object -First $MaxLines | ForEach-Object { Write-Host $_ }
+        exit $LASTEXITCODE
+    }
+    Write-Host ($uiCopyOut | Select-Object -Last 1)
+}
+
 if ($buildList.Count -eq 0) {
     Write-Host 'verify: no C# project affected by current changes (docs/config only). Nothing to build.'
     Write-Host 'hint : -Scope host|acr|all or -Project <dir> to force.'

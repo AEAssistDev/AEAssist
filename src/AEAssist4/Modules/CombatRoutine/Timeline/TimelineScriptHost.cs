@@ -68,6 +68,7 @@ public sealed class TimelineScriptHost : IDisposable
     private Dictionary<string, TimelineValue>? _externalVariablesMirror;
     private long _currentSampledAtMs;
     private long _currentCombatElapsedMs;
+    private PartyPosition _currentPartyPosition;
 
     private double _infoLogTokens = LogMaxTokens;
     private long _lastInfoLogRefillMs = long.MinValue;
@@ -316,6 +317,7 @@ public sealed class TimelineScriptHost : IDisposable
             _variablesMirror[_intNames[i]] = TimelineValue.FromInt64(value);
         }
 
+        _currentPartyPosition = PartyPosition.None;
         ClearBufferedOutputs();
     }
 
@@ -331,6 +333,7 @@ public sealed class TimelineScriptHost : IDisposable
         _externalVariablesMirror = variableMirror;
         _currentSampledAtMs = frame.Header.SampledAtMs;
         _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+        _currentPartyPosition = frame.Player.PartyPosition;
         _currentFrameTicks = 0;
         _inFrame = true;
     }
@@ -356,6 +359,7 @@ public sealed class TimelineScriptHost : IDisposable
         {
             _currentSampledAtMs = frame.Header.SampledAtMs;
             _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+            _currentPartyPosition = frame.Player.PartyPosition;
             _currentFrameTicks = 0;
         }
 
@@ -389,6 +393,7 @@ public sealed class TimelineScriptHost : IDisposable
         {
             _currentSampledAtMs = frame.Header.SampledAtMs;
             _currentCombatElapsedMs = frame.Encounter.CombatElapsedMs ?? 0L;
+            _currentPartyPosition = frame.Player.PartyPosition;
             _currentFrameTicks = 0;
         }
 
@@ -455,6 +460,7 @@ public sealed class TimelineScriptHost : IDisposable
             return;
 
         _disposed = true;
+        _currentPartyPosition = PartyPosition.None;
         ClearBufferedOutputs();
         _currentFacts = null;
         _externalVariablesMirror = null;
@@ -529,6 +535,7 @@ public sealed class TimelineScriptHost : IDisposable
             return;
         _tripped = true;
         _tripReason = reason;
+        _currentPartyPosition = PartyPosition.None;
         ClearBufferedOutputs();
         _logWarning($"Timeline script circuit breaker tripped ({reason}); script disabled while declarative timeline continues.");
         if (CombatLog.IsActive)
@@ -609,6 +616,7 @@ public sealed class TimelineScriptHost : IDisposable
         public TimelinePhaseState PhaseState => host._currentPhaseState;
         public TimelineSchedule? Schedule => host._schedule;
         public long CombatElapsedMs => host._currentCombatElapsedMs;
+        public PartyPosition PartyPosition => host._currentPartyPosition;
 
         public bool GetFlag(string name)
         {

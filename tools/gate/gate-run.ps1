@@ -68,6 +68,9 @@ function Step([string]$name, [scriptblock]$body) {
 # 第 0 条：PowerShell AST 静态门禁（毫秒级，在编译之前拦下语法与作用域陷阱）。
 Step 'PowerShell AST gate' { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'check-powershell.ps1') }
 
+# 第 0.5 条：UI 文案规范门禁（毫秒级，拦截缺键、占位符不一致、禁用术语、冗余套话与超长文本）。
+Step 'UI copy gate' { node (Join-Path $repoRoot 'tools\check-ui-copy.mjs') }
+
 # **用真进程而不是 `Start-Job` 做并行。**
 #
 # 第一版用了 `Start-Job`，结果每个 job 的日志都是 0 字节：`Receive-Job` 拿到的是

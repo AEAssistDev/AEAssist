@@ -367,8 +367,22 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(NinjaActions.ArmorCrush.Key, gcd.Intent.ActionKey);
         Assert.Equal(JobActionPositional.Flank, directionalFact.Int64);
         Assert.Equal(JobActionPositional.Of(NinjaActions.ArmorCrush.CanonicalId), directionalFact.Int64);
-        Assert.Equal(ResolverOutcome.Execute, ogcdDirectional.Outcome);
-        Assert.Equal(NinjaActions.TrueNorth.Key, ogcdDirectional.Intent.ActionKey);
+        // BuildFrame 默认让玩家位于目标侧面，强甲破点突要求侧身位，因此不应误开真北。
+        if (ogcdDirectional.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(NinjaActions.TrueNorth.Key, ogcdDirectional.Intent.ActionKey);
+
+        // 将目标转向玩家（面向 -X），使玩家位于正面（非侧身位），此时应触发自动真北。
+        var wrongSectorEntities = directional.Entities.ToArray();
+        for (var i = 0; i < wrongSectorEntities.Length; i++)
+        {
+            if (wrongSectorEntities[i].ObjectId == EnemyId)
+                wrongSectorEntities[i] = wrongSectorEntities[i] with { FacingRadians = -MathF.PI * 0.5f };
+        }
+        var wrongSectorFrame = directional with { Entities = wrongSectorEntities };
+        frozen.Update?.Invoke(wrongSectorFrame, lifecycleCtx);
+        var ogcdWrongSector = InvokeLane(frozen, ResolverLane.Ogcd, wrongSectorFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogcdWrongSector.Outcome);
+        Assert.Equal(NinjaActions.TrueNorth.Key, ogcdWrongSector.Intent.ActionKey);
 
         var omnidirectional = BuildFrame(
             frozen.ActionCatalog,
@@ -446,8 +460,22 @@ public sealed class AuditRemediationRegressionTests
         Assert.Equal(SamuraiActions.Kasha.Key, gcd.Intent.ActionKey);
         Assert.Equal(JobActionPositional.Flank, directionalFact.Int64);
         Assert.Equal(JobActionPositional.Of(SamuraiActions.Kasha.CanonicalId), directionalFact.Int64);
-        Assert.Equal(ResolverOutcome.Execute, ogcdDirectional.Outcome);
-        Assert.Equal(SamuraiActions.TrueNorth.Key, ogcdDirectional.Intent.ActionKey);
+        // BuildFrame 默认让玩家位于目标侧面，花车要求侧身位，因此不应误开真北。
+        if (ogcdDirectional.Outcome == ResolverOutcome.Execute)
+            Assert.NotEqual(SamuraiActions.TrueNorth.Key, ogcdDirectional.Intent.ActionKey);
+
+        // 将目标转向玩家（面向 -X），使玩家位于正面（非侧身位），此时应触发自动真北。
+        var wrongSectorEntities = directional.Entities.ToArray();
+        for (var i = 0; i < wrongSectorEntities.Length; i++)
+        {
+            if (wrongSectorEntities[i].ObjectId == EnemyId)
+                wrongSectorEntities[i] = wrongSectorEntities[i] with { FacingRadians = -MathF.PI * 0.5f };
+        }
+        var wrongSectorFrame = directional with { Entities = wrongSectorEntities };
+        frozen.Update?.Invoke(wrongSectorFrame, lifecycleCtx);
+        var ogcdWrongSector = InvokeLane(frozen, ResolverLane.Ogcd, wrongSectorFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, ogcdWrongSector.Outcome);
+        Assert.Equal(SamuraiActions.TrueNorth.Key, ogcdWrongSector.Intent.ActionKey);
 
         var omnidirectional = BuildFrame(
             frozen.ActionCatalog,
@@ -1161,6 +1189,7 @@ public sealed class AuditRemediationRegressionTests
             AoeDisabled = aoeDisabled,
             HoldCasts = holdCasts,
             AutoMitigationEnabled = true,
+            AutoTrueNorthEnabled = true,
             HasAnyDispellableStatus = hasAnyDispellableStatus ?? captured.HasAnyDispellableStatus,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,

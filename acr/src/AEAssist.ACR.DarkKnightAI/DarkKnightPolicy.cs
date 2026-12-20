@@ -13,8 +13,8 @@ internal sealed class DarkKnightPolicy
     internal const long DarksideRefreshThresholdMs = 5_000;
     internal const uint MpCapReserveThreshold = 8_800;
 
-    internal static readonly PartyBurstOptions BurstOptions = new(
-        ExpectedBuffStartMs: 5_000,
+    internal static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: 5_000,
         CarryHorizonMs: 15_000,
         AllowNullBossInHighEndDuty: true);
 
@@ -38,34 +38,39 @@ internal sealed class DarkKnightPolicy
     private FrameSliceMemo<EntitySnapshot, (int Hits, bool PreferAreaSpenders)> _nearbyMemo;
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
-    private BurstAnchorTracker _burstAnchor;
-    private bool _hasAnchoredBurst;
+    private SelfBurstCadenceTracker _burstCadence;
+    private readonly TankHpToOneTracker _hpToOne = new();
     private long _lastOutOfMeleeObservedAtMs = -1;
     private long _outOfMeleeDurationMs;
 
     internal long OutOfMeleeDurationMs => _outOfMeleeDurationMs;
+    internal SelfBurstCadenceSnapshot BurstCadence => _burstCadence.Snapshot;
 
-    /// <summary>重置单帧切片缓存与跨帧爆发锚点。</summary>
+    /// <summary>重置单帧切片缓存与跨帧自身爆发节拍状态。</summary>
     public void Reset()
     {
         _nearbyMemo.Reset();
         _packMemo.Reset();
         _raidMemo.Reset();
-        _burstAnchor.Reset();
-        _hasAnchoredBurst = false;
+        _burstCadence.Reset();
+        _hpToOne.Reset();
         _lastOutOfMeleeObservedAtMs = -1;
         _outOfMeleeDurationMs = 0;
     }
 
-    /// <summary>在每帧更新时观测战斗起止、团队爆发与时间轴允许爆发窗。</summary>
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
+
+    /// <summary>在每帧更新时观测战斗起止、脱战/近战距离时长与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
+        _ = timeline;
+        _hpToOne.Observe(frame);
         if (frame.Encounter.InCombat != true)
         {
-            _hasAnchoredBurst = false;
             _lastOutOfMeleeObservedAtMs = -1;
             _outOfMeleeDurationMs = 0;
-            _burstAnchor.Observe(frame, false);
+            _burstCadence.ObserveOwnBurst(frame, false);
             return;
         }
 
@@ -82,22 +87,19 @@ internal sealed class DarkKnightPolicy
             _lastOutOfMeleeObservedAtMs = -1;
             _outOfMeleeDurationMs = 0;
         }
-        var timelineNowMs = TimelineNowMs(frame);
-        var raidBuffActive = RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId, excludePlayerSource: true) > 0;
-        var timelineInAllowedBurst = timeline?.CurrentAllowedBurstEndMs(timelineNowMs) is not null;
-        var hasPartyBuffer = RaidBuffQuery.HasPartyBuffer(frame);
-        var soloMedicated = !hasPartyBuffer
-            && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BurstPotionGuard.MedicatedStatusId) is > 0;
-        var shadowActive = (frame.JobGauge?.DarkKnight?.ShadowRemainingMs ?? 0) > 0
-            || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 20_000);
-        var soloTwoMinuteAnchor = !hasPartyBuffer
-            && shadowActive
-            && (_hasAnchoredBurst || frame.Encounter.CombatElapsedMs is null or < 30_000);
-        var anchorSignal = raidBuffActive || timelineInAllowedBurst || soloMedicated || soloTwoMinuteAnchor;
-        if (anchorSignal)
-            _hasAnchoredBurst = true;
-        _burstAnchor.Observe(frame, anchorSignal);
+
+        var ownBurstActive = TryLevel(frame, out var level) && level >= LivingShadowLevel
+            ? IsLivingShadowActive(frame)
+            : HasStatus(frame, Delirium3836Status)
+                || HasStatus(frame, Delirium1972Status)
+                || HasStatus(frame, BloodWeaponStatus)
+                || FrameQuery.RecentlyUsedAction(frame, BloodWeapon.Key, 15_000);
+        _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
     }
+
+    internal static bool IsLivingShadowActive(ICombatFrame frame) =>
+        (frame.JobGauge?.DarkKnight?.ShadowRemainingMs ?? 0) > 0
+        || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 20_000);
 
     public ResolverResult Gcd(
         ICombatFrame frame,
@@ -105,6 +107,36 @@ internal sealed class DarkKnightPolicy
         AcrTimelineView? timeline = null,
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
+
+    private readonly ref struct AdviceEvalState(
+        DarkKnightPolicy policy,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        MotionStateTracker? motion)
+    {
+        public readonly DarkKnightPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+        public readonly MotionStateTracker? Motion = motion;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateOgcdCore(
+                frame,
+                state.Context,
+                state.Timeline,
+                out ruleId,
+                state.Motion,
+                candidate,
+                DarkKnightTargeting.CountLineHits(frame, in candidate));
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => DarkKnightTargeting.CanAim(frame, in candidate, key);
 
     public ResolverResult Gcd(
         ICombatFrame frame,
@@ -114,6 +146,29 @@ internal sealed class DarkKnightPolicy
         MotionStateTracker? motion = null)
     {
         _ = motion;
+        var state = new AdviceEvalState(this, context, timeline, motion: null);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedReach,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, timeline, out matchedRuleId, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
@@ -126,7 +181,7 @@ internal sealed class DarkKnightPolicy
             this,
             timeline,
             level,
-            ResolveTarget(frame, context));
+            aimedAt ?? ResolveTarget(frame, context));
 
         return DarkKnightGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
@@ -145,6 +200,31 @@ internal sealed class DarkKnightPolicy
         out string? matchedRuleId,
         MotionStateTracker? motion = null)
     {
+        var state = new AdviceEvalState(this, context, timeline, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedReach,
+                in state,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateOgcdCore(frame, context, timeline, out matchedRuleId, motion, aimedAt: null, lineHits: null);
+    }
+
+    internal ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        MotionStateTracker? motion = null,
+        EntitySnapshot? aimedAt = null,
+        int? lineHits = null)
+    {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
         {
             matchedRuleId = null;
@@ -158,13 +238,14 @@ internal sealed class DarkKnightPolicy
             this,
             timeline,
             level,
-            ResolveTarget(frame, context),
-            isSettled);
+            aimedAt ?? ResolveTarget(frame, context),
+            isSettled,
+            lineHits);
 
         return DarkKnightOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
-    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, IResolverContext context) =>
+    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, ICallbackContext? context) =>
         AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
 
     internal static long TimelineNowMs(ICombatFrame frame) =>
@@ -326,7 +407,7 @@ internal sealed class DarkKnightPolicy
             ? FrameMemo.GetDungeonPack(ref _packMemo, frame, in targetEntity)
             : default;
 
-    internal PartyBurstWindow ReadPartyBurst(
+    internal BurstWindowSnapshot ReadBurstWindow(
         ICombatFrame frame,
         EntitySnapshot? target,
         AcrTimelineView? timeline,
@@ -334,40 +415,46 @@ internal sealed class DarkKnightPolicy
         bool inOwnBurst)
     {
         var cachedRaidRemainingMs = FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, target?.ObjectId);
-        var burstClock = ReadBurstClock(frame, timeline, timelineNowMs, cachedRaidRemainingMs, raidExpectedInMs: null);
-        return PartyBurstWindow.Read(
+        var cadence = _burstCadence.Snapshot;
+        if (TryLevel(frame, out var level) && level >= LivingShadowLevel)
+        {
+            var shadowActive = IsLivingShadowActive(frame)
+                || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 22_000);
+            var lsCd = FrameQuery.Action(frame, LivingShadow.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var cd }
+                ? cd
+                : (long?)null;
+            return BurstWindowSnapshot.Read(
+                frame,
+                target,
+                timeline,
+                timelineNowMs,
+                in cadence,
+                shadowActive,
+                lsCd,
+                in BurstOptions,
+                cachedRaidRemainingMs: cachedRaidRemainingMs,
+                ownCycleMs: RaidBuffQuery.CycleMs,
+                isCurrentOwnBurstMajor: true);
+        }
+
+        var isCurrentMajor = cadence.IsCurrentBurstMajorFor60sJob;
+        var bwCd = FrameQuery.Action(frame, BloodWeapon.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var bwRem }
+            ? bwRem
+            : (long?)null;
+        var untilNextMajor = cadence.UntilNextMajorBurstMsFor60sJob(bwCd, inOwnBurst);
+        var inMajorOwnBurst = inOwnBurst && isCurrentMajor;
+        return BurstWindowSnapshot.Read(
             frame,
             target,
             timeline,
             timelineNowMs,
-            inOwnBurst,
+            in cadence,
+            inMajorOwnBurst,
+            untilNextMajor,
             in BurstOptions,
             cachedRaidRemainingMs: cachedRaidRemainingMs,
-            burstClock: burstClock);
-    }
-
-    internal BurstRelativeClock ReadBurstClock(
-        ICombatFrame frame,
-        AcrTimelineView? timeline,
-        long nowMs,
-        long activeRaidRemainingMs,
-        long? raidExpectedInMs)
-    {
-        var allowOwnTwoMinuteFallback = !RaidBuffQuery.HasPartyBuffer(frame)
-            && (_hasAnchoredBurst || frame.Encounter.CombatElapsedMs is null or < 30_000);
-        var shadowActive = allowOwnTwoMinuteFallback
-            && ((frame.JobGauge?.DarkKnight?.ShadowRemainingMs ?? 0) > 0
-                || FrameQuery.RecentlyUsedAction(frame, LivingShadow.Key, 20_000));
-        var lsCd = FrameQuery.Action(frame, LivingShadow.Key)?.CooldownRemainingMs;
-        long? ownCycleCd = allowOwnTwoMinuteFallback && lsCd is > 0 and < long.MaxValue ? lsCd : null;
-        return _burstAnchor.Read(
-            frame,
-            timeline,
-            nowMs,
-            activeRaidRemainingMs,
-            raidExpectedInMs,
-            shadowActive,
-            ownCycleCd);
+            ownCycleMs: RaidBuffQuery.CycleMs,
+            isCurrentOwnBurstMajor: isCurrentMajor);
     }
 
     internal static bool AssumesStandardRaidBuffs(ICombatFrame frame, EntitySnapshot? target) =>

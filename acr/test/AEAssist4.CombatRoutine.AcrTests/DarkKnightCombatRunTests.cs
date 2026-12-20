@@ -206,7 +206,7 @@ public sealed class DarkKnightCombatRunTests
     }
 
     [Fact]
-    public void SoloDummyBurstHandlesHighEndPartyBurstWindowAndCasualOwnBurst()
+    public void SoloDummyBurstHandlesHighEndBurstWindowAndCasualOwnBurst()
     {
         InRotation(World(), (_, loaded) =>
         {
@@ -229,7 +229,7 @@ public sealed class DarkKnightCombatRunTests
                     ? (charges, maxCharges, cd, true)
                     : ((byte)1, (byte)1, 30_000L, false));
 
-            // 1. 高难单人木桩（HighEnd 模式与 7.0 木桩讨伐战 1191）：PartyBurstWindow 在 2 分钟爆发窗内驱动暗影使者、暗黑锋与血溅倾泻。
+            // 1. 高难单人木桩（HighEnd 模式与 7.0 木桩讨伐战 1191）：BurstWindowSnapshot 在 2 分钟爆发窗内驱动暗影使者、暗黑锋与血溅倾泻。
             var highEndFrame = BuildFrame(catalog, hp: 100, mp: 6_000, inCombat: true, enemies: [dummy]) with
             {
                 CurrentTarget = new(Enemy),
@@ -283,8 +283,8 @@ public sealed class DarkKnightCombatRunTests
                 ActionStates = BuildActionStates(catalog, entry => entry.CanonicalId is 3617 or 7392 ? ((byte)1, (byte)1, 0L, true) : ((byte)1, (byte)1, 30_000L, false))
             }, gcdKey, 1).Intent.ActionKey.Value);
 
-            // 3. 8 人带团辅队友时即使开启自身爆发仍等待团辅窗口。
-            var partyWithBuffer = casualOwnBurst with
+            // 3. 8 人带团辅队友且未在自身爆发与团辅窗内时保留暗影使者（弗雷处于 75s 冷却）。
+            var partyWithBuffer = casualNoBurst with
             {
                 Party = new PartyMemberSnapshot[]
                 {
@@ -292,7 +292,15 @@ public sealed class DarkKnightCombatRunTests
                     new(2, 23, JobId.Bard, 100, 100, 100, 10_000, 10_000, false)
                 }
             };
-            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(partyWithBuffer with { ActionStates = OnlyActionReady(catalog, DrkActions.Shadowbringer.CanonicalId, 1, 2, 45_000) }, ogcdKey, 1).Outcome);
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(partyWithBuffer with
+            {
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == DrkActions.Shadowbringer.CanonicalId
+                        ? ((byte)1, (byte)2, 45_000L, true)
+                        : entry.CanonicalId == DrkActions.LivingShadow.CanonicalId
+                            ? ((byte)0, (byte)1, 75_000L, false)
+                            : ((byte)1, (byte)1, 30_000L, false))
+            }, ogcdKey, 1).Outcome);
             return true;
         });
     }
@@ -554,11 +562,29 @@ public sealed class DarkKnightCombatRunTests
         {
             if (elapsed == 100)
                 App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
-        });
+        }, ("auto-invuln", true));
         Assert.Single(enabled, a => a.ActualId == LivingDeadId && a.TargetObjectId == world.Player.ObjectId);
         Assert.Contains(enabled, a => a.ActualId == TheBlackestNightId);
         Assert.Contains(enabled, a => a.ActualId == OblationId);
         Assert.DoesNotContain(enabled, a => a.ActualId == GritId);
+
+        // 自动减伤开启但无敌开关关闭：仍交至黑之夜/献奉，但不交行尸走肉。
+        var withoutAutoInvuln = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", false));
+        Assert.DoesNotContain(withoutAutoInvuln, a => a.ActualId == LivingDeadId);
+        Assert.Contains(withoutAutoInvuln, a => a.ActualId == TheBlackestNightId);
+
+        // 无敌开关开启，但血量被机制压到恰好 1：不自动交行尸走肉。
+        var oneHpWithAutoInvuln = RunWithFrames(World(hp: 1), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
+        }, ("auto-invuln", true));
+        Assert.DoesNotContain(oneHpWithAutoInvuln, a => a.ActualId == LivingDeadId);
+        Assert.Contains(oneHpWithAutoInvuln, a => a.ActualId == TheBlackestNightId);
     }
 
     [Theory]
@@ -826,7 +852,7 @@ public sealed class DarkKnightCombatRunTests
         {
             if (elapsed == 100)
                 App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
-        });
+        }, ("auto-invuln", true));
         Assert.Single(criticalHp, a => a.ActualId == LivingDeadId);
         Assert.Contains(criticalHp, a => a.ActualId == TheBlackestNightId);
         Assert.Contains(criticalHp, a => a.ActualId == OblationId);
@@ -991,16 +1017,24 @@ public sealed class DarkKnightCombatRunTests
             Assert.Contains(loaded.Ui.Definition.Settings, s => s.Key == "emergency-ally-tbn");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.False(loaded.Ui.ContractSettings["emergency-ally-tbn"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
@@ -1011,6 +1045,7 @@ public sealed class DarkKnightCombatRunTests
         Assert.Contains("potion", result.Item1);
         Assert.DoesNotContain("auto-interrupt", result.Item1);
         Assert.Contains("dungeon-save-burst", result.Item1);
+        Assert.Contains("auto-invuln", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);
@@ -1530,6 +1565,9 @@ public sealed class DarkKnightCombatRunTests
             world.Declare(potion);
             world.SetPotionItemId(potion.ActionId);
         }
+
+        if (enabled && configured && !expected)
+            world.PutOnRecast(LivingShadowId, 60_000);
 
         var attempts = Run(world, 8_000, ("potion", enabled));
         if (expected)

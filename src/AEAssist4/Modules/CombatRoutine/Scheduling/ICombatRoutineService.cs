@@ -27,6 +27,16 @@ public interface ICombatRoutineService
     bool IsProactiveAttackEnabled { get; set; }
     /// <summary>副本战斗模式覆盖：自动识别、强制日常或强制高难。</summary>
     CombatDutyMode DutyMode { get; set; }
+    /// <summary>当前生效的本地玩家队内位置标记（临时覆盖优先于职业偏好与内置默认）。</summary>
+    PartyPosition PartyPosition => PartyPosition.None;
+    /// <summary>本场战斗临时覆盖的队内位置（允许战斗中切换，不落盘，换职业/切图自动清空；null 表示跟随职业偏好）。</summary>
+    PartyPosition? PartyPositionOverride { get => null; set { } }
+    /// <summary>读取指定职业的长期偏好位置（优先用户持久化设置，缺失时回退内置默认）。</summary>
+    PartyPosition GetPreferredPartyPosition(JobId job) => PartyPosition.None;
+    /// <summary>判断指定职业是否存在用户自定义的持久化偏好位置。</summary>
+    bool HasCustomPreferredPartyPosition(JobId job) => false;
+    /// <summary>设置并持久化指定职业的偏好位置（传入 null 或 None 时恢复内置默认）。</summary>
+    void SetPreferredPartyPosition(JobId job, PartyPosition? position) { }
     /// <summary>当前生效的禁咏唱/临时停手状态 id；无停手状态时为 null（供用户面轻量查询，避免构造全量 Snapshot）。</summary>
     uint? NoCastingStatusId => null;
     /// <summary>最近一帧是否处于 PVP 区域（供浮层轻量查询，避免构造全量 Snapshot）。</summary>
@@ -45,6 +55,8 @@ public interface ICombatRoutineService
     PriorityRequestResult SubmitCustomHotkeyAction(CustomHotkeyDefinition hotkey) => new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
     /// <summary>当前场景下属于当前 ACR 的候选时间轴显示名（按名排序）。UI 用它渲染下拉；空表示这个场景没有可用时间轴。</summary>
     IReadOnlyList<string> TimelineCandidates => [];
+    /// <summary>当前场景下属于当前 ACR 的完整候选时间轴元数据（含多语言标题与仓库来源）。</summary>
+    IReadOnlyList<TimelineCandidate> TimelineCandidateEntries => [];
     /// <summary>当前生效的时间轴显示名；null 表示这个场景没有可用时间轴。</summary>
     string? ActiveTimelineName => null;
     /// <summary>临时指定本会话使用哪一份候选（null 或空串 = 回到自动挑第一份）。不落盘，换 rotation 或重载即失效。</summary>
@@ -55,6 +67,9 @@ public interface ICombatRoutineService
     TimelineRuntimeStatus TimelineStatus => new(null, null, EncounterTimelineLoadOutcome.None, null, null, 0, TimelineScriptRuntimeState.None, null, string.Empty, 0);
     /// <summary>构建当前场次时间轴执行复盘的 Markdown 摘要（供复制到 AI 迭代）。</summary>
     string BuildTimelineRecapMarkdown() => string.Empty;
+    /// <summary>按当前界面语言构建时间轴执行复盘的 Markdown 摘要。</summary>
+    string BuildTimelineRecapMarkdown(Func<string, object?[], string>? localize, string? lang = null)
+        => BuildTimelineRecapMarkdown();
     /// <summary>读取 BossModReborn 实时联动状态快照（供宿主界面展示）。</summary>
     BossModStatusSnapshot BossModStatus => default;
 }

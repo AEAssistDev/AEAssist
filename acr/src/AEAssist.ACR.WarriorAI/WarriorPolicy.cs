@@ -16,12 +16,10 @@ internal sealed class WarriorPolicy
     // 解放的三次消耗在 15 秒窗口内额外回转 15 秒战嚎。
     internal const long ReleaseChargeHorizonMs = ReleaseDurationMs + ReleaseStacks * InfuriateReductionMs;
 
-    internal static readonly PartyBurstOptions BurstOptions = new(
-        ExpectedBuffStartMs: 9_000,
+    internal static readonly BurstWindowOptions BurstOptions = new(
+        OpenerDelayMs: 9_000,
         CarryHorizonMs: 24_000,
-        TimelineSettledStartMs: 5_000,
-        MinSettledWindowMs: 15_000,
-        OnTimeBurstTailLimitMs: 36_000);
+        TimelineSettleDelayMs: 3_500);
 
     internal static readonly TankEnmitySpec EnmitySpec = new(
         JobId.Warrior,
@@ -43,32 +41,33 @@ internal sealed class WarriorPolicy
     private FrameSliceMemo<EntitySnapshot, (int Hits, bool PreferAreaSpenders)> _nearbyMemo;
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
-    private BurstAnchorTracker _burstAnchor;
+    private SelfBurstCadenceTracker _burstCadence;
+    private readonly TankHpToOneTracker _hpToOne = new();
+
+    internal SelfBurstCadenceSnapshot BurstCadence => _burstCadence.Snapshot;
 
     public void Reset()
     {
         _nearbyMemo.Reset();
         _packMemo.Reset();
         _raidMemo.Reset();
-        _burstAnchor.Reset();
+        _burstCadence.Reset();
+        _hpToOne.Reset();
     }
 
-    /// <summary>在每帧更新时观测战斗起止、团队爆发与时间轴允许爆发窗。</summary>
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血机制后的抑制窗口）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame) => _hpToOne.IsSuppressed(frame);
+
+    /// <summary>在每帧更新时观测战斗起止与自身核心爆发节拍（60 秒奇偶轮）。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
-        if (frame.Encounter.InCombat != true)
-        {
-            _burstAnchor.Observe(frame, false);
-            return;
-        }
-
-        var target = AttackTarget(frame);
-        var timelineNowMs = TimelineNowMs(frame);
-        var raidBuffActive = RaidBuffQuery.ActiveRemainingMs(frame, target?.ObjectId, excludePlayerSource: true) > 0;
-        var timelineInAllowedBurst = timeline?.CurrentAllowedBurstEndMs(timelineNowMs) is not null;
-        var soloMedicated = !RaidBuffQuery.HasPartyBuffer(frame)
-            && FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BurstPotionGuard.MedicatedStatusId) is > 0;
-        _burstAnchor.Observe(frame, raidBuffActive || timelineInAllowedBurst || soloMedicated);
+        _ = timeline;
+        _hpToOne.Observe(frame);
+        var ownBurstActive = frame.Encounter.InCombat == true
+            && (HasStatus(frame, ReleaseStatus)
+                || HasStatus(frame, BerserkStatus)
+                || FrameQuery.RecentlyUsedAction(frame, Burst.Key, 15_000));
+        _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
     }
 
     public ResolverResult Gcd(
@@ -78,6 +77,20 @@ internal sealed class WarriorPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(WarriorPolicy policy, ICallbackContext? context, AcrTimelineView? timeline)
+    {
+        public readonly WarriorPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, out ruleId, candidate);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => WarriorTargeting.CanAim(frame, in candidate, key);
+
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
@@ -86,13 +99,36 @@ internal sealed class WarriorPolicy
         MotionStateTracker? motion = null)
     {
         _ = motion;
+        var state = new AdviceEvalState(this, context, timeline);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                CircleRadius,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, timeline, out matchedRuleId, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
+        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var ctx = new WarriorGcdContext(
             this,
             frame,
@@ -284,48 +320,37 @@ internal sealed class WarriorPolicy
     internal DungeonPackMetrics GetPackMetrics(ICombatFrame frame, in EntitySnapshot target) =>
         FrameMemo.GetDungeonPack(ref _packMemo, frame, in target);
 
-    internal PartyBurstWindow ReadPartyBurst(
+    internal BurstWindowSnapshot ReadBurstWindow(
         ICombatFrame frame,
         EntitySnapshot? target,
         AcrTimelineView? timeline,
-        long effectiveNowMs,
+        long timelineNowMs,
         bool inOwnBurst,
         long leadMs = 0)
     {
         var cachedRaidRemainingMs = FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, target?.ObjectId);
-        var burstClock = _burstAnchor.Read(
-            frame,
-            timeline,
-            effectiveNowMs,
-            cachedRaidRemainingMs,
-            raidExpectedInMs: null,
-            ownAnchorActive: false);
-        return PartyBurstWindow.Read(
+        var cadence = _burstCadence.Snapshot;
+        var hasPartyCoordination = RaidBuffQuery.HasPartyBuffer(frame) || AssumesStandardRaidBuffs(frame, target);
+        var isCurrentMajor = cadence.IsCurrentBurstMajorFor60sJob && hasPartyCoordination;
+        var burstCd = FrameQuery.Action(frame, Burst.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var cd }
+            ? cd
+            : (long?)null;
+        var inMajorOwnBurst = inOwnBurst && isCurrentMajor;
+        var untilNextMajor = cadence.UntilNextMajorBurstMsFor60sJob(burstCd, inMajorOwnBurst);
+        return BurstWindowSnapshot.Read(
             frame,
             target,
             timeline,
-            effectiveNowMs,
-            inOwnBurst,
+            timelineNowMs,
+            in cadence,
+            inMajorOwnBurst,
+            untilNextMajor,
             in BurstOptions,
             leadMs,
             cachedRaidRemainingMs: cachedRaidRemainingMs,
-            burstClock: burstClock);
+            ownCycleMs: RaidBuffQuery.CycleMs,
+            isCurrentOwnBurstMajor: isCurrentMajor);
     }
-
-    internal BurstRelativeClock ReadBurstClock(
-        ICombatFrame frame,
-        EntitySnapshot? target,
-        AcrTimelineView? timeline,
-        long nowMs,
-        long activeRaidRemainingMs,
-        long? raidExpectedInMs) =>
-        _burstAnchor.Read(
-            frame,
-            timeline,
-            nowMs,
-            activeRaidRemainingMs,
-            raidExpectedInMs,
-            ownAnchorActive: false);
 
     internal static bool AssumesStandardRaidBuffs(ICombatFrame frame, EntitySnapshot? target) =>
         frame.Encounter.IsHighEndDuty == true
