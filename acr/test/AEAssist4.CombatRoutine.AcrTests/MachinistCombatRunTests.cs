@@ -3808,6 +3808,30 @@ public sealed partial class MachinistCombatRunTests
     }
 
     [Fact]
+    public void SummonAndOverdriveUseOneRecastWithoutSpendingNewBattery()
+    {
+        var world = new SimulatedCombatWorld();
+        Seed(world);
+        world.SetGauge(BatteryGauge(80));
+        world.Advance(BaseGcdMs);
+        var self = ResolvedActionTarget.ForObjectId(world.Player.ObjectId);
+        var enemy = ResolvedActionTarget.ForObjectId(DummyId);
+        Assert.True(world.TryUseAction(AutomatonQueen, MemActionKind.Action, self).Succeeded, world.LastFailureReason);
+        Assert.Equal(QueenRecastMs, world.GetCooldownMs(QueenOverdrive));
+        world.Advance(BaseGcdMs);
+        Assert.True(world.TryUseAction(AirAnchor, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        world.Advance(QueenRecastMs - BaseGcdMs);
+        Assert.True(world.TryUseAction(QueenOverdrive, MemActionKind.Action, enemy).Succeeded, world.LastFailureReason);
+        Assert.Equal(OverdriveRecastMs, world.GetCooldownMs(AutomatonQueen));
+        world.Advance(1_000);
+        Assert.True(world.TryReadGauge(out var gauge));
+        Assert.False(gauge.Machinist!.Value.IsRobotActive);
+        Assert.Equal(ToolBattery, gauge.Machinist.Value.Battery);
+        Assert.Equal(80, gauge.Machinist.Value.LastSummonBatteryPower);
+        Assert.False(world.TryUseAction(QueenOverdrive, MemActionKind.Action, enemy).Succeeded);
+    }
+
+    [Fact]
     public void JobWorldExposesPotionLookupAndUpdatedSimulationSpecs()
     {
         var pack = JobCatalog.For(JobId.Machinist)!;
