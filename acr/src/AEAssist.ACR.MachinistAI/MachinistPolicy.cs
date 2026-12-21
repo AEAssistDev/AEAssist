@@ -65,15 +65,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
                 out matchedRuleId);
 
     private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> CanAimAdvice =
-        static (frame, candidate, key) =>
-            (frame.Encounter.InCombat == true || candidate.ObjectId == frame.CurrentTarget.ObjectId)
-            && AoeTargetingHelper.CanAim(
-                frame,
-                in candidate,
-                key,
-                MachinistTargeting.IsConeAction(key)
-                    ? MachinistJobFacts.AoeRangeYalms
-                    : MachinistJobFacts.WeaponRangeYalms);
+        MachinistTargeting.CanAimAdvice;
 
     private static readonly GcdForecastEvaluator<GcdEvalState> EvaluateGcdForecast =
         static (ICombatFrame frame, GcdEvalMode mode, ulong _, in GcdEvalState state, out string? matchedRuleId) =>
