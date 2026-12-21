@@ -110,7 +110,8 @@ internal static class MachinistOgcdRules
     private static bool CanUseBarrel(in MachinistContext ctx) =>
         ctx.Burst && !ctx.SaveDyingTrash
         && ctx.TimelineBurstAllowed && ctx.UptimeRemainingMs >= DowntimeBarrelMinMs
-        && !ctx.FreeHeat && !ctx.OgcdFullMetal && Ready(ctx.Frame, MachinistActions.Barrel);
+        && !ctx.FreeHeat && !ctx.OgcdFullMetal && Ready(ctx.Frame, MachinistActions.Barrel)
+        && !MachinistBarrelPlanner.ShouldDelay(in ctx, DowntimeBarrelMinMs);
 
     private static ResolverResult BarrelStabilizerRule(in MachinistContext ctx) =>
         CanUseBarrel(in ctx)
