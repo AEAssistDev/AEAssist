@@ -213,6 +213,78 @@ public sealed class MonkCombatRunTests
         Assert.Contains(attempts, a => a.ActualId is DragonKickId or LeapingOpoId);
     }
 
+    [Fact]
+    public void AoeDisabledStillDispatchesSelfTargetedBlitzFromResolver()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new MonkGauge(0, MonkBeastChakra.OpoOpo, MonkBeastChakra.OpoOpo, MonkBeastChakra.OpoOpo,
+            MonkNadi.None, 0, 0, 0, 15_000);
+        var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+            nowMs: 10_000, combatElapsedMs: 10_000,
+            actionOverride: s => s.ActionKey.Value == "masterful-blitz"
+                ? s with { ResolvedId = ElixirBurstId }
+                : s) with
+        {
+            AoeDisabled = true
+        };
+
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        var decision = frozen.ResolverHandlers["Gcd:monk-gcd"](frame, resolverCtx);
+
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("masterful-blitz", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void AoeDisabledStillCastsSelfTargetedBlitzInSimulationWithoutStalling()
+    {
+        var world = World(100, enemies: 3);
+        world.SetGauge(new(JobGaugeKind.Monk, 1, null)
+        {
+            Monk = new(0, MonkBeastChakra.OpoOpo, MonkBeastChakra.OpoOpo, MonkBeastChakra.OpoOpo,
+                MonkNadi.None, 0, 0, 0, 15_000)
+        });
+
+        var attempts = RunWithFrames(world, 4_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == ElixirBurstId);
+    }
+
+    [Fact]
+    public void AoeDisabledStillAllowsBloodbathWithNearbyHostile()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var baseFrame = BuildResolverFrame(
+            frozen.ActionCatalog,
+            new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None,
+                MonkNadi.None, 0, 0, 0, 0),
+            inCombat: true,
+            nowMs: 10_000,
+            combatElapsedMs: 10_000,
+            canSubmitGcd: false,
+            canSubmitOgcd: true);
+        var frame = baseFrame with
+        {
+            AoeDisabled = true,
+            AutoMitigationEnabled = true,
+            Player = baseFrame.Player with { CurrentHp = 50_000, MaxHp = 100_000 }
+        };
+
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+        var decision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](frame, resolverCtx);
+
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("bloodbath", decision.Intent.ActionKey.Value);
+    }
+
     [Theory]
     [InlineData(true, 4, true)]
     [InlineData(false, 4, false)]

@@ -114,6 +114,8 @@ internal readonly ref struct MonkGcdContext
     public bool IsDowntimeNow { get; }
 
     public int Hits => Policy.ReadNearbyTargetsCached(Frame);
+    // 自身中心必杀技需要确认附近确有敌人；不受 AOE 开关影响，避免关闭群攻时必杀技被锁死。
+    public bool HasNearbyHostile => Policy.ReadNearbyTargetsCached(Frame, ignoreAoeDisabled: true) > 0;
     public bool IsDowntimePhase => !IsPullOnlyPhase && (IsDowntimeNow || (!HasTarget && Hits == 0));
     public bool IsCombatActive => !IsPullOnlyPhase && !IsDowntimePhase;
 
@@ -290,6 +292,7 @@ internal readonly ref struct MonkOgcdContext
     public bool IsDowntimeQueueBlocked { get; }
 
     public int Hits => Policy.ReadNearbyTargetsCached(Frame);
+    public bool HasNearbyHostile => Policy.ReadNearbyTargetsCached(Frame, ignoreAoeDisabled: true) > 0;
     public int ChakraLineHits => HasTarget ? Policy.ReadChakraLineHitsCached(Frame, in _target) : 0;
     public bool HasUptime => MeleeReachable || (Hits > 0 && !NativeMeleeBlocked);
     public long RangedChakraStallMs => _tracker.RangedChakraStallMs(Frame);

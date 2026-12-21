@@ -344,9 +344,10 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             isCurrentOwnBurstMajor: isMajor);
     }
 
-    internal int ReadNearbyTargetsCached(ICombatFrame frame)
+    // AOE 关闭时常规 Hits 归零以保持单体循环；自身中心必杀技与防御技能用 ignoreAoeDisabled 读取真实附近敌人数。
+    internal int ReadNearbyTargetsCached(ICombatFrame frame, bool ignoreAoeDisabled = false)
     {
-        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
+        if ((!ignoreAoeDisabled && frame.AoeDisabled) || frame.Player.PositionYalms is not { } position)
             return 0;
 
         var key1 = ((ulong)BitConverter.SingleToUInt32Bits(position.X) << 32)

@@ -407,7 +407,7 @@ internal static class MonkResidualOverride
                 if (ctx.Level >= MonkJobFacts.MasterfulBlitzLevel
                     && MonkPolicy.CountBeastChakras(in g) >= MonkJobFacts.BeastChakraCount
                     && MonkPolicy.IsAllSameBeastChakra(in g)
-                    && ctx.Hits > 0)
+                    && ctx.HasNearbyHostile)
                 {
                     var elixir = ctx.Level >= MonkJobFacts.BeastChakraMasteryLevel ? MonkActions.ElixirBurst : MonkActions.ElixirField;
                     if (TryDispatchResolvedBlitz(in ctx, MonkJobFacts.ElixirBurstId, MonkJobFacts.ElixirFieldId, elixir, selfTarget: true, out result))
@@ -418,7 +418,7 @@ internal static class MonkResidualOverride
                 if (ctx.Level >= MonkJobFacts.MasterfulBlitzLevel
                     && MonkPolicy.CountBeastChakras(in g) >= MonkJobFacts.BeastChakraCount
                     && MonkPolicy.IsAllDistinctBeastChakra(in g)
-                    && ctx.Hits > 0)
+                    && ctx.HasNearbyHostile)
                 {
                     var phoenix = ctx.Level >= MonkJobFacts.RisingPhoenixLevel ? MonkActions.RisingPhoenix : MonkActions.FlintStrike;
                     if (TryDispatchResolvedBlitz(in ctx, MonkJobFacts.RisingPhoenixId, MonkJobFacts.FlintStrikeId, phoenix, selfTarget: true, out result))
@@ -563,14 +563,14 @@ internal static class MonkResidualOverride
                 Math.Max(0, ctx.Frame.ExecutionWindow.GcdRemainingMs ?? 0), ctx.Frame.AoeDisabled, out resolvedId));
         if (resolvedOk
             && (resolvedId == expectedId1 || (expectedId2 != 0 && resolvedId == expectedId2))
-            && (selfTarget ? ctx.Hits > 0 : MonkPolicy.CanReach(ctx.Frame, MonkActions.MasterfulBlitz, ctx.Target, ctx.WithinMeleeRange)))
+            && (selfTarget ? ctx.HasNearbyHostile : MonkPolicy.CanReach(ctx.Frame, MonkActions.MasterfulBlitz, ctx.Target, ctx.WithinMeleeRange)))
         {
             result = IntentBuild.Gcd(MonkActions.MasterfulBlitz.Key, selfTarget ? ActionTarget.Self : ctx.Hostile);
             return true;
         }
 
         var directReady = selfTarget
-            ? ctx.Hits > 0 && MonkPolicy.Ready(ctx.Frame, fallbackEntry, ctx.Forecast)
+            ? ctx.HasNearbyHostile && MonkPolicy.Ready(ctx.Frame, fallbackEntry, ctx.Forecast)
             : MonkPolicy.ReadyOnTarget(ctx.Frame, fallbackEntry, ctx.Target, ctx.WithinMeleeRange, ctx.Forecast);
         if (directReady)
         {

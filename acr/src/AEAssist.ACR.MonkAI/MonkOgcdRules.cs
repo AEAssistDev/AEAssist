@@ -90,7 +90,7 @@ internal static class MonkOgcdRules
         if (ctx.Level >= BloodbathLevel
             && hp <= BloodbathHpPercent
             && MonkPolicy.Ready(ctx.Frame, Bloodbath)
-            && ctx.Hits > 0)
+            && ctx.HasNearbyHostile)
         {
             return MonkPolicy.SelfOgcd(Bloodbath);
         }

@@ -393,7 +393,7 @@ internal static class MonkGcdRules
             && resolvedBlitzId != MasterfulBlitzId)
         {
             var selfBlitz = resolvedBlitzId is ElixirFieldId or ElixirBurstId or FlintStrikeId or RisingPhoenixId;
-            if (selfBlitz ? ctx.Hits > 0 : MonkPolicy.CanReach(frame, MasterfulBlitz, target, ctx.WithinMeleeRange))
+            if (selfBlitz ? ctx.HasNearbyHostile : MonkPolicy.CanReach(frame, MasterfulBlitz, target, ctx.WithinMeleeRange))
             {
                 action = MasterfulBlitz;
                 actionTarget = selfBlitz ? ActionTarget.Self : ActionTarget.ForObjectId(target!.Value.ObjectId);
@@ -428,14 +428,14 @@ internal static class MonkGcdRules
         if (MonkPolicy.IsAllSameBeastChakra(in gauge))
         {
             var elixir = ctx.Level >= BeastChakraMasteryLevel ? ElixirBurst : ElixirField;
-            if (ctx.Hits > 0 && MonkPolicy.Ready(frame, elixir, forecast))
+            if (ctx.HasNearbyHostile && MonkPolicy.Ready(frame, elixir, forecast))
             {
                 action = elixir;
                 actionTarget = ActionTarget.Self;
                 return true;
             }
 
-            if (ctx.Level < BeastChakraMasteryLevel && ctx.Hits > 0 && MonkPolicy.Ready(frame, ElixirField, forecast))
+            if (ctx.Level < BeastChakraMasteryLevel && ctx.HasNearbyHostile && MonkPolicy.Ready(frame, ElixirField, forecast))
             {
                 action = ElixirField;
                 actionTarget = ActionTarget.Self;
@@ -446,14 +446,14 @@ internal static class MonkGcdRules
         if (MonkPolicy.IsAllDistinctBeastChakra(in gauge))
         {
             var phoenix = ctx.Level >= RisingPhoenixLevel ? RisingPhoenix : FlintStrike;
-            if (ctx.Hits > 0 && MonkPolicy.Ready(frame, phoenix, forecast))
+            if (ctx.HasNearbyHostile && MonkPolicy.Ready(frame, phoenix, forecast))
             {
                 action = phoenix;
                 actionTarget = ActionTarget.Self;
                 return true;
             }
 
-            if (ctx.Level < RisingPhoenixLevel && ctx.Hits > 0 && MonkPolicy.Ready(frame, FlintStrike, forecast))
+            if (ctx.Level < RisingPhoenixLevel && ctx.HasNearbyHostile && MonkPolicy.Ready(frame, FlintStrike, forecast))
             {
                 action = FlintStrike;
                 actionTarget = ActionTarget.Self;
