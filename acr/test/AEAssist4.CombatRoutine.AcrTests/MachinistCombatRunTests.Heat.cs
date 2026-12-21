@@ -122,11 +122,26 @@ public sealed partial class MachinistCombatRunTests
         Assert.Equal(5, hits.Count(x => x.Id == BlazingShot));
     }
 
-    // 时间轴延后爆发，两个充能技清层后约 2100 ms 才能开独立超荷。
+    // 16 ms 采样时，跨拍的 900 ms 和两段 600 ms 锁分别对齐成 912、608、608 ms。
     [Theory]
     [InlineData(9_600, false)]
     [InlineData(9_601, true)]
-    public void ChargeDrainUsesRawWildfireCooldownAfterBothWeaveLocks(int cooldownMs, bool expectDrain)
+    [InlineData(9_600, false, 16)]
+    [InlineData(9_601, false, 16)]
+    [InlineData(9_628, false, 16)]
+    [InlineData(9_629, true, 16)]
+    [InlineData(9_601, true, 101)] // 过长的帧间隔不参与预测。
+    [InlineData(8_108, false, 16, 1_600, 2, 1)] // 只清一层，超荷可在同拍第二插出手。
+    [InlineData(8_109, true, 16, 1_600, 2, 1)]
+    [InlineData(9_708, false, 16, 1_600, 2)]    // 两插均用于清层，超荷等到下一拍第一插。
+    [InlineData(9_709, true, 16, 1_600, 2)]
+    [InlineData(9_500, false, 16, 1_384, 2, 1)] // 计数还有两插，但采样后同拍已放不下超荷。
+    [InlineData(9_501, true, 16, 1_384, 2, 1)]
+    [InlineData(11_916, false, 16, 1_100, 1, 2, 800)] // 每拍只够一插，须等 1104 + 2512 + 800 ms。
+    [InlineData(11_917, true, 16, 1_100, 1, 2, 800)]
+    public void ChargeDrainUsesRawWildfireCooldownAfterBothWeaveLocks(
+        int cooldownMs, bool expectDrain, int sampleMs = 0, int gcdMs = 900, int slots = 1,
+        byte secondCharges = 2, int lockMs = 600)
     {
         var timeline = new TimelineSchedule(240_000, [], [], [],
             [new TimelineBurstWindow(140_000, 180_000, TimelineBurstMode.Allowed)]);
@@ -136,19 +151,26 @@ public sealed partial class MachinistCombatRunTests
                 id => id is Hypercharge or HeatBlast or SplitShot or Wildfire or GaussRound or Ricochet,
                 state => state.CanonicalId switch
                 {
-                    GaussRound or Ricochet => state with { CurrentCharges = 2, MaximumCharges = 3, NextChargeRemainingMs = 22_000 },
+                    GaussRound or Ricochet => state with
+                    {
+                        CurrentCharges = state.CanonicalId == Ricochet ? secondCharges : (byte)2,
+                        MaximumCharges = 3, NextChargeRemainingMs = 22_000
+                    },
                     Wildfire => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = cooldownMs },
                     _ => state,
                 });
-            var frame = SingleTargetFrame(113_200, 900, states, GaugeMax);
+            var frame = SingleTargetFrame(113_200, gcdMs, states, GaugeMax);
             frame = frame with
             {
                 Party = BuildMachinistBardParty(),
                 ExecutionWindow = frame.ExecutionWindow with
                 {
-                    ConfirmedWeaveCount = 1, RemainingWeaveCapacity = 1, WeaveLockBudgetMs = 600,
+                    ConfirmedWeaveCount = 2 - slots, RemainingWeaveCapacity = slots, WeaveLockBudgetMs = lockMs,
+                    EstimatedLatencyMs = 80, SafetyMarginMs = 100,
                 },
             };
+            if (sampleMs > 0)
+                rotation.OnUpdate(SingleTargetFrame(113_200 - sampleMs, gcdMs + sampleMs, states, GaugeMax), 1);
             rotation.OnUpdate(frame, 1);
             var result = rotation.Resolve(frame, ogcdKey, 1);
             if (expectDrain)

@@ -871,11 +871,22 @@ internal readonly ref struct MachinistContext
                 + (drainSecond ? Math.Max(1, (SecondCharge!.Value.CurrentCharges ?? 2) - 1) : 0);
             var window = Frame.ExecutionWindow;
             var weaveLockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
-            // 跨拍后每两次清层占满一拍，余下一次会把超荷推到最后一拍的第二插。
-            var remainingDrains = Math.Max(0, drainWeaves - window.RemainingWeaveCapacity);
-            var heatWaitMs = window.RemainingWeaveCapacity > drainWeaves
-                ? drainWeaves * weaveLockMs
-                : OgcdNextGcdMs + remainingDrains / 2 * NormalGcdMs + (1 + remainingDrains % 2) * weaveLockMs;
+            var unlockMs = AtSample(weaveLockMs);
+            var lastLockMs = weaveLockMs + TimingMarginMs;
+            // 当前拍先清一层。计数还剩两插时，也要确认解锁后的采样帧容得下第二插。
+            var slots = Math.Min(window.RemainingWeaveCapacity, OgcdNextGcdMs > unlockMs + lastLockMs ? 2 : 1);
+            var heatWaitMs = unlockMs;
+            if (drainWeaves >= slots)
+            {
+                // 跨拍先等战技，再逐次等动作锁。每段等待独立对齐，长锁时每拍可能只够一插。
+                var gcdMs = NextNormalGcdDurationMs;
+                if (gcdMs <= unlockMs + lastLockMs)
+                    return false;
+                var slotsPerGcd = gcdMs > 2 * unlockMs + lastLockMs ? 2 : 1;
+                var remainingDrains = drainWeaves - slots;
+                heatWaitMs = AtSample(OgcdNextGcdMs) + remainingDrains / slotsPerGcd * AtSample(gcdMs)
+                    + (1 + remainingDrains % slotsPerGcd) * unlockMs;
+            }
             return !OverlapsWildfire(heatWaitMs)
                 && (!WildfireSoon || WildfireLeadMs - heatWaitMs >= MachinistJobFacts.HyperchargeRecastMs);
         }
