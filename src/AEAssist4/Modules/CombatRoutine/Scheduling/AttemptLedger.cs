@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.Log;
+using IActionEffectTargetSource = AEAssist4.Framework.MemApi.IActionEffectTargetSource;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
@@ -18,6 +19,8 @@ internal readonly record struct AttemptSequenceBoundaries(
     ulong OtherOrdinalMax,
     ulong FallbackBoundary)
 {
+    internal bool AllowAreaDamageTargetMatch { get; init; }
+
     public static AttemptSequenceBoundaries FromFallback(long boundary)
         => new(false, 0, 0, 0, 0, 0, boundary > 0 ? (ulong)boundary : 0UL);
 
@@ -99,7 +102,7 @@ internal sealed class AttemptLedger
 
     public void Add(ActionAttempt attempt) => Add(attempt, AttemptSequenceBoundaries.FromFallback(attempt.SubmittedAfterEventSequence));
 
-    public void Add(ActionAttempt attempt, AttemptSequenceBoundaries boundaries)
+    public void Add(ActionAttempt attempt, AttemptSequenceBoundaries boundaries, bool allowAreaDamageTargetMatch = false)
     {
         _submitted++;
         if (_attempts.Count == Capacity)
@@ -108,7 +111,7 @@ internal sealed class AttemptLedger
             _boundaries.RemoveAt(0);
         }
         _attempts.Add(attempt);
-        _boundaries.Add(boundaries);
+        _boundaries.Add(boundaries with { AllowAreaDamageTargetMatch = allowAreaDamageTargetMatch });
     }
 
     // 存在等待服务器 ActionEffect 的在途动作（oGCD 自提交起，GCD 自客户端分发确认起，最多阻塞 maxBarrierMs）。
@@ -141,7 +144,8 @@ internal sealed class AttemptLedger
         long epoch,
         AttemptTransitioned onTransitioned,
         bool serverActionEffectAvailable = true,
-        Action<ActionAttempt, long>? onLocallyDispatched = null)
+        Action<ActionAttempt, long>? onLocallyDispatched = null,
+        IActionEffectTargetSource? actionEffectTargetSource = null)
     {
         foreach (var item in batch.Events.Span)
         {
@@ -151,12 +155,18 @@ internal sealed class AttemptLedger
             if (!TryConsumeEvent(item.SourceOrdinal, item.SourceSequence))
                 continue;
 
-            var index = FindMatchingAttempt(item, batch.Events.Span, epoch);
+            scoped ReadOnlySpan<ulong> hitTargets = default;
+            if (item.Kind == CombatEventKind.ActionEffect && item.ErrorCode == ContractErrorCode.None && actionEffectTargetSource is not null)
+                hitTargets = actionEffectTargetSource.GetActionEffectTargets(in item);
+            if (hitTargets.Length < 2 || hitTargets[0] != item.TargetObjectId)
+                hitTargets = default;
+
+            var index = FindMatchingAttempt(item, batch.Events.Span, epoch, hitTargets);
             if (index < 0)
             {
 #if DEBUG
                 if (item.Kind == CombatEventKind.ActionEffect && CombatLog.IsActive && CoreLogger.IsDebugEnabled
-                    && item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969)
+                    && (!hitTargets.IsEmpty || item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969))
                 {
                     CoreLogger.Debug($"AOEPROBE unmatched action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} first={item.TargetObjectId}");
                 }
@@ -532,10 +542,13 @@ internal sealed class AttemptLedger
         onTransitioned(index, state, evidence);
     }
 
-    // 事件与 attempt 关联：精确目标优先；无精确匹配时仅采纳唯一缺目标候选，否则记为 External。
-    private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch)
+    // 常规动作优先按目标精确匹配，缺少目标时只采纳唯一候选。敌对范围动作可匹配后续命中。
+    private int FindMatchingAttempt(CombatEvent item, ReadOnlySpan<CombatEvent> batch, long epoch, ReadOnlySpan<ulong> hitTargets)
     {
         var exact = -1;
+        var exactCount = 0;
+        var areaMatch = -1;
+        var areaMatchCount = 0;
         var wildcard = -1;
         var wildcardCount = 0;
         var isDispatchEvent = item.Kind == CombatEventKind.RequestAccepted && item.ErrorCode == ContractErrorCode.None;
@@ -566,15 +579,21 @@ internal sealed class AttemptLedger
                         if (wildcard < 0)
                             wildcard = index;
                     }
+                    else if (_boundaries[index].AllowAreaDamageTargetMatch && hitTargets.Contains(attemptTarget))
+                    {
+                        areaMatch = index;
+                        areaMatchCount++;
+                    }
 #if DEBUG
                     else if (isActionEffect && CombatLog.IsActive && CoreLogger.IsDebugEnabled
-                        && item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969)
+                        && (!hitTargets.IsEmpty || item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969))
                     {
                         CoreLogger.Debug($"AOEPROBE reject reason=target_mismatch action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} attempt={attempt.Id.Sequence} submitted={attemptTarget} first={eventTarget} dispatched={attempt.IsLocallyDispatched}");
                     }
 #endif
                     continue;
                 }
+                exactCount++;
                 if (exact < 0)
                     exact = index;
                 continue;
@@ -584,9 +603,20 @@ internal sealed class AttemptLedger
                 wildcard = index;
         }
 
-        // 精确候选优先；没有精确候选才看"缺信息"那一档，而且只在它唯一时采纳。
-        var candidate = exact >= 0 ? exact : wildcardCount == 1 ? wildcard : -1;
-        return candidate >= 0 && IsUnambiguous(_attempts[candidate], _boundaries[candidate], item, batch) ? candidate : -1;
+        // 首个命中目标未必是主目标。后续命中也能匹配时，必须能唯一确定原提交。
+        if (areaMatchCount > 0 && exactCount + areaMatchCount + wildcardCount != 1)
+            return -1;
+        var candidate = exact >= 0 ? exact : areaMatch >= 0 ? areaMatch : wildcardCount == 1 ? wildcard : -1;
+        if (candidate < 0 || !IsUnambiguous(_attempts[candidate], _boundaries[candidate], item, batch))
+            return -1;
+#if DEBUG
+        if (candidate == areaMatch && CombatLog.IsActive && CoreLogger.IsDebugEnabled)
+        {
+            var attempt = _attempts[candidate];
+            CoreLogger.Debug($"AOEPROBE matched action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} attempt={attempt.Id.Sequence} submitted={attempt.TargetObjectId} first={item.TargetObjectId}");
+        }
+#endif
+        return candidate;
     }
 
     // 同一 batch 对同一 attempt 同时给出成功和失败/断条证据时，不猜它到底成没成。

@@ -38,6 +38,7 @@
 
 - 提交门走 `ExecutionWindowGates.Allows`（框架技走 `AllowsFrameworkAction`）：关闸 → lane 队列 → 插槽容量（plan `min(WeavesThatFit, 3)`，常规 `AllowedWeaves`）→ 时机。
 - 关闸释放条件为“GCD 进排队窗”或“周期号翻页”且激活仍在进行；`Interrupt` 清 `_bound`、重置步预算并置 `Interrupted`；可见性看 `ProgressSequence`。
+- 敌对范围或溅射动作可使用对应生效事件的完整有效命中列表关联到原提交。首目标与后续命中无法区分多个候选时不结算。保留常规严格目标校验和同批冲突、提交水位、去重检查。
 - attempt 从 `Submitted` 只转移一次并写单条终态，`AttemptLedger.Transition` 与 `FindMatchingAttempt` 双重拦截重复结算。包侧异常在边界隔离（resolver → `NoDecision`，plan → `CallbackFault`，`OnUpdate` → 记诊断）。
 
 ## 调试日志、裁决与失败模式

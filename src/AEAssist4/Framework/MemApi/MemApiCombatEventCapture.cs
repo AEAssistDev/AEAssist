@@ -25,7 +25,7 @@ internal sealed unsafe class MemApiCombatEventCapture(
     IObjectTable objectTable,
     IClock clock,
     IMemApiEnemyActionEffects? enemyActionEffects = null)
-    : IMemApiCombatEventCapture, IDisposable
+    : IMemApiCombatEventCapture, IActionEffectTargetSource, IDisposable
 {
     internal const int RingCapacity = 512;
     internal const ushort CaptureSourceOrdinal = 2;
@@ -44,6 +44,11 @@ internal sealed unsafe class MemApiCombatEventCapture(
     private const string MultiMapEffectSignature = "40 55 41 57 48 83 EC ?? 48 83 B9";
 
     private readonly CombatEvent[] _ring = new CombatEvent[RingCapacity];
+    private readonly ulong[] _effectTargets = new ulong[RingCapacity * MaxActionEffectTargets];
+    private readonly EffectTargetEntry[] _effectTargetEntries = new EffectTargetEntry[RingCapacity];
+
+    private readonly record struct EffectTargetEntry(
+        ulong Sequence, ulong Actor, uint Action, long ObservedAtMs, int Count);
     private int _head;
     private int _count;
     private ulong _nextSequence = 1;
@@ -118,6 +123,31 @@ internal sealed unsafe class MemApiCombatEventCapture(
         _head = 0;
         _count = 0;
         _overflowed = false;
+        Array.Clear(_effectTargetEntries);
+    }
+
+    public ReadOnlySpan<ulong> GetActionEffectTargets(in CombatEvent effect)
+    {
+        if (effect.Kind != CombatEventKind.ActionEffect || effect.SourceOrdinal != CaptureSourceOrdinal
+            || effect.SourceSequence == 0 || effect.SourceSequence >= _nextSequence
+            || _nextSequence - effect.SourceSequence > RingCapacity)
+            return [];
+
+        var slot = (int)(effect.SourceSequence % RingCapacity);
+        var entry = _effectTargetEntries[slot];
+        if (entry.Sequence != effect.SourceSequence || entry.Actor != effect.ActorObjectId
+            || entry.Action != effect.ActionId || entry.ObservedAtMs != effect.ObservedAtMs
+            || effect.TargetObjectId != _effectTargets[slot * MaxActionEffectTargets])
+            return [];
+
+        return _effectTargets.AsSpan(slot * MaxActionEffectTargets, entry.Count);
+    }
+
+    private void RememberActionEffectTargets(ulong sequence, ulong actor, uint action, long observedAtMs, ReadOnlySpan<ulong> targets)
+    {
+        var slot = (int)(sequence % RingCapacity);
+        targets.CopyTo(_effectTargets.AsSpan(slot * MaxActionEffectTargets, targets.Length));
+        _effectTargetEntries[slot] = new(sequence, actor, action, observedAtMs, targets.Length);
     }
 
     public int CopyPendingEvents(Span<CombatEvent> destination, out bool overflowed)
@@ -203,7 +233,7 @@ internal sealed unsafe class MemApiCombatEventCapture(
         out ulong? firstTargetObjectId,
         out Vector3? effectPositionYalms,
         out bool targetsLocalPlayer,
-        (long AtMs, ulong Sequence)? probe = null)
+        (MemApiCombatEventCapture Owner, long AtMs)? publication = null)
     {
         actionId = 0;
         firstTargetObjectId = null;
@@ -237,6 +267,7 @@ internal sealed unsafe class MemApiCombatEventCapture(
         if (!NativeCaptureMemory.TryCopy((ulong*)targets, targetIds))
             return false;
 
+        var validCount = 0;
         for (var i = 0; i < targetIds.Length; i++)
         {
             var sanitized = SanitizeObjectId(targetIds[i]);
@@ -246,21 +277,18 @@ internal sealed unsafe class MemApiCombatEventCapture(
             firstTargetObjectId ??= sanitized;
             if (localPlayerObjectId != 0 && sanitized == localPlayerObjectId)
                 targetsLocalPlayer = true;
+            if (source == localPlayerObjectId)
+                targetIds[validCount++] = sanitized;
         }
 
-#if DEBUG
-        if (probe is { } diagnostic && source == localPlayerObjectId && CombatLog.IsActive && CoreLogger.IsDebugEnabled
-            && actionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969)
-        {
-            var validCount = 0;
-            foreach (var rawId in targetIds)
-            {
-                var targetId = SanitizeObjectId(rawId);
-                if (targetId != 0)
-                    targetIds[validCount++] = targetId;
-            }
+        if (validCount > 1 && publication is { } captured)
+            captured.Owner.RememberActionEffectTargets(captured.Owner._nextSequence, source, actionId, captured.AtMs, targetIds[..validCount]);
 
-            CoreLogger.Debug($"AOEPROBE effect action={actionId} actor={source} seq={diagnostic.Sequence} at={diagnostic.AtMs} first={firstTargetObjectId} hits={string.Join(",", targetIds[..validCount].ToArray())}");
+#if DEBUG
+        if (publication is { } diagnostic && source == localPlayerObjectId && CombatLog.IsActive && CoreLogger.IsDebugEnabled
+            && (validCount > 1 || actionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969))
+        {
+            CoreLogger.Debug($"AOEPROBE effect action={actionId} actor={source} seq={diagnostic.Owner._nextSequence} at={diagnostic.AtMs} first={firstTargetObjectId} hits={string.Join(",", targetIds[..validCount].ToArray())}");
         }
 #endif
         return true;
@@ -418,7 +446,7 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 out var firstTarget,
                 out var effectPosition,
                 out var targetsLocalPlayer,
-                (nowMs, _nextSequence)))
+                (this, nowMs)))
         {
             Enqueue(
                 CombatEventKind.ActionEffect,

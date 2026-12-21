@@ -46,6 +46,9 @@
 - 爆发药 `CanonicalId == 0` 由宿主每帧解析；解析不到报 `ResolvedId = null`，`Freeze` 返回 `ActionUnavailable`。
 - `ITargetFacts` 为 `MemApiTarget` 开出三处原始事实窄口子（`CanUseActionOn` / `ShieldPercent` / `HasPositional`），只传事实不传算法结论。
 
+- 本地玩家的多目标动作效果额外保留完整命中顺序，使用事件序号校验并借用宿主内部的预分配缓冲。帧发布只推进事件读取位置，命中记录保留至对应槽被覆盖或采集停止。
+- Debug 构建的 `AOEPROBE` 在战斗日志激活且启用 Debug 日志时记录本地玩家的多目标效果，也记录指定钐镰客技能的单目标对照。
+
 ## 验证
 
 ```powershell

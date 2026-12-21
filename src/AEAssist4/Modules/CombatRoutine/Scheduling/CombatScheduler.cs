@@ -117,6 +117,8 @@ public sealed class CombatScheduler
         _onActionCommitted = onActionCommitted;
     }
 
+    internal AEAssist4.Framework.MemApi.IActionEffectTargetSource? ActionEffectTargetSource { get; init; }
+
     private bool IsServerActionEffectAvailable => _isServerActionEffectAvailable?.Invoke() ?? true;
 
     public long Epoch => _epoch;
@@ -1289,6 +1291,25 @@ public sealed class CombatScheduler
         sink(new CommittedActionNotice(source, tone, kind, actualActionId, intent.ActionKey, nowMs, countdownUntilMs));
     }
 
+    private static bool IsEnemyAreaDamage(ActionCatalog catalog, ActionCatalogKey key, uint actualId)
+    {
+        if (!catalog.TryGetEntry(key, out var entry)
+            || entry.TargetCompatibility is not (ActionTargetCompatibility.Hostile or ActionTargetCompatibility.Any))
+            return false;
+        if (entry.CanonicalId != actualId && entry.RequiresReplacementResolution)
+        {
+            // 已声明的实际替换形态优先。部分替换链同时含单体和范围技能。
+            for (var index = 0; index < catalog.Entries.Count; index++)
+            {
+                var actual = catalog.Entries[index];
+                if (actual.CanonicalId == actualId)
+                    return actual.TargetCompatibility is ActionTargetCompatibility.Hostile or ActionTargetCompatibility.Any
+                        && actual.HasAreaDamageAt(actualId);
+            }
+        }
+        return entry.HasAreaDamageAt(actualId);
+    }
+
     private ContractExecutionResult Submit(ActionIntent intent, in CombatFrame frame, ExecutionHostState state, IActionExecutionHost host,
         IRotationCallbackHost? rotation, FrameDecision decision, CastSubmissionGate castGate, out bool castDeferred, out uint submittedActionId)
     {
@@ -1416,7 +1437,12 @@ public sealed class CombatScheduler
             ConfirmPolicy = confirmPolicy,
             ExpectedCastTimeMs = resolvedCastTimeMs
         };
-        _attempts.Add(attempt, boundaries);
+        var canConfirmAreaDamageOnAnyHit =
+            targetObjectId is { } enemyId && enemyId != state.ActorId
+            && rotation is not null
+            && IsEnemyAreaDamage(rotation.ActionCatalog, intent.ActionKey, frozen.ActualId)
+            && FrameQuery.TryFindEntity(in frame, enemyId, out var enemy) && enemy.IsHostile == true;
+        _attempts.Add(attempt, boundaries, canConfirmAreaDamageOnAnyHit);
         // 执行历史记录 Submitted 起点状态。
         _attempts.RecordSubmitted(attempt, state.NowMs);
         // 完整的动作序列是复盘旋转的唯一依据，因此这一行不限流：它的出现频率等于动作频率（GCD 2.5 秒上下）。
@@ -1486,7 +1512,7 @@ public sealed class CombatScheduler
         _settleFrame = frame;
         _settleDeliver = deliver;
         _settleHoldCasts = holdCasts;
-        _attempts.Correlate(frame.Events, _epoch, _onAttemptTransition, IsServerActionEffectAvailable, _onAttemptLocallyDispatched);
+        _attempts.Correlate(frame.Events, _epoch, _onAttemptTransition, IsServerActionEffectAvailable, _onAttemptLocallyDispatched, ActionEffectTargetSource);
         // 道具/药水没有动作事件，改看道具自己的复唱有没有起转——那是"喝下去了"的唯一证据。
         _attempts.ConfirmItems(frame, _onAttemptTransition);
         _plan.ActivePlan?.Observe(_attempts.Attempts, nowMs);

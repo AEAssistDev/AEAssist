@@ -246,6 +246,68 @@ public sealed class AttemptLedgerTests
         Assert.Equal(ActionAttemptState.Confirmed, ledger.Attempts[0].State);
     }
 
+    private sealed class TestActionEffectTargets(params ulong[] targets) : AEAssist4.Framework.MemApi.IActionEffectTargetSource
+    {
+        public ReadOnlySpan<ulong> GetActionEffectTargets(in CombatEvent effect) => targets;
+    }
+
+    [Theory]
+    [InlineData(true, true, false, false, ActionAttemptState.Confirmed)]
+    [InlineData(false, true, false, false, ActionAttemptState.Submitted)]
+    [InlineData(true, false, false, false, ActionAttemptState.Submitted)]
+    [InlineData(true, true, true, false, ActionAttemptState.Submitted)]
+    [InlineData(true, true, false, true, ActionAttemptState.Submitted)]
+    public void HostileAreaConfirmationRequiresOneUnambiguousActualHit(
+        bool allowAreaDamage, bool hitsSubmittedTarget, bool conflictingAttempt, bool stale, ActionAttemptState expected)
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var attempt = Attempt(actualId: 24397) with { Id = new AttemptId(Epoch, 1), TargetObjectId = 20 };
+        ledger.Add(attempt, AttemptSequenceBoundaries.FromFallback(stale ? 70 : 0), allowAreaDamage);
+        if (conflictingAttempt)
+        {
+            ledger.Add(attempt with { Id = new AttemptId(Epoch, 2), TargetObjectId = 42 },
+                AttemptSequenceBoundaries.FromFallback(0), allowAreaDamageTargetMatch: true);
+        }
+
+        var batch = Batch(actionId: 24397, sequence: 70, windowEndMs: 1_150, error: ErrorCode.None, target: 42);
+        var targets = new TestActionEffectTargets(42, hitsSubmittedTarget ? 20UL : 21UL, 99);
+        ledger.Correlate(batch, Epoch, static (_, _, _) => { }, actionEffectTargetSource: targets);
+        ledger.Correlate(batch, Epoch, static (_, _, _) => { }, actionEffectTargetSource: targets);
+
+        Assert.Equal(expected, ledger.Attempts[0].State);
+        if (conflictingAttempt)
+            Assert.Equal(ActionAttemptState.Submitted, ledger.Attempts[1].State);
+    }
+
+    [Theory]
+    [InlineData("invalid_first_target")]
+    [InlineData("failed_effect")]
+    [InlineData("competing_secondary_target")]
+    [InlineData("conflicting_evidence")]
+    public void AreaConfirmationDoesNotOverrideInvalidOrConflictingEvidence(string variant)
+    {
+        var ledger = new AttemptLedger(attemptCapacity: 8, historyCapacity: 32, log: static _ => { });
+        var attempt = Attempt(actualId: 24397) with { Id = new AttemptId(Epoch, 1), TargetObjectId = 20 };
+        var boundaries = AttemptSequenceBoundaries.FromFallback(0);
+        ledger.Add(attempt, boundaries, allowAreaDamageTargetMatch: true);
+        if (variant == "competing_secondary_target")
+        {
+            ledger.Add(attempt with { Id = new AttemptId(Epoch, 2), TargetObjectId = 99 },
+                boundaries, allowAreaDamageTargetMatch: true);
+        }
+
+        var effect = new CombatEvent(CombatEventKind.ActionEffect, ActorObjectId, 24397, 1_150, 1, 70, 42,
+            variant == "failed_effect" ? ErrorCode.RequestNotAccepted : ErrorCode.None);
+        var batch = new CombatEventBatch(1_000, 1_150, new(EventLossKind.Complete, null),
+            variant == "conflicting_evidence"
+                ? new[] { effect, effect with { Kind = CombatEventKind.ActionRejected, TargetObjectId = 20, SourceSequence = 71 } }
+                : new[] { effect });
+        var targets = new TestActionEffectTargets(variant == "invalid_first_target" ? 20UL : 42UL, 20, 99);
+        ledger.Correlate(batch, Epoch, static (_, _, _) => { }, actionEffectTargetSource: targets);
+
+        Assert.All(ledger.Attempts, candidate => Assert.Equal(ActionAttemptState.Submitted, candidate.State));
+    }
+
     [Fact]
     public void AutoAttackActionEffectsDoNotEmitExternalNoise()
     {

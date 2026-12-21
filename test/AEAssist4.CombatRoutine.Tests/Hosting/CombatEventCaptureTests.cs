@@ -464,11 +464,65 @@ public sealed unsafe class CombatEventCaptureTests
         }
     }
 
-    private static MemApiCombatEventCapture CreateCapture(out FakeClock clock)
+    [Fact]
+    public void LocalActionEffectTargetsRemainReadableAfterPublicationUntilOverwrittenOrStopped()
+    {
+        using var capture = CreateCapture(out var clock, Player(42));
+        capture.Start();
+        clock.ElapsedMs = 100;
+        var header = new ActionEffectHandler.Header
+        {
+            ActionType = (byte)ActionType.Action,
+            ActionId = 24397,
+            NumTargets = 4,
+        };
+        GameObjectId* targets = stackalloc GameObjectId[4];
+        targets[0] = new GameObjectId { Id = 1001 };
+        targets[1] = new GameObjectId { Id = 0xE000_0000 };
+        targets[2] = new GameObjectId { Id = 1002 };
+        targets[3] = new GameObjectId { Id = 0 };
+        capture.OnActionEffect(42, null, null, &header, null, targets);
+        capture.OnActionEffect(43, null, null, &header, null, targets);
+        header.NumTargets = 2;
+        capture.OnActionEffect(42, null, null, &header, null, targets);
+
+        Span<CombatEvent> events = new CombatEvent[3];
+        Assert.Equal(3, capture.CopyPendingEvents(events, out _));
+        var effect = events[0];
+        Assert.Equal(1001UL, effect.TargetObjectId);
+        Assert.Empty(capture.GetActionEffectTargets(events[1]).ToArray());
+        Assert.Empty(capture.GetActionEffectTargets(events[2]).ToArray());
+
+        capture.AdvancePublished(events.Length);
+        Assert.Equal(new ulong[] { 1001, 1002 }, capture.GetActionEffectTargets(effect).ToArray());
+        Assert.True(capture.GetActionEffectTargets(effect with { ActorObjectId = 43 }).IsEmpty);
+        Assert.True(capture.GetActionEffectTargets(effect with { ActionId = 24395 }).IsEmpty);
+        Assert.True(capture.GetActionEffectTargets(effect with { ObservedAtMs = 101 }).IsEmpty);
+        Assert.True(capture.GetActionEffectTargets(effect with { SourceOrdinal = 1 }).IsEmpty);
+        Assert.True(capture.GetActionEffectTargets(effect with { Kind = CombatEventKind.RequestAccepted }).IsEmpty);
+        Assert.True(capture.GetActionEffectTargets(effect with { TargetObjectId = 1002 }).IsEmpty);
+
+        for (var index = 0; index < MemApiCombatEventCapture.RingCapacity; index++)
+            capture.Enqueue(CombatEventKind.Headmarker, 43, 7, clock.ElapsedMs);
+        Assert.True(capture.GetActionEffectTargets(effect).IsEmpty);
+
+        header.NumTargets = 4;
+        capture.OnActionEffect(42, null, null, &header, null, targets);
+        var ring = new CombatEvent[MemApiCombatEventCapture.RingCapacity];
+        Assert.Equal(ring.Length, capture.CopyPendingEvents(ring, out var overflowed));
+        Assert.True(overflowed);
+        var latest = ring[^1];
+        Assert.Equal(new ulong[] { 1001, 1002 }, capture.GetActionEffectTargets(latest).ToArray());
+        capture.Stop();
+        Assert.True(capture.GetActionEffectTargets(latest).IsEmpty);
+    }
+
+    private static MemApiCombatEventCapture CreateCapture(out FakeClock clock, IPlayerCharacter? localPlayer = null)
     {
         clock = new FakeClock();
         var interop = DispatchProxyStub.Create<IGameInteropProvider>((_, _) => throw new NotSupportedException());
-        var objects = DispatchProxyStub.Create<IObjectTable>((method, _) => DispatchProxyStub.Default(method.ReturnType));
+        var objects = DispatchProxyStub.Create<IObjectTable>((method, _) =>
+            method.Name == "get_LocalPlayer" ? localPlayer : DispatchProxyStub.Default(method.ReturnType));
         return new MemApiCombatEventCapture(interop, objects, clock);
     }
 
