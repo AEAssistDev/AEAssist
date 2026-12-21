@@ -35,6 +35,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private uint _cachedNoCastingNameStatusId;
     private string? _cachedNoCastingStatusName;
     private long? _lastWarnedKnockbackAtMs;
+    private readonly DsrSanctityKnockback _dsrSanctityKnockback = new();
     private long? _lastWarnedRaidwideAtMs;
     private long? _lastWarnedTankBusterAtMs;
     private bool _lastTimelineHoldsBurst;
@@ -891,6 +892,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && ComputeTimelineKnockbackAtMs(in frame) is { } timelineKnockbackAtMs)
         {
             state = state with { KnockbackAtMs = timelineKnockbackAtMs };
+        }
+
+        var knockbackPhase = frame.Header.TerritoryId == DsrSanctityKnockback.TerritoryId
+            ? ReadTimelineMitigationContext().PhaseState
+            : default;
+        if (_dsrSanctityKnockback.Observe(in frame, knockbackPhase)
+            && state.KnockbackAtMs.HasValue)
+        {
+            var remaining = frame.GetDistantCastRemainingMs(
+                DsrSanctityKnockback.GrinnauxDataId, DsrSanctityKnockback.FaithUnmovingCastId, 4f);
+            state = state with { KnockbackAtMs = remaining is { } ms ? frame.Header.SampledAtMs + ms : null };
         }
 
         var activityNowMs = frame.Header.SampledAtMs;
