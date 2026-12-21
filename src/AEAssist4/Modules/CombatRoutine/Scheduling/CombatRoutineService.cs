@@ -568,7 +568,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _activity.Record(
                     CombatActivitySource.Acr,
                     CombatActivityTone.Accent,
-                    CombatActivityKind.AcrBurstStart,
+                    CombatActivityKind.AcrMitigation,
                     detail: null,
                     nowMs,
                     holdMs: CombatActivityFeed.DefaultHoldMs);
