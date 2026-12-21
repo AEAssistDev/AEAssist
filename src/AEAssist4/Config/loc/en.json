@@ -86,6 +86,8 @@
   "integrations.bmr_auto_dash": "Movement safety: checks paths and destinations before dashes, backsteps, and teleports (exemptions configurable above).",
   "integrations.bmr_auto_world_hints": "Mechanic state sync: forwards downtime, vulnerability windows, and dispellable allies to ACRs.",
   "integrations.bmr_auto_positional": "Positional broadcast: shares the active melee rotation's rear/flank need with BossModReborn for auto-positioning.",
+  "integrations.bmr_preset_positional": "Drive auto positional through the BMR preset",
+  "integrations.bmr_preset_positional_hint": "Writes the next positional into the active BossModReborn preset's Go to Positional module. The preset must include it and automovement must be on; official BMR also needs its positional-follow switch off.",
   "integrations.host_ipc_card": "Exposed Host IPC Endpoints",
   "integrations.host_ipc_badge": "Auto-registered",
   "integrations.host_ipc_hint": "Registered on startup for BossModReborn and other plugins:",

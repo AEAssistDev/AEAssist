@@ -86,6 +86,8 @@
   "integrations.bmr_auto_dash": "位移安全检查：突进、后跳、瞬移前校验路径与落点安全（可在上方按技能豁免）。",
   "integrations.bmr_auto_world_hints": "机制状态同步：向 ACR 提供上天倒计时、易伤窗口与需驱散队友信息。",
   "integrations.bmr_auto_positional": "近战身位广播：实时告知 BossModReborn 下一个身位需求（背/侧），配合自动走位。",
+  "integrations.bmr_preset_positional": "通过 BossModReborn 预设驱动自动身位",
+  "integrations.bmr_preset_positional_hint": "写入 BossModReborn 当前预设的「移动至指定身位」模块，需开启自动移动并选用含该模块的预设；官方版还需关闭其身位跟随开关。",
   "integrations.host_ipc_card": "对外提供的插件 IPC 接口",
   "integrations.host_ipc_badge": "自动注册",
   "integrations.host_ipc_hint": "启动后自动注册以下 IPC 接口，供 BossModReborn 等插件调用：",

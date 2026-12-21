@@ -38,6 +38,8 @@ public sealed class CombatRoutineSettings
     public float? BossModKnockbackLeadSeconds { get; set; }
     // 在手动热栏插队与自定义热键提交前，按 BossModReborn 校验位移技能落点是否安全。
     public bool BossModManualDashSafety { get; set; }
+    // 通过 BossModReborn 当前预设的「移动至指定身位」模块驱动自动身位（官方版 BMR 不读取 AE4 身位广播时使用）。
+    public bool BossModPresetPositionalBridge { get; set; }
     private HashSet<uint> _bossModSkipDashSafetyActionIds = [];
     // 允许用户按技能 ID 跳过 BossModReborn 位移安全检查（显式置 null 按空集合处理）。
     public HashSet<uint> BossModSkipDashSafetyActionIds
