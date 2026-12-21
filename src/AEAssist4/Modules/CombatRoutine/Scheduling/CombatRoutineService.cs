@@ -873,6 +873,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var previousTargetId = frame.CurrentTarget.ObjectId;
         if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !actionsSuppressed && _targetSelector is { } selector)
             ApplyTargetSelection(selector, ref frame, state, previousTargetId);
+        if (executionEnabled && !IsStopped
+            && frame.WorldHints.IsDashSafe != false
+            && IsCurrentTargetBeyondDamageDashRange(in frame, _configuration.CombatRoutine.EffectiveDamageDashMaxRangeYalms(frame.Player.Role)))
+        {
+            // 带伤害的突进技能只在合理距离内自动使用：目标超出上限时对 ACR 关闭突进许可（沿用既有 WorldHints.IsDashSafe 门控），
+            // 手动按键与手动队列不受影响。
+            frame = frame with { WorldHints = frame.WorldHints with { IsDashSafe = false } };
+        }
         // 记录总闸六输入变化，区分无动作与被总闸拦截/抑制。
         var gateBits = (IsEnabled ? 1 : 0) | (isDead ? 2 : 0) | (betweenAreas ? 4 : 0) | (occupied ? 8 : 0) | (actionsSuppressed ? 16 : 0) | (playerUntargetable ? 32 : 0);
         if (_executionGate.ShouldLog(gateBits, frame.Header.SampledAtMs, 5_000, out var gateSuppressed))
@@ -1151,6 +1159,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private static bool IsMovementActionHeldByWorldHints(in CombatFrame frame, uint actionId)
         => frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement
             && MovementActionCatalog.TryGet(actionId, out _);
+
+    private static bool IsCurrentTargetBeyondDamageDashRange(in CombatFrame frame, float maxRangeYalms)
+        => maxRangeYalms > 0f
+        && frame.CurrentTarget.ObjectId is { } targetId
+        && targetId != 0
+        && FrameQuery.TryFindEntity(frame, targetId, out var target)
+        && FrameQuery.HitboxDistanceYalms(frame.Player, target) is { } distance
+        && distance > maxRangeYalms;
 
     private static bool IsHazardSafe(in CombatFrame frame, NoCastingStatusRule rule)
     {

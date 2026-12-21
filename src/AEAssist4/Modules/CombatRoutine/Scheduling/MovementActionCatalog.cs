@@ -20,7 +20,8 @@ internal readonly record struct MovementActionSpec(
     MovementActionKind Kind,
     float RangeYalms = 0f,
     bool Backwards = false,
-    uint OwnedObjectDataId = 0);
+    uint OwnedObjectDataId = 0,
+    bool DealsDamage = false);
 
 /// <summary>全职业 PvE 位移技能目录与落点计算辅助（零堆分配）。</summary>
 internal static class MovementActionCatalog
@@ -30,12 +31,12 @@ internal static class MovementActionCatalog
 
     private static readonly MovementActionSpec[] PaladinSpecs =
     [
-        new(16461, JobId.Paladin, MovementActionKind.TargetDash),
+        new(16461, JobId.Paladin, MovementActionKind.TargetDash, DealsDamage: true),
     ];
 
     private static readonly MovementActionSpec[] WarriorSpecs =
     [
-        new(7386, JobId.Warrior, MovementActionKind.TargetDash),
+        new(7386, JobId.Warrior, MovementActionKind.TargetDash, DealsDamage: true),
     ];
 
     private static readonly MovementActionSpec[] DarkKnightSpecs =
@@ -55,22 +56,24 @@ internal static class MovementActionCatalog
 
     private static readonly MovementActionSpec[] DragoonSpecs =
     [
-        new(96, JobId.Dragoon, MovementActionKind.TargetDash),
-        new(16480, JobId.Dragoon, MovementActionKind.TargetDash),
+        new(92, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
+        new(16478, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
+        new(96, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
+        new(16480, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
         new(36951, JobId.Dragoon, MovementActionKind.TargetDash),
         new(94, JobId.Dragoon, MovementActionKind.FixedDash, RangeYalms: 15f, Backwards: true),
     ];
 
     private static readonly MovementActionSpec[] NinjaSpecs =
     [
-        new(25777, JobId.Ninja, MovementActionKind.TargetDash),
+        new(25777, JobId.Ninja, MovementActionKind.TargetDash, DealsDamage: true),
         new(2262, JobId.Ninja, MovementActionKind.GroundTeleport),
     ];
 
     private static readonly MovementActionSpec[] SamuraiSpecs =
     [
-        new(7492, JobId.Samurai, MovementActionKind.TargetDash),
-        new(7493, JobId.Samurai, MovementActionKind.BackdashFromTarget, RangeYalms: 10f),
+        new(7492, JobId.Samurai, MovementActionKind.TargetDash, DealsDamage: true),
+        new(7493, JobId.Samurai, MovementActionKind.BackdashFromTarget, RangeYalms: 10f, DealsDamage: true),
     ];
 
     private static readonly MovementActionSpec[] ReaperSpecs =
@@ -103,13 +106,13 @@ internal static class MovementActionCatalog
 
     private static readonly MovementActionSpec[] SummonerSpecs =
     [
-        new(25835, JobId.Summoner, MovementActionKind.TargetDash),
+        new(25835, JobId.Summoner, MovementActionKind.TargetDash, DealsDamage: true),
     ];
 
     private static readonly MovementActionSpec[] RedMageSpecs =
     [
-        new(7506, JobId.RedMage, MovementActionKind.TargetDash),
-        new(7515, JobId.RedMage, MovementActionKind.BackdashFromTarget, RangeYalms: 15f),
+        new(7506, JobId.RedMage, MovementActionKind.TargetDash, DealsDamage: true),
+        new(7515, JobId.RedMage, MovementActionKind.BackdashFromTarget, RangeYalms: 15f, DealsDamage: true),
     ];
 
     private static readonly MovementActionSpec[] PictomancerSpecs =
@@ -124,7 +127,7 @@ internal static class MovementActionCatalog
 
     private static readonly MovementActionSpec[] BlueMageSpecs =
     [
-        new(18325, JobId.BlueMage, MovementActionKind.TargetDash),
+        new(18325, JobId.BlueMage, MovementActionKind.TargetDash, DealsDamage: true),
         new(11401, JobId.BlueMage, MovementActionKind.GroundTeleport),
     ];
 
@@ -147,17 +150,23 @@ internal static class MovementActionCatalog
             case 25762:
                 spec = MonkSpecs[0];
                 return true;
-            case 96:
+            case 92:
                 spec = DragoonSpecs[0];
                 return true;
-            case 16480:
+            case 16478:
                 spec = DragoonSpecs[1];
                 return true;
-            case 36951:
+            case 96:
                 spec = DragoonSpecs[2];
                 return true;
-            case 94:
+            case 16480:
                 spec = DragoonSpecs[3];
+                return true;
+            case 36951:
+                spec = DragoonSpecs[4];
+                return true;
+            case 94:
+                spec = DragoonSpecs[5];
                 return true;
             case 25777:
                 spec = NinjaSpecs[0];
