@@ -75,6 +75,23 @@ public interface ITimelineJobScript
 - `Run(TimelineActionCallback)`：绑定一次性方法组回调 `(in CombatFrame frame, ITimelineJobContext context)`。
 - `Poll(TimelinePollingCallback)`：绑定持续轮询方法组回调，直至返回 `true`、窗口过期或退出阶段。
 
+### 宿主共通命令（`FrameworkHostCommands`）
+
+`UseCommand` / `InvokeCommand` 可直接调用 `FrameworkHostCommands` 中的宿主命令，无需 ACR 声明，自动进入能力清单、API 文档与 L3 参数校验：
+
+- `host.face.away`（`FrameworkHostCommands.FaceAway`）：在持续时间内每帧把本地玩家转向触发时锁定的当前目标的反方向，只写朝向、不提交动作。参数 `durationMs`（`FrameworkHostCommands.FaceAwayDurationArgument`，传 `TimelineValue.FromDurationMs(...)`）缺省 `2000`、上限 `30000` 毫秒，`0` 立即停止；重叠触发只延长、不缩短。到期、脱战、死亡、循环停用或停止、换轴时自动结束。该命令不产生动作尝试，不要接 `.Confirm(...)`。
+- 直接接口：时间轴脚本回调可调用 `ITimelineJobContext.FaceAway(durationMs)` / `StopFaceAway()`；ACR 包可经宿主服务取得 `IFaceAwayControl` 直接调用；外部插件可使用 IPC 端点 `AEAssist4.TriggerFaceAway`（秒）与 `AEAssist4.EndFaceAway`。
+- 自动凝视：开启 BossModReborn 联动时，其凝视方向限制提示（`ForbiddenDirections` / `SuppressTargetFacingActions`）会自动触发背对，无需逐条脚本配置；手动命令与接口可用于补充或覆盖 BMR 未覆盖的机制。
+
+```csharp
+plan.OnBossCast("p1", 12345, TimelineCastStage.Start, occurrence: 1)
+    .Note("背对")
+    .UseCommand(
+        FrameworkHostCommands.FaceAway,
+        FrameworkHostCommands.FaceAwayDurationArgument,
+        TimelineValue.FromDurationMs(3000));
+```
+
 ### `ITimelineJobContext` 与 `TimelineFrameQuery`
 
 - 回调上下文提供只读帧辅助（`PhaseState`、`Schedule`、`CombatElapsedMs`、`TryGetFact`）与受控读写接口（`GetFlag`/`SetFlag`、`GetInt`/`SetInt`、`InvokeCommand` 3 重载、`ApplyMutation`、`InvokeHotkey`、`HoldBurst`/`ReleaseBurst`、限流 `LogInfo`/`LogWarning`）。

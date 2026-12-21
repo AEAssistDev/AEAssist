@@ -81,7 +81,7 @@
   "integrations.bmr_auto_hint": "启用联动且检测到 BossModReborn 时自动生效：",
   "integrations.bmr_auto_movement": "防移动读条：走位或危险区临近时暂缓新读条，并按剩余安全时间限制读条时长。",
   "integrations.bmr_auto_cancel": "强断条与停手：按机制提示立即断条；热病/冻结期间全面停手并关平 A。",
-  "integrations.bmr_auto_gaze": "凝视防误触：有面向限制时暂停需面向目标的攻击与突进，防止转身中凝视。",
+  "integrations.bmr_auto_gaze": "凝视保护：有面向限制时自动背对，并暂停需面向目标的攻击与突进。",
   "integrations.bmr_auto_predictions": "团伤 / 死刑 / 击退预测：为自动减伤与防击退提供实时机制倒计时。",
   "integrations.bmr_auto_dash": "位移安全检查：突进、后跳、瞬移前校验路径与落点安全（可在上方按技能豁免）。",
   "integrations.bmr_auto_world_hints": "机制状态同步：向 ACR 提供上天倒计时、易伤窗口与需驱散队友信息。",

@@ -6,6 +6,7 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
 using AEAssist4.Jobs.Samurai;
 using AEAssist4.Simulation;
+using AEAssist4.Simulator.Mocks;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Xunit;
@@ -14,7 +15,7 @@ using ResolvedActionTarget = AEAssist4.Framework.MemApi.ResolvedActionTarget;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
-// 校验 AEAssist4 对外暴露的 5 条反向联动 IPC 通道：自动循环活跃态、期望身位广播去重以及外部定时停手/解除。
+// 校验 AEAssist4 对外暴露的反向联动 IPC 通道：自动循环活跃态、期望身位广播去重、外部定时停手/解除以及外部背对触发/结束。
 public sealed class CombatRoutineIpcProviderTests
 {
     [Fact]
@@ -238,6 +239,74 @@ public sealed class CombatRoutineIpcProviderTests
         Assert.False(service.Snapshot.HostState.ExternalNoCasting);
     }
 
+    [Fact]
+    public void TriggerFaceAwayIpcFacesAwayUntilEndedOrExpired()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetHeader(1238, 1);
+        world.SetPlayer(world.Player with
+        {
+            Job = JobId.Samurai,
+            Role = JobRole.MeleeDps,
+            Level = 100,
+            PositionYalms = Vector3.Zero,
+            FacingRadians = 0f,
+        });
+        var target = CombatRoutineServiceFixture.Enemy(9, 200) with
+        {
+            InCombat = true,
+            PositionYalms = new Vector3(0, 0, 3),
+        };
+        world.SetEntities([new(target, "Boss")]);
+        world.SetCurrentTarget(9);
+        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
+
+        var ipc = new InMemoryIpcHub();
+        var config = new Configuration
+        {
+            Probe = new ProbeSettings { Enabled = false },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true },
+        };
+        var auras = CombatRoutineServiceStubs.Aura();
+        using var service = new CombatRoutineService(
+            world,
+            auras,
+            CombatRoutineServiceStubs.Client(),
+            world,
+            config,
+            ipc.Plugins,
+            new EncounterTimelineLoader(),
+            null,
+            new WorldProbe(config, world, auras),
+            combat: new MockMemApiCombat(world));
+        service.IsEnabled = true;
+        InstallDummyRotation(service, JobId.Samurai);
+        var dispatcher = new RecordingDispatcher();
+        var hotkeys = CreateHotkeys(dispatcher);
+        var timeline = new TimelineInterpreter();
+
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        ipc.InvokeTriggerFaceAway(0.5f);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(MathF.PI, world.Player.FacingRadians, 3);
+
+        ipc.InvokeEndFaceAway();
+        world.SetPlayer(world.Player with { FacingRadians = 0f });
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(0f, world.Player.FacingRadians);
+
+        ipc.InvokeTriggerFaceAway(0.4f);
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(MathF.PI, world.Player.FacingRadians, 3);
+        world.SetPlayer(world.Player with { FacingRadians = 0f });
+        world.Advance(400);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(0f, world.Player.FacingRadians);
+    }
+
     private sealed class FixedWorldProjection : IMemApiWorldProjection
     {
         public bool TryGetProjection(out WorldProjection projection)
@@ -327,6 +396,8 @@ public sealed class CombatRoutineIpcProviderTests
         private Func<byte>? _getDesiredPositional;
         private Action<float>? _triggerNoCasting;
         private Action? _endNoCasting;
+        private Action<float>? _triggerFaceAway;
+        private Action? _endFaceAway;
 
         public List<byte> PositionalChanges { get; } = [];
         public IDalamudPluginInterface Plugins { get; }
@@ -395,6 +466,34 @@ public sealed class CombatRoutineIpcProviderTests
                         return DispatchProxyStub.Default(method.ReturnType);
                 }
             });
+            var triggerFaceAwayProvider = DispatchProxyStub.Create<ICallGateProvider<float, object?>>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case "RegisterAction":
+                        _triggerFaceAway = (Action<float>)args![0]!;
+                        return true;
+                    case "UnregisterAction":
+                        _triggerFaceAway = null;
+                        return null;
+                    default:
+                        return DispatchProxyStub.Default(method.ReturnType);
+                }
+            });
+            var endFaceAwayProvider = DispatchProxyStub.Create<ICallGateProvider<object?>>((method, args) =>
+            {
+                switch (method.Name)
+                {
+                    case "RegisterAction":
+                        _endFaceAway = (Action)args![0]!;
+                        return true;
+                    case "UnregisterAction":
+                        _endFaceAway = null;
+                        return null;
+                    default:
+                        return DispatchProxyStub.Default(method.ReturnType);
+                }
+            });
 
             Plugins = DispatchProxyStub.Create<IDalamudPluginInterface>((method, args) => method.Name switch
             {
@@ -407,6 +506,8 @@ public sealed class CombatRoutineIpcProviderTests
                     CombatRoutineIpcProvider.DesiredPositionalChangedChannel => changedProvider,
                     CombatRoutineIpcProvider.TriggerNoCastingChannel => triggerProvider,
                     CombatRoutineIpcProvider.EndNoCastingChannel => endProvider,
+                    CombatRoutineIpcProvider.TriggerFaceAwayChannel => triggerFaceAwayProvider,
+                    CombatRoutineIpcProvider.EndFaceAwayChannel => endFaceAwayProvider,
                     _ => throw new NotImplementedException()
                 },
                 "GetIpcSubscriber" => DispatchProxyStub.Default(method.ReturnType),
@@ -418,5 +519,7 @@ public sealed class CombatRoutineIpcProviderTests
         public byte InvokeGetDesiredPositional() => _getDesiredPositional?.Invoke() ?? 0;
         public void InvokeTriggerNoCasting(float duration) => _triggerNoCasting?.Invoke(duration);
         public void InvokeEndNoCasting() => _endNoCasting?.Invoke();
+        public void InvokeTriggerFaceAway(float durationSeconds) => _triggerFaceAway?.Invoke(durationSeconds);
+        public void InvokeEndFaceAway() => _endFaceAway?.Invoke();
     }
 }

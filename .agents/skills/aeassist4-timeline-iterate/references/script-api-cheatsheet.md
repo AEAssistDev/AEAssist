@@ -78,6 +78,26 @@ Enums:
 - `TimelineCastStage`: `Start`, `Finish`
 - `CombatEventKind` (17 values): `RequestAccepted`, `ActionEffect`, `CastStarted`, `CastCancelled`, `ActionRejected`, `StatusApplied`, `StatusRemoved`, `CastFinished`, `Headmarker`, `Tether`, `TetherBroken`, `MapEffect`, `DirectorUpdate`, `PlayActionTimeline`, `EventObjectState`, `EventObjectAnimation`, `NpcYell`
 
+### Host command `host.face.away`
+
+`UseCommand` / `InvokeCommand` can call host commands registered in `FrameworkHostCommands` without declaring them on the ACR:
+
+```csharp
+plan.OnBossCast("p1", 12345, TimelineCastStage.Start, occurrence: 1)
+    .Note("背对")
+    .UseCommand(
+        FrameworkHostCommands.FaceAway,               // "host.face.away"
+        FrameworkHostCommands.FaceAwayDurationArgument, // "durationMs"
+        TimelineValue.FromDurationMs(3000));
+```
+
+- The host writes the local player's facing away from the target locked when the command fires, every frame after scheduler submission; it never submits an action.
+- `durationMs` defaults to `2000`, is clamped to `30000` ms, and `0` stops immediately. Overlapping calls only extend the lease, never shorten it. The lease also ends on expiry, combat exit, death, loop stop, timeline reload, or run reset.
+- Do not append `.Confirm(...)`: the command does not produce an action attempt.
+- Inside callbacks use `ctx.InvokeCommand(FrameworkHostCommands.FaceAway, FrameworkHostCommands.FaceAwayDurationArgument, TimelineValue.FromDurationMs(...))`.
+- Direct context API: `ctx.FaceAway(durationMs)` / `ctx.StopFaceAway()`. ACR packages can resolve `IFaceAwayControl` from the host services and call `FaceAway` / `StopFaceAway` directly; external plugins can use the `AEAssist4.TriggerFaceAway` (seconds) and `AEAssist4.EndFaceAway` IPC endpoints.
+- When BossModReborn integration is enabled, gaze direction restrictions (`ForbiddenDirections` / `SuppressTargetFacingActions`) automatically trigger face-away for all such mechanics; the manual command/API is for explicit overrides or mechanics BMR does not report.
+
 ---
 
 ## 3. `ITimelineJobContext` & `TimelineFrameQuery`

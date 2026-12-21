@@ -24,7 +24,7 @@ namespace AEAssist4.CombatRoutine;
 // 按职责拆分为四个 partial 文件：主文件（生命周期与每帧编排）、Telemetry（日志门控与心跳）、
 // Timeline（外部时间轴选择与派发门面）、Execution（请求冻结、实时校验与提交）。
 [Service]
-public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IDisposable
+public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IFaceAwayControl, IDisposable
 {
     private const int SnapshotSchemaVersion = 7;
     private const long BossModCancelCastCooldownMs = 200;
@@ -44,6 +44,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private bool _lastTimelineHoldsInterrupt;
     private int _previewActivityIndex;
     private readonly CombatScheduler _execution;
+    private TimelineFaceAwayController? _faceAway;
+    // 反射/未初始化实例（如契约握手测试）没有构造期注入；按需回退为无战斗能力的空实现。
+    private TimelineFaceAwayController FaceAwayController => _faceAway ??= new TimelineFaceAwayController(null);
     private readonly EnemyAoeRecorder? _aoeRecorder;
     private readonly DamageMarkerTracker? _damageMarkers;
     private readonly BossModRebornIpc _bossModReborn;
@@ -152,9 +155,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IMemApiCombatEventCapture? eventCapture = null,
         IRotationUiService? rotationUi = null,
         IMemApiWorldProjection? worldProjection = null,
-        IToastGui? toastGui = null)
+        IToastGui? toastGui = null,
+        IMemApiCombat? combat = null)
     {
         _actions = actions;
+        _faceAway = new TimelineFaceAwayController(combat);
         _data = data;
         _targets = targets;
         _manualActions = manualActions;
@@ -171,7 +176,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _bossModReborn = new(pluginInterface);
-        _ipcProvider = new(pluginInterface, () => IsAutorotationActive, TriggerExternalNoCasting, EndExternalNoCasting);
+        _ipcProvider = new(
+            pluginInterface,
+            () => IsAutorotationActive,
+            TriggerExternalNoCasting,
+            EndExternalNoCasting,
+            TriggerExternalFaceAway,
+            EndExternalFaceAway);
         _source = source;
         _nativeSource = source as MemApiCombatFrameSnapshotSource;
         _dutyActions = new(configuration, actions, data, _duty);
@@ -429,6 +440,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _externalNoCastingUntilMs = long.MinValue;
             ClearDesiredPositional();
             ClearActivityState();
+            FaceAwayController.Stop();
             _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
         }
         _configuration.CombatRoutine.IsEnabled = value;
@@ -480,6 +492,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 _externalNoCastingUntilMs = long.MinValue;
                 ClearDesiredPositional();
                 ClearActivityState();
+                FaceAwayController.Stop();
                 _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
             }
             else
@@ -1016,6 +1029,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         if (holdInterrupt || burstHeldByTimelineOnly)
             state = state with { HoldInterrupt = holdInterrupt, BurstHeldByTimeline = burstHeldByTimelineOnly };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
+        // 宿主动作「背对」在调度器提交动作之后写入朝向，避免同帧被自动面向覆盖；暂停/停手仍保持已有租约。
+        var autoFaceAway = _configuration.CombatRoutine.BossModIntegrationEnabled
+            && (bossMod.SuppressTargetFacingActions || frame.WorldHints.ForbiddenDirectionsActive);
+        FaceAwayController.Tick(
+            in frame,
+            IsEnabled && _rotation is not null && !isDead && !betweenAreas && !IsStopped,
+            autoFaceAway);
         if (!executionEnabled || effectivePaused || IsStopped)
             ResetQueuedGcdTracking();
         else
@@ -1643,6 +1663,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     private void EndExternalNoCasting() => _externalNoCastingUntilMs = long.MinValue;
 
+    private void TriggerExternalFaceAway(float durationSeconds)
+    {
+        if (!float.IsFinite(durationSeconds) || durationSeconds <= 0f || IsStopped)
+            return;
+        var ms = (long)MathF.Ceiling(
+            Math.Clamp(durationSeconds, 0f, FrameworkHostCommands.FaceAwayMaxDurationMs / 1000f) * 1000f);
+        ArmFaceAway(ms);
+    }
+
+    private void EndExternalFaceAway() => FaceAwayController.StopManual();
+
     public void Dispose()
     {
         if (_disposed)
@@ -1650,6 +1681,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _disposed = true;
         PositionalHint = null;
         PositionalGuides = null;
+        FaceAwayController.Stop();
         EndActiveFight(CombatEndReason.Shutdown);
         if (_dutyState is not null)
             _dutyState.DutyWiped -= OnDutyWiped;
@@ -1664,6 +1696,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     {
         if (ReferenceEquals(_rotation, rotation))
             return;
+        FaceAwayController.Stop();
 
         if (CombatLog.IsActive)
         {

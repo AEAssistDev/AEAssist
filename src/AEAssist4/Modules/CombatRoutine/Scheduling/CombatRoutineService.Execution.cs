@@ -59,6 +59,9 @@ public sealed partial class CombatRoutineService
         if (string.Equals(name, FrameworkHostCommands.Potion, StringComparison.Ordinal))
             return InvokeHostPotionCommand(invokerKey ?? FrameworkHostCommands.Potion);
 
+        if (string.Equals(name, FrameworkHostCommands.FaceAway, StringComparison.Ordinal))
+            return InvokeHostFaceAwayCommand(arguments);
+
         try
         {
             var frame = _activeTimelineFrame ?? _execution.LastFrame;
@@ -128,6 +131,33 @@ public sealed partial class CombatRoutineService
         }
 
         return RequestSprint(source).Succeeded;
+    }
+
+    private bool InvokeHostFaceAwayCommand(IReadOnlyDictionary<string, TimelineValue>? arguments)
+    {
+        if (!FrameworkHostCommands.TryResolveFaceAwayDuration(arguments, out var durationMs))
+            return false;
+        return ArmFaceAway(durationMs);
+    }
+
+    bool IFaceAwayControl.FaceAway(long durationMs) => ArmFaceAway(durationMs);
+
+    void IFaceAwayControl.StopFaceAway() => FaceAwayController.StopManual();
+
+    bool IFaceAwayControl.IsFaceAwayActive => FaceAwayController.IsActive;
+
+    private bool ArmFaceAway(long durationMs)
+    {
+        if (durationMs < 0 || _rotation is null)
+            return false;
+        if (durationMs == 0)
+        {
+            FaceAwayController.StopManual();
+            return true;
+        }
+        var frame = _activeTimelineFrame ?? _execution.LastFrame;
+        FaceAwayController.Arm(frame.Header.SampledAtMs, durationMs, frame.CurrentTarget.ObjectId);
+        return true;
     }
 
     private bool InvokeHostPotionCommand(string source)

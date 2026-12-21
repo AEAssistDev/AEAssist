@@ -81,7 +81,7 @@
   "integrations.bmr_auto_hint": "Active automatically while BossModReborn is loaded and integration is on:",
   "integrations.bmr_auto_movement": "Cast safety: holds new casts before movement or hazards and caps cast time to the safe window.",
   "integrations.bmr_auto_cancel": "Forced cancel & stop: cancels casts on mechanic hints and halts actions and auto-attacks during Pyretic/Freezing.",
-  "integrations.bmr_auto_gaze": "Gaze protection: holds target-facing attacks and gap-closers during gaze mechanics.",
+  "integrations.bmr_auto_gaze": "Gaze protection: automatically faces away and holds target-facing attacks and gap-closers during gaze mechanics.",
   "integrations.bmr_auto_predictions": "Mechanic predictions: feeds raidwide, tankbuster, and knockback timers into auto-mitigation and anti-knockback.",
   "integrations.bmr_auto_dash": "Movement safety: checks paths and destinations before dashes, backsteps, and teleports (exemptions configurable above).",
   "integrations.bmr_auto_world_hints": "Mechanic state sync: forwards downtime, vulnerability windows, and dispellable allies to ACRs.",
