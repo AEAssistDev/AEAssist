@@ -22,74 +22,92 @@ internal static class MachinistQueenPlanner
             return null;
 
         var terminal = stopMs == state.FightRemainingMs;
-        // 终战前连首击都来不及时，把最后的插槽让给能直接命中的能力技。暂离仍留出转场余量。
+        // 连首击都来不及时，把最后的插槽让给能直接命中的能力技。
         var firstHitMs = MachinistOverdrive.FirstHitMs + ctx.TimingMarginMs;
-        if (stopMs <= firstHitMs || (!terminal && stopMs <= DowntimeQueenHoldMs))
+        if (stopMs <= firstHitMs)
             return default(MachinistQueenDispatch);
 
-        // 眼前即将超过上限，仍交给既有防溢规则裁决双插、枪管和爆发药。
-        if (state.Battery + state.BatteryGainBeforeWeave > MachinistJobFacts.GaugeMax)
+        // 普通暂离的最后 7.5 秒仍要留电。只有明确后面再无首击机会时，才越过这层保护。
+        var hold = !terminal && stopMs <= DowntimeQueenHoldMs;
+        var overcap = state.Battery + state.BatteryGainBeforeWeave > MachinistJobFacts.GaugeMax;
+        if (overcap && !hold)
             return null;
 
         var resumeMs = !terminal && stopMs == state.NextDowntimeInMs ? ctx.DowntimeEndInMs(stopMs) : null;
-        // 真正终战或回场后已来不及首击，不再留电。仅有停手预告时不猜测回场时间。
-        if (terminal || resumeMs >= state.FightRemainingMs - firstHitMs)
-            return new MachinistQueenDispatch(false, true);
-
-        if (WouldOvercapBeforeReturn(in ctx, in state, nextGcd, resumeMs))
-            return new MachinistQueenDispatch(false, true);
+        if (hold && (resumeMs is null || state.FightRemainingMs == int.MaxValue))
+            return default(MachinistQueenDispatch);
+        if (terminal || ShouldSpendBeforeReturn(in ctx, in state, nextGcd, resumeMs, firstHitMs, hold))
+            return new MachinistQueenDispatch(overcap, true);
 
         // 能完整输出且不溢电时沿用团辅策略。预告晚到且只能打部分时，带电回场。
         return stopMs >= finishMs ? null : default(MachinistQueenDispatch);
     }
 
-    private static bool WouldOvercapBeforeReturn(
-        in MachinistContext ctx, in MachinistMiniState state, ActionCatalogEntry? nextGcd, long? resumeMs)
+    private static bool ShouldSpendBeforeReturn(
+        in MachinistContext ctx, in MachinistMiniState state, ActionCatalogEntry? nextGcd, long? resumeMs,
+        long firstHitMs, bool hold)
     {
         var budget = MachinistJobFacts.GaugeMax - state.Battery;
         var forecast = new BatteryForecast(in ctx, in state);
         var normalMs = ctx.NextNormalGcdDurationMs;
-        long at = state.GcdRemainingMs;
-        // 第一拍严格复用实际战技。后续只算能回电的工具和连击，不假设未来又开一轮爆发。
-        while (at < state.EffectiveRemainingMs)
-        {
-            var action = at == state.GcdRemainingMs ? nextGcd : forecast.Next(at);
-            budget -= forecast.Spend(action, at);
-            if (budget < 0)
-                return true;
-            at += action == MachinistActions.HeatShot || action == MachinistActions.Crossbow
-                ? MachinistJobFacts.BlazingGcdMs : normalMs;
-        }
-
-        if (resumeMs is not { } resume || resume >= state.FightRemainingMs)
-            return false;
-
-        // 回场先打战技才有召唤插槽。若中间只短暂接敌，首击也来不及，则继续算至下一次回场。
-        var now = ctx.EffectiveNowMs;
-        at = Math.Max(at, resume);
-        var secondStop = ctx.Timeline.NextDowntimeStartMs(now, now + resume) - now;
-        if (secondStop is { } stop && stop <= resume + DowntimeQueenHoldMs && stop < state.FightRemainingMs)
-        {
-            for (; at < stop; at += normalMs)
-            {
-                budget -= forecast.Spend(forecast.Next(at), at);
-                if (budget < 0)
-                    return true;
-            }
-            if (ctx.Timeline.DowntimeEndMs(now, now + stop) is not { } end)
-                return false;
-            resume = end - now;
-            at = Math.Max(at, resume);
-        }
         var lockMs = ctx.Frame.ExecutionWindow.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs;
-        if (at >= state.FightRemainingMs || at - resume >= lockMs + ctx.TimingMarginMs)
-            return false;
-        var first = forecast.Next(at);
-        budget -= forecast.Spend(first, at);
-        if (first == MachinistActions.ChainSaw && state.Level >= MachinistJobFacts.ExcavatorLevel
-            && !ctx.CanWeaveAfterNormalGcd && at + normalMs < state.FightRemainingMs)
-            budget -= MachinistJobFacts.ToolBattery;
-        return budget < 0;
+        var sampleMs = ctx.Tracker.SampleGapMs;
+        var unlockDelay = sampleMs is > 0 and <= 100 ? (lockMs + sampleMs - 1) / sampleMs * sampleMs : lockMs;
+        var now = ctx.EffectiveNowMs;
+        long stop = state.EffectiveRemainingMs;
+        long at = state.GcdRemainingMs;
+        long unlockedAt = 0;
+        bool? lastPartial = null;
+        while (true)
+        {
+            // 第一拍复用实际选招，后续只在可攻击时推进战技。短暂停手不会刷新战技复唱或动作锁。
+            while (at < stop)
+            {
+                var action = at == state.GcdRemainingMs ? nextGcd : forecast.Next(at);
+                budget -= forecast.Spend(action, at);
+                if (budget < 0 && !hold && lastPartial is null)
+                    return true;
+                unlockedAt = at + unlockDelay;
+                at += action == MachinistActions.HeatShot || action == MachinistActions.Crossbow
+                    ? MachinistJobFacts.BlazingGcdMs : normalMs;
+            }
+
+            if (resumeMs is not { } resume || resume <= stop)
+                return !hold && budget < 0;
+            if (resume >= state.FightRemainingMs - firstHitMs)
+                return lastPartial ?? state.FightRemainingMs != int.MaxValue;
+
+            stop = Math.Min(ctx.Timeline.NextDowntimeStartMs(now, now + resume) - now ?? long.MaxValue,
+                state.FightRemainingMs);
+            at = Math.Max(at, resume);
+            var weave = Math.Max(unlockedAt, resume);
+            if (at - weave <= lockMs + ctx.TimingMarginMs && at < stop)
+            {
+                // 回场前一拍放不下人偶，须等首个战技结算并解锁。
+                budget -= forecast.Spend(forecast.Next(at), at);
+                unlockedAt = weave = at + unlockDelay;
+                at += normalMs;
+                if (!ctx.CanWeaveAfterNormalGcd)
+                {
+                    // 两次锁占满整拍，后续普通战技也没有可靠插槽。未知终战时只加算紧跟的第二拍。
+                    if (at < stop)
+                        budget -= forecast.Spend(forecast.Next(at), at);
+                    return state.FightRemainingMs != int.MaxValue || budget < 0;
+                }
+            }
+
+            if (stop - weave > firstHitMs)
+            {
+                if (stop == state.FightRemainingMs || stop - weave > DowntimeQueenHoldMs)
+                    return !hold && budget < 0;
+
+                // 这段只能打出首击，若后面再无机会，它自己便是最后一段，届时可以解除暂离保护。
+                lastPartial = !hold && budget < 0;
+            }
+            if (stop == state.FightRemainingMs)
+                return lastPartial ?? true;
+            resumeMs = ctx.DowntimeEndInMs(stop);
+        }
     }
 
     /// <summary>只存当前帧可见的回转和连击，按可打的战技位扣除工具占用。不会修改量谱或实际选招。</summary>
@@ -97,11 +115,13 @@ internal static class MachinistQueenPlanner
     {
         private long _anchorMs;
         private long _sawMs;
-        private long _drillMs;
+        private long _drillReadyMs;
+        private long _drillCapMs;
         private long _excavatorUntil;
         private long _fullMetalUntil;
         private long _comboUntil;
         private int _combo;
+        private readonly bool _isPack;
         private readonly bool _canCombo;
         private readonly bool _canExcavate;
         private readonly long _heatUntil;
@@ -114,10 +134,16 @@ internal static class MachinistQueenPlanner
                 ? state.AnchorCdMs : long.MaxValue;
             _sawMs = ReadyForGcd(frame, MachinistActions.ChainSaw, target, state.ChainSawCdMs)
                 ? state.ChainSawCdMs : long.MaxValue;
-            _drillMs = state.Level >= MachinistJobFacts.EnhancedDrillLevel
+            _isPack = state.IsPack;
+            // 首层可以占用连击的位置，只有满层会抢在飞锯前面。群攻没有连击，也不做满钻保护。
+            var drill = FrameQuery.Action(frame, MachinistActions.Drill.Key);
+            _drillReadyMs = !_isPack && drill?.CooldownRemainingMs is { } readyMs
+                && ReadyForGcd(frame, MachinistActions.Drill, target, readyMs)
+                ? readyMs : long.MaxValue;
+            _drillCapMs = state.Level >= MachinistJobFacts.EnhancedDrillLevel
                 && state.DrillCharges == 0 && state.DrillNextChargeMs < int.MaxValue
-                ? state.DrillNextChargeMs + MachinistJobFacts.DrillRecastMs
-                : DrillChargeCapMs(FrameQuery.Action(frame, MachinistActions.Drill.Key));
+                ? (long)state.DrillNextChargeMs + MachinistJobFacts.DrillRecastMs
+                : DrillChargeCapMs(drill);
             _canExcavate = state.Level >= MachinistJobFacts.ExcavatorLevel && !state.AoeDisabled;
             _excavatorUntil = _canExcavate
                 ? FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, MachinistJobFacts.ExcavatorReady) ?? 0
@@ -144,16 +170,16 @@ internal static class MachinistQueenPlanner
         {
             if (at < _heatUntil)
                 return MachinistActions.HeatShot;
-            if (at >= _anchorMs)
-                return MachinistActions.Anchor;
-            if (at >= _drillMs)
-                return MachinistActions.Drill;
-            if (at < _excavatorUntil)
-                return MachinistActions.Excavator;
-            if (at >= _sawMs)
-                return MachinistActions.ChainSaw;
+            if (_isPack && at < _fullMetalUntil)
+                return MachinistActions.FullMetal;
+            var drillReady = at >= _drillReadyMs;
+            if (PickPriorityTool(_isPack, at >= _anchorMs, at >= _sawMs, at < _excavatorUntil,
+                    drillReady && at >= _drillCapMs) is { } tool)
+                return tool;
             if (at < _fullMetalUntil)
                 return MachinistActions.FullMetal;
+            if (drillReady)
+                return MachinistActions.Drill;
             if (!_canCombo)
                 return null;
             return (at < _comboUntil ? _combo : 0) switch
@@ -174,8 +200,13 @@ internal static class MachinistQueenPlanner
                 if (_canExcavate)
                     _excavatorUntil = at + MachinistJobFacts.ReadyDurationMs;
             }
-            else if (action == MachinistActions.Drill && _drillMs < long.MaxValue - MachinistJobFacts.DrillRecastMs)
-                _drillMs = Math.Max(at, _drillMs) + MachinistJobFacts.DrillRecastMs;
+            else if (action == MachinistActions.Drill)
+            {
+                // 满层打掉一发还有一层；只剩一层时用掉它，原本的满层时刻就变成首层时刻。
+                _drillReadyMs = _drillCapMs == long.MaxValue ? at + MachinistJobFacts.DrillRecastMs : _drillCapMs;
+                if (_drillCapMs < long.MaxValue - MachinistJobFacts.DrillRecastMs)
+                    _drillCapMs = Math.Max(at, _drillCapMs) + MachinistJobFacts.DrillRecastMs;
+            }
             else if (action == MachinistActions.Excavator)
                 _excavatorUntil = 0;
             else if (action == MachinistActions.FullMetal)

@@ -155,6 +155,108 @@ public sealed partial class MachinistCombatRunTests
         });
     }
 
+    // +900 分裂弹，+3400 首层钻头，+5900 独头弹。第三段赶不上停手，满电也可以留。
+    [Theory]
+    [InlineData(1, 1_900, false)]
+    [InlineData(2, 1_900, false)]
+    [InlineData(1, 6_000, true)]
+    public void QueenCountsTheFirstDrillChargeBeforeTheComboFinisher(int targets, int chargeMs, bool summon)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or SplitShot or SlugShot or CleanShot or SpreadShot or Drill or HotShot or ChainSaw,
+                state => state.CanonicalId switch
+                {
+                    Drill => state with
+                    {
+                        CurrentCharges = 0, MaximumCharges = 2, NextChargeRemainingMs = chargeMs,
+                        IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = chargeMs
+                    },
+                    HotShot or ChainSaw => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 12_000 },
+                    _ => state
+                });
+            var frame = SingleTargetFrame(100_000, 900, states, 0) with
+            {
+                BurstDisabled = true,
+                Entities = Pack(targets).Select(x => x.Snapshot).ToArray(),
+                JobGauge = BatteryGauge(GaugeMax),
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 8_000 }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
+        });
+    }
+
+    // 三目标先打全金属，飞锯和掘地共回 40 电。满层钻头不会挤掉其中一拍。
+    [Theory]
+    [InlineData(80, true)]
+    [InlineData(60, false)]
+    public void QueenCountsBothSawHitsAheadOfFullDrillInAPack(byte battery, bool summon)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or SplitShot or SpreadShot or Drill or HotShot or ChainSaw or FullMetalField,
+                state => state.CanonicalId switch
+                {
+                    Drill => state with { CurrentCharges = 2, MaximumCharges = 2 },
+                    HotShot => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 12_000 },
+                    _ => state
+                });
+            var player = SimulatedPlayer.Default.ObjectId;
+            var frame = SingleTargetFrame(100_000, 1_500, states, 0) with
+            {
+                Entities = Pack(3).Select(x => x.Snapshot).ToArray(),
+                JobGauge = BatteryGauge(battery),
+                Statuses = new[] { new StatusSnapshot(player, FullMetalMachinist, player, 20_000, 1) },
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 8_500 }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
+        });
+    }
+
+    // 完整动作表下对照停手前三拍。回场时旧连击已断，锚和下一轮飞锯都还没好。
+    [Theory]
+    [InlineData(1, 0, 100, HeatedSplitShot, Drill, HeatedSlugShot)]
+    [InlineData(2, 1, 100, Drill, HeatedSplitShot, HeatedSlugShot)]
+    [InlineData(1, 2, 100, Drill, Drill, HeatedSplitShot)]
+    [InlineData(3, 2, 80, FullMetalField, ChainSaw, Excavator)]
+    public void QueenDispatchMatchesTheThreeWeaponskillsBeforeDowntime(
+        int targets, int charges, byte battery, uint first, uint second, uint third)
+    {
+        const int stepMs = 50;
+        var pack = targets >= 3;
+        var stop = pack ? 8_500 : 8_000;
+        var schedule = new TimelineSchedule(240_000,
+            [new TimelineSegment(100_000 + stop, 137_000, TimelineWindowFlags.Untargetable)], [], [], []);
+        var trace = Run(stop, enableBurst: false, timeline: schedule, stepMs: stepMs, prepare: world =>
+        {
+            world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 100_000 });
+            world.SetEntities(Pack(targets));
+            world.SetGauge(BatteryGauge(battery));
+            world.PutOnRecast(SplitShot, BaseGcdMs - (pack ? 1_500 : 900));
+            world.PutOnRecast(Drill, charges == 0 ? DrillRecastMs - 1_900 : charges * DrillRecastMs);
+            world.PutOnRecast(AirAnchor, 0);
+            if (pack)
+            {
+                var player = world.Player.ObjectId;
+                world.SetStatuses([new StatusSnapshot(player, FullMetalMachinist, player, 20_000, 1)]);
+            }
+            else
+                world.PutOnRecast(ChainSaw, 0);
+        }, onFrame: (world, ms) => world.SetEncounter(world.Encounter with { CombatElapsedMs = 100_000 + ms + stepMs }));
+
+        var gcds = trace.Where(x => x.Kind == SimulatedActionKind.Gcd).ToArray();
+        Assert.Equal(new[] { first, second, third }, gcds.Select(x => x.Id));
+        if (pack)
+            Assert.True(Assert.Single(trace, x => x.Id == AutomatonQueen).Ms < gcds[0].Ms);
+        else
+            Assert.DoesNotContain(trace, x => x.Id == AutomatonQueen);
+        AssertNoBatteryWaste(trace, battery);
+    }
+
     // 临停前还有十二秒，只能打部分。回场首个 GCD 才能打锚时，也要计入这 20 电。
     [Theory]
     [InlineData(80, 30_000, false)]
@@ -197,6 +299,124 @@ public sealed partial class MachinistCombatRunTests
                     ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 22_000 }
                     : state);
             var frame = SingleTargetFrame(100_000, 1_500, states, 0) with { JobGauge = BatteryGauge(battery) };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
+        }, schedule);
+    }
+
+    // 最后一次回场先打空气锚补到 100，600ms 后才能插人偶。首击必须严格早于终战。
+    [Theory]
+    [InlineData(5_999, false, true)]
+    [InlineData(6_000, false, true)]
+    [InlineData(6_001, false, true)]
+    [InlineData(6_600, false, true)]
+    [InlineData(6_601, false, false)]
+    [InlineData(6_600, true, true)]
+    [InlineData(6_601, true, false)]
+    public void QueenChecksTheFirstHitAfterEveryShortReturn(int lastWindowMs, bool extraStops, bool summon)
+    {
+        var windows = new List<TimelineSegment>
+        {
+            new(112_000, 118_000, TimelineWindowFlags.Untargetable),
+            new(121_000, extraStops ? 124_000 : 140_000, TimelineWindowFlags.Untargetable),
+        };
+        if (extraStops)
+        {
+            windows.Add(new(126_000, 128_000, TimelineWindowFlags.Untargetable));
+            windows.Add(new(129_000, 140_000, TimelineWindowFlags.Untargetable));
+        }
+        var schedule = new TimelineSchedule(140_000 + lastWindowMs, windows, [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or SplitShot or HotShot,
+                state => state.CanonicalId == HotShot
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 }
+                    : state);
+            var frame = SingleTargetFrame(100_000, 1_500, states, 0);
+            frame = frame with
+            {
+                JobGauge = BatteryGauge(80),
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = 600, EstimatedLatencyMs = 0, SafetyMarginMs = 0
+                }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
+        }, schedule);
+    }
+
+    // 停手持续至终战时仍可利用最后七秒。缺少回场信息时沿用普通暂离保护。
+    [Theory]
+    [InlineData(7_000, 80, true, true)]
+    [InlineData(7_000, 100, true, true)]
+    [InlineData(6_000, 100, true, false)]
+    [InlineData(7_000, 100, false, false)]
+    public void QueenUsesTheLastAttackableSecondsOnlyForKnownFinalDowntime(
+        int stopMs, byte battery, bool knownFinal, bool summon)
+    {
+        var schedule = knownFinal ? new TimelineSchedule(120_000,
+            [new TimelineSegment(100_000 + stopMs, 125_000, TimelineWindowFlags.Untargetable)], [], [], []) : null;
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or SplitShot or HotShot);
+            var frame = SingleTargetFrame(100_000, 1_500, states, 0) with
+            {
+                JobGauge = BatteryGauge(battery),
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = stopMs }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
+        }, schedule);
+    }
+
+    // +11.5s 打二段，+14s 战技转好。回场三段补满后，下拍空气锚会溢电，须在留电保护前有可靠插槽。
+    [Theory]
+    [InlineData(18_000, 7_400, 600, true)]
+    [InlineData(18_000, 7_500, 600, true)]
+    [InlineData(18_000, 7_900, 600, true)]
+    // +18.6s 还剩 7.3s。若 +40.6s 已赶不上首击，这一插就是最后机会，可以在空气锚前放掉。
+    [InlineData(18_000, 7_900, 600, false, 146_600)]
+    [InlineData(18_000, 7_900, 600, true, 146_601)]
+    [InlineData(18_000, 8_100, 600, true)]
+    [InlineData(18_000, 8_101, 600, false)]
+    [InlineData(18_000, 8_500, 600, false)]
+    [InlineData(13_600, 8_500, 600, true)]  // 剩 400ms 放不下，等 +14.6s。
+    [InlineData(13_600, 8_501, 600, false)]
+    [InlineData(13_000, 7_900, 600, false)] // 还有 1s 可以直接插。
+    [InlineData(13_400, 7_900, 600, true)]  // 剩余时间须严格大于人偶动作锁和余量之和。
+    [InlineData(13_399, 7_900, 600, false)]
+    [InlineData(13_300, 7_900, 600, true, 300_000, 100)]
+    [InlineData(13_299, 7_900, 600, false, 300_000, 100)]
+    [InlineData(12_050, 7_550, 600, true)]  // 上拍战技锁尚余 50ms。
+    [InlineData(12_050, 7_551, 600, false)]
+    [InlineData(18_000, 9_000, 1_250, true)] // 两次锁占满整拍。
+    public void QueenCountsBatteryUntilTheFirstUsableReturnWeave(
+        int returnMs, int windowMs, int lockMs, bool summon, int fightEndMs = 300_000, int marginMs = 0)
+    {
+        var schedule = new TimelineSchedule(fightEndMs, [
+            new TimelineSegment(112_000, 100_000 + returnMs, TimelineWindowFlags.Untargetable),
+            new TimelineSegment(100_000 + returnMs + windowMs, 140_000, TimelineWindowFlags.Untargetable),
+        ], [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or SplitShot or SlugShot or CleanShot or HotShot,
+                state => state.CanonicalId == HotShot
+                    ? state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = returnMs + 2_500 }
+                    : state);
+            var frame = SingleTargetFrame(100_000, 1_500, states, 0);
+            frame = frame with
+            {
+                BurstDisabled = true,
+                JobGauge = BatteryGauge(80),
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = lockMs, EstimatedLatencyMs = 0, SafetyMarginMs = marginMs
+                }
+            };
             rotation.OnUpdate(frame, 1);
             Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
         }, schedule);
