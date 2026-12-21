@@ -82,6 +82,46 @@ public sealed partial class MachinistCombatRunTests
         });
     }
 
+    // 暂缓对短命目标放野火时，仍给下一次爆发留一层整备。整备能及时回层则可给本拍空气锚。
+    [Theory]
+    [InlineData(15_000, null, 30_000, false)]
+    [InlineData(0, 135_000, 30_000, false)]  // 野火已就绪，等 15 秒后开窗。
+    [InlineData(0, 135_000, 15_001, false)]
+    [InlineData(0, 135_000, 15_000, true)]
+    [InlineData(15_000, null, 0, true)]      // 已满两层。
+    [InlineData(15_000, 110_000, 30_000, true)] // 仍在当前爆发窗。
+    [InlineData(15_000, null, 30_000, true, 144_999)] // 终战前无法完整结算下一次野火。
+    public void ShortLivedEnemiesKeepTheLastReassembleForWildfire(
+        int cooldownMs, int? windowStartMs, int nextChargeMs, bool spend, int fightEndMs = 0)
+    {
+        var timeline = new TimelineSchedule(fightEndMs, [], [], [],
+            windowStartMs is { } start ? [new TimelineBurstWindow(start, 175_000, TimelineBurstMode.Allowed)] : []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Reassemble or HotShot or SplitShot or Wildfire or Hypercharge or HeatBlast,
+                state => state.CanonicalId switch
+                {
+                    Reassemble => state with
+                    {
+                        CurrentCharges = nextChargeMs == 0 ? (byte)2 : (byte)1,
+                        MaximumCharges = 2, NextChargeRemainingMs = nextChargeMs,
+                    },
+                    Wildfire when cooldownMs > 0 => state with
+                    {
+                        IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = cooldownMs,
+                    },
+                    _ => state,
+                });
+            var frame = ObserveEnemyGroup(rotation, states, 2, [2959, 297425, 1954, 233822, 951, 216254]);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (spend)
+                Assert.Equal(MachinistActions.Reassemble.Key, result.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }, timeline);
+    }
+
     // 暂缓新的野火也不能让免费超荷抢跑。若已交野火，继续消费配对机会。
     [Theory]
     [InlineData(0, false, false)]

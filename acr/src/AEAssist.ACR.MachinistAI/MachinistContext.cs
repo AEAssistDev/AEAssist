@@ -505,9 +505,11 @@ internal readonly ref struct MachinistContext
         }
     }
 
-    public bool PoolForWildfire =>
-        WildfireSoon && !DeferWildfire && !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
+    private bool ReserveForNextWildfire =>
+        WildfireSoon && !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
         && UptimeRemainingMs > DowntimeAbilityDumpMs;
+
+    public bool PoolForWildfire => ReserveForNextWildfire && !DeferWildfire;
 
     // 钻头前瞻与野火共用配对条件。仅实际插入时要求当前有可用插槽。
     public bool CanPrepareWildfire => CanHeat && !OgcdFullMetal && WildfireReady && !WildfireUp;
@@ -894,11 +896,10 @@ internal readonly ref struct MachinistContext
                 return false;
             }
 
-            var wildfireLeadMs = WildfireLeadMs;
-            var holdReassemble = PoolForWildfire
-                && !SupportWindow.InSupportWindow
-                && reassemble is { CurrentCharges: 1, MaximumCharges: > 1, NextChargeRemainingMs: { } nextReassembleMs }
-                && nextReassembleMs > wildfireLeadMs;
+            // 整备可留给下一个目标，当前目标短命不会让最后一层提前放行。
+            var holdReassemble = reassemble is { CurrentCharges: 1, MaximumCharges: > 1, NextChargeRemainingMs: { } nextReassembleMs }
+                && ReserveForNextWildfire && nextReassembleMs > WildfireLeadMs
+                && !SupportWindow.InSupportWindow;
             if (holdReassemble)
                 return false;
 
