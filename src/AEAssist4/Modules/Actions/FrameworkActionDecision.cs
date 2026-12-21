@@ -17,6 +17,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const uint LucidDreamingId = 7562;
     private const uint LucidDreamingStatusId = 1204;
     private const uint EsunaId = 7568;
+    private const uint AstrologianCollectiveUnconsciousStatusId = 848;
     private const uint SwiftcastStatusId = 167;
     private const uint PelotonId = 7557;
     private const uint PelotonStatusId = 1199;
@@ -342,6 +343,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         if (!settings.AutoCleanse || frame.Header.SampledAtMs < _esunaRetryAtMs || frame.Encounter.IsPvp != false
             || !window.CanSubmitGcd
             || frame.Player is not { Role: JobRole.Healer, IsDead: false, ObjectId: > 0 and var playerId }
+            || (frame.Player.JobId == JobId.Astrologian
+                && FrameQuery.Status(frame, playerId, AstrologianCollectiveUnconsciousStatusId) is { RemainingMs: null or > 0 })
             || FrameQuery.RecentlyUsedAction(frame, EsunaKey, EsunaEffectGraceMs))
             return null;
 

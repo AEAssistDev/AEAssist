@@ -105,7 +105,7 @@ public sealed class ActionSettingsTests
     public void CleanseAndAutoAttackSettingsExposeDefaultsAndBilingualLocKeys()
     {
         var defaults = new CombatRoutineSettings();
-        Assert.False(defaults.AutoCleanse);
+        Assert.True(defaults.AutoCleanse);
         Assert.False(defaults.AutoAutos);
         Assert.True(defaults.AutoTrueNorth);
         Assert.Null(defaults.BloodbathHpThresholdPercent);

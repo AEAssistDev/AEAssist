@@ -829,6 +829,20 @@ public sealed class FrameworkActionTests
         Assert.Equal(selfId, attempt.TargetObjectId);
     }
 
+    [Fact]
+    public void AutoCleanseSkipsAstrologianWhileCollectiveUnconsciousIsActive()
+    {
+        var world = CleanseOrderWorld(JobId.Astrologian, includeSelfInParty: true, out var selfId, out var slot2Id, out _, out _);
+        world.SetStatuses([
+            new(selfId, 848, selfId, 10_000, 1), // 命运之轮引导中
+            new(slot2Id, 9991, 99, 10_000, 1) { CanDispel = true }
+        ]);
+
+        var attempts = Run(world, new() { IsEnabled = true, AutoCleanse = true });
+        Assert.Empty(attempts);
+        Assert.Equal(0, world.ActionRequests);
+    }
+
     [Theory]
     [InlineData(JobId.WhiteMage, 0b1010UL, 20UL)] // BMR 标记 2 与 4 号位：H1 选 2 号位
     [InlineData(JobId.Scholar, 0b1010UL, 22UL)]   // BMR 标记 2 与 4 号位：H2 选 4 号位
