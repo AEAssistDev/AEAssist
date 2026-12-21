@@ -1938,6 +1938,69 @@ public sealed class DarkKnightCombatRunTests
     }
 
     [Fact]
+    public void AllyTankBusterMitigationDebouncesPendingTheBlackestNightOnSameTarget()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var lowAlly = PartyAlly(2, 20, 40, 5f);
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var states = BuildActionStates(catalog, entry =>
+                entry.CanonicalId is TheBlackestNightId or OblationId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 15_000L, false));
+            var baseFrame = BuildFrame(catalog, hp: 90, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AutoMitigationEnabled = true,
+                Party = new[] { lowAlly },
+                ActionStates = states
+            };
+            var request = new MitigationRequest(Enemy, 1_000, 4_000) { TargetObjectId = lowAlly.ObjectId };
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(baseFrame, request, 1));
+            Assert.Equal(DrkActions.TheBlackestNight.Key, first.ActionKey);
+
+            foreach (var state in new[] { ExecutionHistoryState.Submitted, ExecutionHistoryState.Confirmed })
+            {
+                var pending = default(ExecutionHistoryEntry) with
+                {
+                    Sequence = 1,
+                    ActorObjectId = 1,
+                    TargetObjectId = lowAlly.ObjectId,
+                    ActionKey = DrkActions.TheBlackestNight.Key,
+                    ActualId = TheBlackestNightId,
+                    OccurredAtMs = 1_000,
+                    State = state
+                };
+                var pendingFrame = baseFrame with
+                {
+                    ExecutionHistory = new ExecutionHistory(new[] { pending })
+                };
+                // 至黑之夜在途时不能回退到献奉，避免同一目标被叠加两层减伤。
+                Assert.Null(rotation.ResolveTankBusterMitigation(pendingFrame, request, 1));
+            }
+
+            var rejected = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 2,
+                ActorObjectId = 1,
+                TargetObjectId = lowAlly.ObjectId,
+                ActionKey = DrkActions.TheBlackestNight.Key,
+                ActualId = TheBlackestNightId,
+                OccurredAtMs = 1_000,
+                State = ExecutionHistoryState.Rejected
+            };
+            var retryFrame = baseFrame with
+            {
+                ExecutionHistory = new ExecutionHistory(new[] { rejected })
+            };
+            var retry = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(retryFrame, request, 1));
+            Assert.Equal(DrkActions.TheBlackestNight.Key, retry.ActionKey);
+            return true;
+        });
+    }
+
+    [Fact]
     public void PotionWeavesAheadOfLivingShadowAndOnBurstOpeningInEvenMinuteWindow()
     {
         InRotation(World(), (_, loaded) =>
