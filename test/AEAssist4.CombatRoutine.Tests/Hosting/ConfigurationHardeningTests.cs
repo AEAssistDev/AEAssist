@@ -106,6 +106,9 @@ public sealed class ConfigurationHardeningTests
         Assert.Same(raw, loaded);
         Assert.NotNull(loaded.CombatRoutine);
         Assert.NotNull(loaded.CombatRoutine.SelectedRotationKey);
+        Assert.NotNull(loaded.CombatRoutine.SelectedRotationKeysByJob);
+        Assert.NotNull(loaded.CombatRoutine.PreferredNormalRotations);
+        Assert.NotNull(loaded.CombatRoutine.PreferredHighEndRotations);
         Assert.NotNull(loaded.CombatRoutine.LastReloadFolder);
         Assert.NotNull(loaded.CombatRoutine.PotionChoices);
         Assert.NotNull(loaded.CombatRoutine.ExternalAcrSources);

@@ -179,7 +179,7 @@ Close SHALL 幂等地撤销新的调用、等待已有租约返回、释放回�
 - **THEN** 宿主记两条诊断，且第三帧仍然调用该回调（不因异常停用），rotation 保持选中
 
 ### Requirement: 设置读取出错停用该 rotation
-`SettingAccessException`（key 没声明过，或 reader 与控件类型对不上）SHALL 归类为 `PackageResultReason.SettingFault`。宿主 SHALL 把异常原文记进诊断，且 SHALL NOT 让异常穿出 invocation 注册表——租约必须在 `finally` 归还，异常穿出会打乱 `TryAcquire`/`Release` 语义；其余异常仍走原来的 `CallbackFailed` 加异常隔离。该 rotation SHALL 被标为 faulted，此后它的每个回调入口 SHALL 先判 faulted 直接短路。宿主 SHALL 提示用户（本地化 key `combat.acr_setting_fault`，参数是 rotation key 和详情）并退出到「没有当前 rotation」，且 SHALL NOT 覆盖持久化的 `SelectedRotationKey`（跟切职退出保持一致）；`SelectRotation` SHALL 拒绝已 faulted 的 rotation。粒度是**该 rotation**：同包其他 rotation 不受影响，会话和包都还在；恢复只能靠重载。
+`SettingAccessException`（key 没声明过，或 reader 与控件类型对不上）SHALL 归类为 `PackageResultReason.SettingFault`。宿主 SHALL 把异常原文记进诊断，且 SHALL NOT 让异常穿出 invocation 注册表——租约必须在 `finally` 归还，异常穿出会打乱 `TryAcquire`/`Release` 语义；其余异常仍走原来的 `CallbackFailed` 加异常隔离。该 rotation SHALL 被标为 faulted，此后它的每个回调入口 SHALL 先判 faulted 直接短路。宿主 SHALL 提示用户（本地化 key `combat.acr_setting_fault`，参数是 rotation key 和详情）并退出到「没有当前 rotation」，且 SHALL NOT 覆盖持久化的选择偏好（按职业保存的记录及其旧全局键镜像，跟切职退出保持一致）；`SelectRotation` SHALL 拒绝已 faulted 的 rotation。粒度是**该 rotation**：同包其他 rotation 不受影响，会话和包都还在；恢复只能靠重载。
 
 #### Scenario: 作者读了没声明过的 key
 - **WHEN** 某个 rotation 的回调调用 `ReadBool("nope")` 而该 key 从未在 `RotationUi` 里声明
@@ -305,3 +305,32 @@ loader SHALL 只接受由 Contracts 拥有、经无参 `Rotation.Create()` deleg
 
 - **WHEN** 重载在读者持续读取快照的同时追加诊断记录
 - **THEN** 读者看到的记录要么是追加前的那一份、要么是追加后的那一份，不会看到长度与实际内容不符的一份，也不会抛异常
+
+### Requirement: ACR 选择器显示记忆与回退状态
+ACR 选择器 SHALL 在当前职业按当前策略生效的记忆项处于激活状态时标出「已记住」；当前 rotation 与该记忆不一致（记忆项暂不可用而回退到其它循环）时，SHALL 显示回退提示且不改写记录。
+
+#### Scenario: 选择器显示记忆与回退状态
+- **WHEN** 当前职业记住的 rotation 正在使用，或记录项暂不可用而回退到了其它可用 rotation
+- **THEN** 选择器分别标出「已记住」或显示回退提示，且玩家能看到原选择仍被保留
+### Requirement: 日常与高难 ACR 首选偏向
+ACR SHALL 可以通过 `RotationInfo.ContentKind` 声明适用内容类型（`Both` / `Normal` / `HighEnd` / `Pvp`，默认 `Both`），旧包不声明时行为不变。宿主 SHALL 按职业分别持久化 `PreferredNormalRotations` 与 `PreferredHighEndRotations`，并通过 `NormalAcrSelectionMode` 配置日常策略：`Preferred`（默认，日常首选优先）或 `LastUsed`（上次手选优先）；高难场景固定为高难首选优先、手选记忆其次。当前内容场景 SHALL 由 `DutyMode` 覆盖（强制高难/日常）或当前副本是否为高难决定。切换职业、进入/离开高难内容、登录恢复或更改强制副本模式时，宿主 SHALL 按当前策略排列的「场景首选 / 手选记忆」优先恢复，再保持重载前身份或旧全局键，最后回退到同职业兼容候选。当前 rotation 已处于当前最高优先级记忆项且兼容新场景时 SHALL 保持不动；显式首选与当前不同时 SHALL 即使当前为 `Both` 也切到首选。手选成功 SHALL 更新按职业手选记忆；日常 `Preferred` 或高难场景下 SHALL 同时更新当前场景首选，日常 `LastUsed` 下 SHALL NOT 改写已配置的日常首选。首选配置只 SHALL 提供与当前场景兼容的候选；切换日常策略时若当前在普通场景 SHALL 立即按新策略应用。
+
+#### Scenario: 日常与高难各自首选
+- **WHEN** 某职业的日常首选与高难首选分别设置为不同的 ACR，玩家切换内容场景
+- **THEN** 进入日常使用日常首选，进入高难使用高难首选；重启后两侧记录都保留
+
+#### Scenario: 通用 ACR 也遵循显式首选
+- **WHEN** 当前激活的是 `Both` ACR，但目标场景已显式设置另一份首选
+- **THEN** 场景切换时切到该场景首选
+
+#### Scenario: 没有首选时保留兼容循环
+- **WHEN** 场景切换后当前 rotation 兼容新场景，且该职业在该场景没有首选或手选记录
+- **THEN** 保持当前 rotation；当前不兼容时回退到该职业首个兼容候选
+
+#### Scenario: 手选更新当前场景首选
+- **WHEN** 玩家在日常（`Preferred` 策略）或高难内容中手动选择一份兼容的 ACR
+- **THEN** 当前职业的手选记录与该场景首选同时更新，之后在该场景恢复时优先选中它；日常 `LastUsed` 下只更新手选记录，不改写日常首选
+
+#### Scenario: 日常策略在「上次使用」与「日常首选」之间切换
+- **WHEN** 玩家在日常场景选择「上次使用」策略，或切回「日常首选」策略
+- **THEN** 「上次使用」下优先恢复该职业上次手选的 ACR 且不覆盖已配置的日常首选；切回「日常首选」后立即改用日常首选（缺席时回退到手选记忆）
