@@ -263,7 +263,7 @@ internal sealed class SagePolicy
     }
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
-        FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);
+        StatusQuery.HasActiveStatus(frame, target, id, afterMs);
 
     internal static bool HasOwnedStatus(ICombatFrame frame, ulong targetObjectId, uint statusId)
     {

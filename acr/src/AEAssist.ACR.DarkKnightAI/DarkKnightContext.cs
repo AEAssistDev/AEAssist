@@ -42,12 +42,18 @@ internal readonly ref struct DarkKnightGcdContext(
     public byte Blood => Gauge?.Blood ?? 0;
     public long ShadowRemainingMs => Gauge?.ShadowRemainingMs ?? 0;
 
-    public StatusSnapshot? DeliriumNewStatus => FrameQuery.Status(Frame, Frame.Player.ObjectId, Delirium3836Status);
-    public long? DeliriumNewRemainingMs => DeliriumNewStatus?.RemainingMs;
-    public int DeliriumNewStacks => DeliriumNewStatus is { RemainingMs: null or > 0 } status ? status.Stacks ?? 1 : 0;
-    public int DeliriumOldStacks => FrameQuery.Status(Frame, Frame.Player.ObjectId, Delirium1972Status) is { RemainingMs: null or > 0 } status
-        ? status.Stacks ?? 1
-        : 0;
+    public long? DeliriumNewRemainingMs =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, Delirium3836Status, out _, out var rem)
+            ? (rem == long.MaxValue ? null : rem)
+            : null;
+    public int DeliriumNewStacks =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, Delirium3836Status, out var stacks, out _)
+            ? stacks
+            : 0;
+    public int DeliriumOldStacks =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, Delirium1972Status, out var stacks, out _)
+            ? stacks
+            : 0;
 
     public bool InOwnBurst => DeliriumNewStacks > 0
         || DeliriumOldStacks > 0
@@ -58,7 +64,13 @@ internal readonly ref struct DarkKnightGcdContext(
         || FrameQuery.RecentlyUsedAction(Frame, BloodWeapon.Key, 16_000);
 
     public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
-    public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
+    public bool OpenerWaitingForBurst =>
+        !DumpBeforeFightEnd
+        && !BurstClock.HasOpenedBurst
+        && BurstClock.RemainingMs <= 0
+        && BurstClock.ExpectedInMs is > 0 and { } exp
+        && exp <= Math.Max(2 * GcdMs, BurstOptions.OpenerDelayMs);
+    public bool ExpectedSoon => !DumpBeforeFightEnd && (BurstClock.ExpectedSoon(GcdMs) || OpenerWaitingForBurst);
     public bool SoloCasualBurst => !RaidBuffQuery.HasPartyBuffer(Frame)
         && Frame.Encounter.IsHighEndDuty != true
         && InOwnBurst;
@@ -67,9 +79,10 @@ internal readonly ref struct DarkKnightGcdContext(
     public bool ComboBloodOverflow => Combo is { } nextCombo
         && Blood + DarkKnightActionTable.ComboBloodGain(nextCombo, Level) > BloodCap;
 
-    public int BloodWeaponStacks => FrameQuery.Status(Frame, Frame.Player.ObjectId, BloodWeaponStatus) is { RemainingMs: null or > 0 } bw
-        ? bw.Stacks ?? 1
-        : 0;
+    public int BloodWeaponStacks =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, BloodWeaponStatus, out var stacks, out _)
+            ? stacks
+            : 0;
     public bool BloodWeaponOverflow => Level >= BloodspillerLevel && BloodWeaponStacks > 0
         && Blood + BloodWeaponBloodGain > BloodCap;
 
@@ -101,7 +114,8 @@ internal readonly ref struct DarkKnightGcdContext(
     public DungeonPackMetrics Pack => Policy.GetPackMetrics(Frame, Target);
     public bool HoldBurstForDyingTrash => SettingQuery.ReadBoolOrDefault(Context, DarkKnightSettings.DungeonSaveBurst, true)
         && Pack.IsDyingPack();
-    public bool RoomBeforeBurst => !HoldBurstForDyingTrash && NeedsBloodRoomBeforeDelirium(Frame, Level, Blood, GcdMs);
+    public bool RoomBeforeBurst => !HoldBurstForDyingTrash
+        && NeedsBloodRoomBeforeDelirium(Frame, Level, Blood, GcdMs, ExpectedSoon);
 
     public DarkKnightMiniState BuildMiniState() => DarkKnightMicroRollout.FromGcdContext(in this);
 }
@@ -136,7 +150,7 @@ internal readonly ref struct DarkKnightOgcdContext(
     public (int Hits, bool PreferAreaSpenders) NearbyTargets => Policy.GetNearbyTargets(Frame);
     public int Hits => NearbyTargets.Hits;
     public bool PreferArea => NearbyTargets.PreferAreaSpenders;
-    public bool HasUptime => Melee || Hits > 0 || WithinLineLength;
+    public bool HasUptime => Melee || Hits > 0 || WithinLineLength || HasSplashTarget;
     public bool HasSplashTarget => Hits > 0 || Melee || (Frame.AoeDisabled && DarkKnightPolicy.HasHostileInCircle(Frame));
 
     public long GcdMs => GcdDuration(Frame);
@@ -167,7 +181,18 @@ internal readonly ref struct DarkKnightOgcdContext(
         || FrameQuery.RecentlyUsedAction(Frame, BloodWeapon.Key, 16_000);
 
     public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
-    public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
+    public bool OpenerWaitingForBurst =>
+        !DumpBeforeFightEnd
+        && !BurstClock.HasOpenedBurst
+        && BurstClock.RemainingMs <= 0
+        && BurstClock.ExpectedInMs is > 0 and { } exp
+        && exp <= Math.Max(2 * GcdMs, BurstOptions.OpenerDelayMs);
+    public bool ExpectedSoon => !DumpBeforeFightEnd && (BurstClock.ExpectedSoon(GcdMs) || OpenerWaitingForBurst);
+    public bool TimelineBurstHold => Timeline is { HasBurstWindows: true }
+        && !Timeline.IsBurstAllowed(TimelineNowMs)
+        && Timeline.NextAllowedBurstInMs(TimelineNowMs) <= TimelineBurstHoldLimitMs
+        && (FightRemainingMs == long.MaxValue
+            || FightRemainingMs > Timeline.NextAllowedBurstInMs(TimelineNowMs) + TimelineBurstHoldLimitMs);
     public bool SoloCasualBurst => !RaidBuffQuery.HasPartyBuffer(Frame)
         && Frame.Encounter.IsHighEndDuty != true
         && InOwnBurst;
@@ -187,8 +212,7 @@ internal readonly ref struct DarkKnightOgcdContext(
     public bool NeedInitialDarkside => DarksideMs == 0 && (DarksideAction is not null || DarksidePending);
     public bool UrgentDarkside => (DarksideMs <= DarksideRefreshThresholdMs || (DowntimeSoon && DarksideMs <= 35_000))
         && DarksideAction is not null;
-    public bool NearMpCap => Mp >= (Level >= MaxLevel && Hits < 3 ? 9_400u : MpCapReserveThreshold)
-        || (Mp >= 7_800 && (HasStatus(Frame, BloodWeaponStatus) || HasStatus(Frame, Delirium3836Status)));
+    public bool NearMpCap => DarkKnightMicroRollout.WillMpOvercap(BuildMiniState());
 
     public DarkKnightMiniState BuildMiniState() => DarkKnightMicroRollout.FromOgcdContext(in this);
 }
