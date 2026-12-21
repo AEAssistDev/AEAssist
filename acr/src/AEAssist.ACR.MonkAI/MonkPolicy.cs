@@ -28,6 +28,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         OpenerDelayMs: 5_000,
         ExcludePlayerSource: true,
         CarryHorizonMs: 15_000,
+        AllowNullBossInHighEndDuty: true,
         TimelineSettleDelayMs: 4_000,
         MinSettledWindowMs: 15_000);
 
@@ -478,6 +479,15 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     internal static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
 
+    internal static long EffectiveDowntimeInMs(ICombatFrame frame, AcrTimelineView timeline, long timelineNowMs)
+    {
+        var timelineDowntime = timeline.NextDowntimeInMs(timelineNowMs);
+        var hintDowntime = frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
+            ? hintMs
+            : long.MaxValue;
+        return Math.Min(timelineDowntime, hintDowntime);
+    }
+
     internal static long QueueLeadMs(ICombatFrame frame, ActionKind kind)
     {
         var animLead = Math.Max(0L, frame.ExecutionWindow.AnimationLockRemainingMs ?? 0L);
@@ -489,11 +499,10 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     internal static long GcdDuration(ICombatFrame frame) =>
         frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2_000;
 
-    internal static byte ReadPerfectBalanceStacks(ICombatFrame frame)
-    {
-        var pb = FrameQuery.Status(frame, frame.Player.ObjectId, PerfectBalanceStatus);
-        return pb is { RemainingMs: null or > 0 } ? (pb.Value.Stacks ?? (byte)1) : (byte)0;
-    }
+    internal static byte ReadPerfectBalanceStacks(ICombatFrame frame) =>
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, PerfectBalanceStatus, out var stacks, out _)
+            ? (byte)Math.Clamp(stacks, 0, byte.MaxValue)
+            : (byte)0;
 
     internal static bool IsPerfectBalanceRecentlyUsed(ICombatFrame frame) =>
         FrameQuery.RecentlyUsedAction(frame, PerfectBalance.Key, PerfectBalanceProtectGraceMs)

@@ -438,6 +438,15 @@ internal sealed class NinjaPolicy
             cachedRaidRemainingMs: ReadRaidBuffRemainingCached(frame, target?.ObjectId));
     }
 
+    internal static long EffectiveDowntimeInMs(ICombatFrame frame, AcrTimelineView? timeline, long timelineNowMs)
+    {
+        var timelineDowntime = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var hintDowntime = frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
+            ? hintMs
+            : long.MaxValue;
+        return Math.Min(timelineDowntime, hintDowntime);
+    }
+
     internal static long TimelineNowMs(ICombatFrame frame) =>
         frame.Encounter.InCombat == true && frame.Encounter.CombatElapsedMs is { } elapsed
             ? Math.Max(0L, elapsed)
@@ -487,19 +496,16 @@ internal sealed class NinjaPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
-    internal static (byte Stacks, long RemainingMs) ReadRaiju(ICombatFrame frame)
-    {
-        var raiju = FrameQuery.Status(frame, frame.Player.ObjectId, RaijuReadyStatus);
-        var stacks = raiju is { RemainingMs: null or > 0 } ? raiju.Value.Stacks ?? 1 : (byte)0;
-        var remaining = raiju?.RemainingMs ?? 0;
-        return (stacks, remaining);
-    }
+    internal static (byte Stacks, long RemainingMs) ReadRaiju(ICombatFrame frame) =>
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, RaijuReadyStatus, out var stacks, out var remaining)
+            ? ((byte)Math.Clamp(stacks, 0, byte.MaxValue), remaining == long.MaxValue ? 0 : remaining)
+            : ((byte)0, 0L);
 
     internal static byte MudraStacks(ICombatFrame frame) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, MudraStatus) is { RemainingMs: null or > 0 } mudra
-            ? mudra.Stacks ?? 0
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, MudraStatus, out var stacks, out _, defaultStacks: 0)
+            ? (byte)Math.Clamp(stacks, 0, byte.MaxValue)
             : (byte)0;
 
     internal static bool HasPendingMudra(ICombatFrame frame)

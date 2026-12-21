@@ -9,13 +9,13 @@ namespace AEAssist.ACR.MonkAI;
 /// <summary>武僧 oGCD 分层纯优先级规则表（自顶向下静态求值，热路径零堆分配）。</summary>
 internal static class MonkOgcdRules
 {
-    private const int BloodbathHpPercent = 60;
     private const int EarthsReplyHpPercent = 80;
 
     private static readonly PriorityRule<MonkOgcdContext>[] BurstAndChakraRules =
     [
         new("mnk.ogcd.brotherhood", OgcdBrotherhood),
         new("mnk.ogcd.riddle-of-fire", OgcdRiddleOfFire),
+        new("mnk.ogcd.chakra-overcap", OgcdChakraOvercap),
         new("mnk.ogcd.potion", OgcdPotion),
         new("mnk.ogcd.perfect-balance", OgcdPerfectBalance),
         new("mnk.ogcd.true-north", OgcdTrueNorth),
@@ -71,7 +71,7 @@ internal static class MonkOgcdRules
     public static ResolverResult Evaluate(in MonkOgcdContext ctx, out string? matchedRuleId) =>
         PriorityChain.EvaluatePhases<MonkOgcdContext>(Phases, in ctx, out matchedRuleId);
 
-    // 1. 自保与金刚周天
+    // 1. 金刚周天回血
     private static ResolverResult OgcdPersonalDefense(in MonkOgcdContext ctx)
     {
         if (!ctx.Frame.AutoMitigationEnabled || FrameQuery.HpPercent(ctx.Frame.Player) is not { } hp)
@@ -85,14 +85,6 @@ internal static class MonkOgcdRules
             var allyLow = MonkPolicy.HasAllyBelowHp(ctx.Frame, EarthsReplyHpPercent);
             if (hp <= EarthsReplyHpPercent || allyLow || (ruminationLeft <= 3_000 && MonkPolicy.HasAllyBelowHp(ctx.Frame, 95)))
                 return MonkPolicy.SelfOgcd(EarthsReply);
-        }
-
-        if (ctx.Level >= BloodbathLevel
-            && hp <= BloodbathHpPercent
-            && MonkPolicy.Ready(ctx.Frame, Bloodbath)
-            && ctx.Hits > 0)
-        {
-            return MonkPolicy.SelfOgcd(Bloodbath);
         }
 
         return ResolverResult.NoDecision;
@@ -169,7 +161,20 @@ internal static class MonkOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 3. 偶数分钟爆发药（红莲/金兰期间或团辅+爆发即将在 1 GCD 内落地时提前 1 拍饮用，覆盖梦幻斗舞/乾坤斗气弹）
+    // 2c. 义结金兰期间高斗气硬防溢出（>= 8 斗气优先于爆发药/真北/震脚，杜绝 10 斗气溢出）
+    private static ResolverResult OgcdChakraOvercap(in MonkOgcdContext ctx)
+    {
+        if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 3)) != 0)
+            return ResolverResult.NoDecision;
+
+        var threshold = ctx.BrotherhoodActive ? (byte)8 : MonkPolicy.ChakraHardOvercapThreshold;
+        if (ctx.Gauge.Chakra < threshold || MonkPolicy.IsChakraSpenderOnDebounce(ctx.Frame))
+            return ResolverResult.NoDecision;
+
+        return PickChakraSpender(in ctx);
+    }
+
+    // 3. 偶数分钟爆发药（红莲/金兰期间或团辅+爆发即将在 1.5 GCD 内落地时提前 1 拍饮用，覆盖梦幻斗舞/乾坤斗气弹）
     private static ResolverResult OgcdPotion(in MonkOgcdContext ctx)
     {
         if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 2)) != 0)
@@ -222,6 +227,11 @@ internal static class MonkOgcdRules
             || MonkPolicy.IsChakraSpenderOnDebounce(ctx.Frame))
             return ResolverResult.NoDecision;
 
+        return PickChakraSpender(in ctx);
+    }
+
+    private static ResolverResult PickChakraSpender(in MonkOgcdContext ctx)
+    {
         if (ctx.Level >= HowlingFistLevel
             && !ctx.Frame.AoeDisabled
             && (!ctx.MeleeReachable || ctx.ChakraLineHits * ctx.AoePotency > ctx.SinglePotency)
@@ -290,6 +300,10 @@ internal static class MonkOgcdRules
             return ResolverResult.NoDecision;
         }
 
+        // 距不可选中停手不足 4 GCD 且战斗仍将延续时不开震脚，防止 3-GCD 震脚 + 必杀技在停手前断档（覆盖 m2s/AoE/低级同步）。
+        if (ctx.DowntimeInMs is > 0 && ctx.DowntimeInMs <= 4L * ctx.GcdMs && ctx.FightRemainingMs > 6L * ctx.GcdMs)
+            return ResolverResult.NoDecision;
+
         var pbOvercapSoon = MonkPolicy.NearChargeCap(pbState, ctx.GcdMs)
             && (ctx.Frame.BurstDisabled
                 || ctx.Level < RiddleOfFireLevel
@@ -331,7 +345,12 @@ internal static class MonkOgcdRules
         if (ctx.MeleeReachable
             && ctx.Target is { } target
             && ctx.Level >= TrueNorthLevel
-            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, in TrueNorth, in target, debounceMs: MonkPolicy.TrueNorthDebounceMs)
+            && MeleePositionalQuery.CanWeaveTrueNorth(
+                ctx.Frame,
+                in TrueNorth,
+                in target,
+                debounceMs: MonkPolicy.TrueNorthDebounceMs,
+                downtimeInMs: ctx.DowntimeInMs)
             && ctx.Policy.ForecastGcd(ctx.Frame, ctx.Context, GcdEvalMode.ForecastConstrained, out _) is { Outcome: ResolverOutcome.Execute, Intent.Kind: ActionKind.Gcd } nextGcd
             && MeleePositionalQuery.NeedsTrueNorth(
                 ctx.Frame.Player,

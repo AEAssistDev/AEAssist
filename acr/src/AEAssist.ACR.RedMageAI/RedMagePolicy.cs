@@ -495,7 +495,20 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         }
 
         var urgentSwordplay = swordplay > 0 && swordplayLeft <= 8_000;
+        var canIdleMoveAccel = ctx.Moving
+            && ctx.CannotHardcast
+            && !ctx.FightEnding
+            && !ctx.DowntimeImminent
+            && !ctx.HoldDungeonBurst
+            && !ctx.InCombo
+            && ctx.GrandImpactLeftMs == 0
+            && ctx.Level >= AccelerationLevel
+            && ctx.ReadySelf(Acceleration)
+            && ctx.Frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false, OgcdQueueOpen: true };
+
         var moveBreakHold = holdForEmbolden
+            && ctx.EvalMode != GcdEvalMode.ForecastLosslessInstant
+            && !canIdleMoveAccel
             && tune.MoveInstantMode >= 0.5
             && ctx.CannotHardcast
             && !ctx.Dualcast
@@ -661,14 +674,10 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, status) ?? 0;
 
     internal static int Stacks(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source, Stacks: { } stacks }
-        && source == frame.Player.ObjectId
-            ? stacks
-            : 0;
+        StatusQuery.OwnedStacks(frame, frame.Player.ObjectId, status);
 
     internal static bool HasStatus(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, status);
 
     internal static long EmboldenCooldown(ICombatFrame frame) =>
         FrameQuery.Action(frame, Embolden.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }

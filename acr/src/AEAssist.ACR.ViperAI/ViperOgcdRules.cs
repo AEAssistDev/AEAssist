@@ -24,9 +24,8 @@ internal static class ViperOgcdRules
             "vpr.ogcd.residual-override",
             ViperResidualOverride.EvaluateOgcd,
             static (in ViperContext ctx) => ViperResidualOverride.IsActive && IsResidualOgcdEnabled(in ctx)),
-        PriorityPhase<ViperContext>.Rule("vpr.ogcd.serpents-ire", SerpentsIreBurst, CanEvaluateNonReawaken),
+        PriorityPhase<ViperContext>.Rule("vpr.ogcd.serpents-ire", SerpentsIreBurst, CanEvaluateSerpentsIre),
         PriorityPhase<ViperContext>.Rule("vpr.ogcd.potion", BurstPotion),
-        PriorityPhase<ViperContext>.Rule("vpr.ogcd.bloodbath", BloodbathDefense, CanEvaluateNonReawaken),
     ];
 
     private static bool IsResidualOgcdEnabled(in ViperContext ctx) =>
@@ -64,6 +63,11 @@ internal static class ViperOgcdRules
 
     private static bool CanEvaluateNonReawaken(in ViperContext ctx) =>
         !ctx.InReawakenWindow;
+
+    // 祖灵降临首拍后（AnguineTribute == MaxTribute 且无传承追击）存在完整 1.87s 单插槽，允许顺手织入蛇灵气避免 11.2s 冷却漂移。
+    private static bool CanEvaluateSerpentsIre(in ViperContext ctx) =>
+        !ctx.InReawakenWindow
+        || (ctx.Gauge.AnguineTribute == ctx.MaxTribute && ctx.Gauge.SerpentCombo == ViperSerpentCombo.None);
 
     // 1. 最高优先级：祖灵传承 1–4 与蛇尾术衍生（严禁被双牙/飞蛇或低价值填充插队覆写）。
     private static ResolverResult SerpentFollowup(in ViperContext ctx)
@@ -195,7 +199,7 @@ internal static class ViperOgcdRules
             && ctx.NowMs < 60_000;
         var deferOpenerPotTo2m = inOpenerCycle
             && ctx.FightRemainingMs < long.MaxValue
-            && ctx.FightRemainingMs >= 490_000;
+            && ctx.FightRemainingMs >= 505_000;
 
         if (!deferOpenerPotTo2m
             && SettingQuery.ReadBoolOrDefault(ctx.CallbackContext, ViperSettings.Potion, false)
@@ -207,24 +211,6 @@ internal static class ViperOgcdRules
             && BurstPotionGuard.CanUse(ctx.Frame, Potion.Key, in ctx.Target, ctx.FightRemainingMs, ctx.DowntimeInMs))
         {
             return IntentBuild.Potion(Potion.Key);
-        }
-
-        return ResolverResult.NoDecision;
-    }
-
-    // 7. 生命危机自保（受宿主自动减伤开关控制；祖灵连 1–4 窗口内暂缓以防挤占传承）。
-    private static ResolverResult BloodbathDefense(in ViperContext ctx)
-    {
-        if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 2)) != 0)
-            return ResolverResult.NoDecision;
-
-        if (ctx.Frame.AutoMitigationEnabled
-            && FrameQuery.HpPercent(ctx.Frame.Player) is <= 55
-            && ctx.Level >= BloodbathLevel
-            && (ctx.MeleeReach || ctx.HasNearbyHostile)
-            && Ready(ctx.Frame, Bloodbath))
-        {
-            return SelfOgcd(Bloodbath);
         }
 
         return ResolverResult.NoDecision;

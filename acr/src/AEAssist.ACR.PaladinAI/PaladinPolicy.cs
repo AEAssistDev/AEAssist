@@ -11,8 +11,10 @@ internal sealed class PaladinPolicy
 {
     internal const long ProcMarginMs = 250;
 
+    internal const long TimelineBurstHoldLimitMs = 5_000;
+
     internal static readonly BurstWindowOptions BurstOptions = new(
-        OpenerDelayMs: 9_000,
+        OpenerDelayMs: 6_000,
         CarryHorizonMs: 15_000,
         AllowNullBossInHighEndDuty: true);
 
@@ -279,7 +281,10 @@ internal sealed class PaladinPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
+
+    internal static long CooldownRemaining(ICombatFrame frame, in ActionCatalogEntry action) =>
+        FrameQuery.Action(frame, action.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms } ? Math.Max(0L, ms) : long.MaxValue;
 
     internal static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
