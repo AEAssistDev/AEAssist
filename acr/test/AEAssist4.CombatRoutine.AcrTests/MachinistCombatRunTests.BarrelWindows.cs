@@ -55,6 +55,64 @@ public sealed partial class MachinistCombatRunTests
         }, timeline);
     }
 
+    // 回场后最早第 35.65 秒可插枪管，下一轮随之从第 120 秒移到第 155.65 秒。窗尾不含结束时刻。
+    [Theory]
+    [InlineData(140_000, true)]
+    [InlineData(165_000, false)]
+    [InlineData(155_650, true)]
+    [InlineData(155_651, false)]
+    [InlineData(35_650, true)]                // 回场后的第一轮就已出窗。
+    [InlineData(140_000, true, 165_000)]      // 实时允许窗比静态预告更短。
+    [InlineData(0, false, 140_000)]           // 动态禁止时不能为了保次数提前用。
+    [InlineData(50_000, true, null, 140_000)] // 第二段允许窗只够原位复唱。
+    [InlineData(50_000, false, null, 165_000)]
+    [InlineData(140_000, true, null, null, false)] // 未知终战，仍可核对已知允许窗。
+    [InlineData(165_000, false, null, null, false)]
+    [InlineData(260_000, true, null, null, false)] // 下一轮仍能开，但第 240 秒那轮会丢。
+    [InlineData(110_000, false, 165_000, null, true, 150_000)] // 两种安排的第二轮都赶得上解禁。
+    [InlineData(110_000, true, 140_000, null, true, 125_000)] // 原位复唱在禁止段内，解禁后仍有一轮。
+    [InlineData(110_000, false, 140_000, null, true, 140_000)] // 解禁恰逢关窗，两种安排都没有下一轮。
+    [InlineData(50_000, true, 140_000, null, true, 110_000)] // 禁止窗切开同一个允许窗，解禁后只够原位复唱。
+    [InlineData(50_000, false, 165_000, null, true, 110_000)]
+    public void BarrelDelayRespectsLiveBurstWindow(
+        int remainingMs, bool useNow, int? scheduledMs = null, int? secondWindowEndMs = null, bool knownEnd = true,
+        int? forbiddenUntilMs = null)
+    {
+        const long now = 100_000;
+        var windows = new List<TimelineBurstWindow>
+        {
+            new TimelineBurstWindow(0, now + (scheduledMs ?? remainingMs), TimelineBurstMode.Allowed)
+        };
+        if (secondWindowEndMs is { } endMs)
+            windows.Add(new TimelineBurstWindow(now + 119_000, now + endMs, TimelineBurstMode.Allowed));
+        if (forbiddenUntilMs is { } resume)
+            windows.Add(new TimelineBurstWindow(now + remainingMs, now + resume, TimelineBurstMode.Forbidden));
+        var schedule = new TimelineSchedule(knownEnd ? now + 210_000 : 0,
+            [new TimelineSegment(now + 6_100, now + 35_000, TimelineWindowFlags.Untargetable)], [], [], windows);
+        var state = remainingMs > 0
+            ? new TimelineBurstState(true, TimelineBurstPolicy.Allowed, remainingMs, 0, now)
+            : new TimelineBurstState(true, TimelineBurstPolicy.Forbidden, 0, long.MaxValue);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is BarrelStabilizer or Hypercharge or HeatBlast or SplitShot);
+            var frame = SingleTargetFrame(now, 2_170, states, 0);
+            frame = frame with
+            {
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = 600, EstimatedLatencyMs = 40, SafetyMarginMs = 10,
+                }
+            };
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (useNow)
+                Assert.Equal(MachinistActions.Barrel.Key, result.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        }, new MachinistLiveTimeline(schedule, state));
+    }
+
     // 28.5s 回场首拍，29.1s 解锁，免费超荷还剩 900ms。
     [Theory]
     [InlineData(1_900, false)]

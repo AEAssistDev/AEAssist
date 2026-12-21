@@ -83,22 +83,25 @@ internal static class MachinistBarrelPlanner
     private static bool KeepsFutureUses(in MachinistContext ctx, long delayMs, long minUptimeMs, long nextStop)
     {
         var now = ctx.EffectiveNowMs;
-        if (!ctx.Timeline.IsBurstAllowed(now + delayMs))
+        if (!MachinistBurstForecast.Allows(in ctx, now + delayMs))
             return false;
+        const long cycle = MachinistJobFacts.BurstRecastMs;
         var endMs = ctx.FightRemainingMs;
         if (endMs == long.MaxValue)
-            return true;
+        {
+            // 未知终战时只核对下一轮。若当前连续允许窗覆盖多轮，直接检查窗内最后一轮。
+            var windowMs = ctx.Timeline.CurrentAllowedBurstEndMs(now) - now ?? 0;
+            var lastCycle = Math.Max(1L, (windowMs - 1) / cycle);
+            return KeepsBurstWindow(in ctx, now + lastCycle * cycle, delayMs);
+        }
 
-        const long cycle = MachinistJobFacts.BurstRecastMs;
         var latest = endMs - minUptimeMs;
         if (delayMs > latest % cycle)
             return false;
 
-        // 每一轮都要能进入爆发窗。避免把原本允许的末轮推到禁用区间。
         for (long i = 1; i <= latest / cycle; i++)
         {
-            var original = now + i * cycle;
-            if (ctx.Timeline.IsBurstAllowed(original) && !ctx.Timeline.IsBurstAllowed(original + delayMs))
+            if (!KeepsBurstWindow(in ctx, now + i * cycle, delayMs))
                 return false;
         }
 
@@ -115,6 +118,11 @@ internal static class MachinistBarrelPlanner
         }
         return true;
     }
+
+    // 原位仍可能开出的枪管，顺延后必须有已知的允许窗承接。
+    private static bool KeepsBurstWindow(in MachinistContext ctx, long original, long delayMs) =>
+        MachinistBurstForecast.Allows(in ctx, original + delayMs)
+        || MachinistBurstForecast.FirstOpportunity(in ctx, original, original + delayMs - 1) is null;
 
     private static long EarliestFullMetal(in MachinistContext ctx, long stopMs)
     {
