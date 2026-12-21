@@ -207,8 +207,11 @@ internal static class DarkKnightDefense
                     continue;
                 }
 
+                var tbnPending = PendingEffectQuery.IsActionOnDebounce(
+                    frame, TheBlackestNight.Key, DefensiveDedupWindowMs, target);
                 if (level >= TheBlackestNightLevel
                     && FrameQuery.ActionReadyForExplicitTarget(frame, TheBlackestNight.Key)
+                    && !tbnPending
                     && !TankMitigationQuery.HasStatusCoveringImpact(frame, target, TheBlackestNightStatus, remaining))
                 {
                     return new(TheBlackestNight.Key, ActionTarget.ForObjectId(target));
@@ -216,6 +219,7 @@ internal static class DarkKnightDefense
 
                 if (level >= OblationLevel
                     && FrameQuery.ActionReadyForExplicitTarget(frame, Oblation.Key)
+                    && !tbnPending
                     && !PendingEffectQuery.IsActionOnDebounce(frame, Oblation.Key, DefensiveDedupWindowMs, target)
                     && !TankMitigationQuery.HasStatusCoveringImpact(frame, target, OblationStatus, remaining))
                 {
