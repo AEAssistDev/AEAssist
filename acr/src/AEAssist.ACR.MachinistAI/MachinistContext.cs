@@ -164,7 +164,10 @@ internal readonly ref struct MachinistContext
 
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public long EffectiveNowMs => TimelineNowMs + Math.Max(0L, StrategyLeadMs);
-    public bool TimelineBurstAllowed => Timeline.IsBurstAllowed(EffectiveNowMs);
+    // 排队战技按出手时刻判断能否为野火让位，当前插槽仍以宿主实时许可为准。
+    public bool TimelineBurstAllowed => StrategyLeadMs > 0
+        ? MachinistBurstForecast.Allows(in this, EffectiveNowMs)
+        : Timeline.IsBurstAllowed(TimelineNowMs);
     public long TimeToAllowedBurstMs => TimelineBurstAllowed ? 0L : Timeline.NextAllowedBurstInMs(EffectiveNowMs);
     public bool IsDotBlacklisted => HasAttack && Timeline.IsDotBlacklisted(Attack.Target.DataId);
     public long FightRemainingMs => Timeline.FightRemainingMs(EffectiveNowMs);
@@ -260,7 +263,7 @@ internal readonly ref struct MachinistContext
                     ? Math.Max(snap.InActiveBurst ? snap.RemainingMs : 0L, raidBuffRemainingMs)
                     : 0L;
                 var tlSupportAllowed = inTlSupport
-                    || (tlTimeToNext < long.MaxValue && Timeline.IsBurstAllowed(EffectiveNowMs + tlTimeToNext));
+                    || (tlTimeToNext < long.MaxValue && MachinistBurstForecast.MayOpen(in this, EffectiveNowMs + tlTimeToNext));
                 return new(
                     hasPartyCoordination,
                     hasPartyBuffer,
@@ -443,8 +446,21 @@ internal readonly ref struct MachinistContext
     public bool WildfireReady =>
         AllowWildfire && !DeferWildfire && TimelineBurstAllowed && Ready(WildfireState, MachinistActions.Wildfire, Attack.NativeTarget);
 
-    public long WildfireLeadMs =>
-        Math.Max(WildfireState?.CooldownRemainingMs ?? 0, TimeToAllowedBurstMs);
+    private static long WildfireReserveMs => (long)Math.Round(MachinistTuning.Active.WildfireHeatReserveMs);
+
+    public long WildfireLeadMs
+    {
+        get
+        {
+            var ready = Math.Max(WildfireState?.CooldownRemainingMs ?? 0, TimeToAllowedBurstMs);
+            if (ready <= 0 || ready > WildfireReserveMs)
+                return ready;
+
+            var now = TimelineNowMs;
+            return MachinistBurstForecast.FirstOpportunity(in this, now + ready, now + WildfireReserveMs) - now
+                ?? long.MaxValue;
+        }
+    }
 
     public bool WildfireSoon
     {
@@ -457,9 +473,8 @@ internal readonly ref struct MachinistContext
                 return false;
 
             var leadMs = WildfireLeadMs;
-            return leadMs > 0 && leadMs <= (long)Math.Round(MachinistTuning.Active.WildfireHeatReserveMs)
+            return leadMs > 0 && leadMs <= WildfireReserveMs
                 && leadMs + DowntimeWildfireMinMs <= TargetRemainingMs
-                && Timeline.IsBurstAllowed(TimelineNowMs + leadMs)
                 && WildfireState is
                 {
                     Availability: Availability.Available,
@@ -658,8 +673,14 @@ internal readonly ref struct MachinistContext
         get
         {
             var remainingMs = TargetRemainingMs;
-            return remainingMs >= DowntimeWildfireMinMs
-                && remainingMs < DowntimeWildfireMinMs + NextWeaveDelayMs(forWildfire: true)
+            if (remainingMs < DowntimeWildfireMinMs)
+                return false;
+
+            // 目标要撑到野火结算，允许窗只需覆盖提交帧。窗尾本身已经不能提交。
+            var delayMs = NextWeaveDelayMs(forWildfire: true);
+            var nowMs = TimelineNowMs;
+            return (remainingMs < DowntimeWildfireMinMs + delayMs
+                    || Timeline.CurrentAllowedBurstEndMs(nowMs) <= nowMs + delayMs)
                 && CanSubmitWildfire;
         }
     }
@@ -748,7 +769,7 @@ internal readonly ref struct MachinistContext
         PairWithWildfire
         && TargetRemainingMs > DowntimeWildfireMinMs + DeferredPairMs
         && (!FreeHeat || FreeHeatRemainingMs > DeferredPairMs)
-        && Timeline.IsBurstAllowed(TimelineNowMs + DeferredPairMs);
+        && MachinistBurstForecast.Allows(in this, TimelineNowMs + DeferredPairMs);
 
     public bool CanDeferForDrill =>
         CanDeferPairWindow && !Coverage.IsPack && Attack.Level >= MachinistJobFacts.EnhancedDrillLevel;

@@ -1188,6 +1188,9 @@ public sealed partial class MachinistCombatRunTests
         };
 
     private static void InMachinistRotation(Action<IRotationCallbackHost, string, string> run, TimelineSchedule? timeline = null)
+        => InMachinistRotation(run, timeline is null ? null : new MachinistLiveTimeline(timeline));
+
+    private static void InMachinistRotation(Action<IRotationCallbackHost, string, string> run, ICombatTimeline? timeline)
     {
         var world = new SimulatedCombatWorld();
         Seed(world);
@@ -1202,7 +1205,7 @@ public sealed partial class MachinistCombatRunTests
             if (timeline is not null)
             {
                 overrides.RemoveAll<ICombatTimeline>();
-                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+                overrides.AddSingleton<ICombatTimeline>(timeline);
             }
         });
 
@@ -4630,7 +4633,7 @@ public sealed partial class MachinistCombatRunTests
                         overrides.RemoveAt(i);
                 }
 
-                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+                overrides.AddSingleton<ICombatTimeline>(new MachinistLiveTimeline(timeline));
             }
         });
         try
@@ -4811,10 +4814,11 @@ public sealed partial class MachinistCombatRunTests
                 PressedKeys: NoKeys, Control: false, Shift: false, Alt: false);
     }
 
-    private sealed class StaticCombatTimeline(TimelineSchedule? current) : ICombatTimeline
+    private sealed class MachinistLiveTimeline(TimelineSchedule? current, TimelineBurstState state = default) : ICombatTimeline
     {
         public TimelineSchedule? Current => current;
         public TimelinePhaseState PhaseState => default;
+        public TimelineBurstState BurstState { get; set; } = state;
     }
 
     private sealed record BmrHooks(Func<int> SpecialModeType, Func<float> SpecialModeIn, Func<float> PredictedKnockbackIn);

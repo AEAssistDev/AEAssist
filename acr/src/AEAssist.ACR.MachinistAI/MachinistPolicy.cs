@@ -94,6 +94,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     private FrameSliceMemo<PartyMemberSnapshot, bool> _partyBufferMemo;
     private GcdForecastMemo _gcdForecastMemo;
 
+    internal ICombatTimeline? TimelineSource => timelineSource;
+
     /// <summary>重置追踪器、时间轴视图与全部单帧缓存。</summary>
     public void Reset()
     {
@@ -1032,8 +1034,8 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var waitTargetMs = ctx.TimelineNowMs + nextGcdMs - pairLeadMs;
         return nextGcdMs > pairLeadMs
             && ctx.TargetRemainingMs > DowntimeWildfireMinMs + nextGcdMs - pairLeadMs + WildfireWaitTailMarginMs
-            && ctx.Timeline.IsBurstAllowed(waitTargetMs)
-            && ctx.Timeline.IsBurstAllowed(waitTargetMs + waitTailMarginMs)
+            && MachinistBurstForecast.Allows(in ctx, waitTargetMs)
+            && MachinistBurstForecast.Allows(in ctx, waitTargetMs + waitTailMarginMs)
             && (!ctx.FreeHeat || ctx.FreeHeatRemainingMs > nextGcdMs);
     }
 
