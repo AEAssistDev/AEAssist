@@ -12,6 +12,25 @@ public sealed partial class MachinistCombatRunTests
 {
     private const int OverdriveNow = 100_000;
 
+    [Fact]
+    public void MissingOverdriveDoesNotBlockTheNextChargedShot()
+    {
+        var timeline = new TimelineSchedule(OverdriveNow + 6_200, [], [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            // 满足提前结算窗口，但宿主没有提供超档动作状态，仍须继续评估普通能力技。
+            var entries = rotation.ActionCatalog.Entries;
+            var frame = OverdriveFrame(entries, 4_500) with
+            {
+                ActionStates = BuildAvailableStates(entries, id => id is SplitShot or GaussRound,
+                    state => state.CanonicalId == GaussRound
+                        ? state with { CurrentCharges = 3, MaximumCharges = 3 } : state)
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(MachinistActions.Gauss.Key, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey);
+        }, timeline);
+    }
+
     [Theory]
     [InlineData(4_500, 6_200, 0, true)]
     [InlineData(4_500, 6_200, 300, false)]
@@ -50,6 +69,91 @@ public sealed partial class MachinistCombatRunTests
             rotation.OnUpdate(frame, 1);
             var result = rotation.Resolve(frame, ogcdKey, 1);
             Assert.Equal(use, result.Intent.ActionKey == MachinistActions.Overdrive.Key);
+        }, timeline);
+    }
+
+    [Theory]
+    [InlineData(5_500, 4_300, 6_000, 5_000, true)]
+    [InlineData(5_500, 3_000, 5_000, 5_000, true)]
+    [InlineData(5_500, 1_200, 2_000, 5_000, true)]
+    [InlineData(5_500, 0, 2_000, 5_000, false)]
+    // 目标到 +5800 才无敌，最迟 +1800 下令。下一插在 +1500，锁前或解锁后赶得上就等。
+    [InlineData(6_000, 1_501, 6_000, 5_800, false)]
+    [InlineData(6_000, 1_500, 6_000, 5_800, true)]
+    [InlineData(6_000, 1_200, 1_800, 5_800, false)]
+    [InlineData(6_000, 1_200, 1_801, 5_800, true)]
+    public void QueenOverdriveSeparatesOrderLocksFromTargetLoss(
+        int robotMs, int lockStart, int lockEnd, int targetLoss, bool use)
+    {
+        AssertOverdriveOrder(robotMs, 80_000, use,
+            new TimelineSegment(OverdriveNow + lockStart, OverdriveNow + lockEnd, TimelineWindowFlags.ActionLocked),
+            new TimelineSegment(OverdriveNow + targetLoss, OverdriveNow + 16_000, TimelineWindowFlags.Invulnerable));
+    }
+
+    [Theory]
+    // 单插时先等战技解锁再留 600ms。双插时解锁后还要给下一拍留足出手时间。
+    [InlineData(900, 1, 850, 1_200, false)]
+    [InlineData(900, 1, 850, 1_201, true)]
+    [InlineData(1_800, 2, 500, 1_100, false)]
+    [InlineData(1_800, 2, 500, 1_300, true)]
+    public void QueenOverdriveWaitsOnlyForAWeaveThatFitsAroundTheWeaponskill(
+        int gcdMs, int capacity, int lockStart, int lockEnd, bool use)
+    {
+        var timeline = new TimelineSchedule(180_000, [
+            new TimelineSegment(OverdriveNow + lockStart, OverdriveNow + lockEnd, TimelineWindowFlags.ActionLocked),
+            new TimelineSegment(OverdriveNow + 5_800, OverdriveNow + 16_000, TimelineWindowFlags.Invulnerable),
+        ], [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var frame = OverdriveFrame(rotation.ActionCatalog.Entries, 6_000, gcdMs: gcdMs);
+            frame = frame with
+            {
+                ExecutionWindow = frame.ExecutionWindow with { RemainingWeaveCapacity = capacity }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(use, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Overdrive.Key);
+        }, timeline);
+    }
+
+    [Theory]
+    [InlineData(TimelineWindowFlags.Untargetable, 8_000, true)]
+    [InlineData(TimelineWindowFlags.Invulnerable, 7_900, true)]
+    [InlineData(TimelineWindowFlags.ActionLocked, 8_000, false)]
+    public void QueenOverdriveChecksEveryLockAndOnlyMergesTargetLosses(TimelineWindowFlags last, int start, bool use)
+    {
+        // 第一段锁在下一插前已解除，第二段锁覆盖最晚下令点。只有目标持续消失才损失自然末击。
+        AssertOverdriveOrder(6_000, 80_000, use,
+            new TimelineSegment(OverdriveNow + 1_000, OverdriveNow + 1_100, TimelineWindowFlags.ActionLocked),
+            new TimelineSegment(OverdriveNow + 1_400, OverdriveNow + 2_000, TimelineWindowFlags.ActionLocked),
+            new TimelineSegment(OverdriveNow + 5_800, OverdriveNow + 8_000, TimelineWindowFlags.Untargetable),
+            new TimelineSegment(OverdriveNow + start, OverdriveNow + 16_000, last));
+    }
+
+    [Theory]
+    [InlineData(7_500, 7_499, true, false)]
+    [InlineData(7_500, 7_500, true, true)]
+    [InlineData(7_500, 7_501, true, true)]
+    [InlineData(7_500, 8_000, true, true)]
+    [InlineData(7_500, 9_501, true, true)]
+    [InlineData(6_000, 8_000, true, true)]
+    [InlineData(5_999, 8_000, true, false)]
+    [InlineData(7_500, 8_000, false, false)]
+    public void QueenOverdriveRequiresReturnBeforeFightEndToPreserveNaturalFinish(
+        int fightMs, int returnMs, bool targetLost, bool use)
+    {
+        var flags = targetLost ? TimelineWindowFlags.Untargetable : TimelineWindowFlags.ActionLocked;
+        AssertOverdriveOrder(5_500, fightMs, use,
+            new TimelineSegment(OverdriveNow + 4_300, OverdriveNow + returnMs, flags));
+    }
+
+    private static void AssertOverdriveOrder(int robotMs, int fightMs, bool use, params TimelineSegment[] windows)
+    {
+        var timeline = new TimelineSchedule(OverdriveNow + fightMs, windows, [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var frame = OverdriveFrame(rotation.ActionCatalog.Entries, robotMs);
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(use, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Overdrive.Key);
         }, timeline);
     }
 
@@ -199,10 +303,11 @@ public sealed partial class MachinistCombatRunTests
         Assert.Equal(use ? 1 : 0, trace.Count(x => x.Id == QueenOverdrive));
     }
 
-    private static CombatFrame OverdriveFrame(IReadOnlyList<ActionCatalogEntry> entries, int robotMs, int latencyMs = 0)
+    private static CombatFrame OverdriveFrame(
+        IReadOnlyList<ActionCatalogEntry> entries, int robotMs, int latencyMs = 0, int gcdMs = 900)
     {
         var states = BuildAvailableStates(entries, id => id is RookOverdrive or SplitShot or Hypercharge or HeatBlast);
-        var frame = SingleTargetFrame(OverdriveNow, 900, states, HeatCost);
+        var frame = SingleTargetFrame(OverdriveNow, gcdMs, states, HeatCost);
         return frame with
         {
             JobGauge = ActiveQueen(robotMs),

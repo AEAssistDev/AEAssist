@@ -104,7 +104,7 @@ internal static class MachinistOgcdRules
 
     private static ResolverResult QueenOverdriveRule(in MachinistContext ctx) =>
         MachinistOverdrive.ShouldUse(in ctx)
-            ? IntentBuild.Ogcd(MachinistActions.Overdrive.Key, target: ActionTarget.ForObjectId(ctx.Attack.Target.ObjectId))
+            ? IntentBuild.Ogcd(MachinistOverdrive.Key, target: ActionTarget.ForObjectId(ctx.Attack.Target.ObjectId))
             : ResolverResult.NoDecision;
 
     private static bool CanUseBarrel(in MachinistContext ctx) =>

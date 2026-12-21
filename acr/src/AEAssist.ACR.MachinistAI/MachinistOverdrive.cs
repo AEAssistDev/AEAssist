@@ -7,6 +7,9 @@ namespace AEAssist.ACR.MachinistAI;
 /// <summary>按人偶已运行时间和目标在场窗口评估自然收尾与提前结算。</summary>
 internal static class MachinistOverdrive
 {
+    // 旧版宿主的职业库没有超档字段。仅通过共享动作目录查询，避免加载规则时中断整条能力技链。
+    internal static readonly ActionCatalogKey Key = new("queen-overdrive");
+
     // 从召唤确认计时的首击、打桩枪和王室对撞机估值，包含普通寻敌与动作调度余量。
     internal const long FirstHitMs = 6_000;
     internal const long PileBunkerMs = MachinistJobFacts.QueenDurationMs + 2_000;
@@ -26,9 +29,15 @@ internal static class MachinistOverdrive
             || !ctx.Burst || ctx.Frame.Encounter.InCombat != true || ctx.Frame.ExecutionWindow.RemainingWeaveCapacity < 1)
             return false;
 
-        // 只认终战或全场停手。当前目标单独退场、玩家被锁、回场后仍可能打出自然收尾时不截断人偶。
+        // 玩家受限时不能下令，人偶仍能输出。没有时间轴事实时沿用外部停手预告。
+        var now = ctx.EffectiveNowMs;
+        if (ctx.Timeline.IsDowntimeAt(now))
+            return false;
+        var targetLossMs = ctx.Timeline.HasFacts
+            ? ctx.Timeline.NextUntargetableStartMs(now) - now ?? long.MaxValue
+            : ctx.NextDowntimeInMs;
         var fightMs = ctx.FightRemainingMs;
-        var stopMs = Math.Min(fightMs, ctx.NextDowntimeInMs);
+        var stopMs = Math.Min(fightMs, targetLossMs);
         var finishMs = ForcedFinishMs + ctx.TimingMarginMs;
         if (stopMs < finishMs || fightMs < finishMs + DamageDelayMs || ctx.TargetDespawnRemainingMs < stopMs
             || stopMs >= robotMs + FinisherGapMs)
@@ -41,13 +50,13 @@ internal static class MachinistOverdrive
             return false;
 
         // 下一插仍赶得上就多留一拳。不要把超档插到野火和配对超荷之间。
-        var window = ctx.Frame.ExecutionWindow;
-        var nextWeaveMs = (window.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs)
-            + (ctx.HasSecondWeave ? 0 : ctx.OgcdNextGcdMs);
-        if (robotMs > nextWeaveMs && stopMs >= nextWeaveMs + finishMs && fightMs >= nextWeaveMs + finishMs + DamageDelayMs)
+        var latestOrderMs = Math.Min(stopMs, fightMs - DamageDelayMs) - finishMs;
+        if (CanWaitForNextWeave(in ctx, Math.Min(latestOrderMs, robotMs - 1L)))
             return false;
 
-        var action = MachinistActions.Overdrive;
+        if (!MachinistActions.Catalog.TryGetEntry(Key, out var action))
+            return false;
+
         var state = FrameQuery.Action(ctx.Frame, action.Key);
         return state is { ResolvedId: MachinistJobFacts.QueenOverdrive }
             && MachinistPolicy.Ready(state, action, ctx.Attack.NativeTarget)
@@ -57,14 +66,44 @@ internal static class MachinistOverdrive
             && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, action.Key, MachinistJobFacts.OverdriveRecastMs);
     }
 
+    private static bool CanWaitForNextWeave(in MachinistContext ctx, long latestOrderMs)
+    {
+        var lockMs = ctx.Frame.ExecutionWindow.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs;
+        var gcdMs = ctx.OgcdNextGcdMs;
+        var doubleWeave = ctx.HasSecondWeave;
+        if (lockMs + (doubleWeave ? 0 : gcdMs) > latestOrderMs)
+            return false;
+        if (!ctx.Timeline.HasFacts)
+            return true;
+
+        // 同拍第二插遇到行动锁，解锁后仍要能放下超档的动作锁，不能挤掉下一拍战技。
+        if (doubleWeave)
+        {
+            var secondMs = ctx.DowntimeEndInMs(lockMs) ?? lockMs;
+            if (secondMs <= latestOrderMs && secondMs + lockMs + ctx.TimingMarginMs < gcdMs)
+                return true;
+        }
+
+        // 跨拍先等战技实际可用，再从其动作锁结束处查连续停手，沿用当前阶段的时钟。
+        var nextGcdMs = ctx.DowntimeEndInMs(gcdMs) ?? gcdMs;
+        if (nextGcdMs > latestOrderMs - lockMs)
+            return false;
+        var nextWeaveMs = nextGcdMs + lockMs;
+        return (ctx.DowntimeEndInMs(nextWeaveMs) ?? nextWeaveMs) <= latestOrderMs;
+    }
+
     private static bool MissesNaturalFinish(in MachinistContext ctx, long stopMs, long robotMs)
     {
         var returnMs = ctx.DowntimeEndInMs(stopMs, targetOnly: true);
-        if (returnMs is not { } restart || restart < robotMs + (LastHitMs - MachinistJobFacts.QueenDurationMs) + ctx.TimingMarginMs)
+        if (returnMs is not { } restart)
+            return false;
+        if (restart >= ctx.FightRemainingMs)
+            return true;
+        if (restart < robotMs + (LastHitMs - MachinistJobFacts.QueenDurationMs) + ctx.TimingMarginMs)
             return false;
 
         // 超档会把下一次召唤锁住 15 秒。若回场更早，按停手前与回场后最多可用的回电战技核对余量。
-        if (restart >= MachinistJobFacts.OverdriveRecastMs || restart >= ctx.FightRemainingMs)
+        if (restart >= MachinistJobFacts.OverdriveRecastMs)
             return true;
         var gcd = ctx.Frame.ExecutionWindow.GcdDurationMs is > MachinistJobFacts.BlazingGcdMs and var measured
             ? measured : MachinistJobFacts.BaseGcdMs;
