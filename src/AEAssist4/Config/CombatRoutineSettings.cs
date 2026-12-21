@@ -8,6 +8,8 @@ public sealed class CombatRoutineSettings
 {
     internal const int DefaultSecondWindHpThresholdPercent = 30;
     internal const int MaximumSecondWindHpThresholdPercent = 90;
+    internal const int DefaultBloodbathHpThresholdPercent = 50;
+    internal const int MaximumBloodbathHpThresholdPercent = 90;
     internal const int DefaultLucidDreamingMpThresholdPercent = 80;
     internal const int MaximumLucidDreamingMpThresholdPercent = 100;
     internal const int DefaultCastSettleHoldMs = 500;
@@ -71,6 +73,8 @@ public sealed class CombatRoutineSettings
     public CombatDutyMode DutyMode { get; set; } = CombatDutyMode.Auto;
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }
+    // 未设置时使用宿主默认值，0 表示关闭自动浴血。
+    public int? BloodbathHpThresholdPercent { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动醒梦。
     public int? LucidDreamingMpThresholdPercent { get; set; }
     // 自动复活与读条许可由框架统一使用。
@@ -137,6 +141,8 @@ public sealed class CombatRoutineSettings
 
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
+    internal int EffectiveBloodbathHpThresholdPercent => Math.Clamp(
+        BloodbathHpThresholdPercent ?? DefaultBloodbathHpThresholdPercent, 0, MaximumBloodbathHpThresholdPercent);
     internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(
         LucidDreamingMpThresholdPercent ?? DefaultLucidDreamingMpThresholdPercent, 0, MaximumLucidDreamingMpThresholdPercent);
     internal int EffectiveCastSettleHoldMs => Math.Clamp(

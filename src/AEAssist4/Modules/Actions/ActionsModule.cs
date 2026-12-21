@@ -329,6 +329,17 @@ internal sealed class ActionsModule : IModule
         }
         UiTooltip.ForLast(App.Loc("actions.second_wind_hp_hint")); // 内丹血量阈值说明
 
+        var bloodbathThreshold = settings.EffectiveBloodbathHpThresholdPercent;
+        using (UiLayout.WithItemWidth(ControlWidth))
+        {
+            if (UiInput.SliderInt(App.Loc("actions.bloodbath_hp"), ref bloodbathThreshold, 0, CombatRoutineSettings.MaximumBloodbathHpThresholdPercent)) // 浴血血量阈值（%）
+            {
+                settings.BloodbathHpThresholdPercent = Math.Clamp(bloodbathThreshold, 0, CombatRoutineSettings.MaximumBloodbathHpThresholdPercent);
+                _changed = true;
+            }
+        }
+        UiTooltip.ForLast(App.Loc("actions.bloodbath_hp_hint")); // 战斗中血量不高于此比例且存在可攻击敌人时自动使用浴血（0 关闭）。
+
         var mpThreshold = settings.EffectiveLucidDreamingMpThresholdPercent;
         using (UiLayout.WithItemWidth(ControlWidth))
         {

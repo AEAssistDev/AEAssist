@@ -140,6 +140,8 @@
   "actions.bmr_val_unknown": "未知",
   "actions.second_wind_hp": "内丹血量阈值（%）",
   "actions.second_wind_hp_hint": "战斗中血量不高于此比例时自动使用内丹（0 关闭）。",
+  "actions.bloodbath_hp": "浴血血量阈值（%）",
+  "actions.bloodbath_hp_hint": "战斗中血量不高于此比例且存在可攻击敌人时自动使用浴血（0 关闭）。",
   "actions.lucid_dreaming_mp": "醒梦 MP 阈值（%）",
   "actions.lucid_dreaming_mp_hint": "战斗中 MP 不高于此比例时自动使用醒梦（0 关闭）。",
   "actions.auto_raise": "自动复活",

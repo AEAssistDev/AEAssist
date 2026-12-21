@@ -993,8 +993,8 @@ public sealed class AcrCommonTests
     {
         WithLoadedPackage($"{job}AI", null, (_, rotation) =>
         {
-            // 只让内丹和醒梦就绪，避免更高优先级的输出或自保技能遮住重复出招。
-            var recovery = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 7541 or 7562).ToArray();
+            // 只让内丹、浴血和醒梦就绪，避免更高优先级的输出或自保技能遮住重复出招。
+            var recovery = rotation.ActionCatalog.Entries.Where(e => e.CanonicalId is 7541 or 7542 or 7562).ToArray();
             var frame = BaseFrame() with
             {
                 Player = BasePlayer(job, level, false) with { CurrentHp = 40_000, CurrentMp = 6_000, CurrentTargetObjectId = TargetId },

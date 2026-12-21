@@ -12,6 +12,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     DutyActionSettings? dutyActions = null, IMemApiDuty? duty = null)
 {
     private const uint SecondWindId = 7541;
+    private const uint BloodbathId = 7542;
+    private const uint BloodbathStatusId = 84;
     private const uint LucidDreamingId = 7562;
     private const uint LucidDreamingStatusId = 1204;
     private const uint EsunaId = 7568;
@@ -29,6 +31,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private const long EsunaEffectGraceMs = 1_000;
     private const long RetryDelayMs = 250;
     private static readonly ActionCatalogKey SecondWindKey = new("host.action.second-wind");
+    private static readonly ActionCatalogKey BloodbathKey = new("host.action.bloodbath");
     private static readonly ActionCatalogKey LucidDreamingKey = new("host.action.lucid-dreaming");
     private static readonly ActionCatalogKey EsunaKey = new("host.action.esuna");
     private static readonly ActionCatalogKey PelotonKey = new("host.action.peloton");
@@ -39,6 +42,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private readonly FrameworkRaiseDecision _raise = new(settings, actions, dutyActions, duty);
     private readonly FrameworkInterruptDecision _interrupt = new(settings, actions);
     private long _secondWindRetryAtMs = long.MinValue;
+    private long _bloodbathRetryAtMs = long.MinValue;
     private long _lucidDreamingRetryAtMs = long.MinValue;
     private long _esunaRetryAtMs = long.MinValue;
     private long _pelotonRetryAtMs = long.MinValue;
@@ -47,7 +51,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     private long _trueNorthRetryAtMs = long.MinValue;
 
     public static bool OwnsKey(ActionCatalogKey key) =>
-        key == SecondWindKey || key == LucidDreamingKey || key == EsunaKey || key == PelotonKey || IsTankStance(key)
+        key == SecondWindKey || key == BloodbathKey || key == LucidDreamingKey || key == EsunaKey || key == PelotonKey || IsTankStance(key)
         || key == ArmsLengthKey || key == SurecastKey || key == TrueNorthKey
         || FrameworkRaiseDecision.OwnsKey(key) || FrameworkInterruptDecision.OwnsKey(key);
 
@@ -62,6 +66,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     {
         if (key == SecondWindKey)
             _secondWindRetryAtMs = nowMs + RetryDelayMs;
+        else if (key == BloodbathKey)
+            _bloodbathRetryAtMs = nowMs + RetryDelayMs;
         else if (key == LucidDreamingKey)
             _lucidDreamingRetryAtMs = nowMs + RetryDelayMs;
         else if (key == EsunaKey)
@@ -83,6 +89,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     public void Reset()
     {
         _secondWindRetryAtMs = long.MinValue;
+        _bloodbathRetryAtMs = long.MinValue;
         _lucidDreamingRetryAtMs = long.MinValue;
         _esunaRetryAtMs = long.MinValue;
         _pelotonRetryAtMs = long.MinValue;
@@ -103,7 +110,8 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
         {
             var immediate = SelectAntiKnockback(frame, knockbackAtMs, hasSubmittedAction)
                 ?? (suppressInterrupt ? null : _interrupt.Select(frame))
-                ?? (urgentOnly ? null : SelectSecondWind(frame));
+                ?? (urgentOnly ? null : SelectSecondWind(frame))
+                ?? (urgentOnly ? null : SelectBloodbath(frame));
             if (immediate is not null)
                 return immediate;
         }
@@ -117,7 +125,7 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
     }
 
     public FrameworkActionChoice? SelectDeferredUtility(in CombatFrame frame, bool canUseOgcd)
-        => !canUseOgcd ? null : SelectSecondWind(frame) ?? SelectLucidDreaming(frame) ?? SelectPeloton(frame);
+        => !canUseOgcd ? null : SelectSecondWind(frame) ?? SelectBloodbath(frame) ?? SelectLucidDreaming(frame) ?? SelectPeloton(frame);
 
     public FrameworkActionChoice? SelectTrueNorth(in CombatFrame frame, byte desiredPositional,
         Func<uint, bool>? hasSubmittedAction = null)
@@ -229,6 +237,32 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             return null;
 
         return SelfAbility(SecondWindKey, SecondWindId);
+    }
+
+    private FrameworkActionChoice? SelectBloodbath(in CombatFrame frame)
+    {
+        var threshold = settings.EffectiveBloodbathHpThresholdPercent;
+        if (threshold == 0 || frame.Header.SampledAtMs < _bloodbathRetryAtMs || frame.Encounter.IsPvp != false
+            || frame.Player is not { Role: JobRole.MeleeDps, InCombat: true,
+                IsDead: not true, CurrentHp: > 0 and var hp, MaxHp: > 0 and var maxHp }
+            || hp * 100L > maxHp * (long)threshold
+            || FrameQuery.Status(frame, frame.Player.ObjectId, BloodbathStatusId) is { RemainingMs: null or > 0 }
+            || !HasTargetableHostile(in frame)
+            || !CanUse(BloodbathId))
+            return null;
+
+        return SelfAbility(BloodbathKey, BloodbathId);
+    }
+
+    private static bool HasTargetableHostile(in CombatFrame frame)
+    {
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.IsHostile == true && entity.IsDead != true && entity.IsTargetable != false)
+                return true;
+        }
+
+        return false;
     }
 
     private FrameworkActionChoice? SelectLucidDreaming(in CombatFrame frame)

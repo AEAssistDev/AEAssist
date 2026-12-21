@@ -332,14 +332,6 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        // 1. 浴血需要附近有可攻击的敌人。
-        if (frame.AutoMitigationEnabled && FrameQuery.HpPercent(frame.Player) is <= 65
-            && level >= BloodbathLevel && Ready(frame, Bloodbath) && HasNearbyHostile(frame))
-        {
-            matchedRuleId = "rpr.ogcd.bloodbath";
-            return SelfOgcd(Bloodbath);
-        }
-
         if (!TryAttackTarget(frame, aimedAt, out var target, out var native))
         {
             matchedRuleId = null;
@@ -529,14 +521,6 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
         }
 
         return false;
-    }
-
-    private static bool HasNearbyHostile(ICombatFrame frame)
-    {
-        if (frame.Player.PositionYalms is not { } origin)
-            return false;
-
-        return TargetQuery.CountHostileInCircle(frame.Entities.Span, origin, CircleRadius) > 0;
     }
 
     internal static long GcdDuration(ICombatFrame frame) =>

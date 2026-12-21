@@ -24,6 +24,8 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class FrameworkActionTests
 {
     private const uint SecondWind = 7541;
+    private const uint Bloodbath = 7542;
+    private const uint BloodbathStatus = 84;
     private const uint LucidDreaming = 7562;
     private const uint Peloton = 7557;
     private const uint PelotonStatus = 1199;
@@ -187,6 +189,77 @@ public sealed class FrameworkActionTests
             Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
             Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
         }
+    }
+
+    [Theory]
+    [InlineData(JobRole.MeleeDps, 500u, null, true, false, 100, true, false, false, false, true, true)]
+    [InlineData(JobRole.MeleeDps, 500u, 50, true, false, 100, true, false, false, false, true, true)]
+    [InlineData(JobRole.MeleeDps, 501u, 50, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 0, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.RangedDps, 100u, 50, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.Tank, 100u, 50, true, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, false, false, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, true, 100, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 11, true, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, false, false, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, true, false, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, false, true, false, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, false, false, true, true, false)]
+    [InlineData(JobRole.MeleeDps, 100u, 50, true, false, 100, true, false, false, false, false, false)]
+    public void SchedulesBloodbathFromTheFrameworkWithoutARotation(
+        JobRole role, uint hp, int? threshold, bool inCombat, bool pvp, byte syncedLevel,
+        bool enabled, bool paused, bool cooldown, bool statusActive, bool hasHostile, bool expected)
+    {
+        var world = new SimulatedCombatWorld();
+        var job = role switch { JobRole.MeleeDps => JobId.Monk, JobRole.Tank => JobId.Warrior, _ => JobId.Bard };
+        world.SetPlayer(world.Player with { Job = job, Role = role, Level = 100, CurrentHp = hp, MaxHp = 1_000 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        List<SimEntity> entities = [new(player, "Player")];
+        if (hasHostile)
+        {
+            entities.Add(new(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 1f, 0f,
+                null, false, null, null, true, true, false, true, 100_000, 100_000, null, null, null), "Boss"));
+        }
+        world.SetEntities([.. entities]);
+        world.SetCurrentTarget(hasHostile ? 50UL : null);
+        world.SetEncounter(world.Encounter with { InCombat = inCombat, IsPvp = pvp, IsLevelSynced = true, SyncedLevel = syncedLevel });
+        world.DeclareRange([SimulatedActionSpec.Ogcd(Bloodbath, recastMs: 90_000, rangeYalms: 0) with { Level = 12 }]);
+        if (cooldown)
+            world.PutOnRecast(Bloodbath, 0);
+        if (statusActive)
+            world.SetStatuses([new(world.Player.ObjectId, BloodbathStatus, world.Player.ObjectId, 20_000, 1)]);
+
+        var attempts = Run(world, new() { IsEnabled = enabled, BloodbathHpThresholdPercent = threshold, SecondWindHpThresholdPercent = 0 }, paused);
+        Assert.Equal(expected ? 1 : 0, world.ActionRequests);
+        if (expected)
+        {
+            var attempt = Assert.Single(attempts);
+            Assert.Equal(Bloodbath, attempt.ActualId);
+            Assert.Equal("host.action.bloodbath", attempt.ActionKey.Value);
+            Assert.Equal(world.Player.ObjectId, attempt.TargetObjectId);
+            Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
+        }
+    }
+
+    [Fact]
+    public void FrameworkPrefersSecondWindOverBloodbathWhenBothQualify()
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(world.Player with { Job = JobId.Samurai, Role = JobRole.MeleeDps, Level = 100, CurrentHp = 250, MaxHp = 1_000 });
+        Assert.True(world.TryReadLiveEntity(world.Player.ObjectId, out var player));
+        var enemy = new SimEntity(new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 1f, 0f,
+            null, false, null, null, true, true, false, true, 100_000, 100_000, null, null, null), "Boss");
+        world.SetEntities([new(player, "Player"), enemy]);
+        world.SetCurrentTarget(50UL);
+        world.SetEncounter(world.Encounter with { InCombat = true, IsPvp = false, IsLevelSynced = true, SyncedLevel = 100 });
+        world.DeclareRange([
+            SimulatedActionSpec.Ogcd(SecondWind, recastMs: 120_000, rangeYalms: 0) with { Level = 8 },
+            SimulatedActionSpec.Ogcd(Bloodbath, recastMs: 90_000, rangeYalms: 0) with { Level = 12 }
+        ]);
+
+        var attempts = Run(world, new() { IsEnabled = true }, frameCount: 1);
+        var attempt = Assert.Single(attempts);
+        Assert.Equal(SecondWind, attempt.ActualId);
     }
 
     [Theory]
