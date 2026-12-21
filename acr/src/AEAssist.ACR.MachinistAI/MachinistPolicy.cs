@@ -526,6 +526,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (!drillReady || holdDrillForDungeon)
             return null;
 
+        // 已交野火时，允许可顺延的钻头给配对超荷所需的连击让位。满层和整备仍受保护。
+        if (!reassembled && !protectedDrillCapMs.HasValue && ctx.NeedsComboForWildfirePair)
+            return null;
+
         if (!reassembled && attack.Level >= MachinistJobFacts.EnhancedDrillLevel
             && CanPairLastDrillWithReassemble(in ctx, atMs, drillState))
             return null;
@@ -545,9 +549,13 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             var capRemainingMs = drillState.Value.CurrentCharges == 0
                 ? nextDrillMs + MachinistJobFacts.DrillRecastMs
                 : nextDrillMs;
+            // 钻头本身不产热。只用已有热量或能撑到配对插槽的免费超荷，避免递归预测下一发战技。
+            var canPairAfterDrill = ctx.CanPrepareWildfire
+                && (ctx.Gauge.Heat >= MachinistJobFacts.HeatCost
+                    || ctx.FreeHeatRemainingMs > ctx.NextWeaveDelayMs(forWildfire: false));
             // 满层比团辅早一整拍以上时先用一层。能配对野火时，还要为整段过热留出余量。
             var reserveMs = Math.Max(
-                ctx.CanPrepareWildfire ? HeatSequenceMs + ctx.TimingMarginMs : DrillNearCapMs,
+                canPairAfterDrill ? HeatSequenceMs + ctx.TimingMarginMs : DrillNearCapMs,
                 support.TimeToNextSupportMs - ctx.NormalGcdMs);
             if (capRemainingMs > atMs + reserveMs)
                 return null;

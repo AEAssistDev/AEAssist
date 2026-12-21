@@ -124,6 +124,89 @@ public sealed partial class MachinistCombatRunTests
         }
     }
 
+    // 野火只剩晚插，免费超荷需覆盖下一发战技的锁。钻头不产热，连击却能把 45 热补到 50。
+    [Theory]
+    [InlineData(20, 0, false, false)]
+    [InlineData(20, 200, false, false)]
+    [InlineData(20, 600, false, false)]
+    [InlineData(20, 601, true, true)]
+    [InlineData(20, 608, false, false, 16)]
+    [InlineData(20, 609, true, true, 16)]
+    [InlineData(20, 2_000, true, true)]
+    [InlineData(45, 200, true, false)]
+    [InlineData(50, 0, false, true)]
+    [InlineData(20, 200, false, true, 0, 4_000)]
+    [InlineData(20, 200, false, false, 0, 4_001)]
+    [InlineData(45, 200, true, false, 0, 6_000, true)]
+    [InlineData(45, 608, true, false, 16, 6_000, true)]
+    [InlineData(45, 609, true, true, 16, 6_000, true)]
+    [InlineData(50, 200, true, true, 16, 6_000, true)]
+    public void DrillReservesOverheatTimeOnlyWhenThePairCanAffordHypercharge(
+        byte heat, int freeAfterGcdMs, bool wildfire, bool drill, int sampleMs = 0, int capAfterGcdMs = 6_000,
+        bool confirmWildfire = false)
+    {
+        InMachinistRotation((rotation, gcdKey, ogcdKey) =>
+        {
+            CombatFrame At(int remainingMs, bool confirmed = false)
+            {
+                var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                    id => id is Drill or SplitShot or BarrelStabilizer or Wildfire or Hypercharge or HeatBlast,
+                    state => state.CanonicalId switch
+                    {
+                        Wildfire when confirmed => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 119_200 + remainingMs },
+                        Drill => state with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = remainingMs + capAfterGcdMs },
+                        BarrelStabilizer => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = remainingMs + 700 },
+                        _ => state,
+                    });
+                var frame = SingleTargetFrame(120_000 - remainingMs, remainingMs, states, heat);
+                var player = frame.Player.ObjectId;
+                return frame with
+                {
+                    Party = BuildMachinistBardParty(),
+                    ExecutionHistory = confirmed
+                        ? new ExecutionHistory(new[] { Confirmed(1, MachinistActions.Wildfire, DummyId, 119_200) })
+                        : default,
+                    Statuses = freeAfterGcdMs == 0 ? default
+                        : new[] { new StatusSnapshot(player, Hypercharged, player, remainingMs + freeAfterGcdMs, 0) },
+                    ExecutionWindow = frame.ExecutionWindow with { WeaveLockBudgetMs = 600 },
+                };
+            }
+
+            var weave = At(896);
+            if (sampleMs > 0)
+                rotation.OnUpdate(At(896 + sampleMs), 1);
+            rotation.OnUpdate(weave, 1);
+            var ogcd = rotation.Resolve(weave, ogcdKey, 1);
+            if (wildfire)
+                Assert.Equal(MachinistActions.Wildfire.Key, ogcd.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, ogcd.Outcome);
+
+            var queued = At(400, confirmWildfire);
+            if (sampleMs > 0)
+                rotation.OnUpdate(At(400 + sampleMs, confirmWildfire), 1);
+            rotation.OnUpdate(queued, 1);
+            var gcd = rotation.Resolve(queued, gcdKey, 1);
+            Assert.Equal(drill ? MachinistActions.Drill.Key : MachinistActions.Split.Key, gcd.Intent.ActionKey);
+
+            if (confirmWildfire && !drill)
+            {
+                // 野火确认后仍须兑现前瞻依赖的连击产热，免费超荷失效后消耗刚补足的 50 热。
+                var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is SplitShot or Hypercharge or HeatBlast);
+                var after = SingleTargetFrame(120_608, 1_892, states, 50) with
+                {
+                    ExecutionHistory = new ExecutionHistory(new[]
+                    {
+                        Confirmed(1, MachinistActions.Wildfire, DummyId, 119_200),
+                        Confirmed(2, MachinistActions.Split, DummyId, 120_000),
+                    }),
+                };
+                rotation.OnUpdate(after, 1);
+                Assert.Equal(MachinistActions.Hypercharge.Key, rotation.Resolve(after, ogcdKey, 1).Intent.ActionKey);
+            }
+        });
+    }
+
     // 团辅在能力技插槽后、飞锯实际出手前开启。整备已满，无需拖到下一件工具。
     [Theory]
     [InlineData(1_100, true)]

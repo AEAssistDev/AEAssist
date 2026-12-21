@@ -519,6 +519,14 @@ internal readonly ref struct MachinistContext
         && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2 || Frame.ExecutionWindow.SecondHalfOpen)
         && HasHeatForWildfirePair;
 
+    // 野火确认会改变团辅窗判断。若配对还缺一发连击的热量，仍须留出这一拍。
+    public bool NeedsComboForWildfirePair =>
+        HasGauge && Gauge.Heat < MachinistJobFacts.HeatCost
+        && Gauge.Heat + MachinistJobFacts.ComboHeat >= MachinistJobFacts.HeatCost
+        && Burst && !SaveDyingTrash && !IsOverheated && WildfirePairReady && !HyperchargePending
+        && FreeHeatRemainingMs <= NextWeaveDelayMs(forWildfire: false, afterGcd: true)
+        && FillerReady;
+
     // 只在实际安排野火时预测下一发战技。钻头前瞻本身会查询 CanPrepareWildfire。
     private bool HasHeatForWildfirePair
     {
