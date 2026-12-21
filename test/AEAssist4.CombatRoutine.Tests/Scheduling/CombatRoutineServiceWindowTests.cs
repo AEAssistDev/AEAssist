@@ -560,7 +560,7 @@ public sealed class CombatRoutineServiceWindowTests
         var config = new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoAntiKnockback = true }
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoAntiKnockback = true, DisableAutoAntiKnockbackInHighEndDuty = false }
         };
         var timelineService = new CombatTimelineService();
         if (timelinePhase is { } phase)
