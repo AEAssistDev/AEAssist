@@ -642,14 +642,13 @@
 
 ## 战士（ai.war）
 
-- 减伤条目 42，爆发窗口 19
+- 减伤条目 40，爆发窗口 19
 
 | 时间 | 减伤 | 提前量 | 触发机制 |
 |---|---|---|---|
 | 0:04 | mit.ally.nascent_flash | 2.0s | 攻击 |
 | 0:59 | mit.party.reprisal | 3.0s | 穿天 |
 | 0:59 | mit.self.vengeance | 3.0s | 圣盾猛击 |
-| 1:15 | mit.self.holmgang | 2.0s | 攻击 |
 | 1:17 | mit.self.rampart | 3.0s | 天踵 |
 | 1:17 | mit.self.bloodwhetting | 2.0s | 天踵 |
 | 1:52 | mit.party.shake_it_off | 3.0s | 神圣裂斩 |
@@ -669,7 +668,6 @@
 | 8:05 | mit.self.bloodwhetting | 2.0s | 攻击 |
 | 8:31 | mit.self.rampart | 3.0s | 螺旋枪 |
 | 8:45 | mit.party.reprisal | 3.0s | 古代爆震 |
-| 9:05 | mit.self.holmgang | 2.0s | 阿斯卡隆之威 |
 | 9:51 | mit.self.bloodwhetting | 2.0s | 龙眼之邪 |
 | 9:53 | mit.party.reprisal | 3.0s | 天火 |
 | 10:21 | mit.ally.nascent_flash | 2.0s | 攻击 |
@@ -695,14 +693,13 @@
 
 ## 骑士（ai.pld）
 
-- 减伤条目 66，爆发窗口 19
+- 减伤条目 64，爆发窗口 19
 
 | 时间 | 减伤 | 提前量 | 触发机制 |
 |---|---|---|---|
 | 0:04 | mit.self.bulwark | 3.0s | 攻击 |
 | 0:15 | mit.self.sheltron | 3.0s | 阿斯卡隆之威 |
 | 0:59 | mit.party.reprisal | 3.0s | 穿天 |
-| 0:59 | mit.self.hallowed_ground | 3.0s | 圣盾猛击 |
 | 0:59 | mit.party.divine_veil | 3.0s | 邪龙魔炎 |
 | 1:05 | mit.party.passage_of_arms | 3.0s | 古代爆震 |
 | 1:15 | mit.ally.intervention | 3.0s | 攻击 |
@@ -737,7 +734,6 @@
 | 8:56 | mit.ally.intervention | 3.0s | 攻击 |
 | 8:58 | mit.self.bulwark | 3.0s | 天踵 |
 | 8:58 | mit.self.rampart | 3.0s | 天踵 |
-| 9:05 | mit.self.hallowed_ground | 3.0s | 阿斯卡隆之威 |
 | 9:05 | mit.self.sheltron | 3.0s | 阿斯卡隆之威 |
 | 9:38 | mit.party.passage_of_arms | 3.0s | 百雷 |
 | 9:51 | mit.self.sheltron | 3.0s | 龙眼之邪 |

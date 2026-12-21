@@ -51,9 +51,6 @@ public sealed class P01_P1Script : ITimelineJobScript
             .UseCommand("mit.self.heart_of_corundum")
             .Confirm("heart-of-stone", timeoutMs: 4000, phaseBound: true);
 
-        plan.OnMechanic("p1", "p1_25541_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
-            .Note("P1 阿斯卡隆之威 #2（天踵后顺劈开超火流星）", "P1 Ascalon's Might (Physical Tankbuster / High) - Superbolide (invuln) [tank swap, 3 hits]")
-            .UseCommand("mit.self.superbolide");
 
         plan.OnMechanic("p1", "p1_25554_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P1 邪龙目光（圣杖期间死刑交铁壁）", "P1 the Dragon's Glory (Magical Tankbuster / Low) - Rampart (20% personal mitigation)")
