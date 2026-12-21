@@ -198,7 +198,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             onLineOfSightBlocked: _observeLineOfSightBlocked,
             timelineContext: ReadTimelineMitigationContext,
             isServerActionEffectAvailable: () => IsServerActionEffectAvailable,
-            onActionCommitted: _onActionCommitted);
+            onActionCommitted: _onActionCommitted)
+        {
+            ActionEffectTargetSource = _eventCapture as IActionEffectTargetSource
+        };
         _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
         _runFrameHandler = RunFrameFromPublisher;
         _aoeRecorder = aoeRecorder;
