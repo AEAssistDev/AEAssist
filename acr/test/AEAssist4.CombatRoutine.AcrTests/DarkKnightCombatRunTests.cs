@@ -536,6 +536,35 @@ public sealed class DarkKnightCombatRunTests
     }
 
     [Fact]
+    public void AoeDisabledStillUsesSaltedEarthAtFiveYalms()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(4f, 0, 0), 100_000).Snapshot with
+            {
+                InCombat = true
+            };
+            var saltedEarth = DrkActions.SaltedEarth;
+            var frame = BuildFrame(catalog, hp: 100, mp: 6_000, inCombat: true, enemies: [enemy]) with
+            {
+                AoeDisabled = true,
+                CurrentTarget = new(Enemy),
+                ActionStates = BuildActionStates(catalog, entry => entry.CanonicalId == saltedEarth.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false))
+            };
+
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, result.Outcome);
+            Assert.Equal(saltedEarth.Key, result.Intent.ActionKey);
+            return true;
+        });
+    }
+
+    [Fact]
     public void OutsideMeleeUsesUnmendAndHoldsMeleeActions()
     {
         var world = World(distance: 12);

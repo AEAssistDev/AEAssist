@@ -173,7 +173,7 @@ internal static class PaladinOgcdRules
 
     private static ResolverResult OgcdCircleOfScorn(in PaladinOgcdContext ctx)
     {
-        if ((!ctx.Melee && ctx.Hits == 0) || !Ready(ctx.Frame, CircleOfScorn))
+        if (!ctx.HasUptime || !Ready(ctx.Frame, CircleOfScorn))
             return ResolverResult.NoDecision;
 
         if (!ShouldHoldForFightOrFlight(in ctx))

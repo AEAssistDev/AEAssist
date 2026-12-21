@@ -261,7 +261,7 @@ internal static class DarkKnightOgcdRules
         if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
             && !ctx.HoldBurstForDyingTrash
             && (!ctx.IsDungeonTrash || ctx.IsSettled)
-            && Ready(ctx.Frame, SaltedEarth) && (ctx.Hits > 0 || ctx.Melee)
+            && Ready(ctx.Frame, SaltedEarth) && ctx.HasSplashTarget
             && (ctx.DumpBeforeFightEnd || ctx.BurstClock.RemainingMs > 0 || !ctx.ExpectedSoon))
         {
             return SelfOgcd(SaltedEarth);
