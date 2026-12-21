@@ -161,10 +161,9 @@ public sealed class RotationManager : IDisposable
         {
             if (SupportsJob(rotation, current))
             {
-                // 切职、切到高难/日常或强制副本模式变化时，优先应用该职业在当前场景记住的首选/手选记录；
-                // 没有记录且当前 rotation 兼容时保持不动。
+                // 跨职业共享的循环仍能运行，但新职业自己的记忆优先；切到高难/日常或强制副本模式变化时也应用场景记忆。
                 if ((jobChanged || contextChanged)
-                    && TrySwitchToRememberedPreference(rotation, current, dutyContext, contextChanged ? "duty-context" : "job"))
+                    && TrySwitchToRememberedPreference(rotation, current, dutyContext, jobChanged ? "job" : "duty-context"))
                     return;
                 if (jobChanged)
                     _uiService.SetCurrent(rotation.Ui);
@@ -210,7 +209,7 @@ public sealed class RotationManager : IDisposable
     public void ReloadAll(IEnumerable<string> scannedFolders)
     {
         HasLoadedOnce = true;
-        var preferred = _currentRotation?.Identity;
+        var previousRotation = _currentRotation?.Identity;
 
         // 第一段：先断。一次性把字典摘空再逐个关——避免原地清字典影响并发读取的旧快照。
         // Snapshot 现在读取预计算的 _rotations 数组，这里同步置空。
@@ -236,17 +235,27 @@ public sealed class RotationManager : IDisposable
         }
 
         PublishSessions(next);
-        RestoreOrSelectFallbackRotation(_client.CurrentJob, preferred);
+        RestoreOrSelectFallbackRotation(_client.CurrentJob, previousRotation);
     }
 
     public void Reload(string folderName)
     {
         if (string.IsNullOrWhiteSpace(folderName)) return;
         // 关旧之前先把身份记下来：ReloadFolder 第一段就会把 _currentRotation 清空。
-        var preferred = _currentRotation?.Identity;
-        var loaded = ReloadFolder(Path.Combine(AcrRootDirectory, folderName));
-        // 点谁重载就只认谁：这个目录没加载成功，那就是"没有当前 ACR"，不要悄悄跳到别的目录去。
-        RestoreOrSelectFallbackRotation(_client.CurrentJob, preferred, allowCrossFolderFallback: loaded);
+        var previous = _currentRotation?.Identity;
+        if (!ReloadFolder(Path.Combine(AcrRootDirectory, folderName)))
+        {
+            // 单目录重载失败不跨目录选用备用项，下一帧也不重新尝试。
+            if (_currentRotation == null)
+                _observedJob = _client.CurrentJob;
+            return;
+        }
+
+        var job = _client.CurrentJob;
+        if (_currentRotation == null)
+            RestoreOrSelectFallbackRotation(job, previous);
+        else if (job is { } current && _currentRotation is { } active)
+            TrySwitchToRememberedPreference(active, current, ResolveDutyContext(), "reload", Path.GetFileName(Path.TrimEndingDirectorySeparator(folderName)));
     }
 
     /// <summary>
@@ -563,14 +572,6 @@ public sealed class RotationManager : IDisposable
         var job = _client.CurrentJob;
         if (job is not { } current)
             return false;
-        if (ReferenceEquals(rotation, _currentRotation))
-        {
-            // 手点当前项（常见于自动回退先顶上后用户确认）同样是一次成功手选，必须记入该职业偏好。
-            if (persist && !rotation.Rotation.Faulted && SupportsJob(rotation, current))
-                SaveSelectedRotation(current, rotation);
-            return true;
-        }
-
         // 选择校验：设置读取出错停用的 rotation 不允许再选中，必须重载才能恢复。
         if (rotation.Rotation.Faulted)
         {
@@ -583,6 +584,14 @@ public sealed class RotationManager : IDisposable
             CoreLogger.Warning($"Rotation {rotation.Key} does not support current job {current}; selection rejected.");
             return false;
         }
+        // 用户也可以直接确认正在使用的备用循环，无须再次进入它。
+        if (ReferenceEquals(rotation, _currentRotation))
+        {
+            if (persist)
+                SaveSelectedRotation(current, rotation);
+            return true;
+        }
+
         var previous = _currentRotation;
         // OnEnter 异常已在 PackageInvocationRegistry 边界转为结果；失败时须走 OnExitForFailedSelection 穿透 faulted 短路尝试一次补偿 Exit。
         var entered = rotation.Rotation.OnEnter();
@@ -600,11 +609,9 @@ public sealed class RotationManager : IDisposable
         CoreLogger.Info($"ACR rotation selected: key={rotation.Key} folder={rotation.FolderName} job={current} persisted={persist}");
         return true;
     }
-    // 挑一个 rotation 顶上（只在当前没有选中时动手）。
-    // preferred：关旧之前记下来的身份，重载完尽量选中同一个 rotation。
-    // allowCrossFolderFallback：false 表示"只认 preferred 和持久化的选择 key"，挑不到就干脆不选。
-    //   单目录重载传这个——点谁重载就只认谁，那个目录坏了就是没有当前 ACR，不该悄悄跳到别的目录去。
-    private void RestoreOrSelectFallbackRotation(JobId? job, RotationIdentity? preferred = null, bool allowCrossFolderFallback = true)
+
+    // 当前职业优先恢复手选项，其次使用重载前的活跃身份或可用备选。
+    private void RestoreOrSelectFallbackRotation(JobId? job, RotationIdentity? previous = null)
     {
         if (_currentRotation != null)
             return;
@@ -615,13 +622,49 @@ public sealed class RotationManager : IDisposable
         // 未登录或本地角色尚未出现时，只加载包，不恢复上次选择，也不回退到首个职业。
         if (job is not { } current)
             return;
-        // 与 UI 保持一致：故障停用的 rotation 不算可用候选，避免自动恢复反复撞上它。
         var candidates = Volatile.Read(ref _rotations)
             .Where(rotation => SupportsJob(rotation, current) && !rotation.Rotation.Faulted)
             .ToArray();
-        var selected = ResolveRestoreCandidate(candidates, current, preferred, allowCrossFolderFallback, context);
-        if (selected != null)
-            SelectRotation(selected, false);
+        var settings = _configuration.CombatRoutine;
+        var rememberedKeys = GetRememberedKeys(current, context);
+        var attempted = new List<LoadedRotation>();
+
+        bool TrySelect(LoadedRotation? candidate)
+        {
+            if (candidate is null || attempted.Contains(candidate))
+                return false;
+            attempted.Add(candidate);
+            return SelectRotation(candidate, false);
+        }
+
+        foreach (var key in rememberedKeys)
+        {
+            if (!string.IsNullOrWhiteSpace(key) && TrySelect(FindByKey(candidates, key, context)))
+                return;
+        }
+
+        if (previous is { } identity)
+        {
+            if (TrySelect(candidates.FirstOrDefault(rotation =>
+                    rotation.Identity == identity && SupportsContent(rotation.ContentKind, context))))
+                return;
+        }
+
+        // 没有职业手选或场景首选时才使用旧全局键；旧键只恢复，不擅自迁移成职业记录。
+        if (rememberedKeys.All(static key => string.IsNullOrWhiteSpace(key))
+            && TrySelect(FindByKey(candidates, settings.SelectedRotationKey, context)))
+            return;
+
+        foreach (var candidate in candidates.Where(rotation => SupportsContent(rotation.ContentKind, context)))
+        {
+            if (TrySelect(candidate))
+                return;
+        }
+        foreach (var candidate in candidates)
+        {
+            if (TrySelect(candidate))
+                return;
+        }
     }
 
     // 当前职业在本场景的候选记忆按优先级排列：高难固定首选优先；日常按策略在「上次使用」与「日常首选」间取舍。
@@ -637,51 +680,15 @@ public sealed class RotationManager : IDisposable
             : [preferred, manual];
     }
 
-    // 自动恢复/回退的唯一裁决点：按策略排列的场景记忆 > 重载前身份 > 旧全局键 > 兼容候选。
-    // 偏好项缺席时先用同场景其它可用循环顶上，但偏好原样保留；包重新加载后仍会优先选回它。
-    private LoadedRotation? ResolveRestoreCandidate(LoadedRotation[] candidates, JobId job, RotationIdentity? preferred, bool allowCrossFolderFallback, AcrDutyContext context)
-    {
-        var settings = _configuration.CombatRoutine;
-        var rememberedKeys = GetRememberedKeys(job, context);
-        LoadedRotation? selected = null;
-        foreach (var key in rememberedKeys)
-        {
-            if (string.IsNullOrWhiteSpace(key))
-                continue;
-            selected = FindByKey(candidates, key, context);
-            if (selected is not null)
-                break;
-        }
-
-        // 偏好缺席（或该职业尚无记录）时先保持重载前身份，跟原有恢复顺序一致；不兼容当前场景的身份不保留。
-        selected ??= preferred is { } identity
-            ? candidates.FirstOrDefault(rotation => rotation.Identity == identity && SupportsContent(rotation.ContentKind, context))
-            : null;
-
-        if (selected == null
-            && rememberedKeys.All(static key => string.IsNullOrWhiteSpace(key))
-            && FindByKey(candidates, settings.SelectedRotationKey, context) is { } legacy)
-        {
-            // 旧版只有一个全局键：首次为这个职业恢复时把它迁进按职业记录，之后其它职业的手选不会再冲掉它。
-            selected = legacy;
-            settings.SetSelectedRotationKey(job, legacy.Key);
-        }
-
-        return selected
-            ?? (allowCrossFolderFallback
-                ? candidates.FirstOrDefault(rotation => SupportsContent(rotation.ContentKind, context)) ?? candidates.FirstOrDefault()
-                : null);
-    }
-
     private static LoadedRotation? FindByKey(LoadedRotation[] candidates, string? key, AcrDutyContext context)
         => string.IsNullOrWhiteSpace(key)
             ? null
             : candidates.FirstOrDefault(rotation => SupportsContent(rotation.ContentKind, context)
                 && string.Equals(rotation.Key, key, StringComparison.OrdinalIgnoreCase));
 
-    // 切到新职业/新内容场景或切换日常策略时，按优先级检查该职业记住的 rotation；命中可用项才切换。
-    // 当前 rotation 不兼容新场景且没有记录时，回退到同职业首个兼容候选；兼容则保留当前 rotation。
-    private bool TrySwitchToRememberedPreference(LoadedRotation currentRotation, JobId job, AcrDutyContext context, string trigger)
+    // 切到新职业/新内容场景、切换日常策略或单包重载时，按优先级检查该职业记住的 rotation；
+    // 命中可用项才切换。没有记录且当前兼容时保留当前循环；不兼容时才回退到同职业兼容候选。
+    private bool TrySwitchToRememberedPreference(LoadedRotation currentRotation, JobId job, AcrDutyContext context, string trigger, string? folderName = null)
     {
         foreach (var rememberedKey in GetRememberedKeys(job, context))
         {
@@ -695,6 +702,7 @@ public sealed class RotationManager : IDisposable
                 SupportsJob(rotation, job)
                 && !rotation.Rotation.Faulted
                 && SupportsContent(rotation.ContentKind, context)
+                && (folderName is null || string.Equals(rotation.FolderName, folderName, StringComparison.OrdinalIgnoreCase))
                 && string.Equals(rotation.Key, rememberedKey, StringComparison.OrdinalIgnoreCase));
             if (remembered != null && SelectRotation(remembered, false))
             {
@@ -703,7 +711,7 @@ public sealed class RotationManager : IDisposable
             }
         }
 
-        if (SupportsContent(currentRotation.ContentKind, context))
+        if (folderName is not null || SupportsContent(currentRotation.ContentKind, context))
             return false;
         var fallback = Volatile.Read(ref _rotations).FirstOrDefault(rotation =>
             SupportsJob(rotation, job)
@@ -769,9 +777,14 @@ public sealed class RotationManager : IDisposable
         return true;
     }
 
-    private void SetCurrentRotation(LoadedRotation? rotation) { _currentRotation = rotation; _combatRoutineHost.SetCurrentRotation(rotation); _uiService.SetCurrent(rotation?.Ui); }
+    private void SetCurrentRotation(LoadedRotation? rotation)
+    {
+        _currentRotation = rotation;
+        _combatRoutineHost.SetCurrentRotation(rotation);
+        _uiService.SetCurrent(rotation?.Ui);
+    }
 
-    // 手选成功后落盘：按职业记手选记录，并写入当前内容场景的首选偏向（AE3 风格），同时镜像到旧全局键。
+    // 手选成功后落盘：按职业记手选记录，并按当前日常/高难场景更新首选偏向；旧全局键只做兼容读取，不再改写。
     private void SaveSelectedRotation(JobId job, LoadedRotation rotation)
     {
         var settings = _configuration.CombatRoutine;
@@ -783,12 +796,6 @@ public sealed class RotationManager : IDisposable
             || settings.EffectiveNormalAcrSelectionMode == AcrSelectionMode.Preferred;
         if (updatesContextPreference && SupportsContent(rotation.ContentKind, context))
             changed |= settings.SetPreferredRotationKey(job, context, key);
-        if (!string.Equals(settings.SelectedRotationKey, key, StringComparison.Ordinal))
-        {
-            settings.SelectedRotationKey = key;
-            changed = true;
-        }
-
         if (changed)
             _configuration.Save(_pluginInterface);
     }

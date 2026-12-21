@@ -53,7 +53,7 @@ public sealed class RotationSelectionPersistenceTests
         Assert.True(harness.Manager.SelectRotationByKey(CustomMch));
         Assert.Equal(CustomMch, harness.CurrentKey);
         Assert.Equal(CustomMch, harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Machinist));
-        Assert.Equal(CustomMch, harness.Config.CombatRoutine.SelectedRotationKey);
+        Assert.Equal(string.Empty, harness.Config.CombatRoutine.SelectedRotationKey);
 
         harness.SwitchJob(JobId.Reaper);
         Assert.Equal(OfficialRpr, harness.CurrentKey);
@@ -63,7 +63,7 @@ public sealed class RotationSelectionPersistenceTests
         Assert.Equal(CustomRpr, harness.CurrentKey);
         Assert.Equal(CustomRpr, harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Reaper));
         Assert.Equal(CustomMch, harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Machinist));
-        Assert.Equal(CustomRpr, harness.Config.CombatRoutine.SelectedRotationKey);
+        Assert.Equal(string.Empty, harness.Config.CombatRoutine.SelectedRotationKey);
 
         // 切回机工时恢复机工自己记住的自定义循环，而不是被镰刀的选择带偏。
         harness.SwitchJob(JobId.Machinist);
@@ -112,7 +112,7 @@ public sealed class RotationSelectionPersistenceTests
         harness.ReloadAll();
         Assert.Equal(OfficialMch, harness.CurrentKey);
         Assert.Equal(CustomMch, harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Machinist));
-        Assert.Equal(CustomMch, harness.Config.CombatRoutine.SelectedRotationKey);
+        Assert.Equal(string.Empty, harness.Config.CombatRoutine.SelectedRotationKey);
 
         // 包恢复后，即使当前正用回退的官方循环，也要优先选回记住的自定义循环。
         harness.InstallPackage(CustomFolder, CustomPackage, "Custom");
@@ -121,25 +121,27 @@ public sealed class RotationSelectionPersistenceTests
     }
 
     [Fact]
-    public void LegacyGlobalSelectionMigratesPerJobAndIsNotLostWhenAnotherJobIsSelected()
+    public void LegacyGlobalSelectionRemainsFallbackUntilJobHasOwnChoice()
     {
         using var harness = new Harness(JobId.Machinist);
         harness.InstallTwoPackages();
         harness.Config.CombatRoutine.SelectedRotationKey = CustomMch;
         harness.Manager.ReloadAll();
 
-        // 旧版只有一个全局键：首次恢复时把它迁进当前职业记录。
+        // 旧版只有一个全局键：首次恢复直接使用它，不改写成职业记录。
         Assert.Equal(CustomMch, harness.CurrentKey);
-        Assert.Equal(CustomMch, harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Machinist));
+        Assert.Null(harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Machinist));
 
         harness.SwitchJob(JobId.Reaper);
         Assert.Equal(OfficialRpr, harness.CurrentKey);
         Assert.True(harness.Manager.SelectRotationByKey(CustomRpr));
-        Assert.Equal(CustomRpr, harness.Config.CombatRoutine.SelectedRotationKey);
+        Assert.Equal(CustomRpr, harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Reaper));
+        Assert.Equal(CustomMch, harness.Config.CombatRoutine.SelectedRotationKey);
 
-        // 旧全局键已被镰刀覆盖，但机工记录在迁移时已保住。
+        // 镰刀手选不覆盖旧全局键；机工没有自己的记录时继续从旧键恢复。
         harness.SwitchJob(JobId.Machinist);
         Assert.Equal(CustomMch, harness.CurrentKey);
+        Assert.Null(harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Machinist));
     }
 
     [Fact]
@@ -155,7 +157,7 @@ public sealed class RotationSelectionPersistenceTests
 
         Assert.True(harness.Manager.SelectRotationByKey(OfficialMch));
         Assert.Equal(OfficialMch, harness.Config.CombatRoutine.GetSelectedRotationKey(JobId.Machinist));
-        Assert.Equal(OfficialMch, harness.Config.CombatRoutine.SelectedRotationKey);
+        Assert.Equal(string.Empty, harness.Config.CombatRoutine.SelectedRotationKey);
     }
 
     [Fact]

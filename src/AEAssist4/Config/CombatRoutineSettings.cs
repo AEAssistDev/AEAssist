@@ -22,9 +22,9 @@ public sealed class CombatRoutineSettings
     internal const float MaximumBossModLeadSeconds = 10.0f;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
-    // 旧版全局选择键：继续作为最近一次手选的镜像与升级时常驻兼容来源，新逻辑按职业记录在下方映射里。
+    // 旧配置没有职业信息，仅在对应职业尚未手选时作为兼容候选。
     public string SelectedRotationKey { get; set; } = string.Empty;
-    // 每个职业最后一次成功手选的 rotation key（JobId → rotation.Key）；空串或缺失表示该职业尚无手选偏好。
+    // 每个职业最后一次成功手选的稳定标识。临时回退和重载不改写偏好。
     public Dictionary<JobId, string> SelectedRotationKeysByJob { get; set; } = new();
     // AE3 风格的按职业首选偏向：日常与高难各自保存一个 rotation key；未指定时回退到手选记忆。
     public Dictionary<JobId, string> PreferredNormalRotations { get; set; } = new();
@@ -199,6 +199,13 @@ public sealed class CombatRoutineSettings
     internal bool SetDashSafetySkipped(uint actionId, bool skipped) => skipped
         ? _bossModSkipDashSafetyActionIds.Add(actionId)
         : _bossModSkipDashSafetyActionIds.Remove(actionId);
+
+    internal string? GetJobRotationKey(JobId? job) =>
+        job is { } current && SelectedRotationKeysByJob.TryGetValue(current, out var key) && !string.IsNullOrWhiteSpace(key)
+            ? key
+            : null;
+
+    internal string GetPreferredRotationKey(JobId? job) => GetJobRotationKey(job) ?? SelectedRotationKey;
 
     internal bool TryGetPreferredPartyPosition(JobId job, out PartyPosition position)
     {
