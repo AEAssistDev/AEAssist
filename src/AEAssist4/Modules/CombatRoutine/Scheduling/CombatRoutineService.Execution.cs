@@ -142,7 +142,7 @@ public sealed partial class CombatRoutineService
 
     bool IFaceAwayControl.FaceAway(long durationMs) => ArmFaceAway(durationMs);
 
-    void IFaceAwayControl.StopFaceAway() => FaceAwayController.StopManual();
+    void IFaceAwayControl.StopFaceAway() => FaceAwayController.Stop();
 
     bool IFaceAwayControl.IsFaceAwayActive => FaceAwayController.IsActive;
 
@@ -152,12 +152,12 @@ public sealed partial class CombatRoutineService
             return false;
         if (durationMs == 0)
         {
-            FaceAwayController.StopManual();
+            FaceAwayController.Stop();
             return true;
         }
         var frame = _activeTimelineFrame ?? _execution.LastFrame;
-        FaceAwayController.Arm(frame.Header.SampledAtMs, durationMs, frame.CurrentTarget.ObjectId);
-        return true;
+        var nowMs = _activeTimelineFrame?.Header.SampledAtMs ?? _source.MonotonicTimeMs;
+        return FaceAwayController.Arm(nowMs, durationMs, frame.CurrentTarget.ObjectId);
     }
 
     private bool InvokeHostPotionCommand(string source)

@@ -1030,12 +1030,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             state = state with { HoldInterrupt = holdInterrupt, BurstHeldByTimeline = burstHeldByTimelineOnly };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
         // 宿主动作「背对」在调度器提交动作之后写入朝向，避免同帧被自动面向覆盖；暂停/停手仍保持已有租约。
-        var autoFaceAway = _configuration.CombatRoutine.BossModIntegrationEnabled
-            && (bossMod.SuppressTargetFacingActions || frame.WorldHints.ForbiddenDirectionsActive);
-        FaceAwayController.Tick(
-            in frame,
-            IsEnabled && _rotation is not null && !isDead && !betweenAreas && !IsStopped,
-            autoFaceAway);
+        FaceAwayController.Tick(in frame, IsEnabled && _rotation is not null && !isDead && !betweenAreas && !IsStopped);
         if (!executionEnabled || effectivePaused || IsStopped)
             ResetQueuedGcdTracking();
         else
@@ -1672,7 +1667,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         ArmFaceAway(ms);
     }
 
-    private void EndExternalFaceAway() => FaceAwayController.StopManual();
+    private void EndExternalFaceAway() => FaceAwayController.Stop();
 
     public void Dispose()
     {

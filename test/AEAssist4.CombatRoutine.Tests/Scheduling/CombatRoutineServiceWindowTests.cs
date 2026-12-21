@@ -6,7 +6,6 @@ using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.OnlineData;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
-using AEAssist4.Simulator.Mocks;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Xunit;
@@ -1542,75 +1541,6 @@ public sealed class CombatRoutineServiceWindowTests
         service.ProcessFrame(hotkeys, timeline, dispatcher);
         Assert.False(service.Snapshot.HostState.SuppressTargetFacingActions);
         Assert.Equal(ContractErrorCode.None, host.ValidateLive(groundIntent, groundActionId, AEAssist4.Framework.MemApi.ResolvedActionTarget.ForLocation(new(3, 0, 0))));
-    }
-
-    [Fact]
-    public void GazeForbiddenDirectionsAutomaticallyFacesAwayAndStopsWhenGazeEnds()
-    {
-        var world = new SimulatedCombatWorld();
-        world.SetHeader(1238, 1);
-        world.SetPlayer(world.Player with
-        {
-            Job = JobId.WhiteMage,
-            Role = JobRole.Healer,
-            Level = 100,
-            PositionYalms = Vector3.Zero,
-            FacingRadians = 0f,
-        });
-        var enemy = CombatRoutineServiceFixture.Enemy(7, 100) with { InCombat = true, PositionYalms = new Vector3(0, 0, 3) };
-        world.SetEntities([new(enemy, "Boss")]);
-        world.SetCurrentTarget(7);
-        world.SetEncounter(SimulatedCombatWorld.DefaultEncounter with { InCombat = true, IsPvp = false, DutyState = DutyState.InProgress });
-
-        var forbiddenCount = 1;
-        var forbiddenNextIn = 0.5f;
-        var plugins = CreateBmrPlugins(
-            () => false,
-            () => false,
-            () => 0,
-            () => float.MaxValue,
-            forbiddenDirectionsCount: () => forbiddenCount,
-            forbiddenDirectionsNextIn: () => forbiddenNextIn);
-        var config = new Configuration
-        {
-            Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, BossModIntegrationEnabled = true },
-        };
-        var actions = CombatRoutineServiceStubs.Action();
-        var auras = CombatRoutineServiceStubs.Aura();
-        using var service = new CombatRoutineService(
-            actions,
-            auras,
-            CombatRoutineServiceStubs.Client(),
-            world,
-            config,
-            plugins,
-            new EncounterTimelineLoader(),
-            null,
-            new WorldProbe(config, actions, auras),
-            combat: new MockMemApiCombat(world));
-        service.IsEnabled = true;
-        using var rotation = InstallTestRotation(
-            service,
-            ActionCatalog.Empty,
-            (_, _) => ResolverResult.NoDecision,
-            (_, _) => ResolverResult.NoDecision);
-        var dispatcher = new RecordingDispatcher();
-        var hotkeys = CreateHotkeys(dispatcher);
-        var timeline = new TimelineInterpreter();
-
-        world.Advance(100);
-        service.ProcessFrame(hotkeys, timeline, dispatcher);
-        Assert.True(service.Snapshot.HostState.SuppressTargetFacingActions);
-        Assert.Equal(MathF.PI, world.Player.FacingRadians, 3);
-
-        forbiddenCount = 0;
-        forbiddenNextIn = float.MaxValue;
-        world.SetPlayer(world.Player with { FacingRadians = 0f });
-        world.Advance(100);
-        service.ProcessFrame(hotkeys, timeline, dispatcher);
-        Assert.False(service.Snapshot.HostState.SuppressTargetFacingActions);
-        Assert.Equal(0f, world.Player.FacingRadians);
     }
 
     [Fact]

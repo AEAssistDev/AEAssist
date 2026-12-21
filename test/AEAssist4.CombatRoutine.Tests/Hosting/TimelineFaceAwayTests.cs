@@ -8,14 +8,17 @@ using AEAssist4.Framework.Services;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
+using Dalamud.Game.DutyState;
 using Dalamud.Plugin;
+using Dalamud.Plugin.Services;
+using Lumina.Excel;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace AEAssist4.CombatRoutine.Tests;
 
 /// <summary>
-/// 宿主「背对」能力回归：租约时限/目标锁定/参数解析、自动凝视触发，以及经真实
+/// 宿主「背对」能力回归：租约时限/目标锁定/参数解析，以及经真实
 /// <see cref="CombatRoutineService"/> 帧序从时间轴脚本、直接上下文接口、<see cref="IFaceAwayControl"/>
 /// 到本地玩家朝向的完整链路。
 /// </summary>
@@ -153,19 +156,84 @@ public sealed class TimelineFaceAwayTests
     }
 
     [Fact]
-    public void AutoGazeTickFacesAwayWithoutManualLeaseAndStopsWhenCleared()
+    public void ArmRejectsMissingCombatAndStopClearsLease()
     {
-        var rotations = new List<float>();
-        var controller = new TimelineFaceAwayController(CreateCombat(rotations));
-
-        controller.Tick(Frame(1000), autoFaceAway: true);
-        Assert.True(controller.IsActive);
-        Assert.Equal(MathF.PI, Assert.Single(rotations), 3);
-
-        rotations.Clear();
-        controller.Tick(Frame(1100), autoFaceAway: false);
+        var controller = new TimelineFaceAwayController(null);
+        Assert.False(controller.Arm(1000, 500, TargetObjectId));
         Assert.False(controller.IsActive);
-        Assert.Empty(rotations);
+    }
+
+    [Fact]
+    public async Task ExternalArmUsesMonotonicClockBeforeFirstFrameAndReportsAccepted()
+    {
+        using var dir = new TemporaryDirectory();
+        var timelinesRoot = Path.Combine(dir.Path, "Timelines");
+        Directory.CreateDirectory(timelinesRoot);
+        var (service, world, uiSession, hotkeys, timeline, dispatcher) = CreateServiceHarness(dir.Path, timelinesRoot);
+        await using var _ = uiSession;
+        using var __ = service;
+
+        var control = Assert.IsAssignableFrom<IFaceAwayControl>(service);
+        world.Advance(1000);
+        Assert.True(control.FaceAway(500));
+        Assert.True(control.IsFaceAwayActive);
+
+        world.SetPlayer(world.Player with { FacingRadians = 0f });
+        world.Advance(100);
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.Equal(MathF.PI, world.Player.FacingRadians, 3);
+    }
+
+    [Fact]
+    public async Task FaceAwayReportsNotAcceptedWithoutCombat()
+    {
+        using var dir = new TemporaryDirectory();
+        var timelinesRoot = Path.Combine(dir.Path, "Timelines");
+        Directory.CreateDirectory(timelinesRoot);
+        var (service, _, uiSession, _, _, _) = CreateServiceHarness(
+            dir.Path,
+            timelinesRoot,
+            withCombat: false);
+        await using var _ = uiSession;
+        using var __ = service;
+
+        var control = Assert.IsAssignableFrom<IFaceAwayControl>(service);
+        Assert.False(control.FaceAway(500));
+        Assert.False(control.IsFaceAwayActive);
+    }
+
+    [Fact]
+    public async Task TimelineCleanupPathsStopFaceAwayLease()
+    {
+        using var dir = new TemporaryDirectory();
+        var timelinesRoot = Path.Combine(dir.Path, "Timelines");
+        WriteFaceAwayTimeline(timelinesRoot);
+        var dutyState = new StubDutyState();
+        var (service, _, uiSession, hotkeys, timeline, dispatcher) = CreateServiceHarness(
+            dir.Path,
+            timelinesRoot,
+            dutyState);
+        await using var _ = uiSession;
+        using var __ = service;
+        var control = Assert.IsAssignableFrom<IFaceAwayControl>(service);
+
+        service.ProcessFrame(hotkeys, timeline, dispatcher);
+        Assert.True(control.IsFaceAwayActive);
+
+        service.SelectTimeline(null);
+        Assert.False(control.IsFaceAwayActive);
+
+        Assert.True(control.FaceAway(5000));
+        service.ReloadTimeline();
+        Assert.False(control.IsFaceAwayActive);
+
+        Assert.True(control.FaceAway(5000));
+        Assert.True(service.TryDebugJumpToPhase("p1", 0));
+        Assert.False(control.IsFaceAwayActive);
+
+        Assert.True(control.FaceAway(5000));
+        dutyState.RaiseWiped(new StubDutyEventArgs());
+        Assert.False(control.IsFaceAwayActive);
     }
 
     [Fact]
@@ -371,7 +439,11 @@ public sealed class TimelineFaceAwayTests
         IRotationUiSession UiSession,
         CombatRoutineHotkeys Hotkeys,
         TimelineInterpreter Timeline,
-        IBindingDispatcher Dispatcher) CreateServiceHarness(string rootDir, string timelinesRoot)
+        IBindingDispatcher Dispatcher) CreateServiceHarness(
+            string rootDir,
+            string timelinesRoot,
+            IDutyState? dutyState = null,
+            bool withCombat = true)
     {
         var config = new Configuration
         {
@@ -418,7 +490,8 @@ public sealed class TimelineFaceAwayTests
             new EncounterTimelineLoader(),
             timelineSnapshot,
             new WorldProbe(config, actions, auras),
-            combat: new MockMemApiCombat(world));
+            dutyState: dutyState,
+            combat: withCombat ? new MockMemApiCombat(world) : null);
         service.SetTimelinesDirectory(timelinesRoot);
 
         var identity = new RotationIdentity(new("face-away-pkg"), new("mch"));
@@ -453,5 +526,23 @@ public sealed class TimelineFaceAwayTests
         public IReadOnlyDictionary<string, SettingValue>? SettingsValues { get; set; }
         public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch) => ResolverResult.NoDecision;
         public void Dispose() { }
+    }
+
+    private sealed class StubDutyState : IDutyState
+    {
+        public bool IsDutyStarted => true;
+        public RowRef<Lumina.Excel.Sheets.ContentFinderCondition> ContentFinderCondition => default;
+        public event IDutyState.DutyStartedDelegate DutyStarted { add { } remove { } }
+        public event IDutyState.DutyWipedDelegate? DutyWiped;
+        public event IDutyState.DutyRecommencedDelegate DutyRecommenced { add { } remove { } }
+        public event IDutyState.DutyCompletedDelegate DutyCompleted { add { } remove { } }
+        public void RaiseWiped(IDutyStateEventArgs args) => DutyWiped?.Invoke(args);
+    }
+
+    private sealed class StubDutyEventArgs : IDutyStateEventArgs
+    {
+        public RowRef<Lumina.Excel.Sheets.TerritoryType> TerritoryType => default;
+        public RowRef<Lumina.Excel.Sheets.ContentFinderCondition> ContentFinderCondition => default;
+        public uint EventHandlerId => 0;
     }
 }
