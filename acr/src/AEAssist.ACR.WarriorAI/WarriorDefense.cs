@@ -17,12 +17,17 @@ internal static class WarriorDefense
     private static readonly uint[] InvulnStatuses = [HolmgangStatus];
     private static readonly uint[] PartyShieldStatuses = [ShakeStatus];
 
-    public static ResolverResult? Personal(ICombatFrame frame)
+    public static ResolverResult? Personal(
+        ICombatFrame frame,
+        ICallbackContext? context = null,
+        bool suppressAutoInvuln = false)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
 
         if (hp <= 12
+            && !suppressAutoInvuln
+            && TankMitigationQuery.AutoInvulnEnabled(context)
             && !HasStatus(frame, HolmgangStatus)
             && !PendingEffectQuery.IsActionOnDebounce(frame, Holmgang.Key, DefensiveDedupWindowMs)
             && Ready(frame, Holmgang))
@@ -138,7 +143,11 @@ internal static class WarriorDefense
             CircleRadius);
     }
 
-    public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? TankBusterMitigation(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MitigationRequest request,
+        AcrTimelineView? timeline = null)
     {
         if (!TryLevel(frame, out var level))
             return null;
@@ -169,7 +178,9 @@ internal static class WarriorDefense
             SecondaryAction = Thrill,
             SecondaryStatus = ThrillStatus,
             InvulnAction = Holmgang,
-            InvulnStatuses = InvulnStatuses
+            InvulnStatuses = InvulnStatuses,
+            AllowInvuln = TankMitigationQuery.AutoInvulnEnabled(context)
+                && !TankMitigationQuery.TimelineControlsInvulnerability(timeline)
         };
 
         return TankMitigationPlanner.SelectSelfTankBuster(frame, request, in selfSet);
@@ -180,6 +191,7 @@ internal static class WarriorDefense
 
     private static bool CanProtectAlly(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
         PartyQuery.IsAllyReachable(frame, member, NascentFlashRange)
+        && !PendingEffectQuery.IsActionOnDebounce(frame, NascentFlash.Key, DefensiveDedupWindowMs, member.ObjectId)
         && !TankMitigationQuery.HasStatusCoveringImpact(frame, member.ObjectId, NascentGlintStatus, untilImpact)
         && !TankMitigationQuery.HasAnyStatusCoveringImpact(frame, member.ObjectId, ShortStatuses, untilImpact)
         && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact);

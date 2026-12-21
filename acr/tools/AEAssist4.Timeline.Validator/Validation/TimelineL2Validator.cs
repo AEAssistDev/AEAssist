@@ -46,6 +46,7 @@ public static class TimelineL2Validator
                     ValidateDuplicateTransitions(graph, findings);
                     ValidateOverlappingSyncPoints(graph, findings);
                     ValidatePacketOnlyTriggerFallbacks(graph, findings);
+                    ValidateWeatherChangedTriggers(graph, findings);
                     if (effectiveContext.EncounterPlan is { } encPlan)
                         ValidateEncounterVariables(graph, encPlan, findings);
                 }
@@ -231,7 +232,8 @@ public static class TimelineL2Validator
                     ValidationSeverity.Error,
                     "L2-UNREACHABLE-PHASE",
                     $"Phase '{phase.Id}' is unreachable from initialPhaseId '{graph.InitialPhaseId}'.",
-                    phase.Id));
+                    phase.Id,
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["phaseId"] = phase.Id }));
             }
         }
     }
@@ -337,7 +339,8 @@ public static class TimelineL2Validator
                     ValidationSeverity.Error,
                     "L2-INESCAPABLE-CYCLE",
                     $"Inescapable cycle detected across phases [{phaseNames}] with no exit transition to a terminal or subsequent phase.",
-                    phaseNames));
+                    phaseNames,
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["phases"] = phaseNames }));
             }
         }
     }
@@ -357,7 +360,8 @@ public static class TimelineL2Validator
                         ValidationSeverity.Error,
                         "L2-DUPLICATE-TRANSITION",
                         $"Phase '{phase.Id}' has duplicate or conflicting transitions with identical trigger '{key}' (targets: '{prev.TargetPhaseId}' and '{tr.TargetPhaseId}').",
-                        phase.Id));
+                        phase.Id,
+                        new Dictionary<string, string>(StringComparer.Ordinal) { ["phaseId"] = phase.Id, ["trigger"] = key }));
                 }
                 else
                 {
@@ -405,7 +409,8 @@ public static class TimelineL2Validator
                             ValidationSeverity.Error,
                             "L2-OVERLAPPING-SYNCPOINT",
                             $"Phase '{phase.Id}' has overlapping syncPoint windows [{prevStart}..{prevEnd}] and [{currStart}..{currEnd}] for trigger '{triggerDesc}'.",
-                            phase.Id));
+                            phase.Id,
+                            new Dictionary<string, string>(StringComparer.Ordinal) { ["phaseId"] = phase.Id, ["trigger"] = triggerDesc }));
                     }
                 }
             }
@@ -429,12 +434,14 @@ public static class TimelineL2Validator
 
                 if (!hasInlineAnyFallback && !hasSiblingFallback)
                 {
+                    var triggerText = tr.Trigger.Describe();
                     findings.Add(new ValidationFinding(
                         ValidationLevel.L2,
                         ValidationSeverity.Warning,
                         "L2-PACKET-ONLY-TRIGGER-NO-FALLBACK",
-                        $"Phase '{phase.Id}' transition to '{tr.TargetPhaseId}' uses packet-only trigger '{tr.Trigger.Describe()}' without an 'any(..., ability-cast|action-effect)' or cast fallback.",
-                        phase.Id));
+                        $"Phase '{phase.Id}' transition to '{tr.TargetPhaseId}' uses packet-only trigger '{triggerText}' without an 'any(..., ability-cast|action-effect)' or cast fallback.",
+                        phase.Id,
+                        new Dictionary<string, string>(StringComparer.Ordinal) { ["phaseId"] = phase.Id, ["trigger"] = triggerText }));
                 }
             }
         }
@@ -492,6 +499,37 @@ public static class TimelineL2Validator
         }
 
         return false;
+    }
+
+    private static void ValidateWeatherChangedTriggers(TimelinePhaseGraph graph, List<ValidationFinding> findings)
+    {
+        foreach (var phase in graph.Phases)
+        {
+            if (phase.EntryTrigger is not null)
+                ValidateWeatherTrigger(phase.Id, phase.EntryTrigger, findings);
+
+            foreach (var tr in phase.Transitions)
+                ValidateWeatherTrigger(phase.Id, tr.Trigger, findings);
+
+            foreach (var sp in phase.SyncPoints)
+                ValidateWeatherTrigger(phase.Id, sp.Trigger, findings);
+        }
+    }
+
+    private static void ValidateWeatherTrigger(string phaseId, TimelinePhaseTrigger trigger, List<ValidationFinding> findings)
+    {
+        if (trigger.Kind == TimelinePhaseTriggerKind.WeatherChanged && trigger.WeatherId is null or 0)
+        {
+            findings.Add(new ValidationFinding(
+                ValidationLevel.L2,
+                ValidationSeverity.Error,
+                "L2-INVALID-WEATHER-TRIGGER",
+                $"Phase '{phaseId}' has a weather-changed trigger without a positive weatherId.",
+                phaseId));
+        }
+
+        foreach (var child in trigger.Children)
+            ValidateWeatherTrigger(phaseId, child, findings);
     }
 
     private static void ValidateEncounterVariables(
@@ -589,6 +627,7 @@ public static class TimelineL2Validator
             TimelinePhaseTriggerKind.DirectorUpdate => string.Create(System.Globalization.CultureInfo.InvariantCulture,
                 $"director {trigger.DirectorUpdateId:X8}{(trigger.DirectorParam1 is { } p1 ? $":{p1:X8}" : string.Empty)}x{trigger.Occurrence}"),
             TimelinePhaseTriggerKind.ActionTimeline => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"action-timeline {trigger.ActionTimelineId}x{trigger.Occurrence}{entityTag}"),
+            TimelinePhaseTriggerKind.WeatherChanged => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"weather {trigger.WeatherId ?? 0}x{trigger.Occurrence}"),
             TimelinePhaseTriggerKind.Variable => $"var {trigger.VariableName}={trigger.VariableValue}",
             TimelinePhaseTriggerKind.Any => $"any({string.Join(",", trigger.Children.Select(BuildTriggerIdentityKey))})",
             TimelinePhaseTriggerKind.All => $"all({string.Join(",", trigger.Children.Select(BuildTriggerIdentityKey))})",

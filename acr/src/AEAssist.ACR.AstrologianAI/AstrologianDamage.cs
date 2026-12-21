@@ -137,9 +137,17 @@ internal static class AstrologianDamage
         AcrTimelineView timeline,
         in AstrologianTrackerSnapshot tracker,
         bool saveDungeonBurst,
-        out string? ruleId)
+        out string? ruleId,
+        EntitySnapshot? aimedAt = null)
     {
-        if (!AttackTarget(frame, out var target, out var nativeTarget))
+        EntitySnapshot target;
+        ulong? nativeTarget;
+        if (aimedAt is { } explicitTarget)
+        {
+            target = explicitTarget;
+            nativeTarget = explicitTarget.IsHostile == true ? null : (ulong?)explicitTarget.ObjectId;
+        }
+        else if (!AttackTarget(frame, out target, out nativeTarget))
         {
             ruleId = null;
             return ResolverResult.NoDecision;
@@ -165,9 +173,23 @@ internal static class AstrologianDamage
         in AstrologianTrackerSnapshot tracker,
         bool saveDungeonBurst,
         bool usePotion,
-        out string? ruleId)
+        out string? ruleId,
+        EntitySnapshot? aimedAt = null)
     {
-        var hasTarget = AttackTarget(frame, out var target, out var nativeTarget);
+        bool hasTarget;
+        EntitySnapshot target;
+        ulong? nativeTarget;
+        if (aimedAt is { } explicitTarget)
+        {
+            hasTarget = true;
+            target = explicitTarget;
+            nativeTarget = explicitTarget.IsHostile == true ? null : (ulong?)explicitTarget.ObjectId;
+        }
+        else
+        {
+            hasTarget = AttackTarget(frame, out target, out nativeTarget);
+        }
+
         var ctx = new OgcdContext(
             frame,
             star,
@@ -230,7 +252,7 @@ internal static class AstrologianDamage
 
     private static bool IsLordOfCrownsReady(ICombatFrame frame, AstrologianGauge? gauge)
     {
-        if (frame.AoeDisabled || !Ready(frame, MinorArcana))
+        if (!Ready(frame, MinorArcana))
             return false;
 
         var resolvedId = FrameQuery.Action(frame, MinorArcana.Key)?.ResolvedId ?? 0u;
@@ -626,11 +648,12 @@ internal static class AstrologianDamage
                 if (!TargetQuery.IsBossOrHighEndTarget(Frame, Target))
                     return true;
                 var burstWindow = BurstWindow;
-                if (Timeline.HasBurstWindows)
-                    return burstWindow.RemainingMs > 0 || burstWindow.ExpectedInMs is not > 0;
-                return burstWindow.HasOpenedBurst
-                    || burstWindow.ActiveRaidBuffRemainingMs > 0
-                    || TimelineNowMs >= OpenerDivinationMs;
+                return !burstWindow.IsWaitingForOpenerBurst(
+                    Timeline,
+                    TimelineNowMs,
+                    OpenerDivinationMs,
+                    _tracker.BurstCadence.HasOwnBurst,
+                    treatForbiddenAsWaiting: true);
             }
         }
         private bool DivinationPending =>
@@ -661,8 +684,8 @@ internal static class AstrologianDamage
                 if (!Ready(Frame, AstralDraw))
                     return false;
 
-                // 仅当手头没有进攻性牌（Play I）和红王冠（或已被禁 AoE）时再抽卡，防止覆盖未打出的进攻收益。
-                var hasUnspentOffensiveCard = Ready(Frame, PlayI) || (LordReady && !Frame.AoeDisabled);
+                // 仅当手头没有进攻性牌（Play I）和红王冠时再抽卡，防止覆盖未打出的进攻收益。
+                var hasUnspentOffensiveCard = Ready(Frame, PlayI) || LordReady;
                 return !hasUnspentOffensiveCard;
             }
         }
@@ -672,9 +695,11 @@ internal static class AstrologianDamage
             get
             {
                 var burstWindow = BurstWindow;
-                var openerDelay = Timeline.HasBurstWindows
-                    ? (burstWindow.RemainingMs <= 0 ? (burstWindow.ExpectedInMs ?? 0L) : 0L)
-                    : (OpenerReady ? 0L : Math.Max(0L, OpenerDivinationMs - TimelineNowMs));
+                var openerDelay = burstWindow.RemainingOpenerDelayMs(
+                    Timeline,
+                    TimelineNowMs,
+                    OpenerDivinationMs,
+                    _tracker.BurstCadence.HasOwnBurst);
                 return AstrologianStar.Preplace(Frame, Timeline, TimelineNowMs, Math.Max(DivinationCd, openerDelay));
             }
         }
@@ -693,8 +718,7 @@ internal static class AstrologianDamage
                     return false;
 
                 var burstWindow = BurstWindow;
-                var inTwoMinutePhase = (!Timeline.HasBurstWindows && !burstWindow.HasOpenedBurst)
-                    || burstWindow.IsWithinBurstWindow(22_000, preStartMs: 3_000);
+                var inTwoMinutePhase = burstWindow.IsInTwoMinuteBurstPhase(Timeline, _tracker.BurstCadence.HasOwnBurst);
                 if (!inTwoMinutePhase)
                     return false;
 
@@ -739,7 +763,6 @@ internal static class AstrologianDamage
 
         public bool ShouldOracle =>
             Level >= OracleLevel
-            && !Frame.AoeDisabled
             && Ready(Frame, Oracle)
             && ActionReadyQuery.AcceptsNativeTarget(FrameQuery.Action(Frame, Oracle.Key), NativeTarget);
 
@@ -770,7 +793,7 @@ internal static class AstrologianDamage
         {
             get
             {
-                if (Star.Linked || Frame.AoeDisabled || Star.GiantRemainingMs is not { } remaining || remaining <= 0)
+                if (Star.Linked || Star.GiantRemainingMs is not { } remaining || remaining <= 0)
                     return null;
 
                 return ShouldDetonateEarthlyStar(
@@ -792,7 +815,6 @@ internal static class AstrologianDamage
         public Vector3? StarLocation =>
             !HoldDungeonBurst
             && !Star.Linked
-            && !Frame.AoeDisabled
             && AstrologianStar.CanPlace(Frame)
             && FightRemainingMs >= 4_000
             && NextDowntimeInMs >= 4_000

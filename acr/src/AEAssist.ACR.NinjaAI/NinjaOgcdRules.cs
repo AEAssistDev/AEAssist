@@ -115,25 +115,27 @@ internal static class NinjaOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 个人应急自保（残影 / 浴血）。
+    // 个人应急自保（残影）。
     private static ResolverResult OgcdPersonalMitigation(in NinjaOgcdContext ctx) =>
-        NinjaMitigation.Personal(ctx.Frame, ctx.MeleeReachable) ?? ResolverResult.NoDecision;
+        NinjaMitigation.Personal(ctx.Frame) ?? ResolverResult.NoDecision;
 
-    // 0. 身位真北补偿：目标非全向且下一发真实 GCD 需要背/侧身位（旋风刃/强甲破点突，排除 AoE/雷兽/忍术）时自动开启。
+    // 0. 身位真北补偿：目标非全向、下一发真实 GCD 需要背/侧身位（旋风刃/强甲破点突，排除 AoE/雷兽/忍术），
+    //    且末段插槽玩家仍未站对身位时自动开启。
     private static ResolverResult OgcdTrueNorth(in NinjaOgcdContext ctx)
     {
         if ((GetEffectiveSuppressedOgcdMask(in ctx) & (1UL << 9)) != 0)
             return ResolverResult.NoDecision;
 
         if (ctx.Level >= TrueNorthLevel
-            && ctx.Target is not { IsOmnidirectional: true }
-            && SettingQuery.ReadBoolOrDefault(ctx.Context, NinjaSettings.AutoTrueNorth, true)
-            && !NinjaPolicy.HasStatus(ctx.Frame, TrueNorthStatus)
+            && ctx.MeleeReachable
+            && ctx.Target is { } target
             && ctx.Frame.Player.Combo is { RemainingMs: > 0, LastActionId: var comboId }
             && comboId == GustSlash.CanonicalId
-            && NinjaPolicy.Ready(ctx.Frame, TrueNorth)
-            && NinjaPolicy.NearChargeCap(FrameQuery.Action(ctx.Frame, TrueNorth.Key), 3 * ctx.GcdMs)
-            && ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context, ctx.Timeline, ctx.Motion) is JobActionPositional.Rear or JobActionPositional.Flank)
+            && MeleePositionalQuery.CanWeaveTrueNorth(ctx.Frame, in TrueNorth, in target)
+            && MeleePositionalQuery.NeedsTrueNorth(
+                ctx.Frame.Player,
+                in target,
+                ctx.Policy.EvaluateDesiredPositional(ctx.Frame, ctx.Context, ctx.Timeline, ctx.Motion)))
         {
             return NinjaPolicy.SelfOgcd(TrueNorth);
         }
@@ -228,7 +230,7 @@ internal static class NinjaOgcdRules
             && ctx.ShadowWalker > 2 * ctx.GcdMs
             && ctx.FightRemainingMs > 2 * ctx.GcdMs
             && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Bunshin.Key, NinjaPolicy.TransitionGraceMs)
-            && (ctx.MeleeReachable || ctx.SelfHits > 0)
+            && (ctx.MeleeReachable || ctx.HasNearbyHostile)
             && NinjaPolicy.Ready(ctx.Frame, Bunshin))
         {
             return NinjaPolicy.SelfOgcd(Bunshin);
@@ -368,7 +370,7 @@ internal static class NinjaOgcdRules
             && ctx.Level >= BunshinLevel
             && ctx.EffectiveNinki >= NinkiCost
             && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Bunshin.Key, NinjaPolicy.TransitionGraceMs)
-            && (ctx.MeleeReachable || ctx.SelfHits > 0)
+            && (ctx.MeleeReachable || ctx.HasNearbyHostile)
             && (ctx.InBurst || ctx.KunaiCd > 8_000 || ctx.EffectiveNinki >= 80 || ctx.DumpBeforeFightEnd)
             && NinjaPolicy.Ready(ctx.Frame, Bunshin))
         {

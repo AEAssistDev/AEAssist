@@ -53,6 +53,15 @@ public sealed partial class CombatRoutineService
         if (_rotation is null || string.IsNullOrWhiteSpace(name))
             return false;
 
+        if (string.Equals(name, FrameworkHostCommands.Sprint, StringComparison.Ordinal))
+            return InvokeHostSprintCommand(invokerKey ?? FrameworkHostCommands.Sprint);
+
+        if (string.Equals(name, FrameworkHostCommands.Potion, StringComparison.Ordinal))
+            return InvokeHostPotionCommand(invokerKey ?? FrameworkHostCommands.Potion);
+
+        if (string.Equals(name, FrameworkHostCommands.FaceAway, StringComparison.Ordinal))
+            return InvokeHostFaceAwayCommand(arguments);
+
         try
         {
             var frame = _activeTimelineFrame ?? _execution.LastFrame;
@@ -62,6 +71,13 @@ public sealed partial class CombatRoutineService
                 if (frame.Header.RuntimeSessionId == 0 || result.BurstSuppressionMs <= 0)
                     return false;
                 _burstSuppressedUntilMs = Math.Max(_burstSuppressedUntilMs, checked(frame.Header.SampledAtMs + result.BurstSuppressionMs));
+                _activity.Record(
+                    CombatActivitySource.Host,
+                    CombatActivityTone.Info,
+                    CombatActivityKind.HostTimelineHoldBurst,
+                    detail: null,
+                    frame.Header.SampledAtMs,
+                    countdownUntilMs: _burstSuppressedUntilMs);
                 CoreLogger.Info($"ACR state: burst suppressed for {result.BurstSuppressionMs}ms");
                 if (CombatLog.IsActive)
                 {
@@ -80,8 +96,13 @@ public sealed partial class CombatRoutineService
                 return result.Outcome != NamedCommandOutcome.Rejected;
 
             var sourceKey = invokerKey ?? name;
-            return SubmitPriorityRequest(CodePathRequest(sourceKey, result.Intent), InvocationKind.NamedCommand,
-                sourceKey, result.Intent.AllowIdleOgcd).Outcome == PriorityRequestSubmitOutcome.Accepted;
+            var sourceKind = _inTimelineDispatch ? InvocationKind.Timeline : InvocationKind.NamedCommand;
+            return SubmitPriorityRequest(
+                CodePathRequest(sourceKey, result.Intent),
+                sourceKind,
+                sourceKey,
+                result.Intent.AllowIdleOgcd,
+                result.Intent.PrePull).Outcome == PriorityRequestSubmitOutcome.Accepted;
         }
         catch (Exception exception)
         {
@@ -99,6 +120,118 @@ public sealed partial class CombatRoutineService
             }
             return false;
         }
+    }
+
+    private bool InvokeHostSprintCommand(string source)
+    {
+        if (!_actions.IsActionOffCooldown(SharedCombatFacts.SprintActionId)
+            || _actions.GetCooldownMs(SharedCombatFacts.SprintActionId) > 0f)
+        {
+            return false;
+        }
+
+        return RequestSprint(source).Succeeded;
+    }
+
+    private bool InvokeHostFaceAwayCommand(IReadOnlyDictionary<string, TimelineValue>? arguments)
+    {
+        if (!FrameworkHostCommands.TryResolveFaceAwayDuration(arguments, out var durationMs))
+            return false;
+        return ArmFaceAway(durationMs);
+    }
+
+    bool IFaceAwayControl.FaceAway(long durationMs) => ArmFaceAway(durationMs);
+
+    void IFaceAwayControl.StopFaceAway() => FaceAwayController.Stop();
+
+    bool IFaceAwayControl.IsFaceAwayActive => FaceAwayController.IsActive;
+
+    private bool ArmFaceAway(long durationMs)
+    {
+        if (durationMs < 0 || _rotation is null)
+            return false;
+        if (durationMs == 0)
+        {
+            FaceAwayController.Stop();
+            return true;
+        }
+        var frame = _activeTimelineFrame ?? _execution.LastFrame;
+        var nowMs = _activeTimelineFrame?.Header.SampledAtMs ?? _source.MonotonicTimeMs;
+        return FaceAwayController.Arm(nowMs, durationMs, frame.CurrentTarget.ObjectId);
+    }
+
+    private bool InvokeHostPotionCommand(string source)
+    {
+        if (_rotation is null || !IsBurstEnabled)
+            return false;
+
+        var frame = _activeTimelineFrame ?? _execution.LastFrame;
+        if (frame.Player.ObjectId == 0)
+            return false;
+
+        var itemId = ResolveHostPotionItemId(in frame);
+        if (itemId == 0)
+            return false;
+
+        var item = _actions.ReadItemState(itemId);
+        if (!item.Owned || item.RecastRemainingMs > 0f)
+            return false;
+
+        var inCombat = frame.Encounter.InCombat == true;
+        var intent = new ActionIntent(
+            new ActionCatalogKey(FrameworkHostCommands.Potion),
+            Contracts.ActionKind.Potion,
+            ActionLane.Ogcd,
+            ActionTarget.Self,
+            Source: source)
+        {
+            AllowIdleOgcd = true,
+            PrePull = !inCombat,
+        };
+        var frozen = new FrozenSubmission(
+            ContractErrorCode.None,
+            itemId,
+            ResolvedActionTarget.ForObjectId(frame.Player.ObjectId));
+        var template = CodePathRequest(source, intent);
+        var sourceKind = _inTimelineDispatch ? InvocationKind.Timeline : InvocationKind.NamedCommand;
+        var effectiveFrame = frame with
+        {
+            BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs),
+            AoeDisabled = AoeDisabledAt(),
+        };
+        return _execution.SubmitHostAction(
+            template,
+            _rotation.SessionKey,
+            _execution.Epoch,
+            new(_rotation.Identity, sourceKind, source),
+            effectiveFrame,
+            _rotation.Rotation,
+            intent,
+            frozen,
+            allowExplicitBurst: IsBurstEnabled).Outcome == PriorityRequestSubmitOutcome.Accepted;
+    }
+
+    private uint ResolveHostPotionItemId(in CombatFrame frame)
+    {
+        var job = frame.Player.JobId ?? _client.CurrentJob;
+        if (_potions.ResolveForJob(job) is > 0 and var configuredId)
+            return configuredId;
+
+        if (_rotation?.Rotation.ActionCatalog.Entries is { } entries)
+        {
+            for (var i = 0; i < entries.Count; i++)
+            {
+                var entry = entries[i];
+                if (entry.Kind != Contracts.ActionKind.Potion)
+                    continue;
+                if (FrameQuery.Action(frame, entry.Key)?.ResolvedId is > 0 and var frameId)
+                    return frameId;
+                if (entry.CanonicalId > 0)
+                    return entry.CanonicalId;
+            }
+        }
+
+        return 0u;
     }
 
     // 包装为 Forced 请求（含宿主默认 TTL 与打断 plan 策略）；internal 供单测直接验证策略。
@@ -216,13 +349,28 @@ public sealed partial class CombatRoutineService
         return null;
     }
 
-    // 命令转成强制请求时保留显式的空闲许可；普通模板仍须等待插槽，不改变公开契约。
-    private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd)
+    // 命令转成强制请求时保留显式的空闲许可与预拉标记；普通模板仍须等待插槽，不改变公开契约。
+    private PriorityRequestResult SubmitPriorityRequest(PriorityRequestTemplate template, InvocationKind sourceKind, string sourceKey, bool allowIdleOgcd, bool prePull = false)
     {
         if (_rotation is null) return new(PriorityRequestSubmitOutcome.Unavailable, null, PriorityRequestReason.Closing);
         var frame = _activeTimelineFrame ?? _execution.LastFrame;
-        frame = frame with { BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs), AoeDisabled = !IsAoeEnabled };
-        return _execution.SubmitPriorityRequest(template, _rotation.SessionKey, _execution.Epoch, new(_rotation.Identity, sourceKind, sourceKey), frame, this, _rotation.Rotation, allowIdleOgcd);
+        var allowExplicitBurst = template.PriorityClass == PriorityClass.Forced && IsBurstEnabled;
+        frame = frame with
+        {
+            BurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs),
+            AoeDisabled = AoeDisabledAt(),
+        };
+        return _execution.SubmitPriorityRequest(
+            template,
+            _rotation.SessionKey,
+            _execution.Epoch,
+            new(_rotation.Identity, sourceKind, sourceKey),
+            frame,
+            this,
+            _rotation.Rotation,
+            allowIdleOgcd,
+            prePull,
+            allowExplicitBurst);
     }
 
     // 宿主通用动作请求；药水由 ACR catalog 声明 CanonicalId=0 并按用户配置解析。
@@ -363,6 +511,22 @@ public sealed partial class CombatRoutineService
             };
         }
 
+        if (IsMovementActionHeldByWorldHints(_execution.LastFrame, actual))
+        {
+            if (CombatLog.IsActive)
+            {
+                CombatLog.Info(
+                    CombatLogCategory.Sched,
+                    "sched.hold_movement.blocked",
+                    nameof(CombatRoutineService),
+                    null,
+                    CombatLog.Field("source", "manual"),
+                    CombatLog.Field("actionId", actual),
+                    CombatLog.Field("targetId", target.ObjectId));
+            }
+            return ContractErrorCode.CapabilityDenied;
+        }
+
         if (_configuration.CombatRoutine.BossModIntegrationEnabled && _configuration.CombatRoutine.BossModManualDashSafety)
         {
             var lastFrame = _execution.LastFrame;
@@ -428,9 +592,9 @@ public sealed partial class CombatRoutineService
         if (intent.Kind is (Contracts.ActionKind.Gcd or Contracts.ActionKind.Ogcd)
             && _rotation?.Rotation.ActionCatalog is { } catalog
             && catalog.TryGetEntry(intent.ActionKey, out var catalogEntry)
-            && catalogEntry.AoeReplacementId != 0
-            && !catalogEntry.HasOffensiveAoe(actual)
-            && catalogEntry.HasOffensiveAoe(_actions.CheckActionChange(actual)))
+            && (catalogEntry.AoeReplacementId != 0 || catalogEntry.AreaDamageReplacementId != 0)
+            && !catalogEntry.HasAreaDamageAt(actual)
+            && catalogEntry.HasAreaDamageAt(_actions.CheckActionChange(actual)))
             return ContractErrorCode.ActionUnavailable;
         // 窗口已由 CombatScheduler.Submit 判定，此处不重复检查以避免覆盖 plan 第三插物理上限。
         // 道具/药水直接检查背包持有与复唱；缺任一立即失败并由 plan 按跳过处理。
@@ -561,6 +725,25 @@ public sealed partial class CombatRoutineService
                 return ContractErrorCode.ActionUnavailable;
             }
             if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok
+                && IsMovementActionHeldByWorldHints(in frame, actual))
+            {
+                if (CombatLog.IsActive)
+                {
+                    CombatLog.Info(
+                        CombatLogCategory.Sched,
+                        "sched.hold_movement.blocked",
+                        nameof(CombatRoutineService),
+                        null,
+                        CombatLog.Field("source", isCustomHotkey ? "hotkey" : "auto"),
+                        CombatLog.Field("actionId", actual),
+                        CombatLog.Field("targetId", target.ObjectId));
+                }
+                var blockedCode = isCustomHotkey ? ContractErrorCode.CapabilityDenied : ContractErrorCode.ActionUnavailable;
+                if (recordDiagnostics)
+                    _probe.ObserveBlocked(blockedCode, intent, actual, target, frame, rangeCheck, ProbeRotationSettings);
+                return blockedCode;
+            }
+            if (rangeCheck == Framework.MemApi.ActionRangeCheck.Ok
                 && _configuration.CombatRoutine.BossModIntegrationEnabled
                 && (!isCustomHotkey || _configuration.CombatRoutine.BossModManualDashSafety)
                 && !_bossModReborn.IsMovementActionSafe(
@@ -641,7 +824,9 @@ public sealed partial class CombatRoutineService
 
         var result = _actions.TryUseAction(actualId, intent.Kind is Contracts.ActionKind.Item or Contracts.ActionKind.Potion ? Framework.MemApi.NativeActionKind.Item : Framework.MemApi.NativeActionKind.Action, target);
         if (result.Succeeded && intent.PrePull && actualId == AEAssist4.Jobs.RedMage.RedMageActions.Acceleration.CanonicalId)
-            _actions.SchedulePrepullAccelerationRemoval(Math.Max(0L, (_execution.LastFrame.Encounter.CountdownRemainingMs ?? 15_000) - 10_000));
+            _actions.ScheduleOwnedStatusRemoval(
+                AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus,
+                Math.Max(0L, (_execution.LastFrame.Encounter.CountdownRemainingMs ?? 15_000) - 10_000));
         if (result.Succeeded && before is not null)
         {
             var after = _actions.ReadActionQueue();

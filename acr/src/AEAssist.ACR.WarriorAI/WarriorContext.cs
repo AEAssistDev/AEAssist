@@ -18,7 +18,7 @@ internal readonly ref struct WarriorGcdContext
     public WarriorGcdContext(
         WarriorPolicy policy,
         ICombatFrame frame,
-        IResolverContext context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
         byte level,
         byte? beast,
@@ -37,7 +37,7 @@ internal readonly ref struct WarriorGcdContext
 
     public WarriorPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public byte? Beast { get; }
@@ -47,7 +47,8 @@ internal readonly ref struct WarriorGcdContext
     public ActionTarget Hostile => HasTarget ? ActionTarget.ForObjectId(_target.ObjectId) : default;
     public float? Distance => HasTarget ? FrameQuery.HitboxDistanceYalms(Frame.Player, _target) : null;
     public bool WithinMeleeRange => Distance is <= MeleeRange;
-    public bool WithinCombatReach => WithinMeleeRange || (Hits > 0 && Distance is <= CircleRadius);
+    public bool WithinCombatReach => WithinMeleeRange
+        || (Distance is <= CircleRadius && (Hits > 0 || (Frame.AoeDisabled && HasHostileInCircle(Frame))));
     public bool WithinRangedReach => Distance is <= RangedReach;
 
     public (int Hits, bool PreferAreaSpenders) NearbyTargets => Policy.GetNearbyTargets(Frame);
@@ -228,7 +229,7 @@ internal readonly ref struct WarriorOgcdContext
 
     public WarriorPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public byte? Beast { get; }
@@ -239,11 +240,13 @@ internal readonly ref struct WarriorOgcdContext
     public ActionTarget Hostile => HasTarget ? ActionTarget.ForObjectId(_target.ObjectId) : default;
     public float? Distance => HasTarget ? FrameQuery.HitboxDistanceYalms(Frame.Player, _target) : null;
     public bool WithinMeleeRange => Distance is <= MeleeRange;
-    public bool WithinCombatReach => WithinMeleeRange || (Hits > 0 && Distance is <= CircleRadius);
+    public bool WithinCombatReach => WithinMeleeRange
+        || (Distance is <= CircleRadius && (Hits > 0 || (Frame.AoeDisabled && HasHostileInCircle(Frame))));
     public bool WithinRangedReach => Distance is <= RangedReach;
     public bool Melee => CanReach(Frame, HeavySwing, Target, WithinMeleeRange);
     public int Hits => Policy.GetNearbyTargets(Frame).Hits;
-    public bool HasUptime => Melee || Hits > 0;
+    public bool HasUptime => Melee || Hits > 0 || (Frame.AoeDisabled && HasHostileInCircle(Frame));
+    public bool HasSplashTarget => Hits > 0 || Melee || (Frame.AoeDisabled && HasHostileInCircle(Frame));
     public bool HasTempest => HasStatus(Frame, TempestStatus);
     public bool CanApplyTempest => Level >= (Frame.AoeDisabled ? TempestSingleLevel : TempestAoeLevel);
 

@@ -376,7 +376,7 @@ internal readonly ref struct MachinistContext
 
     public bool FreeHeat => FreeHeatRemainingMs > 0;
 
-    public bool OgcdFullMetal => !Frame.AoeDisabled && HasSelfStatus(Frame, MachinistJobFacts.FullMetalMachinist);
+    public bool OgcdFullMetal => HasSelfStatus(Frame, MachinistJobFacts.FullMetalMachinist);
 
     public bool ProtectReassemble =>
         ReassembleRemainingMs > Math.Max(0L, Frame.ExecutionWindow.GcdRemainingMs ?? 0)
@@ -905,20 +905,34 @@ internal readonly ref struct MachinistContext
         ICallbackContext? callbackContext,
         MachinistPolicy policy,
         MachinistTracker tracker,
-        AcrTimelineView timeline)
+        AcrTimelineView timeline,
+        EntitySnapshot? aimedAt = null,
+        bool isPreview = false)
     {
         var hasLevel = TryReadLevel(frame, out var level);
         EntitySnapshot target = default;
         ulong? nativeTarget = null;
-        var hasAttack = hasLevel
-            && TargetQuery.TryAttackTarget(frame, out target, out nativeTarget, MachinistJobFacts.WeaponRangeYalms);
+        var hasAttack = false;
+        if (hasLevel)
+        {
+            if (aimedAt is { } explicitTarget)
+            {
+                target = explicitTarget;
+                nativeTarget = explicitTarget.IsHostile == true ? null : (ulong?)explicitTarget.ObjectId;
+                hasAttack = true;
+            }
+            else if (TargetQuery.TryAttackTarget(frame, out target, out nativeTarget, MachinistJobFacts.WeaponRangeYalms))
+            {
+                hasAttack = true;
+            }
+        }
         var attack = hasAttack ? new MachinistAttackContext(target, level, nativeTarget) : default;
 
         var gauge = frame.JobGauge?.Machinist ?? default;
         var hasGauge = frame.JobGauge?.Machinist is not null;
         return new MachinistContext(
             frame, callbackContext, policy, tracker, timeline,
-            GcdEvalMode.Execute, forecastMs: null, strategyLeadMs: 0L, isPreview: false,
+            GcdEvalMode.Execute, forecastMs: null, strategyLeadMs: 0L, isPreview,
             level, hasAttack, attack, hasGauge, gauge);
     }
 }

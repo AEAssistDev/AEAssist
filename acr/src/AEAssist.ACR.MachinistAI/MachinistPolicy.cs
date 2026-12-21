@@ -64,6 +64,10 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
                 aimedAt: candidate,
                 out matchedRuleId);
 
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? matchedRuleId) =>
+            state.Policy.EvaluateOgcdCore(frame, state.Context, candidate, isPreview: false, out matchedRuleId);
+
     private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> CanAimAdvice =
         MachinistTargeting.CanAimAdvice;
 
@@ -175,7 +179,43 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        var ctx = MachinistContext.ForOgcd(frame, context, this, _tracker, _timeline);
+        var fallback = EvaluateOgcdCore(frame, context, aimedAt: null, isPreview: false, out var fallbackRuleId);
+        if (fallback.Outcome == ResolverOutcome.Execute
+            && fallback.Intent.ActionKey == frame.AoeTargeting.ActionKey
+            && !_tracker.IsCountdownCancelled
+            && !ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.MachinistFlamethrowerStatus, FlamethrowerKey)
+            && window.CanSubmitOgcd)
+        {
+            var adviceState = new AdviceEvalState(this, context);
+            if (AoeTargetingHelper.TryResolveAdvice(
+                    frame,
+                    MachinistJobFacts.WeaponRangeYalms,
+                    in adviceState,
+                    OgcdAdviceEvaluator,
+                    out var suggested,
+                    out ruleId,
+                    CanAimAdvice))
+            {
+                return suggested;
+            }
+        }
+
+        ruleId = fallbackRuleId;
+        return fallback;
+    }
+
+    /// <summary>无副作用只读预估 oGCD 动作（用于选敌预览）。</summary>
+    internal ResolverResult PreviewOgcd(ICombatFrame frame, ICallbackContext? context = null) =>
+        EvaluateOgcdCore(frame, context, aimedAt: null, isPreview: true, out _);
+
+    private ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        EntitySnapshot? aimedAt,
+        bool isPreview,
+        out string? ruleId)
+    {
+        var ctx = MachinistContext.ForOgcd(frame, context, this, _tracker, _timeline, aimedAt, isPreview);
         var result = MachinistOgcdRules.Evaluate(in ctx, out ruleId);
         if (ruleId == MachinistOgcdRules.WildfireWaitRuleId && result.Outcome == ResolverOutcome.StopLane)
         {
@@ -277,7 +317,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         TryReadLevel(frame, out _)
         && TargetQuery.TryAttackTarget(frame, out _, out _, MachinistJobFacts.WeaponRangeYalms)
         && frame.JobGauge?.Machinist is not { IsOverheated: true }
-        && (frame.AoeDisabled || !HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist));
+        && !HasSelfStatus(frame, MachinistJobFacts.FullMetalMachinist);
 
     /// <summary>记录倒计时归零首发时间戳以保护初始两拍不误插整备。</summary>
     public void BeginCountdownPull(ICombatFrame frame) =>

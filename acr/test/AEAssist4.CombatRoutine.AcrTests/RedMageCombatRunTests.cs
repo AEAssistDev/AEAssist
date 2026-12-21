@@ -235,7 +235,10 @@ public sealed class RedMageCombatRunTests
 
         var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).Select(x => x.ActualId).ToArray();
         Assert.NotEmpty(gcds);
-        Assert.Contains(gcds, id => id is JoltIIIId or VeraeroIIIId or VerthunderIIIId);
+        Assert.Contains(gcds, id => id is VerflareId or VerholyId);
+        Assert.Contains(gcds, id => id == ScorchId);
+        Assert.Contains(gcds, id => id == ResolutionId);
+        Assert.DoesNotContain(gcds, id => id is ScatterId or ImpactId or VerthunderIIId or EnchantedMoulinetId || id == RedMageActions.VeraeroII.CanonicalId);
     }
 
     [Fact]
@@ -515,6 +518,10 @@ public sealed class RedMageCombatRunTests
         Assert.Contains("manaStacks", gaugeFields);
         Assert.NotNull(frozen.Ui);
         Assert.NotEmpty(frozen.Ui.Changelog);
+        Assert.Equal(
+            ["mit.party.addle", "mit.party.magick_barrier", "util.anti_kb"],
+            frozen.Ui.Hotkeys.Select(h => h.Key).ToArray());
+        Assert.Single(frozen.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
         Assert.Contains(frozen.StandalonePanels, p => p is PriorityDebugPanelBase);
 
         var frame = BuildCommandFrame(frozen.ActionCatalog);

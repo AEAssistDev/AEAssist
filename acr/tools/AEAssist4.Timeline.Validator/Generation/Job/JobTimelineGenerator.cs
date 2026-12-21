@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Timeline.Validator.Generation.Encounter;
+using AEAssist4.Timeline.Validator.Studio;
 
 namespace AEAssist4.Timeline.Validator.Generation.Job;
 
@@ -14,6 +15,9 @@ public sealed record JobGenerationOptions
 
     /// <summary>生成文档标题。</summary>
     public string? Title { get; init; }
+
+    /// <summary>可选多语言文档标题映射（<c>zh-CN</c> / <c>en</c>）。</summary>
+    public IReadOnlyDictionary<string, string>? TitleI18n { get; init; }
 
     /// <summary>可选区域 ID（缺省时自动从副本轴顶层 <c>territoryId</c> 读取）。</summary>
     public uint? TerritoryId { get; init; }
@@ -49,6 +53,15 @@ public static class JobTimelineGenerator
         "mit.party.dismantle",
     };
 
+    // 固定时间轴无法判断无敌是否真的点名当前玩家，基线脚本统一不生成坦克无敌命令。
+    private static readonly HashSet<string> TimelineExcludedMitigationCommands = new(StringComparer.Ordinal)
+    {
+        "mit.self.hallowed_ground",
+        "mit.self.holmgang",
+        "mit.self.superbolide",
+        "mit.self.living_dead",
+    };
+
     /// <summary>从副本轴 JSON 文本生成精简清单与多 <c>.cs</c> 脚本内容（纯内存，不落盘）。</summary>
     public static (JobTimelineDocument Document, IReadOnlyList<(string RelativePath, string Content)> Scripts) GenerateScriptFilesFromEncounterJson(
         string encounterJson,
@@ -74,6 +87,22 @@ public static class JobTimelineGenerator
         uint? territoryId = options?.TerritoryId;
         if (territoryId is null && root.TryGetProperty("territoryId", out var tidEl) && tidEl.ValueKind == JsonValueKind.Number && tidEl.TryGetUInt32(out var parsedTid) && parsedTid > 0)
             territoryId = parsedTid;
+        uint? contentId = root.TryGetProperty("contentId", out var cidEl) && cidEl.ValueKind == JsonValueKind.Number && cidEl.TryGetUInt32(out var parsedCid) && parsedCid > 0
+            ? parsedCid
+            : null;
+
+        var encTitleI18n = TimelineLocale.ReadOptionalJsonMap(root, "titleI18n", origin);
+        var dict = StudioGameDictionaryLoader.Load();
+        var dictEncI18n = StudioGameDictionaryLoader.TryGetEncounterI18n(dict, territoryId, contentId);
+        var (jobZh, jobEn) = StudioGameDictionaryLoader.TryGetJobNames(dict, profile.AcrId);
+        var zhEnc = TimelineLocale.Resolve(encTitleI18n ?? dictEncI18n, encTitle, TimelineLocale.ZhCn);
+        var enEnc = TimelineLocale.Resolve(encTitleI18n ?? dictEncI18n, encTitle, TimelineLocale.En);
+        var resolvedJobZh = !string.IsNullOrWhiteSpace(jobZh) ? jobZh : profile.JobName;
+        var resolvedJobEn = !string.IsNullOrWhiteSpace(jobEn) ? jobEn : profile.JobName;
+
+        var titleI18n = options?.TitleI18n ?? TimelineLocale.CreateBilingualMap(
+            $"{zhEnc} · {resolvedJobZh} ({profile.AcrId})",
+            $"{enEnc} · {resolvedJobEn} ({profile.AcrId})");
 
         long? fastDur = options?.FastKillDurationMs;
         long? medianDur = options?.MedianKillDurationMs;
@@ -94,7 +123,8 @@ public static class JobTimelineGenerator
         var mergedOptions = (options ?? new JobGenerationOptions()) with
         {
             EncounterId = encId,
-            Title = options?.Title ?? $"{profile.JobName} {encTitle}",
+            Title = options?.Title ?? $"{zhEnc} · {resolvedJobZh} ({profile.AcrId})",
+            TitleI18n = titleI18n,
             TerritoryId = territoryId,
             FastKillDurationMs = fastDur,
             MedianKillDurationMs = medianDur,
@@ -180,6 +210,7 @@ public static class JobTimelineGenerator
         // 3. 分组阶段：将紧随 Boss 阶段后的空微阶段（如 wind-end / fire-end / earth-end）折叠进前驱阶段组。
         var groups = BuildPhaseGroups(schedule);
         var localBursts = SplitBurstsToPhaseLocal(schedule, slices, scheduledBursts);
+        var dualFocusPhases = DetectDualFocusPhases(schedule, slices);
 
         var scripts = new List<(string RelativePath, string Content)>(groups.Count);
         var scriptPaths = new List<string>(groups.Count);
@@ -189,6 +220,7 @@ public static class JobTimelineGenerator
             ? "scripts"
             : $"scripts/{SanitizePathSegment(options.ScriptsSubdir!)}";
 
+        var targetBalanceOptionEmitted = false;
         for (var i = 0; i < groups.Count; i++)
         {
             var group = groups[i];
@@ -202,12 +234,21 @@ public static class JobTimelineGenerator
                 suffix++;
             }
 
+            var groupDualPhases = group.PhaseIds
+                .Where(dualFocusPhases.Contains)
+                .ToList();
+            var emitTargetBalanceOption = groupDualPhases.Count > 0 && !targetBalanceOptionEmitted;
+            if (emitTargetBalanceOption)
+                targetBalanceOptionEmitted = true;
+
             var className = Path.GetFileNameWithoutExtension(relPath) + "Script";
             var content = RenderPhaseGroupScript(
                 className,
                 group,
                 localBursts,
-                scheduledMitigations);
+                scheduledMitigations,
+                groupDualPhases,
+                emitTargetBalanceOption);
 
             scriptPaths.Add(relPath);
             scripts.Add((relPath, content));
@@ -217,6 +258,12 @@ public static class JobTimelineGenerator
             "script-scaffold",
             $"Generated {scripts.Count} phase script(s) covering {groups.Sum(static g => g.PhaseIds.Count)} phase(s)."));
 
+        var dict = StudioGameDictionaryLoader.Load();
+        var (jobZh, jobEn) = StudioGameDictionaryLoader.TryGetJobNames(dict, profile.AcrId);
+        var titleI18n = options.TitleI18n ?? TimelineLocale.CreateBilingualMap(
+            $"{encounterId} · {(string.IsNullOrWhiteSpace(jobZh) ? profile.JobName : jobZh)} ({profile.AcrId})",
+            $"{encounterId} · {(string.IsNullOrWhiteSpace(jobEn) ? profile.JobName : jobEn)} ({profile.AcrId})");
+
         var document = new JobTimelineDocument
         {
             SchemaVersion = TimelineDocumentValidator.SupportedSchemaVersion,
@@ -224,6 +271,7 @@ public static class JobTimelineGenerator
             AcrId = profile.AcrId,
             Id = docId,
             Title = title,
+            TitleI18n = titleI18n,
             TerritoryId = options.TerritoryId,
             EncounterId = encounterId,
             EncounterHash = encounterHash,
@@ -329,11 +377,96 @@ public static class JobTimelineGenerator
         return result;
     }
 
+    private static HashSet<string> DetectDualFocusPhases(TimelineSchedule schedule, List<PhaseSlice> slices)
+    {
+        var result = new HashSet<string>(StringComparer.Ordinal);
+        var focusTargets = schedule.Targets.Where(static t => t.Role == TimelineTargetRole.Focus).ToList();
+        if (focusTargets.Count < 2)
+            return result;
+
+        var phaseWindows = new List<(string PhaseId, long StartMs, long EndMs)>();
+        if (schedule.PhaseGraph is { } graph)
+        {
+            var nominalStarts = ComputeNominalPhaseStarts(graph, schedule.LengthMs);
+            var byId = graph.Phases.ToDictionary(static p => p.Id, StringComparer.Ordinal);
+            foreach (var phase in graph.Phases)
+            {
+                if (!nominalStarts.TryGetValue(phase.Id, out var start))
+                    continue;
+                var duration = EstimatePhaseDurationForBfs(phase);
+                var end = Math.Min(schedule.LengthMs, start + duration);
+                if (end > start)
+                    phaseWindows.Add((phase.Id, start, end));
+            }
+        }
+        else if (slices.Count > 0)
+        {
+            foreach (var s in slices)
+                phaseWindows.Add((s.PhaseId, s.StartMs, s.EndMs));
+        }
+        else
+        {
+            phaseWindows.Add(("global", 0L, schedule.LengthMs));
+        }
+
+        // 对每个阶段窗口执行焦点目标并发扫描，存在 >=5000ms 双焦点并存即判定为双 Boss 阶段。
+        foreach (var (phaseId, pStart, pEnd) in phaseWindows)
+        {
+            var sweep = new List<(long TimeMs, int Delta)>();
+            foreach (var target in focusTargets)
+            {
+                var intervals = target.Targetable.Count > 0
+                    ? target.Targetable
+                    : [new TimelineInterval(target.SpawnMs, target.DespawnMs ?? schedule.LengthMs)];
+                foreach (var iv in intervals)
+                {
+                    var s = Math.Max(iv.StartMs, pStart);
+                    var e = Math.Min(iv.EndMs, pEnd);
+                    if (e > s)
+                    {
+                        sweep.Add((s, 1));
+                        sweep.Add((e, -1));
+                    }
+                }
+            }
+
+            if (sweep.Count < 4)
+                continue;
+
+            sweep.Sort(static (a, b) => a.TimeMs != b.TimeMs ? a.TimeMs.CompareTo(b.TimeMs) : a.Delta.CompareTo(b.Delta));
+            var active = 0;
+            long? dualStart = null;
+            long dualDuration = 0;
+            foreach (var (timeMs, delta) in sweep)
+            {
+                var prevActive = active;
+                active += delta;
+                if (prevActive < 2 && active >= 2)
+                {
+                    dualStart = timeMs;
+                }
+                else if (prevActive >= 2 && active < 2 && dualStart is { } ds)
+                {
+                    dualDuration += timeMs - ds;
+                    dualStart = null;
+                }
+            }
+
+            var phaseDuration = pEnd - pStart;
+            if (dualDuration >= Math.Max(15_000L, phaseDuration / 4))
+                result.Add(phaseId);
+        }
+
+        return result;
+    }
+
     private static string RenderPhaseGroupScript(
         string className,
         PhaseGroup group,
         List<LocalBurstEntry> localBursts,
-        List<ScheduledUse> scheduledMitigations)
+        List<ScheduledUse> scheduledMitigations,
+        List<string> groupDualFocusPhases,
+        bool emitTargetBalanceOption)
     {
         var ownedSet = group.PhaseIds.ToHashSet(StringComparer.Ordinal);
         var groupBursts = localBursts
@@ -359,6 +492,23 @@ public static class JobTimelineGenerator
         var phaseArgs = string.Join(", ", group.PhaseIds.Select(QuoteCSharpString));
         sb.AppendLine(CultureInfo.InvariantCulture, $"        plan.Phases({phaseArgs});");
 
+        if (emitTargetBalanceOption)
+        {
+            sb.AppendLine();
+            sb.AppendLine("        plan.DeclareOption(\"target_balance\", \"Dual-Target Balance\", \"highest_hp\", \"highest_hp\", \"default\");");
+        }
+
+        if (groupDualFocusPhases.Count > 0)
+        {
+            sb.AppendLine();
+            foreach (var phaseId in groupDualFocusPhases)
+            {
+                sb.AppendLine(CultureInfo.InvariantCulture, $"        plan.OnPhaseEnter({QuoteCSharpString(phaseId)})");
+                sb.AppendLine("            .Note(\"Dual-focus target balance (HighestCurrentHp)\", \"Dual-focus target balance (HighestCurrentHp)\")");
+                sb.AppendLine("            .Run(ApplyTargetBalance);");
+            }
+        }
+
         if (groupBursts.Count > 0)
         {
             sb.AppendLine();
@@ -372,23 +522,42 @@ public static class JobTimelineGenerator
 
         if (groupMitigations.Count > 0)
         {
+            var dict = StudioGameDictionaryLoader.Load();
             sb.AppendLine();
             foreach (var m in groupMitigations)
             {
-                var noteText = string.IsNullOrWhiteSpace(m.Event.Name)
+                var actionI18n = m.Event.NameI18n ?? StudioGameDictionaryLoader.TryGetActionI18n(dict, m.Event.ActionId);
+                var zhName = TimelineLocale.Resolve(actionI18n, m.Event.Name, TimelineLocale.ZhCn);
+                var enName = TimelineLocale.Resolve(actionI18n, m.Event.Name, TimelineLocale.En);
+                var zhNote = string.IsNullOrWhiteSpace(zhName)
                     ? $"{m.Event.Kind}/{m.Event.Severity}"
-                    : $"{m.Event.Name} ({m.Event.Kind}/{m.Event.Severity})";
+                    : $"{zhName} ({m.Event.Kind}/{m.Event.Severity})";
+                var enNote = string.IsNullOrWhiteSpace(enName)
+                    ? $"{m.Event.Kind}/{m.Event.Severity}"
+                    : $"{enName} ({m.Event.Kind}/{m.Event.Severity})";
 
                 sb.AppendLine(CultureInfo.InvariantCulture,
                     $"        plan.OnMechanic({QuoteCSharpString(m.Event.Id)}, TimelineAnchor.Impact, leadMs: {m.LeadMs}, windowMs: {DefaultMechanicWindowMs})");
                 sb.AppendLine(CultureInfo.InvariantCulture,
-                    $"            .Note({QuoteCSharpString(noteText)})");
+                    $"            .Note({QuoteCSharpString(zhNote)}, {QuoteCSharpString(enNote)})");
                 sb.AppendLine(CultureInfo.InvariantCulture,
-                    $"            .UseCommand({QuoteCSharpString(m.Skill.Command)});");
+                    $"            .UseCommand({QuoteCSharpString(m.Skill.Command)})");
+                sb.AppendLine("            .RetryUntilWindowEnd();");
             }
         }
 
         sb.AppendLine("    }");
+
+        if (groupDualFocusPhases.Count > 0)
+        {
+            sb.AppendLine();
+            sb.AppendLine("    private static void ApplyTargetBalance(in CombatFrame frame, ITimelineJobContext ctx)");
+            sb.AppendLine("    {");
+            sb.AppendLine("        if (ctx.GetOptionEquals(\"target_balance\", \"highest_hp\"))");
+            sb.AppendLine("            ctx.SetTargetSelectorPriority(TimelineTargetPriority.HighestCurrentHp, phaseBound: true);");
+            sb.AppendLine("    }");
+        }
+
         sb.AppendLine("}");
         return sb.ToString();
     }
@@ -583,7 +752,10 @@ public static class JobTimelineGenerator
         var allEvents = CollectAllEvents(schedule);
         var phaseDowntime = BuildPhaseDowntimeMap(schedule);
 
-        if (allEvents.Count == 0 || profile.MitigationProfile.Count == 0)
+        var usableMitigation = profile.MitigationProfile
+            .Where(static skill => !TimelineExcludedMitigationCommands.Contains(skill.Command))
+            .ToList();
+        if (allEvents.Count == 0 || usableMitigation.Count == 0)
             return [];
 
         var scheduled = new List<ScheduledUse>();
@@ -593,7 +765,7 @@ public static class JobTimelineGenerator
         {
             TryScheduleSingleForEvent(
                 ev,
-                profile.MitigationProfile.Where(static s => s.EffectiveAgainst.Contains("Knockback", StringComparer.OrdinalIgnoreCase)),
+                usableMitigation.Where(static s => s.EffectiveAgainst.Contains("Knockback", StringComparer.OrdinalIgnoreCase)),
                 navigator,
                 allEvents,
                 phaseDowntime,
@@ -609,7 +781,7 @@ public static class JobTimelineGenerator
             .ThenBy(static e => e.PhaseOrder)
             .ThenBy(static e => e.Event.OffsetMs))
         {
-            var tankSkills = profile.MitigationProfile
+            var tankSkills = usableMitigation
                 .Where(static s => s.EffectiveAgainst.Contains("TankBuster", StringComparer.OrdinalIgnoreCase))
                 .ToList();
 
@@ -660,7 +832,7 @@ public static class JobTimelineGenerator
                 continue;
 
             var kindName = ev.Event.Kind.ToString();
-            var candidates = profile.MitigationProfile
+            var candidates = usableMitigation
                 .Where(s => s.Scope.Equals("party", StringComparison.OrdinalIgnoreCase)
                     && s.EffectiveAgainst.Contains(kindName, StringComparer.OrdinalIgnoreCase));
 

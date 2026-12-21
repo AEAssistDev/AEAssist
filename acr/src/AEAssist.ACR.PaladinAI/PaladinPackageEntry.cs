@@ -45,11 +45,13 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
         var policy = new PaladinPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
+        var targeting = new PaladinTargeting(policy, _timeline, () => motionObserved ? motion : null);
 
         return Rotation.Create()
             .ActionCatalog(PaladinActions.Catalog)
             .Ui(PaladinSettings.Ui)
             .StandalonePanels(debugPanel)
+            .AoeTargeting(targeting.Select)
             .Command(PaladinCommands.ShirkOtherTank, PaladinCommands.SpecShirkOtherTank)
             .Command("mit.party.reprisal", PaladinCommands.MitPartyReprisal, PaladinCommands.SpecMitPartyReprisal)
             .Command("mit.party.divine_veil", PaladinCommands.MitPartyDivineVeil, PaladinCommands.SpecMitPartyDivineVeil)
@@ -64,7 +66,9 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("util.anti_kb", PaladinCommands.UtilAntiKb, PaladinCommands.SpecUtilAntiKb)
             .Command("util.interrupt", PaladinCommands.UtilInterrupt, PaladinCommands.SpecUtilInterrupt)
             .Mitigation(PaladinDefense.Mitigation)
-            .TankBusterMitigation(PaladinDefense.TankBusterMitigation, includePartyTargets: true)
+            .TankBusterMitigation(
+                (frame, context, request) => PaladinDefense.TankBusterMitigation(frame, context, request, _timeline),
+                includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);

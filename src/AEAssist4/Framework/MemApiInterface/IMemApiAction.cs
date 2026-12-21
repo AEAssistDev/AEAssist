@@ -5,7 +5,7 @@ namespace AEAssist4.Framework.MemApi;
 // 动作执行 MemApi 接口及伴生纯值类型（动作类别、失败类别、道具状态、动作序号、使用结果）。
 public interface IMemApiAction
 {
-    void SchedulePrepullAccelerationRemoval(long delayMs) { }
+    void ScheduleOwnedStatusRemoval(uint statusId, long delayMs) { }
     // ── 技能释放追踪 ────────────────────────────────────────────────
 
     /// <summary>当前动画锁剩余时间 (ms)</summary>
@@ -122,7 +122,7 @@ public interface IMemApiAction
     /// <summary>读取游戏技能队列和当前动作序号；空队列的技能 ID 为 0，读不到为 null。</summary>
     ActionQueueRead? ReadActionQueue() => null;
 
-    /// <summary>对显示此技能的可见普通热栏槽触发原生按压动画；热栏不可用时跳过。</summary>
+    /// <summary>对显示此技能的可见热栏槽（普通热栏、十字热键栏与 W 十字热键栏）触发原生按压动画；热栏不可用时跳过。</summary>
     void PulseHotbarAction(uint actionId) { }
 
     // ── 执行 ───────────────────────────────────────────────────────────

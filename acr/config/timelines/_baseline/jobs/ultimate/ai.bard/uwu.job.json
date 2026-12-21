@@ -4,9 +4,13 @@
   "acrId": "ai.bard",
   "id": "uwu-bard",
   "title": "绝神兵 · 诗人 (ai.bard)",
+  "titleI18n": {
+    "zh-CN": "绝神兵 · 诗人 (ai.bard)",
+    "en": "The Weapon's Refrain (Ultimate) · Bard (ai.bard)"
+  },
   "territoryId": 777,
   "encounterId": "uwu",
-  "encounterHash": "f1b00b5d159c3f2b",
+  "encounterHash": "2e3c0b69ca333932",
   "scripts": [
     "scripts/P1_Garuda.cs",
     "scripts/P2_Ifrit.cs",

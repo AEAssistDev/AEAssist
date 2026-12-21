@@ -4,9 +4,13 @@
   "acrId": "ai.rpr",
   "id": "reaper-dsr",
   "title": "幻想龙诗绝境战 · 钐镰客 (ai.rpr)",
+  "titleI18n": {
+    "zh-CN": "幻想龙诗绝境战 · 钐镰客 (ai.rpr)",
+    "en": "Dragonsong's Reprise (Ultimate) · Reaper (ai.rpr)"
+  },
   "territoryId": 968,
   "encounterId": "dsr",
-  "encounterHash": "2dd4d5ec24cb21d9",
+  "encounterHash": "1095059d05e4a03c",
   "scripts": [
     "scripts/dsr/P01_P1.cs",
     "scripts/dsr/P02_P2.cs",
@@ -20,7 +24,7 @@
   "evidence": [
     {
       "kind": "job-schedule",
-      "claim": "幻想龙诗绝境战 (DSR) 钐镰客全阶段轴：对齐 120s/60s 爆发窗口与 P1/P3/P4/P7 不可选中停手；牵制仅覆目标可选中的物理死刑（天踵/黑暗破碎冲/幻象冲/三剑一体物理段），神秘纹覆盖全阶段古代爆震/暴君之瞳/纯洁心灵/无尽轮回/十亿核爆剑等高危全屏，亲疏自行覆盖 P1 圣杖击退。",
+      "claim": "幻想龙诗绝境战 (DSR) 钐镰客全阶段轴：对齐 120s/60s 爆发窗口与 P1/P3/P4/P7 不可选中停手；牵制仅覆目标可选中的物理死刑（天踵/黑暗破碎冲/幻象冲/三剑一体物理段），神秘纹覆盖全阶段古代爆震/暴君之瞳/纯洁心灵/无尽轮回/十亿核爆剑等高危全屏，圣杖期间仅在场边检测到坚定信仰读条时使用亲疏自行。",
       "sources": [
         "acr/config/timelines/_baseline/encounters/ultimate/dsr.encounter.json",
         "acr/config/job-profiles/reaper.json"

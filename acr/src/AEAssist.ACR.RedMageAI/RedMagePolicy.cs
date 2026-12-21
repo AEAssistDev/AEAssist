@@ -62,6 +62,9 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context = null) =>
         Gcd(frame, context, out _);
 
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> CanAimAdvice =
+        static (frame, candidate, key) => RedMageTargeting.CanAim(frame, in candidate, key);
+
     /// <summary>评估当前帧 GCD 动作并输出命中的稳定规则标识。</summary>
     internal ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? ruleId)
     {
@@ -72,7 +75,8 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
                 in adviceState,
                 GcdAdviceEvaluator,
                 out var suggested,
-                out ruleId)
+                out ruleId,
+                CanAimAdvice)
             ? suggested
             : EvaluateGcd(frame, aimedAt: null, circleHits: null, coneHits: null, GcdEvalMode.Execute, context, out ruleId);
 
@@ -360,11 +364,11 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal static bool ShortCooldownSoon(ICombatFrame frame, long horizon) =>
         (FrameQuery.Action(frame, Fleche.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var f } && f <= horizon)
-        || (!frame.AoeDisabled && FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var c } && c <= horizon);
+        || (FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var c } && c <= horizon);
 
     internal static bool ShortCooldownSoonOrReady(ICombatFrame frame, long horizon) =>
         (FrameQuery.Action(frame, Fleche.Key) is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var f } && f <= horizon)
-        || (!frame.AoeDisabled && FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var c } && c <= horizon);
+        || (FrameQuery.Action(frame, ContreSixte.Key) is { IsUnlocked: true, CooldownRemainingMs: >= 0 and var c } && c <= horizon);
 
     internal static long ThirdBladeWeaveLeadMs(ICombatFrame frame)
     {
@@ -663,8 +667,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             : 0;
 
     internal static bool HasStatus(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, status);
 
     internal static long EmboldenCooldown(ICombatFrame frame) =>
         FrameQuery.Action(frame, Embolden.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }

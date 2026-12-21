@@ -105,15 +105,27 @@ public sealed class ActionSettingsTests
     public void CleanseAndAutoAttackSettingsExposeDefaultsAndBilingualLocKeys()
     {
         var defaults = new CombatRoutineSettings();
-        Assert.False(defaults.AutoCleanse);
+        Assert.True(defaults.AutoCleanse);
         Assert.False(defaults.AutoAutos);
+        Assert.True(defaults.AutoTrueNorth);
+        Assert.Null(defaults.BloodbathHpThresholdPercent);
+        Assert.Equal(CombatRoutineSettings.DefaultBloodbathHpThresholdPercent, defaults.EffectiveBloodbathHpThresholdPercent);
+
+        defaults.BloodbathHpThresholdPercent = -10;
+        Assert.Equal(0, defaults.EffectiveBloodbathHpThresholdPercent);
+        defaults.BloodbathHpThresholdPercent = 120;
+        Assert.Equal(CombatRoutineSettings.MaximumBloodbathHpThresholdPercent, defaults.EffectiveBloodbathHpThresholdPercent);
 
         string[] requiredKeys =
         [
+            "actions.bloodbath_hp",
+            "actions.bloodbath_hp_hint",
             "actions.auto_cleanse",
             "actions.auto_cleanse_hint",
             "actions.auto_autos",
-            "actions.auto_autos_hint"
+            "actions.auto_autos_hint",
+            "actions.auto_true_north",
+            "actions.auto_true_north_hint"
         ];
         var assembly = typeof(CombatRoutineSettings).Assembly;
         using var zhStream = assembly.GetManifestResourceStream("AEAssist4.Config.loc.zh-cn.json")!;

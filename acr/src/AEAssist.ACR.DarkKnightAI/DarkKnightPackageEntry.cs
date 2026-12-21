@@ -45,11 +45,13 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
         var policy = new DarkKnightPolicy();
         var motion = new MotionStateTracker();
         var motionObserved = false;
+        var targeting = new DarkKnightTargeting(policy, _timeline, () => motionObserved ? motion : null);
 
         return Rotation.Create()
             .ActionCatalog(DarkKnightActions.Catalog)
             .Ui(DarkKnightSettings.Ui)
             .StandalonePanels(debugPanel)
+            .AoeTargeting(targeting.Select)
             .Command(DarkKnightCommands.ShirkOtherTank, DarkKnightCommands.SpecShirkOtherTank)
             .Command("mit.party.reprisal", DarkKnightCommands.MitPartyReprisal, DarkKnightCommands.SpecMitPartyReprisal)
             .Command("mit.party.dark_missionary", DarkKnightCommands.MitPartyDarkMissionary, DarkKnightCommands.SpecMitPartyDarkMissionary)
@@ -64,7 +66,9 @@ public sealed class DarkKnightPackageEntry : IRoutinePackage, ICombatRoutinePack
             .Command("util.anti_kb", DarkKnightCommands.UtilAntiKb, DarkKnightCommands.SpecUtilAntiKb)
             .Command("util.interrupt", DarkKnightCommands.UtilInterrupt, DarkKnightCommands.SpecUtilInterrupt)
             .Mitigation(DarkKnightDefense.Mitigation)
-            .TankBusterMitigation(DarkKnightDefense.TankBusterMitigation, includePartyTargets: true)
+            .TankBusterMitigation(
+                (frame, context, request) => DarkKnightDefense.TankBusterMitigation(frame, context, request, _timeline),
+                includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);

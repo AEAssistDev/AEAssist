@@ -4,9 +4,13 @@
   "acrId": "ai.sge",
   "id": "sage-uwu",
   "title": "究极神兵绝境战 · 贤者 (ai.sge)",
+  "titleI18n": {
+    "zh-CN": "究极神兵绝境战 · 贤者 (ai.sge)",
+    "en": "The Weapon's Refrain (Ultimate) · Sage (ai.sge)"
+  },
   "territoryId": 777,
   "encounterId": "uwu",
-  "encounterHash": "f1b00b5d159c3f2b",
+  "encounterHash": "2e3c0b69ca333932",
   "scripts": [
     "scripts/uwu/P01_P1.cs",
     "scripts/uwu/P02_P2.cs",

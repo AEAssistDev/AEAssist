@@ -88,7 +88,8 @@ internal static class DarkKnightOgcdRules
         !ctx.DarksidePending && (ctx.HasDarkArts || ctx.Mp >= DarkArtsMpCost);
 
     private static ResolverResult OgcdDefensePersonal(in DarkKnightOgcdContext ctx) =>
-        DarkKnightDefense.Personal(ctx.Frame) ?? ResolverResult.NoDecision;
+        DarkKnightDefense.Personal(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame, ctx.Timeline))
+        ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdDefenseAlly(in DarkKnightOgcdContext ctx) =>
         DarkKnightDefense.AllyEmergency(ctx.Frame, ctx.Level, ctx.Context) ?? ResolverResult.NoDecision;
@@ -260,7 +261,7 @@ internal static class DarkKnightOgcdRules
         if (!ctx.Frame.BurstDisabled && ctx.HasUptime && !ctx.NeedInitialDarkside
             && !ctx.HoldBurstForDyingTrash
             && (!ctx.IsDungeonTrash || ctx.IsSettled)
-            && Ready(ctx.Frame, SaltedEarth) && (ctx.Hits > 0 || ctx.Melee)
+            && Ready(ctx.Frame, SaltedEarth) && ctx.HasSplashTarget
             && (ctx.DumpBeforeFightEnd || ctx.BurstClock.RemainingMs > 0 || !ctx.ExpectedSoon))
         {
             return SelfOgcd(SaltedEarth);

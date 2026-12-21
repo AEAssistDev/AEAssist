@@ -25,7 +25,8 @@ internal readonly ref struct MonkGcdContext
         byte level,
         MonkGauge gauge,
         MonkTrackerSnapshot tracker,
-        GcdEvalMode evalMode)
+        GcdEvalMode evalMode,
+        EntitySnapshot? aimedAt = null)
     {
         Policy = policy;
         Frame = frame;
@@ -36,7 +37,7 @@ internal readonly ref struct MonkGcdContext
         _tracker = tracker;
         EvalMode = evalMode;
 
-        var target = MonkPolicy.AttackTarget(frame);
+        var target = aimedAt ?? MonkPolicy.AttackTarget(frame);
         var inCountdown = TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
             || frame.ExecutionWindow.PrePullOpenMs is > 0
             || frame.Encounter.CountdownRemainingMs is > 0;
@@ -137,12 +138,12 @@ internal readonly ref struct MonkGcdContext
         && !DumpSoon
         && (PbStacks > 0
             || (MonkPolicy.CountBeastChakras(in _gauge) < BeastChakraCount && MonkPolicy.IsPerfectBalanceRecentlyUsed(Frame))
-            || (Level >= MasterfulBlitzLevel && _gauge.BlitzRemainingMs > 0 && !Frame.AoeDisabled));
+            || (Level >= MasterfulBlitzLevel && _gauge.BlitzRemainingMs > 0));
     public bool HasFormless => MonkPolicy.HasStatus(Frame, FormlessFistStatus);
-    public bool AreaOnly => Hits > 0 && !MeleeReachable && !NativeMeleeBlocked;
-    public bool UseAoeCombo => Hits >= 3 || AreaOnly;
+    public bool AreaOnly => !Frame.AoeDisabled && Hits > 0 && !MeleeReachable && !NativeMeleeBlocked;
+    public bool UseAoeCombo => !Frame.AoeDisabled && (Hits >= 3 || AreaOnly);
     // 满级三目标仅魔猿用群攻，盗龙与猛豹仍按功力循环；近战够不到时保留群攻兜底。
-    public bool UseAoeFinishers => AreaOnly || Hits >= (Level >= MeleeMasteryIILevel ? 4 : 3);
+    public bool UseAoeFinishers => !Frame.AoeDisabled && (AreaOnly || Hits >= (Level >= MeleeMasteryIILevel ? 4 : 3));
     public bool PreferDoubleLunarOpener
     {
         get
@@ -231,7 +232,8 @@ internal readonly ref struct MonkOgcdContext
         AcrTimelineView timeline,
         byte level,
         MonkGauge gauge,
-        MonkTrackerSnapshot tracker)
+        MonkTrackerSnapshot tracker,
+        EntitySnapshot? aimedAt = null)
     {
         Policy = policy;
         Frame = frame;
@@ -243,7 +245,7 @@ internal readonly ref struct MonkOgcdContext
 
         TimelineNowMs = tracker.TimelineNowMs(frame);
         var ogcdLeadMs = MonkPolicy.QueueLeadMs(frame, ActionKind.Ogcd);
-        var target = MonkPolicy.AttackTarget(frame);
+        var target = aimedAt ?? MonkPolicy.AttackTarget(frame);
         if (ogcdLeadMs > 0
             && target is { } preQueuedOgcdEnemy
             && policy.TargetAvailableRemainingMs(in preQueuedOgcdEnemy, TimelineNowMs) <= ogcdLeadMs)
@@ -289,7 +291,7 @@ internal readonly ref struct MonkOgcdContext
 
     public int Hits => Policy.ReadNearbyTargetsCached(Frame);
     public int ChakraLineHits => HasTarget ? Policy.ReadChakraLineHitsCached(Frame, in _target) : 0;
-    public bool HasUptime => MeleeReachable || (Hits > 0 && !NativeMeleeBlocked);
+    public bool HasUptime => MeleeReachable || (!Frame.AoeDisabled && Hits > 0 && !NativeMeleeBlocked);
     public long RangedChakraStallMs => _tracker.RangedChakraStallMs(Frame);
     public int SinglePotency => Level >= ForbiddenChakraLevel ? (Level >= MeleeMasteryLevel ? 400 : 310) : 180;
     public int AoePotency => Level >= EnlightenmentLevel ? 160 : 100;

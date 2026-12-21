@@ -160,7 +160,8 @@ public sealed class ScholarCombatRunTests
 
         var run = Run(world, 8_000, aoeEnabled: false);
 
-        Assert.DoesNotContain(run, a => a.ActualId is 16539u or 25866u or 37012u);
+        Assert.DoesNotContain(run, a => a.ActualId is 16539u or 25866u);
+        Assert.Contains(run, a => a.ActualId == 37012u && a.TargetObjectId == Enemy);
         Assert.Contains(run, a => a.ActualId == 25865u && a.TargetObjectId == Enemy);
     }
 
@@ -1192,7 +1193,7 @@ public sealed class ScholarCombatRunTests
             Assert.True(ui.ApplyPreset("preset.high_end"));
             ui.PublishFrame();
             Assert.False(ui.ContractSettings["heal"].Bool);
-            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.False(ui.ContractSettings.ContainsKey("esuna"));
             Assert.True(ui.ContractSettings["auto_fairy"].Bool);
             Assert.False(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.Equal("off", ui.ContractSettings["aetherflow-reserve"].Text);
@@ -1200,7 +1201,7 @@ public sealed class ScholarCombatRunTests
             Assert.True(ui.ApplyPreset("preset.dungeon"));
             ui.PublishFrame();
             Assert.True(ui.ContractSettings["heal"].Bool);
-            Assert.True(ui.ContractSettings["esuna"].Bool);
+            Assert.False(ui.ContractSettings.ContainsKey("esuna"));
             Assert.True(ui.ContractSettings["auto_fairy"].Bool);
             Assert.True(ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.False(ui.ContractSettings["potion"].Bool);
@@ -2067,6 +2068,7 @@ public sealed class ScholarCombatRunTests
             var configuration = App.Resolve<Configuration>();
             configuration.TargetSelector.Enabled = false;
             configuration.CombatRoutine.AutoMitigation = mitigate;
+            configuration.CombatRoutine.DisableAutoMitigationInHighEndDuty = false;
             var combat = App.Resolve<ICombatRoutineService>();
             combat.IsEnabled = false;
             host.MockFramework.TriggerFrame();

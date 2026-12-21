@@ -116,6 +116,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public int MinLevel => Metadata.MinLevel;
     public int MaxLevel => Metadata.MaxLevel;
     public string Kind => Metadata.Kind;
+    public RotationContentKind ContentKind => Metadata.ContentKind;
     public IReadOnlyList<ResolverRegistration> ResolverRegistrations => _resolverRegistrations;
     public IReadOnlyList<PlanDefinition> Plans => Metadata.Plans;
     public IReadOnlyList<Command> NamedCommands => Metadata.Commands;
@@ -158,6 +159,7 @@ public sealed class PackageRotationProxy : IRotationCallbackHost
     public bool SupportsMitigation => !Faulted && _callbacks.Mitigation is not null;
     public bool SupportsTankBusterMitigation => !Faulted && _callbacks.TankBusterMitigation is not null;
     public bool IncludePartyTankBusterTargets => _callbacks.IncludePartyTankBusterTargets;
+    public bool ManagesAutoTrueNorth => _callbacks.ManagesAutoTrueNorth;
 
     public MitigationAction? ResolveMitigation(ICombatFrame frame, MitigationRequest request, long epoch)
         => ResolveMitigation(frame, request, epoch, _callbacks.Mitigation, _mitigationInvocation);
@@ -396,6 +398,7 @@ public sealed class PackageCallbackMap
     public CallbackId? Mitigation { get; init; }
     public CallbackId? TankBusterMitigation { get; init; }
     public bool IncludePartyTankBusterTargets { get; init; }
+    public bool ManagesAutoTrueNorth { get; init; }
     public required Dictionary<string, CallbackId> Resolvers { get; init; }
     public required Dictionary<string, CallbackId> Commands { get; init; }
     public required Dictionary<string, CallbackId> Plans { get; init; }

@@ -43,6 +43,7 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
         var monitor = new AcrDebugMonitor<GunbreakerDebugMetrics>();
         var debugPanel = new GunbreakerDebugPanel(monitor);
         var policy = new GunbreakerPolicy();
+        var targeting = new GunbreakerTargeting(policy, _timeline);
         var motion = new MotionStateTracker();
         var motionObserved = false;
 
@@ -50,6 +51,7 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             .ActionCatalog(GunbreakerActions.Catalog)
             .Ui(GunbreakerSettings.Ui)
             .StandalonePanels(debugPanel)
+            .AoeTargeting(targeting.Select)
             .Command(GunbreakerCommands.ShirkOtherTank, GunbreakerCommands.SpecShirkOtherTank)
             .Command("mit.party.reprisal", GunbreakerCommands.MitPartyReprisal, GunbreakerCommands.SpecMitPartyReprisal)
             .Command("mit.party.heart_of_light", GunbreakerCommands.MitPartyHeartOfLight, GunbreakerCommands.SpecMitPartyHeartOfLight)
@@ -64,7 +66,9 @@ public sealed class GunbreakerPackageEntry : IRoutinePackage, ICombatRoutinePack
             .Command("util.anti_kb", GunbreakerCommands.UtilAntiKb, GunbreakerCommands.SpecUtilAntiKb)
             .Command("util.interrupt", GunbreakerCommands.UtilInterrupt, GunbreakerCommands.SpecUtilInterrupt)
             .Mitigation(GunbreakerDefense.Mitigation)
-            .TankBusterMitigation(GunbreakerDefense.TankBusterMitigation, includePartyTargets: true)
+            .TankBusterMitigation(
+                (frame, context, request) => GunbreakerDefense.TankBusterMitigation(frame, context, request, _timeline),
+                includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);

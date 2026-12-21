@@ -39,11 +39,30 @@ public static class BardTargetAnalyzer
     private const int DyingHpPercentThreshold = 5;
     private const long MinDotLifeRemainingMs = 12_000;
 
+    /// <summary>针对指定候选目标在栈上分析主目标、第二 DoT 焦点目标与 AoE 覆盖（零堆分配，不复用当前硬目标）。</summary>
+    public static BardTargetInfo AnalyzeForTarget(
+        ICombatFrame frame,
+        in EntitySnapshot primary,
+        AcrTimelineView timeline,
+        long timelineNowMs) =>
+        AnalyzeCore(frame, in primary, nativeTargetId: null, timeline, timelineNowMs);
+
     /// <summary>在单帧栈上分析主目标、第二 DoT 焦点目标与 AoE 覆盖（零堆分配）。</summary>
     public static BardTargetInfo Analyze(ICombatFrame frame, AcrTimelineView timeline, long timelineNowMs)
     {
         if (!TargetQuery.TryAttackTarget(frame, out var primary, out var nativeTargetId, WeaponRangeYalms))
             return default;
+
+        return AnalyzeCore(frame, in primary, nativeTargetId, timeline, timelineNowMs);
+    }
+
+    private static BardTargetInfo AnalyzeCore(
+        ICombatFrame frame,
+        in EntitySnapshot primary,
+        ulong? nativeTargetId,
+        AcrTimelineView timeline,
+        long timelineNowMs)
+    {
 
         var primaryBlacklisted = timeline.IsDotBlacklisted(primary.DataId);
         var primaryDying = IsDyingTarget(frame, in primary, timeline, timelineNowMs);
@@ -65,8 +84,21 @@ public static class BardTargetAnalyzer
         var secondaryCaustic = 0L;
         var secondaryStorm = 0L;
 
-        // 仅在 <= 2 目标顺劈窗口内寻找第二 DoT 焦点；3+ 群怪由 AoE 技能主导。
-        if (circleCount <= 2)
+        var allowBossPairScan = false;
+        if (circleCount > 2 && primary.IsBoss == true)
+        {
+            var bossCount = 0;
+            foreach (ref readonly var entity in entities)
+            {
+                if (entity.IsHostile == true && entity.IsTargetable == true && entity.IsDead == false && entity.IsBoss == true)
+                    bossCount++;
+            }
+
+            allowBossPairScan = bossCount == 2;
+        }
+
+        // 仅在 <= 2 目标顺劈窗口或双 Boss 共存（忽略近身临时小怪干扰）时寻找第二 DoT 焦点；其余 3+ 群怪由 AoE 技能主导。
+        if (circleCount <= 2 || allowBossPairScan)
         {
             var stormKey = BardActions.EntryOf(BardAction.Stormbite).Key;
             var causticKey = BardActions.EntryOf(BardAction.CausticBite).Key;
@@ -81,6 +113,8 @@ public static class BardTargetAnalyzer
                 if (!FrameQuery.TryFindEntity(frame, id, out var candidate))
                     continue;
                 if (candidate.IsHostile != true || candidate.IsTargetable != true || candidate.IsDead != false)
+                    continue;
+                if (circleCount > 2 && candidate.IsBoss != true)
                     continue;
                 if (!TargetQuery.CanReach(frame, stormKey, in candidate, WeaponRangeYalms)
                     || !TargetQuery.CanReach(frame, causticKey, in candidate, WeaponRangeYalms)

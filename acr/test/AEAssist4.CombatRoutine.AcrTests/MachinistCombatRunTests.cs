@@ -2122,8 +2122,8 @@ public sealed partial class MachinistCombatRunTests
         var pack = Run(120_000, enableBurst: true, prepare: world => world.SetEntities(Pack()), enableAoe: false);
         Assert.Equal(single, pack);
         Assert.Contains(pack, action => action.Id == HeatedCleanShot);
-        Assert.DoesNotContain(pack, action => action.Id is Scattergun or AutoCrossbow or Bioblaster
-            or ChainSaw or Excavator or FullMetalField or DoubleCheck or Checkmate);
+        Assert.Contains(pack, action => action.Id is DoubleCheck or Checkmate);
+        Assert.DoesNotContain(pack, action => action.Id is Scattergun or AutoCrossbow or Bioblaster);
     }
 
     [Theory]
@@ -2134,7 +2134,8 @@ public sealed partial class MachinistCombatRunTests
         var trace = Run(12_000, enableBurst: false, level: level, enableAoe: false);
 
         Assert.Equal(usesGauss, trace.Any(action => action.Id == GaussRound));
-        Assert.DoesNotContain(trace, action => action.Id is DoubleCheck or Ricochet or Checkmate);
+        Assert.Equal(!usesGauss, trace.Any(action => action.Id == DoubleCheck));
+        Assert.DoesNotContain(trace, action => action.Id is Scattergun or AutoCrossbow or Bioblaster);
     }
 
     [Theory]
@@ -4637,6 +4638,7 @@ public sealed partial class MachinistCombatRunTests
             var config = App.Resolve<Configuration>();
             config.CombatRoutine.SecondWindHpThresholdPercent = secondWindHp;
             config.CombatRoutine.AutoAntiKnockback = autoAntiKnockback;
+            config.CombatRoutine.DisableAutoAntiKnockbackInHighEndDuty = false;
             if (probeLog is not null)
             {
                 config.Probe.Enabled = true;
@@ -4726,6 +4728,7 @@ public sealed partial class MachinistCombatRunTests
             ui.SetSetting("wildfire-boss-only", SettingValue.FromBool(false));
             config.CombatRoutine.SecondWindHpThresholdPercent = null;
             config.CombatRoutine.AutoAntiKnockback = false;
+            config.CombatRoutine.DisableAutoAntiKnockbackInHighEndDuty = true;
             ui.SetControl("robot-battery", SettingValue.FromOptionKey("auto"));
             ui.SetControl("potion", SettingValue.FromBool(false));
             return trace.ToArray();

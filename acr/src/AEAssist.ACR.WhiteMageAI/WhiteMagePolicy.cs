@@ -42,9 +42,43 @@ internal sealed class WhiteMagePolicy
             Healing.Reset();
     }
 
+    private readonly ref struct AdviceEvalState(WhiteMagePolicy policy, ICallbackContext context)
+    {
+        public readonly WhiteMagePolicy Policy = policy;
+        public readonly ICallbackContext Context = context;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, observe: false, candidate, out ruleId);
+
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, out string? ruleId)
     {
         ObserveFrame(frame);
+        var state = new AdviceEvalState(this, context);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                AttackRange,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out ruleId))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, observe: false, aimedAt: null, out ruleId);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext context,
+        bool observe,
+        EntitySnapshot? aimedAt,
+        out string? ruleId)
+    {
+        if (observe)
+            ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
         {
             ruleId = null;
@@ -54,12 +88,12 @@ internal sealed class WhiteMagePolicy
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Heal, true);
         var delayCaress = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DelayCaress, false);
-        var esuna = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Esuna, true);
         var spendLily = FrameQuery.CannotHardcast(frame)
             ? SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.MovingLily, true)
             : SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.BuildBloodLily, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.DungeonSaveBurst, true);
         var potion = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.Potion, false);
+        var countdownPull = SettingQuery.ReadBoolOrDefault(context, WhiteMageSettings.CountdownPull, true);
         var lilies = frame.JobGauge?.WhiteMage;
         var tracker = _tracker.CaptureSnapshot();
         // 输出开关关闭时仅提前一轮防溢出，不为填补空转额外消耗蓝花。
@@ -76,10 +110,11 @@ internal sealed class WhiteMagePolicy
             tracker,
             heal,
             delayCaress,
-            esuna,
             allowLilyForDamage,
             dungeonSaveBurst,
-            potion);
+            potion,
+            aimedAt,
+            countdownPull);
 
         return WhiteMageGcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -110,7 +145,6 @@ internal sealed class WhiteMagePolicy
             tracker,
             heal,
             delayCaress,
-            esuna: false,
             allowLilyForDamage: false,
             dungeonSaveBurst,
             potion);

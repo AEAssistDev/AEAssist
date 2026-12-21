@@ -33,6 +33,14 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
             var current = session.Rotations.Snapshot.CurrentRotation;
             Require(current is not null && string.Equals(current.FolderName, "BardAI", StringComparison.OrdinalIgnoreCase),
                 $"Expected CurrentRotation BardAI, got '{current?.FolderName ?? "<null>"}'");
+
+            // 手选成功后，下拉列表里的当前职业记忆项应带「已记住」标记。
+            session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("combat.select_rotation")).Click();
+            var remembered = session.Locate(role: UiWidgetRole.Selectable).InPopup()
+                .WithLabelContains(App.Loc("combat.rotation_remembered_mark"));
+            remembered.ExpectCount(1);
+            remembered.ExpectVisible();
+            remembered.Click();
         });
 
         session.RecordStep("Cycle SegmentedStateBar Running -> Paused -> Stopped -> Running", () =>
@@ -100,6 +108,42 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
             dutyModeCombo.SelectCombo(App.Loc("combat.duty_mode.auto"));
             Require(session.CombatRoutine.DutyMode == CombatDutyMode.Auto && cr.DutyMode == CombatDutyMode.Auto,
                 $"Expected DutyMode=Auto after combo restore, got {session.CombatRoutine.DutyMode}");
+
+            // 当前队内位置（临时）与当前职业偏好（持久化）双向联动并恢复默认值。
+            var currentPosCombo = session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##combat-party-position-current");
+            currentPosCombo.ExpectVisible();
+            currentPosCombo.SelectCombo("D4");
+            Require(session.CombatRoutine.PartyPositionOverride == PartyPosition.D4,
+                $"Expected PartyPositionOverride=D4 after combo select, got {session.CombatRoutine.PartyPositionOverride}");
+            currentPosCombo.SelectCombo(App.Loc("combat.party_position.default_option", "D3"));
+            Require(session.CombatRoutine.PartyPositionOverride is null && session.CombatRoutine.PartyPosition == PartyPosition.D3,
+                $"Expected PartyPositionOverride cleared, got {session.CombatRoutine.PartyPositionOverride} / {session.CombatRoutine.PartyPosition}");
+
+            var prefPosCombo = session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##combat-party-position-pref");
+            prefPosCombo.ExpectVisible();
+            prefPosCombo.SelectCombo("D4");
+            Require(session.CombatRoutine.GetPreferredPartyPosition(JobId.Bard) == PartyPosition.D4,
+                $"Expected Bard preferred position=D4, got {session.CombatRoutine.GetPreferredPartyPosition(JobId.Bard)}");
+            prefPosCombo.SelectCombo(App.Loc("combat.party_position.pref_builtin", "D3"));
+            Require(!session.CombatRoutine.HasCustomPreferredPartyPosition(JobId.Bard) && session.CombatRoutine.GetPreferredPartyPosition(JobId.Bard) == PartyPosition.D3,
+                $"Expected Bard preferred position restored to built-in D3, got {session.CombatRoutine.GetPreferredPartyPosition(JobId.Bard)}");
+
+            session.Locate(MainWin, UiWidgetRole.TreeNode, idContains: "##combat-party-position-all").Click();
+            session.Locate(MainWin, UiWidgetRole.Button, idContains: "##combat-party-position-reset-all").ExpectVisible();
+
+            Require(cr.DisableAutoMitigationInHighEndDuty, "DisableAutoMitigationInHighEndDuty should default to true");
+            var disableAutoMitHighEndCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("combat.disable_auto_mitigation_in_high_end"));
+            disableAutoMitHighEndCheckbox.Click();
+            Require(!cr.DisableAutoMitigationInHighEndDuty, "DisableAutoMitigationInHighEndDuty did not turn off after checkbox click");
+            disableAutoMitHighEndCheckbox.Click();
+            Require(cr.DisableAutoMitigationInHighEndDuty, "DisableAutoMitigationInHighEndDuty did not turn back on after second click");
+
+            Require(cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty should default to true");
+            var disableAutoInterruptHighEndCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.disable_auto_interrupt_in_high_end"));
+            disableAutoInterruptHighEndCheckbox.Click();
+            Require(!cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty did not turn off after checkbox click");
+            disableAutoInterruptHighEndCheckbox.Click();
+            Require(cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty did not turn back on after second click");
 
             session.CaptureWindow(MainWin, "07_combat_overview.png");
         });

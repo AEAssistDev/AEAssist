@@ -291,11 +291,15 @@ public sealed class ReaperCombatRunTests
         Assert.Contains(LemuresScytheId, aoeIds);
 
         var stWorld = World(100, enemies: 4);
-        var stAttempts = Run(stWorld, 20_000, aoeEnabled: false);
+        var stAttempts = Run(stWorld, 30_000, aoeEnabled: false);
         var stIds = stAttempts.Select(a => a.ActualId).ToArray();
         Assert.Contains(ShadowOfDeathId, stIds);
         Assert.Contains(SoulSliceId, stIds);
-        Assert.Contains(BloodStalkId, stIds);
+        Assert.Contains(GluttonyId, stIds);
+        Assert.Contains(PlentifulHarvestId, stIds);
+        Assert.Contains(SacrificiumId, stIds);
+        Assert.Contains(CommunioId, stIds);
+        Assert.Contains(PerfectioId, stIds);
         Assert.DoesNotContain(stIds, id => id is SpinningScytheId or NightmareScytheId or WhorlOfDeathId
             or SoulScytheId or GuillotineId or ExecutionersGuillotineId or GrimSwatheId or GrimReapingId or LemuresScytheId);
     }
@@ -1670,6 +1674,107 @@ public sealed class ReaperCombatRunTests
     }
 
     [Fact]
+    public void SmartHarvestMoonHoldsInSingleTargetBurstAndPostBurstWindows()
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var ctx = new ResolverContext(1, default);
+
+        static ActionStateSnapshot DisableCoreGcds(ActionStateSnapshot state) => state.CanonicalId switch
+        {
+            ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 100_000 },
+            PerfectioId or PlentifulHarvestId or CommunioId or SoulSliceId or SoulScytheId => state with { IsUsable = false },
+            _ => state
+        };
+
+        // 1. 爆发窗内单目标近战：默认 smart 不得把收获月当成爆发填充 GCD，应继续基础连击。
+        var inBurstFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 28_000, 1)
+            ],
+            actionOverride: DisableCoreGcds);
+        var inBurstDecision = gcd(inBurstFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, inBurstDecision.Outcome);
+        Assert.Equal("slice", inBurstDecision.Intent.ActionKey.Value);
+
+        // 2. 爆发结束后（神秘环冷却约 100s）：即使满足旧 postBurstDump 的 >90s 条件，也不得提前丢收获月。
+        var postBurstFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 28_000, 1)
+            ],
+            actionOverride: DisableCoreGcds);
+        var postBurstDecision = gcd(postBurstFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, postBurstDecision.Outcome);
+        Assert.Equal("slice", postBurstDecision.Intent.ActionKey.Value);
+
+        // 3. 默认 smart 在双目标顺劈时仍应使用收获月。
+        var cleaveFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            extraHostileCount: 1,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 28_000, 1)
+            ],
+            actionOverride: DisableCoreGcds);
+        var cleaveDecision = gcd(cleaveFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, cleaveDecision.Outcome);
+        Assert.Equal("harvest-moon", cleaveDecision.Intent.ActionKey.Value);
+
+        // 4. 单体近战爆发内即使近战 GCD 全部不可用，远程兜底也不得绕过策略提前消耗收获月。
+        var fallbackFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            moving: true,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(1, ArcaneCircleStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 28_000, 1)
+            ],
+            actionOverride: state => state.CanonicalId switch
+            {
+                ArcaneCircleId => state with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 100_000 },
+                SliceId or WaxingSliceId or InfernalSliceId or SoulSliceId or SoulScytheId or HarpeId
+                    or PerfectioId or PlentifulHarvestId or CommunioId => state with { IsUsable = false },
+                _ => state
+            });
+        Assert.Equal(ResolverOutcome.NoDecision, gcd(fallbackFrame, ctx).Outcome);
+
+        // 5. ranged 模式即使双目标也不主动顺劈，仍保持基础连击。
+        var rangedOnlyCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["harvest-moon-mode"] = SettingValue.FromOptionKey("ranged")
+        });
+        var rangedCleaveDecision = gcd(cleaveFrame, rangedOnlyCtx);
+        Assert.Equal(ResolverOutcome.Execute, rangedCleaveDecision.Outcome);
+        Assert.Equal("slice", rangedCleaveDecision.Intent.ActionKey.Value);
+
+        // 6. 可选 burst-gap 模式恢复旧的爆发空档行为：爆发内与非爆发期（距下波爆发 >90s）均提前施放。
+        var burstGapCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
+        {
+            ["harvest-moon-mode"] = SettingValue.FromOptionKey("burst-gap")
+        });
+        var burstGapInBurstDecision = gcd(inBurstFrame, burstGapCtx);
+        Assert.Equal(ResolverOutcome.Execute, burstGapInBurstDecision.Outcome);
+        Assert.Equal("harvest-moon", burstGapInBurstDecision.Intent.ActionKey.Value);
+
+        var burstGapPostBurstDecision = gcd(postBurstFrame, burstGapCtx);
+        Assert.Equal(ResolverOutcome.Execute, burstGapPostBurstDecision.Outcome);
+        Assert.Equal("harvest-moon", burstGapPostBurstDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
     public void ArcaneCircleTakesPriorityOverEnshroudOgcdsAndSacrificiumPreservesLemuresSlots()
     {
         var frozen = FreezeReaperRotation();
@@ -1912,6 +2017,7 @@ public sealed class ReaperCombatRunTests
 
         return captured with
         {
+            AutoTrueNorthEnabled = true,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,
                 GcdDurationMs: 2_500,
@@ -1963,6 +2069,7 @@ public sealed class ReaperCombatRunTests
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
         public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
         public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
@@ -2117,6 +2224,10 @@ public sealed class ReaperCombatRunTests
         };
         frozen.Update?.Invoke(lateWeaveRightSector, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, ogcd(lateWeaveRightSector, ctx).Outcome);
+
+        var hostDisabled = lateWeaveWrongSector with { AutoTrueNorthEnabled = false };
+        frozen.Update?.Invoke(hostDisabled, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(hostDisabled, ctx).Outcome);
     }
 
     [Fact]
@@ -2188,7 +2299,7 @@ public sealed class ReaperCombatRunTests
 
         var report = InRotation(world, (host, combat, loaded) =>
         {
-            Assert.True(loaded.Ui.SetControl("auto-true-north", SettingValue.FromBool(true)));
+            Assert.DoesNotContain(loaded.Ui.Definition.Controls, c => c.Key == "auto-true-north");
             loaded.Ui.PublishFrame();
             combat.IsAoeEnabled = true;
             combat.IsBurstEnabled = true;
@@ -2301,6 +2412,45 @@ public sealed class ReaperCombatRunTests
         var reapBeforeSacrificium = gcd(oblatioProtectedFrame, ctx);
         Assert.Equal(ResolverOutcome.Execute, reapBeforeSacrificium.Outcome);
         Assert.Equal("void-reaping", reapBeforeSacrificium.Intent.ActionKey.Value);
+    }
+
+    [Theory]
+    [InlineData(6.48f, 2, false, true)]
+    [InlineData(6.50f, 1, false, true)]
+    [InlineData(6.51f, 1, false, false)]
+    [InlineData(6.91f, 2, false, false)]
+    [InlineData(6.91f, 3, false, false)]
+    [InlineData(6.91f, 2, true, true)]
+    public void WhorlOfDeathChecksPrimaryCoverageButCanStillMarkNearbyBoss(
+        float centerDistance, int nearbyCount, bool nearbyBossNeedsMark, bool expectWhorl)
+    {
+        var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
+        var frame = BuildReaperFrame(
+            frozen.ActionCatalog, default, distance: centerDistance, extraHostileCount: nearbyCount,
+            statuses: [new StatusSnapshot(1, ArcaneCircleStatus, 1, 15_000, 1)],
+            actionOverride: s => s.CanonicalId is PerfectioId or PlentifulHarvestId or HarvestMoonId
+                ? s with { IsUsable = false }
+                : s);
+
+        // 主目标半径 1.5 码，中心距 6.5 码恰好擦边。自身圆不额外加玩家半径。
+        var entities = frame.Entities.ToArray();
+        entities[0] = entities[0] with { HitboxRadiusYalms = 1.5f };
+        for (var i = 1; i < entities.Length; i++)
+            entities[i] = entities[i] with { PositionYalms = new Vector3(0, 0, i), IsBoss = nearbyBossNeedsMark && i == 1 };
+        frame = frame with
+        {
+            Player = frame.Player with { HitboxRadiusYalms = 0.5f },
+            Entities = entities,
+            EntityIndex = default
+        };
+
+        var decision = gcd(frame, new ResolverContext(1, default));
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        if (expectWhorl)
+            Assert.Equal("whorl-of-death", decision.Intent.ActionKey.Value);
+        else
+            Assert.NotEqual("whorl-of-death", decision.Intent.ActionKey.Value);
     }
 
     [Fact]
@@ -2582,8 +2732,10 @@ public sealed class ReaperCombatRunTests
                 .ToArray()
         };
 
-        // 1. AoeDisabled 时收获月无法施放，禁止浪费 5s 读条播魂种。
-        Assert.Equal(ResolverOutcome.NoDecision, gcd(untargetable with { AoeDisabled = true }, ctx).Outcome);
+        // 1. 收获月属于单体必打溅射技（DealsAreaDamage），AoeDisabled 时仍允许在停手期读条播魂种。
+        var aoeDisabledSoulsow = gcd(untargetable with { AoeDisabled = true }, ctx);
+        Assert.Equal(ResolverOutcome.Execute, aoeDisabledSoulsow.Outcome);
+        Assert.Equal("soulsow", aoeDisabledSoulsow.Intent.ActionKey.Value);
 
         // 2. 持有临期完人预备（<= 10s）时禁止读条 5s 播魂种以免过期损失 1300 威力。
         var expiringPerfectioBase = BuildReaperFrame(
@@ -2882,14 +3034,15 @@ public sealed class ReaperCombatRunTests
     }
 
     [Fact]
-    public void AoeDisabledDoesNotBlockEnshroudDuringImmortalSacrifice()
+    public void AoeDisabledAllowsSingleTargetSplashFinishersAndPreservesOrderB()
     {
         var frozen = FreezeReaperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:reaper-gcd"];
         var ogcd = frozen.ResolverHandlers["Ogcd:reaper-ogcd"];
         var ctx = new ResolverContext(1, default);
 
-        // 关闭 AoE 时大丰收不会施放；此时即使持有 ImmortalSacrifice（且死亡祭祀已结束），Order B 不得卡住 50 魂衣夜游魂衣。
-        var frame = BuildReaperFrame(
+        // 1. 关闭 AoE 时大丰收仍作为单体必打溅射技正常施放，因此 Order B 应继续让位大丰收而不抢开 50 魂衣附体。
+        var orderBFrame = BuildReaperFrame(
             frozen.ActionCatalog,
             new ReaperGauge(0, 50, 0, 0, 0),
             statuses:
@@ -2904,10 +3057,93 @@ public sealed class ReaperCombatRunTests
         {
             AoeDisabled = true
         };
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(orderBFrame, ctx).Outcome);
+        var plentifulDecision = gcd(orderBFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, plentifulDecision.Outcome);
+        Assert.Equal("plentiful-harvest", plentifulDecision.Intent.ActionKey.Value);
 
-        var decision = ogcd(frame, ctx);
-        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
-        Assert.Equal("enshroud", decision.Intent.ActionKey.Value);
+        // 2. 关闭 AoE 时，团契、完人、收获月、祭牲与暴食等单体必打溅射技均不得被阻断。
+        var communioFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 1, 10_000),
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 10_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ]) with
+        {
+            AoeDisabled = true
+        };
+        var communioDecision = gcd(communioFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, communioDecision.Outcome);
+        Assert.Equal("communio", communioDecision.Intent.ActionKey.Value);
+
+        var perfectioFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            statuses:
+            [
+                new StatusSnapshot(1, PerfectioParataStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ]) with
+        {
+            AoeDisabled = true
+        };
+        var perfectioDecision = gcd(perfectioFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, perfectioDecision.Outcome);
+        Assert.Equal("perfectio", perfectioDecision.Intent.ActionKey.Value);
+
+        var harvestMoonFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 0, 0),
+            distance: 12f,
+            statuses:
+            [
+                new StatusSnapshot(1, SoulsowStatus, 1, int.MaxValue, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId is PerfectioId or PlentifulHarvestId
+                ? s with { IsUsable = false }
+                : s) with
+        {
+            AoeDisabled = true
+        };
+        var harvestMoonDecision = gcd(harvestMoonFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, harvestMoonDecision.Outcome);
+        Assert.Equal("harvest-moon", harvestMoonDecision.Intent.ActionKey.Value);
+
+        var sacrificiumFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(0, 0, 0, 4, 15_000),
+            statuses:
+            [
+                new StatusSnapshot(1, EnshroudedStatus, 1, 15_000, 1),
+                new StatusSnapshot(1, AEAssist4.Jobs.Reaper.ReaperJobFacts.OblatioStatus, 1, 15_000, 1),
+                new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId == ArcaneCircleId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s) with
+        {
+            AoeDisabled = true
+        };
+        var sacrificiumDecision = ogcd(sacrificiumFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, sacrificiumDecision.Outcome);
+        Assert.Equal("sacrificium", sacrificiumDecision.Intent.ActionKey.Value);
+
+        var gluttonyFrame = BuildReaperFrame(
+            frozen.ActionCatalog,
+            new ReaperGauge(50, 0, 0, 0, 0),
+            statuses: [new StatusSnapshot(Enemy, DeathsDesignStatus, 1, 20_000, 1)],
+            actionOverride: s => s.CanonicalId is ArcaneCircleId or EnshroudId
+                ? s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 60_000 }
+                : s) with
+        {
+            AoeDisabled = true
+        };
+        var gluttonyDecision = ogcd(gluttonyFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, gluttonyDecision.Outcome);
+        Assert.Equal("gluttony", gluttonyDecision.Intent.ActionKey.Value);
     }
 
     private static SimulatedCombatWorld World(byte level = 100, int enemies = 1, float distance = 2.5f)

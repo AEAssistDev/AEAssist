@@ -18,12 +18,13 @@ public readonly ref struct BardContext
     /// <summary>构造当前帧轻量求值上下文。</summary>
     public BardContext(
         ICombatFrame frame,
-        IResolverContext? resolverContext,
+        ICallbackContext? resolverContext,
         BardControl control,
         AcrTimelineView timeline,
         BardRuntimeState runtime,
         BardTargetInfo targets,
-        BardSettingsSnapshot settings)
+        BardSettingsSnapshot settings,
+        bool forecast = false)
     {
         Frame = frame;
         ResolverContext = resolverContext;
@@ -35,10 +36,12 @@ public readonly ref struct BardContext
         _gauge = frame.JobGauge?.Bard ?? default;
         SampledAtMs = frame.Header.SampledAtMs;
         TimelineNowMs = runtime.GetTimelineNowMs(frame);
+        Forecast = forecast;
     }
 
     public ICombatFrame Frame { get; }
-    public IResolverContext? ResolverContext { get; }
+    public ICallbackContext? ResolverContext { get; }
+    public bool Forecast { get; }
     public BardControl Control { get; }
     public AcrTimelineView Timeline { get; }
     public BardRuntimeState Runtime { get; }
@@ -95,7 +98,10 @@ public readonly ref struct BardContext
     public bool SaveBurstOnDyingTrash => Targets.Pack.IsDungeonTrash && DungeonSaveBurst && Targets.Pack.IsDyingPack();
     public bool SkipDotOnLargeTrashPack => Targets.Pack.IsDungeonTrash && DungeonSaveBurst && Targets.Pack.AliveCombatEnemies >= 4;
     public long IronJawsSafetyMs => _settings.IronJawsSafetyMs;
-    public byte BurstStartGcd => _settings.BurstStartGcd;
+    public byte BurstStartGcd => Control.OpenerOverride ?? _settings.BurstStartGcd;
+    public bool IsCompress1GActive =>
+        Control.BurstMode == BardBurstMode.Compress1G
+        || (BurstStartGcd == 1 && !Runtime.HasOpenedBurstOnce && TimelineNowMs < 15_000);
     public bool TimelineBurstAllowed => Timeline.BurstAllowanceAt(TimelineNowMs) is not false;
 
     public long FightRemainingMs => Timeline.FightEndMs is { } fightEnd
@@ -129,7 +135,19 @@ public readonly ref struct BardContext
 
             var ragingOpening = RagingRemainingMs >= 12_000
                 || (!BurstBlocked && FrameQuery.RecentlyUsedAction(Frame, BardActions.Of(BardAction.RagingStrikes).Key, 1_500));
-            return ragingOpening && !(BattleVoiceSettled && RadiantFinaleSettled);
+            if (ragingOpening && !(BattleVoiceSettled && RadiantFinaleSettled))
+                return true;
+
+            if (IsCompress1GActive)
+            {
+                var bvOpening = BattleVoiceRemainingMs >= 12_000
+                    || (!BurstBlocked && FrameQuery.RecentlyUsedAction(Frame, BardActions.Of(BardAction.BattleVoice).Key, 1_500));
+                var ragingSettled = IsBurstBuffSettled(RagingRemainingMs, BardAction.RagingStrikes);
+                if (bvOpening && !(ragingSettled && RadiantFinaleSettled))
+                    return true;
+            }
+
+            return false;
         }
     }
 
@@ -139,8 +157,11 @@ public readonly ref struct BardContext
     public long? PrePullOpenMs => Frame.ExecutionWindow.PrePullOpenMs;
     public bool CanSubmitGcd => Frame.ExecutionWindow.CanSubmitGcd;
     public bool CanSubmitOgcd => Frame.ExecutionWindow.CanSubmitOgcd;
+    public bool CanSubmitIdleOgcd => Frame.ExecutionWindow.CanSubmitIdleOgcd;
     public long GcdDurationMs => Math.Max(BardJobFacts.GcdSlotMs, Frame.ExecutionWindow.GcdDurationMs ?? BardJobFacts.GcdSlotMs);
-    public long OpenerRagingDelayMs => Math.Max(0L, (BurstStartGcd - 2) * GcdDurationMs);
+    public long OpenerRagingDelayMs => Control.BurstMode == BardBurstMode.Compress1G
+        ? 0L
+        : Math.Max(0L, (BurstStartGcd - 2) * GcdDurationMs);
     public BurstWindowSnapshot BurstClock => Runtime.ReadBurstWindow(
         Frame,
         Targets.HasPrimary ? Targets.Primary : (EntitySnapshot?)null,
@@ -153,9 +174,19 @@ public readonly ref struct BardContext
         Control.IsBlocked(action, SampledAtMs, Frame.BurstDisabled);
 
     /// <summary>动作在当前帧是否就绪、未受屏蔽且兼容原生目标回退。</summary>
-    public bool IsReady(BardAction action, ulong? targetOverrideObjectId = null)
+    public bool IsReady(BardAction action, ulong? targetOverrideObjectId = null) =>
+        IsReadyCore(action, targetOverrideObjectId, ignoreHold: false);
+
+    /// <summary>动作在忽略命令层单技能暂缓时是否就绪（供显式命令如 <c>bard.cut_song</c> 使用）。</summary>
+    public bool IsReadyIgnoringHold(BardAction action, ulong? targetOverrideObjectId = null) =>
+        IsReadyCore(action, targetOverrideObjectId, ignoreHold: true);
+
+    private bool IsReadyCore(BardAction action, ulong? targetOverrideObjectId, bool ignoreHold)
     {
-        if (IsBlocked(action))
+        var blocked = ignoreHold
+            ? Control.IsBlockedIgnoringHold(action, SampledAtMs, Frame.BurstDisabled)
+            : IsBlocked(action);
+        if (blocked)
             return false;
 
         ref readonly var entry = ref BardActions.EntryOf(action);
@@ -168,6 +199,18 @@ public readonly ref struct BardContext
 
         var state = FrameQuery.Action(Frame, entry.Key);
         var nativeTarget = targetOverrideObjectId is null ? Targets.NativeTargetObjectId : null;
+        if (Forecast && entry.Kind == ActionKind.Gcd)
+        {
+            return ActionReadyQuery.TryReadyByResolved(
+                    state,
+                    in entry,
+                    Math.Max(0L, Frame.ExecutionWindow.GcdRemainingMs ?? 0),
+                    Frame.AoeDisabled,
+                    out var forecastId,
+                    nativeTarget)
+                && forecastId == entry.CanonicalId;
+        }
+
         return ActionReadyQuery.TryReadyResolved(state, in entry, Frame.AoeDisabled, out var resolvedId)
             && resolvedId == entry.CanonicalId
             && ActionReadyQuery.AcceptsNativeTarget(state, nativeTarget);
@@ -228,7 +271,7 @@ public readonly ref struct BardContext
 
         var timelineNowMs = TimelineNowMs;
         var waitMs = rsCooldownMs;
-        if (!Timeline.HasBurstWindows)
+        if (!Timeline.HasBurstWindows || timelineNowMs < 15_000)
         {
             var burst = BurstClock;
             waitMs = Math.Max(waitMs, Runtime.RemainingOpenerDelayMs(Frame, OpenerRagingDelayMs, in burst));

@@ -4,18 +4,17 @@ using AEAssist4.Jobs.Sage;
 
 namespace AEAssist.ACR.SageAI;
 
-/// <summary>贤者面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配治疗/心关/驱散/道中留爆发开关、双预设、减伤热键与更新日志。</summary>
+/// <summary>贤者面板声明：通过 <see cref="AcrStandardUiBuilder"/> 装配治疗/心关/道中留爆发开关、双预设、减伤热键与更新日志。</summary>
 internal static class SageSettings
 {
     public const string Heal = "heal";
-    public const string Esuna = "esuna";
     public const string AutoKardia = "auto_kardia";
     public const string Potion = "potion";
+    public const string CountdownPull = "countdown-pull";
     public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string MutHealOn = "mut.heal.on";
     public const string MutHealOff = "mut.heal.off";
-    public const string MutEsunaOn = "mut.esuna.on";
     public const string MutAutoKardiaOn = "mut.auto_kardia.on";
     public const string MutPotionOff = "mut.potion.off";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
@@ -43,23 +42,15 @@ internal static class SageSettings
                 "ai.sge.heal", // 自动治疗
                 "ai.sge.short.heal", // 自动治疗
                 defaultValue: true,
-                sectionKey: "ai.sge.section.healing", // 治疗、心关与驱散
+                sectionKey: "ai.sge.section.healing", // 治疗与心关
                 descriptionKey: "ai.sge.heal_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                Esuna,
-                "ai.sge.esuna", // 自动康复
-                "ai.sge.short.esuna", // 自动康复
-                defaultValue: true,
-                sectionKey: "ai.sge.section.healing", // 治疗、心关与驱散
-                descriptionKey: "ai.sge.esuna_hint",
                 includeInOverlay: true)
             .AddToggle(
                 AutoKardia,
                 "ai.sge.auto_kardia", // 自动心关
                 "ai.sge.short.auto_kardia", // 自动心关
                 defaultValue: true,
-                sectionKey: "ai.sge.section.healing", // 治疗、心关与驱散
+                sectionKey: "ai.sge.section.healing", // 治疗与心关
                 descriptionKey: "ai.sge.auto_kardia_hint",
                 includeInOverlay: true)
             .AddToggle(
@@ -69,6 +60,14 @@ internal static class SageSettings
                 defaultValue: false,
                 sectionKey: "ai.sge.section.combat", // 战斗控制
                 descriptionKey: "ai.sge.potion_hint",
+                includeInOverlay: true)
+            .AddToggle(
+                CountdownPull,
+                "ai.sge.countdown_pull", // 倒计时预读注药
+                "ai.sge.short.countdown_pull", // 倒计时预读
+                defaultValue: true,
+                sectionKey: "ai.sge.section.combat", // 战斗控制
+                descriptionKey: "ai.sge.countdown_pull_hint",
                 includeInOverlay: true)
             .AddToggle(
                 DungeonSaveBurst,
@@ -103,8 +102,7 @@ internal static class SageSettings
                 MutHealOff,
                 Heal,
                 "Enable automatic healing",
-                "Silence automatic healing while keeping Kardia, damage, and Esuna")
-            .AddMutation(MutEsunaOn, Esuna, SettingValue.FromBool(true), "Enable automatic Esuna")
+                "Silence automatic healing while keeping Kardia and damage")
             .AddMutation(MutAutoKardiaOn, AutoKardia, SettingValue.FromBool(true), "Enable automatic Kardia assignment")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst mind potion")
             .AddBoolMutations(
@@ -116,13 +114,11 @@ internal static class SageSettings
             .AddPreset(
                 PresetHighEnd,
                 MutHealOff,
-                MutEsunaOn,
                 MutAutoKardiaOn,
                 MutDungeonSaveBurstOff)
             .AddPreset(
                 PresetDungeon,
                 MutHealOn,
-                MutEsunaOn,
                 MutAutoKardiaOn,
                 MutDungeonSaveBurstOn,
                 MutPotionOff)

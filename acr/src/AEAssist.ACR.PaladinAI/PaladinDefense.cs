@@ -19,12 +19,17 @@ internal static class PaladinDefense
     private static readonly uint[] AllyProtectedStatuses =
         [InterventionStatus, KnightsResolveStatus, CoveredStatus, SentinelStatus, GuardianStatus];
 
-    public static ResolverResult? Personal(ICombatFrame frame)
+    public static ResolverResult? Personal(
+        ICombatFrame frame,
+        ICallbackContext? context = null,
+        bool suppressAutoInvuln = false)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
 
         if (hp <= 12
+            && !suppressAutoInvuln
+            && TankMitigationQuery.AutoInvulnEnabled(context)
             && !HasStatus(frame, HallowedGroundStatus)
             && !PendingEffectQuery.IsActionOnDebounce(frame, HallowedGround.Key, DefensiveDedupWindowMs)
             && Ready(frame, HallowedGround))
@@ -131,7 +136,11 @@ internal static class PaladinDefense
                 reprisalRadiusYalms: CircleRadius)
             : null;
 
-    public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? TankBusterMitigation(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MitigationRequest request,
+        AcrTimelineView? timeline = null)
     {
         if (ChannelGuard.IsChannelingOrStarting(frame, ChannelGuard.PaladinPassageOfArmsStatus, PassageOfArms.Key)
             || !TryLevel(frame, out var level))
@@ -163,7 +172,9 @@ internal static class PaladinDefense
             SecondaryAction = Bulwark,
             SecondaryStatus = BulwarkStatus,
             InvulnAction = HallowedGround,
-            InvulnStatuses = InvulnStatuses
+            InvulnStatuses = InvulnStatuses,
+            AllowInvuln = TankMitigationQuery.AutoInvulnEnabled(context)
+                && !TankMitigationQuery.TimelineControlsInvulnerability(timeline)
         };
         return TankMitigationPlanner.SelectSelfTankBuster(frame, request, in set);
     }
@@ -175,6 +186,7 @@ internal static class PaladinDefense
 
     private static bool CanProtectAlly(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
         PartyQuery.IsAllyReachable(frame, member, InterventionRange)
+        && !PendingEffectQuery.IsActionOnDebounce(frame, Intervention.Key, DefensiveDedupWindowMs, member.ObjectId)
         && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact)
         && !TankMitigationQuery.HasAnyStatusCoveringImpact(frame, member.ObjectId, AllyProtectedStatuses, untilImpact);
 }

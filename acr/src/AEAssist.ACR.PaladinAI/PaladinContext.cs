@@ -17,7 +17,7 @@ internal readonly ref struct PaladinGcdContext
     public PaladinGcdContext(
         PaladinPolicy policy,
         ICombatFrame frame,
-        IResolverContext context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
         byte level,
         bool hasTarget,
@@ -34,7 +34,7 @@ internal readonly ref struct PaladinGcdContext
 
     public PaladinPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public bool HasTarget { get; }
@@ -90,7 +90,7 @@ internal readonly ref struct PaladinOgcdContext
     public PaladinOgcdContext(
         PaladinPolicy policy,
         ICombatFrame frame,
-        IResolverContext context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
         byte level,
         bool hasTarget,
@@ -109,7 +109,7 @@ internal readonly ref struct PaladinOgcdContext
 
     public PaladinPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public bool HasTarget { get; }
@@ -121,8 +121,8 @@ internal readonly ref struct PaladinOgcdContext
     public bool WithinMeleeRange => Distance is <= MeleeRange;
     public bool Melee => CanReach(Frame, FastBlade, Target, WithinMeleeRange);
     public int Hits => Policy.GetNearbyTargets(Frame);
-    public bool HasUptime => Melee || Hits > 0;
-    public bool HasTargetOrUptime => HasTarget || Hits > 0;
+    public bool HasUptime => Melee || Hits > 0 || (Frame.AoeDisabled && PaladinPolicy.HasHostileInCircle(Frame));
+    public bool HasTargetOrUptime => HasTarget || Hits > 0 || (Frame.AoeDisabled && PaladinPolicy.HasHostileInCircle(Frame));
 
     public long GcdMs => GcdDuration(Frame);
     public long TimelineNowMs => PaladinPolicy.TimelineNowMs(Frame);
