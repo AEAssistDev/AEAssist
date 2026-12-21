@@ -14,20 +14,25 @@ internal static class NinjaMitigation
             || NinjaPolicy.HasStatus(frame, MudraStatus) || NinjaPolicy.HasStatus(frame, TenChiJinStatus))
             return null;
 
+        var feintPending = PendingEffectQuery.IsActionOnDebounce(frame, Feint.Key, 1_500, request.CasterObjectId);
         if (level >= FeintLevel
+            && !feintPending
             && MeleeMitigationQuery.TrySelectFeint(frame, in request, in Feint, FeintRange, FeintStatus, out var feintAction))
         {
             return feintAction;
         }
 
-        if (!RangedMitigationQuery.TargetsLocalPlayer(frame, in request)
+        if (feintPending
+            || !RangedMitigationQuery.TargetsLocalPlayer(frame, in request)
             || !RangedMitigationQuery.TryTimeToImpactMs(frame, request, out var remaining)
             || remaining <= MeleeMitigationQuery.MitigationApplicationMs
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, request.CasterObjectId, FeintStatus, remaining)
             || RangedMitigationQuery.IsStatusCoveringImpact(frame, frame.Player.ObjectId, ShadeShiftStatus, remaining))
             return null;
 
-        if (level >= ShadeShiftLevel && NinjaPolicy.Ready(frame, ShadeShift))
+        if (level >= ShadeShiftLevel
+            && !PendingEffectQuery.IsActionOnDebounce(frame, ShadeShift.Key, 1_500)
+            && NinjaPolicy.Ready(frame, ShadeShift))
         {
             return new(ShadeShift.Key, ActionTarget.Self);
         }

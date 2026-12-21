@@ -40,6 +40,7 @@ internal static class WarriorDefense
             && (hp <= 40 || !TankMitigationQuery.ShouldHoldShortCooldownForBuster(frame))
             && !HasStatus(frame, RawIntuitionStatus)
             && !HasStatus(frame, BloodwhettingStatus)
+            && !PendingEffectQuery.IsActionOnDebounce(frame, Intuition.Key, DefensiveDedupWindowMs)
             && Ready(frame, Intuition)
             && TankMitigationQuery.HasEnemyInReach(frame, CircleRadius))
         {

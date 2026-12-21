@@ -400,6 +400,7 @@ internal static class SamuraiOgcdRules
     {
         var zanshinReserve = ctx.HasZanshinReady ? ZanshinCost : 0;
         var seneiSoon = !ctx.Frame.BurstDisabled && !ctx.PackDying && ctx.Level >= GurenLevel
+            && (ctx.Level >= SeneiLevel || !ctx.Frame.AoeDisabled)
             && FrameQuery.Action(ctx.Frame, ctx.Level >= SeneiLevel ? Senei.Key : Guren.Key) is
                 { IsUnlocked: true, CooldownRemainingMs: >= 0 and <= 5_000 };
         var seneiReserve = seneiSoon ? SeneiGurenCost : 0;
