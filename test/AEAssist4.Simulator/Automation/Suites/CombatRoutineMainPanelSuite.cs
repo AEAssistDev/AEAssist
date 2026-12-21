@@ -130,6 +130,13 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
             disableAutoMitHighEndCheckbox.Click();
             Require(cr.DisableAutoMitigationInHighEndDuty, "DisableAutoMitigationInHighEndDuty did not turn back on after second click");
 
+            Require(cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty should default to true");
+            var disableAutoInterruptHighEndCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.disable_auto_interrupt_in_high_end"));
+            disableAutoInterruptHighEndCheckbox.Click();
+            Require(!cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty did not turn off after checkbox click");
+            disableAutoInterruptHighEndCheckbox.Click();
+            Require(cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty did not turn back on after second click");
+
             session.CaptureWindow(MainWin, "07_combat_overview.png");
         });
 

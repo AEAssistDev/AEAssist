@@ -895,6 +895,14 @@ internal sealed partial class RotationPanel
             SaveConfiguration();
         }
         UiTooltip.ForLast(App.Loc("combat.disable_auto_mitigation_in_high_end_hint")); // 高难副本中自动跳过自保、团减与死刑减伤，避免打乱团队减伤轴。
+
+        var disableAutoInterruptHighEnd = _configuration.CombatRoutine.DisableAutoInterruptInHighEndDuty;
+        if (ConfigCheckbox.Draw(App.Loc("actions.disable_auto_interrupt_in_high_end"), ref disableAutoInterruptHighEnd)) // 高难副本内禁用自动打断读条
+        {
+            _configuration.CombatRoutine.DisableAutoInterruptInHighEndDuty = disableAutoInterruptHighEnd;
+            SaveConfiguration();
+        }
+        UiTooltip.ForLast(App.Loc("actions.disable_auto_interrupt_in_high_end_hint")); // 高难副本中自动跳过打断读条，避免与团队打断分工冲突。
     }
 
     private void DrawDutyModeOptions()

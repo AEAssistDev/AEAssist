@@ -167,6 +167,15 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             Require(cr.AutoInterrupt == !initialInterrupt, "AutoInterrupt did not flip after checkbox click");
             interruptCheckbox.Click();
             Require(cr.AutoInterrupt == initialInterrupt, "AutoInterrupt did not flip back after second click");
+            Require(cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty should default to true");
+            if (cr.AutoInterrupt)
+            {
+                var disableInterruptHighEndCheckbox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.disable_auto_interrupt_in_high_end"));
+                disableInterruptHighEndCheckbox.Click();
+                Require(!cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty did not turn off after checkbox click");
+                disableInterruptHighEndCheckbox.Click();
+                Require(cr.DisableAutoInterruptInHighEndDuty, "DisableAutoInterruptInHighEndDuty did not turn back on after second click");
+            }
 
             var initialCancelDead = cr.CancelCastOnDeadTarget;
             session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("actions.cancel_cast_on_dead_target")).Click();

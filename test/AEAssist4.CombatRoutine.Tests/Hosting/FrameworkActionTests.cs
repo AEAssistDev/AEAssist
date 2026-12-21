@@ -251,7 +251,7 @@ public sealed class FrameworkActionTests
 
         var attempt = Assert.Single(Run(world, new()
         {
-            IsEnabled = true, AutoInterrupt = true
+            IsEnabled = true, AutoInterrupt = true, DisableAutoInterruptInHighEndDuty = false
         }));
 
         Assert.Equal(expectedAction, attempt.ActualId);
@@ -259,6 +259,35 @@ public sealed class FrameworkActionTests
         Assert.Equal(20UL, attempt.TargetObjectId);
         Assert.Equal(ActionAttemptState.Confirmed, attempt.State);
         Assert.Equal(1, world.ActionRequests);
+    }
+
+    // 高难副本内默认禁用自动打断读条，并遵循 DutyMode 强制日常/强制高难覆盖。
+    [Theory]
+    [InlineData(true, true, CombatDutyMode.Auto, false)]
+    [InlineData(false, true, CombatDutyMode.Auto, true)]
+    [InlineData(null, true, CombatDutyMode.Auto, true)]
+    [InlineData(true, false, CombatDutyMode.Auto, true)]
+    [InlineData(true, true, CombatDutyMode.Casual, true)]
+    [InlineData(false, true, CombatDutyMode.HighEnd, false)]
+    public void AutoInterruptRespectsHighEndDutyDisableSettingAndDutyModeOverride(
+        bool? isHighEndDuty, bool disableInHighEnd, CombatDutyMode dutyMode, bool expectedTriggered)
+    {
+        var world = InterruptWorld(CastingEnemy(20, 1_200));
+        world.SetCurrentTarget(20);
+        world.SetEncounter(world.Encounter with { IsHighEndDuty = isHighEndDuty });
+
+        var attempts = Run(world, new()
+        {
+            IsEnabled = true,
+            AutoInterrupt = true,
+            DisableAutoInterruptInHighEndDuty = disableInHighEnd,
+            DutyMode = dutyMode
+        });
+
+        Assert.Equal(expectedTriggered ? 1 : 0, attempts.Length);
+        Assert.Equal(expectedTriggered ? 1 : 0, world.ActionRequests);
+        if (expectedTriggered)
+            Assert.Equal(HeadGraze, attempts[0].ActualId);
     }
 
     [Theory]
@@ -294,7 +323,7 @@ public sealed class FrameworkActionTests
         worldPreferCurrent.SetCurrentTarget(20);
         worldPreferCurrent.SetEnemyList([20, 21]);
 
-        var currentAttempt = Assert.Single(Run(worldPreferCurrent, new() { IsEnabled = true, AutoInterrupt = true }));
+        var currentAttempt = Assert.Single(Run(worldPreferCurrent, new() { IsEnabled = true, AutoInterrupt = true, DisableAutoInterruptInHighEndDuty = false }));
         Assert.Equal(HeadGraze, currentAttempt.ActualId);
         Assert.Equal(20UL, currentAttempt.TargetObjectId);
         Assert.Equal(20UL, worldPreferCurrent.CurrentTargetObjectId);
@@ -306,7 +335,7 @@ public sealed class FrameworkActionTests
         worldFallback.SetEnemyList([21, 23, 24]);
         worldFallback.DeclareLineOfSightBlocked(21, true);
 
-        var attempt = Assert.Single(Run(worldFallback, new() { IsEnabled = true, AutoInterrupt = true }));
+        var attempt = Assert.Single(Run(worldFallback, new() { IsEnabled = true, AutoInterrupt = true, DisableAutoInterruptInHighEndDuty = false }));
 
         Assert.Equal(HeadGraze, attempt.ActualId);
         Assert.Equal(23UL, attempt.TargetObjectId);
@@ -332,13 +361,13 @@ public sealed class FrameworkActionTests
         if (isDancing)
             world.TryWriteCustomGaugeField(3, 1); // DancerGaugeModel.IsDancingSlot
 
-        Assert.Empty(Run(world, new() { IsEnabled = true, AutoInterrupt = true }, frameCount: 3));
+        Assert.Empty(Run(world, new() { IsEnabled = true, AutoInterrupt = true, DisableAutoInterruptInHighEndDuty = false }, frameCount: 3));
 
         world.SetStatuses([]);
         if (isDancing)
             world.TryWriteCustomGaugeField(3, 0);
 
-        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoInterrupt = true }, frameCount: 3));
+        var attempt = Assert.Single(Run(world, new() { IsEnabled = true, AutoInterrupt = true, DisableAutoInterruptInHighEndDuty = false }, frameCount: 3));
         Assert.Equal(expectedActionId, attempt.ActualId);
     }
 
@@ -359,7 +388,7 @@ public sealed class FrameworkActionTests
         services.AddSingleton(new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoInterrupt = true },
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoInterrupt = true, DisableAutoInterruptInHighEndDuty = false },
         });
 
         using var provider = services.BuildServiceProvider();

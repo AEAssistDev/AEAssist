@@ -266,6 +266,18 @@ internal sealed class ActionsModule : IModule
         }
         UiTooltip.ForLast(App.Loc("actions.auto_interrupt_hint")); // 自动打断读条说明
 
+        using (UiLayout.Indent())
+        using (UiLayout.Disabled(!settings.AutoInterrupt))
+        {
+            var disableInterruptHighEnd = settings.DisableAutoInterruptInHighEndDuty;
+            if (ConfigCheckbox.Draw(App.Loc("actions.disable_auto_interrupt_in_high_end"), ref disableInterruptHighEnd)) // 高难副本内禁用自动打断读条
+            {
+                settings.DisableAutoInterruptInHighEndDuty = disableInterruptHighEnd;
+                _changed = true;
+            }
+            UiTooltip.ForLast(App.Loc("actions.disable_auto_interrupt_in_high_end_hint")); // 高难副本中自动跳过打断读条，避免与团队打断分工冲突。
+        }
+
         var castSettleHoldMs = settings.EffectiveCastSettleHoldMs;
         using (UiLayout.WithItemWidth(ControlWidth))
         {

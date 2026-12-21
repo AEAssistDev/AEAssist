@@ -350,6 +350,7 @@ public sealed class AuditRemediationHostRegressionTests
         {
             IsEnabled = true,
             AutoInterrupt = true,
+            DisableAutoInterruptInHighEndDuty = false,
             AutoCleanse = true,
             AutoRaise = false
         };
