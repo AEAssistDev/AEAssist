@@ -685,8 +685,8 @@
             },
             {
               "expectedOffsetMs": 128724,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 46262
@@ -1046,11 +1046,20 @@
           "syncPoints": [
             {
               "expectedOffsetMs": 0,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46241
+                "kind": "any",
+                "children": [
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 46241
+                  },
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 46243
+                  }
+                ]
               }
             },
             {
@@ -1073,8 +1082,8 @@
             },
             {
               "expectedOffsetMs": 52536,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 46238
@@ -2433,8 +2442,17 @@
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46298
+                "kind": "any",
+                "children": [
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 46298
+                  },
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 46299
+                  }
+                ]
               }
             },
             {
@@ -2442,8 +2460,17 @@
               "windowBeforeMs": 3000,
               "windowAfterMs": 3000,
               "trigger": {
-                "kind": "ability-cast",
-                "actionId": 46298
+                "kind": "any",
+                "children": [
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 46298
+                  },
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 46299
+                  }
+                ]
               }
             },
             {
