@@ -398,4 +398,19 @@ internal sealed class GunbreakerPolicy
 
         return hits;
     }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
+    }
 }

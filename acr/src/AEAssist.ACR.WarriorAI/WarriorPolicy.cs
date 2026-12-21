@@ -389,4 +389,19 @@ internal sealed class WarriorPolicy
         // 同时命中首领与多个目标时，优先对部位和小怪分摊兽魂伤害。
         return (hits, includesBoss && hits >= 3);
     }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
+    }
 }

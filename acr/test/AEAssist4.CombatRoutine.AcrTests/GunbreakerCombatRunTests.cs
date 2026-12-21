@@ -270,10 +270,26 @@ public sealed class GunbreakerCombatRunTests
         });
 
         Assert.DoesNotContain(attempts, a => a.ActualId is DemonSliceId or DemonSlaughterId or FatedCircleId or FatedBrandId);
+        Assert.Contains(attempts, a => a.ActualId == DoubleDownId);
+        Assert.Contains(attempts, a => a.ActualId == BowShockId);
         Assert.Contains(attempts, a => a.ActualId == ReignOfBeastsId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == SolidBarrelId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == GnashingFangId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == BlastingZoneId && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeStillExecutesDoubleDownAndBowShockOnSingleTarget()
+    {
+        var attempts = RunWithFrames(World(enemies: 1), 32_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is DemonSliceId or DemonSlaughterId or FatedCircleId or FatedBrandId);
+        Assert.Contains(attempts, a => a.ActualId == DoubleDownId);
+        Assert.Contains(attempts, a => a.ActualId == BowShockId);
     }
 
     [Fact]
