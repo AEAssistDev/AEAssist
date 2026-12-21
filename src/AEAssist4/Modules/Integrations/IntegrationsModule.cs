@@ -342,6 +342,8 @@ internal sealed class IntegrationsModule : IModule
         UiText.Bullet(App.Loc("integrations.ipc_positional_changed"));  // AEAssist4.DesiredPositionalChanged
         UiText.Bullet(App.Loc("integrations.ipc_trigger_no_casting"));  // AEAssist4.TriggerNoCasting
         UiText.Bullet(App.Loc("integrations.ipc_end_no_casting"));      // AEAssist4.EndNoCasting
+        UiText.Bullet(App.Loc("integrations.ipc_trigger_face_away"));   // AEAssist4.TriggerFaceAway
+        UiText.Bullet(App.Loc("integrations.ipc_end_face_away"));       // AEAssist4.EndFaceAway
     }
 
     private void DrawAcrIpcContent()
