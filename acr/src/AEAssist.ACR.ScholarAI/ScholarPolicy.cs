@@ -125,7 +125,6 @@ internal sealed class ScholarPolicy
 
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
-        var esuna = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Esuna, true);
         var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
         var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
@@ -141,7 +140,6 @@ internal sealed class ScholarPolicy
             _timeline,
             _tracker.Snapshot(frame),
             heal,
-            esuna,
             autoFairy,
             dungeonSaveBurst,
             reserveMode,
@@ -202,7 +200,6 @@ internal sealed class ScholarPolicy
             _timeline,
             _tracker.Snapshot(frame),
             heal,
-            esuna: false,
             autoFairy: false,
             dungeonSaveBurst,
             reserveMode,

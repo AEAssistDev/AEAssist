@@ -202,6 +202,9 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.SliderInt, label: App.Loc("actions.second_wind_hp")).SetSlider("55");
             Require(cr.EffectiveSecondWindHpThresholdPercent == 55, $"Expected SecondWindHp=55, got {cr.EffectiveSecondWindHpThresholdPercent}");
 
+            session.Locate(MainWin, UiWidgetRole.SliderInt, label: App.Loc("actions.bloodbath_hp")).SetSlider("45");
+            Require(cr.EffectiveBloodbathHpThresholdPercent == 45, $"Expected BloodbathHp=45, got {cr.EffectiveBloodbathHpThresholdPercent}");
+
             session.Locate(MainWin, UiWidgetRole.SliderInt, label: App.Loc("actions.lucid_dreaming_mp")).SetSlider("65");
             Require(cr.EffectiveLucidDreamingMpThresholdPercent == 65, $"Expected LucidDreamingMp=65, got {cr.EffectiveLucidDreamingMpThresholdPercent}");
             catRecovery.Click();

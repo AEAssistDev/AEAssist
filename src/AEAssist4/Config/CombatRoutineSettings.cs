@@ -8,6 +8,8 @@ public sealed class CombatRoutineSettings
 {
     internal const int DefaultSecondWindHpThresholdPercent = 30;
     internal const int MaximumSecondWindHpThresholdPercent = 90;
+    internal const int DefaultBloodbathHpThresholdPercent = 50;
+    internal const int MaximumBloodbathHpThresholdPercent = 90;
     internal const int DefaultLucidDreamingMpThresholdPercent = 80;
     internal const int MaximumLucidDreamingMpThresholdPercent = 100;
     internal const int DefaultCastSettleHoldMs = 500;
@@ -19,7 +21,10 @@ public sealed class CombatRoutineSettings
     internal const float MaximumBossModLeadSeconds = 10.0f;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
+    // 旧配置没有职业信息，仅在对应职业尚未手选时作为兼容候选。
     public string SelectedRotationKey { get; set; } = string.Empty;
+    // 每个职业最后一次成功手选的稳定标识。临时回退和重载不改写偏好。
+    public Dictionary<JobId, string> SelectedRotationKeysByJob { get; set; } = new();
     public string LastReloadFolder { get; set; } = string.Empty;
     public bool AuthoringDiagnosticsExpanded { get; set; } = true;
     // 详细日志：开启后将 CoreLogger 最低级别降到 Debug，便于 Release 包直接采集排查日志。
@@ -73,6 +78,8 @@ public sealed class CombatRoutineSettings
     public CombatDutyMode DutyMode { get; set; } = CombatDutyMode.Auto;
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }
+    // 未设置时使用宿主默认值，0 表示关闭自动浴血。
+    public int? BloodbathHpThresholdPercent { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动醒梦。
     public int? LucidDreamingMpThresholdPercent { get; set; }
     // 自动复活与读条许可由框架统一使用。
@@ -93,8 +100,8 @@ public sealed class CombatRoutineSettings
     public bool AutoInterrupt { get; set; } = true;
     // 高难副本中默认禁用自动打断读条（避免与团队打断分工冲突）；关闭后在高难副本内照常生效。
     public bool DisableAutoInterruptInHighEndDuty { get; set; } = true;
-    // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）。
-    public bool AutoCleanse { get; set; }
+    // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）；H1 按小队列表从上到下，H2 从下到上。
+    public bool AutoCleanse { get; set; } = true;
     // 行尸走肉保护（总控，默认关闭的 opt-in）：暗骑处于待触发「行尸走肉」（810）时，
     // 宿主拦截自动直接单奶/治疗触发型动作，并在队伍血量估算中为其预留 20% 空档；「死而不僵」（811）不受影响。
     public bool LivingDeadGuard { get; set; }
@@ -139,6 +146,8 @@ public sealed class CombatRoutineSettings
 
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
+    internal int EffectiveBloodbathHpThresholdPercent => Math.Clamp(
+        BloodbathHpThresholdPercent ?? DefaultBloodbathHpThresholdPercent, 0, MaximumBloodbathHpThresholdPercent);
     internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(
         LucidDreamingMpThresholdPercent ?? DefaultLucidDreamingMpThresholdPercent, 0, MaximumLucidDreamingMpThresholdPercent);
     internal int EffectiveCastSettleHoldMs => Math.Clamp(
@@ -182,6 +191,13 @@ public sealed class CombatRoutineSettings
     internal bool SetDashSafetySkipped(uint actionId, bool skipped) => skipped
         ? _bossModSkipDashSafetyActionIds.Add(actionId)
         : _bossModSkipDashSafetyActionIds.Remove(actionId);
+
+    internal string? GetJobRotationKey(JobId? job) =>
+        job is { } current && SelectedRotationKeysByJob.TryGetValue(current, out var key) && !string.IsNullOrWhiteSpace(key)
+            ? key
+            : null;
+
+    internal string GetPreferredRotationKey(JobId? job) => GetJobRotationKey(job) ?? SelectedRotationKey;
 
     internal bool TryGetPreferredPartyPosition(JobId job, out PartyPosition position)
     {
