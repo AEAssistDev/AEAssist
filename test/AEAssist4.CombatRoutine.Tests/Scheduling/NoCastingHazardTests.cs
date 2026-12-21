@@ -232,7 +232,23 @@ public class NoCastingHazardTests
     }
 
     [Fact]
-    public void HoldMovementStatusIsActiveWhilePresentOrInsideOnExpireWindow()
+    public void JsonRoundTripPreservesFullDurationHoldMovement()
+    {
+        var table = NoCastingStatusTable.Create(
+        [
+            new(4768, NoCastingStopMode.FullDuration) { HoldMovement = true }
+        ]);
+
+        var restored = JsonSerializer.Deserialize<NoCastingStatusTable>(JsonSerializer.Serialize(table));
+
+        Assert.NotNull(restored);
+        Assert.True(restored.TryGetRule(4768, out var rule));
+        Assert.True(rule.HoldMovement);
+        Assert.Equal(NoCastingStopMode.FullDuration, rule.Mode);
+    }
+
+    [Fact]
+    public void HoldMovementStatusIsActiveWhileStatusIsPresent()
     {
         var rules = NoCastingStatusTable.Create(
         [
@@ -248,7 +264,7 @@ public class NoCastingHazardTests
             Assert.True(CombatRoutineService.HasHoldMovementStatus(frame with { Statuses = fullDuration }, rules));
 
             StatusSnapshot[] outsideWindow = [new(playerId, 4747, null, 5_000, null)];
-            Assert.False(CombatRoutineService.HasHoldMovementStatus(frame with { Statuses = outsideWindow }, rules));
+            Assert.True(CombatRoutineService.HasHoldMovementStatus(frame with { Statuses = outsideWindow }, rules));
 
             StatusSnapshot[] insideWindow = [new(playerId, 4747, null, 1_000, null)];
             Assert.True(CombatRoutineService.HasHoldMovementStatus(frame with { Statuses = insideWindow }, rules));
@@ -258,6 +274,76 @@ public class NoCastingHazardTests
 
             StatusSnapshot[] unrelated = [new(playerId, 9999, null, 1_000, null)];
             Assert.False(CombatRoutineService.HasHoldMovementStatus(frame with { Statuses = unrelated }, rules));
+        });
+    }
+
+    [Theory]
+    [InlineData(45f)]
+    [InlineData(170f)]
+    public void FacingConeTreatsHitboxOverlappingApexAsHit(float halfAngleDegrees)
+    {
+        var rules = NoCastingStatusTable.Create(
+        [
+            new(3351, NoCastingStopMode.OnExpire)
+            {
+                HazardKind = NoCastingHazardKind.FacingCone,
+                HazardRange = 25f,
+                HazardHalfAngleDegrees = halfAngleDegrees
+            }
+        ]);
+
+        WithFrame(frame =>
+        {
+            var playerId = frame.Player.ObjectId;
+            PartyMemberSnapshot[] party =
+            [
+                new(1, 1001, null, null, null, null, null, null, false)
+                {
+                    PositionYalms = new Vector3(0f, 0f, -0.4f),
+                    HitboxRadiusYalms = 0.5f
+                }
+            ];
+            var hazardFrame = frame with
+            {
+                Player = frame.Player with { PositionYalms = Vector3.Zero, FacingRadians = 0f },
+                Party = party,
+                Statuses = new StatusSnapshot[] { new(playerId, 3351, null, 1_000, null) }
+            };
+            Assert.Equal(3351u, CombatRoutineService.EvaluateNoCastingStatus(hazardFrame, rules).SuppressingStatusId);
+        });
+    }
+
+    [Fact]
+    public void NonFiniteTargetPositionIsTreatedAsUnsafe()
+    {
+        var rules = NoCastingStatusTable.Create(
+        [
+            new(3351, NoCastingStopMode.OnExpire)
+            {
+                HazardKind = NoCastingHazardKind.FacingCone,
+                HazardRange = 25f,
+                HazardHalfAngleDegrees = 45f
+            }
+        ]);
+
+        WithFrame(frame =>
+        {
+            var playerId = frame.Player.ObjectId;
+            PartyMemberSnapshot[] party =
+            [
+                new(1, 1001, null, null, null, null, null, null, false)
+                {
+                    PositionYalms = new Vector3(float.NaN, 0f, 5f),
+                    HitboxRadiusYalms = 0.5f
+                }
+            ];
+            var hazardFrame = frame with
+            {
+                Player = frame.Player with { PositionYalms = Vector3.Zero, FacingRadians = 0f },
+                Party = party,
+                Statuses = new StatusSnapshot[] { new(playerId, 3351, null, 1_000, null) }
+            };
+            Assert.Equal(3351u, CombatRoutineService.EvaluateNoCastingStatus(hazardFrame, rules).SuppressingStatusId);
         });
     }
 }

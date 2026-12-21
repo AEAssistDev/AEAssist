@@ -216,6 +216,8 @@
   "online_data.stop_mode": "停手时机",
   "online_data.stop_mode_full": "全程停手",
   "online_data.stop_mode_on_expire": "结束前 {0} 秒",
+  "online_data.stop_mode_conditional": "条件停手",
+  "online_data.stop_mode_hold_movement": "移动保护",
   "dtr.target_on": "选敌开",
   "dtr.target_off": "选敌关",
   "dtr.hold": "（停手）",

@@ -47,7 +47,7 @@ public readonly record struct NoCastingStatusRule(uint StatusId, NoCastingStopMo
     /// <summary>是否启用了“只在不安全时停手”的危险区判定。</summary>
     public bool HasHazard => HazardKind != NoCastingHazardKind.None;
 
-    /// <summary>在停手窗口内同时禁止 ACR 的突进/位移技能（WorldHints.NoMovement）。</summary>
+    /// <summary>状态存在期间禁止 ACR 的突进/位移技能（WorldHints.NoMovement）。</summary>
     public bool HoldMovement { get; init; }
 
     /// <summary>当前规则实际生效的结束前停手提前量（毫秒）；全程停手恒为 0。</summary>

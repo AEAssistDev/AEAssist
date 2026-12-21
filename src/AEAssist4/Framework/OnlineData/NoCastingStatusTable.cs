@@ -140,7 +140,18 @@ internal sealed class NoCastingStatusTableJsonConverter : JsonConverter<NoCastin
         writer.WritePropertyName("fullDuration");
         writer.WriteStartArray();
         foreach (var rule in value.Rules.Values.Where(static r => r.Mode == NoCastingStopMode.FullDuration).OrderBy(static r => r.StatusId))
-            writer.WriteNumberValue(rule.StatusId);
+        {
+            if (!rule.HoldMovement)
+            {
+                writer.WriteNumberValue(rule.StatusId);
+                continue;
+            }
+
+            writer.WriteStartObject();
+            writer.WriteNumber("id", rule.StatusId);
+            writer.WriteBoolean("holdMovement", true);
+            writer.WriteEndObject();
+        }
         writer.WriteEndArray();
 
         writer.WritePropertyName("onExpire");

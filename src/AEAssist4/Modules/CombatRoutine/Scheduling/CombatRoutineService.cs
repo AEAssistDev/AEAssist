@@ -801,7 +801,10 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             effectiveWorldHints = effectiveWorldHints with
             {
                 IsAvailable = true,
-                ImminentSpecialMode = WorldSpecialMode.NoMovement
+                ImminentSpecialMode = WorldSpecialMode.NoMovement,
+                IsDashSafe = false,
+                IsFixedDashSafe = false,
+                IsBackdashSafe = false
             };
         }
         if (frame.WorldHints != effectiveWorldHints)
@@ -1103,17 +1106,16 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 continue;
             if (holdMovementStatusIds.Contains(status.StatusId))
                 return true;
-            if (!rules.TryGetRule(status.StatusId, out var rule) || !rule.HoldMovement)
-                continue;
-            if (rule.Mode == NoCastingStopMode.FullDuration)
-                return true;
-            var leadMs = (long)rule.EffectiveLeadMs;
-            if (status.RemainingMs is not { } remainingMs || remainingMs <= leadMs)
+            if (rules.TryGetRule(status.StatusId, out var rule) && rule.HoldMovement)
                 return true;
         }
 
         return false;
     }
+
+    private static bool IsMovementActionHeldByWorldHints(in CombatFrame frame, uint actionId)
+        => frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement
+            && MovementActionCatalog.TryGet(actionId, out _);
 
     private static bool IsHazardSafe(in CombatFrame frame, NoCastingStatusRule rule)
     {
@@ -1165,48 +1167,31 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         Vector3 point,
         float pointHitboxRadius)
     {
+        if (!float.IsFinite(pointHitboxRadius) || pointHitboxRadius < 0f)
+            return true;
         return rule.HazardKind switch
         {
             NoCastingHazardKind.SelfCircle =>
-                InHazardCircle(origin, rule.HazardRange, point, pointHitboxRadius),
+                HazardShapeHits(new AoeCircle(origin, rule.HazardRange), point, pointHitboxRadius),
             NoCastingHazardKind.FacingCone =>
-                InHazardCone(origin, facing, rule.HazardRange, rule.HazardHalfAngleDegrees, point, pointHitboxRadius)
-                || (targetFacing is { } tf
-                    && InHazardCone(origin, tf, rule.HazardRange, rule.HazardHalfAngleDegrees, point, pointHitboxRadius)),
+                HazardShapeHits(
+                    new AoeCone(origin, facing, rule.HazardRange, rule.HazardHalfAngleDegrees * (MathF.PI / 180f)),
+                    point,
+                    pointHitboxRadius)
+                || (targetFacing is { } tf && HazardShapeHits(
+                    new AoeCone(origin, tf, rule.HazardRange, rule.HazardHalfAngleDegrees * (MathF.PI / 180f)),
+                    point,
+                    pointHitboxRadius)),
             _ => true
         };
     }
 
-    private static bool InHazardCircle(Vector3 origin, float range, Vector3 point, float pointHitboxRadius)
+    private static bool HazardShapeHits<TShape>(TShape shape, Vector3 point, float pointHitboxRadius)
+        where TShape : struct, IAoeShape
     {
-        var dx = point.X - origin.X;
-        var dz = point.Z - origin.Z;
-        var max = range + MathF.Max(pointHitboxRadius, 0f);
-        return dx * dx + dz * dz <= max * max;
-    }
-
-    private static bool InHazardCone(
-        Vector3 origin,
-        float facing,
-        float range,
-        float halfAngleDegrees,
-        Vector3 point,
-        float pointHitboxRadius)
-    {
-        var dx = point.X - origin.X;
-        var dz = point.Z - origin.Z;
-        var distSq = dx * dx + dz * dz;
-        if (distSq <= 0.0001f)
-            return true;
-        var radius = MathF.Max(pointHitboxRadius, 0f);
-        var maxRange = range + radius;
-        if (distSq > maxRange * maxRange)
-            return false;
-        var dist = MathF.Sqrt(distSq);
-        var cosAngle = (dx * MathF.Sin(facing) + dz * MathF.Cos(facing)) / dist;
-        var effectiveHalfAngle = halfAngleDegrees * (MathF.PI / 180f)
-            + MathF.Asin(Math.Clamp(radius / dist, 0f, 1f));
-        return cosAngle >= MathF.Cos(effectiveHalfAngle);
+        var distance = shape.Distance(point);
+        // 坐标非法/非有限时 Distance 为 NaN：判不了按命中处理，保守停手。
+        return !float.IsFinite(distance) || distance <= pointHitboxRadius;
     }
 
     private static long? MinNullable(long? first, long? second) => (first, second) switch
