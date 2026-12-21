@@ -10,7 +10,6 @@ public sealed class P06_P5Script : ITimelineJobScript
 
         plan.HoldBurstWindow("p5", 7974, 17605);
         plan.AllowBurstWindow("p5", 17605, 37605);
-        plan.AllowBurstWindow("p5-end", 10607, 17636);
 
         plan.OnMechanic("p5_49746_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P5 攻击（合体开场普攻死刑：蛇胆充足交白牛清汁，否则改交智慧神佑）", "P5 opener tankbuster: Taurochole if Addersgall ready, else Haima")

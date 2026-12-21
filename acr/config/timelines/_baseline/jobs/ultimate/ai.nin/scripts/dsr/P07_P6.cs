@@ -14,8 +14,7 @@ public sealed class P07_P6Script : ITimelineJobScript
 
         plan.AllowBurstWindow("p6", 31_927, 46_927);
         plan.AllowBurstWindow("p6", 116_852, 124_852);
-        plan.AllowBurstWindow("p6", 151_927, 166_927);
-        plan.AllowBurstWindow("p6", 176_852, 184_852);
+        plan.AllowBurstWindow("p6", 151927, 158970);
 
         plan.OnMechanic("p6_27946_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P6 真龙爪击（双龙起手物理顺劈避开结印交牵制）", "P6 Wyrmclaw (Physical Tankbuster / Low) - Feint (when ready / avoiding Mudra) [opener, avoid Mudra]")

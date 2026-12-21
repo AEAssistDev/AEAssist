@@ -13,7 +13,6 @@ public sealed class P06_P5Script : ITimelineJobScript
         plan.HoldBurstWindow("p5", 7974, 17605);
         plan.AllowBurstWindow("p5", 17605, 32605);
         plan.AllowBurstWindow("p5", 72470, 80470);
-        plan.AllowBurstWindow("p5-end", 10607, 17636);
 
         plan.OnMechanic("p5_49746_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("攻击 (平A死刑/物理) · 至黑之夜", "P5 Attack (Physical Tankbuster / Medium) - The Blackest Night (poll until MP ready)")

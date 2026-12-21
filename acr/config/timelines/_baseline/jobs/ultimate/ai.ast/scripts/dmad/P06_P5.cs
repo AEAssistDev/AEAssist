@@ -10,7 +10,6 @@ public sealed class P06_P5Script : ITimelineJobScript
 
         plan.HoldBurstWindow("p5", 7974, 17605);
         plan.AllowBurstWindow("p5", 17605, 37605);
-        plan.AllowBurstWindow("p5-end", 10607, 17636);
 
         plan.OnMechanic("p5_49746_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P5 凯夫卡与新生艾克斯迪斯·开场平A死刑（交天星交错）", "P5 Attack (Physical Tankbuster / Medium) - Celestial Intersection (single-target shield) [opener]")

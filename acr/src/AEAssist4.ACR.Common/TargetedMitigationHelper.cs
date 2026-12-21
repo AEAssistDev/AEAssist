@@ -53,7 +53,7 @@ internal static class TargetedMitigationHelper
         }
 
         return NamedCommandResult.Execute(
-            IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent);
+            IntentBuild.Ogcd(action.Key, target: ActionTarget.ForObjectId(target.ObjectId)).Intent with { AllowIdleOgcd = true });
     }
 
     public static NamedCommandResult TryExecuteSelfOgcd(ICombatFrame frame, in ActionCatalogEntry action) =>

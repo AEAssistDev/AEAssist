@@ -52,17 +52,12 @@ internal static class NinjaCommands
     public static NamedCommandResult UtilAntiKb(ICombatFrame frame, INamedCommandContext context) =>
         SelfOgcd(frame, in ArmsLength, ArmsLengthLevel);
 
+    // 命名命令（时间轴/热键）只做等级门槛；结印状态不再直接 Rejected——调度器会等到可提交的窗口再落地，
+    // 避免时间轴减伤/牵制在结印瞬间被丢弃。
     private static NamedCommandResult SelfOgcd(ICombatFrame frame, in ActionCatalogEntry action, byte requiredLevel) =>
-        CanExecuteMudraFree(frame)
-            ? AcrCommonCommands.ExecuteSelfOgcd(frame, in action, JobId.Ninja, requiredLevel, MaxLevel)
-            : NamedCommandResult.Rejected;
-
-    private static bool CanExecuteMudraFree(ICombatFrame frame) =>
-        !NinjaPolicy.HasStatus(frame, MudraStatus)
-        && !NinjaPolicy.HasStatus(frame, TenChiJinStatus);
+        AcrCommonCommands.ExecuteSelfOgcd(frame, in action, JobId.Ninja, requiredLevel, MaxLevel);
 
     private static bool CanExecuteCommand(ICombatFrame frame, byte requiredLevel) =>
         NinjaPolicy.TryLevel(frame, out var level)
-        && level >= requiredLevel
-        && CanExecuteMudraFree(frame);
+        && level >= requiredLevel;
 }

@@ -12,7 +12,6 @@ public sealed class P04_P4Script : ITimelineJobScript
         plan.AllowBurstWindow("p4", 64068, 72068);
         plan.HoldBurstWindow("p4", 104891, 153733);
         plan.AllowBurstWindow("p4", 153733, 160516);
-        plan.AllowBurstWindow("p4-end", 0, 8217);
 
         plan.OnMechanic("p4_40178_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P4 攻撃（双体开场高伤平A给搭档原初的闪光，避开摆脱互斥）", "P4 Attack (Magical Tankbuster / High) - Nascent Flash (co-tank mitigation) [opener, tank swap]")

@@ -11,7 +11,6 @@ public sealed class P04_P4Script : ITimelineJobScript
         plan.AllowBurstWindow("p4", 11808, 26808);
         plan.HoldBurstWindow("p4", 104891, 153733);
         plan.AllowBurstWindow("p4", 153733, 160516);
-        plan.AllowBurstWindow("p4-end", 0, 8217);
 
         plan.OnMechanic("p4_40177_1", TimelineAnchor.Impact, leadMs: 2500, windowMs: 2000)
             .Note("P4 双体开场平砍（死刑交神祝祷）", "P4 Attack (Magical Tankbuster / High) - Divine Benison (single-target shield) [opener, tank swap, 3 hits]")

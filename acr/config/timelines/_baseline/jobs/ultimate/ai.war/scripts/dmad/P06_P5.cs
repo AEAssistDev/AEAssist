@@ -11,7 +11,6 @@ public sealed class P06_P5Script : ITimelineJobScript
         plan.HoldBurstWindow("p5", 7974, 17605);
         plan.AllowBurstWindow("p5", 17605, 32605);
         plan.AllowBurstWindow("p5", 72470, 80470);
-        plan.AllowBurstWindow("p5-end", 10607, 17636);
 
         plan.OnMechanic("p5_49746_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P5 攻击（合体开场平A开原初的血气）", "P5 Attack (Physical Tankbuster / Medium) - Bloodwhetting (personal mitigation & heal) [opener]")

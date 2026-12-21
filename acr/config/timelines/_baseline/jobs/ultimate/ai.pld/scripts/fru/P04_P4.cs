@@ -12,7 +12,6 @@ public sealed class P04_P4Script : ITimelineJobScript
         plan.AllowBurstWindow("p4", 64068, 72068);
         plan.HoldBurstWindow("p4", 104891, 153733);
         plan.AllowBurstWindow("p4", 153733, 160516);
-        plan.AllowBurstWindow("p4-end", 0, 8217);
 
         plan.OnMechanic("p4_40177_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P4 攻击（双体开场高伤死刑交圣盾阵）", "P4 Attack (Magical Tankbuster / High) - Holy Sheltron (personal mitigation) [opener, tank swap, 3 hits]")

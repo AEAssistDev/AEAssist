@@ -12,7 +12,6 @@ public sealed class P04_P4Script : ITimelineJobScript
         plan.AllowBurstWindow("p4", 64068, 72068);
         plan.HoldBurstWindow("p4", 104891, 153733);
         plan.AllowBurstWindow("p4", 153733, 160516);
-        plan.AllowBurstWindow("p4-end", 0, 8217);
 
         plan.OnMechanic("p4_40177_1", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
             .Note("P4 双Boss接怪阶段魔法重击（刚玉之心减伤）", "P4 Attack (Magical Tankbuster / High) - Heart of Corundum (personal mitigation) [tank swap, 3 hits]")

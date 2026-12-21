@@ -11,7 +11,6 @@ public sealed class P04_P4Script : ITimelineJobScript
         plan.AllowBurstWindow("p4", 11808, 31808);
         plan.HoldBurstWindow("p4", 104891, 153733);
         plan.AllowBurstWindow("p4", 153733, 160516);
-        plan.AllowBurstWindow("p4-end", 0, 10605);
 
         plan.OnMechanic("p4_40177_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P4 未来改写·开场双体死刑（交天星交错）", "P4 Attack (Magical Tankbuster / High) - Celestial Intersection (single-target shield) [opener, tank swap, 3 hits]")

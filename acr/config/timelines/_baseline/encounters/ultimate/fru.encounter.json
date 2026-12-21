@@ -661,7 +661,7 @@
               "id": "p2_40176_1",
               "offsetMs": 12208,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -743,7 +743,7 @@
               "id": "p2_40176_2",
               "offsetMs": 67885,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -773,7 +773,7 @@
               "id": "p2_40176_3",
               "offsetMs": 75944,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -791,7 +791,7 @@
               "id": "p2_40176_4",
               "offsetMs": 85031,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -809,7 +809,7 @@
               "id": "p2_40176_5",
               "offsetMs": 97126,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -827,7 +827,7 @@
               "id": "p2_40176_6",
               "offsetMs": 114232,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -857,7 +857,7 @@
               "id": "p2_40176_7",
               "offsetMs": 122296,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -926,7 +926,7 @@
               "id": "p2_40176_8",
               "offsetMs": 154288,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -941,7 +941,7 @@
               "id": "p2_40176_9",
               "offsetMs": 162336,
               "actionId": 40176,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -1884,7 +1884,7 @@
               "id": "p4_40177_1",
               "offsetMs": 17159,
               "actionId": 40177,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -1903,7 +1903,7 @@
               "id": "p4_40178_1",
               "offsetMs": 17159,
               "actionId": 40178,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -2047,7 +2047,7 @@
               "id": "p4_40178_2",
               "offsetMs": 58049,
               "actionId": 40178,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"
@@ -2065,7 +2065,7 @@
               "id": "p4_40177_2",
               "offsetMs": 58074,
               "actionId": 40177,
-              "name": "攻撃",
+              "name": "攻击",
               "nameI18n": {
                 "zh-CN": "攻击",
                 "en": "Attack"

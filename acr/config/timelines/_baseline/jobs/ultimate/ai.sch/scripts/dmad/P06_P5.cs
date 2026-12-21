@@ -12,7 +12,6 @@ public sealed class P06_P5Script : ITimelineJobScript
 
         plan.HoldBurstWindow("p5", 7974, 17605);
         plan.AllowBurstWindow("p5", 17605, 32605);
-        plan.AllowBurstWindow("p5-end", 10607, 17636);
 
         plan.OnMechanic("p5", "p5_49746_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P5 开场平A（死刑交深谋远虑之策）", "P5 Attack (Physical Tankbuster / Medium) - Excogitation fallback if Aetherflow ready [opener]")
