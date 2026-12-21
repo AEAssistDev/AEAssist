@@ -157,6 +157,7 @@ internal static class PictomancerOgcdRules
         var fillerCastMs = FrameQuery.Action(ctx.Frame, ctx.Filler.Key)?.CastTimeMs ?? 0;
         var effectiveRemMs = ctx.EffectiveWindowRemainingMs;
         var castRescue = !ctx.Moving
+            && !ctx.IsHolyReady
             && !ctx.IsPrismReady
             && !ctx.IsRainbowReady
             && !ctx.IsCometReady
