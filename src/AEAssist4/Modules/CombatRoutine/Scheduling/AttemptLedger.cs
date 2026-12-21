@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Log;
 using ContractErrorCode = AEAssist4.CombatRoutine.Contracts.ErrorCode;
 
 namespace AEAssist4.CombatRoutine;
@@ -153,6 +154,13 @@ internal sealed class AttemptLedger
             var index = FindMatchingAttempt(item, batch.Events.Span, epoch);
             if (index < 0)
             {
+#if DEBUG
+                if (item.Kind == CombatEventKind.ActionEffect && CombatLog.IsActive && CoreLogger.IsDebugEnabled
+                    && item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969)
+                {
+                    CoreLogger.Debug($"AOEPROBE unmatched action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} first={item.TargetObjectId}");
+                }
+#endif
                 // 自动攻击（7/8）由游戏原生周期触发，不记为未关联外部动作噪声。
                 if (item.Kind == CombatEventKind.ActionEffect && item.ActionId is 7 or 8)
                     continue;
@@ -558,6 +566,13 @@ internal sealed class AttemptLedger
                         if (wildcard < 0)
                             wildcard = index;
                     }
+#if DEBUG
+                    else if (isActionEffect && CombatLog.IsActive && CoreLogger.IsDebugEnabled
+                        && item.ActionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969)
+                    {
+                        CoreLogger.Debug($"AOEPROBE reject reason=target_mismatch action={item.ActionId} actor={item.ActorObjectId} seq={item.SourceSequence} at={item.ObservedAtMs} attempt={attempt.Id.Sequence} submitted={attemptTarget} first={eventTarget} dispatched={attempt.IsLocallyDispatched}");
+                    }
+#endif
                     continue;
                 }
                 if (exact < 0)

@@ -202,7 +202,8 @@ internal sealed unsafe class MemApiCombatEventCapture(
         out uint actionId,
         out ulong? firstTargetObjectId,
         out Vector3? effectPositionYalms,
-        out bool targetsLocalPlayer)
+        out bool targetsLocalPlayer,
+        (long AtMs, ulong Sequence)? probe = null)
     {
         actionId = 0;
         firstTargetObjectId = null;
@@ -247,6 +248,21 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 targetsLocalPlayer = true;
         }
 
+#if DEBUG
+        if (probe is { } diagnostic && source == localPlayerObjectId && CombatLog.IsActive && CoreLogger.IsDebugEnabled
+            && actionId is 24397 or 24392 or 24384 or 36972 or 24395 or 24396 or 24399 or 24400 or 36969)
+        {
+            var validCount = 0;
+            foreach (var rawId in targetIds)
+            {
+                var targetId = SanitizeObjectId(rawId);
+                if (targetId != 0)
+                    targetIds[validCount++] = targetId;
+            }
+
+            CoreLogger.Debug($"AOEPROBE effect action={actionId} actor={source} seq={diagnostic.Sequence} at={diagnostic.AtMs} first={firstTargetObjectId} hits={string.Join(",", targetIds[..validCount].ToArray())}");
+        }
+#endif
         return true;
     }
 
@@ -401,7 +417,8 @@ internal sealed unsafe class MemApiCombatEventCapture(
                 out var actionId,
                 out var firstTarget,
                 out var effectPosition,
-                out var targetsLocalPlayer))
+                out var targetsLocalPlayer,
+                (nowMs, _nextSequence)))
         {
             Enqueue(
                 CombatEventKind.ActionEffect,
