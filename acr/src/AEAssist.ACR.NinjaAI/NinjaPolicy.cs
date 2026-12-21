@@ -487,7 +487,7 @@ internal sealed class NinjaPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
     internal static (byte Stacks, long RemainingMs) ReadRaiju(ICombatFrame frame)
     {

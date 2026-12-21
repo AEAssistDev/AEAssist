@@ -1388,8 +1388,8 @@
             },
             {
               "expectedOffsetMs": 48099,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 46131
@@ -1514,8 +1514,8 @@
             },
             {
               "expectedOffsetMs": 286959,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 46131
@@ -1532,8 +1532,8 @@
             },
             {
               "expectedOffsetMs": 318133,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 46165
@@ -1541,8 +1541,8 @@
             },
             {
               "expectedOffsetMs": 328162,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 46165

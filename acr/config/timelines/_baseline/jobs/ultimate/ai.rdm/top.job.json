@@ -10,7 +10,7 @@
   },
   "territoryId": 1122,
   "encounterId": "top",
-  "encounterHash": "3bceb1c1fca0d46b",
+  "encounterHash": "674ee807b6425653",
   "scripts": [
     "scripts/top/P01_P1.cs",
     "scripts/top/P02_P2.cs",

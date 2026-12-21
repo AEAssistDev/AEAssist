@@ -1967,8 +1967,8 @@
             },
             {
               "expectedOffsetMs": 177687,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 9913

@@ -516,8 +516,8 @@
             },
             {
               "expectedOffsetMs": 75430,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 32368
@@ -525,8 +525,8 @@
             },
             {
               "expectedOffsetMs": 86941,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 31500
@@ -534,8 +534,8 @@
             },
             {
               "expectedOffsetMs": 96966,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 31500
@@ -2624,11 +2624,20 @@
             },
             {
               "expectedOffsetMs": 111231,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
-                "kind": "ability-cast",
-                "actionId": 31526
+                "kind": "any",
+                "children": [
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 31526
+                  },
+                  {
+                    "kind": "ability-cast",
+                    "actionId": 31525
+                  }
+                ]
               }
             },
             {
@@ -2988,8 +2997,8 @@
             },
             {
               "expectedOffsetMs": 58489,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 31663
@@ -2997,8 +3006,8 @@
             },
             {
               "expectedOffsetMs": 68511,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 31663
@@ -3033,8 +3042,8 @@
             },
             {
               "expectedOffsetMs": 135120,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 31663
@@ -3042,8 +3051,8 @@
             },
             {
               "expectedOffsetMs": 145136,
-              "windowBeforeMs": 3000,
-              "windowAfterMs": 3000,
+              "windowBeforeMs": 1000,
+              "windowAfterMs": 1000,
               "trigger": {
                 "kind": "ability-cast",
                 "actionId": 31663

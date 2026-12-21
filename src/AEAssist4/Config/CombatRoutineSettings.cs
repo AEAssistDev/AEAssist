@@ -9,6 +9,8 @@ public sealed class CombatRoutineSettings
 {
     internal const int DefaultSecondWindHpThresholdPercent = 30;
     internal const int MaximumSecondWindHpThresholdPercent = 90;
+    internal const int DefaultBloodbathHpThresholdPercent = 50;
+    internal const int MaximumBloodbathHpThresholdPercent = 90;
     internal const int DefaultLucidDreamingMpThresholdPercent = 80;
     internal const int MaximumLucidDreamingMpThresholdPercent = 100;
     internal const int DefaultCastSettleHoldMs = 500;
@@ -80,6 +82,8 @@ public sealed class CombatRoutineSettings
     public CombatDutyMode DutyMode { get; set; } = CombatDutyMode.Auto;
     // 未设置时使用宿主默认值，0 表示关闭自动内丹。
     public int? SecondWindHpThresholdPercent { get; set; }
+    // 未设置时使用宿主默认值，0 表示关闭自动浴血。
+    public int? BloodbathHpThresholdPercent { get; set; }
     // 未设置时使用宿主默认值，0 表示关闭自动醒梦。
     public int? LucidDreamingMpThresholdPercent { get; set; }
     // 自动复活与读条许可由框架统一使用。
@@ -100,8 +104,8 @@ public sealed class CombatRoutineSettings
     public bool AutoInterrupt { get; set; } = true;
     // 高难副本中默认禁用自动打断读条（避免与团队打断分工冲突）；关闭后在高难副本内照常生效。
     public bool DisableAutoInterruptInHighEndDuty { get; set; } = true;
-    // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）。
-    public bool AutoCleanse { get; set; }
+    // 在 PvE 战斗内外，治疗职业自动对持有可驱散负面状态的小队成员使用康复（Esuna）；H1 按小队列表从上到下，H2 从下到上。
+    public bool AutoCleanse { get; set; } = true;
     // 行尸走肉保护（总控，默认关闭的 opt-in）：暗骑处于待触发「行尸走肉」（810）时，
     // 宿主拦截自动直接单奶/治疗触发型动作，并在队伍血量估算中为其预留 20% 空档；「死而不僵」（811）不受影响。
     public bool LivingDeadGuard { get; set; }
@@ -146,6 +150,8 @@ public sealed class CombatRoutineSettings
 
     internal int EffectiveSecondWindHpThresholdPercent => Math.Clamp(
         SecondWindHpThresholdPercent ?? DefaultSecondWindHpThresholdPercent, 0, MaximumSecondWindHpThresholdPercent);
+    internal int EffectiveBloodbathHpThresholdPercent => Math.Clamp(
+        BloodbathHpThresholdPercent ?? DefaultBloodbathHpThresholdPercent, 0, MaximumBloodbathHpThresholdPercent);
     internal int EffectiveLucidDreamingMpThresholdPercent => Math.Clamp(
         LucidDreamingMpThresholdPercent ?? DefaultLucidDreamingMpThresholdPercent, 0, MaximumLucidDreamingMpThresholdPercent);
     internal int EffectiveCastSettleHoldMs => Math.Clamp(
