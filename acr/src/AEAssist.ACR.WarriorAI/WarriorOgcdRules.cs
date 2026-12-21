@@ -64,7 +64,7 @@ internal static class WarriorOgcdRules
         ctx.HasUptime || ctx.WithinRangedReach;
 
     private static ResolverResult OgcdDefensePersonal(in WarriorOgcdContext ctx) =>
-        WarriorDefense.Personal(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame))
+        WarriorDefense.Personal(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame, ctx.Timeline))
         ?? ResolverResult.NoDecision;
 
     private static ResolverResult OgcdDefenseAlly(in WarriorOgcdContext ctx) =>

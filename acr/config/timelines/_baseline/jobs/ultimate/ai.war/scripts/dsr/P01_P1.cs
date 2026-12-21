@@ -29,9 +29,6 @@ public sealed class P01_P1Script : ITimelineJobScript
             .Note("P1 古代爆震（雷枪后致命全团AOE交雪仇）", "P1 Ancient Quaga (Magical Raidwide / Lethal) - Reprisal (party mitigation)")
             .UseCommand("mit.party.reprisal")
             .Confirm("reprisal", timeoutMs: 4000, phaseBound: true);
-        plan.OnMechanic("p1_25531_2", TimelineAnchor.Impact, leadMs: 2000, windowMs: 2000)
-            .Note("P1 攻击（天踵前平A死刑开死斗硬吃）", "P1 attack (Physical Tankbuster / High) - Holmgang (invuln) [tank swap]")
-            .UseCommand("mit.self.holmgang");
         plan.OnMechanic("p1_25543_1", TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
             .Note("P1 天踵（换T致命死刑开铁壁）", "P1 Heavenly Heel (Physical Tankbuster / Lethal) - Rampart (20% personal mitigation) [tank swap]")
             .UseCommand("mit.self.rampart")

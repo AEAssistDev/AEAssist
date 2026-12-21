@@ -1827,6 +1827,49 @@ public sealed class PaladinCombatRunTests
         });
     }
 
+    [Fact]
+    public void TimelineActiveSuppressesAutoInvulnButKeepsManualTimelineControl()
+    {
+        static (ResolverResult LowHp, string? Buster, NamedCommandOutcome Command) Resolve(LoadedRotation loaded)
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var hallowedStates = BuildActionStates(catalog, entry =>
+                entry.CanonicalId == PaladinActions.HallowedGround.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false));
+            var lowHpFrame = BuildFrame(catalog, hp: 10, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AutoMitigationEnabled = true,
+                JobGauge = new(JobGaugeKind.Paladin, 1, null) { Paladin = new(100) },
+                ActionStates = hallowedStates
+            };
+            var request = new MitigationRequest(Enemy, 1_000, 2_000)
+            {
+                MarkerKind = DamageMarkerKind.TankBuster,
+                TargetObjectId = 1
+            };
+            return (rotation.Resolve(lowHpFrame, ogcdKey, 1),
+                rotation.ResolveTankBusterMitigation(lowHpFrame, request, 1)?.ActionKey.Value,
+                rotation.InvokeNamedCommand(lowHpFrame, "mit.self.hallowed_ground", 1).Outcome);
+        }
+
+        var withoutTimeline = InRotation(World(), (_, loaded) => Resolve(loaded));
+        Assert.Equal("hallowed-ground", withoutTimeline.LowHp.Intent.ActionKey.Value);
+        Assert.Equal("hallowed-ground", withoutTimeline.Buster);
+        Assert.Equal(NamedCommandOutcome.Execute, withoutTimeline.Command);
+
+        var withTimeline = InRotation(
+            World(),
+            (_, loaded) => Resolve(loaded),
+            timeline: new TimelineSchedule(300_000, [], [], [], []));
+        Assert.NotEqual("hallowed-ground", withTimeline.LowHp.Intent.ActionKey.Value);
+        Assert.NotEqual("hallowed-ground", withTimeline.Buster);
+        Assert.Equal(NamedCommandOutcome.Execute, withTimeline.Command);
+    }
+
     private static CombatFrame BuildFrame(
         ActionCatalog catalog,
         uint hp,
