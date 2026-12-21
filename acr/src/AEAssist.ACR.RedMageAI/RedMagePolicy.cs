@@ -667,8 +667,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
             : 0;
 
     internal static bool HasStatus(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, status);
 
     internal static long EmboldenCooldown(ICombatFrame frame) =>
         FrameQuery.Action(frame, Embolden.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }
