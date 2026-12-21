@@ -19,7 +19,10 @@ public sealed class CombatRoutineSettings
     internal const float MaximumBossModLeadSeconds = 10.0f;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
+    // 旧配置没有职业信息，仅在对应职业尚未手选时作为兼容候选。
     public string SelectedRotationKey { get; set; } = string.Empty;
+    // 每个职业最后一次成功手选的稳定标识。临时回退和重载不改写偏好。
+    public Dictionary<JobId, string> SelectedRotationKeysByJob { get; set; } = new();
     public string LastReloadFolder { get; set; } = string.Empty;
     public bool AuthoringDiagnosticsExpanded { get; set; } = true;
     // 详细日志：开启后将 CoreLogger 最低级别降到 Debug，便于 Release 包直接采集排查日志。
@@ -180,6 +183,13 @@ public sealed class CombatRoutineSettings
     internal bool SetDashSafetySkipped(uint actionId, bool skipped) => skipped
         ? _bossModSkipDashSafetyActionIds.Add(actionId)
         : _bossModSkipDashSafetyActionIds.Remove(actionId);
+
+    internal string? GetJobRotationKey(JobId? job) =>
+        job is { } current && SelectedRotationKeysByJob.TryGetValue(current, out var key) && !string.IsNullOrWhiteSpace(key)
+            ? key
+            : null;
+
+    internal string GetPreferredRotationKey(JobId? job) => GetJobRotationKey(job) ?? SelectedRotationKey;
 
     internal bool TryGetPreferredPartyPosition(JobId job, out PartyPosition position)
     {
