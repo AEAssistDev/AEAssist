@@ -922,10 +922,24 @@ public sealed class WarriorCombatRunTests
         });
 
         Assert.DoesNotContain(attempts, a => a.ActualId is 41 or 16462 or 51 or 3550 or 16463 or 25752);
+        Assert.Contains(attempts, a => a.ActualId == 36924);
         Assert.Contains(attempts, a => a.ActualId == 25753 && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 45 && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 3549 && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 7387 && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeStillExecutesPrimalWrathOnSingleTarget()
+    {
+        var attempts = RunWithFrames(World(enemies: 1), 24_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is 41 or 16462 or 51 or 3550 or 16463 or 25752);
+        Assert.Contains(attempts, a => a.ActualId == 36924);
     }
 
     [Fact]

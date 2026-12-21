@@ -48,7 +48,7 @@ internal static class GunbreakerOgcdRules
         !ctx.ReserveWeaveForContinuation;
 
     private static bool CanEvaluateOffensiveOgcd(in GunbreakerOgcdContext ctx) =>
-        !ctx.ReserveWeaveForContinuation && (ctx.Target is not null || ctx.Hits > 0);
+        !ctx.ReserveWeaveForContinuation && (ctx.Target is not null || ctx.HasSplashTarget);
 
     private static ResolverResult OgcdEmergencyInvuln(in GunbreakerOgcdContext ctx) =>
         GunbreakerDefense.EmergencyInvuln(ctx.Frame, ctx.Context, ctx.Policy.SuppressAutoInvuln(ctx.Frame, ctx.Timeline))
@@ -180,7 +180,7 @@ internal static class GunbreakerOgcdRules
     // 5. 弓形冲波（60s CD）：尽量吃无情 +20%，同时避免为等待无情而长时间空转。
     private static ResolverResult OgcdBowShock(in GunbreakerOgcdContext ctx)
     {
-        if (ctx.Hits > 0 && !HoldForNoMercy(in ctx) && Ready(ctx.Frame, BowShock)
+        if (ctx.HasSplashTarget && !HoldForNoMercy(in ctx) && Ready(ctx.Frame, BowShock)
             && (ctx.InNoMercy || ctx.DumpBeforeFightEnd || ctx.DowntimeSoon || ctx.NoMercyCdMs > 15_000 || ctx.Frame.BurstDisabled))
         {
             return SelfOgcd(BowShock);

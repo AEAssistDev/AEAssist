@@ -244,6 +244,7 @@ internal readonly ref struct WarriorOgcdContext
     public bool Melee => CanReach(Frame, HeavySwing, Target, WithinMeleeRange);
     public int Hits => Policy.GetNearbyTargets(Frame).Hits;
     public bool HasUptime => Melee || Hits > 0;
+    public bool HasSplashTarget => Hits > 0 || Melee || (Frame.AoeDisabled && HasHostileInCircle(Frame));
     public bool HasTempest => HasStatus(Frame, TempestStatus);
     public bool CanApplyTempest => Level >= (Frame.AoeDisabled ? TempestSingleLevel : TempestAoeLevel);
 
