@@ -9,6 +9,7 @@ namespace AEAssist.ACR.BlackMageAI;
 internal static class BlackMageOgcdRules
 {
     private const long TargetLostTransposeDebounceMs = 1_500;
+    internal const string TransposeStarSpiritRuleId = "blm.ogcd.transpose-star-spirit";
 
     /// <summary>自顶向下求值的静态 oGCD 优先级规则表。</summary>
     public static readonly PriorityRule<BlackMageContext>[] Rules =
@@ -17,6 +18,12 @@ internal static class BlackMageOgcdRules
         new("blm.ogcd.manafont", ManafontRule),
         new("blm.ogcd.transpose-endgame", TransposeEndgame),
         new("blm.ogcd.transpose-aoe", TransposeAoe),
+        new("blm.ogcd.precast-instant-before-despair", PrecastInstantBeforeDespair),
+        new("blm.ogcd.star-spirit-triplecast-setup", StarSpiritTriplecastSetup),
+        new(TransposeStarSpiritRuleId, TransposeStarSpirit),
+        new("blm.ogcd.star-spirit-instant", StarSpiritInstant),
+        new("blm.ogcd.transpose-instant-fire-iii", TransposeInstantFireIII),
+        new("blm.ogcd.swiftcast-ice-blizzard-iii", SwiftcastIceBlizzardIII),
         new("blm.ogcd.ley-lines", LeyLinesRule),
         new("blm.ogcd.amplifier", AmplifierRule),
         new("blm.ogcd.triplecast", TriplecastRule),
@@ -89,6 +96,225 @@ internal static class BlackMageOgcdRules
         && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
             ? SelfOgcd(Transpose, allowIdle: true)
             : ResolverResult.NoDecision;
+
+    // 1.6. 单体火相尾：下一发确为冰封 III 且有现成或可织入的瞬发时，先用星灵移位进冰（避开星极火 III 的 30% 冰伤惩罚）。
+    private static ResolverResult TransposeStarSpirit(in BlackMageContext ctx)
+    {
+        if (!CanStartStarSpirit(in ctx))
+            return ResolverResult.NoDecision;
+
+        return NextGcdIsBlizzardIII(in ctx)
+            ? SelfOgcd(Transpose, allowIdle: true)
+            : ResolverResult.NoDecision;
+    }
+
+    internal static bool CanStartStarSpirit(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.AoeOrCleave
+            || ctx.Level < BlizzardIIILevel
+            || !ctx.Gauge.InAstralFire
+            || ctx.Gauge.AstralFireStacks < ElementStackCap
+            || ctx.ShouldWaitForManafont
+            || ctx.IsUntimedDungeonBossFinish
+            || (ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying)
+            || ctx.ElementTransitionPending
+            || ctx.TransposePending
+            || ctx.StarSpiritEntryActive
+            || !StarSpiritInstantAvailable(in ctx)
+            || !ctx.Ready(Transpose)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs))
+        {
+            return false;
+        }
+
+        return !BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState);
+    }
+
+    // 1.55. 100 级：在星极火悖论后的双插窗口提前开即刻/三连。悖论与绝望均为瞬发、不消耗瞬发 buff，
+    // 绝望后只需织入星灵移位即可瞬发冰封 III，把第二个织入槽位让给黑魔纹/详述/爆发药等 oGCD。
+    private static ResolverResult PrecastInstantBeforeDespair(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.AoeOrCleave
+            || ctx.Level < FlareStarLevel
+            || !ctx.Gauge.InAstralFire
+            || ctx.Gauge.AstralFireStacks < ElementStackCap
+            || ctx.Gauge.IsParadoxActive
+            || ctx.Mp is not { } mp
+            || mp < DespairMinMp
+            || mp >= ctx.NextFireIVCost
+            || ctx.InstantReady
+            || ctx.ElementTransitionPending
+            || ctx.TransposePending
+            || ctx.ShouldWaitForManafont
+            || ManafontLikelyAfterDespair(in ctx)
+            || !ctx.Ready(Transpose)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
+            || BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState)
+            || !NextGcdIs(in ctx, Despair))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (IsSwiftcastReady(in ctx))
+            return SelfOgcd(Swiftcast);
+        if (IsTriplecastReady(in ctx))
+            return SelfOgcd(Triplecast);
+        return ResolverResult.NoDecision;
+    }
+
+    // 100 级即刻/三连任一可覆盖；66–99 级仅在三连可用/生效时进入（三连同时覆盖冰三、冰四与回火的一档火三）。
+    private static bool StarSpiritInstantAvailable(in BlackMageContext ctx)
+    {
+        if (ctx.Level >= FlareStarLevel)
+            return ctx.InstantReady || IsSwiftcastReady(in ctx) || IsTriplecastReady(in ctx);
+        if (ctx.Level >= TriplecastLevel)
+            return ctx.TriplecastActive || IsTriplecastReady(in ctx);
+        return false;
+    }
+
+    // 1.65. 90–99 级：悖论后以三连让绝望变为瞬发，随后才能无卡顿地织入星灵移位与瞬发冰封 III。
+    private static ResolverResult StarSpiritTriplecastSetup(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.AoeOrCleave
+            || ctx.Level < ParadoxLevel
+            || ctx.Level >= FlareStarLevel
+            || !ctx.Gauge.InAstralFire
+            || ctx.Gauge.AstralFireStacks < ElementStackCap
+            || ctx.Gauge.IsParadoxActive
+            || ctx.Mp is not { } mp
+            || mp < DespairMinMp
+            || mp >= ctx.NextFireIVCost
+            || ctx.InstantReady
+            || ctx.ElementTransitionPending
+            || ctx.TransposePending
+            || ctx.ShouldWaitForManafont
+            || ManafontLikelyAfterDespair(in ctx)
+            || !IsTriplecastReady(in ctx)
+            || BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return NextGcdIs(in ctx, Despair) ? SelfOgcd(Triplecast) : ResolverResult.NoDecision;
+    }
+
+    private static bool ManafontLikelyAfterDespair(in BlackMageContext ctx) =>
+        ctx.Level >= ManafontLevel
+        && ctx.Ready(Manafont)
+        && ctx.FightRemainingMs > 4_000
+        && !ctx.OgcdDowntimeImminent
+        && !(ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying);
+
+    // 1.68. 冰相 III 就绪且自身已有瞬发（三连剩余段数或即刻）但无火苗时，先星灵移位进星极火 I 再用瞬发爆炎拿到 1.4 倍威力。
+    private static ResolverResult TransposeInstantFireIII(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || ctx.Aoe
+            || ctx.Level < FireIIILevel
+            || ctx.Level < TransposeLevel
+            || !ctx.Gauge.InUmbralIce
+            || !ctx.IceReadyToLeave
+            || ctx.Firestarter
+            || !ctx.InstantReady
+            || (ctx.Level >= ParadoxLevel && ctx.Gauge.IsParadoxActive)
+            || PendingEffectQuery.IsActionOnDebounce(ctx.Frame, Transpose.Key, BlackMageTrackerSnapshot.TransposeEffectGraceMs)
+            || !ctx.Ready(Transpose))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        return SelfOgcd(Transpose);
+    }
+
+    // 1.7. 星灵进冰已提交：在瞬发状态落地前优先织入即刻（首选）或三连，供下一发瞬发冰封 III 使用。
+    private static ResolverResult StarSpiritInstant(in BlackMageContext ctx)
+    {
+        if (!ctx.HasTarget
+            || !ctx.InCombat
+            || ctx.PrecombatEngaging
+            || !ctx.StarSpiritEntryActive
+            || ctx.InstantReady
+            || ctx.TransposePending)
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        var waitingForTranspose = ctx.Gauge.InAstralFire && ctx.Gauge.AstralFireStacks >= ElementStackCap;
+        var waitingForIce = ctx.Gauge.InUmbralIce && ctx.Gauge.UmbralIceStacks < ElementStackCap;
+        if (!waitingForTranspose && !waitingForIce)
+            return ResolverResult.NoDecision;
+
+        if (ctx.Level >= FlareStarLevel)
+        {
+            if (IsSwiftcastReady(in ctx))
+                return SelfOgcd(Swiftcast, allowIdle: true);
+            if (IsTriplecastReady(in ctx))
+                return SelfOgcd(Triplecast, allowIdle: true);
+        }
+        else
+        {
+            if (IsTriplecastReady(in ctx))
+                return SelfOgcd(Triplecast, allowIdle: true);
+            if (IsSwiftcastReady(in ctx))
+                return SelfOgcd(Swiftcast, allowIdle: true);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
+    private static bool NextGcdIsBlizzardIII(in BlackMageContext ctx) => NextGcdIs(in ctx, BlizzardIII);
+
+    // 1.69. 35–57 级冰相回蓝：用即刻冰封 III 替换冰结 I，补满魔力的同时多拿到约 110 点威力。
+    private static ResolverResult SwiftcastIceBlizzardIII(in BlackMageContext ctx)
+    {
+        if (!CanUseSwiftcastIceBlizzardIII(in ctx))
+            return ResolverResult.NoDecision;
+
+        return NextGcdIs(in ctx, Blizzard)
+            ? SelfOgcd(Swiftcast, allowIdle: true)
+            : ResolverResult.NoDecision;
+    }
+
+    internal static bool CanUseSwiftcastIceBlizzardIII(in BlackMageContext ctx) =>
+        ctx.HasTarget
+        && ctx.InCombat
+        && !ctx.PrecombatEngaging
+        && !ctx.Aoe
+        && ctx.Level >= BlizzardIIILevel
+        && ctx.Level < BlizzardIVLevel
+        && ctx.Gauge.InUmbralIce
+        && ctx.Gauge.UmbralIceStacks >= ElementStackCap
+        && ctx.EffectiveIceMp < 9_000
+        && !ctx.IceMpPending
+        && !ctx.InstantReady
+        && !ctx.TransposePending
+        && !ctx.ElementTransitionPending
+        && IsSwiftcastReady(in ctx)
+        && !BlackMageMicroRollout.IsEndgameSearchActive(ctx.MiniState);
+
+    private static bool NextGcdIs(in BlackMageContext ctx, ActionCatalogEntry action)
+    {
+        var next = ctx.Policy.ForecastGcd(
+            ctx.Frame,
+            ctx.Target,
+            ctx.CircleHits,
+            GcdEvalMode.ForecastConstrained,
+            ctx.ResolverContext,
+            ignoreWorldMaxCastTime: false,
+            out _);
+        return next.Outcome == ResolverOutcome.Execute && next.Intent.ActionKey == action.Key;
+    }
 
     // 2. 黑魔纹：开场或团辅窗口/不溢出 2 层充能时释放，停手/终战前与 4 人本 Boss 极残血保留；副本小怪站定且健康波次才开启。
     private static ResolverResult LeyLinesRule(in BlackMageContext ctx)
@@ -228,7 +454,8 @@ internal static class BlackMageOgcdRules
             return ResolverResult.NoDecision;
         }
 
-        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime);
+        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement,
+            out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime, out _);
         var windowRescueInstant = NeedsWindowEndInstant(in ctx, hasReadyInstantForMovement);
         var castBlockedInstantNeeded = (nextGcdBlockedByMaxCastTime && !hasReadyInstantForMovement || windowRescueInstant)
             && !ctx.TransposePending
@@ -253,7 +480,7 @@ internal static class BlackMageOgcdRules
         return ResolverResult.NoDecision;
     }
 
-    // 5. 即刻咏唱：移动/读条受限兜底（含无属性开怪）或星极火中卡 CD 加速确需读条法术；不与火苗星灵移位后的瞬发爆炎冲突。
+    // 5. 即刻咏唱：移动/读条受限兜底（含无属性开怪），或仅对瞬发能压缩 GCD 复唱的长读条法术卡 CD 释放；留给尾段瞬发冰封 III，不与火苗星灵移位后的瞬发爆炎冲突。
     private static ResolverResult SwiftcastRule(in BlackMageContext ctx)
     {
         if (!ctx.HasTarget || !IsSwiftcastReady(in ctx))
@@ -267,7 +494,8 @@ internal static class BlackMageOgcdRules
             return ResolverResult.NoDecision;
         }
 
-        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime);
+        EvaluateStationaryNextGcd(in ctx, hasReadyInstantForMovement,
+            out _, out var nextGcdBlockedByMaxCastTime, out var nextGcdInstantSavesTime);
         var windowRescueInstant = NeedsWindowEndInstant(in ctx, hasReadyInstantForMovement);
         var castBlockedInstantNeeded = (nextGcdBlockedByMaxCastTime && !hasReadyInstantForMovement || windowRescueInstant)
             && !ctx.TransposePending
@@ -278,7 +506,7 @@ internal static class BlackMageOgcdRules
 
         if (ctx.InCombat && !(ctx.IsDungeonTrash && ctx.SaveBurst && ctx.PackDying)
             && !(ctx.Gauge.InAstralFire && ctx.Gauge.AstralFireStacks < ElementStackCap && ctx.Firestarter)
-            && ctx.HasFireCastAhead && nextGcdNeedsCast && !ctx.OgcdDowntimeImminent
+            && ctx.HasFireCastAhead && nextGcdInstantSavesTime && !ctx.OgcdDowntimeImminent
             && ctx.FightRemainingMs > Math.Max(3_800L, ctx.GcdMs * 2L))
             return SelfOgcd(Swiftcast);
 
@@ -368,10 +596,12 @@ internal static class BlackMageOgcdRules
         in BlackMageContext ctx,
         bool hasReadyInstantForMovement,
         out bool nextGcdNeedsCast,
-        out bool nextGcdBlockedByMaxCastTime)
+        out bool nextGcdBlockedByMaxCastTime,
+        out bool nextGcdInstantSavesTime)
     {
         nextGcdNeedsCast = false;
         nextGcdBlockedByMaxCastTime = false;
+        nextGcdInstantSavesTime = false;
         if (ctx.InCombat)
         {
             var nextGcd = ctx.Policy.ForecastGcd(
@@ -383,6 +613,8 @@ internal static class BlackMageOgcdRules
                 ignoreWorldMaxCastTime: false,
                 out _);
             nextGcdNeedsCast = NextGcdNeedsCast(ctx.Frame, in nextGcd, ctx.Firestarter, ctx.Thunderhead);
+            nextGcdInstantSavesTime = nextGcdNeedsCast
+                && NextGcdCastTimeMs(ctx.Frame, in nextGcd, ctx.Firestarter, ctx.Thunderhead) > ctx.GcdMs;
         }
 
         if (ctx.WorldMaxCastTimeMs is { } maxCastLimit && !hasReadyInstantForMovement)
@@ -452,7 +684,8 @@ internal static class BlackMageOgcdRules
         }
 
         var hasReadyInstant = HasReadyInstantForMovement(in ctx);
-        EvaluateStationaryNextGcd(in ctx, hasReadyInstant, out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime);
+        EvaluateStationaryNextGcd(in ctx, hasReadyInstant,
+            out var nextGcdNeedsCast, out var nextGcdBlockedByMaxCastTime, out _);
         return nextGcdNeedsCast || nextGcdBlockedByMaxCastTime;
     }
 

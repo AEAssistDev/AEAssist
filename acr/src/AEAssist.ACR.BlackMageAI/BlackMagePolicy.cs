@@ -145,7 +145,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
                 out matchedRuleId)
             ? suggested
             : PickOgcd(frame, aimedAt: null, circleHits: null, context, out matchedRuleId);
-        _tracker.TrackPostDecision(frame, in result);
+        _tracker.TrackPostDecision(frame, in result, matchedRuleId);
         return result;
     }
 
@@ -159,7 +159,7 @@ internal sealed class BlackMagePolicy(ICombatTimeline? timelineSource = null)
         _timeline.Refresh(timelineSource);
         var rawResult = PickOgcd(frame, aimedAt: null, circleHits: null, context, out var rawRuleId);
         var result = AcrResolverRouter.FilterIdleOgcd(in rawResult, rawRuleId, out matchedRuleId);
-        _tracker.TrackPostDecision(frame, in result);
+        _tracker.TrackPostDecision(frame, in result, matchedRuleId);
         return result;
     }
 

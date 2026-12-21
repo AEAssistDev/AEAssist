@@ -311,6 +311,7 @@ internal readonly ref struct BlackMageContext
     public uint? EffectiveIceMp => Mp is { } rawMp ? Math.Min(MaxMp, rawMp + PendingIceMpGain) : null;
     public bool ElementTransitionPending => TrackerSnapshot.IsElementTransitionPending(Frame, in _gauge);
     public bool TransposePending => TrackerSnapshot.IsTransposeEffectPending(Frame, Level, in _gauge, IceMpPending, EffectiveIceMp);
+    public bool StarSpiritEntryActive => TrackerSnapshot.IsStarSpiritEntryActive(Frame);
 
     public bool IceReadyToLeave =>
         Gauge.UmbralIceStacks >= ElementStackCap
