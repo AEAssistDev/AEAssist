@@ -764,7 +764,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && selfEntity.IsTargetable != true;
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied && !playerUntargetable;
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
-            && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
+            && (_configuration.CombatRoutine.IsAutoMitigationEffective(frame.Encounter.IsHighEndDuty) || _dutyActions.IsMitigationEnabled(frame)));
         BossModFrameHints bossMod = default;
         if (_configuration.CombatRoutine.BossModIntegrationEnabled && executionEnabled && !IsPaused && !IsStopped)
         {

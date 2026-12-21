@@ -484,7 +484,7 @@ public sealed class CombatRoutineServiceWindowTests
         var config = new Configuration
         {
             Probe = new ProbeSettings { Enabled = false },
-            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoAntiKnockback = autoAntiKnockback }
+            CombatRoutine = new CombatRoutineSettings { IsEnabled = true, AutoAntiKnockback = autoAntiKnockback, DisableAutoAntiKnockbackInHighEndDuty = false }
         };
         var auras = CombatRoutineServiceStubs.Aura();
         using var service = new CombatRoutineService(
