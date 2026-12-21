@@ -340,39 +340,60 @@ internal sealed class FrameworkActionDecision(CombatRoutineSettings settings, IM
             return null;
 
         var range = actions.GetActionRange(EsunaId);
-        if (cleansePartyMask != 0UL)
-        {
-            if ((cleansePartyMask & 1UL) != 0
-                && FrameQuery.HasDispellableDebuff(in frame, playerId)
-                && ResolveCleanseTarget(in frame, playerId, range, cooldown) is { } preferredSelf)
-                return EsunaChoice(preferredSelf, castTimeMs);
+        var reverseOrder = frame.Player.PartyPosition == PartyPosition.H2;
+        if (cleansePartyMask != 0UL
+            && SelectCleanseTarget(in frame, playerId, range, cooldown, reverseOrder, cleansePartyMask) is { } preferred)
+            return EsunaChoice(preferred, castTimeMs);
 
-            foreach (ref readonly var member in frame.Party.Span)
-            {
-                if (member.ObjectId == 0 || member.ObjectId == playerId || member is not { IsDead: false, IsTargetable: true }
-                    || member.Slot is < 1 or > 64 || (cleansePartyMask & (1UL << (member.Slot - 1))) == 0)
-                    continue;
-                if (FrameQuery.HasDispellableDebuff(in frame, member.ObjectId)
-                    && ResolveCleanseTarget(in frame, member.ObjectId, range, cooldown) is { } preferredParty)
-                    return EsunaChoice(preferredParty, castTimeMs);
-            }
-        }
-
-        if (FrameQuery.HasDispellableDebuff(in frame, playerId)
-            && ResolveCleanseTarget(in frame, playerId, range, cooldown) is { } selfTarget)
-            return EsunaChoice(selfTarget, castTimeMs);
-
-        foreach (ref readonly var member in frame.Party.Span)
-        {
-            if (member.ObjectId == 0 || member.ObjectId == playerId || member is not { IsDead: false, IsTargetable: true })
-                continue;
-            if (FrameQuery.HasDispellableDebuff(in frame, member.ObjectId)
-                && ResolveCleanseTarget(in frame, member.ObjectId, range, cooldown) is { } partyTarget)
-                return EsunaChoice(partyTarget, castTimeMs);
-        }
-
-        return null;
+        return SelectCleanseTarget(in frame, playerId, range, cooldown, reverseOrder, cleansePartyMask: 0UL) is { } target
+            ? EsunaChoice(target, castTimeMs)
+            : null;
     }
+
+    private ResolvedActionTarget? SelectCleanseTarget(
+        in CombatFrame frame, ulong playerId, float range, float cooldown, bool reverseOrder, ulong cleansePartyMask)
+    {
+        var party = frame.Party.Span;
+        if (!reverseOrder)
+        {
+            if (CanCleanseSelf(in frame, playerId, cleansePartyMask)
+                && ResolveCleanseTarget(in frame, playerId, range, cooldown) is { } selfFirst)
+                return selfFirst;
+
+            for (var i = 0; i < party.Length; i++)
+            {
+                ref readonly var member = ref party[i];
+                if (CanCleanseMember(in frame, in member, playerId, cleansePartyMask)
+                    && ResolveCleanseTarget(in frame, member.ObjectId, range, cooldown) is { } partyTarget)
+                    return partyTarget;
+            }
+            return null;
+        }
+
+        for (var i = party.Length - 1; i >= 0; i--)
+        {
+            ref readonly var member = ref party[i];
+            if (CanCleanseMember(in frame, in member, playerId, cleansePartyMask)
+                && ResolveCleanseTarget(in frame, member.ObjectId, range, cooldown) is { } partyTarget)
+                return partyTarget;
+        }
+
+        return CanCleanseSelf(in frame, playerId, cleansePartyMask)
+            && ResolveCleanseTarget(in frame, playerId, range, cooldown) is { } selfLast
+            ? selfLast
+            : null;
+    }
+
+    private static bool CanCleanseSelf(in CombatFrame frame, ulong playerId, ulong cleansePartyMask)
+        => (cleansePartyMask == 0UL || (cleansePartyMask & 1UL) != 0)
+            && FrameQuery.HasDispellableDebuff(in frame, playerId);
+
+    private static bool CanCleanseMember(in CombatFrame frame, in PartyMemberSnapshot member, ulong playerId, ulong cleansePartyMask)
+        => member.ObjectId != 0
+            && member.ObjectId != playerId
+            && member is { IsDead: false, IsTargetable: true }
+            && (cleansePartyMask == 0UL || (member.Slot is >= 1 and <= 64 && (cleansePartyMask & (1UL << (member.Slot - 1))) != 0))
+            && FrameQuery.HasDispellableDebuff(in frame, member.ObjectId);
 
     private ResolvedActionTarget? ResolveCleanseTarget(in CombatFrame frame, ulong targetId, float range, float cooldown)
     {

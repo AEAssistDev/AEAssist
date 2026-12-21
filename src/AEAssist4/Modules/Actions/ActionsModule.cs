@@ -308,7 +308,7 @@ internal sealed class ActionsModule : IModule
             settings.AutoCleanse = autoCleanse;
             _changed = true;
         }
-        UiTooltip.ForLast(App.Loc("actions.auto_cleanse_hint")); // 自动康复说明
+        UiTooltip.ForLast(App.Loc("actions.auto_cleanse_hint")); // 治疗职业在 PvE 中自动对可驱散的小队成员使用康复；H1 按小队列表从上到下，H2 从下到上。
 
         var livingDeadGuard = settings.LivingDeadGuard;
         if (ConfigCheckbox.Draw(App.Loc("actions.living_dead_guard"), ref livingDeadGuard)) // 行尸走肉保护
