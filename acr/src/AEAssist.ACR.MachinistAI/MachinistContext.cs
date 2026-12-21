@@ -32,6 +32,8 @@ internal readonly ref struct MachinistContext
     public const long PartySupportEndMs = PartySupportStartMs + PartySupportDurationMs;
     private const long TransitionGraceMs = 1_500;
     internal const long DefaultWeaveLockBudgetMs = 600;
+    // 宿主按战技的估计动画锁划分前后半窗。执行窗口只提供当前开关和每插预算。
+    private const long EstimatedGcdLockMs = 500;
 
     private static readonly BurstWindowOptions PartyOpenerBurstOptions = new(
         OpenerDelayMs: PartySupportStartMs,
@@ -479,7 +481,36 @@ internal readonly ref struct MachinistContext
 
     public bool PairWithWildfire =>
         CanPrepareWildfire && Frame.ExecutionWindow.GcdRemainingMs is > 0
-        && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2 || Frame.ExecutionWindow.SecondHalfOpen);
+        && (Frame.ExecutionWindow.RemainingWeaveCapacity >= 2 || Frame.ExecutionWindow.SecondHalfOpen)
+        && HasHeatForWildfirePair;
+
+    // 只在实际安排野火时预测下一发战技。钻头前瞻本身会查询 CanPrepareWildfire。
+    private bool HasHeatForWildfirePair
+    {
+        get
+        {
+            if (Gauge.Heat >= MachinistJobFacts.HeatCost)
+                return true;
+
+            var heatAtMs = NextWeaveDelayMs(forWildfire: false);
+            if (FreeHeatRemainingMs > heatAtMs)
+                return true;
+
+            // 仅跨过战技时计入该发的确定产热，不能把钻头等工具技当成连击。
+            if (heatAtMs < OgcdNextGcdMs || Gauge.Heat + MachinistJobFacts.ScattergunHeat < MachinistJobFacts.HeatCost)
+                return false;
+
+            var gain = NextGcd?.CanonicalId switch
+            {
+                MachinistJobFacts.SplitShot or MachinistJobFacts.SlugShot or MachinistJobFacts.CleanShot
+                    => MachinistJobFacts.ComboHeat,
+                MachinistJobFacts.SpreadShot => Level >= MachinistJobFacts.ScattergunLevel
+                    ? MachinistJobFacts.ScattergunHeat : MachinistJobFacts.ComboHeat,
+                _ => 0,
+            };
+            return Gauge.Heat + gain >= MachinistJobFacts.HeatCost;
+        }
+    }
 
     // 爆发药只为当前确实可安排的野火配对让出第一插。
     public bool CanSubmitWildfire =>
@@ -561,15 +592,41 @@ internal readonly ref struct MachinistContext
     public bool HasSecondWeave => Frame.ExecutionWindow.RemainingWeaveCapacity >= 2
         && OgcdNextGcdMs > TwoLockBudgetMs;
 
-    // 先插其他能力技后，野火最早也要等这一插解锁。没有第二插时还要等下一战技解锁。
+    // 当前插入后，配对超荷可以在解锁后立即提交，野火只剩一插时还要等后半窗。
+    private long NextWeaveDelayMs(bool forWildfire)
+    {
+        var window = Frame.ExecutionWindow;
+        var lockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
+        var gcdMs = OgcdNextGcdMs;
+        var sampleMs = Tracker.SampleGapMs;
+        if (HasSecondWeave)
+        {
+            var waitMs = lockMs;
+            if (forWildfire && !window.SecondHalfOpen)
+            {
+                var secondHalfMs = ((window.GcdDurationMs ?? MachinistJobFacts.BaseGcdMs) - EstimatedGcdLockMs) / 2;
+                waitMs = Math.Max(waitMs, gcdMs - secondHalfMs);
+            }
+
+            var nextMs = AtSample(waitMs, sampleMs);
+            if (gcdMs > nextMs + lockMs + TimingMarginMs)
+                return nextMs;
+        }
+
+        // 跨拍时先等战技，再等战技解锁，两次都只能在采样帧提交。
+        return AtSample(gcdMs, sampleMs) + AtSample(lockMs, sampleMs);
+
+        static long AtSample(long delayMs, long gapMs) =>
+            gapMs is > 0 and <= 100 ? (delayMs + gapMs - 1) / gapMs * gapMs : delayMs;
+    }
+
     public bool LastWildfireWeave
     {
         get
         {
             var remainingMs = TargetRemainingMs;
-            var lockMs = Frame.ExecutionWindow.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
             return remainingMs >= DowntimeWildfireMinMs
-                && remainingMs < DowntimeWildfireMinMs + lockMs + (HasSecondWeave ? 0 : OgcdNextGcdMs)
+                && remainingMs < DowntimeWildfireMinMs + NextWeaveDelayMs(forWildfire: true)
                 && CanSubmitWildfire;
         }
     }

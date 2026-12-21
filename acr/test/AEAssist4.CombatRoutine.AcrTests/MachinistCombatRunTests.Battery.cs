@@ -174,8 +174,16 @@ public sealed partial class MachinistCombatRunTests
     [InlineData(11_500, 900, false)]
     [InlineData(45_000, 900, false)]
     [InlineData(10_300, 1_800, true)]
+    [InlineData(10_599, 1_800, true)]
+    [InlineData(10_600, 1_800, true)]
+    [InlineData(10_700, 1_800, true)]
+    [InlineData(10_799, 1_800, true)]
+    [InlineData(10_800, 1_800, false)]
     [InlineData(10_900, 1_800, false)]
-    public void QueenOnlyYieldsOvercapWeaveForLastCompleteWildfire(int remainingMs, int gcdMs, bool wildfire)
+    [InlineData(10_824, 1_800, true, 33)]
+    [InlineData(10_825, 1_800, false, 33)]
+    public void QueenOnlyYieldsOvercapWeaveForLastCompleteWildfire(int remainingMs, int gcdMs, bool wildfire,
+        int sampleMs = 0)
     {
         var timeline = new TimelineSchedule(100_000 + remainingMs, [], [], [], []);
         InMachinistRotation((rotation, _, ogcdKey) =>
@@ -192,11 +200,48 @@ public sealed partial class MachinistCombatRunTests
                 },
                 ExecutionWindow = frame.ExecutionWindow with { WeaveLockBudgetMs = 600 }
             };
+            if (sampleMs > 0)
+                rotation.OnUpdate(SingleTargetFrame(100_000 - sampleMs, gcdMs + sampleMs, states, HeatCost), 1);
             rotation.OnUpdate(frame, 1);
             var result = rotation.Resolve(frame, ogcdKey, 1);
             Assert.Equal(wildfire ? MachinistActions.Wildfire.Key : MachinistActions.Robot.Key,
                 result.Intent.ActionKey);
         }, timeline);
+    }
+
+    [Theory]
+    [InlineData(10_599, Wildfire)]
+    [InlineData(10_600, Wildfire)]
+    [InlineData(10_700, Wildfire)]
+    [InlineData(10_799, Wildfire)]
+    [InlineData(10_800, AutomatonQueen)]
+    [InlineData(10_900, AutomatonQueen)]
+    public void LastWildfireStillPairsWhenQueenWouldDelayItUntilTheSecondHalf(int remainingMs, uint first)
+    {
+        const int stepMs = 50;
+        long startMs = 0;
+        var trace = Run(remainingMs, enableBurst: true, stepMs: stepMs,
+            timeline: new TimelineSchedule(130_000 + remainingMs, [], [], [], []),
+            prepare: world =>
+            {
+                PrepareBatteryCombo(world, GaugeMax);
+                world.Advance(700);
+                PrepareBurstWeave(world);
+                world.PutOnRecast(Wildfire, BurstRecastMs);
+                world.SetGauge(new JobGaugePayload(JobGaugeKind.Machinist, 1, null)
+                {
+                    Machinist = new MachinistGauge { Battery = GaugeMax, Heat = HeatCost }
+                });
+                startMs = world.MonotonicTimeMs;
+            },
+            // Run 在推进时钟前调用 onFrame，调度器取的是推进后的 GCD 和战斗时刻。
+            onFrame: (world, ms) => world.SetEncounter(world.Encounter with { CombatElapsedMs = 130_000 + ms + stepMs }));
+
+        Assert.Equal(first, trace[0].Id);
+        var wildfire = Assert.Single(trace, x => x.Id == Wildfire);
+        Assert.True(wildfire.Ms - startMs + WildfireDurationMs <= remainingMs);
+        Assert.InRange(Assert.Single(trace, x => x.Id == Hypercharge).Ms,
+            wildfire.Ms + 1, wildfire.Ms + WildfireDurationMs - 1);
     }
 
     [Theory]

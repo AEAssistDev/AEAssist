@@ -48,6 +48,55 @@ public sealed partial class MachinistCombatRunTests
         });
     }
 
+    // 野火占晚插时，免费超荷须撑过下一发战技的锁；连击产热可在这段时间补足 50 热。
+    [Theory]
+    [InlineData(20, 992, 559, false)]
+    [InlineData(40, 992, 559, false)]
+    [InlineData(45, 992, 559, true)]
+    [InlineData(45, 992, 559, false, true)]
+    [InlineData(50, 992, 559, true)]
+    [InlineData(55, 992, 559, true)]
+    [InlineData(20, 992, 1_591, false)]
+    [InlineData(20, 992, 1_592, false)]
+    [InlineData(20, 992, 1_593, true)]
+    [InlineData(20, 1_600, 599, false)]
+    [InlineData(20, 1_600, 600, false)]
+    [InlineData(20, 1_600, 601, true)]
+    [InlineData(20, 1_600, 608, false, false, 16)]
+    [InlineData(20, 1_600, 609, true, false, 16)]
+    [InlineData(20, 1_600, 609, false, false, 16, 350)]
+    public void WildfireRequiresHeatAtTheNextHyperchargeWeave(byte heat, int gcdMs, int freeMs, bool wildfire,
+        bool drillReady = false, int sampleMs = 0, int latencyMs = 80)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Hypercharge or HeatBlast or SplitShot or Wildfire || (drillReady && id == Drill),
+                state => state.CanonicalId == Drill
+                    ? state with { CurrentCharges = 2, MaximumCharges = 2 }
+                    : state);
+            var player = SimulatedPlayer.Default.ObjectId;
+            var frame = SingleTargetFrame(390_294, gcdMs, states, heat);
+            frame = frame with
+            {
+                Statuses = new[] { new StatusSnapshot(player, Hypercharged, player, freeMs, 0) },
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = 600, EstimatedLatencyMs = latencyMs, SafetyMarginMs = 100,
+                },
+            };
+            Assert.True(frame.ExecutionWindow.CanSubmitOgcd);
+            if (sampleMs > 0)
+                rotation.OnUpdate(SingleTargetFrame(390_294 - sampleMs, gcdMs + sampleMs, states, heat), 1);
+            rotation.OnUpdate(frame, 1);
+            var result = rotation.Resolve(frame, ogcdKey, 1);
+            if (wildfire)
+                Assert.Equal(MachinistActions.Wildfire.Key, result.Intent.ActionKey);
+            else
+                Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
+        });
+    }
+
     [Fact]
     public void WildfirePairsAfterExpiringFreeHeatWithoutLosingAnyOfTheSixWeaponskills()
     {
