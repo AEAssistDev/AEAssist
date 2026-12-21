@@ -1437,12 +1437,12 @@ public sealed class CombatScheduler
             ConfirmPolicy = confirmPolicy,
             ExpectedCastTimeMs = resolvedCastTimeMs
         };
-        var canConfirmAreaDamageOnAnyHit =
-            targetObjectId is { } enemyId && enemyId != state.ActorId
-            && rotation is not null
-            && IsEnemyAreaDamage(rotation.ActionCatalog, intent.ActionKey, frozen.ActualId)
+        var isHostileTarget = targetObjectId is { } enemyId && enemyId != state.ActorId
             && FrameQuery.TryFindEntity(in frame, enemyId, out var enemy) && enemy.IsHostile == true;
-        _attempts.Add(attempt, boundaries, canConfirmAreaDamageOnAnyHit);
+        var canConfirmAreaDamageOnAnyHit = isHostileTarget
+            && rotation is not null
+            && IsEnemyAreaDamage(rotation.ActionCatalog, intent.ActionKey, frozen.ActualId);
+        _attempts.Add(attempt, boundaries with { IsHostileTarget = isHostileTarget }, canConfirmAreaDamageOnAnyHit);
         // 执行历史记录 Submitted 起点状态。
         _attempts.RecordSubmitted(attempt, state.NowMs);
         // 完整的动作序列是复盘旋转的唯一依据，因此这一行不限流：它的出现频率等于动作频率（GCD 2.5 秒上下）。

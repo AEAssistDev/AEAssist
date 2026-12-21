@@ -16,21 +16,31 @@ public sealed partial class CombatSchedulerTests
         ActionCatalog IRotationCallbackHost.ActionCatalog => catalog;
     }
 
-    private sealed class SettlementAreaTargets : AEAssist4.Framework.MemApi.IActionEffectTargetSource
+    private sealed class SettlementAreaTargets(ulong animationTarget) : AEAssist4.Framework.MemApi.IActionEffectTargetSource
     {
         private readonly ulong[] _targets = [42, 20, 99];
 
-        public ReadOnlySpan<ulong> GetActionEffectTargets(in CombatEvent effect) => _targets;
+        public ReadOnlySpan<ulong> GetActionEffectTargets(in CombatEvent effect, out ulong animationTargetId)
+        {
+            animationTargetId = animationTarget;
+            return _targets;
+        }
     }
 
     [Theory]
-    [InlineData(0, true, ActionAttemptState.Submitted)]
-    [InlineData(1, true, ActionAttemptState.Confirmed)]
-    [InlineData(2, true, ActionAttemptState.Confirmed)]
-    [InlineData(3, true, ActionAttemptState.Confirmed)]
-    [InlineData(4, true, ActionAttemptState.Submitted)]
-    [InlineData(1, false, ActionAttemptState.Submitted)]
-    public void ActualCatalogShapeControlsTargetFallback(int shape, bool isHostile, ActionAttemptState expected)
+    [InlineData(0, true, 0UL, ActionAttemptState.Submitted)]
+    [InlineData(1, true, 0UL, ActionAttemptState.Confirmed)]
+    [InlineData(2, true, 0UL, ActionAttemptState.Confirmed)]
+    [InlineData(3, true, 0UL, ActionAttemptState.Confirmed)]
+    [InlineData(4, true, 0UL, ActionAttemptState.Submitted)]
+    [InlineData(1, false, 0UL, ActionAttemptState.Submitted)]
+    [InlineData(0, true, 20UL, ActionAttemptState.Confirmed)]
+    [InlineData(0, false, 20UL, ActionAttemptState.Submitted)]
+    [InlineData(0, true, 98UL, ActionAttemptState.Submitted)]
+    [InlineData(1, true, 98UL, ActionAttemptState.Confirmed)]
+    [InlineData(1, true, 99UL, ActionAttemptState.Submitted)]
+    public void AnimationTargetAndActualCatalogShapeControlSettlement(
+        int shape, bool isHostile, ulong animationTarget, ActionAttemptState expected)
     {
         const uint actionId = 24397;
         var intent = Intent(actionId) with { Target = ActionTarget.ForObjectId(20) };
@@ -44,7 +54,7 @@ public sealed partial class CombatSchedulerTests
         var catalog = shape == 4
             ? new ActionCatalog([entry, new(new("single-target-form"), ActionKind.Ogcd, actionId, ActionTargetCompatibility.Hostile, false)])
             : new ActionCatalog([entry]);
-        var scheduler = new CombatScheduler { ActionEffectTargetSource = new SettlementAreaTargets() };
+        var scheduler = new CombatScheduler { ActionEffectTargetSource = new SettlementAreaTargets(animationTarget) };
         var host = new Host { Target = ResolvedActionTarget.ForObjectId(20) };
         var rotation = new SettlementAreaRotation(intent, catalog);
         var enemy = default(EntitySnapshot) with
