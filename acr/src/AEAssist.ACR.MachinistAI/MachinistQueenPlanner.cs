@@ -1,3 +1,4 @@
+using AEAssist4.ACR.Common;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs.Machinist;
 using static AEAssist.ACR.MachinistAI.MachinistPolicy;
@@ -15,8 +16,8 @@ internal static class MachinistQueenPlanner
 
         var finishMs = (state.Level >= MachinistJobFacts.QueensGambitLevel
             ? MachinistOverdrive.LastHitMs : MachinistOverdrive.PileBunkerMs) + ctx.TimingMarginMs;
-        var nextWeaveMs = state.GcdRemainingMs
-            + (ctx.Frame.ExecutionWindow.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs);
+        // 本拍的另一插仍属本次规划。下一拍战技与解锁须分别等到采样帧。
+        var nextWeaveMs = ctx.NextWeaveDelayMs(forWildfire: false, afterGcd: true);
         var stopMs = state.EffectiveRemainingMs;
         if (stopMs >= finishMs + nextWeaveMs)
             return null;
@@ -36,23 +37,50 @@ internal static class MachinistQueenPlanner
         var resumeMs = !terminal && stopMs == state.NextDowntimeInMs ? ctx.DowntimeEndInMs(stopMs) : null;
         if (hold && (resumeMs is null || state.FightRemainingMs == int.MaxValue))
             return default(MachinistQueenDispatch);
-        if (terminal || ShouldSpendBeforeReturn(in ctx, in state, nextGcd, resumeMs, firstHitMs, hold))
-            return new MachinistQueenDispatch(overcap, true);
+        if (terminal || ShouldSpendBeforeReturn(in ctx, in state, nextGcd, resumeMs, firstHitMs, finishMs, hold))
+        {
+            // 即使下一拍还未溢电，后续回电也可能迫使人偶在无法完整收尾时出场。
+            // 只在最后一个可完整收尾的插槽抢在枪管和爆发药前，野火配对仍由规则表优先处理。
+            var lastFullWeave = stopMs >= finishMs && NextWeaveLosesFinish(in ctx, in state, finishMs);
+            return new MachinistQueenDispatch(overcap || lastFullWeave, true);
+        }
 
         // 能完整输出且不溢电时沿用团辅策略。预告晚到且只能打部分时，带电回场。
         return stopMs >= finishMs ? null : default(MachinistQueenDispatch);
     }
 
+    private static bool NextWeaveLosesFinish(in MachinistContext ctx, in MachinistMiniState state, long finishMs)
+    {
+        var nextWeave = ctx.NextWeaveDelayMs(forWildfire: false);
+        if (ctx.HasSecondWeave && ctx.WillUseBurstPotion)
+        {
+            // 药锁长于普通能力技。解锁后放不下召唤时，下一次机会要等战技后。
+            nextWeave = Math.Max(nextWeave, ctx.AtSample(BurstPotionGuard.AnimationLockMs));
+            var lockMs = ctx.Frame.ExecutionWindow.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs;
+            if (nextWeave + lockMs + ctx.TimingMarginMs >= ctx.OgcdNextGcdMs)
+                nextWeave = ctx.NextWeaveDelayMs(forWildfire: false, afterGcd: true);
+        }
+        var nextFinish = finishMs + nextWeave;
+        var stop = state.EffectiveRemainingMs;
+        if (stop >= nextFinish)
+            return false;
+        if (state.FightRemainingMs < nextFinish || stop != state.NextDowntimeInMs)
+            return true;
+
+        // 时间轴只锁玩家时人偶仍可攻击。外部提示只提供停手起点时沿用原有停手边界。
+        return ctx.DowntimeEndInMs(stop, targetOnly: true) is { } restart
+            ? restart >= nextFinish : !ctx.Timeline.HasFacts;
+    }
+
     private static bool ShouldSpendBeforeReturn(
         in MachinistContext ctx, in MachinistMiniState state, ActionCatalogEntry? nextGcd, long? resumeMs,
-        long firstHitMs, bool hold)
+        long firstHitMs, long finishMs, bool hold)
     {
         var budget = MachinistJobFacts.GaugeMax - state.Battery;
         var forecast = new BatteryForecast(in ctx, in state);
         var normalMs = ctx.NextNormalGcdDurationMs;
         var lockMs = ctx.Frame.ExecutionWindow.WeaveLockBudgetMs ?? MachinistContext.DefaultWeaveLockBudgetMs;
-        var sampleMs = ctx.Tracker.SampleGapMs;
-        var unlockDelay = sampleMs is > 0 and <= 100 ? (lockMs + sampleMs - 1) / sampleMs * sampleMs : lockMs;
+        var unlockDelay = ctx.AtSample(lockMs);
         var now = ctx.EffectiveNowMs;
         long stop = state.EffectiveRemainingMs;
         long at = state.GcdRemainingMs;
@@ -93,6 +121,19 @@ internal static class MachinistQueenPlanner
                     if (at < stop)
                         budget -= forecast.Spend(forecast.Next(at), at);
                     return state.FightRemainingMs != int.MaxValue || budget < 0;
+                }
+            }
+
+            // 本段能打满时，若回场第一插的人偶也会在下次转场丢失末击，继续核算这段的回电。
+            // 只看目标确实消失的区间，行动锁或能赶在末击前回场都不能据此提前花电。
+            if (state.EffectiveRemainingMs >= finishMs && stop - weave < finishMs)
+            {
+                if (stop == state.FightRemainingMs)
+                    return true;
+                if (ctx.DowntimeEndInMs(stop, targetOnly: true) >= weave + finishMs)
+                {
+                    resumeMs = ctx.DowntimeEndInMs(stop);
+                    continue;
                 }
             }
 

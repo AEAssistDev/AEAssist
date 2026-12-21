@@ -8,8 +8,8 @@ namespace AEAssist.ACR.MachinistAI;
 /// <summary>机工士当前目标与原生目标准入只读快照。</summary>
 internal readonly record struct MachinistAttackContext(EntitySnapshot Target, byte Level, ulong? NativeTarget);
 
-/// <summary>人偶召唤分派与电能防溢出判定快照。</summary>
-internal readonly record struct MachinistQueenDispatch(bool PreventBatteryOvercap, bool SummonNow);
+/// <summary>人偶召唤决策。即将溢电或只剩最后一次完整收尾机会时，召唤优先于药和枪管。</summary>
+internal readonly record struct MachinistQueenDispatch(bool PrioritizeSummon, bool SummonNow);
 
 /// <summary>团队辅窗与时间轴爆发窗聚合状态。</summary>
 internal readonly record struct MachinistSupportWindow(
@@ -593,13 +593,12 @@ internal readonly ref struct MachinistContext
         && OgcdNextGcdMs > TwoLockBudgetMs;
 
     // 当前插入后，配对超荷可以在解锁后立即提交，野火只剩一插时还要等后半窗。
-    private long NextWeaveDelayMs(bool forWildfire)
+    internal long NextWeaveDelayMs(bool forWildfire, bool afterGcd = false)
     {
         var window = Frame.ExecutionWindow;
         var lockMs = window.WeaveLockBudgetMs ?? DefaultWeaveLockBudgetMs;
         var gcdMs = OgcdNextGcdMs;
-        var sampleMs = Tracker.SampleGapMs;
-        if (HasSecondWeave)
+        if (!afterGcd && HasSecondWeave)
         {
             var waitMs = lockMs;
             if (forWildfire && !window.SecondHalfOpen)
@@ -608,16 +607,32 @@ internal readonly ref struct MachinistContext
                 waitMs = Math.Max(waitMs, gcdMs - secondHalfMs);
             }
 
-            var nextMs = AtSample(waitMs, sampleMs);
+            var nextMs = AtSample(waitMs);
             if (gcdMs > nextMs + lockMs + TimingMarginMs)
                 return nextMs;
         }
 
         // 跨拍时先等战技，再等战技解锁，两次都只能在采样帧提交。
-        return AtSample(gcdMs, sampleMs) + AtSample(lockMs, sampleMs);
+        return AtSample(gcdMs) + AtSample(lockMs);
+    }
 
-        static long AtSample(long delayMs, long gapMs) =>
-            gapMs is > 0 and <= 100 ? (delayMs + gapMs - 1) / gapMs * gapMs : delayMs;
+    internal long AtSample(long delayMs)
+    {
+        var gapMs = Tracker.SampleGapMs;
+        return gapMs is > 0 and <= 100 ? (delayMs + gapMs - 1) / gapMs * gapMs : delayMs;
+    }
+
+    // 解锁后的首个采样帧可能已进入另一段行动锁。只接受截止时间内真正能提交的帧。
+    internal long NextAvailableSample(long delayMs, long latestMs)
+    {
+        var atMs = AtSample(delayMs);
+        while (atMs <= latestMs && DowntimeEndInMs(atMs) is { } endMs)
+        {
+            if (endMs <= atMs || endMs > latestMs)
+                return latestMs + 1;
+            atMs = AtSample(endMs);
+        }
+        return atMs;
     }
 
     public bool LastWildfireWeave
@@ -664,7 +679,7 @@ internal readonly ref struct MachinistContext
             if (MachinistQueenPlanner.PlanTransition(in this, in mini, nextGcd) is { } transition)
                 return transition;
             var dispatch = MachinistMicroRollout.EvaluateAutomaticQueen(in mini);
-            if (!dispatch.PreventBatteryOvercap)
+            if (!dispatch.PrioritizeSummon)
                 return dispatch;
 
             var summonNow = dispatch.SummonNow || (Burst && support.RaidBuffRemainingMs >= QueenRaidBuffMinMs);

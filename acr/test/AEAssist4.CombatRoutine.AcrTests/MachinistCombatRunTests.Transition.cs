@@ -60,7 +60,137 @@ public sealed partial class MachinistCombatRunTests
         }, schedule);
     }
 
-    // 按第 3、4 场的战技与回电次序构造完整时间轴。70 电先放，停手前 40、短接敌 40、回场 20。
+    // 飞锯后尚未溢出，但掘地会使 70 电升至 110。第二插仍能完整收尾时，第一插可留给枪管。
+    [Theory]
+    [InlineData(70, 2, 16_649, true)]
+    [InlineData(70, 2, 16_650, false)]
+    [InlineData(70, 1, 17_000, true)]
+    [InlineData(60, 1, 17_000, false)]
+    // 33ms 采样时，下一拍出手和解锁各要向上对齐，实际等 1,518 + 627 毫秒。
+    [InlineData(70, 1, 18_150, true, 33)]
+    [InlineData(70, 1, 18_194, true, 33)]
+    [InlineData(70, 1, 18_195, false, 33)]
+    public void QueenReservesTheLastFullFinishWeaveBeforeSawAndExcavator(
+        byte battery, int slots, int stopMs, bool summon, int sampleMs = 0)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or ChainSaw or BarrelStabilizer or SplitShot);
+            var frame = SingleTargetFrame(100_000, 1_500, states, 0);
+            frame = frame with
+            {
+                JobGauge = BatteryGauge(battery),
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = stopMs },
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = 600, EstimatedLatencyMs = 40, SafetyMarginMs = 10,
+                    RemainingWeaveCapacity = slots,
+                }
+            };
+            if (sampleMs > 0)
+                rotation.OnUpdate(SingleTargetFrame(100_000 - sampleMs, 1_500 + sampleMs, states, 0), 1);
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon ? MachinistActions.Robot.Key : MachinistActions.Barrel.Key,
+                rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey);
+        });
+    }
+
+    // 第一插喝药占 800ms，加上 50ms 余量，第二插召唤的人偶到 16.85s 才能收尾。
+    [Theory]
+    [InlineData(16_750, true)]
+    [InlineData(16_850, false)]
+    public void QueenChecksPotionLockBeforeGivingUpTheFirstWeave(int stopMs, bool summon)
+    {
+        var scenario = new PotionScenario();
+        scenario.World.SetGauge(BatteryGauge(70));
+        scenario.World.PutOnRecast(AirAnchor, 0);
+        scenario.World.PutOnRecast(Drill, 0);
+        Assert.True(scenario.Publisher.TryPublish(frame =>
+        {
+            var next = frame with
+            {
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = stopMs },
+                ExecutionWindow = OpenMachinistWindow() with
+                {
+                    GcdRemainingMs = 1_500, EstimatedLatencyMs = 40, SafetyMarginMs = 10,
+                }
+            };
+            scenario.Observe(next);
+            Assert.Equal(summon ? MachinistActions.Robot.Key : MachinistActions.Potion.Key,
+                scenario.Resolve(next).Intent.ActionKey);
+        }));
+    }
+
+    // 第一插与第二插的末击预计分别在 +16s 和 +16.6s。只有末击确实会失去目标时才抢第一插。
+    [Theory]
+    [InlineData(TimelineWindowFlags.ActionLocked, 30_000, false)]
+    [InlineData(TimelineWindowFlags.Untargetable, 16_500, false)]
+    [InlineData(TimelineWindowFlags.Untargetable, 30_000, true)]
+    public void QueenKeepsBarrelFirstWhenOnlyThePlayerWillBeLockedOrTargetsReturnInTime(
+        TimelineWindowFlags flags, int returnMs, bool summon)
+    {
+        var schedule = new TimelineSchedule(300_000,
+            [new TimelineSegment(116_200, 100_000 + returnMs, flags)], [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or ChainSaw or BarrelStabilizer or SplitShot);
+            var frame = SingleTargetFrame(100_000, 1_500, states, 0);
+            frame = frame with
+            {
+                JobGauge = BatteryGauge(70),
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = 600, EstimatedLatencyMs = 0, SafetyMarginMs = 0,
+                    RemainingWeaveCapacity = 2,
+                }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon ? MachinistActions.Robot.Key : MachinistActions.Barrel.Key,
+                rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey);
+        }, schedule);
+    }
+
+    // 70 电进入短接敌，空气锚后 90，下一拍飞锯就会溢出。回场首插在 +30.6s。
+    // 若这次被迫召唤无法自然收尾，应在上一段还能完整收尾时放掉。
+    [Theory]
+    [InlineData(17_000, 42_000, 60_000, TimelineWindowFlags.Untargetable, true)]
+    [InlineData(17_000, 46_599, 60_000, TimelineWindowFlags.Invulnerable, true)]
+    [InlineData(17_000, 46_600, 60_000, TimelineWindowFlags.Untargetable, false)]
+    [InlineData(17_000, 42_000, 44_000, TimelineWindowFlags.Untargetable, false)]
+    [InlineData(17_000, 42_000, 60_000, TimelineWindowFlags.ActionLocked, false)]
+    [InlineData(12_000, 42_000, 60_000, TimelineWindowFlags.Untargetable, false)]
+    public void QueenComparesFullFinishOpportunitiesAcrossTwoIntermissions(
+        int firstStop, int secondStop, int secondReturn, TimelineWindowFlags flags, bool summon)
+    {
+        var schedule = new TimelineSchedule(300_000, [
+            new TimelineSegment(100_000 + firstStop, 130_000, TimelineWindowFlags.Untargetable),
+            new TimelineSegment(100_000 + secondStop, 100_000 + secondReturn, flags),
+        ], [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is RookAutoturret or HotShot or ChainSaw or SplitShot,
+                state => state.CanonicalId is HotShot or ChainSaw
+                    ? state with { IsUsable = false, IsOffCooldown = false,
+                        CooldownRemainingMs = state.CanonicalId == HotShot ? 20_000 : 32_500 }
+                    : state);
+            var frame = SingleTargetFrame(100_000, 1_500, states, 0);
+            frame = frame with
+            {
+                JobGauge = BatteryGauge(70),
+                ExecutionWindow = frame.ExecutionWindow with
+                {
+                    WeaveLockBudgetMs = 600, EstimatedLatencyMs = 0, SafetyMarginMs = 0
+                }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(summon, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Robot.Key);
+        }, schedule);
+    }
+
+    // 70 电先放，停手前回 40 电、短接敌回 40 电、回场回 20 电。
     [Fact]
     public void QueenSpendsSeventyThenRefillsOnTheReturningAnchorWithoutWaste()
     {
@@ -95,7 +225,7 @@ public sealed partial class MachinistCombatRunTests
         AssertNoBatteryWaste(trace, 70);
     }
 
-    // 第 3、4 场在 03:49.501 / 03:50.000 可插人偶。较早的停手时间是后续预告才给出的。
+    // 按可插人偶时已知的停手时间评估，不提前引用之后修订的预告。
     [Theory]
     [InlineData(229_501, 1_845, 10_762, 18_247, 33_455, false)]
     [InlineData(230_000, 2_118, 10_591, 18_069, 33_055, false)]
