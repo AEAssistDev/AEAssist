@@ -164,7 +164,7 @@ Close SHALL 幂等地撤销新的调用、等待已有租约返回、释放回�
 - **THEN** 宿主记两条诊断，且第三帧仍然调用该回调（不因异常停用），rotation 保持选中
 
 ### Requirement: 设置读取出错停用该 rotation
-`SettingAccessException`（key 没声明过，或 reader 与控件类型对不上）SHALL 归类为 `PackageResultReason.SettingFault`。宿主 SHALL 把异常原文记进诊断，且 SHALL NOT 让异常穿出 invocation 注册表——租约必须在 `finally` 归还，异常穿出会打乱 `TryAcquire`/`Release` 语义；其余异常仍走原来的 `CallbackFailed` 加异常隔离。该 rotation SHALL 被标为 faulted，此后它的每个回调入口 SHALL 先判 faulted 直接短路。宿主 SHALL 提示用户（本地化 key `combat.acr_setting_fault`，参数是 rotation key 和详情）并退出到「没有当前 rotation」，且 SHALL NOT 覆盖持久化的 `SelectedRotationKey`（跟切职退出保持一致）；`SelectRotation` SHALL 拒绝已 faulted 的 rotation。粒度是**该 rotation**：同包其他 rotation 不受影响，会话和包都还在；恢复只能靠重载。
+`SettingAccessException`（key 没声明过，或 reader 与控件类型对不上）SHALL 归类为 `PackageResultReason.SettingFault`。宿主 SHALL 把异常原文记进诊断，且 SHALL NOT 让异常穿出 invocation 注册表——租约必须在 `finally` 归还，异常穿出会打乱 `TryAcquire`/`Release` 语义；其余异常仍走原来的 `CallbackFailed` 加异常隔离。该 rotation SHALL 被标为 faulted，此后它的每个回调入口 SHALL 先判 faulted 直接短路。宿主 SHALL 提示用户（本地化 key `combat.acr_setting_fault`，参数是 rotation key 和详情）并退出到「没有当前 rotation」，且 SHALL NOT 覆盖持久化的选择偏好（按职业保存的记录及其旧全局键镜像，跟切职退出保持一致）；`SelectRotation` SHALL 拒绝已 faulted 的 rotation。粒度是**该 rotation**：同包其他 rotation 不受影响，会话和包都还在；恢复只能靠重载。
 
 #### Scenario: 作者读了没声明过的 key
 - **WHEN** 某个 rotation 的回调调用 `ReadBool("nope")` 而该 key 从未在 `RotationUi` 里声明
@@ -290,3 +290,55 @@ loader SHALL 只接受由 Contracts 拥有、经无参 `Rotation.Create()` deleg
 
 - **WHEN** 重载在读者持续读取快照的同时追加诊断记录
 - **THEN** 读者看到的记录要么是追加前的那一份、要么是追加后的那一份，不会看到长度与实际内容不符的一份，也不会抛异常
+
+### Requirement: 手选的 ACR 按职业独立记忆
+宿主 SHALL 在用户手动选中一个 rotation 且 selection 成功后，按当前 `JobId` 记录该 rotation 的稳定 key 并落盘；再次手点当前已经激活的 rotation SHALL 同样视为成功手选。自动恢复与自动回退 SHALL NOT 改写该记录。切换职业、登出重登或重启后，宿主 SHALL 先尝试恢复当前职业记录且当前可用（已加载、支持当前职业且未 faulted）的 rotation；记录中的 rotation 暂时缺席时 SHALL 回退到该职业的其它可用 rotation，并在它重新加载后优先选回它。旧版单一全局 `SelectedRotationKey` SHALL 在某个职业尚无独立记录且没有当前场景首选时作为首次恢复的兼容来源，成功恢复后迁入该职业记录。没有手选记录且没有当前场景首选的职业 SHALL 沿用原有恢复顺序（重载前身份、旧全局键、首个可用候选）。
+
+ACR 选择器 SHALL 在当前职业记住的 rotation 处于激活状态时标出「已记住」；当前 rotation 与记录不一致（记录项暂不可用而回退到其它循环）时，SHALL 显示回退提示且不改写记录。
+
+#### Scenario: 两个职业各自手选后来回切职
+- **WHEN** 用户给机工手选自定义 ACR、给钐镰客手选另一份自定义 ACR，再切回机工
+- **THEN** 机工恢复机工自己记住的 ACR，钐镰客的记录保持不变；把机工改回官方版也不会改动钐镰客记录
+
+#### Scenario: 同一个 rotation 同时支持多个职业
+- **WHEN** 当前 rotation 也支持切过去的职业，但该职业已手选过另一份可用 rotation
+- **THEN** 切职后按该职业的手选记录切到另一份 rotation；该职业没有手选记录时保持当前 rotation
+
+#### Scenario: 选择器显示记忆与回退状态
+- **WHEN** 当前职业记住的 rotation 正在使用，或记录项暂不可用而回退到了其它可用 rotation
+- **THEN** 选择器分别标出「已记住」或显示回退提示，且玩家能看到原选择仍被保留
+
+#### Scenario: 记住的包暂时没加载成功
+- **WHEN** 某个职业记住的 ACR 暂时缺席，恢复时回退到了该职业的其它可用循环
+- **THEN** 手选记录保持原值；该 ACR 重新加载成功后再次恢复时优先选回它
+
+#### Scenario: 重启后恢复
+- **WHEN** 用户手选过多个职业的 ACR 后重启插件并重新加载
+- **THEN** 当前职业恢复它记住的 ACR，切换职业后各职业分别恢复各自的记录
+
+#### Scenario: 旧版配置升级
+- **WHEN** 旧版配置只有全局 `SelectedRotationKey`，该职业尚未有独立记录
+- **THEN** 首次恢复使用旧键选中的 rotation 并将其迁入当前职业记录；之后其它职业的手选更新旧全局键也不会冲掉它
+
+### Requirement: 日常与高难 ACR 首选偏向
+ACR SHALL 可以通过 `RotationInfo.ContentKind` 声明适用内容类型（`Both` / `Normal` / `HighEnd` / `Pvp`，默认 `Both`），旧包不声明时行为不变。宿主 SHALL 按职业分别持久化 `PreferredNormalRotations` 与 `PreferredHighEndRotations`，并通过 `NormalAcrSelectionMode` 配置日常策略：`Preferred`（默认，日常首选优先）或 `LastUsed`（上次手选优先）；高难场景固定为高难首选优先、手选记忆其次。当前内容场景 SHALL 由 `DutyMode` 覆盖（强制高难/日常）或当前副本是否为高难决定。切换职业、进入/离开高难内容、登录恢复或更改强制副本模式时，宿主 SHALL 按当前策略排列的「场景首选 / 手选记忆」优先恢复，再保持重载前身份或旧全局键，最后回退到同职业兼容候选。当前 rotation 已处于当前最高优先级记忆项且兼容新场景时 SHALL 保持不动；显式首选与当前不同时 SHALL 即使当前为 `Both` 也切到首选。手选成功 SHALL 更新按职业手选记忆；日常 `Preferred` 或高难场景下 SHALL 同时更新当前场景首选，日常 `LastUsed` 下 SHALL NOT 改写已配置的日常首选。首选配置只 SHALL 提供与当前场景兼容的候选；切换日常策略时若当前在普通场景 SHALL 立即按新策略应用。
+
+#### Scenario: 日常与高难各自首选
+- **WHEN** 某职业的日常首选与高难首选分别设置为不同的 ACR，玩家切换内容场景
+- **THEN** 进入日常使用日常首选，进入高难使用高难首选；重启后两侧记录都保留
+
+#### Scenario: 通用 ACR 也遵循显式首选
+- **WHEN** 当前激活的是 `Both` ACR，但目标场景已显式设置另一份首选
+- **THEN** 场景切换时切到该场景首选
+
+#### Scenario: 没有首选时保留兼容循环
+- **WHEN** 场景切换后当前 rotation 兼容新场景，且该职业在该场景没有首选或手选记录
+- **THEN** 保持当前 rotation；当前不兼容时回退到该职业首个兼容候选
+
+#### Scenario: 手选更新当前场景首选
+- **WHEN** 玩家在日常或高难内容中手动选择一份兼容的 ACR
+- **THEN** 当前职业的手选记录与该场景首选同时更新，之后在该场景恢复时优先选中它
+
+#### Scenario: 日常策略在「上次使用」与「日常首选」之间切换
+- **WHEN** 玩家在日常场景选择「上次使用」策略，或切回「日常首选」策略
+- **THEN** 「上次使用」下优先恢复该职业上次手选的 ACR 且不覆盖已配置的日常首选；切回「日常首选」后立即改用日常首选（缺席时回退到手选记忆）

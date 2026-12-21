@@ -1,4 +1,5 @@
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.CombatRoutine;
 
 namespace AEAssist4.Config;
 
@@ -19,7 +20,15 @@ public sealed class CombatRoutineSettings
     internal const float MaximumBossModLeadSeconds = 10.0f;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
+    // 旧版全局选择键：继续作为最近一次手选的镜像与升级时常驻兼容来源，新逻辑按职业记录在下方映射里。
     public string SelectedRotationKey { get; set; } = string.Empty;
+    // 每个职业最后一次成功手选的 rotation key（JobId → rotation.Key）；空串或缺失表示该职业尚无手选偏好。
+    public Dictionary<JobId, string> SelectedRotationKeysByJob { get; set; } = new();
+    // AE3 风格的按职业首选偏向：日常与高难各自保存一个 rotation key；未指定时回退到手选记忆。
+    public Dictionary<JobId, string> PreferredNormalRotations { get; set; } = new();
+    public Dictionary<JobId, string> PreferredHighEndRotations { get; set; } = new();
+    // 日常场景的选择策略：沿用上次手选（LastUsed）或优先日常首选（Preferred，默认）。
+    public AcrSelectionMode NormalAcrSelectionMode { get; set; } = AcrSelectionMode.Preferred;
     public string LastReloadFolder { get; set; } = string.Empty;
     public bool AuthoringDiagnosticsExpanded { get; set; } = true;
     // 详细日志：开启后将 CoreLogger 最低级别降到 Debug，便于 Release 包直接采集排查日志。
@@ -166,6 +175,10 @@ public sealed class CombatRoutineSettings
         ? DutyMode
         : CombatDutyMode.Auto;
 
+    internal AcrSelectionMode EffectiveNormalAcrSelectionMode => Enum.IsDefined(NormalAcrSelectionMode)
+        ? NormalAcrSelectionMode
+        : AcrSelectionMode.Preferred;
+
     internal bool IsAutoMitigationEffective(bool? isHighEndDuty) =>
         AutoMitigation && !(DisableAutoMitigationInHighEndDuty && isHighEndDuty == true);
 
@@ -194,6 +207,67 @@ public sealed class CombatRoutineSettings
 
         position = PartyPosition.None;
         return false;
+    }
+
+    /// <summary>取某职业手选过的 rotation key；未手选或记录为空时返回 null。</summary>
+    internal string? GetSelectedRotationKey(JobId job)
+    {
+        if (SelectedRotationKeysByJob is { } map
+            && map.TryGetValue(job, out var key)
+            && !string.IsNullOrWhiteSpace(key))
+        {
+            return key;
+        }
+
+        return null;
+    }
+
+    /// <summary>写入某职业的手选 rotation key；返回是否真的改动了记录（调用方据此决定落盘）。</summary>
+    internal bool SetSelectedRotationKey(JobId job, string key)
+    {
+        if (string.IsNullOrWhiteSpace(key))
+            return false;
+        var map = SelectedRotationKeysByJob ??= new();
+        if (map.TryGetValue(job, out var existing)
+            && string.Equals(existing, key, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        map[job] = key;
+        return true;
+    }
+
+    /// <summary>取某职业在指定内容场景下的首选 rotation key；未设置时返回 null。</summary>
+    internal string? GetPreferredRotationKey(JobId job, AcrDutyContext context)
+    {
+        var map = context == AcrDutyContext.HighEnd
+            ? PreferredHighEndRotations
+            : PreferredNormalRotations;
+        return map is { } && map.TryGetValue(job, out var key) && !string.IsNullOrWhiteSpace(key)
+            ? key
+            : null;
+    }
+
+    /// <summary>写入或清除某职业在指定内容场景下的首选 rotation key；返回是否真的改动了记录。</summary>
+    internal bool SetPreferredRotationKey(JobId job, AcrDutyContext context, string? key)
+    {
+        Dictionary<JobId, string> map;
+        if (context == AcrDutyContext.HighEnd)
+            map = PreferredHighEndRotations ??= new();
+        else
+            map = PreferredNormalRotations ??= new();
+
+        if (string.IsNullOrWhiteSpace(key))
+            return map.Remove(job);
+        if (map.TryGetValue(job, out var existing)
+            && string.Equals(existing, key, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        map[job] = key;
+        return true;
     }
 
     internal static string MakeTimelineSelectionKey(uint territoryId, string acrId)
