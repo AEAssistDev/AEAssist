@@ -837,6 +837,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
                 var itemId = entry.CanonicalId;
                 if (itemId == 0)
                     itemId = potions.ResolveForJob(playerJob) ?? 0u;
+                itemId = actions.ResolveUsableItemId(itemId);
                 var item = actions.ReadItemState(itemId);
                 destination[count++] = new ActionStateSnapshot(
                     ActionKey: entry.Key,
