@@ -96,6 +96,8 @@
   "integrations.ipc_positional_changed": "AEAssist4.DesiredPositionalChanged — 期望身位变化时推送事件。",
   "integrations.ipc_trigger_no_casting": "AEAssist4.TriggerNoCasting — 触发指定时长（秒）的临时停手。",
   "integrations.ipc_end_no_casting": "AEAssist4.EndNoCasting — 提前结束临时停手。",
+  "integrations.ipc_trigger_face_away": "AEAssist4.TriggerFaceAway — 触发指定时长（秒）的手动背对，只写朝向、不提交动作。",
+  "integrations.ipc_end_face_away": "AEAssist4.EndFaceAway — 提前结束手动背对。",
   "integrations.acr_ipc_card": "ACR 插件通信桥接",
   "integrations.acr_ipc_badge": "宿主内置",
   "integrations.acr_ipc_desc": "通过 IHostIpc 为 ACR 提供托管的 Dalamud IPC 收发能力，卸载或重载时自动清理通道。",
