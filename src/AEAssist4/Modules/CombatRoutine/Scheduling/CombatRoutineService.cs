@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -792,6 +793,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && (!bossMod.WorldHints.IsAvailable || effectiveMaxCastTimeMs != bossMod.WorldHints.MaxCastTimeMs)
             ? bossMod.WorldHints with { IsAvailable = true, MaxCastTimeMs = effectiveMaxCastTimeMs }
             : bossMod.WorldHints;
+        if (executionEnabled && !IsStopped
+            && effectiveWorldHints.ImminentSpecialMode == WorldSpecialMode.None
+            && HasHoldMovementStatus(in frame, noCastingRules))
+        {
+            // 状态驱动的移动保护：只禁 ACR 的突进/位移技能与排队位移，不锁玩家手动移动。
+            effectiveWorldHints = effectiveWorldHints with
+            {
+                IsAvailable = true,
+                ImminentSpecialMode = WorldSpecialMode.NoMovement
+            };
+        }
         if (frame.WorldHints != effectiveWorldHints)
             frame = frame with { WorldHints = effectiveWorldHints };
         var actionsSuppressed = _noCastingStatusId.HasValue || bossMod.SuppressActions || externalNoCasting;
@@ -1066,13 +1078,135 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             var leadMs = (long)rule.EffectiveLeadMs;
             // RemainingMs 缺失或已落入结束前停手窗（含 0ms 结算临界帧）时立即停手。
             if (status.RemainingMs is not { } remainingMs || remainingMs <= leadMs)
+            {
+                // 条件规则：危险区形状已知且剩余时间可读时，只有会波及队友才停手。
+                if (status.RemainingMs is not null && rule.HasHazard && IsHazardSafe(in frame, rule))
+                    continue;
                 return new(status.StatusId, null);
+            }
 
             var allowedCastMs = remainingMs - leadMs;
             minMaxCastTimeMs = minMaxCastTimeMs is { } current ? Math.Min(current, allowedCastMs) : allowedCastMs;
         }
 
         return new(null, minMaxCastTimeMs);
+    }
+
+    internal static bool HasHoldMovementStatus(in CombatFrame frame, NoCastingStatusTable? rules)
+    {
+        if (rules is null)
+            return false;
+        var holdMovementStatusIds = rules.HoldMovementStatusIds;
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            if (status.TargetObjectId != frame.Player.ObjectId)
+                continue;
+            if (holdMovementStatusIds.Contains(status.StatusId))
+                return true;
+            if (!rules.TryGetRule(status.StatusId, out var rule) || !rule.HoldMovement)
+                continue;
+            if (rule.Mode == NoCastingStopMode.FullDuration)
+                return true;
+            var leadMs = (long)rule.EffectiveLeadMs;
+            if (status.RemainingMs is not { } remainingMs || remainingMs <= leadMs)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsHazardSafe(in CombatFrame frame, NoCastingStatusRule rule)
+    {
+        if (frame.Player.PositionYalms is not { } origin || frame.Player.FacingRadians is not { } facing)
+            return false;
+
+        var targetFacing = TryResolveFacingTowardsTarget(in frame, origin, out var resolved) ? resolved : (float?)null;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == frame.Player.ObjectId || member.IsDead == true || member.PositionYalms is not { } pos)
+                continue;
+            if (HazardHits(in rule, origin, facing, targetFacing, pos, member.HitboxRadiusYalms ?? 0f))
+                return false;
+        }
+
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.ObjectId == frame.Player.ObjectId || entity.IsPlayerCharacter != true || entity.IsDead == true
+                || entity.PositionYalms is not { } pos)
+                continue;
+            if (HazardHits(in rule, origin, facing, targetFacing, pos, entity.HitboxRadiusYalms ?? 0f))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryResolveFacingTowardsTarget(in CombatFrame frame, Vector3 origin, out float facing)
+    {
+        facing = 0f;
+        if (frame.CurrentTarget.ObjectId is not { } targetId
+            || !FrameQuery.TryFindEntity(in frame, targetId, out var target)
+            || target.PositionYalms is not { } targetPos)
+            return false;
+        var dx = targetPos.X - origin.X;
+        var dz = targetPos.Z - origin.Z;
+        if (dx * dx + dz * dz <= 0.0001f)
+            return false;
+        facing = MathF.Atan2(dx, dz);
+        return true;
+    }
+
+    private static bool HazardHits(
+        in NoCastingStatusRule rule,
+        Vector3 origin,
+        float facing,
+        float? targetFacing,
+        Vector3 point,
+        float pointHitboxRadius)
+    {
+        return rule.HazardKind switch
+        {
+            NoCastingHazardKind.SelfCircle =>
+                InHazardCircle(origin, rule.HazardRange, point, pointHitboxRadius),
+            NoCastingHazardKind.FacingCone =>
+                InHazardCone(origin, facing, rule.HazardRange, rule.HazardHalfAngleDegrees, point, pointHitboxRadius)
+                || (targetFacing is { } tf
+                    && InHazardCone(origin, tf, rule.HazardRange, rule.HazardHalfAngleDegrees, point, pointHitboxRadius)),
+            _ => true
+        };
+    }
+
+    private static bool InHazardCircle(Vector3 origin, float range, Vector3 point, float pointHitboxRadius)
+    {
+        var dx = point.X - origin.X;
+        var dz = point.Z - origin.Z;
+        var max = range + MathF.Max(pointHitboxRadius, 0f);
+        return dx * dx + dz * dz <= max * max;
+    }
+
+    private static bool InHazardCone(
+        Vector3 origin,
+        float facing,
+        float range,
+        float halfAngleDegrees,
+        Vector3 point,
+        float pointHitboxRadius)
+    {
+        var dx = point.X - origin.X;
+        var dz = point.Z - origin.Z;
+        var distSq = dx * dx + dz * dz;
+        if (distSq <= 0.0001f)
+            return true;
+        var radius = MathF.Max(pointHitboxRadius, 0f);
+        var maxRange = range + radius;
+        if (distSq > maxRange * maxRange)
+            return false;
+        var dist = MathF.Sqrt(distSq);
+        var cosAngle = (dx * MathF.Sin(facing) + dz * MathF.Cos(facing)) / dist;
+        var effectiveHalfAngle = halfAngleDegrees * (MathF.PI / 180f)
+            + MathF.Asin(Math.Clamp(radius / dist, 0f, 1f));
+        return cosAngle >= MathF.Cos(effectiveHalfAngle);
     }
 
     private static long? MinNullable(long? first, long? second) => (first, second) switch

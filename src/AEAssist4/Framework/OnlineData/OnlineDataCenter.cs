@@ -349,7 +349,8 @@ public sealed class OnlineDataCenter(IDalamudPluginInterface pluginInterface) : 
             IsValidNoCastingStatusTable,
             cacheFormatVersion: 2);
 
-    internal static bool IsValidNoCastingStatusTable(NoCastingStatusTable table) => table.Count is > 0 and <= 4096;
+    internal static bool IsValidNoCastingStatusTable(NoCastingStatusTable table)
+        => table.Count + table.HoldMovementStatusIds.Count is > 0 and <= 4096;
 
     private static OnlineJsonResource<ImmutableHashSet<string>> CreateVfxList(IDalamudPluginInterface pluginInterface, string fileName) =>
         new(new Uri(AeAssistResourcesRoot + fileName), Path.Combine(pluginInterface.GetPluginConfigDirectory(), "OnlineData", fileName),
