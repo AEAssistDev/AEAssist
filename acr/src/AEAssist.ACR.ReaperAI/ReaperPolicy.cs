@@ -590,8 +590,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
 
     // 播魂种（Soulsow）为无倒计时的常驻状态，真机采样时 RemainingMs 可为 0，切图后 SourceObjectId 可为空或无效哨兵。
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { SourceObjectId: var src }
-        && (src is null or 0xE0000000UL || src == frame.Player.ObjectId);
+        FrameQuery.HasOwnedPlayerStatus(in frame, statusId);
 
     private static readonly ActionCatalogKey[] AvatarTriggerKeys =
     [
