@@ -421,49 +421,41 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         if (excavatorReady && excavatorMs <= atMs + ctx.NormalGcdMs + ctx.TimingMarginMs)
             return MachinistActions.Excavator;
 
-        // 从本拍出手算起，顺延一拍会让下一轮飞锯或其掘地落到停手后时优先保次数。
-        if (sawReady && uptimeRemainingMs > MachinistJobFacts.ChainSawRecastMs
-            && uptimeRemainingMs <= MachinistJobFacts.ChainSawRecastMs
-                + (attack.Level >= MachinistJobFacts.ExcavatorLevel ? 2 : 1) * ctx.NormalGcdMs)
+        if (sawReady && uptimeRemainingMs is > 0 and < long.MaxValue)
         {
-            // 飞锯的回转也是钻头的第三轮回转。满钻同时会少一发时，按默认顺位先打满钻。
-            return protectedDrillCapMs <= atMs && uptimeRemainingMs <= MachinistJobFacts.ChainSawRecastMs + ctx.NormalGcdMs
-                ? MachinistActions.Drill : MachinistActions.ChainSaw;
-        }
-
-        // 空气锚先开启 40 秒复唱并获取电能；未升级的热弹仍排在钻头之后。
-        if (anchorReady && !deferBatteryTool && attack.Level >= MachinistJobFacts.AirAnchorLevel)
-            return MachinistActions.Anchor;
-
-        // 满层保护已验证钻头可打。下拍前才会满时，已就绪的飞锯仍应开复唱，可顺延的掘地则让位。
-        if (protectedDrillCapMs is { } capMs)
-        {
-            return capMs > atMs && !deferBatteryTool && sawReady
-                ? MachinistActions.ChainSaw
-                : MachinistActions.Drill;
+            // 本拍为第 0 拍。停手时刻不能出手，复唱则向上取整到第一个能打的普通战技位。
+            var gcdMs = ctx.NextNormalGcdDurationMs;
+            var recastMs = FrameQuery.Action(frame, MachinistActions.ChainSaw.Key)?.CooldownDurationMs
+                is > 0 and < long.MaxValue and var measured ? measured : MachinistJobFacts.ChainSawRecastMs;
+            var cycleSlots = (recastMs - 1) / gcdMs + 1;
+            var lastSlot = (uptimeRemainingMs - 1) / gcdMs;
+            // 等团辅时检查最后一轮飞锯之后还剩几拍。与其他工具争位时仍只保护下一轮。
+            var spareSlots = deferBatteryTool ? lastSlot % cycleSlots : lastSlot - cycleSlots;
+            if (spareSlots == 0)
+                return protectedDrillCapMs <= atMs ? MachinistActions.Drill : MachinistActions.ChainSaw;
+            if (spareSlots == 1 && attack.Level >= MachinistJobFacts.ExcavatorLevel)
+                return MachinistActions.ChainSaw;
+            if (deferBatteryTool && SawDelayLosesUseAfterReturn(in ctx, uptimeRemainingMs, gcdMs, recastMs, cycleSlots))
+                return MachinistActions.ChainSaw;
         }
 
         var drillState = FrameQuery.Action(frame, MachinistActions.Drill.Key);
-        var drillReady = ReadyForGcd(frame, MachinistActions.Drill, attack.NativeTarget, forecastMs);
+        var drillReady = protectedDrillCapMs.HasValue || ReadyForGcd(frame, MachinistActions.Drill, attack.NativeTarget, forecastMs);
         var holdDrillForDungeon = IsDrillHeldForDungeon(in pack, saveBurst, attack.Level, reassembled, drillState, forecastMs);
-        if (drillReady && !holdDrillForDungeon
-            && (attack.Level < MachinistJobFacts.AirAnchorLevel || drillState?.CurrentCharges >= 2))
-        {
+        // 未升级的热弹仍排在钻头之后。
+        if (attack.Level < MachinistJobFacts.AirAnchorLevel && drillReady && !holdDrillForDungeon)
             return MachinistActions.Drill;
-        }
 
-        if (anchorReady && !deferBatteryTool)
-            return MachinistActions.Anchor;
-
-        if (excavatorReady
+        // 下拍前才会满层时，已就绪的飞锯仍应开复唱，可顺延的掘地则让位。
+        var useSaw = sawReady && !deferBatteryTool;
+        var useExcavator = excavatorReady && !protectedDrillCapMs.HasValue
             && !(deferForImminentSupport
-                && excavatorMs > Math.Max(0L, ctx.StrategyLeadMs) + support.TimeToNextSupportMs + ctx.NormalGcdMs))
-        {
-            return MachinistActions.Excavator;
-        }
-
-        if (!deferBatteryTool && sawReady)
-            return MachinistActions.ChainSaw;
+                && excavatorMs > Math.Max(0L, ctx.StrategyLeadMs) + support.TimeToNextSupportMs + ctx.NormalGcdMs);
+        var drillFirst = protectedDrillCapMs is { } capMs
+            ? capMs <= atMs || !useSaw
+            : drillReady && !holdDrillForDungeon && drillState?.CurrentCharges >= 2;
+        if (PickPriorityTool(isPack: false, anchorReady && !deferBatteryTool, useSaw, useExcavator, drillFirst) is { } tool)
+            return tool;
 
         if (!drillReady || holdDrillForDungeon)
             return null;
@@ -517,6 +509,91 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         }
 
         return MachinistActions.Drill;
+    }
+
+    // 实际选招和人偶短期预测共用。群攻先打掘地和飞锯，空气锚还要让给可用的毒菌。
+    internal static ActionCatalogEntry? PickPriorityTool(
+        bool isPack, bool anchorReady, bool sawReady, bool excavatorReady, bool drillFirst)
+    {
+        if (!isPack && anchorReady)
+            return MachinistActions.Anchor;
+        if (!isPack && drillFirst)
+            return MachinistActions.Drill;
+        if (excavatorReady)
+            return MachinistActions.Excavator;
+        if (sawReady)
+            return MachinistActions.ChainSaw;
+        return anchorReady ? MachinistActions.Anchor : null;
+    }
+
+    // 当前连续可打段允许等团辅后，只有已知后续可打时长才继续比较。每段整批计数，不逐拍推进。
+    private static bool SawDelayLosesUseAfterReturn(
+        in MachinistContext ctx, long stopMs, long gcdMs, long recastMs, long cycleSlots)
+    {
+        var endMs = ctx.FightRemainingMs;
+        if (stopMs >= endMs || !ctx.Timeline.HasFacts)
+            return false;
+
+        var now = ctx.EffectiveNowMs;
+        var despawnMs = ctx.TargetDespawnRemainingMs;
+        if (despawnMs < endMs)
+            endMs = ExtendUptime(ctx.Frame, ctx.Timeline, now, ctx.Attack.Target.ObjectId, despawnMs, endMs);
+        if (endMs == long.MaxValue || stopMs >= endMs)
+            return false;
+
+        var immediate = new SawSequence(0);
+        var delayed = new SawSequence(gcdMs);
+        var atMs = 0L;
+        while (true)
+        {
+            if (atMs < stopMs)
+            {
+                var lastSlot = (stopMs - atMs - 1) / gcdMs;
+                immediate.CountSegment(atMs, lastSlot, gcdMs, recastMs, cycleSlots);
+                delayed.CountSegment(atMs, lastSlot, gcdMs, recastMs, cycleSlots);
+                if (lastSlot == (endMs - atMs - 1) / gcdMs)
+                    break;
+                atMs += (lastSlot + 1) * gcdMs;
+            }
+
+            // 短停手可能正好夹在两拍之间。若挡住下一拍，从回场时刻重新走普通战技节拍。
+            if (ctx.DowntimeEndInMs(stopMs) is not { } resumeMs || resumeMs <= stopMs || resumeMs >= endMs)
+                break;
+            atMs = Math.Max(atMs, resumeMs);
+            stopMs = Math.Min(endMs, ctx.Timeline.NextDowntimeStartMs(now, now + resumeMs) - now ?? long.MaxValue);
+        }
+
+        return immediate.Saws > delayed.Saws
+            || (ctx.Level >= MachinistJobFacts.ExcavatorLevel && immediate.Excavators > delayed.Excavators);
+    }
+
+    // 两条路径共用战技节拍，飞锯复唱和最后一发的掘地预备在停手期间照常计时。
+    private struct SawSequence(long firstMs)
+    {
+        private long _lastSawMs;
+        private bool _pendingExcavator;
+        public long Saws;
+        public long Excavators;
+
+        public void CountSegment(long atMs, long lastSlot, long gcdMs, long recastMs, long cycleSlots)
+        {
+            var elapsed = atMs - _lastSawMs;
+            if (_pendingExcavator && elapsed < MachinistJobFacts.ReadyDurationMs)
+                Excavators++;
+            _pendingExcavator = false;
+
+            var waitMs = Saws == 0 ? firstMs - atMs : recastMs - elapsed;
+            var firstSlot = waitMs <= 0 ? 0 : (waitMs - 1) / gcdMs + 1;
+            if (firstSlot > lastSlot)
+                return;
+
+            var repeats = (lastSlot - firstSlot) / cycleSlots;
+            var lastSawSlot = firstSlot + repeats * cycleSlots;
+            _lastSawMs = atMs + lastSawSlot * gcdMs;
+            _pendingExcavator = lastSawSlot == lastSlot;
+            Saws += repeats + 1;
+            Excavators += repeats + (_pendingExcavator ? 0 : 1);
+        }
     }
 
     private static bool CanDeferSawForSupport(in MachinistContext ctx, long nextMs)
@@ -941,10 +1018,11 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         var nativeTarget = attack.NativeTarget;
         bool Available(ActionCatalogEntry entry) => ReadyForGcd(frame, entry, nativeTarget, forecastMs);
 
-        if (HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0) && Available(MachinistActions.Excavator))
-            return MachinistActions.Excavator;
-        if (Available(MachinistActions.ChainSaw))
-            return MachinistActions.ChainSaw;
+        var excavatorReady = HasSelfStatus(frame, MachinistJobFacts.ExcavatorReady, forecastMs ?? 0)
+            && Available(MachinistActions.Excavator);
+        if (PickPriorityTool(isPack: true, anchorReady: false, Available(MachinistActions.ChainSaw),
+                excavatorReady, drillFirst: false) is { } tool)
+            return tool;
 
         var saveDyingTrash = pack.IsDungeonTrash && saveBurst && pack.IsDyingPack();
         var skipBioblaster = ctx.IsDotBlacklisted

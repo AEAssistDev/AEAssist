@@ -157,14 +157,18 @@ internal static class MachinistGcdRules
         if ((!ctx.Forecast && ctx.ReassemblePending) || !ctx.FillerReady || ctx.Filler is not { } filler)
             return ResolverResult.NoDecision;
 
-        // 群攻覆盖变化后，只有能在整备到期前打出工具技时才延后填充。飞锯在两拍之间转好时不空等。
+        // 整备可以等先转好的工具，但不能为了更晚的空气锚空等飞锯。
         var toolDeadlineMs = ctx.ReassembleRemainingMs - ctx.TimingMarginMs;
-        if (ctx.Frame.Encounter.InCombat == true && toolDeadlineMs > ctx.NextGcdMs
-            && PickTool(in ctx, toolDeadlineMs, reassembled: true) is { } upcomingTool
-            && upcomingTool != MachinistActions.ChainSaw
-            && FrameQuery.Action(ctx.Frame, upcomingTool.Key)?.CooldownRemainingMs is > 0)
+        if (ctx.Frame.Encounter.InCombat == true && toolDeadlineMs > ctx.NextGcdMs)
         {
-            return ResolverResult.NoDecision;
+            if (FrameQuery.Action(ctx.Frame, MachinistActions.ChainSaw.Key)?.CooldownRemainingMs is { } sawMs
+                && ReadyForGcd(ctx.Frame, MachinistActions.ChainSaw, ctx.Attack.NativeTarget, toolDeadlineMs))
+                toolDeadlineMs = sawMs - 1;
+
+            if (toolDeadlineMs > ctx.NextGcdMs
+                && PickTool(in ctx, toolDeadlineMs, reassembled: true) is { } upcomingTool
+                && FrameQuery.Action(ctx.Frame, upcomingTool.Key)?.CooldownRemainingMs is > 0)
+                return ResolverResult.NoDecision;
         }
 
         return IntentBuild.Gcd(filler.Key);
