@@ -423,8 +423,25 @@ internal readonly ref struct MachinistContext
     public ActionStateSnapshot? WildfireState => FrameQuery.Action(Frame, MachinistActions.Wildfire.Key);
     public ActionStateSnapshot? BarrelState => FrameQuery.Action(Frame, MachinistActions.Barrel.Key);
 
+    // 只推迟新的爆发，不改变目标准入、野火原始复唱保护和已交野火的配对。
+    public bool DeferWildfire => MayLoseTarget(DowntimeWildfireMinMs);
+
+    private bool MayLoseTarget(long requiredMs) => HasAttack && TargetRemainingMs >= int.MaxValue
+        && Tracker.MayLoseTarget(Attack.Target.ObjectId, Frame.Header.SampledAtMs, requiredMs);
+
+    // 人偶、枪管和整备还可以利用其他目标。按同一掉血速度逐个消耗，剩余目标足够时不延后。
+    public bool DeferOnTransientPack(long requiredMs)
+    {
+        if (!MayLoseTarget(requiredMs))
+            return false;
+
+        var targetId = Attack.Target.ObjectId;
+        return Policy.OtherEnemyHp(Frame, targetId, IsPreview) is { } extraHp
+            && Tracker.MayLoseTarget(targetId, Frame.Header.SampledAtMs, requiredMs, extraHp);
+    }
+
     public bool WildfireReady =>
-        AllowWildfire && TimelineBurstAllowed && Ready(WildfireState, MachinistActions.Wildfire, Attack.NativeTarget);
+        AllowWildfire && !DeferWildfire && TimelineBurstAllowed && Ready(WildfireState, MachinistActions.Wildfire, Attack.NativeTarget);
 
     public long WildfireLeadMs =>
         Math.Max(WildfireState?.CooldownRemainingMs ?? 0, TimeToAllowedBurstMs);
@@ -435,6 +452,7 @@ internal readonly ref struct MachinistContext
         {
             var fightRemainingMs = FightRemainingMs;
             var dumpingAtEnd = fightRemainingMs >= DowntimeHeatMinMs && fightRemainingMs <= DowntimeAbilityDumpMs;
+            // 暂缓对当前目标施放野火时，仍按其实际复唱留热。
             if (!AllowWildfire || dumpingAtEnd)
                 return false;
 
@@ -473,7 +491,7 @@ internal readonly ref struct MachinistContext
     }
 
     public bool PoolForWildfire =>
-        WildfireSoon && !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
+        WildfireSoon && !DeferWildfire && !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
         && UptimeRemainingMs > DowntimeAbilityDumpMs;
 
     // 钻头前瞻与野火共用配对条件。仅实际插入时要求当前有可用插槽。
@@ -676,6 +694,10 @@ internal readonly ref struct MachinistContext
             var support = SupportWindow;
             var nextGcd = NextGcd;
             var mini = MachinistMicroRollout.FromContext(in this, nextGcd, support);
+            if (mini.Battery + mini.BatteryGainBeforeWeave <= MachinistJobFacts.GaugeMax
+                && Level >= MachinistJobFacts.QueensGambitLevel
+                && DeferOnTransientPack(MachinistOverdrive.LastHitMs))
+                return default;
             if (MachinistQueenPlanner.PlanTransition(in this, in mini, nextGcd) is { } transition)
                 return transition;
             var dispatch = MachinistMicroRollout.EvaluateAutomaticQueen(in mini);
@@ -866,6 +888,31 @@ internal readonly ref struct MachinistContext
                             && (reassembleState.NextChargeRemainingMs ?? long.MaxValue) <= ReassembleDungeonNearCapMs))
                     : SaveDyingTrash);
             return !holdReassembleForDungeon;
+        }
+    }
+
+    // 整备由下一发战技消费。排队不代表已经出手，短暂停手时仍可在回场首拍消费。
+    public bool CanSpendReassemble
+    {
+        get
+        {
+            var deadline = Math.Min(MachinistJobFacts.ReassembleDurationMs - TimingMarginMs, FightRemainingMs);
+            var at = AtSample(OgcdNextGcdMs);
+            var stop = NextDowntimeInMs;
+            if (stop <= at && Timeline.HasFacts)
+                at = NextAvailableSample(at, deadline - 1);
+            else if (stop <= at)
+            {
+                if (DowntimeEndInMs(stop) is not { } resume)
+                    return false;
+                at = Math.Max(at, AtSample(resume));
+            }
+
+            if (at >= deadline || DeferOnTransientPack(at + TimingMarginMs))
+                return false;
+            return TargetDespawnRemainingMs > at
+                || MachinistPolicy.ExtendUptime(Frame, Timeline, EffectiveNowMs, Attack.Target.ObjectId,
+                    TargetDespawnRemainingMs, FightRemainingMs) > at;
         }
     }
 

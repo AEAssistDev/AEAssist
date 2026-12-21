@@ -10,6 +10,81 @@ namespace AEAssist4.CombatRoutine.Tests;
 /// <summary>按实战排队帧还原钻头第二层、全金属预备和飞锯回转的冲突。</summary>
 public sealed partial class MachinistCombatRunTests
 {
+    [Theory]
+    [InlineData(4_860, false)]
+    [InlineData(4_900, true)]
+    public void ReassembleNeedsAnOpenSampleAfterTheFirstLock(int secondLockMs, bool use)
+    {
+        // 80ms 采样下，4830ms 解锁后的首个可用帧在 4880ms。
+        var timeline = new TimelineSchedule(180_000, [
+            new TimelineSegment(101_000, 104_830, TimelineWindowFlags.Untargetable),
+            new TimelineSegment(100_000 + secondLockMs, 106_000, TimelineWindowFlags.ActionLocked)
+        ], [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is Reassemble or Drill or SplitShot);
+            for (var offset = 160; offset >= 0; offset -= 80)
+            {
+                var frame = SingleTargetFrame(100_000 - offset, 2_170 + offset, states, 0);
+                frame = frame with
+                {
+                    ExecutionWindow = frame.ExecutionWindow with { EstimatedLatencyMs = 40, SafetyMarginMs = 10 }
+                };
+                rotation.OnUpdate(frame, 1);
+                if (offset == 0)
+                    Assert.Equal(use, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Reassemble.Key);
+            }
+        }, timeline);
+    }
+
+    [Theory]
+    [InlineData(3_800, true)]
+    [InlineData(4_990, false)]
+    [InlineData(6_000, false)]
+    public void ReassembleChecksTheIntermissionCoveringTheTool(int returnMs, bool use)
+    {
+        var timeline = new TimelineSchedule(180_000, [
+            new TimelineSegment(101_000, 101_400, TimelineWindowFlags.Untargetable),
+            new TimelineSegment(102_000, 100_000 + returnMs, TimelineWindowFlags.ActionLocked)
+        ], [], [], []);
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries, id => id is Reassemble or Drill or SplitShot);
+            var frame = SingleTargetFrame(100_000, 2_170, states, 0);
+            frame = frame with { ExecutionWindow = frame.ExecutionWindow with { EstimatedLatencyMs = 80 } };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(use, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Reassemble.Key);
+        }, timeline);
+    }
+
+    // 第一插时下一发工具尚未出手，停手若覆盖消费整备的整段窗口就留给回场。
+    [Theory]
+    [InlineData(1_450, 18_000, false)]
+    [InlineData(2_170, null, false)]
+    [InlineData(1_450, 4_000, true)]
+    [InlineData(2_600, 18_000, true)]
+    [InlineData(null, null, true)]
+    public void ReassembleNeedsAUsableWeaponskillBeforeExpiry(int? stopMs, int? resumeMs, bool use)
+    {
+        InMachinistRotation((rotation, _, ogcdKey) =>
+        {
+            var states = BuildAvailableStates(rotation.ActionCatalog.Entries,
+                id => id is Reassemble or Drill or SplitShot,
+                state => state.CanonicalId is Reassemble or Drill
+                    ? state with { CurrentCharges = 2, MaximumCharges = 2 }
+                    : state);
+            var frame = SingleTargetFrame(280_577, 2_170, states, 0) with
+            {
+                WorldHints = new WorldHints
+                {
+                    IsAvailable = true, NextDowntimeInMs = stopMs, NextDowntimeEndInMs = resumeMs
+                }
+            };
+            rotation.OnUpdate(frame, 1);
+            Assert.Equal(use, rotation.Resolve(frame, ogcdKey, 1).Intent.ActionKey == MachinistActions.Reassemble.Key);
+        });
+    }
+
     // 最后一发单层钻头在整备转好前 600ms 到达。只在没有后续工具时借一拍，不为等整备空转。
     [Theory]
     [InlineData(17_900, 600, false, false, true)]

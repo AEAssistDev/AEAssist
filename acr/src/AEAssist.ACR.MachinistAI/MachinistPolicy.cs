@@ -87,6 +87,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     private readonly AcrTimelineView _timeline = new();
     private readonly MachinistTracker _tracker = new();
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
+    private FrameSliceMemo<EntitySnapshot, long?> _otherEnemyHpMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private FrameSliceMemo<EntitySnapshot, MachinistConeCoverage> _coneMemo;
     private FrameSliceMemo<EntitySnapshot, int> _circleHitsMemo;
@@ -334,6 +335,29 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
         return FrameMemo.GetDungeonPack(ref _packMemo, frame, in target);
     }
 
+    // 同帧的人偶、枪管和整备共用其他可达目标的剩余血量。预览使用候选切片，不写执行缓存。
+    internal long? OtherEnemyHp(ICombatFrame frame, ulong targetId, bool isPreview)
+    {
+        if (!isPreview && _otherEnemyHpMemo.TryGet(frame.Header, frame.Entities, targetId, out var cached))
+            return cached;
+
+        long? total = 0;
+        foreach (ref readonly var other in frame.Entities.Span)
+        {
+            if (other.ObjectId == targetId || other.IsHostile != true || other.IsDead == true
+                || other.IsTargetable != true || TargetSelection.Admit(frame, other.ObjectId) != TargetAdmission.Admitted
+                || !TargetQuery.CanReach(frame, MachinistActions.Split.Key, in other, MachinistJobFacts.WeaponRangeYalms))
+                continue;
+            if (other.CurrentHp is not > 0)
+            {
+                total = null;
+                break;
+            }
+            total += other.CurrentHp.Value;
+        }
+        return isPreview ? total : _otherEnemyHpMemo.Store(frame.Header, frame.Entities, total, targetId);
+    }
+
     internal long GetRaidBuffRemainingMs(ICombatFrame frame, ulong targetObjectId, bool isPreview) =>
         isPreview
             ? RaidBuffQuery.ActiveRemainingMs(frame, targetObjectId, excludePlayerSource: true)
@@ -534,6 +558,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
             && attack.Level >= MachinistJobFacts.EnhancedDrillLevel
             && !reassembled
             && ctx.TimelineBurstAllowed
+            && !ctx.DeferWildfire
             && uptimeRemainingMs > DowntimeAbilityDumpMs
             && (attack.Target.IsBoss == true || !ctx.WildfireBossOnly)
             && drillState is { CurrentCharges: 1, NextChargeRemainingMs: { } nextWildfireDrillMs }
@@ -862,6 +887,7 @@ internal sealed class MachinistPolicy(ICombatTimeline? timelineSource = null)
     private void ResetMemos()
     {
         _packMemo.Reset();
+        _otherEnemyHpMemo.Reset();
         _raidMemo.Reset();
         _coneMemo.Reset();
         _circleHitsMemo.Reset();

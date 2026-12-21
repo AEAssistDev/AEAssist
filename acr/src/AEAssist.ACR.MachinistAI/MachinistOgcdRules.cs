@@ -111,6 +111,7 @@ internal static class MachinistOgcdRules
         ctx.Burst && !ctx.SaveDyingTrash
         && ctx.TimelineBurstAllowed && ctx.UptimeRemainingMs >= DowntimeBarrelMinMs
         && !ctx.FreeHeat && !ctx.OgcdFullMetal && Ready(ctx.Frame, MachinistActions.Barrel)
+        && !ctx.DeferOnTransientPack(DowntimeBarrelMinMs)
         && !MachinistBarrelPlanner.ShouldDelay(in ctx, DowntimeBarrelMinMs);
 
     private static ResolverResult BarrelStabilizerRule(in MachinistContext ctx) =>
@@ -157,7 +158,8 @@ internal static class MachinistOgcdRules
     private static ResolverResult ReassembleRule(in MachinistContext ctx)
     {
         var nextGcd = ctx.NextGcd;
-        if ((ctx.Coverage.IsPack && ctx.OgcdFullMetal) || !ReassembleTargetReady(in ctx, nextGcd))
+        if ((ctx.Coverage.IsPack && ctx.OgcdFullMetal) || !ReassembleTargetReady(in ctx, nextGcd)
+            || !ctx.CanSpendReassemble)
             return ResolverResult.NoDecision;
 
         var support = ctx.SupportWindow;

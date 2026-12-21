@@ -37,6 +37,7 @@ internal sealed class MachinistTracker
     private long _confirmedOverheatSequence;
     private AttemptId? _confirmedOverheatAttempt;
     private SelfBurstCadenceTracker _burstCadence;
+    private MachinistTargetTrend _targetTrend;
     private bool _hasReassembleTrackAttempt;
     private AttemptId _reassembleTrackAttemptId;
     private long _reassembleTrackCycle;
@@ -47,6 +48,9 @@ internal sealed class MachinistTracker
 
     /// <summary>最近两帧采样间隔（毫秒）。</summary>
     public long SampleGapMs => _sampleGapMs;
+
+    public bool MayLoseTarget(ulong targetId, long nowMs, long requiredMs, long extraHp = 0) =>
+        _targetTrend.MayExpireBefore(targetId, nowMs, requiredMs, extraHp);
 
     /// <summary>倒计时提前取消且尚未进战时暂停主动开怪。</summary>
     public bool IsCountdownCancelled => _countdownCancelled;
@@ -201,9 +205,10 @@ internal sealed class MachinistTracker
 
         if (frame.Encounter.InCombat == true)
         {
-            ulong? targetId = TargetQuery.TryAttackTarget(frame, out var attackTarget, out _, MachinistJobFacts.WeaponRangeYalms)
-                ? attackTarget.ObjectId
-                : frame.CurrentTarget.ObjectId;
+            var hasTarget = TargetQuery.TryAttackTarget(frame, out var attackTarget, out _, MachinistJobFacts.WeaponRangeYalms);
+            ulong? targetId = hasTarget ? attackTarget.ObjectId : frame.CurrentTarget.ObjectId;
+            if (frame.Player.IsDead != true)
+                _targetTrend.Observe(frame, in attackTarget);
             var wildfireActive = (targetId is { } wfTid && IsWildfireActiveOn(frame, wfTid))
                 || (targetId is { } statusTid && FrameQuery.OwnedStatusRemaining(frame, statusTid, MachinistJobFacts.WildfireStatus) > 0);
             var barrelActive = MachinistPolicy.TryReadLevel(frame, out var level)
@@ -213,6 +218,7 @@ internal sealed class MachinistTracker
         }
         else
         {
+            _targetTrend = default;
             _burstCadence.ObserveOwnBurst(frame, false);
         }
 
@@ -406,6 +412,7 @@ internal sealed class MachinistTracker
 
     private void ClearVolatileCombatMemory()
     {
+        _targetTrend = default;
         _wildfireTarget = null;
         _wildfireSequence = 0;
         _wildfireUntilMs = 0;
