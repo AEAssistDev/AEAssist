@@ -218,6 +218,8 @@
   "online_data.stop_mode": "Stop timing",
   "online_data.stop_mode_full": "Full duration",
   "online_data.stop_mode_on_expire": "Last {0}s",
+  "online_data.stop_mode_conditional": "Conditional stop",
+  "online_data.stop_mode_hold_movement": "Movement guard",
   "dtr.target_on": "Target ON",
   "dtr.target_off": "Target OFF",
   "dtr.hold": " (HOLD)",
