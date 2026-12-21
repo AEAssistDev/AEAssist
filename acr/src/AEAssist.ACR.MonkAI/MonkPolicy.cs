@@ -66,7 +66,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         if (_tracker.NeedsSessionReset(frame))
             Reset();
 
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(timelineSource, frame);
         var target = AttackTarget(frame);
         _tracker.Observe(frame, IsRangedChakraStalled(frame, target), _timeline, target);
     }

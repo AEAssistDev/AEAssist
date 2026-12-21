@@ -104,7 +104,7 @@ internal sealed class AstrologianPolicy
 
     public void ObserveFrame(ICombatFrame frame)
     {
-        _timeline.Refresh(_timelineSource);
+        _timeline.Refresh(_timelineSource, frame);
         _tracker.Observe(frame, _timeline);
     }
 

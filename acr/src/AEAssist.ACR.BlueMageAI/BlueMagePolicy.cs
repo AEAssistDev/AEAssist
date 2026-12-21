@@ -97,7 +97,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(timelineSource, frame);
         var inCombat = frame.Encounter.InCombat == true;
         if (!inCombat || !frame.AutoMitigationEnabled || frame.Player.IsDead == true
             || frame.Encounter.DutyState == DutyState.Complete || frame.Encounter.IsBetweenAreas == true)

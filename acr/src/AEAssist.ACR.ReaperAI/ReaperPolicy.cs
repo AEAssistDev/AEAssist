@@ -60,7 +60,7 @@ internal sealed class ReaperPolicy(ICombatTimeline? timelineSource = null)
     /// <summary>按帧刷新时间轴并追踪入战时刻、移动状态与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(timelineSource, frame);
         var hasTarget = TargetQuery.TryAttackTarget(frame, out var attackTarget, out _, RangedRange);
         _motion.Observe(frame, hasTarget);
         _tracker.Observe(frame, hasTarget ? attackTarget : null);

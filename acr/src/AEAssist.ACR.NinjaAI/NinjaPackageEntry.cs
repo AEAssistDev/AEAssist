@@ -69,7 +69,7 @@ public sealed class NinjaPackageEntry : IRoutinePackage, ICombatRoutinePackageHo
             })
             .OnUpdate((frame, context) =>
             {
-                _timeline.Refresh(_timelineSource);
+                _timeline.Refresh(_timelineSource, frame);
                 policy.Observe(frame, _timeline);
                 debugMonitor.Observe(frame, NinjaDebugPanel.Sample);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));

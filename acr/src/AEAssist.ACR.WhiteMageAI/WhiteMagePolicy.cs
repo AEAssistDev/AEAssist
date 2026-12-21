@@ -32,7 +32,7 @@ internal sealed class WhiteMagePolicy
 
     public void ObserveFrame(ICombatFrame frame)
     {
-        _timeline.Refresh(_timelineSource);
+        _timeline.Refresh(_timelineSource, frame);
         if (!_tracker.Observe(frame, _timeline))
             return;
 

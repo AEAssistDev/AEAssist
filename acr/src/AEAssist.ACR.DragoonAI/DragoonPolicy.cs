@@ -70,7 +70,7 @@ internal sealed class DragoonPolicy(ICombatTimeline? timelineSource = null)
     /// <summary>按帧刷新时间轴并追踪入战时刻与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(timelineSource, frame);
         _tracker.Observe(frame);
     }
 

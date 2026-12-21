@@ -80,7 +80,7 @@ public sealed class PaladinPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .OnUpdate((frame, lifecycle) =>
             {
                 _ = lifecycle;
-                _timeline.Refresh(_timelineSource);
+                _timeline.Refresh(_timelineSource, frame);
                 policy.Observe(frame, _timeline);
                 monitor.Observe(frame, PaladinDebugPanel.Sampler);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));

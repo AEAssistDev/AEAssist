@@ -281,7 +281,7 @@ public sealed class BardAiRotationEntry
         _lastObservedBurstDisabled = burstDisabled;
         _lastEntities = frame.Entities;
         if (_timelineSource is not null)
-            _timeline.Refresh(_timelineSource);
+            _timeline.Refresh(_timelineSource, frame);
         control.Advance(sampledAtMs);
         SyncSettings(context, control, frame.BurstDisabled);
         if (_runtime.ObserveFrame(frame, context?.ExecutionEpoch ?? 1, _timeline))

@@ -71,7 +71,7 @@ public sealed class BeastmasterPackageEntry : IRoutinePackage, ICombatRoutinePac
             })
             .OnUpdate((frame, _) =>
             {
-                _timeline.Refresh(_timelineSource);
+                _timeline.Refresh(_timelineSource, frame);
                 debugMonitor.Observe(frame, BeastmasterDebugPanel.SampleMetrics);
                 defense.Observe(frame, _timeline);
             })

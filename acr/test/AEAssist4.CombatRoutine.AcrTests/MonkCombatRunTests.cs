@@ -375,6 +375,67 @@ public sealed class MonkCombatRunTests
         Assert.Contains(attempts, a => a.ActualId == SixSidedStarId && a.TargetObjectId == Enemy);
     }
 
+    [Fact]
+    public void TimelineHpThresholdRetireUsesSixSidedStarBeforeUntargetable()
+    {
+        // 绝欧式血量退场：p1 在 Boss 血量 < 2% 且不可选中时转入 p1-end，p1-end 入口即停手窗。
+        var retire = TimelinePhaseTrigger.All(new[]
+        {
+            TimelinePhaseTrigger.HpBelow(2f, entityDataId: 15708),
+            TimelinePhaseTrigger.TargetableChanged(false, entityDataId: 15708),
+        });
+        var p1 = new TimelinePhase(
+            "p1", null, null,
+            Array.Empty<TimelinePhaseScript>(),
+            Array.Empty<TimelineEncounterEvent>(),
+            new[] { new TimelinePhaseTransition("p1-end", retire, 3) },
+            Array.Empty<TimelinePhaseSyncPoint>());
+        var p1End = new TimelinePhase(
+            "p1-end", null, null,
+            new[] { new TimelinePhaseScript(0, 3_000, TimelineWindowFlags.Untargetable) },
+            Array.Empty<TimelineEncounterEvent>(),
+            Array.Empty<TimelinePhaseTransition>(),
+            Array.Empty<TimelinePhaseSyncPoint>());
+        var schedule = new TimelineSchedule(
+            300_000, [], [], [], [], [], new TimelinePhaseGraph("p1", new[] { p1, p1End }));
+
+        var frozen = LoadFrozenRotation(new StaticTimeline(schedule)
+        {
+            PhaseState = new TimelinePhaseState("p1", 0, 0),
+        });
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gauge = new MonkGauge(5, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None,
+            MonkNadi.None, 0, 0, 0, 0);
+        const uint maxHp = 1_000_000;
+
+        var sixSidedBeforeThreshold = false;
+        for (long elapsed = 0; elapsed <= 9_000; elapsed += 100)
+        {
+            var hpPercent = Math.Max(0.5f, 10f - elapsed / 1_000f); // 10% → 0.5%，1% / s
+            var boss = new EntitySnapshot(
+                7, 15708, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true,
+                (uint)(maxHp * hpPercent / 100f), maxHp, 0, 0, null)
+            {
+                IsBoss = true,
+            };
+            var frame = BuildResolverFrame(frozen.ActionCatalog, gauge, inCombat: true,
+                nowMs: 1_000 + elapsed, entities: [boss], combatElapsedMs: elapsed);
+            frozen.Update?.Invoke(frame, lifecycleCtx);
+            var decision = frozen.ResolverHandlers["Gcd:monk-gcd"](frame, resolverCtx);
+            if (decision.Outcome == ResolverOutcome.Execute
+                && decision.Intent.ActionKey.Value == "six-sided-star"
+                && hpPercent > 2f)
+            {
+                sixSidedBeforeThreshold = true;
+                break;
+            }
+        }
+
+        Assert.True(sixSidedBeforeThreshold);
+    }
+
     [Theory]
     [InlineData(3f, false, false, "feint")]
     [InlineData(15f, false, false, "riddle-of-earth")]
@@ -2496,7 +2557,7 @@ public sealed class MonkCombatRunTests
     private sealed class StaticTimeline(TimelineSchedule? current) : ICombatTimeline
     {
         public TimelineSchedule? Current => current;
-        public TimelinePhaseState PhaseState => default;
+        public TimelinePhaseState PhaseState { get; init; }
     }
 
     private sealed class HeadlessHotkeyInput : ICombatHotkeyInput

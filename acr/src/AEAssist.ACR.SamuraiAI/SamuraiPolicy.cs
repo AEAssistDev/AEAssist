@@ -79,7 +79,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
     /// <summary>按帧刷新时间轴视图快照并推进读条完成防重入与自身爆发节拍追踪。</summary>
     public void Observe(ICombatFrame frame)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(timelineSource, frame);
         _tracker.Observe(frame);
     }
 

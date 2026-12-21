@@ -54,7 +54,7 @@ internal sealed class RedMagePolicy(ICombatTimeline? timelineSource = null)
     /// <summary>在每帧更新时刷新时间轴视图并推进跨帧状态追踪器。</summary>
     public void Observe(ICombatFrame frame, ICallbackContext? context = null)
     {
-        _timeline.Refresh(timelineSource);
+        _timeline.Refresh(timelineSource, frame);
         _tracker.Observe(frame, context, _timeline);
     }
 
