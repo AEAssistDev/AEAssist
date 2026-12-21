@@ -77,6 +77,10 @@ internal sealed class MachinistTargeting(MachinistPolicy policy)
             || !CanAim(frame, in candidate, key))
             return false;
 
+        // 双将和将死不增加野火层数，允许它们在战技间隙瞄准另一组敌人。
+        if (key == MachinistActions.Ricochet.Key || key == MachinistActions.Gauss.Key)
+            return true;
+
         if (current is not { } id || id == candidate.ObjectId || !WildfireAtGcd(frame, id)
             || !TargetSelection.TryFindEntity(frame, id, out var marked)
             || !marked.PositionYalms.HasValue || !TargetQuery.CanBeHitByAoe(marked)
