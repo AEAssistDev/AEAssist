@@ -33,6 +33,14 @@ internal sealed class CombatRoutineMainPanelSuite : IUiTestSuite
             var current = session.Rotations.Snapshot.CurrentRotation;
             Require(current is not null && string.Equals(current.FolderName, "BardAI", StringComparison.OrdinalIgnoreCase),
                 $"Expected CurrentRotation BardAI, got '{current?.FolderName ?? "<null>"}'");
+
+            // 手选成功后，下拉列表里的当前职业记忆项应带「已记住」标记。
+            session.Locate(MainWin, UiWidgetRole.Combo, label: App.Loc("combat.select_rotation")).Click();
+            var remembered = session.Locate(role: UiWidgetRole.Selectable).InPopup()
+                .WithLabelContains(App.Loc("combat.rotation_remembered_mark"));
+            remembered.ExpectCount(1);
+            remembered.ExpectVisible();
+            remembered.Click();
         });
 
         session.RecordStep("Cycle SegmentedStateBar Running -> Paused -> Stopped -> Running", () =>

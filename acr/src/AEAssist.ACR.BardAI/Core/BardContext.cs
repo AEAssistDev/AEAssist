@@ -74,9 +74,14 @@ public readonly ref struct BardContext
     public long BlastArrowRemainingMs => OwnedStatusMs(BardJobStatusIds.BlastArrowReady);
     public long ResonantArrowRemainingMs => OwnedStatusMs(BardJobStatusIds.ResonantArrowReady);
     public long RadiantEncoreRemainingMs => OwnedStatusMs(BardJobStatusIds.RadiantEncoreReady);
-    public byte RadiantEncoreStacks =>
-        FrameQuery.Status(Frame, Frame.Player.ObjectId, BardJobStatusIds.RadiantEncoreReady)?.Stacks
-        ?? (byte)(RadiantEncoreRemainingMs > 0 ? 1 : 0);
+    public byte RadiantEncoreStacks
+    {
+        get
+        {
+            var stacks = StatusQuery.OwnedStacks(Frame, Frame.Player.ObjectId, BardJobStatusIds.RadiantEncoreReady);
+            return stacks > 0 ? (byte)stacks : (byte)(RadiantEncoreRemainingMs > 0 ? 1 : 0);
+        }
+    }
     public long BarrageRemainingMs => OwnedStatusMs(BardJobStatusIds.Barrage);
     public bool HasBarrage => BarrageRemainingMs > 0;
     public bool IsBarragePending =>
@@ -96,7 +101,7 @@ public readonly ref struct BardContext
     public bool HoldApex => Control.HoldApex;
     public bool DungeonSaveBurst => SettingQuery.ReadBoolOrDefault(ResolverContext, BardAiSettings.DungeonSaveBurst, _settings.DungeonSaveBurst);
     public bool SaveBurstOnDyingTrash => Targets.Pack.IsDungeonTrash && DungeonSaveBurst && Targets.Pack.IsDyingPack();
-    public bool SkipDotOnLargeTrashPack => Targets.Pack.IsDungeonTrash && DungeonSaveBurst && Targets.Pack.AliveCombatEnemies >= 4;
+    public bool SkipDotOnLargeTrashPack => !Frame.AoeDisabled && Targets.Pack.IsDungeonTrash && DungeonSaveBurst && Targets.Pack.AliveCombatEnemies >= 4;
     public long IronJawsSafetyMs => _settings.IronJawsSafetyMs;
     public byte BurstStartGcd => Control.OpenerOverride ?? _settings.BurstStartGcd;
     public bool IsCompress1GActive =>

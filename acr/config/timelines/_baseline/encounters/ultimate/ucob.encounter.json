@@ -2075,12 +2075,9 @@
               },
               "castMs": 0,
               "impactOffsetMs": 0,
-              "kind": "Knockback",
+              "kind": "Raidwide",
               "damageType": "Magical",
-              "severity": "Lethal",
-              "tags": [
-                "knockback-immune-valid"
-              ]
+              "severity": "Lethal"
             },
             {
               "id": "p4_9896_1",

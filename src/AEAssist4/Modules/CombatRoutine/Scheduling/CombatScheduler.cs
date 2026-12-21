@@ -1108,7 +1108,7 @@ public sealed class CombatScheduler
         if (castDeferred)
             return LastResult;
         if (LastResult.Succeeded)
-            NotifyCommittedAction(decision, intent, submittedActionId, hostState.NowMs, rotation);
+            NotifyCommittedAction(decision, intent, submittedActionId, hostState.NowMs);
         if (decision.Mitigation is { } mitigation)
             _mitigation?.Record(mitigation.Request, LastResult.AttemptId, hostState.NowMs, decision.MitigationPreparation);
         if (decision.Source == DecisionSource.FrameworkAction && !LastResult.Succeeded)
@@ -1154,8 +1154,7 @@ public sealed class CombatScheduler
         FrameDecision decision,
         in ActionIntent intent,
         uint actualActionId,
-        long nowMs,
-        IRotationCallbackHost? rotation)
+        long nowMs)
     {
         if (_onActionCommitted is not { } sink)
             return;
@@ -1271,15 +1270,6 @@ public sealed class CombatScheduler
                     source = CombatActivitySource.Acr;
                     tone = CombatActivityTone.Accent;
                     kind = CombatActivityKind.AcrPotion;
-                    break;
-                }
-                if (rotation is not null
-                    && rotation.ActionCatalog.TryGetEntry(intent.ActionKey, out var entry)
-                    && entry.StartsBurst)
-                {
-                    source = CombatActivitySource.Acr;
-                    tone = CombatActivityTone.Accent;
-                    kind = CombatActivityKind.AcrBurstStart;
                     break;
                 }
                 return;
