@@ -994,6 +994,15 @@ internal sealed partial class RotationPanel
             }
         });
         UiTooltip.ForLast(App.Loc("combat.damage_dash_max_range_hint")); // 自动突进伤害技能距离上限说明
+        UiLayout.SameLine(() =>
+        {
+            if (ScaledButton.Draw($"{App.Loc("combat.damage_dash_max_range_reset")}##combat-damage-dash-range-reset")) // 恢复默认
+            {
+                _configuration.CombatRoutine.DamageDashMaxRangeYalms = null;
+                SaveConfiguration();
+            }
+            UiTooltip.ForLast(App.Loc("combat.damage_dash_max_range_reset_hint")); // 恢复按职业默认值说明
+        });
 
         using (UiLayout.WithItemWidth(200f))
             UiSelect.Combo(App.Loc("combat.duty_mode.label"), StatusCapsule.DutyModeOptionLabel(_combatRoutine.DutyMode), _drawDutyModeOptions); // 副本模式

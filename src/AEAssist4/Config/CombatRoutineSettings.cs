@@ -21,7 +21,8 @@ public sealed class CombatRoutineSettings
     internal const float DefaultBossModKnockbackLeadSeconds = 3.0f;
     internal const float MinimumBossModLeadSeconds = 0.8f;
     internal const float MaximumBossModLeadSeconds = 10.0f;
-    internal const float DefaultDamageDashMaxRangeYalms = 3.0f;
+    internal const float DefaultDamageDashMaxRangeYalms = 5.0f;
+    internal const float MeleeDamageDashRangeMarginYalms = 2.0f;
     internal const float MaximumDamageDashMaxRangeYalms = 30.0f;
     // 调度总开关。默认运行：加载即启用，需要停手时由用户显式停止。
     public bool IsEnabled { get; set; } = true;
@@ -172,7 +173,7 @@ public sealed class CombatRoutineSettings
     internal long EffectiveBossModRaidwideLeadMs => (long)Math.Round(EffectiveBossModRaidwideLeadSeconds * 1000f);
     internal long EffectiveBossModTankbusterLeadMs => (long)Math.Round(EffectiveBossModTankbusterLeadSeconds * 1000f);
     internal long EffectiveBossModKnockbackLeadMs => (long)Math.Round(EffectiveBossModKnockbackLeadSeconds * 1000f);
-    // 自动突进伤害技能距离上限：显式配置优先（0 表示不限制）；未设置时按职业基础攻击射程（坦克/近战 3，其余 25，未知按 3）。
+    // 自动突进伤害技能距离上限：显式配置优先（0 表示不限制）；未设置时按职业基础攻击射程（坦克/近战 3 码 + 2 码容差 = 5，其余 25，未知按 5）。
     internal float EffectiveDamageDashMaxRangeYalms(JobRole? role)
     {
         if (DamageDashMaxRangeYalms is { } configured)
@@ -180,7 +181,11 @@ public sealed class CombatRoutineSettings
                 ? Math.Clamp(configured, 0f, MaximumDamageDashMaxRangeYalms)
                 : 0f;
         var roleRange = role is { } value ? JobRangeFacts.AttackRange(value) : 0f;
-        return roleRange > 0f ? roleRange : DefaultDamageDashMaxRangeYalms;
+        if (roleRange <= 0f)
+            return DefaultDamageDashMaxRangeYalms;
+        return role is JobRole.Tank or JobRole.MeleeDps
+            ? roleRange + MeleeDamageDashRangeMarginYalms
+            : roleRange;
     }
 
     private static float ClampBossModLead(float? configured, float fallback)

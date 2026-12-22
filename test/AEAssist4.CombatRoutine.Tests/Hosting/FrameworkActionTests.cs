@@ -997,15 +997,15 @@ public sealed class FrameworkActionTests
     }
 
     [Fact]
-    public void DamageDashRangeGuardPublishesDashUnsafeHintBeyondRangeOnly()
+    public void DamageDashRangeGuardPublishesRangeLimitWithoutTouchingDashSafety()
     {
-        static SimulatedCombatWorld BuildWorld(float enemyDistance)
+        static SimulatedCombatWorld BuildWorld(JobId job, JobRole role, float enemyDistance)
         {
             var world = new SimulatedCombatWorld();
             world.SetPlayer(world.Player with
             {
-                Job = JobId.Ninja,
-                Role = JobRole.MeleeDps,
+                Job = job,
+                Role = role,
                 Level = 100,
                 PositionYalms = Vector3.Zero
             });
@@ -1019,33 +1019,41 @@ public sealed class FrameworkActionTests
             return world;
         }
 
-        var farWorld = BuildWorld(10f);
-        var farPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
-        bool? farHint = null;
-        RunWithPlugins(farWorld, new CombatRoutineSettings { IsEnabled = true }, farPlugins, frameCount: 2,
+        // 近战：帧内下发 3 码上限；WorldHints.IsDashSafe 保持 BMR 的安全判定，不被距离限制污染。
+        var meleeWorld = BuildWorld(JobId.Ninja, JobRole.MeleeDps, 10f);
+        var meleePlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
+        float? meleeLimit = null;
+        bool? meleeDashSafe = null;
+        RunWithPlugins(meleeWorld, new CombatRoutineSettings { IsEnabled = true }, meleePlugins, frameCount: 2,
             beforeFrame: (service, frame) =>
             {
                 if (frame == 1)
                 {
                     var lastFrame = service.Snapshot.LastFrame;
-                    farHint = lastFrame.WorldHints.IsDashSafe;
+                    meleeLimit = lastFrame.DamageDashMaxRangeYalms;
+                    meleeDashSafe = lastFrame.WorldHints.IsDashSafe;
                 }
             });
-        Assert.False(farHint);
+        Assert.Equal(5f, meleeLimit);
+        Assert.True(meleeDashSafe);
 
-        var closeWorld = BuildWorld(2f);
-        var closePlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
-        bool? closeHint = null;
-        RunWithPlugins(closeWorld, new CombatRoutineSettings { IsEnabled = true }, closePlugins, frameCount: 2,
+        // 法系：默认按职业攻击射程 25 码。
+        var casterWorld = BuildWorld(JobId.RedMage, JobRole.MagicDps, 10f);
+        var casterPlugins = CreateSpecialModeBmrPlugins(0, float.MaxValue, isDashSafe: (_, _) => true);
+        float? casterLimit = null;
+        bool? casterDashSafe = null;
+        RunWithPlugins(casterWorld, new CombatRoutineSettings { IsEnabled = true }, casterPlugins, frameCount: 2,
             beforeFrame: (service, frame) =>
             {
                 if (frame == 1)
                 {
                     var lastFrame = service.Snapshot.LastFrame;
-                    closeHint = lastFrame.WorldHints.IsDashSafe;
+                    casterLimit = lastFrame.DamageDashMaxRangeYalms;
+                    casterDashSafe = lastFrame.WorldHints.IsDashSafe;
                 }
             });
-        Assert.NotEqual(false, closeHint);
+        Assert.Equal(25f, casterLimit);
+        Assert.NotEqual(false, casterDashSafe);
     }
 
     [Fact]
@@ -1133,10 +1141,12 @@ public sealed class FrameworkActionTests
     {
         Assert.True(MovementActionCatalog.TryGet(16461, out var intervene));
         Assert.True(intervene is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
-        Assert.True(MovementActionCatalog.TryGet(92, out var jump));
-        Assert.True(jump is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
-        Assert.True(MovementActionCatalog.TryGet(16478, out var highJump));
-        Assert.True(highJump is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
+        Assert.True(MovementActionCatalog.TryGet(96, out var dragonfireDive));
+        Assert.True(dragonfireDive is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
+        Assert.True(MovementActionCatalog.TryGet(16480, out var stardiver));
+        Assert.True(stardiver is { Kind: MovementActionKind.TargetDash, DealsDamage: true });
+        Assert.False(MovementActionCatalog.TryGet(92, out _));
+        Assert.False(MovementActionCatalog.TryGet(16478, out _));
         Assert.True(MovementActionCatalog.TryGet(25762, out var thunderclap));
         Assert.True(thunderclap is { Kind: MovementActionKind.TargetDash, DealsDamage: false });
         Assert.True(MovementActionCatalog.TryGet(7506, out var corps));

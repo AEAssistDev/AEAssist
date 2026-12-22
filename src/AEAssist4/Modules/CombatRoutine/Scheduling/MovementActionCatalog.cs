@@ -56,8 +56,6 @@ internal static class MovementActionCatalog
 
     private static readonly MovementActionSpec[] DragoonSpecs =
     [
-        new(92, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
-        new(16478, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
         new(96, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
         new(16480, JobId.Dragoon, MovementActionKind.TargetDash, DealsDamage: true),
         new(36951, JobId.Dragoon, MovementActionKind.TargetDash),
@@ -150,23 +148,17 @@ internal static class MovementActionCatalog
             case 25762:
                 spec = MonkSpecs[0];
                 return true;
-            case 92:
+            case 96:
                 spec = DragoonSpecs[0];
                 return true;
-            case 16478:
+            case 16480:
                 spec = DragoonSpecs[1];
                 return true;
-            case 96:
+            case 36951:
                 spec = DragoonSpecs[2];
                 return true;
-            case 16480:
-                spec = DragoonSpecs[3];
-                return true;
-            case 36951:
-                spec = DragoonSpecs[4];
-                return true;
             case 94:
-                spec = DragoonSpecs[5];
+                spec = DragoonSpecs[3];
                 return true;
             case 25777:
                 spec = NinjaSpecs[0];

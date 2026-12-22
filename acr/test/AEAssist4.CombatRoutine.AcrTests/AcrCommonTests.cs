@@ -92,6 +92,21 @@ public sealed class AcrCommonTests
     }
 
     [Fact]
+    public void DamageDashRangeGuardHonorsHostLimit()
+    {
+        var unlimited = default(CombatFrame);
+        Assert.True(DamageDashRangeGuard.Allows(unlimited, 20f));
+
+        var limited = unlimited with { DamageDashMaxRangeYalms = 3f };
+        Assert.True(DamageDashRangeGuard.Allows(limited, 2.5f));
+        Assert.False(DamageDashRangeGuard.Allows(limited, 3.1f));
+        Assert.True(DamageDashRangeGuard.Allows(limited, null));
+
+        var zero = unlimited with { DamageDashMaxRangeYalms = 0f };
+        Assert.True(DamageDashRangeGuard.Allows(zero, 20f));
+    }
+
+    [Fact]
     public void TargetQueryFallsBackToNativeAcceptedFriendlyTarget()
     {
         var friendlyTarget = HostileEntity(TargetId, new(0, 0, 5)) with
