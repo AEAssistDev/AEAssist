@@ -6,6 +6,7 @@ using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Jobs;
+using AEAssist4.Jobs.BlackMage;
 using AEAssist4.Jobs.Dancer;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
@@ -732,6 +733,65 @@ public sealed class SimulatedCombatWorldFidelityTests
         Assert.True(blm.TryWriteCustomGaugeField(1, 0)); // 无属性
         blm.Advance(6_000);
         Assert.Equal(4_400u, blm.Player.CurrentMp);
+    }
+
+    [Theory]
+    [InlineData(10_000u, 3, 3_333u)]
+    [InlineData(2_500u, 1, 833u)]
+    [InlineData(2_400u, 2, 800u)]
+    [InlineData(2_399u, 3, 799u)]
+    [InlineData(800u, 3, 266u)]
+    [InlineData(2_500u, 0, 0u)]
+    public void BlackMageFlareConsumesHeartsAndScalesWithAvailableMp(uint mp, byte hearts, uint remaining)
+    {
+        var world = BlackMageInFire(mp, hearts);
+        var flare = BlackMageActions.Flare.CanonicalId;
+        Assert.True(world.TryUseAction(flare, NativeActionKind.Action, ResolvedActionTarget.ForObjectId(TargetId)).Succeeded);
+        world.Advance(3_000);
+
+        Assert.Equal(remaining, world.Player.CurrentMp);
+        Assert.True(world.TryReadGauge(out var gauge));
+        Assert.True(gauge.BlackMage is { UmbralHearts: 0, AstralSoulStacks: 3 });
+        Assert.Equal(remaining >= BlackMageJobFacts.FlareMinMp, world.IsReady(flare));
+    }
+
+    [Fact]
+    public void BlackMageFreezeInOneStackOfIceFundsTwoFlaresAndFlareStar()
+    {
+        var world = BlackMageInFire(0, 0);
+
+        void Use(ActionCatalogEntry spell, ulong target = TargetId)
+        {
+            Assert.True(world.TryUseAction(spell.CanonicalId, NativeActionKind.Action,
+                ResolvedActionTarget.ForObjectId(target)).Succeeded);
+            world.Advance(3_000);
+        }
+
+        Use(BlackMageActions.Transpose, PlayerId);
+        Use(BlackMageActions.Freeze);
+        Assert.Equal(2_500u, world.Player.CurrentMp);
+        Use(BlackMageActions.Transpose, PlayerId);
+        Use(BlackMageActions.Flare);
+        Assert.Equal(833u, world.Player.CurrentMp);
+        Use(BlackMageActions.Flare);
+        Assert.Equal(0u, world.Player.CurrentMp);
+        Assert.True(world.TryReadGauge(out var gauge));
+        Assert.True(gauge.BlackMage is { AstralSoulStacks: 6 });
+        Use(BlackMageActions.FlareStar);
+    }
+
+    private static SimulatedCombatWorld BlackMageInFire(uint mp, byte hearts)
+    {
+        var world = new SimulatedCombatWorld();
+        world.SetPlayer(SimulatedPlayer.Default with { Job = JobId.BlackMage, Level = 100, CurrentMp = mp });
+        world.DeclareRange(JobCatalog.For(JobId.BlackMage)!.World.ActionsForLevel(100));
+        world.SetEntities([HostileEntity(TargetId, new Vector3(0, 0, 4))]);
+        world.SetCurrentTarget(TargetId);
+        world.SetGauge(new JobGaugePayload(JobGaugeKind.BlackMage, 1, null)
+        {
+            BlackMage = new BlackMageGauge { AstralFireStacks = 3, UmbralHearts = hearts, InAstralFire = true, IsEnochianActive = true }
+        });
+        return world;
     }
 
     private sealed class FidelityRotation(ActionCatalog catalog, Func<ICombatFrame, ResolverResult> resolve) : IRotationCallbackHost
