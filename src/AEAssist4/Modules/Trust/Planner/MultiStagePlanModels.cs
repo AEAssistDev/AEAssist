@@ -658,6 +658,65 @@ public sealed class MultiStagePlanProblem
         ForbiddenArcCount = 0;
     }
 
+    /// <summary>从另一多阶段问题容器原地深拷贝全部字段与数组（0 B 堆分配）。</summary>
+    public void CopyFrom(MultiStagePlanProblem source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+
+        Epoch = source.Epoch;
+        Generation = source.Generation;
+        InputSampledAtMs = source.InputSampledAtMs;
+        NowSec = source.NowSec;
+        SolveOriginTimeSec = source.SolveOriginTimeSec;
+        StartPositionXZ = source.StartPositionXZ;
+        StartVelocityXZ = source.StartVelocityXZ;
+        StartFacingRad = source.StartFacingRad;
+        NormalMoveSpeedYalmsPerSec = source.NormalMoveSpeedYalmsPerSec;
+        SprintMoveSpeedYalmsPerSec = source.SprintMoveSpeedYalmsPerSec;
+        IsCasting = source.IsCasting;
+        RemainingCastSec = source.RemainingCastSec;
+        SlidecastWindowActive = source.SlidecastWindowActive;
+        GcdRemainingSec = source.GcdRemainingSec;
+        AnimationLockRemainingSec = source.AnimationLockRemainingSec;
+        SprintCooldownRemainingSec = source.SprintCooldownRemainingSec;
+        SprintBuffRemainingSec = source.SprintBuffRemainingSec;
+        SprintDurationSec = source.SprintDurationSec;
+        SprintReservedByTimeline = source.SprintReservedByTimeline;
+        NextMandatorySprintInSec = source.NextMandatorySprintInSec;
+        IsDegradePlanRequired = source.IsDegradePlanRequired;
+        HasObservedAntiKnockbackImmunity = source.HasObservedAntiKnockbackImmunity;
+        AntiKnockbackImmunityRemainingSec = source.AntiKnockbackImmunityRemainingSec;
+        IsColdStartFrame = source.IsColdStartFrame;
+        ColdStartSolveMs = source.ColdStartSolveMs;
+        Arena = source.Arena;
+        LatencyBudget = source.LatencyBudget;
+        SolverConfig = source.SolverConfig;
+        DefaultGoal = source.DefaultGoal;
+        GlobalStillnessWindow = source.GlobalStillnessWindow;
+        ActionEffectConfirmedHazardMask = source.ActionEffectConfirmedHazardMask;
+        DeterministicWorkBudgetNodes = source.DeterministicWorkBudgetNodes;
+
+        StageCount = Math.Clamp(source.StageCount, 0, MaxStages);
+        if (StageCount > 0)
+            Array.Copy(source.Stages, Stages, StageCount);
+
+        HazardCount = Math.Clamp(source.HazardCount, 0, MaxHazards);
+        if (HazardCount > 0)
+            Array.Copy(source.Hazards, Hazards, HazardCount);
+
+        TetherCount = Math.Clamp(source.TetherCount, 0, MaxTethers);
+        if (TetherCount > 0)
+            Array.Copy(source.Tethers, Tethers, TetherCount);
+
+        MobilitySkillCount = Math.Clamp(source.MobilitySkillCount, 0, MaxMobilitySkills);
+        if (MobilitySkillCount > 0)
+            Array.Copy(source.MobilitySkills, MobilitySkills, MobilitySkillCount);
+
+        ForbiddenArcCount = Math.Clamp(source.ForbiddenArcCount, 0, MaxForbiddenArcs);
+        if (ForbiddenArcCount > 0)
+            Array.Copy(source.ForbiddenArcs, ForbiddenArcs, ForbiddenArcCount);
+    }
+
     /// <summary>
     /// 由常规单阶段 <see cref="TacticalInputSlot"/> 原地构造等价单阶段问题规约（0 B 堆分配）。
     /// 当无多阶段运动会剧本时，保障后台求解管线无缝覆盖单阶段与多波穿尾场景。

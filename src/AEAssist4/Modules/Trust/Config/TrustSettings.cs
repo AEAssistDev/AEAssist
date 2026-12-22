@@ -331,8 +331,35 @@ public sealed class CoopSettings
 [Serializable]
 public sealed class TrustSettings
 {
+    /// <summary>内置攻略流派标识：Game8。</summary>
+    public const string StrategyProfileGame8 = "Game8";
+
+    /// <summary>内置攻略流派标识：莫古力（Moogle）。</summary>
+    public const string StrategyProfileMoogle = "Moogle";
+
+    /// <summary>内置攻略流派标识：野队一套（WildUnified）。</summary>
+    public const string StrategyProfileWildUnified = "WildUnified";
+
+    /// <summary>内置攻略流派标识：欧美服（NaPf）。</summary>
+    public const string StrategyProfileNaPf = "NaPf";
+
     /// <summary>是否启用 Trust 自动导航与避险模块。</summary>
     public bool Enabled { get; set; }
+
+    /// <summary>是否启用 v2 双轨异步高精度战术求解器（默认开启；关闭时回退同步混合求解器）。</summary>
+    public bool AsyncSolverEnabled { get; set; } = true;
+
+    /// <summary>网络往返冗余上限（毫秒，默认 150ms，归一化时硬钳制在 [0, 150] 区间）。</summary>
+    public float NetworkLatencyCapMs { get; set; } = LatencyBudgetModel.DefaultNetworkRttMs;
+
+    /// <summary>当前激活的绝本/高难攻略流派标识（默认 Game8，支持 Game8 / Moogle / WildUnified / NaPf）。</summary>
+    public string ActiveStrategyProfileId { get; set; } = StrategyProfileGame8;
+
+    /// <summary>是否允许 Trust 避险与运动会规划器按 PONR 自动预约冲刺（默认开启）。</summary>
+    public bool AutoSprintEnabled { get; set; } = true;
+
+    /// <summary>是否启用时间轴 63s 跨阶段冲刺预留硬锁（默认开启，防止非致命走位挥霍冲刺）。</summary>
+    public bool SprintReservationEnabled { get; set; } = true;
 
     /// <summary>当前激活的刷本方案 ID。</summary>
     public string ActiveRunPlanId { get; set; } = DutyRunPlan.DefaultPlanId;
@@ -374,8 +401,71 @@ public sealed class TrustSettings
         Coop ??= new CoopSettings();
         Coop.Normalize();
 
+        NetworkLatencyCapMs = float.IsFinite(NetworkLatencyCapMs)
+            ? Math.Clamp(NetworkLatencyCapMs, 0f, LatencyBudgetModel.MaxNetworkRttMs)
+            : LatencyBudgetModel.DefaultNetworkRttMs;
+        ActiveStrategyProfileId = NormalizeStrategyProfileId(ActiveStrategyProfileId);
+
         CustomManifestDirectory ??= string.Empty;
         return this;
+    }
+
+    /// <summary>将流派标识规范化为内置标准名称（兼容 <c>wild-unified</c>/<c>na-pf</c> 等小写别名；空串回落 Game8）。</summary>
+    public static string NormalizeStrategyProfileId(string? profileId)
+    {
+        if (string.IsNullOrWhiteSpace(profileId))
+            return StrategyProfileGame8;
+
+        var trimmed = profileId.Trim();
+        return TryParseBuiltInPreset(trimmed, out var preset)
+            ? preset switch
+            {
+                StrategyPresetKind.Moogle => StrategyProfileMoogle,
+                StrategyPresetKind.WildUnified => StrategyProfileWildUnified,
+                StrategyPresetKind.NaPf => StrategyProfileNaPf,
+                _ => StrategyProfileGame8
+            }
+            : trimmed;
+    }
+
+    /// <summary>尝试将流派标识解析为 4 套内置预设枚举之一（兼容 DisplayCode 与 ProfileId 两种写法）。</summary>
+    public static bool TryParseBuiltInPreset(string? profileId, out StrategyPresetKind preset)
+    {
+        if (string.IsNullOrWhiteSpace(profileId))
+        {
+            preset = StrategyPresetKind.Game8;
+            return false;
+        }
+
+        var trimmed = profileId.Trim();
+        if (string.Equals(trimmed, StrategyProfileGame8, StringComparison.OrdinalIgnoreCase))
+        {
+            preset = StrategyPresetKind.Game8;
+            return true;
+        }
+
+        if (string.Equals(trimmed, StrategyProfileMoogle, StringComparison.OrdinalIgnoreCase))
+        {
+            preset = StrategyPresetKind.Moogle;
+            return true;
+        }
+
+        if (string.Equals(trimmed, StrategyProfileWildUnified, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "wild-unified", StringComparison.OrdinalIgnoreCase))
+        {
+            preset = StrategyPresetKind.WildUnified;
+            return true;
+        }
+
+        if (string.Equals(trimmed, StrategyProfileNaPf, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "na-pf", StringComparison.OrdinalIgnoreCase))
+        {
+            preset = StrategyPresetKind.NaPf;
+            return true;
+        }
+
+        preset = StrategyPresetKind.Custom;
+        return false;
     }
 
     /// <summary>获取当前激活的刷本方案（必要时自动归一化并返回首项）。</summary>

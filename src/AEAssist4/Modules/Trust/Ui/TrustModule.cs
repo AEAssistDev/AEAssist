@@ -29,6 +29,7 @@ internal sealed class TrustModule : IModule
     private readonly DungeonFlowEngine _flowEngine;
     private readonly MovementArbiter _movementArbiter;
     private readonly LegacyTrustConfigMigrator _legacyMigrator;
+    private readonly StrategyProfileCatalog _strategyCatalog;
 
     private readonly string[] _tabLabels = new string[4];
     private readonly Action _drawRunControl;
@@ -45,6 +46,7 @@ internal sealed class TrustModule : IModule
     private readonly Action _drawRepairModeOptions;
     private readonly Action _drawLootRuleOptions;
     private readonly Action _drawRadarOrientationOptions;
+    private readonly Action _drawStrategyProfileOptions;
 
     private readonly Card _runControlCard;
     private readonly Card _runPrepCard;
@@ -76,7 +78,8 @@ internal sealed class TrustModule : IModule
         DutyCycleOrchestrator dutyCycle,
         DungeonFlowEngine flowEngine,
         MovementArbiter movementArbiter,
-        LegacyTrustConfigMigrator legacyMigrator)
+        LegacyTrustConfigMigrator legacyMigrator,
+        StrategyProfileCatalog strategyCatalog)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -87,6 +90,7 @@ internal sealed class TrustModule : IModule
         _flowEngine = flowEngine;
         _movementArbiter = movementArbiter;
         _legacyMigrator = legacyMigrator;
+        _strategyCatalog = strategyCatalog;
 
         _customDirInput = _configuration.Trust.CustomManifestDirectory;
         _cachedManifests = _catalog.GetAllManifests();
@@ -105,6 +109,7 @@ internal sealed class TrustModule : IModule
         _drawRepairModeOptions = DrawRepairModeOptions;
         _drawLootRuleOptions = DrawLootRuleOptions;
         _drawRadarOrientationOptions = DrawRadarOrientationOptions;
+        _drawStrategyProfileOptions = DrawStrategyProfileOptions;
 
         _runControlCard = new Card { Id = "trust-run-control", ContentsAction = _drawRunControl };
         _runPrepCard = new Card { Id = "trust-run-prep", ContentsAction = _drawRunPrep };
@@ -586,13 +591,73 @@ internal sealed class TrustModule : IModule
         MetricGrid.MetricRow(
             App.Loc("trust.metric_flow_state"), // 流程状态
             string.Create(CultureInfo.InvariantCulture, $"{_dutyCycle.State} / {_flowEngine.State}"));
+
+        // v2 异步求解、延迟预算与冲刺遥测摘要。
+        DrawV2TelemetryMetrics();
     }
 
     private void DrawSolverParamsContent()
     {
-        var coop = _configuration.Trust.Coop;
+        var trust = _configuration.Trust;
+        var coop = trust.Coop;
+        var accent = UiColors.Accent();
 
         UiText.Label(App.Loc("trust.solver_params_card")); // 安全裕度与高难 SRD 阈值
+        UiLayout.Divider();
+
+        if (IslandSwitch.Draw("##trust-async-solver-switch", App.Loc("trust.async_solver_enabled"), trust.AsyncSolverEnabled, accent)) // 启用异步高精度求解
+        {
+            trust.AsyncSolverEnabled = !trust.AsyncSolverEnabled;
+            _coordinator.InvalidateAsyncEpoch();
+            _changed = true;
+        }
+        UiTooltip.ForLast(App.Loc("trust.async_solver_enabled_hint")); // 在独立后台线程求解多阶段路径，主线程仅运行亚毫秒实时护栏。
+        UiLayout.SameLine();
+        UiText.Label(App.Loc("trust.async_solver_enabled")); // 启用异步高精度求解
+
+        using (UiLayout.WithItemWidth(ControlWidth))
+        {
+            UiSelect.Combo(
+                $"{App.Loc("trust.strategy_profile")}##trust-strategy-profile", // 攻略流派
+                LocalizeStrategyProfile(trust.ActiveStrategyProfileId),
+                _drawStrategyProfileOptions);
+        }
+        UiTooltip.ForLast(App.Loc("trust.strategy_profile_hint")); // 切换 8 人优先级、旋转方向与换位规则，无需改动代码。
+
+        var latencyCap = trust.NetworkLatencyCapMs;
+        using (UiLayout.WithItemWidth(ControlWidth))
+        {
+            if (UiInput.SliderFloat(
+                $"{App.Loc("trust.network_latency_cap_ms")}##trust-latency-cap", // 网络延迟冗余上限
+                ref latencyCap,
+                0f,
+                LatencyBudgetModel.MaxNetworkRttMs,
+                "%.0f ms"))
+            {
+                trust.NetworkLatencyCapMs = Math.Clamp(latencyCap, 0f, LatencyBudgetModel.MaxNetworkRttMs);
+                _changed = true;
+            }
+        }
+        UiTooltip.ForLast(App.Loc("trust.network_latency_cap_ms_hint")); // 网络往返预算硬封顶 150ms，用于紧致控制出圈与穿尾判定。
+
+        if (IslandSwitch.Draw("##trust-auto-sprint-switch", App.Loc("trust.auto_sprint_enabled"), trust.AutoSprintEnabled, accent)) // 启用自动冲刺预约
+        {
+            trust.AutoSprintEnabled = !trust.AutoSprintEnabled;
+            _changed = true;
+        }
+        UiTooltip.ForLast(App.Loc("trust.auto_sprint_enabled_hint")); // 仅在需要冲刺或安全收益高时以非阻塞方式预约冲刺，不卡断减伤与 GCD。
+        UiLayout.SameLine();
+        UiText.Label(App.Loc("trust.auto_sprint_enabled")); // 启用自动冲刺预约
+
+        if (IslandSwitch.Draw("##trust-sprint-reservation-switch", App.Loc("trust.sprint_reservation_enabled"), trust.SprintReservationEnabled, accent)) // 启用 63s 时间轴冲刺预留
+        {
+            trust.SprintReservationEnabled = !trust.SprintReservationEnabled;
+            _changed = true;
+        }
+        UiTooltip.ForLast(App.Loc("trust.sprint_reservation_enabled_hint")); // 未来 63 秒内存在必用冲刺机制时自动保留冷却，仅必死逃生可破锁。
+        UiLayout.SameLine();
+        UiText.Label(App.Loc("trust.sprint_reservation_enabled")); // 启用 63s 时间轴冲刺预留
+
         UiLayout.Divider();
 
         var forceHuman = coop.ForceHumanPartyMode;
@@ -738,6 +803,10 @@ internal sealed class TrustModule : IModule
             radar.ShowAllyIntentVectors = showAllies;
             _changed = true;
         }
+
+        UiLayout.Divider();
+        UiText.Label(App.Loc("trust.radar_telemetry_section")); // 实时引擎遥测
+        DrawV2TelemetryMetrics();
     }
 
     private void DrawRadar3DContent()
@@ -810,6 +879,77 @@ internal sealed class TrustModule : IModule
             _changed = true;
         }
     }
+
+    private void DrawStrategyProfileOptions()
+    {
+        var trust = _configuration.Trust;
+        DrawStrategyProfileOption(TrustSettings.StrategyProfileGame8, StrategyPresetKind.Game8, trust);
+        DrawStrategyProfileOption(TrustSettings.StrategyProfileMoogle, StrategyPresetKind.Moogle, trust);
+        DrawStrategyProfileOption(TrustSettings.StrategyProfileWildUnified, StrategyPresetKind.WildUnified, trust);
+        DrawStrategyProfileOption(TrustSettings.StrategyProfileNaPf, StrategyPresetKind.NaPf, trust);
+    }
+
+    private void DrawStrategyProfileOption(string profileId, StrategyPresetKind preset, TrustSettings trust)
+    {
+        var selected = string.Equals(trust.ActiveStrategyProfileId, profileId, StringComparison.OrdinalIgnoreCase);
+        if (UiSelect.Selectable(LocalizeStrategyProfile(profileId), selected))
+        {
+            trust.ActiveStrategyProfileId = profileId;
+            _strategyCatalog.SelectPreset(preset);
+            _coordinator.InvalidateAsyncEpoch();
+            _changed = true;
+        }
+    }
+
+    private void DrawV2TelemetryMetrics()
+    {
+        var asyncMs = _coordinator.LastAsyncComputeMicroseconds * 0.001f;
+        var guardActive = _coordinator.LastGuardDecision.GuardFallbackActive;
+        var lagMs = _coordinator.LastSnapshotStalenessMs;
+        var capMs = (int)MathF.Round(LatencyBudgetModel.MaxNetworkRttMs);
+
+        MetricGrid.MetricRow(
+            App.Loc("trust.metric_async_compute"), // 后台求解耗时
+            string.Create(CultureInfo.InvariantCulture, $"{asyncMs:0.0} ms (#{_coordinator.LastCommittedGeneration})"));
+
+        var lagText = guardActive
+            ? string.Create(CultureInfo.InvariantCulture, $"{lagMs} / {capMs} ms [{App.Loc(TrustRadarLocKeys.GuardActive)}]")
+            : string.Create(CultureInfo.InvariantCulture, $"{lagMs} / {capMs} ms");
+        MetricGrid.MetricRow(
+            App.Loc("trust.metric_latency_lag"), // 延迟与护栏状态
+            lagText,
+            highlight: guardActive || lagMs > 130);
+
+        MetricGrid.MetricRow(
+            App.Loc("trust.metric_sprint_state"), // 冲刺状态
+            FormatSprintState());
+
+        MetricGrid.MetricRow(
+            App.Loc("trust.metric_strategy_profile"), // 当前攻略流派
+            LocalizeStrategyProfile(_configuration.Trust.ActiveStrategyProfileId));
+    }
+
+    private string FormatSprintState()
+    {
+        if (_coordinator.LastSprintBuffRemainingSec > 0.05f)
+            return App.Loc(TrustRadarLocKeys.SprintActive); // 激活
+        if (_coordinator.LastSprintReservation.IsReservedForUpcomingMechanic)
+            return App.Loc(TrustRadarLocKeys.SprintReserved); // 预留(63s)
+        if (_coordinator.LastSprintCooldownSec <= 0.05f)
+            return App.Loc(TrustRadarLocKeys.SprintReady); // 就绪
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{App.Loc(TrustRadarLocKeys.SprintCooldown)} {(int)MathF.Ceiling(_coordinator.LastSprintCooldownSec)}s");
+    }
+
+    private static string LocalizeStrategyProfile(string? profileId) =>
+        TrustSettings.NormalizeStrategyProfileId(profileId) switch
+        {
+            TrustSettings.StrategyProfileMoogle => App.Loc("trust.strategy_moogle"), // 莫古力
+            TrustSettings.StrategyProfileWildUnified => App.Loc("trust.strategy_wild_unified"), // 野队一套
+            TrustSettings.StrategyProfileNaPf => App.Loc("trust.strategy_na_pf"), // 欧美服 PF
+            _ => App.Loc("trust.strategy_game8") // Game8
+        };
 
     private void DrawEnumSelectable<TEnum>(TEnum option, TEnum current, string label, Action<TEnum> apply)
         where TEnum : struct, Enum

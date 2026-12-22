@@ -69,6 +69,7 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _objectTable = objectTable ?? throw new ArgumentNullException(nameof(objectTable));
         _combatRoutine = combatRoutine;
+        _coordinator.BindCombatRoutineService(combatRoutine);
     }
 
     /// <inheritdoc />
@@ -216,9 +217,37 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
         var macroRequest = _lastCycleOutput.MacroMovement;
         _lastArbiterDecision = _movementArbiter.Update(playerPos, in microRequest, in macroRequest, nowSec);
 
-        // 9. 消费求解器发出的逃生冲刺建议。
-        if (_coordinator.ConsumeSprintRequest())
+        // 9. 消费 v2 非阻塞冲刺预约：暂停态或无活动循环态经 TryExecutePausedSprintDirect 安全直通（严守热病/冻结硬闸），
+        //    活跃循环态走 RequestSprintScheduled 非阻塞预约。
+        if (_coordinator.ConsumeScheduledSprintRequest(
+                out var sprintReq,
+                out var actionsSuppressed,
+                out var imminentSpecialBlocksAction,
+                out var isCombatPausedOrStopped))
+        {
+            if (_combatRoutine is not null)
+            {
+                if (isCombatPausedOrStopped || _combatRoutine.IsPaused || _combatRoutine.IsStopped)
+                {
+                    _combatRoutine.TryExecutePausedSprintDirect(in sprintReq, actionsSuppressed, imminentSpecialBlocksAction);
+                }
+                else if (_combatRoutine.TryExecutePausedSprintDirect(in sprintReq, actionsSuppressed, imminentSpecialBlocksAction))
+                {
+                    // 无活动 ACR 循环时直通已成功释放冲刺，清理同帧可能挂起的预约。
+                    _combatRoutine.CancelScheduledSprint(sprintReq.Source);
+                }
+                else
+                {
+                    _combatRoutine.RequestSprintScheduled(in sprintReq);
+                }
+            }
+
+            _ = _coordinator.ConsumeSprintRequest();
+        }
+        else if (_coordinator.ConsumeSprintRequest())
+        {
             _combatRoutine?.RequestSprint("trust-avoidance");
+        }
     }
 
     /// <inheritdoc />
@@ -235,6 +264,8 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
         _dutyCycle.Stop();
         _flowEngine.Stop();
         _movementArbiter.Reset();
+        _combatRoutine?.CancelScheduledSprint("trust-v2-planner");
+        _coordinator.InvalidateAsyncEpoch();
         var unbounded = ArenaBounds.CreateUnbounded();
         _coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
         _lastCycleOutput = default;

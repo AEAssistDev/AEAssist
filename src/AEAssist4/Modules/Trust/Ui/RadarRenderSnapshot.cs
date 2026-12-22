@@ -154,6 +154,89 @@ public readonly struct RadarHazardEntry
 }
 
 /// <summary>
+/// 2D 战术雷达耦合连线距离带健康状态（用于红/绿/琥珀三态着色与形态区分）。
+/// </summary>
+public enum RadarTetherBandStatus : byte
+{
+    /// <summary>当前距离位于 <c>[d_min, d_max]</c> 安全区间内（绿色）。</summary>
+    Normal = 0,
+
+    /// <summary>当前距离临近安全带边界（琥珀色预警）。</summary>
+    Warning = 1,
+
+    /// <summary>当前距离超出 <c>[d_min, d_max]</c> 违规（红色高危）。</summary>
+    Violated = 2
+}
+
+/// <summary>
+/// 2D 战术雷达单条动态耦合连线与距离带快照（值类型，预分配 16 槽，零堆分配）。
+/// </summary>
+public readonly struct RadarTetherLink
+{
+    /// <summary>连线起点世界坐标（X, Z）。</summary>
+    public Vector2 SourceXZ { get; init; }
+
+    /// <summary>连线终点世界坐标（X, Z）。</summary>
+    public Vector2 TargetXZ { get; init; }
+
+    /// <summary>两端当前水平距离（yalms）。</summary>
+    public float CurrentDist { get; init; }
+
+    /// <summary>允许最小距离下界 <c>d_min</c>（yalms）。</summary>
+    public float MinDist { get; init; }
+
+    /// <summary>允许最大距离上界 <c>d_max</c>（yalms；无上限时为 <see cref="float.PositiveInfinity"/>）。</summary>
+    public float MaxDist { get; init; }
+
+    /// <summary>距离带安全状态（绿/琥珀/红）。</summary>
+    public RadarTetherBandStatus BandStatus { get; init; }
+
+    /// <summary>根据当前距离与区间 <c>[minDist, maxDist]</c> 推导距离带状态（含 1.0y 边界预警带）。</summary>
+    public static RadarTetherBandStatus ClassifyBandStatus(float currentDist, float minDist, float maxDist, float warnMarginYalms = 1.0f)
+    {
+        var hasMin = float.IsFinite(minDist) && minDist > 0f;
+        var hasMax = float.IsFinite(maxDist) && maxDist > 0f;
+        if ((hasMin && currentDist < minDist) || (hasMax && currentDist > maxDist))
+            return RadarTetherBandStatus.Violated;
+
+        if ((hasMin && currentDist < minDist + warnMarginYalms) || (hasMax && currentDist > maxDist - warnMarginYalms))
+            return RadarTetherBandStatus.Warning;
+
+        return RadarTetherBandStatus.Normal;
+    }
+}
+
+/// <summary>
+/// 2D 战术雷达多阶段运动会路径编号航点快照（值类型，预分配 16 槽，零堆分配）。
+/// </summary>
+public readonly struct RadarStageWaypoint
+{
+    /// <summary>阶段目标点世界坐标（X, Z）。</summary>
+    public Vector2 Position { get; init; }
+
+    /// <summary>阶段序号（0 基，显示时编号为 <c>StageIndex + 1</c>）。</summary>
+    public byte StageIndex { get; init; }
+
+    /// <summary>预计抵达时刻（秒）。</summary>
+    public float ArriveAtSec { get; init; }
+
+    /// <summary>在锚点驻留等待时长（秒）。</summary>
+    public float DwellSec { get; init; }
+
+    /// <summary>阶段动作标记位。</summary>
+    public byte ActionFlags { get; init; }
+
+    /// <summary>该航点是否为 <c>Return</c> 回返锚点。</summary>
+    public bool IsReturnAnchor { get; init; }
+
+    /// <summary>该阶段是否存在朝向锁定要求。</summary>
+    public bool HasFacingLock { get; init; }
+
+    /// <summary>阶段锁定朝向弧度。</summary>
+    public float LockedFacingRad { get; init; }
+}
+
+/// <summary>
 /// 2D 战术雷达队友实体值快照（固定字段，零堆分配）。
 /// </summary>
 public readonly struct RadarAllyEntry
@@ -181,6 +264,15 @@ public readonly struct RadarAllyEntry
 
     /// <summary>是否处于死亡/眩晕/冰冻等失能状态。</summary>
     public bool IsIncapacitated { get; init; }
+
+    /// <summary>Layer 2 组合求解器分配的 8 人职能槽位。</summary>
+    public PartyPosition AssignedSlot { get; init; }
+
+    /// <summary>是否已分配有效归位锚点（用于在 Channel 2 绘制归位虚线）。</summary>
+    public bool HasAssignedAnchor { get; init; }
+
+    /// <summary>Layer 2 分配的归位锚点世界坐标（X, Z）。</summary>
+    public Vector2 AssignedAnchorXZ { get; init; }
 
     /// <summary>
     /// 计算队友的 5 级显示优先级（0=当前机制引导者、1=读条法系/治疗锚点、2=近战/坦克、3=其余正常队友、4=失能队友）。
@@ -260,6 +352,30 @@ public readonly struct RadarPlanSnapshot
 
     /// <summary>距离必须开始移动的剩余宽裕秒数。</summary>
     public float TimeUntilMandatoryMoveSec { get; init; }
+
+    /// <summary>轨迹是否包含冲刺推荐触发点。</summary>
+    public bool HasSprintTrigger { get; init; }
+
+    /// <summary>冲刺推荐触发点世界坐标（X, Z）。</summary>
+    public Vector2 SprintTriggerPoint { get; init; }
+
+    /// <summary>距离冲刺推荐触发时刻的剩余秒数。</summary>
+    public float SprintTriggerInSec { get; init; }
+
+    /// <summary>冲刺冷却当前是否被时间轴 63s 硬性机制预留封锁。</summary>
+    public bool SprintReservedByTimeline { get; init; }
+
+    /// <summary>冲刺剩余冷却时长（秒；≤0 表示就绪）。</summary>
+    public float SprintCooldownSec { get; init; }
+
+    /// <summary>冲刺 Buff（StatusId=50）剩余持续时长（秒；&gt;0 表示激活中）。</summary>
+    public float SprintBuffRemainingSec { get; init; }
+
+    /// <summary>是否存在活跃的 <c>Return</c> 回返锚点。</summary>
+    public bool HasReturnAnchor { get; init; }
+
+    /// <summary>活跃 <c>Return</c> 回返锚点世界坐标（X, Z）。</summary>
+    public Vector2 ReturnAnchorPoint { get; init; }
 }
 
 /// <summary>
@@ -270,7 +386,7 @@ public readonly struct RadarSolveStats
     /// <summary>本次求解最终命中层级（L0/L1/L2/Unavoidable）。</summary>
     public SolveTier Tier { get; init; }
 
-    /// <summary>本次求解耗时（微秒）。</summary>
+    /// <summary>本次主线程求解或实时护栏耗时（微秒）。</summary>
     public long ElapsedMicroseconds { get; init; }
 
     /// <summary>当前小队协同模式（亲信 NPC / 真人高难小队）。</summary>
@@ -284,6 +400,24 @@ public readonly struct RadarSolveStats
 
     /// <summary>L2 窄缝重搜次数。</summary>
     public int NarrowGapRetries { get; init; }
+
+    /// <summary>v2 后台异步求解器是否处于启用态。</summary>
+    public bool AsyncSolverActive { get; init; }
+
+    /// <summary>最近一次后台高精度求解耗时（微秒）。</summary>
+    public long AsyncComputeMicroseconds { get; init; }
+
+    /// <summary>当前已承诺方案的输入快照陈旧度（毫秒）。</summary>
+    public long SnapshotStalenessMs { get; init; }
+
+    /// <summary>当前生效网络延迟预算（毫秒，硬钳制 ≤ 150ms）。</summary>
+    public float EffectiveLatencyMs { get; init; }
+
+    /// <summary>当前生效承诺轨迹的代际序号。</summary>
+    public long CommittedGeneration { get; init; }
+
+    /// <summary>主线程同步实时护栏是否正在执行 L0 Reflex 兜底接管。</summary>
+    public bool GuardFallbackActive { get; init; }
 }
 
 /// <summary>
@@ -302,6 +436,12 @@ public sealed class RadarRenderSnapshot
     /// <summary>小队队友实体最大条数（覆盖 8 人高难小队）。</summary>
     public const int MaxAllies = 8;
 
+    /// <summary>动态耦合连线最大预分配条数。</summary>
+    public const int MaxTetherLinks = 16;
+
+    /// <summary>多阶段路径编号航点最大预分配条数。</summary>
+    public const int MaxStageWaypoints = 16;
+
     /// <summary>走廊滚动可行走位图边长格数。</summary>
     public const int CorridorGridSide = RollingWalkablePatch.GridSide;
 
@@ -312,6 +452,8 @@ public sealed class RadarRenderSnapshot
     private readonly RadarHazardEntry[] _hazards = new RadarHazardEntry[MaxHazards];
     private readonly Vector2[] _pathPoints = new Vector2[MaxPathPoints];
     private readonly RadarAllyEntry[] _allies = new RadarAllyEntry[MaxAllies];
+    private readonly RadarTetherLink[] _tetherLinks = new RadarTetherLink[MaxTetherLinks];
+    private readonly RadarStageWaypoint[] _stageWaypoints = new RadarStageWaypoint[MaxStageWaypoints];
 
     /// <summary>该快照对应的单调时间戳（毫秒）。</summary>
     public long FrameTimestampMs { get; private set; }
@@ -355,6 +497,18 @@ public sealed class RadarRenderSnapshot
     /// <summary>当前小队队友实体只读切片。</summary>
     public ReadOnlySpan<RadarAllyEntry> Allies => _allies.AsSpan(0, AllyCount);
 
+    /// <summary>当前动态耦合连线数量（不超过 <see cref="MaxTetherLinks"/>）。</summary>
+    public int TetherLinkCount { get; private set; }
+
+    /// <summary>当前动态耦合连线只读切片。</summary>
+    public ReadOnlySpan<RadarTetherLink> TetherLinks => _tetherLinks.AsSpan(0, TetherLinkCount);
+
+    /// <summary>当前多阶段路径编号航点数量（不超过 <see cref="MaxStageWaypoints"/>）。</summary>
+    public int StageWaypointCount { get; private set; }
+
+    /// <summary>当前多阶段路径编号航点只读切片。</summary>
+    public ReadOnlySpan<RadarStageWaypoint> StageWaypoints => _stageWaypoints.AsSpan(0, StageWaypointCount);
+
     /// <summary>当前主目标 Boss 实体快照。</summary>
     public RadarBossEntry Boss { get; private set; }
 
@@ -389,6 +543,8 @@ public sealed class RadarRenderSnapshot
         HazardCount = 0;
         PathPointCount = 0;
         AllyCount = 0;
+        TetherLinkCount = 0;
+        StageWaypointCount = 0;
         Boss = default;
         SelfPosition = Vector2.Zero;
         SelfPositionY = 0f;
@@ -584,16 +740,18 @@ public sealed class RadarRenderSnapshot
         return true;
     }
 
-    /// <summary>从协同层小队快照与机制三态输出零分配批量填充队友列表，并标记当前活跃机制引导者。</summary>
+    /// <summary>从协同层小队快照、机制三态输出与可选 Layer 2 槽位分配结果零分配批量填充队友列表。</summary>
     public void CopyAllies(
         ReadOnlySpan<AllySnapshot> allies,
-        ReadOnlySpan<CooperativeHazardVisual> coopVisuals = default)
+        ReadOnlySpan<CooperativeHazardVisual> coopVisuals = default,
+        ReadOnlySpan<TacticalSlotAssignment> slotAssignments = default)
     {
         AllyCount = 0;
         for (var i = 0; i < allies.Length && AllyCount < MaxAllies; i++)
         {
             ref readonly var ally = ref allies[i];
             var isOwner = IsEntityMechanicOwner(ally.EntityId, coopVisuals);
+            var hasSlot = TryFindSlotAssignment(ally.EntityId, slotAssignments, out var assignedSlot);
             _allies[AllyCount++] = new RadarAllyEntry
             {
                 EntityId = ally.EntityId,
@@ -603,9 +761,98 @@ public sealed class RadarRenderSnapshot
                 IsNpcBuddy = ally.IsNpcBuddy,
                 IsMechanicOwner = isOwner,
                 IsCasting = ally.IsCasting,
-                IsIncapacitated = (ally.StatusFlags & AllyStatusFlags.Incapacitated) != 0
+                IsIncapacitated = (ally.StatusFlags & AllyStatusFlags.Incapacitated) != 0,
+                AssignedSlot = hasSlot ? assignedSlot.AssignedSlot : PartyPosition.None,
+                HasAssignedAnchor = hasSlot,
+                AssignedAnchorXZ = hasSlot ? assignedSlot.AssignedAnchorXZ : Vector2.Zero
             };
         }
+    }
+
+    /// <summary>向快照追加单条动态耦合连线；达到容量上限 <see cref="MaxTetherLinks"/> 时返回 false。</summary>
+    public bool TryAddTetherLink(in RadarTetherLink link)
+    {
+        if (TetherLinkCount >= MaxTetherLinks)
+            return false;
+
+        _tetherLinks[TetherLinkCount++] = link;
+        return true;
+    }
+
+    /// <summary>零分配批量复制动态耦合连线列表（自动截断至 <see cref="MaxTetherLinks"/>）。</summary>
+    public void CopyTetherLinks(ReadOnlySpan<RadarTetherLink> links)
+    {
+        var count = Math.Min(links.Length, MaxTetherLinks);
+        for (var i = 0; i < count; i++)
+            _tetherLinks[i] = links[i];
+        TetherLinkCount = count;
+    }
+
+    /// <summary>向快照追加单个多阶段路径编号航点；达到容量上限 <see cref="MaxStageWaypoints"/> 时返回 false。</summary>
+    public bool TryAddStageWaypoint(in RadarStageWaypoint waypoint)
+    {
+        if (StageWaypointCount >= MaxStageWaypoints)
+            return false;
+
+        _stageWaypoints[StageWaypointCount++] = waypoint;
+        return true;
+    }
+
+    /// <summary>零分配批量复制多阶段路径编号航点（自动截断至 <see cref="MaxStageWaypoints"/>）。</summary>
+    public void CopyStageWaypoints(ReadOnlySpan<RadarStageWaypoint> waypoints)
+    {
+        var count = Math.Min(waypoints.Length, MaxStageWaypoints);
+        for (var i = 0; i < count; i++)
+            _stageWaypoints[i] = waypoints[i];
+        StageWaypointCount = count;
+    }
+
+    /// <summary>由 <see cref="CommittedTrajectoryPlan"/> 阶段锚点零分配填充多阶段路径编号航点。</summary>
+    public void CopyStageWaypointsFromAnchors(
+        ReadOnlySpan<TacticalStageAnchor> anchors,
+        bool hasReturnAnchor = false,
+        Vector2 returnAnchorXZ = default)
+    {
+        var count = Math.Min(anchors.Length, MaxStageWaypoints);
+        for (var i = 0; i < count; i++)
+        {
+            ref readonly var a = ref anchors[i];
+            var isReturn = hasReturnAnchor && Vector2.DistanceSquared(a.PositionXZ, returnAnchorXZ) <= 0.36f;
+            _stageWaypoints[i] = new RadarStageWaypoint
+            {
+                Position = a.PositionXZ,
+                StageIndex = a.StageIndex,
+                ArriveAtSec = a.ArriveAtSec,
+                DwellSec = a.DwellSec,
+                ActionFlags = a.ActionFlags,
+                IsReturnAnchor = isReturn,
+                HasFacingLock = a.HasFacingLock,
+                LockedFacingRad = a.LockedFacingRad
+            };
+        }
+
+        StageWaypointCount = count;
+    }
+
+    private static bool TryFindSlotAssignment(
+        ulong entityId,
+        ReadOnlySpan<TacticalSlotAssignment> assignments,
+        out TacticalSlotAssignment matched)
+    {
+        if (entityId != 0)
+        {
+            for (var i = 0; i < assignments.Length; i++)
+            {
+                if (assignments[i].EntityId == entityId)
+                {
+                    matched = assignments[i];
+                    return true;
+                }
+            }
+        }
+
+        matched = default;
+        return false;
     }
 
     private static bool TryFindCoopVisual(
@@ -787,4 +1034,19 @@ public static class TrustRadarLocKeys
 
     /// <summary>最终安全落点提示。</summary>
     public const string LegendSafeTarget = "trust.radar.legend.target";
+
+    /// <summary>冲刺状态：就绪。</summary>
+    public const string SprintReady = "trust.radar.sprint.ready";
+
+    /// <summary>冲刺状态：激活中。</summary>
+    public const string SprintActive = "trust.radar.sprint.active";
+
+    /// <summary>冲刺状态：已为 63s 时间轴硬机制预留。</summary>
+    public const string SprintReserved = "trust.radar.sprint.reserved";
+
+    /// <summary>冲刺状态：冷却中。</summary>
+    public const string SprintCooldown = "trust.radar.sprint.cooldown";
+
+    /// <summary>主线程同步护栏接管标识。</summary>
+    public const string GuardActive = "trust.radar.guard.active";
 }

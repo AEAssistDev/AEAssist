@@ -29,16 +29,39 @@ public sealed class TacticalPipelineKernel : ITacticalSolveKernel
     public SprintKinematicPlan LastSprintPlan { get; private set; }
 
     /// <summary>
-    /// <see cref="ITacticalSolveKernel"/> 标准入口：将单阶段 <paramref name="input"/> 原地桥接为
-    /// <see cref="MultiStagePlanProblem"/> 并执行完整 Layer 3 + Layer 4 精确求解（稳态 0 B 堆分配）。
+    /// <see cref="ITacticalSolveKernel"/> 标准入口：
+    /// 当 <paramref name="input"/> 携带 Layer 1/2 桥接完成的多阶段问题时直接启用 8 阶段联合规划，
+    /// 无多阶段剧本时自动退回单阶段精确求解（稳态 0 B 堆分配）。
     /// </summary>
     public void Solve(TacticalInputSlot input, CommittedTrajectoryPlan output, ref SolveCancellationToken cancel)
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
 
-        _scratchProblem.PopulateFromTacticalInput(input);
-        SolveMultiStage(_scratchProblem, output, ref cancel, out _);
+        if (input.HasMultiStageChoreography && input.ChoreographyProblem.StageCount > 0)
+        {
+            // 同步宿主在 CommitSubmit 阶段补写的纪元、代际与前向预测起算坐标，避免覆盖多阶段结构。
+            var problem = input.ChoreographyProblem;
+            problem.Epoch = input.Epoch;
+            problem.Generation = input.Generation;
+            problem.InputSampledAtMs = input.InputSampledAtMs;
+            problem.NowSec = input.NowSec;
+            problem.SolveOriginTimeSec = input.HasExplicitSolveOrigin ? input.SolveOriginTimeSec : input.NowSec;
+            problem.StartPositionXZ = input.HasExplicitSolveOrigin ? input.ExtrapolatedSelfXZ : input.SelfPositionXZ;
+
+            SolveMultiStage(problem, output, ref cancel, out _);
+        }
+        else
+        {
+            _scratchProblem.PopulateFromTacticalInput(input);
+            SolveMultiStage(_scratchProblem, output, ref cancel, out _);
+        }
+
+        // 将 Layer 2 8 人组合槽位分配快照零分配透传至已承诺方案，供 2D 雷达显示归位虚线。
+        var slotCount = Math.Clamp(input.SlotAssignmentCount, 0, CommittedTrajectoryPlan.MaxSlotAssignments);
+        output.SlotAssignmentCount = slotCount;
+        if (slotCount > 0)
+            Array.Copy(input.SlotAssignments, output.SlotAssignments, slotCount);
     }
 
     /// <summary>

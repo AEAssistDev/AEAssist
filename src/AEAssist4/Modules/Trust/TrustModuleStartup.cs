@@ -48,6 +48,32 @@ internal sealed class TrustModuleStartup : IModuleStartup
         services.TryAddSingleton<HybridAvoidanceSolver>();
         services.TryAddSingleton<RadarSnapshotDoubleBuffer>();
 
+        // v2 绝本编排、攻略流派、8 人 CSP、63s 冲刺预留与副本脚本桥接单例（均无 ICombatRoutineService 环）。
+        services.TryAddSingleton<TimelineSprintReservationAdvisor>();
+        services.TryAddSingleton(static sp =>
+        {
+            var config = sp.GetRequiredService<Configuration>();
+            var activeId = config.Trust.ActiveStrategyProfileId;
+            var preset = TrustSettings.TryParseBuiltInPreset(activeId, out var parsed)
+                ? parsed
+                : StrategyPresetKind.Game8;
+            var strategyCatalog = new StrategyProfileCatalog(preset);
+            strategyCatalog.TrySelectById(activeId);
+            return strategyCatalog;
+        });
+        services.TryAddSingleton<ChoreographyGraphBuilder>();
+        services.TryAddSingleton<CombinatorialSlotSolver>();
+        services.TryAddSingleton(static sp => new TrustTimelineScriptBridge(sp.GetService<IComputeClock>()));
+
+        // v2 双轨异步战术求解内核、单后台线程执行器（随容器逆序释放非阻塞 Dispose）与主线程同步实时护栏。
+        services.TryAddSingleton(static sp => new TacticalPipelineKernel(sp.GetService<IComputeClock>()));
+        services.TryAddSingleton<ITacticalSolveKernel>(static sp => sp.GetRequiredService<TacticalPipelineKernel>());
+        services.TryAddSingleton(static sp => new AsyncTacticalComputeHost(
+            sp.GetRequiredService<ITacticalSolveKernel>(),
+            sp.GetRequiredService<IComputeClock>()));
+        services.TryAddSingleton<ITacticalComputeExecutor>(static sp => sp.GetRequiredService<AsyncTacticalComputeHost>());
+        services.TryAddSingleton<SyncRealtimeGuard>();
+
         // 战内双轨帧协调器：严格单实例转发给 ITrustCombatFrameConsumer 与 ITrustRadarStateSource。
         services.TryAddSingleton<TrustCombatCoordinator>();
         services.TryAddSingleton<ITrustCombatFrameConsumer>(static sp => sp.GetRequiredService<TrustCombatCoordinator>());

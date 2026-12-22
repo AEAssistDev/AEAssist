@@ -487,6 +487,18 @@ public sealed class TacticalInputSlot
     /// <summary>有效凝视禁止弧数量（<c>0..MaxForbiddenArcs</c>）。</summary>
     public int ForbiddenArcCount;
 
+    /// <summary>预分配 Layer 2 8 人组合槽位分配快照数组（供后台内核透传至 <see cref="CommittedTrajectoryPlan"/>）。</summary>
+    public readonly TacticalSlotAssignment[] SlotAssignments = new TacticalSlotAssignment[MaxAllies];
+
+    /// <summary>有效 8 人槽位分配数量（<c>0..MaxAllies</c>）。</summary>
+    public int SlotAssignmentCount;
+
+    /// <summary>本次提交是否携带 Layer 1/2 桥接完成的多阶段联合规划问题（为 false 时自动退回单阶段精确求解）。</summary>
+    public bool HasMultiStageChoreography;
+
+    /// <summary>预分配的多阶段联合规划问题槽（由 <see cref="ChoreographyToPlannerAdapter"/> 原地填充，0 B 堆分配）。</summary>
+    public readonly MultiStagePlanProblem ChoreographyProblem = new();
+
     /// <summary>清空本槽字段与有效计数（不释放预分配数组，0 B 分配）。</summary>
     public void Clear()
     {
@@ -523,6 +535,9 @@ public sealed class TacticalInputSlot
         AllyCount = 0;
         HazardCount = 0;
         ForbiddenArcCount = 0;
+        SlotAssignmentCount = 0;
+        HasMultiStageChoreography = false;
+        ChoreographyProblem.StageCount = 0;
     }
 
     /// <summary>从另一输入槽原地深拷贝全部值事实（0 B 堆分配）。</summary>
@@ -570,6 +585,16 @@ public sealed class TacticalInputSlot
         ForbiddenArcCount = Math.Clamp(source.ForbiddenArcCount, 0, MaxForbiddenArcs);
         if (ForbiddenArcCount > 0)
             Array.Copy(source.ForbiddenArcs, ForbiddenArcs, ForbiddenArcCount);
+
+        SlotAssignmentCount = Math.Clamp(source.SlotAssignmentCount, 0, MaxAllies);
+        if (SlotAssignmentCount > 0)
+            Array.Copy(source.SlotAssignments, SlotAssignments, SlotAssignmentCount);
+
+        HasMultiStageChoreography = source.HasMultiStageChoreography;
+        if (HasMultiStageChoreography)
+            ChoreographyProblem.CopyFrom(source.ChoreographyProblem);
+        else
+            ChoreographyProblem.StageCount = 0;
     }
 
     /// <summary>转换为 v1 <see cref="SolverPlayerState"/> 供回退或基础内核复用。</summary>

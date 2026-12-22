@@ -843,11 +843,56 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             session.Locate(MainWin, UiWidgetRole.Button, label: App.Loc("trust.reload_manifests")).Click();
             session.StepFrame(4);
 
-            // Tab 2：求解与协同
+            // Tab 2：求解与协同（含 v2 异步求解开关、攻略流派选择器、150ms 网络冗余滑条与冲刺预留开关）
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-2").Click();
             session.StepFrame(16);
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-solver-status").ExpectVisible();
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-solver-params").ExpectVisible();
+
+            var initialAsyncSolver = trust.AsyncSolverEnabled;
+            var initialStrategyId = trust.ActiveStrategyProfileId;
+            var initialLatencyCap = trust.NetworkLatencyCapMs;
+            var initialAutoSprint = trust.AutoSprintEnabled;
+            var initialSprintReserve = trust.SprintReservationEnabled;
+
+            var asyncSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-async-solver-switch");
+            asyncSwitch.ExpectChecked(initialAsyncSolver);
+            asyncSwitch.Click();
+            Require(trust.AsyncSolverEnabled == !initialAsyncSolver, "Trust AsyncSolverEnabled did not flip");
+            asyncSwitch.Click();
+            Require(trust.AsyncSolverEnabled == initialAsyncSolver, "Trust AsyncSolverEnabled did not restore");
+
+            var strategyCombo = session.Locate(MainWin, UiWidgetRole.Combo, idContains: "##trust-strategy-profile");
+            strategyCombo.SelectCombo(App.Loc("trust.strategy_moogle"));
+            Require(trust.ActiveStrategyProfileId == TrustSettings.StrategyProfileMoogle,
+                $"Expected ActiveStrategyProfileId=Moogle, got {trust.ActiveStrategyProfileId}");
+            strategyCombo.SelectCombo(App.Loc("trust.strategy_wild_unified"));
+            Require(trust.ActiveStrategyProfileId == TrustSettings.StrategyProfileWildUnified,
+                $"Expected ActiveStrategyProfileId=WildUnified, got {trust.ActiveStrategyProfileId}");
+            strategyCombo.SelectCombo(App.Loc("trust.strategy_game8"));
+            Require(trust.ActiveStrategyProfileId == TrustSettings.StrategyProfileGame8,
+                $"Expected ActiveStrategyProfileId=Game8, got {trust.ActiveStrategyProfileId}");
+
+            var latencySlider = session.Locate(MainWin, UiWidgetRole.SliderFloat, idContains: "##trust-latency-cap");
+            latencySlider.SetSlider("120");
+            Require(MathF.Abs(trust.NetworkLatencyCapMs - 120f) < 1f,
+                $"Expected NetworkLatencyCapMs=120, got {trust.NetworkLatencyCapMs}");
+            latencySlider.SetSlider("150");
+            Require(MathF.Abs(trust.NetworkLatencyCapMs - 150f) < 1f,
+                $"Expected NetworkLatencyCapMs=150, got {trust.NetworkLatencyCapMs}");
+
+            var autoSprintSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-auto-sprint-switch");
+            autoSprintSwitch.Click();
+            Require(trust.AutoSprintEnabled == !initialAutoSprint, "Trust AutoSprintEnabled did not flip");
+            autoSprintSwitch.Click();
+            Require(trust.AutoSprintEnabled == initialAutoSprint, "Trust AutoSprintEnabled did not restore");
+
+            var sprintReserveSwitch = session.Locate(MainWin, UiWidgetRole.Checkbox, idContains: "##trust-sprint-reservation-switch");
+            sprintReserveSwitch.Click();
+            Require(trust.SprintReservationEnabled == !initialSprintReserve, "Trust SprintReservationEnabled did not flip");
+            sprintReserveSwitch.Click();
+            Require(trust.SprintReservationEnabled == initialSprintReserve, "Trust SprintReservationEnabled did not restore");
+
             var initialForceHuman = trust.Coop.ForceHumanPartyMode;
             var forceHumanBox = session.Locate(MainWin, UiWidgetRole.Checkbox, label: App.Loc("trust.force_human_mode"));
             forceHumanBox.Click();
@@ -855,7 +900,11 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             forceHumanBox.Click();
             Require(trust.Coop.ForceHumanPartyMode == initialForceHuman, "Trust ForceHumanPartyMode did not restore");
 
-            // Tab 3：雷达与指引 + 独立 2D 战术雷达浮窗（非空态与空态双验证）
+            session.Input.MoveMouse(new Vector2(1400f, 880f));
+            session.StepFrame(8);
+            session.CaptureWindow(MainWin, "05d_trust_solver_v2.png");
+
+            // Tab 3：雷达与指引 + 独立 2D 战术雷达浮窗（含 v2 多阶段路径/连线距离带/冲刺/150ms 遥测非空态与空态双验证）
             session.Locate(MainWin, UiWidgetRole.Tab, idContains: "##trust-tabs-3").Click();
             session.StepFrame(16);
             session.Locate(MainWin, UiWidgetRole.Card, idContains: "trust-radar-config").ExpectVisible();
@@ -874,6 +923,7 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             var initialShowWalls = trust.Radar.ShowCorridorWalls;
             var initialShowAllies = trust.Radar.ShowAllyIntentVectors;
             var initial3D = trust.Radar.ShowWorld3DOverlay;
+            var scriptBridge = App.Resolve<TrustTimelineScriptBridge>();
 
             try
             {
@@ -883,6 +933,9 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                         RadarAoeActionId,
                         new ActionGeometryInfo(CastType: 7, EffectRange: 5, XAxisModifier: 0, TargetArea: true));
                 }
+
+                // 挂载轻量 v2 绝本剧本原语脚本以在真实管线内生成多阶段路径、槽位归位虚线、连线距离带、回返锚点与冲刺窗。
+                scriptBridge.BindChoreographyScript(new SimulatorV2RadarChoreographyScript(9052UL, 9053UL), "sim-v2-radar.cs");
 
                 var arena = ArenaBounds.CreateCircle(Vector2.Zero, 18f);
                 coordinator.SetActiveFlowContext(in arena, activeManifest: null);
@@ -955,14 +1008,28 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 radarSwitch.Click();
                 Require(trust.Radar.Enabled, "Trust Radar.Enabled did not turn on after switch click");
 
-                // 推进模拟帧让 TrustCombatCoordinator 填充非空快照并触发 TrustRadarOverlayRenderer 绘制。
-                session.AdvanceWorld(ticks: 3, stepMs: 50);
+                // 推进模拟帧让 TrustCombatCoordinator 驱动 v2 后台求解线程发布多阶段轨迹与雷达遥测快照。
+                var waitDeadline = Environment.TickCount64 + 1_500L;
+                for (var tick = 0; tick < 12; tick++)
+                {
+                    session.AdvanceWorld(ticks: 1, stepMs: 50);
+                    session.StepFrame(2);
+                    if (coordinator.LastCommittedGeneration > 0 || Environment.TickCount64 >= waitDeadline)
+                        break;
+                    Thread.Sleep(5);
+                }
+
+                session.AdvanceWorld(ticks: 2, stepMs: 50);
                 session.StepFrame(4);
 
                 Require(coordinator.TryGetSnapshot(out var liveSnap), "Expected TrustCombatCoordinator to publish a live radar snapshot");
                 Require(liveSnap.AreaKind == RadarAreaKind.BossArena, $"Expected BossArena snapshot, got {liveSnap.AreaKind}");
                 Require(liveSnap.HazardCount >= 1, $"Expected >= 1 radar hazard from boss cast, got {liveSnap.HazardCount}");
                 Require(liveSnap.AllyCount >= 2, $"Expected >= 2 radar allies, got {liveSnap.AllyCount}");
+                Require(liveSnap.Stats.AsyncSolverActive, "Expected v2 AsyncSolverActive on live radar snapshot");
+                Require(liveSnap.TetherLinkCount >= 1, $"Expected >= 1 radar tether link, got {liveSnap.TetherLinkCount}");
+                Require(liveSnap.StageWaypointCount >= 2, $"Expected >= 2 multi-stage radar waypoints, got {liveSnap.StageWaypointCount}");
+                Require(liveSnap.Plan.HasReturnAnchor, "Expected Return anchor marker on live radar snapshot");
 
                 var radarWinSnap = session.RequireWindow(RadarWin);
                 Require(radarWinSnap.Visible && radarWinSnap.Size.X >= 180f && radarWinSnap.Size.Y >= 180f,
@@ -1000,7 +1067,9 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
                 radar3dSwitch.Click();
                 Require(trust.Radar.ShowWorld3DOverlay == initial3D, "ShowWorld3DOverlay did not restore");
 
-                // 空态渲染验证：清空敌方读条与 Boss 场地，切换至走廊空态并确认零异常渲染。
+                // 空态渲染验证：解绑剧本并清空敌方读条与 Boss 场地，切换至走廊空态并确认零异常渲染。
+                scriptBridge.BindChoreographyScript(null);
+                coordinator.InvalidateAsyncEpoch();
                 var unbounded = ArenaBounds.CreateUnbounded();
                 coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
                 session.World.SetEntities([]);
@@ -1017,13 +1086,20 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
             }
             finally
             {
+                scriptBridge.BindChoreographyScript(null);
                 trust.Radar.Enabled = false;
                 trust.Radar.Orientation = initialOrientation;
                 trust.Radar.ShowCorridorWalls = initialShowWalls;
                 trust.Radar.ShowAllyIntentVectors = initialShowAllies;
                 trust.Radar.ShowWorld3DOverlay = initial3D;
+                trust.AsyncSolverEnabled = initialAsyncSolver;
+                trust.ActiveStrategyProfileId = initialStrategyId;
+                trust.NetworkLatencyCapMs = initialLatencyCap;
+                trust.AutoSprintEnabled = initialAutoSprint;
+                trust.SprintReservationEnabled = initialSprintReserve;
                 var unbounded = ArenaBounds.CreateUnbounded();
                 coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
+                coordinator.InvalidateAsyncEpoch();
                 coordinator.SyncActiveSamplingSuppression();
                 session.World.SetEncounter(savedEncounter);
                 session.World.SetPlayer(savedPlayer);
@@ -1127,5 +1203,73 @@ internal sealed class MainWindowAndHostModulesSuite : IUiTestSuite
     {
         if (!condition)
             throw new InvalidOperationException(message);
+    }
+
+    private sealed class SimulatorV2RadarChoreographyScript(ulong tankId, ulong healerId) : ITrustChoreographyScript
+    {
+        public void EmitChoreography(in CombatFrame frame, string activePhaseId, ITrustChoreographySink sink)
+        {
+            var nowSec = frame.Header.SampledAtMs / 1000f;
+            ReadOnlySpan<ChoreographySlotCandidate> slots =
+            [
+                new ChoreographySlotCandidate { SlotIndex = 0, AnchorXZ = new Vector2(-8f, 4f), PreferredPosition = PartyPosition.D4 },
+                new ChoreographySlotCandidate { SlotIndex = 1, AnchorXZ = new Vector2(0f, -10f), PreferredPosition = PartyPosition.MT },
+                new ChoreographySlotCandidate { SlotIndex = 2, AnchorXZ = new Vector2(8f, 6f), PreferredPosition = PartyPosition.H1 }
+            ];
+            sink.SubmitSlotAssignment(SlotAssignmentRule.Create(9101u, 0, nowSec, nowSec + 3.0f, SlotAssignmentMode.PriorityQueue, slots));
+
+            // 两条连线距离带：一条正常（绿），一条违规（红），全面检验 2D 雷达 Channel 2 渲染。
+            sink.SubmitCoupledBand(new CoupledBandConstraint
+            {
+                RuleId = 9102u,
+                StageIndex = 0,
+                Kind = CoupledConstraintKind.DistanceBand,
+                EntityAId = frame.Player.ObjectId,
+                EntityBId = tankId,
+                ActivateAtSec = nowSec,
+                ResolveAtSec = nowSec + 4.0f,
+                MinDistanceYalms = 6f,
+                MaxDistanceYalms = 14f
+            });
+            sink.SubmitCoupledBand(new CoupledBandConstraint
+            {
+                RuleId = 9103u,
+                StageIndex = 0,
+                Kind = CoupledConstraintKind.DistanceBand,
+                EntityAId = frame.Player.ObjectId,
+                EntityBId = healerId,
+                ActivateAtSec = nowSec,
+                ResolveAtSec = nowSec + 4.0f,
+                MinDistanceYalms = 12f,
+                MaxDistanceYalms = 20f
+            });
+
+            // 3 阶段路径 + 回返锚点 + 冲刺硬窗，检验 Channel 3 编号徽章 1→2→3、回返锚点与冲刺触发图标。
+            sink.SubmitTemporalAnchor(new TemporalAnchorConstraint
+            {
+                RuleId = 9104u,
+                PlacementStageIndex = 0,
+                ReturnStageIndex = 2,
+                OwnerEntityId = frame.Player.ObjectId,
+                PlaceAtSec = nowSec + 2.5f,
+                StunAtSec = nowSec + 7.5f,
+                ReturnAtSec = nowSec + 8.0f,
+                HasRecordedAnchor = true,
+                RecordedAnchorXZ = new Vector2(-8f, 4f),
+                RequireBackwardIntersection = true
+            });
+            sink.SubmitSprintWindow(new SprintWindowDeclaration
+            {
+                RuleId = 9105u,
+                StageIndex = 1,
+                Tag = TimelineSprintReservationAdvisor.MandatorySprintTag,
+                Priority = SprintDirectivePriority.MandatoryHard,
+                WindowStartSec = nowSec + 3.0f,
+                WindowEndSec = nowSec + 6.0f,
+                DeadlineSec = nowSec + 6.0f,
+                MinDistanceYalms = 18f,
+                IsMandatory = true
+            });
+        }
     }
 }

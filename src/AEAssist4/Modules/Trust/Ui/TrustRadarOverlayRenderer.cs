@@ -44,11 +44,13 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
     internal const int ChannelEntities = 4;
 
     private const uint RadarWindowFadeId = 0x5452_5244u; // "TRRD"
-    private const float DefaultWindowSizeLogical = 280f;
-    private const float MinWindowSizeLogical = 180f;
+    private const float DefaultWindowSizeLogical = 296f;
+    private const float MinWindowSizeLogical = 196f;
     private const float DefaultCorridorHalfExtentYalms = RollingWalkablePatch.PatchExtentYalms * 0.5f;
     private const float ImminentThresholdSec = 1.5f;
     private const float MidWarningThresholdSec = 4.0f;
+    private const float TelemetryAmberLagMs = 130f;
+    private const float TelemetryAlertLagMs = LatencyBudgetModel.MaxNetworkRttMs;
     private const int GroundRingSegments = 16;
 
     private const ImGuiWindowFlags RadarWindowFlags =
@@ -101,10 +103,10 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
 
         using var theme = IslandTheme.Push(windowPaddingLogical: 8f, fadeId: RadarWindowFadeId);
         ImGui.SetNextWindowSize(
-            new Vector2(DefaultWindowSizeLogical * scale, (DefaultWindowSizeLogical + 24f) * scale),
+            new Vector2(DefaultWindowSizeLogical * scale, (DefaultWindowSizeLogical + 40f) * scale),
             ImGuiCond.FirstUseEver);
         ImGui.SetNextWindowSizeConstraints(
-            new Vector2(MinWindowSizeLogical * scale, (MinWindowSizeLogical + 24f) * scale),
+            new Vector2(MinWindowSizeLogical * scale, (MinWindowSizeLogical + 40f) * scale),
             new Vector2(720f * scale, 760f * scale));
 
         using var window = UiWindow.Begin(ResolveWindowTitle(), RadarWindowFlags);
@@ -213,6 +215,24 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
     /// <summary>纯逻辑：计算协同预备态的脉冲强度 [0, 1]（基于确定性快照秒数，零时钟依赖）。</summary>
     internal static float ComputePulseFactor(float nowSec)
         => float.IsFinite(nowSec) ? 0.5f + (0.5f * MathF.Sin(nowSec * 8f)) : 0.5f;
+
+    /// <summary>纯逻辑：按延迟与护栏态分级顶栏遥测告警（0=正常，1=琥珀 &gt;130ms，2=高危 &gt;150ms 或 Guard 接管）。</summary>
+    internal static byte ClassifyLatencyTelemetryLevel(float lagMs, bool guardFallbackActive)
+    {
+        if (guardFallbackActive || !float.IsFinite(lagMs) || lagMs > TelemetryAlertLagMs)
+            return 2;
+        if (lagMs > TelemetryAmberLagMs)
+            return 1;
+        return 0;
+    }
+
+    /// <summary>纯逻辑：解析动态耦合连线距离带对应的语义色（绿/琥珀/红）。</summary>
+    internal static Vector4 ResolveTetherBandColor(RadarTetherBandStatus status) => status switch
+    {
+        RadarTetherBandStatus.Normal => UiColors.Success,
+        RadarTetherBandStatus.Warning => UiColors.Warning,
+        _ => UiColors.Error
+    };
 
     /// <summary>使用 <see cref="DrawListChannelsScope"/> 执行 5 层矢量画布绘制（全程零堆分配）。</summary>
     private static void RenderCanvasLayers(
@@ -469,6 +489,95 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
                 }
             }
         }
+
+        // v2 Channel 2：队友分配槽位归位虚线与目标槽位环。
+        DrawAllyAssignedSlotLines(drawList, in transform, snapshot);
+
+        // v2 Channel 2：动态耦合连线 [d_min, d_max] 距离带（红/绿/琥珀着色 + 形状区分）。
+        DrawTetherDistanceBands(drawList, in transform, snapshot);
+    }
+
+    private static void DrawAllyAssignedSlotLines(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot)
+    {
+        var allies = snapshot.Allies;
+        var lineCol = ImGui.GetColorU32(UiColors.Info with { W = 0.72f });
+        var ringCol = ImGui.GetColorU32(UiColors.Info with { W = 0.85f });
+        var thick = MathF.Max(1f, transform.ScaleLogical(1.3f));
+        var dashPx = MathF.Max(3.5f, transform.ScaleLogical(5f));
+        var ringRadius = MathF.Max(2.5f, transform.ScaleLogical(3.6f));
+
+        for (var i = 0; i < allies.Length; i++)
+        {
+            ref readonly var ally = ref allies[i];
+            if (!ally.HasAssignedAnchor || ally.IsIncapacitated)
+                continue;
+
+            var anchorScreen = transform.WorldToScreen(ally.AssignedAnchorXZ);
+            drawList.AddCircle(anchorScreen, ringRadius, ringCol, 12, thick);
+
+            if (Vector2.DistanceSquared(ally.Position, ally.AssignedAnchorXZ) > 0.04f)
+            {
+                var allyScreen = transform.WorldToScreen(ally.Position);
+                DrawDashedSegment(drawList, allyScreen, anchorScreen, lineCol, thick, dashPx);
+            }
+        }
+    }
+
+    private static void DrawTetherDistanceBands(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot)
+    {
+        var links = snapshot.TetherLinks;
+        if (links.Length == 0)
+            return;
+
+        var dashPx = MathF.Max(4f, transform.ScaleLogical(5.5f));
+        var markR = MathF.Max(3f, transform.ScaleLogical(4.0f));
+        Span<Vector2> diamond = stackalloc Vector2[4];
+
+        for (var i = 0; i < links.Length; i++)
+        {
+            ref readonly var link = ref links[i];
+            var a = transform.WorldToScreen(link.SourceXZ);
+            var b = transform.WorldToScreen(link.TargetXZ);
+            var mid = (a + b) * 0.5f;
+            var colVec = ResolveTetherBandColor(link.BandStatus);
+            var col = ImGui.GetColorU32(colVec with { W = 0.92f });
+
+            switch (link.BandStatus)
+            {
+                case RadarTetherBandStatus.Normal:
+                {
+                    var thick = MathF.Max(1.2f, transform.ScaleLogical(1.9f));
+                    drawList.AddLine(a, b, col, thick);
+                    drawList.AddCircleFilled(mid, markR * 0.65f, col, 10);
+                    break;
+                }
+                case RadarTetherBandStatus.Warning:
+                {
+                    var thick = MathF.Max(1.4f, transform.ScaleLogical(2.1f));
+                    DrawDashedSegment(drawList, a, b, col, thick, dashPx);
+                    diamond[0] = mid + new Vector2(0f, -markR);
+                    diamond[1] = mid + new Vector2(markR, 0f);
+                    diamond[2] = mid + new Vector2(0f, markR);
+                    diamond[3] = mid + new Vector2(-markR, 0f);
+                    drawList.AddPolyline(ref diamond[0], 4, col, ImDrawFlags.Closed, thick);
+                    break;
+                }
+                default:
+                {
+                    var thick = MathF.Max(1.8f, transform.ScaleLogical(2.6f));
+                    drawList.AddLine(a, b, col, thick);
+                    drawList.AddLine(mid - new Vector2(markR, markR), mid + new Vector2(markR, markR), col, thick);
+                    drawList.AddLine(mid + new Vector2(-markR, markR), mid + new Vector2(markR, -markR), col, thick);
+                    break;
+                }
+            }
+        }
     }
 
     private static void DrawHazardGeometry(
@@ -665,6 +774,111 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
             var arrowColor = ImGui.GetColorU32(UiColors.Highlight);
             DrawWorldArrow(drawList, in transform, snapshot.SelfPosition, snapshot.SelfPosition + (dir * 2.5f), arrowColor, 2.0f);
         }
+
+        // 6. v2 多阶段路径编号徽章（1 → 2 → 3，栈上 Utf8.TryWrite 零分配）。
+        DrawStageWaypoints(drawList, in transform, snapshot);
+
+        // 7. v2 Return 回返锚点标记。
+        if (plan.HasReturnAnchor)
+            DrawReturnAnchorMarker(drawList, in transform, plan.ReturnAnchorPoint);
+
+        // 8. v2 冲刺触发点图标。
+        if (plan.HasSprintTrigger)
+            DrawSprintTriggerIcon(drawList, in transform, plan.SprintTriggerPoint);
+    }
+
+    private static void DrawStageWaypoints(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot)
+    {
+        var waypoints = snapshot.StageWaypoints;
+        if (waypoints.Length == 0)
+            return;
+
+        var accent = UiColors.Accent();
+        var linkCol = ImGui.GetColorU32(accent with { W = 0.78f });
+        var fillCol = ImGui.GetColorU32(UiColors.IslandSurface with { W = 0.92f });
+        var textCol = ImGui.GetColorU32(UiColors.TextPrimary);
+        var lineThick = MathF.Max(1.2f, transform.ScaleLogical(1.8f));
+        var badgeR = MathF.Max(6.5f, transform.ScaleLogical(8.0f));
+        var ringThick = MathF.Max(1.2f, transform.ScaleLogical(1.6f));
+
+        // 连接多阶段顺序路径 1 → 2 → 3。
+        for (var i = 1; i < waypoints.Length; i++)
+        {
+            var p0 = transform.WorldToScreen(waypoints[i - 1].Position);
+            var p1 = transform.WorldToScreen(waypoints[i].Position);
+            drawList.AddLine(p0, p1, linkCol, lineThick);
+        }
+
+        Span<byte> numUtf8 = stackalloc byte[8];
+        for (var i = 0; i < waypoints.Length; i++)
+        {
+            ref readonly var wp = ref waypoints[i];
+            var center = transform.WorldToScreen(wp.Position);
+            var borderCol = ImGui.GetColorU32(wp.IsReturnAnchor ? UiColors.Info : accent);
+
+            drawList.AddCircleFilled(center, badgeR, fillCol, 18);
+            drawList.AddCircle(center, badgeR, borderCol, 18, ringThick);
+
+            var displayNum = wp.StageIndex + 1;
+            if (Utf8.TryWrite(numUtf8, $"{displayNum}", out var written) && written > 0)
+            {
+                var slice = numUtf8[..written];
+                var textSize = ImGui.CalcTextSize(slice);
+                var textPos = new Vector2(
+                    MathF.Round(center.X - (textSize.X * 0.5f)),
+                    MathF.Round(center.Y - (textSize.Y * 0.5f)));
+                drawList.AddText(textPos, textCol, slice);
+            }
+        }
+    }
+
+    private static void DrawReturnAnchorMarker(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        Vector2 worldPoint)
+    {
+        var center = transform.WorldToScreen(worldPoint);
+        var r = MathF.Max(5f, transform.ScaleLogical(7.0f));
+        var infoCol = ImGui.GetColorU32(UiColors.Info);
+        var fillCol = ImGui.GetColorU32(UiColors.Info with { W = 0.22f });
+        var thick = MathF.Max(1.2f, transform.ScaleLogical(1.6f));
+
+        Span<Vector2> diamond = stackalloc Vector2[4];
+        diamond[0] = center + new Vector2(0f, -r);
+        diamond[1] = center + new Vector2(r, 0f);
+        diamond[2] = center + new Vector2(0f, r);
+        diamond[3] = center + new Vector2(-r, 0f);
+        drawList.AddConvexPolyFilled(ref diamond[0], 4, fillCol);
+        drawList.AddPolyline(ref diamond[0], 4, infoCol, ImDrawFlags.Closed, thick);
+        drawList.AddCircle(center, r * 1.35f, ImGui.GetColorU32(UiColors.Info with { W = 0.55f }), 18, thick * 0.8f);
+    }
+
+    private static void DrawSprintTriggerIcon(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        Vector2 worldPoint)
+    {
+        var center = transform.WorldToScreen(worldPoint);
+        var r = MathF.Max(5.5f, transform.ScaleLogical(7.2f));
+        var glowCol = ImGui.GetColorU32(UiColors.Warning with { W = 0.24f });
+        var strokeCol = ImGui.GetColorU32(UiColors.Warning);
+        var thick = MathF.Max(1.3f, transform.ScaleLogical(1.7f));
+
+        drawList.AddCircleFilled(center, r, glowCol, 16);
+        drawList.AddCircle(center, r, strokeCol, 16, thick * 0.85f);
+
+        // 双右尖括号（>>）形态标识冲刺触发点，避免纯靠颜色辨识。
+        var dx = r * 0.34f;
+        var dy = r * 0.42f;
+        var xL = center.X - (dx * 0.9f);
+        var xR = center.X + (dx * 0.25f);
+        drawList.AddLine(new Vector2(xL - dx * 0.5f, center.Y - dy), new Vector2(xL + dx * 0.5f, center.Y), strokeCol, thick);
+        drawList.AddLine(new Vector2(xL + dx * 0.5f, center.Y), new Vector2(xL - dx * 0.5f, center.Y + dy), strokeCol, thick);
+        drawList.AddLine(new Vector2(xR - dx * 0.5f, center.Y - dy), new Vector2(xR + dx * 0.5f, center.Y), strokeCol, thick);
+        drawList.AddLine(new Vector2(xR + dx * 0.5f, center.Y), new Vector2(xR - dx * 0.5f, center.Y + dy), strokeCol, thick);
     }
 
     private static void DrawDesiredPositionalSector(
@@ -908,7 +1122,9 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
 
     private void DrawHeaderBar(RadarRenderSnapshot snapshot, RadarOrientationMode orientation)
     {
-        var tierTag = snapshot.Stats.Tier switch
+        var stats = snapshot.Stats;
+        var plan = snapshot.Plan;
+        var tierTag = stats.Tier switch
         {
             SolveTier.L0Stay => "L0",
             SolveTier.L0Analytic => "L0+",
@@ -918,7 +1134,7 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
             _ => "--"
         };
 
-        var modeText = snapshot.Stats.PartyMode == PartyPlayMode.NpcTrustMode
+        var modeText = stats.PartyMode == PartyPlayMode.NpcTrustMode
             ? ResolveLoc(TrustRadarLocKeys.ModeNpc, "NPC")
             : ResolveLoc(TrustRadarLocKeys.ModeParty, "Party");
 
@@ -926,12 +1142,74 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
             ? ResolveLoc(TrustRadarLocKeys.OrientationCamera, "Cam")
             : ResolveLoc(TrustRadarLocKeys.OrientationNorth, "N");
 
-        // 零堆分配栈上 UTF-8 状态条："[L2] 142us | NPC | N"。
-        Span<byte> utf8 = stackalloc byte[96];
-        if (Utf8.TryWrite(utf8, $"[{tierTag}] {snapshot.Stats.ElapsedMicroseconds}us | {modeText} | {orientText}", out var written)
+        // 零堆分配栈上 UTF-8 状态条第一行："[L2] 142us | NPC | N" + 冲刺状态标签。
+        Span<byte> utf8 = stackalloc byte[128];
+        if (Utf8.TryWrite(utf8, $"[{tierTag}] {stats.ElapsedMicroseconds}us | {modeText} | {orientText}", out var written)
             && written > 0)
         {
             ImGui.TextUnformatted(utf8[..written]);
+        }
+
+        // 冲刺状态标签：Active / Reserved(63s) / Ready / CD XXs。
+        Vector4 sprintCol;
+        int sprintWritten;
+        if (plan.SprintBuffRemainingSec > 0.05f)
+        {
+            sprintCol = UiColors.Success;
+            var activeText = ResolveLoc(TrustRadarLocKeys.SprintActive, "Active");
+            Utf8.TryWrite(utf8, $"| {activeText}", out sprintWritten);
+        }
+        else if (plan.SprintReservedByTimeline)
+        {
+            sprintCol = UiColors.Warning;
+            var reservedText = ResolveLoc(TrustRadarLocKeys.SprintReserved, "Reserved(63s)");
+            Utf8.TryWrite(utf8, $"| {reservedText}", out sprintWritten);
+        }
+        else if (plan.SprintCooldownSec <= 0.05f)
+        {
+            sprintCol = UiColors.Info;
+            var readyText = ResolveLoc(TrustRadarLocKeys.SprintReady, "Ready");
+            Utf8.TryWrite(utf8, $"| {readyText}", out sprintWritten);
+        }
+        else
+        {
+            sprintCol = UiColors.TextMuted();
+            var cdSec = (int)MathF.Ceiling(plan.SprintCooldownSec);
+            Utf8.TryWrite(utf8, $"| CD {cdSec}s", out sprintWritten);
+        }
+
+        if (sprintWritten > 0)
+        {
+            UiLayout.SameLine();
+            using (UiColors.Push(ImGuiCol.Text, sprintCol))
+                ImGui.TextUnformatted(utf8[..sprintWritten]);
+        }
+
+        // v2 顶栏第二行遥测："Async X.Xms | Lag XXX/150ms"（>130ms 琥珀、>150ms 高亮 + Guard 标识）。
+        if (stats.AsyncSolverActive || stats.AsyncComputeMicroseconds > 0 || stats.SnapshotStalenessMs > 0 || stats.GuardFallbackActive)
+        {
+            var asyncMs = stats.AsyncComputeMicroseconds * 0.001f;
+            var lagMs = stats.SnapshotStalenessMs > 0
+                ? (float)stats.SnapshotStalenessMs
+                : (stats.GuardFallbackActive ? stats.EffectiveLatencyMs : 0f);
+            var lagLevel = ClassifyLatencyTelemetryLevel(lagMs, stats.GuardFallbackActive);
+            var lagColor = lagLevel switch
+            {
+                2 => UiColors.Error,
+                1 => UiColors.Warning,
+                _ => UiColors.TextMuted()
+            };
+
+            var lagInt = (long)MathF.Round(MathF.Max(0f, lagMs));
+            var capInt = (long)MathF.Round(LatencyBudgetModel.MaxNetworkRttMs);
+            var ok = stats.GuardFallbackActive
+                ? Utf8.TryWrite(utf8, $"Async {asyncMs:0.0}ms | Lag {lagInt}/{capInt}ms [{ResolveLoc(TrustRadarLocKeys.GuardActive, "Guard")}]", out written)
+                : Utf8.TryWrite(utf8, $"Async {asyncMs:0.0}ms | Lag {lagInt}/{capInt}ms", out written);
+            if (ok && written > 0)
+            {
+                using (UiColors.Push(ImGuiCol.Text, lagColor))
+                    ImGui.TextUnformatted(utf8[..written]);
+            }
         }
     }
 
@@ -1051,6 +1329,31 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
         var count = UiRadarCanvas.SampleRect(in transform, worldOrigin, facingRadians, lengthYalms, halfWidthYalms, backLengthYalms, pts);
         if (count == 4)
             DrawDashedClosedPolygon(drawList, pts, strokeColor, MathF.Max(1f, transform.ScaleLogical(logicalThickness)), dashPx: MathF.Max(4f, transform.ScaleLogical(6f)));
+    }
+
+    private static void DrawDashedSegment(
+        ImDrawListPtr drawList,
+        Vector2 a,
+        Vector2 b,
+        uint color,
+        float thickness,
+        float dashPx = 6f)
+    {
+        var delta = b - a;
+        var len = delta.Length();
+        if (len < 1f)
+            return;
+
+        var gapPx = dashPx * 0.65f;
+        var stride = dashPx + gapPx;
+        var dir = delta / len;
+        var pos = 0f;
+        while (pos < len)
+        {
+            var end = MathF.Min(pos + dashPx, len);
+            drawList.AddLine(a + (dir * pos), a + (dir * end), color, thickness);
+            pos += stride;
+        }
     }
 
     private static void DrawDashedClosedPolygon(
