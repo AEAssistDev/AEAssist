@@ -1143,6 +1143,41 @@ public sealed class MitigationSchedulingTests
             Assert.Empty(service.Snapshot.Attempts);
     }
 
+    [Fact]
+    public void HostPublishesSurvivalForecastOnMitigationRequest()
+    {
+        var effects = new FakeEnemyActionEffects();
+        using var tracker = new IncomingDamageForecastTracker(effects);
+        var scheduler = new CombatScheduler(new CombatRoutineSettings { AutoMitigation = true }, aoeActions: null,
+            diagnosticsEnabled: false, damageForecast: tracker);
+        using var rotation = new MitigationRotation(tankBuster: true);
+        var host = new Host();
+        var enemy = Enemy(30, 42, 1_800) with { CastTargetObjectId = 7 };
+        var frame = Frame(1_000, [enemy]) with
+        {
+            Player = default(PlayerSnapshot) with
+            {
+                ObjectId = 7,
+                JobId = JobId.Paladin,
+                Role = JobRole.Tank,
+                IsDead = false,
+                CurrentHp = 6_000,
+                MaxHp = 10_000
+            }
+        };
+        tracker.Observe(frame);
+        effects.EnqueueDamage(30, 42, new EnemyActionDamageHit(7, 8_000, false, false, false));
+        tracker.Observe(frame with { Header = new(1_100, 1, 1) });
+
+        Assert.True(scheduler.ExecuteFrame(frame, State(1_000, gcd: 0) with { TankBusterAtMs = 2_800 },
+            host, rotation, true, false).Succeeded);
+        var request = rotation.LastRequest;
+        Assert.NotNull(request.Forecast);
+        Assert.Equal(8_000u, request.Forecast!.Value.PredictedDamage);
+        Assert.Equal(6_000u, request.Forecast.Value.EffectiveHp);
+        Assert.True(request.Forecast.Value.Lethal);
+    }
+
     private static CombatScheduler Scheduler(bool enabled = true) =>
         new(new CombatRoutineSettings { AutoMitigation = enabled }, static () => new HashSet<uint> { 41, 42 }, diagnosticsEnabled: false);
 

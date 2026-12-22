@@ -589,6 +589,54 @@ public sealed class PendingEffectQueryTests
             BaseFrame(3_900) with { Player = fullHp with { CurrentHp = 10 }, Events = otherCast }));
     }
 
+    [Fact]
+    public void TankMitigationPlannerUsesLethalForecastForInvulnerabilityAndStacking()
+    {
+        var invulnStatuses = new[] { PaladinJobFacts.HallowedGroundStatus };
+        var majorStatuses = new[] { PaladinJobFacts.SentinelStatus, PaladinJobFacts.GuardianStatus };
+        var selfSet = new TankSelfMitigationSet
+        {
+            ShortAction = PaladinActions.Sheltron,
+            ShortStatuses = [PaladinJobFacts.SheltronStatus, PaladinJobFacts.HolySheltronStatus],
+            RampartAction = PaladinActions.Rampart,
+            RampartStatus = PaladinJobFacts.RampartStatus,
+            MajorAction = PaladinActions.Sentinel,
+            MajorStatuses = majorStatuses,
+            SecondaryAction = PaladinActions.Bulwark,
+            SecondaryStatus = PaladinJobFacts.BulwarkStatus,
+            InvulnAction = PaladinActions.HallowedGround,
+            InvulnStatuses = invulnStatuses,
+            AllowInvuln = true
+        };
+        var frame = BaseFrame(2_000) with
+        {
+            Player = BasePlayer(JobId.Paladin, 100),
+            Encounter = BaseEncounter(),
+            Entities = new[] { HostileEntity(99, new(0, 0, 3)) with { IsBoss = true } },
+            ActionStates = new[] { ReadyState(PaladinActions.HallowedGround, PaladinActions.HallowedGround.CanonicalId) },
+            AutoMitigationEnabled = true
+        };
+        var request = new MitigationRequest(99, 100, 4_000)
+        {
+            MarkerKind = DamageMarkerKind.TankBuster,
+            MarkerTargetObjectId = PlayerId
+        };
+        Assert.Null(TankMitigationPlanner.SelectSelfTankBuster(frame, in request, in selfSet));
+
+        var lethal = request with { Forecast = new IncomingDamageForecast(120_000, 120_000, 100_000, 1) };
+        Assert.Equal(PaladinActions.HallowedGround.Key, TankMitigationPlanner.SelectSelfTankBuster(frame, in lethal, in selfSet)?.ActionKey);
+        Assert.True(TankMitigationQuery.ShouldStackTankBuster(frame, in lethal));
+        Assert.True(TankMitigationQuery.ShouldStackPartyMitigation(in lethal));
+
+        // 圣盾阵已覆盖但预测仍致死、长减不可用时，同样交无敌。
+        var sheltronOnFrame = frame with
+        {
+            Statuses = new[] { new StatusSnapshot(PlayerId, PaladinJobFacts.SheltronStatus, PlayerId, 20_000, 1) },
+        };
+        Assert.Equal(PaladinActions.HallowedGround.Key,
+            TankMitigationPlanner.SelectSelfTankBuster(sheltronOnFrame, in lethal, in selfSet)?.ActionKey);
+    }
+
     private static ExecutionHistoryEntry HistoryEntry(
         long sequence,
         ActionCatalogKey key,

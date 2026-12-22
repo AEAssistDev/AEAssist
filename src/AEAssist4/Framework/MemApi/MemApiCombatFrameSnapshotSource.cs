@@ -139,7 +139,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
         {
             Role = ToJobRole(MemApiCombat.ReadClassJobRole(player.ClassJob)),
             HitboxRadiusYalms = player.HitboxRadius,
-            Combo = actions.ReadCombo()
+            Combo = actions.ReadCombo(),
+            ShieldPercent = player.ShieldPercentage
         };
     }
 
@@ -362,7 +363,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsCasting = cast?.IsCasting,
             CastActionId = CastingActionId(cast),
             CastRemainingMs = CastRemainingMs(cast, local),
-            IsTargetable = character?.IsTargetable
+            IsTargetable = character?.IsTargetable,
+            ShieldPercent = character?.ShieldPercentage
         };
     }
 

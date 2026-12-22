@@ -105,6 +105,35 @@ public sealed unsafe class EnemyAoePacketTests
         Assert.Null(events[2].TargetObjectId);
     }
 
+    [Fact]
+    public void NativeCopyReadsPerTargetDamageAndMarksAbsorbedBlockedParried()
+    {
+        var meta = new ActionEffectHandler.Header { ActionId = 600, ActionType = (byte)ActionType.Action, NumTargets = 4 };
+        var effects = stackalloc ActionEffectHandler.TargetEffects[4];
+        var targets = stackalloc ulong[] { 201, 0xE0000000UL, 202, 203 };
+        new Span<ActionEffectHandler.TargetEffects>(effects, 4).Clear();
+        effects[0].Effects[0] = new ActionEffectHandler.Effect { Type = 3, Value = 120 };
+        effects[0].Effects[1] = new ActionEffectHandler.Effect { Type = 3, Value = 30 };
+        effects[2].Effects[0] = new ActionEffectHandler.Effect { Type = 3, Param0 = 6 };
+        effects[3].Effects[0] = new ActionEffectHandler.Effect { Type = 6, Value = 10 };
+
+        Assert.True(MemApiEnemyActionEffects.TryReadDamageHits(20, &meta, effects, (GameObjectId*)targets, 9, 201, out var damage));
+        Assert.Equal(600u, damage.ActionId);
+        Assert.Equal(1, damage.Hits.Length);
+        Assert.Equal(201UL, damage.Hits.Span[0].TargetObjectId);
+        Assert.Equal(150u, damage.Hits.Span[0].Amount);
+        Assert.False(damage.Hits.Span[0].Absorbed);
+        Assert.True(MemApiEnemyActionEffects.TryReadDamageHits(20, &meta, effects, (GameObjectId*)targets, 9, 202, out var absorbed));
+        Assert.Equal(0u, absorbed.Hits.Span[0].Amount);
+        Assert.True(absorbed.Hits.Span[0].Absorbed);
+        Assert.True(MemApiEnemyActionEffects.TryReadDamageHits(20, &meta, effects, (GameObjectId*)targets, 9, 203, out var parried));
+        Assert.True(parried.Hits.Span[0].Parried);
+        // 只采集本地玩家自己的受击：其他目标、空目标与非法来源均不入队。
+        Assert.False(MemApiEnemyActionEffects.TryReadDamageHits(20, &meta, effects, (GameObjectId*)targets, 9, 999, out _));
+        Assert.False(MemApiEnemyActionEffects.TryReadDamageHits(20, &meta, effects, (GameObjectId*)targets, 9, 0, out _));
+        Assert.False(MemApiEnemyActionEffects.TryReadDamageHits(0, &meta, effects, (GameObjectId*)targets, 9, 201, out _));
+    }
+
     private sealed class TestClock : AEAssist4.Framework.Services.IClock
     {
         public long ElapsedMs { get; set; }

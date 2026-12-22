@@ -300,7 +300,7 @@ public static class TankMitigationPlanner
                 return new(fallbackLong.Key, ActionTarget.Self);
 
             if (set.AllowInvuln
-                && FrameQuery.HpPercent(frame.Player) is <= EmergencyInvulnHpPercent
+                && (request.Forecast is { Lethal: true } || FrameQuery.HpPercent(frame.Player) is <= EmergencyInvulnHpPercent)
                 && FrameQuery.ActionReady(frame, set.InvulnAction.Key))
                 return new(set.InvulnAction.Key, ActionTarget.Self);
 
@@ -312,6 +312,10 @@ public static class TankMitigationPlanner
 
         if (hasShort && !hasLong && stack && PickLongCooldown(frame, player, request.DamageType, in set, remaining) is { } stackLong)
             return new(stackLong.Key, ActionTarget.Self);
+
+        // 短减/长减都已覆盖（或补不齐）但宿主预测仍会致死：直接交无敌兜底。
+        if (set.AllowInvuln && request.Forecast is { Lethal: true } && FrameQuery.ActionReady(frame, set.InvulnAction.Key))
+            return new(set.InvulnAction.Key, ActionTarget.Self);
 
         return null;
     }
