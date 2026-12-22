@@ -103,12 +103,12 @@
       "id": "haukke_tiny_key",
       "kind": "Interactable",
       "position": {
-        "x": 70.927,
+        "x": 71.4,
         "y": 0,
-        "z": 29.603
+        "z": 28.64
       },
       "toleranceYalms": 2.5,
-      "dataId": 2000219,
+      "dataId": 2000302,
       "interactableKind": "Generic",
       "requiresYesNo": false,
       "allowInCombat": false,
@@ -181,12 +181,12 @@
       "id": "haukke_yellow_key",
       "kind": "Interactable",
       "position": {
-        "x": -11.668,
+        "x": -12.35,
         "y": -18.8,
-        "z": 51.226
+        "z": 52.29
       },
       "toleranceYalms": 2.5,
-      "dataId": 2000220,
+      "dataId": 2000325,
       "interactableKind": "Generic",
       "requiresYesNo": false,
       "allowInCombat": false,
@@ -199,7 +199,7 @@
       "kind": "BossArena",
       "position": {
         "x": 4,
-        "y": 0,
+        "y": -18.8,
         "z": 0
       },
       "toleranceYalms": 3,
@@ -209,7 +209,7 @@
         "shape": "Rect",
         "center": {
           "x": 4,
-          "y": 0,
+          "y": -18.8,
           "z": 0
         },
         "halfWidth": 27.4,
@@ -220,19 +220,23 @@
       "partyGatherDistanceYalms": 18
     },
     {
-      "id": "haukke_return_lobby",
-      "kind": "Transition",
+      "id": "haukke_lobby_current",
+      "kind": "Shortcut",
       "position": {
-        "x": 16.29,
+        "x": 18.91,
         "y": -18.8,
-        "z": 0.57
+        "z": 0
       },
       "toleranceYalms": 2.5,
+      "dataId": 2012969,
+      "interactableKind": "Shortcut",
+      "requiresYesNo": false,
+      "maxInteractDistanceYalms": 3.5,
+      "searchRadiusYalms": 15,
       "transitionMinDisplacementYalms": 12,
       "transitionTimeoutSec": 15,
-      "useReturnSpell": true,
       "expectedDestination": {
-        "x": 73.3,
+        "x": 68,
         "y": 0,
         "z": 0
       }
@@ -241,12 +245,12 @@
       "id": "haukke_sealed_barrier",
       "kind": "Interactable",
       "position": {
-        "x": 47.61,
-        "y": 9.3,
-        "z": -0.44
+        "x": 46.7,
+        "y": 9.88,
+        "z": -0.25
       },
       "toleranceYalms": 2.5,
-      "dataId": 2000226,
+      "dataId": 2001233,
       "interactableKind": "Generic",
       "requiresYesNo": false,
       "allowInCombat": false,
@@ -295,7 +299,7 @@
       "kind": "BossArena",
       "position": {
         "x": -0.85,
-        "y": 0,
+        "y": 17,
         "z": 5.75
       },
       "toleranceYalms": 3,
@@ -305,7 +309,7 @@
         "shape": "Rect",
         "center": {
           "x": -0.85,
-          "y": 0,
+          "y": 17,
           "z": 5.75
         },
         "halfWidth": 21.45,

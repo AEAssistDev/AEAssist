@@ -1,7 +1,5 @@
-using AEAssist4.CombatRoutine;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
-using AEAssist4.Movement;
 using DutyQueueOpts = AEAssist4.DutyFlow.DutyQueueOptions;
 using DutyQueueSt = AEAssist4.DutyFlow.DutyQueueState;
 using MemApiQueueOpts = AEAssist4.Framework.MemApi.DutyQueueOptions;
@@ -16,41 +14,24 @@ namespace AEAssist4.DutyFlow;
 /// </summary>
 internal sealed class HostDutyFlowPort : IDutyFlowPort
 {
-    private readonly MacroNavexController _macroNav;
     private readonly IMemApiWorldInteraction _worldInteraction;
     private readonly IMemApiDutyControl _dutyControl;
-    private readonly ICombatRoutineService? _combatRoutine;
     private readonly Func<bool, DutyFlowPortResult>? _selectYesNoHandler;
 
     /// <summary>Constructs the host duty-flow port.</summary>
     public HostDutyFlowPort(
-        MacroNavexController macroNav,
         IMemApiWorldInteraction worldInteraction,
         IMemApiDutyControl dutyControl,
-        ICombatRoutineService? combatRoutine = null,
         Func<bool, DutyFlowPortResult>? selectYesNoHandler = null)
     {
-        _macroNav = macroNav;
         _worldInteraction = worldInteraction;
         _dutyControl = dutyControl;
-        _combatRoutine = combatRoutine;
         _selectYesNoHandler = selectYesNoHandler;
     }
 
     /// <inheritdoc />
-    public bool RequestMove(in DutyFlowMoveRequest request)
-    {
-        if (!request.IsActive)
-        {
-            _macroNav.Stop();
-            return true;
-        }
-
-        return _macroNav.StartMoveTo(request.TargetPosition, toleranceYalms: request.StopDistanceYalms);
-    }
-
-    /// <inheritdoc />
-    public void StopMove() => _macroNav.Stop();
+    public DutyFlowCapabilities Capabilities =>
+        _selectYesNoHandler is null ? DutyFlowCapabilities.None : DutyFlowCapabilities.ConfirmYesNo;
 
     /// <inheritdoc />
     public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind)
@@ -125,6 +106,10 @@ internal sealed class HostDutyPrepPort : IDutyPrepPort
         _dutyControl = dutyControl;
         _worldInteraction = worldInteraction;
     }
+
+    /// <inheritdoc />
+    /// <remarks>宿主只能与 NPC 交互，既不能识别修理 NPC，也不能操作修理窗口。</remarks>
+    public bool SupportsNpcRepair => false;
 
     /// <inheritdoc />
     public DutyDurabilitySnapshot ReadDurability(int thresholdPercent)
@@ -231,6 +216,9 @@ internal sealed class HostDutyCyclePort : IDutyCyclePort
         MemApiQueueSt.Entering => DutyQueueSt.Entering,
         _ => DutyQueueSt.Idle
     };
+
+    /// <inheritdoc />
+    public void CancelQueue() => _dutyControl.TryCancelDutyQueue();
 
     /// <inheritdoc />
     public DutyFlowPortResult ConfirmDutyEntry()

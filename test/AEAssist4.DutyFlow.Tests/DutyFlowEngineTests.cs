@@ -10,13 +10,11 @@ public sealed class DutyFlowEngineTests
 {
     private sealed class FakeDutyFlowPort : IDutyFlowPort
     {
-        public int StopMoveCalls { get; private set; }
         public List<ulong> InteractedObjectIds { get; } = [];
         public Func<ulong, uint, DutyInteractableKind, DutyFlowPortResult>? OnInteract { get; set; }
         public Func<bool, DutyFlowPortResult>? OnYesNo { get; set; }
 
-        public bool RequestMove(in DutyFlowMoveRequest request) => true;
-        public void StopMove() => StopMoveCalls++;
+        public DutyFlowCapabilities Capabilities { get; set; } = DutyFlowCapabilities.ConfirmYesNo | DutyFlowCapabilities.UseReturn;
         public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind)
         {
             InteractedObjectIds.Add(gameObjectId);
@@ -57,7 +55,6 @@ public sealed class DutyFlowEngineTests
         Assert.Null(engine.ActiveRoleProfile);
         Assert.Equal(0, engine.TotalNodes);
         Assert.Equal(string.Empty, engine.CurrentNodeId);
-        Assert.True(port.StopMoveCalls > 0);
     }
 
     [Fact]
@@ -101,6 +98,7 @@ public sealed class DutyFlowEngineTests
             NowSec = 1f,
             TerritoryId = 1040u,
             InDuty = true,
+            IsDutyStarted = true,
             PlayerRole = DutyFlowRoleCategory.Melee,
             PlayerPosition = Vector3.Zero,
             NearbyActors = new[]
@@ -121,5 +119,154 @@ public sealed class DutyFlowEngineTests
         Assert.Equal(DutyFlowState.Failed, step.State);
         Assert.Equal(DutyFlowFailureReason.YesNoHandlerUnavailable, engine.FailureReason);
         Assert.Equal(0, engine.CurrentNodeIndex);
+    }
+
+    private const uint BossId = 272u;
+    private static readonly DutyFlowNode BossNode = new()
+    {
+        Id = "boss", Kind = DutyFlowNodeKind.BossArena, PrimaryBossDataId = BossId,
+        Position = new DutyFlowVector3(0f, 1f, 0f), WaitForParty = false
+    };
+    private static readonly DutyFlowNode NextNode = new() { Id = "next", Position = new DutyFlowVector3(50f, 1f, 0f) };
+
+    private static DutyFlowEngine Started(FakeDutyFlowPort port, params DutyFlowNode[] nodes)
+    {
+        var engine = new DutyFlowEngine(port);
+        var doc = new DutyFlowDocument { TerritoryId = 1040u, DutyKey = "test", Nodes = [.. nodes] };
+        Assert.True(engine.Start(doc, DutyFlowRoleCategory.Melee, new Vector3(0f, 1f, 0f), nowSec: 0f).IsValid);
+        return engine;
+    }
+
+    private static DutyFlowContext At(float now, params DutyFlowActor[] actors) => new()
+    {
+        NowSec = now, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true,
+        PlayerPosition = new Vector3(0f, 1f, 0f), NearbyActors = actors
+    };
+
+    private static DutyFlowActor Boss(bool dead = false, bool inCombat = true) => new()
+    {
+        GameObjectId = 9UL, DataId = BossId, Kind = DutyFlowActorKind.Enemy, IsHostile = true,
+        IsDead = dead, InCombat = inCombat, Position = new Vector3(0f, 1f, 3f)
+    };
+
+    private static DutyFlowStepResult Tick(DutyFlowEngine engine, DutyFlowContext ctx) => engine.Tick(in ctx);
+
+    private static DutyFlowContext InCombat(DutyFlowContext c) => new()
+    {
+        NowSec = c.NowSec, TerritoryId = c.TerritoryId, InDuty = true, IsDutyStarted = true, InCombat = true,
+        PlayerPosition = c.PlayerPosition, NearbyActors = c.NearbyActors
+    };
+
+    [Fact]
+    public void BossNodeAdvancesOnlyAfterTheEngagedBossIsConfirmedDead()
+    {
+        var engine = Started(new FakeDutyFlowPort(), BossNode, NextNode);
+
+        Tick(engine, InCombat(At(1f, Boss())));
+        // 脱战但首领仍存活：首领重置，不算击杀。
+        for (var now = 2f; now < 12f; now++)
+            Assert.Equal("boss", Tick(engine, At(now, Boss(inCombat: false))).NodeId);
+
+        Tick(engine, InCombat(At(12f, Boss())));
+        Assert.Equal("boss", Tick(engine, At(13f, Boss(dead: true))).NodeId);
+        Assert.Equal("next", Tick(engine, At(16.5f, Boss(dead: true))).NodeId);
+    }
+
+    [Fact]
+    public void WipeKeepsTheBossNodeAndRequiresANewKill()
+    {
+        var engine = Started(new FakeDutyFlowPort(), BossNode, NextNode);
+        Tick(engine, InCombat(At(1f, Boss())));
+
+        var wiped = new DutyFlowContext { NowSec = 2f, TerritoryId = 1040u, InDuty = true, IsDead = true, PlayerPosition = new Vector3(0f, 1f, 0f) };
+        Assert.Equal("boss", Tick(engine, wiped).NodeId);
+        // 重新开始后回到场内，首领尚未出现也不能推进。
+        for (var now = 10f; now < 30f; now++)
+            Assert.Equal("boss", Tick(engine, At(now)).NodeId);
+    }
+
+    [Fact]
+    public void UnengagedBossFailsWithAReasonInsteadOfWaitingForever()
+    {
+        var engine = Started(new FakeDutyFlowPort(), BossNode, NextNode);
+        for (var now = 1f; now < 130f; now++)
+            Tick(engine, At(now, Boss(inCombat: false)));
+
+        Assert.Equal(DutyFlowState.Failed, engine.State);
+        Assert.Equal(DutyFlowFailureReason.WaitTimeout, engine.FailureReason);
+        Assert.Contains("not engaged", engine.FailureDetail);
+    }
+
+    [Fact]
+    public void InteractionAdvancesWhenTheObjectIsGoneNotWhenTheRequestIsSent()
+    {
+        var key = new DutyFlowNode { Id = "key", Kind = DutyFlowNodeKind.Interactable, DataId = 2000302u, Position = new DutyFlowVector3(1f, 1f, 0f) };
+        var port = new FakeDutyFlowPort();
+        var engine = Started(port, key, NextNode);
+        var item = new DutyFlowActor { GameObjectId = 5UL, DataId = 2000302u, Kind = DutyFlowActorKind.Interactable, IsInteractable = true, Position = new Vector3(1f, 1f, 0f) };
+
+        Assert.Equal("key", Tick(engine, At(1f, item)).NodeId);
+        Assert.Equal("key", Tick(engine, At(2f, item)).NodeId);
+        Assert.Single(port.InteractedObjectIds);
+        Assert.Equal("key", Tick(engine, At(4.5f, item)).NodeId);
+        Assert.Equal(2, port.InteractedObjectIds.Count);
+        Assert.Equal("next", Tick(engine, At(5f)).NodeId);
+    }
+
+    [Fact]
+    public void InteractionWithoutAnyEffectTimesOut()
+    {
+        var key = new DutyFlowNode { Id = "key", Kind = DutyFlowNodeKind.Interactable, DataId = 2000302u, Position = new DutyFlowVector3(1f, 1f, 0f) };
+        var engine = Started(new FakeDutyFlowPort(), key, NextNode);
+        var item = new DutyFlowActor { GameObjectId = 5UL, DataId = 2000302u, Kind = DutyFlowActorKind.Interactable, IsInteractable = true, Position = new Vector3(1f, 1f, 0f) };
+
+        for (var now = 1f; now < 20f; now++)
+            Tick(engine, At(now, item));
+
+        Assert.Equal(DutyFlowFailureReason.InteractTimeout, engine.FailureReason);
+    }
+
+    [Fact]
+    public void ApproachingAPullIsNotBlockedByDistantEnemiesAndClearsThemOnArrival()
+    {
+        var engine = Started(new FakeDutyFlowPort(), new DutyFlowNode { Id = "pull", Position = new DutyFlowVector3(40f, 1f, 0f) }, NextNode);
+        var mob = new DutyFlowActor { GameObjectId = 7UL, DataId = 1u, Kind = DutyFlowActorKind.Enemy, IsHostile = true, Position = new Vector3(42f, 1f, 0f) };
+
+        Assert.True(Tick(engine, At(1f, mob)).MoveRequest.IsActive);
+        var arrived = new DutyFlowContext { NowSec = 2f, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true, PlayerPosition = new Vector3(40f, 1f, 0f), NearbyActors = new[] { mob } };
+        var held = Tick(engine, arrived);
+        Assert.Equal("pull", held.NodeId);
+        Assert.Equal(DutyFlowState.CombatHold, held.State);
+    }
+
+    [Fact]
+    public void ANodeOnAnotherFloorIsNotTreatedAsReached()
+    {
+        var engine = Started(new FakeDutyFlowPort(), new DutyFlowNode { Id = "below", Position = new DutyFlowVector3(0f, -18.8f, 0f) }, NextNode);
+        var step = Tick(engine, At(1f));
+        Assert.Equal("below", step.NodeId);
+        Assert.True(step.MoveRequest.IsActive);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReturnNodesWalkWhenADestinationIsKnownAndAreRefusedUpFrontOtherwise(bool hasDestination)
+    {
+        var node = new DutyFlowNode
+        {
+            Id = "return", Kind = DutyFlowNodeKind.Transition, UseReturnSpell = true, Position = new DutyFlowVector3(0f, 1f, 0f),
+            ExpectedDestination = hasDestination ? new DutyFlowVector3(60f, 1f, 0f) : null
+        };
+        var engine = new DutyFlowEngine(new FakeDutyFlowPort { Capabilities = DutyFlowCapabilities.None });
+        var doc = new DutyFlowDocument { TerritoryId = 1040u, DutyKey = "test", Nodes = [node] };
+
+        var started = engine.Start(doc, DutyFlowRoleCategory.Melee, Vector3.Zero, nowSec: 0f);
+
+        Assert.Equal(hasDestination, started.IsValid);
+        if (hasDestination)
+            Assert.Equal(new Vector3(60f, 1f, 0f), Tick(engine, At(1f)).MoveRequest.TargetPosition);
+        else
+            Assert.Contains(started.Issues, i => i.Code == "DF_CAPABILITY_RETURN");
     }
 }

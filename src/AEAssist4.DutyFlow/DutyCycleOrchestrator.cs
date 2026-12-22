@@ -219,6 +219,9 @@ public interface IDutyCyclePort
     /// <summary>查询当前排本队列状态。</summary>
     DutyQueueState GetQueueState();
 
+    /// <summary>取消当前排本。</summary>
+    void CancelQueue();
+
     /// <summary>确认进本弹窗。</summary>
     DutyFlowPortResult ConfirmDutyEntry();
 
@@ -260,7 +263,16 @@ public readonly record struct DutyCycleStepResult(
     int TargetRuns,
     string ErrorDetail,
     DutyPrepStatus PrepStatus,
-    DutyFlowStepResult FlowResult);
+    DutyFlowStepResult FlowResult)
+{
+    /// <summary>当帧唯一有效的移动请求：战备阶段来自战备，副本内来自流程，其余阶段为空。</summary>
+    public DutyFlowMoveRequest MoveRequest => State switch
+    {
+        DutyCycleState.Preparing => PrepStatus.MoveRequest,
+        DutyCycleState.RunningDuty => FlowResult.MoveRequest,
+        _ => DutyFlowMoveRequest.None
+    };
+}
 
 /// <summary>
 /// 亲信/剧情辅助器/常规排本通用外层进退本状态机。
@@ -268,6 +280,12 @@ public readonly record struct DutyCycleStepResult(
 /// </summary>
 public sealed class DutyCycleOrchestrator
 {
+    private const float EnterDutyTimeoutSec = 60f;
+    private const float CompletionConfirmTimeoutSec = 60f;
+    private const float LootTimeoutSec = 30f;
+    private const float LeaveDutyTimeoutSec = 60f;
+    private const int MaxConsecutiveAbortedRuns = 3;
+
     private readonly DutyFlowCatalog _catalog;
     private readonly IDutyCyclePort _port;
     private readonly PrepAndRecoveryPlanner _prepPlanner;
@@ -282,6 +300,8 @@ public sealed class DutyCycleOrchestrator
     private uint _selectedConditionId;
     private int _completedRuns;
     private bool _abortedCurrentRun;
+    private int _consecutiveAbortedRuns;
+    private float _flowCompletedSec = float.NegativeInfinity;
     private string _errorDetail = string.Empty;
     private float _stateEnteredSec;
     private float _lastQueueAttemptSec = float.NegativeInfinity;
@@ -317,6 +337,7 @@ public sealed class DutyCycleOrchestrator
     {
         _plan = plan ?? throw new ArgumentNullException(nameof(plan));
         _completedRuns = 0;
+        _consecutiveAbortedRuns = 0;
         _selectedDocument = null;
         _selectedConditionId = 0u;
         _abortedCurrentRun = false;
@@ -328,9 +349,10 @@ public sealed class DutyCycleOrchestrator
         TransitionTo(DutyCycleState.SelectingDuty, nowSec);
     }
 
-    /// <summary>停止循环并彻底释放单局流程与战备状态引用。</summary>
+    /// <summary>停止循环，取消由本循环发起的排本，并彻底释放单局流程与战备状态引用。</summary>
     public void Stop()
     {
+        CancelOwnQueue();
         _flowEngine.Stop();
         _prepPlanner.Reset();
         _selectedDocument = null;
@@ -473,6 +495,10 @@ public sealed class DutyCycleOrchestrator
                 if (!TrySelectDutyForLevel(_plan, ctx.PlayerLevel, out var selected, out var conditionId))
                     return EnterError("No matching DutyFlowDocument found in catalog for current level/mode.");
 
+                var runnable = _flowEngine.CheckRunnable(selected);
+                if (!runnable.IsValid)
+                    return EnterError($"Duty flow '{selected.DutyKey}' cannot run: {FirstError(runnable)}");
+
                 _selectedDocument = selected;
                 _selectedConditionId = conditionId;
                 _abortedCurrentRun = false;
@@ -483,6 +509,12 @@ public sealed class DutyCycleOrchestrator
 
             case DutyCycleState.Preparing:
             {
+                if (inDuty)
+                {
+                    EnterRunningDuty(in flowCtx);
+                    return BuildResult(default);
+                }
+
                 if (flowCtx.IsBetweenAreas || flowCtx.IsCutscene)
                     return BuildResult(default);
 
@@ -597,8 +629,16 @@ public sealed class DutyCycleOrchestrator
                     return BuildResult(default);
                 }
 
-                if (_port.GetQueueState() == DutyQueueState.ConfirmOpen)
+                var qState = _port.GetQueueState();
+                if (qState == DutyQueueState.ConfirmOpen)
                     _port.ConfirmDutyEntry();
+                else if (qState == DutyQueueState.Idle
+                    && !flowCtx.IsBetweenAreas
+                    && (nowSec - _stateEnteredSec) >= EnterDutyTimeoutSec)
+                {
+                    // 他人未确认等原因导致进本取消时回到排本。
+                    TransitionTo(DutyCycleState.Queueing, nowSec);
+                }
 
                 return BuildResult(default);
             }
@@ -607,18 +647,30 @@ public sealed class DutyCycleOrchestrator
             {
                 if (!inDuty)
                 {
-                    _flowEngine.Stop();
-                    TransitionTo(DutyCycleState.CooldownBetweenRuns, nowSec);
-                    return BuildResult(default);
+                    if (flowCtx.IsBetweenAreas)
+                        return BuildResult(default);
+
+                    // 未通关就离开多半是玩家主动退出或副本被解散，不应自动重新排本。
+                    return EnterError("Left the duty before it was completed.");
                 }
 
                 RollPendingLoot(nowSec);
 
                 var flowOut = _flowEngine.Tick(in flowCtx);
-                if (flowOut.State == DutyFlowState.Completed || flowCtx.IsDutyOver)
+                if (flowCtx.IsDutyOver)
                 {
                     _abortedCurrentRun = false;
                     TransitionTo(DutyCycleState.PostDutyLooting, nowSec);
+                    return BuildResult(flowOut);
+                }
+
+                if (flowOut.State == DutyFlowState.Completed)
+                {
+                    // 节点走完不等于通关：等副本自身报告完成，超时则说明流程数据缺步骤。
+                    if (float.IsNegativeInfinity(_flowCompletedSec))
+                        _flowCompletedSec = nowSec;
+                    if ((nowSec - _flowCompletedSec) >= CompletionConfirmTimeoutSec)
+                        return EnterError("All flow nodes finished but the duty was not completed.", flowOut);
                     return BuildResult(flowOut);
                 }
 
@@ -645,7 +697,7 @@ public sealed class DutyCycleOrchestrator
                 }
 
                 var hasPending = RollPendingLoot(nowSec);
-                if (!hasPending)
+                if (!hasPending || (nowSec - _stateEnteredSec) >= LootTimeoutSec)
                     TransitionTo(DutyCycleState.WaitingExitDelay, nowSec);
 
                 return BuildResult(default);
@@ -674,6 +726,9 @@ public sealed class DutyCycleOrchestrator
                     OnDutyExited(nowSec);
                     return BuildResult(default);
                 }
+
+                if ((nowSec - _stateEnteredSec) >= LeaveDutyTimeoutSec)
+                    return EnterError("Could not leave the duty.");
 
                 if (_prepPlanner.TryConsumeJitterSlot(nowSec, _plan.PrepOptions.MinJitterSec, _plan.PrepOptions.MaxJitterSec))
                 {
@@ -709,13 +764,20 @@ public sealed class DutyCycleOrchestrator
 
     private void EnterRunningDuty(in DutyFlowContext flowCtx)
     {
-        if (_selectedDocument is null && flowCtx.TerritoryId != 0u && _catalog.TryGetByTerritory(flowCtx.TerritoryId, out var loaded))
-            _selectedDocument = loaded;
-
-        if (_selectedDocument is null)
-        {
-            EnterError($"No DutyFlowDocument loaded for territory {flowCtx.TerritoryId}.");
+        // 切图期间副本绑定标志可能先于区域更新，等落地后再按真实区域选流程。
+        if (flowCtx.IsBetweenAreas || flowCtx.TerritoryId == 0u)
             return;
+
+        if (_selectedDocument?.TerritoryId != flowCtx.TerritoryId)
+        {
+            if (!_catalog.TryGetByTerritory(flowCtx.TerritoryId, out var actual))
+            {
+                EnterError($"Entered territory {flowCtx.TerritoryId}, which has no duty flow.");
+                return;
+            }
+
+            _selectedDocument = actual;
+            _selectedConditionId = actual.ContentFinderConditionId;
         }
 
         StartRunningDuty(_selectedDocument, in flowCtx);
@@ -726,9 +788,11 @@ public sealed class DutyCycleOrchestrator
         var validation = _flowEngine.Start(doc, flowCtx.PlayerRole, flowCtx.PlayerPosition, flowCtx.NowSec);
         if (!validation.IsValid)
         {
-            EnterError($"DutyFlowDocument '{doc.DutyKey}' failed validation.");
+            EnterError($"Duty flow '{doc.DutyKey}' cannot run: {FirstError(validation)}");
             return;
         }
+
+        _flowCompletedSec = float.NegativeInfinity;
 
         TransitionTo(DutyCycleState.RunningDuty, flowCtx.NowSec);
     }
@@ -736,10 +800,22 @@ public sealed class DutyCycleOrchestrator
     private void OnDutyExited(float nowSec)
     {
         _flowEngine.Stop();
-        if (!_abortedCurrentRun)
+        if (_abortedCurrentRun)
+        {
+            _consecutiveAbortedRuns++;
+        }
+        else
+        {
             _completedRuns++;
+            _consecutiveAbortedRuns = 0;
+        }
 
         _abortedCurrentRun = false;
+        if (_consecutiveAbortedRuns >= MaxConsecutiveAbortedRuns)
+        {
+            EnterError($"Stopped after {_consecutiveAbortedRuns} aborted runs in a row.");
+            return;
+        }
 
         if (_plan.TargetRunCount > 0 && _completedRuns >= _plan.TargetRunCount)
             TransitionTo(DutyCycleState.Finished, nowSec);
@@ -782,8 +858,29 @@ public sealed class DutyCycleOrchestrator
         return hasUnrolled;
     }
 
+    private void CancelOwnQueue()
+    {
+        if (_state is (DutyCycleState.Queueing or DutyCycleState.WaitingForMatch or DutyCycleState.EnteringDuty)
+            && _port.GetQueueState() is (DutyQueueState.Queued or DutyQueueState.ConfirmOpen))
+        {
+            _port.CancelQueue();
+        }
+    }
+
+    private static string FirstError(DutyFlowValidationResult result)
+    {
+        foreach (var issue in result.Issues)
+        {
+            if (issue.Severity == DutyFlowValidationSeverity.Error)
+                return issue.Message;
+        }
+
+        return "unknown validation error";
+    }
+
     private DutyCycleStepResult EnterError(string detail, in DutyFlowStepResult flowOut = default)
     {
+        CancelOwnQueue();
         _flowEngine.Stop();
         _errorDetail = detail;
         _state = DutyCycleState.Error;

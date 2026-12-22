@@ -1230,5 +1230,7 @@
   "dutyflow.subtitle": "纯 JSON 副本流程与自动进退本。",
   "dutyflow.core_card": "副本流程控制",
   "dutyflow.enabled": "启用自动副本流程",
-  "dutyflow.status_line": "状态：{0} | 节点：{1}/{2} | 移动：{3}"
+  "dutyflow.status_line": "状态：{0} | 节点：{1}/{2} | 移动：{3}",
+  "dutyflow.run_count": "运行次数（0 为一直运行）",
+  "dutyflow.stopped_reason": "停止原因：{0}"
 }

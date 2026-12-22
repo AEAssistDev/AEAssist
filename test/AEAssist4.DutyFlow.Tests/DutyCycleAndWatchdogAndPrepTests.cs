@@ -11,6 +11,7 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
     {
         public DutyDurabilitySnapshot CurrentDurability { get; set; } = new(12, 10, 4, true);
         public bool ConfirmRepair { get; set; }
+        public bool SupportsNpcRepair => true;
         public DutyDurabilitySnapshot ReadDurability(int thresholdPercent) => CurrentDurability;
         public DutyFlowPortResult EquipRecommendedGear() => DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult RequestSelfRepair() => DutyFlowPortResult.Succeeded;
@@ -37,6 +38,7 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
             return DutyFlowPortResult.Succeeded;
         }
         public DutyQueueState GetQueueState() => QueueState;
+        public void CancelQueue() => QueueState = DutyQueueState.Idle;
         public DutyFlowPortResult ConfirmDutyEntry() => DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult LeaveDuty(bool forced) => DutyFlowPortResult.Succeeded;
         public int CopyPendingLoot(Span<DutyPendingLootItem> destination) => 0;
@@ -45,8 +47,7 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
 
     private sealed class NullFlowPort : IDutyFlowPort
     {
-        public bool RequestMove(in DutyFlowMoveRequest request) => true;
-        public void StopMove() { }
+        public DutyFlowCapabilities Capabilities => DutyFlowCapabilities.None;
         public DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind) => DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult TryConfirmSelectYesNo(bool accept) => DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult TryUseReturn() => DutyFlowPortResult.Succeeded;

@@ -68,6 +68,8 @@ public readonly struct DutyFlowValidationOptions
 /// <summary>纯 JSON 副本流程文档严格校验器。</summary>
 public static class DutyFlowValidator
 {
+    private const float SuspectFloorDeltaYalms = 5f;
+
     /// <summary>对 <see cref="DutyFlowDocument"/> 执行完整静态校验。</summary>
     public static DutyFlowValidationResult Validate(
         DutyFlowDocument? document,
@@ -193,6 +195,19 @@ public static class DutyFlowValidator
 
             var isSeparatedByWarp = prev.Kind is DutyFlowNodeKind.Shortcut or DutyFlowNodeKind.Transition
                 || node.Kind is DutyFlowNodeKind.Shortcut or DutyFlowNodeKind.Transition;
+
+            // 首领房高度恰为 0、而直接相连的上一节点在另一层：多半是高度没采到。
+            if (!isSeparatedByWarp
+                && node.Kind == DutyFlowNodeKind.BossArena
+                && MathF.Abs(node.Position.Y) <= zeroEps
+                && MathF.Abs(prev.Position.Y) > SuspectFloorDeltaYalms)
+            {
+                issues.Add(new DutyFlowValidationIssue(
+                    DutyFlowValidationSeverity.Warning,
+                    "DF_SUSPECT_BOSS_FLOOR",
+                    node.Id,
+                    $"Boss node '{node.Id}' has Y=0 while the previous node is at Y={prev.Position.Y:F1}."));
+            }
 
             if (!isSeparatedByWarp)
             {

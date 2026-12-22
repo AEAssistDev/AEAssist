@@ -51,6 +51,15 @@ public readonly record struct MacroNavigationStep(
 /// </summary>
 public sealed class MacroNavexController
 {
+    /// <summary>Destination changes below this distance keep the running plan instead of restarting it.</summary>
+    public const float RetargetThresholdYalms = 0.5f;
+
+    /// <summary>Minimum interval between planning attempts after a failed or prematurely finished plan.</summary>
+    public const float RetryIntervalSec = 1.0f;
+
+    /// <summary>Height difference beyond which a horizontally close point still belongs to another floor.</summary>
+    public const float MaxArrivalHeightDeltaYalms = 5.0f;
+
     private readonly IMemApiNavigation _navigation;
     private ulong _activePlanId;
     private Vector3? _destination;
@@ -60,6 +69,8 @@ public sealed class MacroNavexController
     private bool _hasSessionEpoch;
     private bool _isPaused;
     private bool _preemptedByArbiter;
+    private float _nowSec;
+    private float _nextRetrySec = float.NegativeInfinity;
     private MacroNavigationStatus _status = MacroNavigationStatus.Idle;
 
     /// <summary>Constructs the macro navigation controller.</summary>
@@ -110,6 +121,41 @@ public sealed class MacroNavexController
             _status = MacroNavigationStatus.UserCanceled;
     }
 
+    /// <summary>
+    /// Follows <paramref name="destination"/> for the current frame. Repeating the same destination keeps the running plan,
+    /// so callers can submit their target every frame; failed plans are retried at <see cref="RetryIntervalSec"/>.
+    /// </summary>
+    public MacroNavigationStep Follow(
+        Vector3 currentPos,
+        Vector3 destination,
+        float toleranceYalms,
+        bool forceReplan,
+        float nowSec)
+    {
+        _nowSec = nowSec;
+        if (!IsFinite(destination))
+        {
+            Stop();
+            return Update(currentPos, nowSec);
+        }
+
+        var retargeted = _destination is not { } current
+            || Vector3.DistanceSquared(current, destination) > RetargetThresholdYalms * RetargetThresholdYalms;
+        var needsRestart = _status switch
+        {
+            MacroNavigationStatus.Idle or MacroNavigationStatus.UserCanceled => true,
+            MacroNavigationStatus.Failed or MacroNavigationStatus.StuckAborted => nowSec >= _nextRetrySec,
+            MacroNavigationStatus.Arrived => nowSec >= _nextRetrySec
+                && !IsWithinArrival(currentPos, destination, _arrivalToleranceYalms),
+            _ => false
+        };
+
+        if (retargeted || forceReplan || needsRestart)
+            StartMoveTo(destination, NavigationMoveMode.Ground, toleranceYalms);
+
+        return Update(currentPos, nowSec);
+    }
+
     /// <summary>Starts or switches macro navigation toward <paramref name="destination"/>.</summary>
     public bool StartMoveTo(
         Vector3 destination,
@@ -127,6 +173,7 @@ public sealed class MacroNavexController
         _arrivalToleranceYalms = clampedTolerance;
         _isPaused = false;
         _preemptedByArbiter = false;
+        _nextRetrySec = _nowSec + RetryIntervalSec;
 
         if (!_navigation.IsAvailable || !_navigation.IsGroundReady)
         {
@@ -162,7 +209,7 @@ public sealed class MacroNavexController
         if (_destination is not { } dest)
             return false;
 
-        if (HorizontalDistance(currentPos, dest) <= _arrivalToleranceYalms)
+        if (IsWithinArrival(currentPos, dest, _arrivalToleranceYalms))
         {
             ReleaseActivePlan(stopNavigation: true);
             _preemptedByArbiter = false;
@@ -224,8 +271,9 @@ public sealed class MacroNavexController
     }
 
     /// <summary>Advances macro navigation state for the current frame.</summary>
-    public MacroNavigationStep Update(Vector3 currentPos)
+    public MacroNavigationStep Update(Vector3 currentPos, float nowSec)
     {
+        _nowSec = nowSec;
         var epochChanged = CheckSessionEpochChanged();
 
         if (_destination is not { } dest)
@@ -234,8 +282,7 @@ public sealed class MacroNavexController
             return new MacroNavigationStep(_status, false, null, 0UL, 0, Vector3.Zero, epochChanged);
         }
 
-        var horizDist = HorizontalDistance(currentPos, dest);
-        if (horizDist <= _arrivalToleranceYalms)
+        if (IsWithinArrival(currentPos, dest, _arrivalToleranceYalms))
         {
             ReleaseActivePlan(stopNavigation: true);
             _isPaused = false;
@@ -260,7 +307,7 @@ public sealed class MacroNavexController
             else
                 _status = MacroNavigationStatus.Paused;
         }
-        else if (_status == MacroNavigationStatus.DegradedStraightLine && !_isPaused)
+        else if (_status == MacroNavigationStatus.DegradedStraightLine && !_isPaused && nowSec >= _nextRetrySec)
         {
             StartMoveTo(dest, _moveMode, _arrivalToleranceYalms);
         }
@@ -377,6 +424,11 @@ public sealed class MacroNavexController
         NavigationPlanState.PlanFailed or NavigationPlanState.Invalid => MacroNavigationStatus.Failed,
         _ => MacroNavigationStatus.Failed
     };
+
+    /// <summary>Whether <paramref name="position"/> is close enough to <paramref name="destination"/> on the same floor.</summary>
+    internal static bool IsWithinArrival(Vector3 position, Vector3 destination, float toleranceYalms) =>
+        HorizontalDistance(position, destination) <= toleranceYalms
+        && MathF.Abs(position.Y - destination.Y) <= MaxArrivalHeightDeltaYalms;
 
     private static float HorizontalDistance(Vector3 a, Vector3 b)
     {

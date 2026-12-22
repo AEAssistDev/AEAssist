@@ -3,6 +3,8 @@ using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Modules;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
+using AEAssist4.ImGuiEx.Primitives;
+using AEAssist4.Movement;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Plugin;
 
@@ -15,18 +17,21 @@ internal sealed class DutyFlowModule : IModule
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly ILocalization _localization;
     private readonly DutyFlowService _service;
+    private readonly MovementArbiter _movementArbiter;
 
     /// <summary>Constructs the DutyFlow module UI page.</summary>
     public DutyFlowModule(
         Configuration configuration,
         IDalamudPluginInterface pluginInterface,
         ILocalization localization,
-        DutyFlowService service)
+        DutyFlowService service,
+        MovementArbiter movementArbiter)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _localization = localization;
         _service = service;
+        _movementArbiter = movementArbiter;
     }
 
     /// <inheritdoc />
@@ -58,12 +63,25 @@ internal sealed class DutyFlowModule : IModule
                     changed = true;
                 }
 
+                var runPlan = settings.GetActiveRunPlan();
+                var runCount = runPlan.TargetRunCount;
+                using (UiLayout.Disabled(enabled))
+                {
+                    if (UiInput.SliderInt(_localization.Translate("dutyflow.run_count"), ref runCount, 0, DutyRunPlan.MaxTargetRunCount)) // 运行次数（0 为一直运行）
+                    {
+                        runPlan.TargetRunCount = runCount;
+                        changed = true;
+                    }
+                }
+
                 ImGui.TextUnformatted(_localization.Translate(
                     "dutyflow.status_line",
                     _service.CycleState.ToString(),
                     _service.CurrentNodeIndex,
                     _service.TotalNodes,
-                    _service.MovementOwner.ToString())); // 流程状态摘要
+                    _movementArbiter.Owner.ToString())); // 流程状态摘要
+                if (_service.ErrorDetail.Length > 0)
+                    ImGui.TextWrapped(_localization.Translate("dutyflow.stopped_reason", _service.ErrorDetail)); // 停止原因
             }
         }.Draw();
 

@@ -88,7 +88,10 @@ public enum DutyPrepFailureReason : byte
     MateriaExtractFailed = 4,
 
     /// <summary>精炼魔晶石未获得真实完成确认。</summary>
-    MateriaNotConfirmed = 5
+    MateriaNotConfirmed = 5,
+
+    /// <summary>宿主不支持 NPC 修理。</summary>
+    NpcRepairUnsupported = 6
 }
 
 /// <summary>战备维护配置选项。</summary>
@@ -108,6 +111,9 @@ public sealed class DutyPrepOptions
 
     /// <summary>接近修理 NPC 的最大交互距离（雅尔姆）。</summary>
     public float RepairNpcInteractDistanceYalms { get; set; } = 3.5f;
+
+    /// <summary>走向修理 NPC 的超时秒数。</summary>
+    public float RepairNpcApproachTimeoutSec { get; set; } = 60f;
 
     /// <summary>等待修理结果真实确认的超时秒数。</summary>
     public float RepairConfirmTimeoutSec { get; set; } = 15f;
@@ -160,6 +166,9 @@ public readonly record struct DutyPrepStatus(
 /// <summary>战备与恢复宿主端口接口（要求显式确认结果，杜绝“点任意 NPC 就报已修理”）。</summary>
 public interface IDutyPrepPort
 {
+    /// <summary>宿主能否识别修理 NPC 并完成修理；为 false 时不会走向任何 NPC。</summary>
+    bool SupportsNpcRepair { get; }
+
     /// <summary>读取当前装备耐久快照。</summary>
     DutyDurabilitySnapshot ReadDurability(int thresholdPercent);
 
@@ -343,7 +352,7 @@ public sealed class PrepAndRecoveryPlanner
                     return BuildStatus(0u, DutyFlowMoveRequest.None);
                 }
 
-                if (options.RepairMode == DutyRepairMode.SelfThenNpc)
+                if (options.RepairMode == DutyRepairMode.SelfThenNpc && _port.SupportsNpcRepair)
                 {
                     _state = DutyPrepState.ApproachingRepairNpc;
                     return BuildStatus(0u, DutyFlowMoveRequest.None);
@@ -354,6 +363,12 @@ public sealed class PrepAndRecoveryPlanner
 
             case DutyPrepState.ApproachingRepairNpc:
             {
+                if (!_port.SupportsNpcRepair)
+                    return Fail(DutyPrepFailureReason.NpcRepairUnsupported, "NPC repair is not supported by this host; repair manually.");
+
+                if (float.IsNegativeInfinity(_waitStartSec))
+                    _waitStartSec = ctx.NowSec;
+
                 if (!TryFindRepairNpc(in ctx, options.RepairNpcSearchRangeYalms, out var npc))
                     return Fail(DutyPrepFailureReason.RepairNpcNotFound, "No interactable repair NPC found within search range.");
 
@@ -363,6 +378,9 @@ public sealed class PrepAndRecoveryPlanner
                 var interactDist = MathF.Max(1.0f, options.RepairNpcInteractDistanceYalms);
                 if (distSq > interactDist * interactDist)
                 {
+                    if ((ctx.NowSec - _waitStartSec) >= options.RepairNpcApproachTimeoutSec)
+                        return Fail(DutyPrepFailureReason.RepairNpcNotFound, "Timed out walking to the repair NPC.");
+
                     var move = new DutyFlowMoveRequest(
                         IsActive: true,
                         TargetPosition: npc.Position,

@@ -11,15 +11,17 @@
    - `src/AEAssist4.DutyFlow/`：单一纯数据驱动流程状态机（`DutyFlowEngine`）、外层进退本状态机（`DutyCycleOrchestrator`）、战备确认状态机（`PrepAndRecoveryPlanner`）、三段式防卡死看门狗（`StuckWatchdog`）与静态校验器（`DutyFlowValidator`）。
    - `src/AEAssist4.Scripting/`：统一 Roslyn 隔离编译与安全扫描底座（`RoslynScriptCompiler` + 严格 O(1) 无锁内存负缓存 + `ScriptSafetyScanner` SemanticModel 白名单 + `CollectibleScriptLoadContext` 拒绝解析 Core），同时保留时间轴 `scripts[]` 编译与确定性计划提取能力。
 2. **薄宿主惰性模块层（`src/AEAssist4/Modules/`）**
-   - `Modules/Movement/`（命名空间 `AEAssist4.Movement`）：`MovementArbiter`、`MacroNavexController`、`RollingPatchSampler`、`MovementOwner`、`MovementModuleStartup`。优先级固定为 `UserManual > Mechanics(微观) > DutyFlow(宏观)`；主动抢占显式通知 `MacroNavexController.NotifyArbitrationPreempted()`。
+   - `Modules/Movement/`（命名空间 `AEAssist4.Movement`）：`MovementService`（`UpdatePriorities.MovementArbitration = 11`）、`MovementArbiter`、`MacroNavexController`、`RollingPatchSampler`、`MovementOwner`、`MovementModuleStartup`。避险与副本流程分别经 `IMicroMovementSource` / `IMacroMovementSource` 声明意图，只有仲裁器能启动寻路；同一目标不重复算路，失败后按 1 秒间隔重试。优先级固定为 `UserManual > Mechanics(微观) > DutyFlow(宏观)`；主动抢占显式通知 `MacroNavexController.NotifyArbitrationPreempted()`。
    - `Modules/Mechanics/`（命名空间 `AEAssist4.Mechanics`）：`MechanicsCoordinator`、`MechanicsSolveDispatcher`、`EncounterHost`、`EncounterScriptCompiler`、`EncounterMechanicSink`、`AutoHazardSensor`、`CompositeWorldHintsProvider`、`MechanicsWorldHintsChannel`、`MechanicsUnplannedHitTracker`、`RadarRenderSnapshot`、`MechanicsRadarOverlayRenderer`、`MechanicsModule`、`MechanicsModuleStartup`（`ModuleOrder.Mechanics = 185`）。
-   - `Modules/DutyFlow/`（命名空间 `AEAssist4.DutyFlow`）：`DutyFlowService`（`UpdatePriorities.DutyFlowFrameUpdate = 10`）、`DutyFlowPortAdapters`、`DutyFlowModule`、`DutyFlowModuleStartup`（`ModuleOrder.DutyFlow = 190`）。
+   - `Modules/DutyFlow/`（命名空间 `AEAssist4.DutyFlow`）：`DutyFlowService`（`UpdatePriorities.DutyFlowFrameUpdate = 10`）、`DutyFlowWorldSensor`、`DutyFlowPortAdapters`、`DutyFlowModule`、`DutyFlowModuleStartup`（`ModuleOrder.DutyFlow = 190`）。
 3. **非编译纯数据层（`data/duties/`）**
    - 不参与任何 `.csproj` 编译；按副本拆分元数据、声明式机制 JSON、多攻略 JSON、标点 JSON、3D 流程 JSON 与极少数非编译绝本扩展 `.cs` 脚本。
 
 ## 2. 关键运行期边界与不变量
 
 - **非用户零侵入（彻底惰性）**：当 `Mechanics.Enabled == false && Radar.Enabled == false` 时，不启动 `AsyncTacticalComputeHost` 后台线程、不读盘解析 `data/duties/`、不分配 `SolverWorkspace`；关闭时停止线程并卸载可回收脚本 ALC。`DutyFlow` 未启用时同样零 JSON 读取与实体扫描。
+- **同一份世界状态**：`MechanicsCoordinator` 与 `DutyFlowWorldSensor` 都实现 `ICombatFrameConsumer`，由 `CombatRoutineService` 每帧分发同一份 `CombatFrame`（含 NPC 队友与敌人）；消费方不得自行重扫或另判副本状态。门、钥匙等物件不在帧内，仍经 `IMemApiWorldInteraction` 读取。
+- **副本流程只由用户当次开启**：重启后不自动恢复，默认只跑 1 次；停止时取消自己发起的排本，出错后关闭开关并在界面显示原因。
 - **合法移动（`MemApiMovement`）**：基于主线程原生 `RMIWalk` Hook 写入相机投影输入，配合 `SetFacing(radians)` 执行凝视/强移/回返预锁向与 `IsManualMovementActive()` 原生人工抢占检测；**零 WASD 键位轮询、零 `/automove`、零 `SetPos` 瞬移**。
 - **黑板归位**：已移除全局共享黑板服务与契约。时间轴跨阶段黑板归位为 `TimelineInterpreter` 专属的单局 `TimelineBlackboard`（随 `RunGeneration` 原子清空，写 `enc.bb.write` / `enc.bb.reset`）；`EncounterHost` 拥有单局私有 `EncounterRunState`（切图/团灭/会话切换原子复位并解除熔断）。
 - **安全脚本隔离**：非编译扩展脚本通过 `RoslynScriptCompiler` + `ScriptSafetyPolicy.CreateTrustPolicy()` 在 Emit 前基于 Roslyn `SemanticModel` 执行白名单检查（穿透 `using` 别名与 `global::`，阻断 `unsafe`/`dynamic`/`extern`/`SetPos`/`System.IO` 等），失败结果立即进入内存负缓存，杜绝 60fps 主线程重复编译；后台预热按请求代号序列化防切本竞态。
@@ -36,10 +38,12 @@
 | 声明式机制 JSON | `data/duties/mechanics/*.mechanics.json` | **131** 份文件，**3,544** 条规则（0 `trigger.id == 0`、0 `Circle(6f)` 假兜底） |
 | 绝本多攻略 presets | `data/duties/strategies/*.strategies.json` | **6** 份（`ucob`/`uwu`/`tea`/`dsw2`/`top`/`fru`） |
 | 标点 presets | `data/duties/waymarks/*.waymarks.json` | **6** 份，均已修正为真实 CFC `mapId`（`ucob=280`、`uwu=539`、`tea=694`、`dsw2=788`、`top=908`、`fru=1006`） |
-| 3D 示范流程 | `data/duties/flows/*.flow.json` | **1** 份（`1040.flow.json`，16 节点、9 个非零 Y、最大跳距 ≤ 120y） |
+| 3D 示范流程 | `data/duties/flows/*.flow.json` | **1** 份（`1040.flow.json`，16 节点，首领房与交互物已按客户端数据核对；最大跳距 ≤ 120y） |
 | 非编译绝本脚本 | `data/duties/scripts/<key>/*EncounterScript.cs` | **6** 份（`ucob`/`uwu`/`tea`/`dsw2`/`top`/`fru`，基于 `IEncounterScript`） |
 
 **已知边界与诚实缺口**：
+- `1040.flow.json` 尚缺寄生树钥匙/门（`2000324`/`2000355`）、黄石竹门（`2000356`）、上锁的门（`2000329`/`2000343`）与血书纸片（`2001235`），坐标与先后顺序待核实，目前不能保证无人值守通关。
+- 宿主尚不能使用返回、确认 `SelectYesno`、识别修理 NPC 或使用消耗品；需要前两者的流程会在排本前被拒绝（返回节点写明落点时改为步行）。
 - 其余 22 份旧流程因存在 `> 120y` 断点未被导出，未合成 `Y=0` 或 `+26z` 假节点；后续需实采真实 3D 坐标后增量补齐。
 - `dmu` 因未能核实无碰撞真实 `TerritoryId` 已从索引排除；`dsw1`（同处 `968/788`）已并入 `dsw2` 的 `P1_Door` 阶段。
 - `TacticalPipelineKernel` 当前为单阶段轨迹内核，未整体搬运旧版多阶段耦合巨型规划器；后续按实测需要增量演进。

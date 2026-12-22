@@ -1230,5 +1230,7 @@
   "dutyflow.subtitle": "Pure JSON dungeon flow and automated duty loop.",
   "dutyflow.core_card": "Duty Flow Control",
   "dutyflow.enabled": "Enable Automated Duty Flow",
-  "dutyflow.status_line": "State: {0} | Node: {1}/{2} | Move: {3}"
+  "dutyflow.status_line": "State: {0} | Node: {1}/{2} | Move: {3}",
+  "dutyflow.run_count": "Runs (0 = keep running)",
+  "dutyflow.stopped_reason": "Stopped: {0}"
 }

@@ -200,7 +200,7 @@ public readonly struct DutyFlowContext
     /// <summary>当前区域 TerritoryId。</summary>
     public uint TerritoryId { get; init; }
 
-    /// <summary>当前是否位于副本内。</summary>
+    /// <summary>当前是否位于副本内（开场前、团灭重置与通关后仍为 true，真正离开才为 false）。</summary>
     public bool InDuty { get; init; }
 
     /// <summary>玩家是否处于战斗状态。</summary>
@@ -215,11 +215,14 @@ public readonly struct DutyFlowContext
     /// <summary>是否处于过场动画中。</summary>
     public bool IsCutscene { get; init; }
 
-    /// <summary>副本是否已正式开场。</summary>
+    /// <summary>副本是否正在进行（开场屏障解除后为 true；团灭重置期间与通关后为 false）。</summary>
     public bool IsDutyStarted { get; init; }
 
     /// <summary>副本是否已通关结束。</summary>
     public bool IsDutyOver { get; init; }
+
+    /// <summary>玩家是否正在读条或被交互、剧情占用。</summary>
+    public bool IsPlayerBusy { get; init; }
 
     /// <summary>当前是否打开了 SelectYesno 确认弹窗。</summary>
     public bool IsYesNoOpen { get; init; }
@@ -265,14 +268,25 @@ public readonly record struct DutyFlowStepResult(
     bool AwaitingYesNoConfirm,
     ulong ActiveInteractGameObjectId);
 
-/// <summary>宿主解耦端口接口：所有游戏世界动作均经此端口执行并显式回报三态结果。</summary>
+/// <summary>宿主可选能力；未声明的能力视为不可用。</summary>
+[Flags]
+public enum DutyFlowCapabilities : byte
+{
+    /// <summary>不提供任何可选能力。</summary>
+    None = 0,
+
+    /// <summary>可以确认 SelectYesno 弹窗。</summary>
+    ConfirmYesNo = 1,
+
+    /// <summary>可以使用返回。</summary>
+    UseReturn = 2
+}
+
+/// <summary>宿主解耦端口接口：除移动外的游戏动作均经此端口执行并显式回报三态结果；移动只通过 <see cref="DutyFlowStepResult.MoveRequest"/> 声明。</summary>
 public interface IDutyFlowPort
 {
-    /// <summary>请求宏观寻路移动至指定坐标。</summary>
-    bool RequestMove(in DutyFlowMoveRequest request);
-
-    /// <summary>停止当前宏观寻路。</summary>
-    void StopMove();
+    /// <summary>宿主已实现的可选能力；启动流程前据此拒绝无法跑完的文档。</summary>
+    DutyFlowCapabilities Capabilities { get; }
 
     /// <summary>按真实 64 位 <paramref name="gameObjectId"/> 交互目标物件。</summary>
     DutyFlowPortResult TryInteract(ulong gameObjectId, uint dataId, DutyInteractableKind kind);

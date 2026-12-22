@@ -53,7 +53,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly BossModRebornIpc _bossModReborn;
     private readonly bool _ownsBossModReborn;
     private readonly IWorldHintsProvider _worldHintsProvider;
-    private readonly IMechanicsCombatFrameConsumer? _mechanicsFrameConsumer;
+    private readonly ICombatFrameConsumer[] _frameConsumers;
     private readonly CombatRoutineIpcProvider _ipcProvider;
     private readonly OnlineDataCenter? _onlineData;
     private readonly GcdCycleTracker _gcdCycles = new();
@@ -162,7 +162,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IToastGui? toastGui = null,
         IMemApiCombat? combat = null,
         IWorldHintsProvider? worldHintsProvider = null,
-        IMechanicsCombatFrameConsumer? mechanicsFrameConsumer = null,
+        IEnumerable<ICombatFrameConsumer>? frameConsumers = null,
         IExternalWorldHintsSource? externalWorldHints = null)
     {
         _actions = actions;
@@ -193,7 +193,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _ownsBossModReborn = true;
         }
         _worldHintsProvider = worldHintsProvider ?? new BossModRebornWorldHintsAdapter(_bossModReborn, configuration);
-        _mechanicsFrameConsumer = mechanicsFrameConsumer;
+        _frameConsumers = frameConsumers?.ToArray() ?? [];
         _ipcProvider = new(
             pluginInterface,
             () => IsAutorotationActive,
@@ -696,13 +696,14 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 && !(_configuration.CombatRoutine.ShowMeleePositionalIndicator && _configuration.CombatRoutine.MeleePositionalStyle.HasRangeRing)
                 && !_probe.IsEnabled
                 && !_configuration.DebugRpc.Enabled
-                && !(_mechanicsFrameConsumer?.RequiresFullFrameSampling == true);
+                && !AnyFrameConsumerRequiresFullSampling();
             _nativeSource?.SetIdleSampling(idleStopped);
             if (!_frames.TryPublish((timeline, dispatcher), _runFrameHandler))
             {
                 _aoeRecorder?.Idle();
                 _damageMarkers?.Reset();
-                _mechanicsFrameConsumer?.OnFrameUnavailable();
+                foreach (var consumer in _frameConsumers)
+                    consumer.OnFrameUnavailable();
                 _worldHintsProvider.Reset();
                 _hotbarPresses.Reset();
                 ResetQueuedGcdTracking();
@@ -728,6 +729,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             _nativeSource?.SetIdleSampling(false);
             _updating = false;
         }
+    }
+
+    private bool AnyFrameConsumerRequiresFullSampling()
+    {
+        foreach (var consumer in _frameConsumers)
+        {
+            if (consumer.RequiresFullFrameSampling)
+                return true;
+        }
+
+        return false;
     }
 
     private void RunFrameFromPublisher(in CombatFrame frame, (TimelineInterpreter Timeline, IBindingDispatcher Dispatcher) state)
@@ -812,8 +824,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             phaseCoordinator.SyncPhaseStateBeforeFrameConsumers(in frame, activeForPhase, timeline);
         }
 
-        // 同步帧观察回调槽：显式解耦 !IsPaused && !IsStopped 门控，暂停或停机时仍可执行内置避险求解与 2D 雷达快照刷新。
-        _mechanicsFrameConsumer?.OnCombatFrame(in frame, IsPaused, IsStopped);
+        // 同步帧观察回调槽：显式解耦 !IsPaused && !IsStopped 门控，暂停或停机时仍可执行避险求解、雷达快照刷新与副本流程感知。
+        foreach (var consumer in _frameConsumers)
+            consumer.OnCombatFrame(in frame, IsPaused, IsStopped);
 
         WorldHintsFrameOutput worldHintsOutput = default;
         if (executionEnabled && !IsPaused && !IsStopped && _worldHintsProvider.IsActiveFor(in frame))
