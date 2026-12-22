@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TrustPack.Raids.ShB_EW</AssemblyName>
+    <RootNamespace>AEAssist4.TrustPacks.RaidsShbEw</RootNamespace>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>

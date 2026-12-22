@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TrustPack.Ultimates</AssemblyName>
+    <RootNamespace>AEAssist4.TrustPacks.Ultimates</RootNamespace>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>

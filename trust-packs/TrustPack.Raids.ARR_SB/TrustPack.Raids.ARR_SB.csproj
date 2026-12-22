@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TrustPack.Raids.ARR_SB</AssemblyName>
+    <RootNamespace>AEAssist4.TrustPacks.RaidsArrSb</RootNamespace>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>

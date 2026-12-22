@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TrustPack.Raids.DT</AssemblyName>
+    <RootNamespace>AEAssist4.TrustPacks.RaidsDt</RootNamespace>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TrustPack.Trials.ShB_DT</AssemblyName>
+    <RootNamespace>AEAssist4.TrustPacks.TrialsShbDt</RootNamespace>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>
