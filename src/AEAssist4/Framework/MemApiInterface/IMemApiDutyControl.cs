@@ -66,6 +66,12 @@ public interface IMemApiDutyControl
     /// <summary>通过任务搜索器排入指定常规副本并应用选项（支持解限/最低品级等）；失败返回 false。</summary>
     bool TryQueueRegularDuty(uint contentFinderConditionId, in DutyQueueOptions options = default);
 
+    /// <summary>
+    /// 把任务搜索器选项还原为首次 <see cref="TryQueueRegularDuty"/> 之前的值；没有改过，或玩家期间自己改过时不动。
+    /// 仅在不再排本时调用。
+    /// </summary>
+    void RestoreQueueOptions();
+
     /// <summary>取消当前任务搜索器排队；不可用时返回 false。</summary>
     bool TryCancelDutyQueue();
 

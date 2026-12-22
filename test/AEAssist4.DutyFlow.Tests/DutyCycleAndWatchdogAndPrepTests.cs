@@ -175,6 +175,15 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
     }
 
     [Fact]
+    public void ARejectedFlowFileNamesTheNodeAndRule()
+    {
+        var json = """{ "schemaVersion": 1, "territoryId": 1040, "dutyKey": "t", "nodes": [ { "id": "dup" }, { "id": "dup" } ] }"""u8;
+        Assert.False(DutyFlowCatalog.TryParseAndValidate("t.flow.json", json, default, out _, out var error));
+        Assert.Contains("dup", error!.Message);
+        Assert.Contains("[DF_", error.Message);
+    }
+
+    [Fact]
     public void DutyCycleOrchestratorSelectsMatchesLevelBandAndStopsCleanly()
     {
         var catalog = new DutyFlowCatalog();

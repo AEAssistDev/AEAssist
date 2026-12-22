@@ -85,9 +85,22 @@ public sealed class MockMemApiDutyControl(SimulatedCombatWorld world) : IMemApiD
 
         LastQueuedRegularConditionId = contentFinderConditionId;
         LastRegularQueueOptions = options;
+        _userQueueOptions ??= QueueOptions;
+        QueueOptions = options;
         QueueState = AutoReadyOnQueue ? DutyQueueState.ConfirmReady : DutyQueueState.Queued;
         DutyConfirmOpen = AutoReadyOnQueue;
         return true;
+    }
+
+    /// <summary>任务搜索器当前勾选的选项。</summary>
+    public DutyQueueOptions QueueOptions { get; set; }
+
+    private DutyQueueOptions? _userQueueOptions;
+
+    public void RestoreQueueOptions()
+    {
+        QueueOptions = _userQueueOptions ?? QueueOptions;
+        _userQueueOptions = null;
     }
 
     public bool TryCancelDutyQueue()

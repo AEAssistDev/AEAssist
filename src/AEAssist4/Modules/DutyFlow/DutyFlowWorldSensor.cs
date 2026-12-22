@@ -128,7 +128,10 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
         {
             if (_enemyCount >= _enemies.Length)
                 break;
-            if (entity.Category != CombatEntityCategory.Hostile
+            // 敌人倒下后不再可攻击，会被归为友方；尸体仍要保留，供首领击杀判定使用。
+            var isCorpse = entity is { IsDead: true, ObjectKind: EntityObjectKind.BattleNpc }
+                && entity.Category != CombatEntityCategory.PartyMember;
+            if ((entity.Category != CombatEntityCategory.Hostile && !isCorpse)
                 || entity.ObjectKind is not (null or EntityObjectKind.BattleNpc)
                 || entity.PositionYalms is not { } position)
             {

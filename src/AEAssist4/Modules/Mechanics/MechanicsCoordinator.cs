@@ -23,6 +23,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
     private readonly MechanicsWorldHintsChannel _hintsChannel;
     private readonly MechanicsUnplannedHitTracker _unplannedHits;
     private readonly EncounterMechanicSink _sink = new();
+    private readonly BossArenaGate _arenaGate = new();
     private readonly HazardPrimitive[] _mergedHazards = new HazardPrimitive[SolverWorkspace.MaxHazards];
     private readonly HazardPrimitive[] _sensedHazards = new HazardPrimitive[SolverWorkspace.MaxHazards];
     private readonly RadarRenderSnapshot[] _radarBuffers = [new(), new()];
@@ -118,9 +119,11 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
             _hazardSensor.ResetTransientEvents();
             _solveDispatcher.ResetTransientAndInvalidateEpoch();
             _unplannedHits.Reset();
+            _arenaGate.Reset();
         }
 
         _wasInCombat = inCombat;
+        _arenaGate.Observe(in frame);
         LastHasNearbyHostiles = HasAnyHostile(in frame);
 
         // 1. Evaluate active declarative duty engine or custom script (private EncounterRunState).
@@ -144,11 +147,13 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         LastHazardCount = mergedCount;
 
         var activeHazards = _mergedHazards.AsSpan(0, mergedCount);
-        var arena = _sink.HasArenaBounds ? _sink.ArenaBounds : ArenaBounds.CreateUnbounded();
-        var domain = WalkableDomain.FromArena(arena);
         var goal = _sink.HasGoal ? _sink.Goal : GoalSpec.None(settings.Coop.SoftMarginYalms);
         var playerPos3D = frame.Player.PositionYalms ?? Vector3.Zero;
         var playerXZ = new Vector2(playerPos3D.X, playerPos3D.Z);
+        var arena = _sink.HasArenaBounds ? _sink.ArenaBounds : ArenaBounds.CreateUnbounded();
+        if (!_arenaGate.Allows(in arena, playerXZ))
+            arena = ArenaBounds.CreateUnbounded();
+        var domain = WalkableDomain.FromArena(arena);
 
         SolverResult result = default;
         if (settings.Enabled)
@@ -235,6 +240,7 @@ public sealed class MechanicsCoordinator : ICombatFrameConsumer, IMicroMovementS
         _wasActive = false;
         _wasInCombat = false;
         _lastTerritoryId = 0u;
+        _arenaGate.Reset();
         _hasRadarSnapshot = false;
         LatestMicroRequest = MicroMovementRequest.None;
         LastHazardCount = 0;
