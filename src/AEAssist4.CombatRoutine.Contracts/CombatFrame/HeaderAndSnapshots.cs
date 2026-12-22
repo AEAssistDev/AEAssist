@@ -119,6 +119,8 @@ public readonly record struct PartyMemberSnapshot(
     public long? CastRemainingMs { get; init; }
     /// <summary>是否可被选为目标。</summary>
     public bool? IsTargetable { get; init; }
+    /// <summary>是否为经战斗伙伴栏（<c>IBuddyList</c>）融入小队的亲信战友/剧情辅助 NPC。</summary>
+    public bool IsNpcBuddy { get; init; }
 }
 
 /// <summary>实体（敌对/友好/任意可交互单位）在采样时刻的快照。</summary>
@@ -192,6 +194,10 @@ public readonly record struct EntitySnapshot(
     public bool HasIgnoreMarker { get; init; }
     /// <summary>是否为无身位全向单位（BNpcBase.IsOmnidirectional）；非战斗 NPC 或未采样时为 null。</summary>
     public bool? IsOmnidirectional { get; init; }
+    /// <summary>当前读条的目标地面坐标（雅尔姆，源自原生 <c>CastInfo.TargetLocation</c>）；未读条或不可用时为 null。</summary>
+    public Vector3? CastLocation { get; init; }
+    /// <summary>当前读条锁定的面向弧度（源自原生 <c>CastInfo.Rotation</c>）；未读条或不可用时为 null。</summary>
+    public float? CastRotation { get; init; }
 }
 
 /// <summary>单个状态（Buff/Debuff）快照。</summary>

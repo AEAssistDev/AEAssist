@@ -77,6 +77,7 @@ internal sealed class MemApiCombatFrameSnapshotSource(
     private int _copiedDiffCount;
     private bool _battleCharasCaptured;
     private bool _skipHeavyWhenIdle;
+    private bool _trustActiveSampling;
 
     private readonly record struct TrackedCastState(uint ActionId, long RemainingMs, ulong? TargetObjectId);
 
@@ -95,8 +96,11 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     internal void SetIdleSampling(bool skipHeavy) => _skipHeavyWhenIdle = skipHeavy;
 
+    /// <summary>抑制脱战空闲降频采样（副本自动化或机制求解器运行期保持实体与队伍帧连续）。</summary>
+    internal void SetTrustActiveSampling(bool active) => _trustActiveSampling = active;
+
     private bool ShouldSkipHeavySampling() =>
-        _skipHeavyWhenIdle && !condition[ConditionFlag.InCombat] && !countdown.IsActive();
+        !_trustActiveSampling && _skipHeavyWhenIdle && !condition[ConditionFlag.InCombat] && !countdown.IsActive();
 
     // 战斗帧时间轴唯一来源：插件级单调时钟（毫秒），避免自开机计时的九位数难以阅读。
     public long MonotonicTimeMs => clock.ElapsedMs;
@@ -339,14 +343,14 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             var character = _battleCharasCaptured
                 ? (_entityIdToBattleChara.TryGetValue(id, out var battle) ? battle : null)
                 : objectTable.SearchByEntityId(id) as ICharacter;
-            destination[i] = ToPartyMember((byte)(nextIndex + 1), id, character, local: false);
+            destination[i] = ToPartyMember((byte)(nextIndex + 1), id, character, local: false, isNpcBuddy: true);
             nextIndex++;
         }
 
         return true;
     }
 
-    private static PartyMemberSnapshot ToPartyMember(byte slot, uint id, ICharacter? character, bool local)
+    private static PartyMemberSnapshot ToPartyMember(byte slot, uint id, ICharacter? character, bool local, bool isNpcBuddy = false)
     {
         // 读条事实在 IBattleChara 上，位置/朝向/hitbox/职业在 ICharacter 上，两边都从同一个对象读。
         var cast = character is IBattleChara battle ? NativeBattleCast.Read(battle.Address) : null;
@@ -362,7 +366,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             IsCasting = cast?.IsCasting,
             CastActionId = CastingActionId(cast),
             CastRemainingMs = CastRemainingMs(cast, local),
-            IsTargetable = character?.IsTargetable
+            IsTargetable = character?.IsTargetable,
+            IsNpcBuddy = isNpcBuddy
         };
     }
 
@@ -1028,6 +1033,8 @@ internal sealed class MemApiCombatFrameSnapshotSource(
             Role = player is null ? null : ToJobRole(MemApiCombat.ReadClassJobRole(player.ClassJob)),
             IsCastInterruptible = cast is { IsCasting: true } currentCast ? currentCast.Interruptible : null,
             CastTargetObjectId = ResolveCastTarget(cast, useFrameMap),
+            CastLocation = ReadCastLocation(cast),
+            CastRotation = ReadCastRotation(cast),
             FateId = sampleTargetActivity ? ReadFateId(gameObject.Address) : null,
             IsHuntMark = sampleTargetActivity && battleChara is not null && isDummy != true
                 ? data.IsHuntMark(gameObject.BaseId, battleChara.NameId) : null,
@@ -1087,6 +1094,23 @@ internal sealed class MemApiCombatFrameSnapshotSource(
 
     // 非本地角色额外加 0.3s（游戏上报的 NPC 读条剩余固定短约 0.3s），玩家自身不加以免偏移滑步窗口。
     private static uint? CastingActionId(in CastInfo? cast) => cast is { IsCasting: true } value ? value.ActionId : null;
+
+    private static System.Numerics.Vector3? ReadCastLocation(in CastInfo? cast)
+    {
+        if (cast is not { IsCasting: true } value)
+            return null;
+        System.Numerics.Vector3 location = value.TargetLocation;
+        return float.IsFinite(location.X) && float.IsFinite(location.Y) && float.IsFinite(location.Z)
+            ? location
+            : null;
+    }
+
+    private static float? ReadCastRotation(in CastInfo? cast)
+    {
+        if (cast is not { IsCasting: true } value)
+            return null;
+        return float.IsFinite(value.Rotation) ? value.Rotation : null;
+    }
 
     private static long? CastRemainingMs(in CastInfo? cast, bool local)
     {

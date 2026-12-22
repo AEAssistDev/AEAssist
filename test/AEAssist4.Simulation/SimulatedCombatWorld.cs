@@ -165,6 +165,9 @@ public sealed partial class SimulatedCombatWorld : ICombatFrameSnapshotSource, I
     private readonly NpcCastRuntime[] _npcCasts = new NpcCastRuntime[MaxNpcCasts];
     private int _npcCastCount;
     private int _npcCastGeneration;
+    // 模拟移动积分器回调（由 MockMemApiMovement 注册，在 AdvanceCore 中按 dt * speed 积分位移）。
+    private Action<long>? _movementIntegrator;
+    private Action? _movementResetHook;
     // 这一场的运气脚本（鹰眼 / 诗心）。null = 没声明 → 世界按内置确定性节拍跑。
     // 它是声明输入，不属于量谱状态：`Setup.cs` 的 `DeclareProcScript` 是唯一写入口，`Reset` 清掉。
     private SimulatedProcScript? _procScript;
@@ -207,6 +210,10 @@ public readonly record struct SimEntity(EntitySnapshot Snapshot, string Name)
 {
     // 场景可声明中立对象类型，例如不带敌对标志的战斗 NPC（由对象层映射为 Dalamud ObjectKind）。
     public SimObjectKind? ObjectKind { get; init; }
+    // 可交互物体的原生 EventId（宝箱/机关/传送点等）。
+    public uint EventId { get; init; }
+    // 显式指定是否可交互；为 null 时默认跟随 Snapshot.IsTargetable。
+    public bool? IsInteractable { get; init; }
 }
 
 // 世界中的本地玩家：帧 `PlayerSnapshot` 与 `IMemApiClient.PlayerInfo` 的统一源（与 `MemApiCombatFrameSnapshotSource` / `MemApiClient` 共用 `EntityId` 口径）。

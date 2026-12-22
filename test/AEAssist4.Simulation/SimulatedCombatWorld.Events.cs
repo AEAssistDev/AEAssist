@@ -1,3 +1,4 @@
+using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Jobs;
@@ -530,7 +531,14 @@ public sealed partial class SimulatedCombatWorld
     }
 
     /// <summary>触发 NPC 开始读条，向帧事件流写入 <see cref="CombatEventKind.CastStarted"/>，并在到期后自动结算完成与效果。</summary>
-    public void StartNpcCast(ulong actorObjectId, uint actionId, long castMs, ulong? targetObjectId = null, bool emitActionEffect = true)
+    public void StartNpcCast(
+        ulong actorObjectId,
+        uint actionId,
+        long castMs,
+        ulong? targetObjectId = null,
+        bool emitActionEffect = true,
+        Vector3? castLocation = null,
+        float? castRotation = null)
     {
         if (actorObjectId == 0 || actorObjectId == _player.ObjectId || actionId == 0)
             throw new ArgumentException("StartNpcCast requires a non-player NPC ObjectId and non-zero actionId.");
@@ -558,7 +566,9 @@ public sealed partial class SimulatedCombatWorld
                 IsCasting = true,
                 CastActionId = actionId,
                 CastRemainingMs = castMs,
-                CastTargetObjectId = targetObjectId
+                CastTargetObjectId = targetObjectId,
+                CastLocation = castLocation,
+                CastRotation = castRotation
             }
         };
 
@@ -585,6 +595,26 @@ public sealed partial class SimulatedCombatWorld
     /// <summary>直接向帧事件流写入一条 NPC 技能效果事件（<see cref="CombatEventKind.ActionEffect"/>）。</summary>
     public void EmitNpcActionEffect(ulong actorObjectId, uint actionId, ulong? targetObjectId = null, uint auxiliaryValue = 0)
         => EmitFrameEvent(CombatEventKind.ActionEffect, actorObjectId, actionId, targetObjectId, auxiliaryValue);
+
+    /// <summary>向帧事件流写入一条场地地形变化事件（<see cref="CombatEventKind.MapEffect"/>，格式与原生采集器一致）。</summary>
+    public void EmitMapEffect(byte index, uint state)
+        => EmitFrameEvent(CombatEventKind.MapEffect, 0, state, targetObjectId: null, auxiliaryValue: index);
+
+    /// <summary>向帧事件流写入一条场地地形变化事件（由 <paramref name="s1"/> 与 <paramref name="s2"/> 组合 32 位状态值）。</summary>
+    public void EmitMapEffect(byte index, ushort s1, ushort s2)
+        => EmitMapEffect(index, s1 | ((uint)s2 << 16));
+
+    /// <summary>向帧事件流写入一条连线建立事件（<see cref="CombatEventKind.Tether"/>）。</summary>
+    public void EmitTether(ulong sourceObjectId, ulong targetObjectId, uint tetherId)
+        => EmitFrameEvent(CombatEventKind.Tether, sourceObjectId, tetherId, targetObjectId);
+
+    /// <summary>向帧事件流写入一条连线断开事件（<see cref="CombatEventKind.TetherBroken"/>）。</summary>
+    public void EmitTetherBroken(ulong sourceObjectId, uint tetherId)
+        => EmitFrameEvent(CombatEventKind.TetherBroken, sourceObjectId, tetherId);
+
+    /// <summary>向帧事件流写入一条头顶标点事件（<see cref="CombatEventKind.Headmarker"/>）。</summary>
+    public void EmitHeadmarker(ulong targetObjectId, uint headmarkerId, ulong actorObjectId = 0)
+        => EmitFrameEvent(CombatEventKind.Headmarker, actorObjectId != 0 ? actorObjectId : targetObjectId, headmarkerId, targetObjectId);
 
     /// <summary>为指定目标施加或刷新 NPC 状态，同步写入 <see cref="CombatEventKind.StatusApplied"/> 并按需排入到期事件。</summary>
     public void ApplyNpcStatus(ulong targetObjectId, uint statusId, ulong? sourceObjectId = null, long? durationMs = null, byte? stacks = null)
@@ -730,7 +760,9 @@ public sealed partial class SimulatedCombatWorld
                 IsCasting = false,
                 CastActionId = null,
                 CastRemainingMs = null,
-                CastTargetObjectId = null
+                CastTargetObjectId = null,
+                CastLocation = null,
+                CastRotation = null
             }
         };
     }
