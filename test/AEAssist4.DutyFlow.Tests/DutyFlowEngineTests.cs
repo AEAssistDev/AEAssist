@@ -174,6 +174,17 @@ public sealed class DutyFlowEngineTests
     }
 
     [Fact]
+    public void BossKilledBeforeCombatIsObservedStillCounts()
+    {
+        var engine = Started(new FakeDutyFlowPort(), BossNode, NextNode);
+
+        Assert.Equal("boss", Tick(engine, At(1f, Boss(inCombat: false))).NodeId);
+        Assert.Equal("boss", Tick(engine, At(2f, Boss(dead: true, inCombat: false))).NodeId);
+        // 尸体随后消失，仍按已击杀推进。
+        Assert.Equal("next", Tick(engine, At(6f)).NodeId);
+    }
+
+    [Fact]
     public void WipeKeepsTheBossNodeAndRequiresANewKill()
     {
         var engine = Started(new FakeDutyFlowPort(), BossNode, NextNode);

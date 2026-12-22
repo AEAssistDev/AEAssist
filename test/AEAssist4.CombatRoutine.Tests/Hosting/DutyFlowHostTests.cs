@@ -134,6 +134,27 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void ABossKilledInOneHitAdvancesTheFlow()
+    {
+        WriteFlow("""
+            { "id": "boss", "kind": "BossArena", "primaryBossDataId": 272, "waitForParty": false,
+              "position": { "x": 10, "y": 1, "z": 0 } },
+            { "id": "after", "kind": "PullAnchor", "position": { "x": 40, "y": 1, "z": 0 } }
+            """);
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        SetBoss(dead: false, inCombat: false);
+        RunSeconds(4f);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+
+        // 倒下的敌人不再可攻击，战斗帧会把它归为友方。
+        SetBoss(dead: true, inCombat: false, CombatEntityCategory.Friendly);
+        RunUntilNode(1);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+    }
+
+    [Fact]
     public void StoppingWhileQueuedCancelsTheQueue()
     {
         _control.AutoReadyOnQueue = false;
@@ -429,11 +450,14 @@ public sealed class DutyFlowHostTests : IDisposable
             InCombat = inCombat, IsPvp = false, DutyState = state, IsDutyStarted = started
         });
 
-    private void SetBoss(bool dead, bool inCombat) =>
+    private void SetBoss(bool dead, bool inCombat, CombatEntityCategory category = CombatEntityCategory.Hostile) =>
         _world.SetEntities([
             new SimEntity(EnemyTargetRankerTests.Enemy(BossObject, 5, hp: dead ? 0u : 100u) with
             {
                 DataId = BossId,
+                Category = category,
+                IsHostile = category == CombatEntityCategory.Hostile,
+                ObjectKind = EntityObjectKind.BattleNpc,
                 PositionYalms = new Vector3(26f, 1f, 0f),
                 IsDead = dead,
                 InCombat = inCombat

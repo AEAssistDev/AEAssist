@@ -573,6 +573,10 @@ public sealed class DutyFlowEngine
         var engagePos = node.Position.ToVector3();
         var bossAlive = IsBossAlive(in ctx, node.PrimaryBossDataId, out var bossInCombat);
 
+        // 解除限制时首领可能一击倒下，来不及观察到交战；看到它的尸体同样说明已经打过。
+        if (!bossAlive && HasBossCorpse(in ctx, node.PrimaryBossDataId))
+            _bossEngaged = true;
+
         // 队友可能先开打：玩家进场后站位才交给避险与循环，仍在场外时继续走进去，否则会站在射程外直到战斗结束。
         var inArena = _arrivedAtNode || IsInsideBossArena(node, ctx.PlayerPosition);
         if (ctx.InCombat && (node.PrimaryBossDataId == 0u ? inArena : bossAlive && (bossInCombat || inArena)))
@@ -1245,6 +1249,20 @@ public sealed class DutyFlowEngine
         }
 
         return alive;
+    }
+
+    private static bool HasBossCorpse(in DutyFlowContext ctx, uint primaryBossDataId)
+    {
+        if (primaryBossDataId == 0u)
+            return false;
+
+        foreach (ref readonly var actor in ctx.NearbyActors.Span)
+        {
+            if (actor.DataId == primaryBossDataId && actor.IsDead && actor.Kind == DutyFlowActorKind.Enemy)
+                return true;
+        }
+
+        return false;
     }
 
     private static bool TryFindActor(in DutyFlowContext ctx, ulong gameObjectId, out DutyFlowActor found)
