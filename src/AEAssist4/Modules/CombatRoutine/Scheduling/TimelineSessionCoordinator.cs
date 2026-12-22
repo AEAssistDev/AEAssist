@@ -122,6 +122,14 @@ public sealed class TimelineSessionCoordinator : IDisposable
         ?? _pathLayout?.TimelinesDirectory
         ?? RuntimePathLayout.ResolveTimelinesDirectory(_runtimeRoot, _pluginConfigDirectory);
 
+    /// <summary>只读内置时间轴目录（如插件安装目录下的 <c>Timelines/</c>）；显式调用 <see cref="SetTimelinesDirectory"/> 时为空。</summary>
+    public string? EffectiveBundledTimelinesDirectory =>
+        _explicitTimelinesDirectory is not null
+            ? null
+            : _pathLayout is not null
+                ? _pathLayout.BundledTimelinesDirectory
+                : RuntimePathLayout.Resolve(_runtimeRoot, _pluginConfigDirectory).BundledTimelinesDirectory;
+
     public void SelectTimeline(string? candidateName)
     {
         _timelineOverride = string.IsNullOrWhiteSpace(candidateName) ? null : candidateName;
@@ -806,7 +814,11 @@ public sealed class TimelineSessionCoordinator : IDisposable
             }
         }
 
-        _timelineCandidates = _timelineLoader.FindCandidatesInTimelinesRoot(EffectiveTimelinesDirectory, territoryId, rotationKey);
+        _timelineCandidates = _timelineLoader.FindCandidatesInTimelinesRoots(
+            EffectiveTimelinesDirectory,
+            EffectiveBundledTimelinesDirectory,
+            territoryId,
+            rotationKey);
         _timelineCandidateNames = _timelineCandidates.Select(candidate => candidate.Name).ToArray();
 
         if (PickTimelineCandidate() is not { } candidate)

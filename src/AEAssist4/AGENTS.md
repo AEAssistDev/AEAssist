@@ -1,16 +1,17 @@
-# AEAssist4 — 插件核心业务库（Core）
+# AEAssist4 — 插件主工程（Core）
 
-Core 不实现 `IDalamudPlugin`。Loader 与 Core 的契约面只有 `IDalamudHost` 与 `CoreEntry.Initialize`（Loader 反射路径无参 / 带 `runtimeRoot` / 带 `releaseVersion` 重载，Simulator 走 `IServiceCollection` + `overrides` 重载）；Loader 不引用 Core，反射入口签名仅含 Dalamud/BCL 类型。
+`AEAssist4` 直接实现 `IDalamudPlugin`（`Plugin.cs`），经 `DalamudPackager` 生成 `AEAssist4.json` 与 `AEAssist4.deps.json` 并输出至 `Output/<Config>/AEAssist4/`。线上由 `Plugin` 构造注入 20 个 Dalamud 服务并转发至 `CoreEntry.Initialize`；离线模拟器与测试走 `CoreEntry.Initialize(IServiceCollection, overrides)` 重载。
 
 ## 本目录顶层类型
 
-- `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`CoreDirectory`、`ResourcesDirectory`、`LogDirectory`，持有 Core 唯一的 `IFramework.Update` 订阅点。
-- `CoreEntry` — 装配模块、Debug RPC、`HostCommandService`、`UiFontHandles`（同步配置 `UiGlass`/`UiMouse`）、`HostWindowSwitchboard`、窗口与浮层，挂接 `App.Shutdown`；由 `RuntimePathLayout` 以 Loader 目录为锚解析运行目录、静态资源、`ACR/`、`TimelineSkills/`、`Timelines/`、`Duties/` 与 `Log/`（开发布局日志落 `Output/<Cfg>/Log/<Role>`，生产布局落 `{RuntimeRoot}/Log`，并兼容旧 `{pluginConfigDir}/Timelines`）。加载后不自动打开 `MainWindow`。
+- `Plugin` — `IDalamudPlugin` 入口：构造注入 20 个 Dalamud 服务（不标 `[PluginService]`），委托 `CoreEntry.Initialize` 启动并在 `Dispose` 释放。
+- `App` — 全局静态门面：`Resolve<T>()` / `GetServices<T>()` / `Loc()`，缓存 `IServiceProvider`、`BaseDirectory`、`CoreDirectory`、`ResourcesDirectory`、`LogDirectory`，持有唯一的 `IFramework.Update` 订阅点。
+- `CoreEntry` — 装配模块、Debug RPC、`HostCommandService`、`UiFontHandles`（同步配置 `UiGlass`/`UiMouse`）、`HostWindowSwitchboard`、窗口与浮层，挂接 `App.Shutdown`；由 `RuntimePathLayout` 解析运行目录、静态资源、`ACR/`、`TimelineSkills/`、`Timelines/`、`Duties/` 与 `Log/`（开发布局统一落 `Output/<Cfg>/`；生产布局只读随包内容在安装目录，持久化 `Log/`、外部 `ACR/` 与第三方 `Timelines/` 落 `pluginConfigs/AEAssist4/`）。加载后不自动打开 `MainWindow`。
 - `IDalamudHost` — 宿主服务袋（含 `IGameInteropProvider`、`IDutyState` 等）。
-- `DalamudServiceHost` — `IDalamudHost` 实现；`UiBuilder` 由 `IDalamudPluginInterface` 派生，构造参数比 `IDalamudHost` 属性少 1 个，数量与顺序与 Loader `EntrySignature` 逐位一致。
+- `DalamudServiceHost` — `IDalamudHost` 实现；`UiBuilder` 由 `IDalamudPluginInterface` 派生，构造参数比 `IDalamudHost` 属性少 1 个，数量与顺序与 `Plugin` 构造及 `CoreEntry.Initialize` 逐位一致。
 - `AssemblyInfo.cs` — 仅声明 `InternalsVisibleTo`（`AEAssist4.CombatRoutine.Tests`、`AEAssist4.CombatRoutine.Benchmarks`、`AEAssist4.Simulator`），无顶层类型。
 
-加宿主服务须同步改 `IDalamudHost`、`DalamudServiceHost`、`CoreEntry` 的 Loader 重载及 `AEAssist4.Loader` 转发链。
+加宿主服务须同步改 `IDalamudHost`、`DalamudServiceHost`、`CoreEntry.Initialize` 及 `Plugin` 构造参数。
 
 ## 直属子目录
 

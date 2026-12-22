@@ -171,7 +171,7 @@ public sealed partial class CombatLogSession : IDisposable
 
         var coreVersion = !string.IsNullOrWhiteSpace(info.CoreVersion)
             ? info.CoreVersion
-            : _defaultCoreVersion ?? CoreVersionInfo.Create(null).DisplayText;
+            : _defaultCoreVersion ?? CoreVersionInfo.Create().DisplayText;
 
         var startFields = new List<CombatLogField>(24)
         {

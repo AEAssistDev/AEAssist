@@ -57,7 +57,7 @@
 - **`tools/AEAssist4.DutyDataGen/`**：纯 JSON 数据导出与 `validate` 离线校验 CLI（零硬编码本机路径，验证零死引用、零 ID 碰撞、零 `MapID` 错填、零假流程、脚本安全禁用词）。
 - **`tools/AEAssist4.CombatReplay/`**：三引擎离线回放与 FFLogs 闭环仿真工具（直接复用 `AEAssist4.Mechanics` 与宿主单一 DI 实例）。
 - **`tools/AEAssist4.Studio/`**（入口 `open-studio.bat`）：本地 127.0.0.1 可视化回放与 `data/duties/` 编辑工作台（校验 `Host`/`Origin` 与 `X-Studio-Token`，拒绝前端透传任意本地目录或文件路径）。
-- **`Duties` 可选热更新模块**：`build-release.bat` 将 `data/duties/` staging 到 `Output/<Config>/Duties/`；运行时由 Loader `RuntimeLayout.ResolveDutiesDirectory` 与 Core `RuntimePathLayout.ResolveDutiesDirectory` 按相同优先级解析（`{RuntimeRoot}/Duties` → 开发兄弟目录 → 仓库 `data/duties`）。Loader 更新路径白名单（`UpdatePathRules`）仅放行 `Duties/` 下的 `.json` 与 `.cs` 文件，拒绝二进制/可执行载荷。
+- **`Duties` 随包数据分发**：`build-release.bat` 将 `data/duties/` staging 到 `Output/<Config>/Duties/` 并直接打入扁平发布包 `AEAssist4.zip` 的 `Duties/` 目录；运行时由 `RuntimePathLayout.ResolveDutiesDirectory` 按优先级解析（`{RuntimeRoot}/Duties` → 开发兄弟目录 → 仓库 `data/duties`），也支持通过配置 `Mechanics.CustomDutiesDirectory` 覆盖。
 - **结构化战斗日志**：`combat-log-v1` 的 `cat="trust"` 保留 10 类低频边沿事件（见 [combat-log-schema-v1.md](combat-log-schema-v1.md)），可用 `node tools/combat-log-analyzer.mjs diagnose <target> --focus trust` 聚合分析。
 
 ## 5. 常用验证命令
