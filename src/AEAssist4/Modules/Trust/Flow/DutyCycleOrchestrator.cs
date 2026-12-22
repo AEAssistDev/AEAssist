@@ -1,4 +1,5 @@
 using System.Numerics;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Services;
 
@@ -61,6 +62,9 @@ public readonly struct DutyCycleFrameContext
 
     /// <summary>可选当前亲信候选队员等级表（为空时由客户端默认阵容兜底）。</summary>
     public ReadOnlyMemory<TrustMemberCandidate> TrustCandidates { get; init; }
+
+    /// <summary>玩家当前职业职能（供 v3 流式副本流程职能矩阵使用）。</summary>
+    public JobRole PlayerRole { get; init; }
 }
 
 /// <summary>外层刷本循环单帧决策输出。</summary>
@@ -89,6 +93,7 @@ public sealed class DutyCycleOrchestrator
     private readonly PrepAndRecoveryService _prepAndRecovery;
     private readonly DungeonFlowEngine _flowEngine;
     private readonly IClock _clock;
+    private readonly TrustPackLoader? _packLoader;
     private readonly PendingLootItem[] _lootScratch = new PendingLootItem[16];
     private readonly byte[] _rosterScratch = new byte[3];
 
@@ -108,7 +113,8 @@ public sealed class DutyCycleOrchestrator
         IMemApiDutyControl dutyControl,
         PrepAndRecoveryService prepAndRecovery,
         DungeonFlowEngine flowEngine,
-        IClock clock)
+        IClock clock,
+        TrustPackLoader? packLoader = null)
     {
         _catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
         _duty = duty ?? throw new ArgumentNullException(nameof(duty));
@@ -116,6 +122,7 @@ public sealed class DutyCycleOrchestrator
         _prepAndRecovery = prepAndRecovery ?? throw new ArgumentNullException(nameof(prepAndRecovery));
         _flowEngine = flowEngine ?? throw new ArgumentNullException(nameof(flowEngine));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
+        _packLoader = packLoader;
     }
 
     /// <summary>当前刷本循环状态。</summary>
@@ -281,10 +288,22 @@ public sealed class DutyCycleOrchestrator
                     return BuildOutput(default, MacroMovementRequest.None);
                 }
 
-                // 若启动时人已在副本中，直接按当前 TerritoryId 接管。
+                // 若启动时人已在副本中，优先按 TrustPackLoader 加载流式 C# 副本流程，否则回退 BuiltInDungeonCatalog。
                 if (inDuty)
                 {
                     var currentTerr = _duty.GetCurrentTerritoryId();
+                    var role = ctx.PlayerRole != JobRole.None ? ctx.PlayerRole : ctx.FlowContext.PlayerRole;
+                    if (currentTerr != 0
+                        && _packLoader is not null
+                        && _packLoader.TryCreateFlow(currentTerr, out var packFlow, out _)
+                        && packFlow is not null)
+                    {
+                        _selectedManifest = null;
+                        _flowEngine.StartDungeonFlow(packFlow, _plan, ctx.FlowContext.PlayerPosition, role);
+                        TransitionTo(DutyCycleState.RunningDuty, nowSec);
+                        return BuildOutput(default, MacroMovementRequest.None);
+                    }
+
                     if (_catalog.TryGetByTerritory(currentTerr, out var activeManifest))
                     {
                         _selectedManifest = activeManifest;
@@ -322,7 +341,8 @@ public sealed class DutyCycleOrchestrator
             {
                 if (inDuty)
                 {
-                    EnterRunningDuty(ctx.FlowContext.PlayerPosition, nowSec);
+                    var role = ctx.PlayerRole != JobRole.None ? ctx.PlayerRole : ctx.FlowContext.PlayerRole;
+                    EnterRunningDuty(ctx.FlowContext.PlayerPosition, nowSec, role);
                     return BuildOutput(default, MacroMovementRequest.None);
                 }
 
@@ -347,7 +367,8 @@ public sealed class DutyCycleOrchestrator
             {
                 if (inDuty)
                 {
-                    EnterRunningDuty(ctx.FlowContext.PlayerPosition, nowSec);
+                    var role = ctx.PlayerRole != JobRole.None ? ctx.PlayerRole : ctx.FlowContext.PlayerRole;
+                    EnterRunningDuty(ctx.FlowContext.PlayerPosition, nowSec, role);
                     return BuildOutput(default, MacroMovementRequest.None);
                 }
 
@@ -375,7 +396,8 @@ public sealed class DutyCycleOrchestrator
             {
                 if (inDuty)
                 {
-                    EnterRunningDuty(ctx.FlowContext.PlayerPosition, nowSec);
+                    var role = ctx.PlayerRole != JobRole.None ? ctx.PlayerRole : ctx.FlowContext.PlayerRole;
+                    EnterRunningDuty(ctx.FlowContext.PlayerPosition, nowSec, role);
                     return BuildOutput(default, MacroMovementRequest.None);
                 }
 
@@ -505,9 +527,19 @@ public sealed class DutyCycleOrchestrator
         return _dutyControl.TryQueueTrustDuty(conditionId, _rosterScratch.AsSpan(0, count));
     }
 
-    private void EnterRunningDuty(Vector3 playerPos, float nowSec)
+    private void EnterRunningDuty(Vector3 playerPos, float nowSec, JobRole playerRole = JobRole.None)
     {
         var activeTerr = _duty.GetCurrentTerritoryId();
+        if ((activeTerr != 0 || _selectedConditionId != 0)
+            && _packLoader is not null
+            && _packLoader.TryCreateFlow(activeTerr, out var packFlow, out _, _selectedConditionId)
+            && packFlow is not null)
+        {
+            _flowEngine.StartDungeonFlow(packFlow, _plan, playerPos, playerRole);
+            TransitionTo(DutyCycleState.RunningDuty, nowSec);
+            return;
+        }
+
         if (_selectedManifest is null || (activeTerr != 0 && _selectedManifest.TerritoryId != activeTerr))
         {
             if (activeTerr != 0 && _catalog.TryGetByTerritory(activeTerr, out var loaded))

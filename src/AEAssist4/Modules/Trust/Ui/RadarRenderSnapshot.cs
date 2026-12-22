@@ -237,6 +237,33 @@ public readonly struct RadarStageWaypoint
 }
 
 /// <summary>
+/// 2D 战术雷达持久空间地标与脚本标注快照（值类型，预分配 32 槽，零堆分配，如绝巴哈 <c>NL-1/NL-2/NL-3</c>）。
+/// </summary>
+public readonly struct RadarLandmarkEntry
+{
+    /// <summary>标注稳定 ID。</summary>
+    public uint Id { get; init; }
+
+    /// <summary>标注类别编码（对应 <c>SdkRadarMarkerKind</c>：0=Landmark, 1=Waypoint, 2=TextHint, 3=LineLink, 4=CircleRing）。</summary>
+    public byte Kind { get; init; }
+
+    /// <summary>主世界坐标（X, Z）。</summary>
+    public Vector2 PosXZ { get; init; }
+
+    /// <summary>终点世界坐标（仅连线标注使用）。</summary>
+    public Vector2 SecondaryXZ { get; init; }
+
+    /// <summary>圆半径（雅尔姆）。</summary>
+    public float RadiusYalms { get; init; }
+
+    /// <summary>可选 RGBA 打包颜色（0 表示由雷达主题配色）。</summary>
+    public uint ColorRgba { get; init; }
+
+    /// <summary>ASCII 短标签（如 "NL-1"）。</summary>
+    public string? Label { get; init; }
+}
+
+/// <summary>
 /// 2D 战术雷达队友实体值快照（固定字段，零堆分配）。
 /// </summary>
 public readonly struct RadarAllyEntry
@@ -442,6 +469,9 @@ public sealed class RadarRenderSnapshot
     /// <summary>多阶段路径编号航点最大预分配条数。</summary>
     public const int MaxStageWaypoints = 16;
 
+    /// <summary>持久空间地标与脚本标注最大预分配条数（对齐 <c>EncounterBlackboard.MaxSpatialMarkers</c>）。</summary>
+    public const int MaxLandmarks = 32;
+
     /// <summary>走廊滚动可行走位图边长格数。</summary>
     public const int CorridorGridSide = RollingWalkablePatch.GridSide;
 
@@ -454,6 +484,7 @@ public sealed class RadarRenderSnapshot
     private readonly RadarAllyEntry[] _allies = new RadarAllyEntry[MaxAllies];
     private readonly RadarTetherLink[] _tetherLinks = new RadarTetherLink[MaxTetherLinks];
     private readonly RadarStageWaypoint[] _stageWaypoints = new RadarStageWaypoint[MaxStageWaypoints];
+    private readonly RadarLandmarkEntry[] _landmarks = new RadarLandmarkEntry[MaxLandmarks];
 
     /// <summary>该快照对应的单调时间戳（毫秒）。</summary>
     public long FrameTimestampMs { get; private set; }
@@ -509,6 +540,24 @@ public sealed class RadarRenderSnapshot
     /// <summary>当前多阶段路径编号航点只读切片。</summary>
     public ReadOnlySpan<RadarStageWaypoint> StageWaypoints => _stageWaypoints.AsSpan(0, StageWaypointCount);
 
+    /// <summary>当前持久空间地标数量（不超过 <see cref="MaxLandmarks"/>）。</summary>
+    public int LandmarkCount { get; private set; }
+
+    /// <summary>当前持久空间地标只读切片（零分配）。</summary>
+    public ReadOnlySpan<RadarLandmarkEntry> Landmarks => _landmarks.AsSpan(0, LandmarkCount);
+
+    /// <summary>当前活跃 Boss 机制模块键名（未激活时为空）。</summary>
+    public string? EncounterModuleKey { get; private set; }
+
+    /// <summary>当前活跃 <c>EncounterStateMachine</c> 阶段 ID（未激活时为空）。</summary>
+    public string? EncounterPhaseId { get; private set; }
+
+    /// <summary>当前活跃 <c>EncounterStateMachine</c> 状态名（未激活时为空）。</summary>
+    public string? EncounterStateName { get; private set; }
+
+    /// <summary>当前活跃流式副本流程节点 ID（未激活时为空）。</summary>
+    public string? FlowNodeId { get; private set; }
+
     /// <summary>当前主目标 Boss 实体快照。</summary>
     public RadarBossEntry Boss { get; private set; }
 
@@ -545,6 +594,11 @@ public sealed class RadarRenderSnapshot
         AllyCount = 0;
         TetherLinkCount = 0;
         StageWaypointCount = 0;
+        LandmarkCount = 0;
+        EncounterModuleKey = null;
+        EncounterPhaseId = null;
+        EncounterStateName = null;
+        FlowNodeId = null;
         Boss = default;
         SelfPosition = Vector2.Zero;
         SelfPositionY = 0f;
@@ -832,6 +886,38 @@ public sealed class RadarRenderSnapshot
         }
 
         StageWaypointCount = count;
+    }
+
+    /// <summary>向快照追加单条持久空间地标；达到容量上限 <see cref="MaxLandmarks"/> 时返回 false。</summary>
+    public bool TryAddLandmark(in RadarLandmarkEntry landmark)
+    {
+        if (LandmarkCount >= MaxLandmarks)
+            return false;
+
+        _landmarks[LandmarkCount++] = landmark;
+        return true;
+    }
+
+    /// <summary>零分配批量复制持久空间地标列表（自动截断至 <see cref="MaxLandmarks"/>）。</summary>
+    public void CopyLandmarks(ReadOnlySpan<RadarLandmarkEntry> landmarks)
+    {
+        var count = Math.Min(landmarks.Length, MaxLandmarks);
+        for (var i = 0; i < count; i++)
+            _landmarks[i] = landmarks[i];
+        LandmarkCount = count;
+    }
+
+    /// <summary>设置当前机制模块阶段、状态名与流程节点轻量遥测标识（引用赋值，0 B 堆分配）。</summary>
+    public void SetEncounterTelemetry(
+        string? moduleKey,
+        string? phaseId,
+        string? stateName,
+        string? flowNodeId)
+    {
+        EncounterModuleKey = moduleKey;
+        EncounterPhaseId = phaseId;
+        EncounterStateName = stateName;
+        FlowNodeId = flowNodeId;
     }
 
     private static bool TryFindSlotAssignment(

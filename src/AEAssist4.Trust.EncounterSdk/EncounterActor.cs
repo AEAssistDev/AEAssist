@@ -59,6 +59,9 @@ public readonly struct EncounterActor
     /// <summary>咏唱剩余秒数。</summary>
     public float CastRemainingSec { get; init; }
 
+    /// <summary>咏唱总时长秒数（源自 <c>EntitySnapshot.CastTotalMs</c>）。</summary>
+    public float CastTotalSec { get; init; }
+
     /// <summary>咏唱目标 ObjectId。</summary>
     public ulong CastTargetId { get; init; }
 
@@ -98,6 +101,12 @@ public readonly struct EncounterActor
     /// <summary>对象模型状态（ModelState）。</summary>
     public ushort ModelState { get; init; }
 
+    /// <summary>原生角色动画状态 1（AnimState1）。</summary>
+    public byte AnimState1 { get; init; }
+
+    /// <summary>原生角色动画状态 2（AnimState2）。</summary>
+    public byte AnimState2 { get; init; }
+
     /// <summary>对象渲染标志位（RenderFlags）。</summary>
     public uint RenderFlags { get; init; }
 
@@ -112,7 +121,8 @@ public readonly struct EncounterActor
 
     /// <summary>
     /// 从宿主 <see cref="EntitySnapshot"/> 构造 <see cref="EncounterActor"/>，
-    /// 并提供底层扩展字段的可选入参以便无缝承接后续感知扩展。
+    /// 直接读取原生扩展字段（<c>ObjectKind</c>/<c>OwnerObjectId</c>/<c>EventState</c>/<c>ModelState</c>/<c>AnimState1</c>/<c>AnimState2</c>/<c>RenderFlags</c>/<c>CastTotalMs</c>），
+    /// 并保留显式非零覆盖入参以兼容单元测试。
     /// </summary>
     public EncounterActor(
         in EntitySnapshot snapshot,
@@ -124,7 +134,9 @@ public readonly struct EncounterActor
         byte eventState = 0,
         ushort modelState = 0,
         uint renderFlags = 0,
-        uint extraParam = 0)
+        uint extraParam = 0,
+        byte animState1 = 0,
+        byte animState2 = 0)
     {
         var pos = snapshot.PositionYalms ?? Vector3.Zero;
         var castLoc = snapshot.CastLocation ?? pos;
@@ -144,6 +156,7 @@ public readonly struct EncounterActor
         IsCasting = snapshot.IsCasting ?? false;
         CastActionId = snapshot.CastActionId ?? 0u;
         CastRemainingSec = (snapshot.CastRemainingMs ?? 0L) * 0.001f;
+        CastTotalSec = (snapshot.CastTotalMs ?? 0L) * 0.001f;
         CastTargetId = snapshot.CastTargetObjectId ?? 0UL;
         CastLocationXZ = new Vector2(castLoc.X, castLoc.Z);
         CastRotationRad = snapshot.CastRotation ?? (snapshot.FacingRadians ?? 0f);
@@ -153,11 +166,13 @@ public readonly struct EncounterActor
         Role = snapshot.Role ?? JobRole.None;
         PartyPosition = partyPosition;
         PartySlot = partySlot;
-        ObjectKind = objectKind;
-        OwnerObjectId = ownerObjectId;
-        EventState = eventState;
-        ModelState = modelState;
-        RenderFlags = renderFlags;
+        ObjectKind = objectKind != 0 ? objectKind : (snapshot.ObjectKind is { } ok ? (byte)ok : (byte)0);
+        OwnerObjectId = ownerObjectId != 0UL ? ownerObjectId : (snapshot.OwnerObjectId ?? 0UL);
+        EventState = eventState != 0 ? eventState : (snapshot.EventState ?? (byte)0);
+        ModelState = modelState != 0 ? modelState : (snapshot.ModelState ?? (ushort)0);
+        AnimState1 = animState1 != 0 ? animState1 : (snapshot.AnimState1 ?? (byte)0);
+        AnimState2 = animState2 != 0 ? animState2 : (snapshot.AnimState2 ?? (byte)0);
+        RenderFlags = renderFlags != 0u ? renderFlags : unchecked((uint)(snapshot.RenderFlags ?? 0));
         ExtraParam = extraParam;
     }
 
@@ -254,7 +269,7 @@ public readonly struct EncounterStatus
     /// <summary>附加状态参数（ExtraParam）。</summary>
     public ushort ExtraParam { get; init; }
 
-    /// <summary>从宿主 <see cref="StatusSnapshot"/> 构造 <see cref="EncounterStatus"/>。</summary>
+    /// <summary>从宿主 <see cref="StatusSnapshot"/> 构造 <see cref="EncounterStatus"/>（优先读取原生 <c>ExtraParam</c>）。</summary>
     public static EncounterStatus FromSnapshot(in StatusSnapshot snapshot, ushort extraParam = 0) =>
         new()
         {
@@ -264,6 +279,6 @@ public readonly struct EncounterStatus
             RemainingSec = (snapshot.RemainingMs ?? 0L) * 0.001f,
             Stacks = snapshot.Stacks ?? 0,
             CanDispel = snapshot.CanDispel ?? false,
-            ExtraParam = extraParam
+            ExtraParam = extraParam != 0 ? extraParam : (snapshot.ExtraParam ?? (ushort)0)
         };
 }

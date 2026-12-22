@@ -65,6 +65,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
     private readonly TrustTimelineScriptBridge? _scriptBridge;
     private readonly ITacticalComputeExecutor? _computeExecutor;
     private readonly SyncRealtimeGuard? _realtimeGuard;
+    private readonly TrustEncounterHost? _encounterHost;
 
     // 预分配零 GC 热路径工作区与 scratch 缓冲。
     private readonly SolverWorkspace _workspace = new();
@@ -84,6 +85,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
     private readonly Vector2[] _fallbackEntitiesScratch = new Vector2[FallbackEntityCapacity];
     private readonly List<SprintWindowHint> _sprintHintScratch = new(ChoreographyGraph.MaxSprintWindows);
     private readonly ChoreographyGraph _choreographyGraph = new();
+    private readonly ChoreographySubmissionBuffer _combinedChoreographyBuffer = new();
     private readonly CommittedTrajectoryPlan _cachedCommittedPlan = new();
     private readonly Func<Vector3, bool> _positionSafeProbe;
     private readonly Func<Vector3, Vector3, bool> _dashSafeProbe;
@@ -94,6 +96,13 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
     private ArenaBounds _activeFlowArenaBounds = ArenaBounds.CreateUnbounded();
     private DungeonManifest? _activeFlowManifest;
     private DungeonManifest? _boundManifest;
+    private string? _activeFlowNodeId;
+    private string? _activeFlowBossModuleKey;
+    private uint _activeFlowBossPrimaryDataId;
+    private float _activeFlowNpcOracleWeight;
+    private bool _lastEncounterHostActive;
+    private ulong _lastEncounterPriorityTargetId;
+    private int _lastEncounterCombatHintCount;
     private uint _lastTerritoryId;
     private ulong _lastRuntimeSessionId;
     private string? _lastTimelinePhaseId;
@@ -166,7 +175,8 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         CombinatorialSlotSolver? slotSolver = null,
         TrustTimelineScriptBridge? scriptBridge = null,
         ITacticalComputeExecutor? computeExecutor = null,
-        SyncRealtimeGuard? realtimeGuard = null)
+        SyncRealtimeGuard? realtimeGuard = null,
+        TrustEncounterHost? encounterHost = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _hintsChannel = hintsChannel ?? throw new ArgumentNullException(nameof(hintsChannel));
@@ -190,6 +200,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         _scriptBridge = scriptBridge;
         _computeExecutor = computeExecutor;
         _realtimeGuard = realtimeGuard;
+        _encounterHost = encounterHost;
 
         _positionSafeProbe = EvaluatePositionSafeProbe;
         _dashSafeProbe = EvaluateDashSafeProbe;
@@ -273,6 +284,24 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
     /// <summary>当前后台异步执行器纪元号（无执行器时为 0）。</summary>
     public ulong CurrentAsyncEpoch => _computeExecutor?.CurrentEpoch ?? 0UL;
 
+    /// <summary>v3 副本机制宿主当前帧是否活跃并输出了机制信号。</summary>
+    public bool IsEncounterHostActive => _lastEncounterHostActive;
+
+    /// <summary>v3 副本机制模块当前帧提交的最高优先级转火/打断目标实体 ID（0 表示无覆写）。</summary>
+    public ulong LastEncounterPriorityTargetId => _lastEncounterPriorityTargetId;
+
+    /// <summary>v3 副本机制模块当前帧提交的战斗协同提示条数。</summary>
+    public int LastEncounterCombatHintCount => _lastEncounterCombatHintCount;
+
+    /// <summary>当前活跃 Boss 机制模块键名。</summary>
+    public string? ActiveEncounterModuleKey => _encounterHost?.ActiveModuleKey;
+
+    /// <summary>当前活跃 Boss 机制状态机阶段 ID。</summary>
+    public string? ActiveEncounterPhaseId => _encounterHost?.ActivePhaseId;
+
+    /// <summary>当前活跃 Boss 机制状态机状态名。</summary>
+    public string? ActiveEncounterStateName => _encounterHost?.ActiveStateName;
+
     /// <summary>当前期望近战身位扇区（由 <see cref="TrustFrameUpdater"/> 从调度服务同步，避免 DI 环依赖）。</summary>
     public RadarPositionalSector DesiredPositional
     {
@@ -305,11 +334,21 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         _pendingSprintRequest = false;
     }
 
-    /// <summary>由 <see cref="TrustFrameUpdater"/> 同步当前单局流程的 Boss 场地边界与副本清单。</summary>
-    public void SetActiveFlowContext(in ArenaBounds activeArenaBounds, DungeonManifest? activeManifest)
+    /// <summary>由 <see cref="TrustFrameUpdater"/> 同步当前单局流程的 Boss 场地边界、副本清单与 v3 节点元数据。</summary>
+    public void SetActiveFlowContext(
+        in ArenaBounds activeArenaBounds,
+        DungeonManifest? activeManifest,
+        string? flowNodeId = null,
+        string? flowBossModuleKey = null,
+        uint flowBossPrimaryDataId = 0u,
+        float flowFollowNpcOracleWeight = 0f)
     {
         _activeFlowArenaBounds = activeArenaBounds;
         _activeFlowManifest = activeManifest;
+        _activeFlowNodeId = string.IsNullOrEmpty(flowNodeId) ? null : flowNodeId;
+        _activeFlowBossModuleKey = string.IsNullOrEmpty(flowBossModuleKey) ? null : flowBossModuleKey;
+        _activeFlowBossPrimaryDataId = flowBossPrimaryDataId;
+        _activeFlowNpcOracleWeight = flowFollowNpcOracleWeight;
 
         if (activeManifest is not null && !ReferenceEquals(_boundManifest, activeManifest))
         {
@@ -438,7 +477,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         var bossOrigin = bossEntry.HasBoss ? bossEntry.Position : playerXZ;
         _kinematicsTracker.Update(_alliesScratch.AsSpan(0, allyCount), bossOrigin, nowSec);
 
-        // 6. 主线程确定性事件感知：基础危险原语 + 协同三态 + 副本脚本 ITrustChoreographySink。
+        // 6. 主线程确定性事件感知：基础危险原语 + v3 副本机制宿主 + 协同三态 + 副本脚本 ITrustChoreographySink。
         var entryMode = ResolveActiveEntryMode(trust);
         var rawCount = _hazardSensor.SenseHazards(
             in frame,
@@ -447,6 +486,26 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
             profile.Mode,
             entryMode,
             _onlineData?.AoeActions);
+
+        var encounterHostActive = _encounterHost is not null
+            && _encounterHost.UpdateFrame(in frame, _activeFlowBossModuleKey, _activeFlowBossPrimaryDataId);
+        _lastEncounterHostActive = encounterHostActive;
+
+        if (encounterHostActive)
+        {
+            var encSink = _encounterHost!.Sink;
+            var encHazards = encSink.Hazards;
+            for (var i = 0; i < encHazards.Length && rawCount < _rawHazards.Length; i++)
+                _rawHazards[rawCount++] = encHazards[i];
+            _lastEncounterPriorityTargetId = encSink.PriorityTargetEntityId;
+            _lastEncounterCombatHintCount = encSink.CombatHintCount;
+        }
+        else
+        {
+            _lastEncounterPriorityTargetId = 0UL;
+            _lastEncounterCombatHintCount = 0;
+        }
+
         _lastRawHazardCount = rawCount;
 
         var solverConfig = trust.Coop.ToSolverConfig();
@@ -466,23 +525,24 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         _lastNowSec = nowSec;
         _lastSafetyMarginYalms = solverConfig.SafetyMarginYalms;
 
-        // 7. 确定可行走域与目标规约，并驱动副本扩展脚本（受 1.0ms 熔断保护）。
-        var domain = ResolveWalkableDomain(in frame, playerXZ);
+        // 7. 确定可行走域（优先采用 v3 机制模块动态 ArenaBounds）与副本扩展脚本。
+        var domain = ResolveWalkableDomain(in frame, playerXZ, encounterHostActive);
         _lastActiveDomain = domain;
-        var goal = BuildGoalSpec(in profile, in solverConfig, npcOraclePos);
 
         var phaseLabel = string.IsNullOrEmpty(activePhaseId) ? "global" : activePhaseId;
         if (_scriptBridge is { IsScriptActive: true })
             _scriptBridge.UpdateFrame(in frame, phaseLabel);
 
-        // 8. 评估时间轴 63s 跨阶段冲刺预留（支持合并剧本显式声明的疾跑窗，0 B 分配）。
-        var reservation = EvaluateSprintReservation(trust, sampledAtMs, sprintCdRemSec);
+        // 8. 评估时间轴 63s 跨阶段冲刺预留（合并脚本桥接与 v3 机制宿主疾跑窗，0 B 分配）。
+        var activeChoreographyBuffer = SelectActiveChoreographyBuffer(encounterHostActive);
+        var reservation = EvaluateSprintReservation(trust, sampledAtMs, sprintCdRemSec, activeChoreographyBuffer);
         _lastSprintReservation = reservation;
 
-        // 9. 构建 Layer 1 剧本图 + Layer 2 8 人组合槽位（仅当副本脚本发射了原语时激活，0 B 分配）。
+        // 9. 构建 Layer 1 剧本图 + Layer 2 8 人组合槽位（支持 v3 TrustEncounterHost 8 类原语直通，0 B 分配）。
         var allyPoseCount = BuildAllyPoses(in frame, allyCount);
         var hasChoreography = EvaluateChoreographyLayers(
             in frame,
+            activeChoreographyBuffer,
             playerXZ,
             playerVelocityXZ,
             moveSpeed,
@@ -494,6 +554,8 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
             out var frameForbiddenArcCount,
             out var hasReturnAnchor,
             out var returnAnchorXZ);
+
+        var goal = BuildGoalSpec(in profile, in solverConfig, npcOraclePos, encounterHostActive, frame.Player.ObjectId);
 
         var guardHazardCount = MergeGuardHazards(coopOut.ResolvedHazardCount, nowSec, hasChoreography);
         _lastHasActiveHazards = guardHazardCount > 0;
@@ -626,7 +688,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
             _hasPendingScheduledSprint = false;
         }
 
-        // 11. 仅当 2D 战术雷达开启时零分配填充双缓冲快照（含多阶段、连线距离带、槽位归位、冲刺与 150ms 遥测）。
+        // 11. 仅当 2D 战术雷达开启时零分配填充双缓冲快照（含多阶段、连线距离带、槽位归位、持久地标、阶段遥测与 150ms 遥测）。
         if (radarEnabled)
         {
             FillRadarSnapshot(
@@ -648,7 +710,8 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
                 sprintCdRemSec,
                 sprintBuffRemSec,
                 hasReturnAnchor,
-                returnAnchorXZ);
+                returnAnchorXZ,
+                encounterHostActive);
         }
         else if (_radarBuffer.HasSnapshot)
         {
@@ -1058,18 +1121,64 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
             activeRoutine.RequestSprintScheduled(in sprintReq);
     }
 
-    private SprintReservationState EvaluateSprintReservation(TrustSettings trust, long sampledAtMs, float sprintCdRemSec)
+    private ChoreographySubmissionBuffer? SelectActiveChoreographyBuffer(bool encounterHostActive)
+    {
+        var encBuf = encounterHostActive ? _encounterHost!.Sink.ChoreographyBuffer : null;
+        var hasEnc = encBuf is not null && HasAnySubmittedChoreography(encBuf);
+
+        var bridgeBuf = _scriptBridge?.ChoreographyBuffer;
+        var hasBridge = bridgeBuf is not null && HasAnySubmittedChoreography(bridgeBuf);
+
+        if (hasEnc && !hasBridge)
+            return encBuf;
+        if (hasBridge && !hasEnc)
+            return bridgeBuf;
+        if (!hasEnc && !hasBridge)
+            return null;
+
+        _combinedChoreographyBuffer.Clear();
+        CopyChoreographyBuffer(bridgeBuf!, _combinedChoreographyBuffer);
+        CopyChoreographyBuffer(encBuf!, _combinedChoreographyBuffer);
+        return _combinedChoreographyBuffer;
+    }
+
+    private static void CopyChoreographyBuffer(ChoreographySubmissionBuffer src, ChoreographySubmissionBuffer dst)
+    {
+        for (var i = 0; i < src.SlotRuleCount; i++)
+            dst.SubmitSlotAssignment(in src.SlotRules[i]);
+        for (var i = 0; i < src.CloneRuleCount; i++)
+            dst.SubmitCloneProjection(in src.CloneRules[i]);
+        for (var i = 0; i < src.DebuffRuleCount; i++)
+            dst.SubmitDebuffWave(in src.DebuffRules[i]);
+        for (var i = 0; i < src.CoupledConstraintCount; i++)
+            dst.SubmitCoupledBand(in src.CoupledConstraints[i]);
+        for (var i = 0; i < src.TemporalAnchorCount; i++)
+            dst.SubmitTemporalAnchor(in src.TemporalAnchors[i]);
+        for (var i = 0; i < src.TrailingWaveCount; i++)
+            dst.SubmitTrailingWave(in src.TrailingWaves[i]);
+        for (var i = 0; i < src.KinematicsOverrideCount; i++)
+            dst.SubmitKinematicsOverride(in src.KinematicsOverrides[i]);
+        for (var i = 0; i < src.SprintWindowCount; i++)
+            dst.SubmitSprintWindow(in src.SprintWindows[i]);
+        if (src.ActiveBranchMask != 0 || src.ResolvedBranchId != 0)
+            dst.SetBranchState((byte)(dst.ActiveBranchMask | src.ActiveBranchMask), src.ResolvedBranchId != 0 ? src.ResolvedBranchId : dst.ResolvedBranchId);
+    }
+
+    private SprintReservationState EvaluateSprintReservation(
+        TrustSettings trust,
+        long sampledAtMs,
+        float sprintCdRemSec,
+        ChoreographySubmissionBuffer? activeBuffer)
     {
         if (!trust.SprintReservationEnabled || _sprintReservationAdvisor is null)
             return default;
 
         IReadOnlyList<SprintWindowHint>? hints = null;
-        if (_scriptBridge is not null && _scriptBridge.ChoreographyBuffer.SprintWindowCount > 0)
+        if (activeBuffer is not null && activeBuffer.SprintWindowCount > 0)
         {
             _sprintHintScratch.Clear();
-            var buf = _scriptBridge.ChoreographyBuffer;
-            for (var i = 0; i < buf.SprintWindowCount; i++)
-                _sprintHintScratch.Add(buf.SprintWindows[i].ToSprintWindowHint());
+            for (var i = 0; i < activeBuffer.SprintWindowCount; i++)
+                _sprintHintScratch.Add(activeBuffer.SprintWindows[i].ToSprintWindowHint());
             hints = _sprintHintScratch;
         }
 
@@ -1078,6 +1187,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
 
     private bool EvaluateChoreographyLayers(
         in CombatFrame frame,
+        ChoreographySubmissionBuffer? buf,
         Vector2 playerXZ,
         Vector2 playerVelocityXZ,
         float moveSpeed,
@@ -1097,13 +1207,12 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         _lastTetherLinkCount = 0;
         _lastSlotAssignmentCount = 0;
 
-        if (_scriptBridge is null || _choreographyBuilder is null)
+        if (buf is null || _choreographyBuilder is null)
         {
             _choreographyGraph.Clear();
             return false;
         }
 
-        var buf = _scriptBridge.ChoreographyBuffer;
         if (!HasAnySubmittedChoreography(buf))
         {
             _choreographyGraph.Clear();
@@ -1296,7 +1405,8 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         float sprintCdRemSec,
         float sprintBuffRemSec,
         bool hasReturnAnchor,
-        Vector2 returnAnchorXZ)
+        Vector2 returnAnchorXZ,
+        bool encounterHostActive)
     {
         var slot = _radarBuffer.BeginWrite();
         slot.SetTiming(sampledAtMs, nowSec);
@@ -1304,6 +1414,15 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         slot.SetSelf(playerXZ, playerY, playerFacing, cameraAzimuthRadians: 0f);
         slot.SetBoss(in bossEntry);
         slot.CopyHazards(_rawHazards.AsSpan(0, rawCount), nowSec, _coopVisuals.AsSpan(0, coopOut.VisualCount));
+
+        if (encounterHostActive && _encounterHost!.Sink.RadarMarkerCount > 0)
+            slot.CopyLandmarks(_encounterHost.Sink.RadarMarkers);
+
+        slot.SetEncounterTelemetry(
+            encounterHostActive ? _encounterHost!.ActiveModuleKey : null,
+            encounterHostActive ? _encounterHost!.ActivePhaseId : null,
+            encounterHostActive ? _encounterHost!.ActiveStateName : null,
+            _activeFlowNodeId);
 
         var assignmentsSpan = _lastSlotAssignmentCount > 0
             ? _latestSlotAssignments.AsSpan(0, _lastSlotAssignmentCount)
@@ -1461,6 +1580,9 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         _pendingSprintRequest = false;
         _hasPendingScheduledSprint = false;
         _lastAsyncEngineActive = false;
+        _lastEncounterHostActive = false;
+        _lastEncounterPriorityTargetId = 0UL;
+        _lastEncounterCombatHintCount = 0;
 
         if (clearRadar && _radarBuffer.HasSnapshot)
             _radarBuffer.Reset();
@@ -1918,8 +2040,11 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         consumables = new ConsumableBuffSnapshot(hasFood, foodRemSec, hasSpiritbond, hasCompanyExp);
     }
 
-    private WalkableDomain ResolveWalkableDomain(in CombatFrame frame, Vector2 playerXZ)
+    private WalkableDomain ResolveWalkableDomain(in CombatFrame frame, Vector2 playerXZ, bool encounterHostActive)
     {
+        if (encounterHostActive && _encounterHost!.Sink.HasArenaBounds && !_encounterHost.Sink.ArenaBounds.IsUnbounded)
+            return WalkableDomain.FromArena(_encounterHost.Sink.ArenaBounds);
+
         if (!_activeFlowArenaBounds.IsUnbounded)
             return WalkableDomain.FromArena(_activeFlowArenaBounds);
 
@@ -1944,15 +2069,33 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         return WalkableDomain.FromArena(ArenaBounds.CreateUnbounded());
     }
 
-    private static GoalSpec BuildGoalSpec(
+    private GoalSpec BuildGoalSpec(
         in PartyModeProfile profile,
         in SolverConfig solverConfig,
-        Vector2? npcOraclePos)
+        Vector2? npcOraclePos,
+        bool encounterHostActive,
+        ulong selfEntityId)
     {
-        if (profile.EnableNpcOracleGoal && profile.NpcOracleWeight > 0f && npcOraclePos is { } npcPos)
+        if (encounterHostActive && _encounterHost!.Sink.HasGoal)
+            return _encounterHost.Sink.BestGoal;
+
+        if (_lastSlotAssignmentCount > 0 && selfEntityId != 0UL)
         {
-            var oracle = GoalSpec.CreateNpcOracleGoal(npcPos, profile.NpcOracleWeight);
-            return profile.GateGoal(in oracle);
+            for (var i = 0; i < _lastSlotAssignmentCount; i++)
+            {
+                if (_latestSlotAssignments[i].EntityId == selfEntityId)
+                    return GoalSpec.CreateSoakDisk(_latestSlotAssignments[i].AssignedAnchorXZ, 1.5f, soakWeight: 12.0f);
+            }
+        }
+
+        if (profile.EnableNpcOracleGoal && npcOraclePos is { } npcPos)
+        {
+            var weight = _activeFlowNpcOracleWeight > 0f ? _activeFlowNpcOracleWeight : profile.NpcOracleWeight;
+            if (weight > 0f)
+            {
+                var oracle = GoalSpec.CreateNpcOracleGoal(npcPos, weight);
+                return profile.GateGoal(in oracle);
+            }
         }
 
         return GoalSpec.None(solverConfig.SoftMarginYalms);

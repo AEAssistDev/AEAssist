@@ -785,6 +785,73 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
         // 8. v2 冲刺触发点图标。
         if (plan.HasSprintTrigger)
             DrawSprintTriggerIcon(drawList, in transform, plan.SprintTriggerPoint);
+
+        // 9. v3 黑板持久空间地标（如 NL-1 / NL-2 / NL-3 彩色标圆与 ASCII 标签，栈上零分配）。
+        DrawLandmarks(drawList, in transform, snapshot);
+    }
+
+    private static void DrawLandmarks(
+        ImDrawListPtr drawList,
+        in RadarCanvasTransform transform,
+        RadarRenderSnapshot snapshot)
+    {
+        var landmarks = snapshot.Landmarks;
+        if (landmarks.Length == 0)
+            return;
+
+        var defaultRingCol = ImGui.GetColorU32(UiColors.Highlight with { W = 0.92f });
+        var defaultFillCol = ImGui.GetColorU32(UiColors.Highlight with { W = 0.20f });
+        var labelBgCol = ImGui.GetColorU32(UiColors.IslandSurface with { W = 0.85f });
+        var labelTextCol = ImGui.GetColorU32(UiColors.TextPrimary);
+        var strokeThick = MathF.Max(1.2f, transform.ScaleLogical(1.6f));
+        var dotR = MathF.Max(2.5f, transform.ScaleLogical(3.2f));
+        var labelPadX = MathF.Max(2f, transform.ScaleLogical(3f));
+        var labelPadY = MathF.Max(1f, transform.ScaleLogical(1.5f));
+        var labelRounding = transform.ScaleLogical(2.5f);
+        Span<byte> labelUtf8 = stackalloc byte[32];
+
+        for (var i = 0; i < landmarks.Length; i++)
+        {
+            ref readonly var lm = ref landmarks[i];
+            var ringCol = lm.ColorRgba != 0u ? lm.ColorRgba : defaultRingCol;
+            var fillCol = lm.ColorRgba != 0u
+                ? (lm.ColorRgba & 0x00FF_FFFFu) | 0x3800_0000u
+                : defaultFillCol;
+
+            // Kind 3 = LineLink
+            if (lm.Kind == 3)
+            {
+                var p0 = transform.WorldToScreen(lm.PosXZ);
+                var p1 = transform.WorldToScreen(lm.SecondaryXZ);
+                drawList.AddLine(p0, p1, ringCol, strokeThick);
+            }
+            else if (lm.Kind != 2)
+            {
+                var radius = lm.RadiusYalms > 0.1f ? lm.RadiusYalms : 1.5f;
+                UiRadarCanvas.DrawCircleFilled(drawList, in transform, lm.PosXZ, radius, fillCol);
+                UiRadarCanvas.DrawCircleOutline(drawList, in transform, lm.PosXZ, radius, ringCol, 1.5f);
+                var center = transform.WorldToScreen(lm.PosXZ);
+                drawList.AddCircleFilled(center, dotR, ringCol, 12);
+            }
+
+            if (!string.IsNullOrEmpty(lm.Label)
+                && Utf8.FromUtf16(lm.Label, labelUtf8, out _, out var written) == System.Buffers.OperationStatus.Done
+                && written > 0)
+            {
+                var slice = labelUtf8[..written];
+                var center = transform.WorldToScreen(lm.PosXZ);
+                var textSize = ImGui.CalcTextSize(slice);
+                var textPos = new Vector2(
+                    MathF.Round(center.X - (textSize.X * 0.5f)),
+                    MathF.Round(center.Y - textSize.Y - transform.ScaleLogical(5f)));
+                drawList.AddRectFilled(
+                    new Vector2(textPos.X - labelPadX, textPos.Y - labelPadY),
+                    new Vector2(textPos.X + textSize.X + labelPadX, textPos.Y + textSize.Y + labelPadY),
+                    labelBgCol,
+                    labelRounding);
+                drawList.AddText(textPos, labelTextCol, slice);
+            }
+        }
     }
 
     private static void DrawStageWaypoints(
@@ -1209,6 +1276,30 @@ public sealed class TrustRadarOverlayRenderer : IUiOverlayRenderer
             {
                 using (UiColors.Push(ImGuiCol.Text, lagColor))
                     ImGui.TextUnformatted(utf8[..written]);
+            }
+        }
+
+        // v3 轻量机制状态机 / 流式流程节点遥测（零分配栈编码）。
+        var hasPhase = !string.IsNullOrEmpty(snapshot.EncounterPhaseId);
+        var hasState = !string.IsNullOrEmpty(snapshot.EncounterStateName);
+        var hasFlowNode = !string.IsNullOrEmpty(snapshot.FlowNodeId);
+        if (hasPhase || hasState || hasFlowNode)
+        {
+            var wroteTelemetry = false;
+            var telWritten = 0;
+            if (hasPhase && hasState)
+                wroteTelemetry = Utf8.TryWrite(utf8, $"{snapshot.EncounterPhaseId} / {snapshot.EncounterStateName}", out telWritten);
+            else if (hasPhase)
+                wroteTelemetry = Utf8.TryWrite(utf8, $"{snapshot.EncounterPhaseId}", out telWritten);
+            else if (hasState)
+                wroteTelemetry = Utf8.TryWrite(utf8, $"{snapshot.EncounterStateName}", out telWritten);
+            else if (hasFlowNode)
+                wroteTelemetry = Utf8.TryWrite(utf8, $"Flow: {snapshot.FlowNodeId}", out telWritten);
+
+            if (wroteTelemetry && telWritten > 0)
+            {
+                using (UiColors.Push(ImGuiCol.Text, UiColors.Info))
+                    ImGui.TextUnformatted(utf8[..telWritten]);
             }
         }
     }

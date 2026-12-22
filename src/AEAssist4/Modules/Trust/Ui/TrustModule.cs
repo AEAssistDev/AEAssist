@@ -30,6 +30,8 @@ internal sealed class TrustModule : IModule
     private readonly MovementArbiter _movementArbiter;
     private readonly LegacyTrustConfigMigrator _legacyMigrator;
     private readonly StrategyProfileCatalog _strategyCatalog;
+    private readonly TrustPackLoader? _packLoader;
+    private readonly TrustEncounterHost? _encounterHost;
 
     private readonly string[] _tabLabels = new string[4];
     private readonly Action _drawRunControl;
@@ -79,7 +81,9 @@ internal sealed class TrustModule : IModule
         DungeonFlowEngine flowEngine,
         MovementArbiter movementArbiter,
         LegacyTrustConfigMigrator legacyMigrator,
-        StrategyProfileCatalog strategyCatalog)
+        StrategyProfileCatalog strategyCatalog,
+        TrustPackLoader? packLoader = null,
+        TrustEncounterHost? encounterHost = null)
     {
         _configuration = configuration;
         _pluginInterface = pluginInterface;
@@ -91,6 +95,8 @@ internal sealed class TrustModule : IModule
         _movementArbiter = movementArbiter;
         _legacyMigrator = legacyMigrator;
         _strategyCatalog = strategyCatalog;
+        _packLoader = packLoader;
+        _encounterHost = encounterHost;
 
         _customDirInput = _configuration.Trust.CustomManifestDirectory;
         _cachedManifests = _catalog.GetAllManifests();
@@ -594,6 +600,26 @@ internal sealed class TrustModule : IModule
 
         // v2 异步求解、延迟预算与冲刺遥测摘要。
         DrawV2TelemetryMetrics();
+
+        // v3 剧本包与活跃机制模块摘要。
+        if (_packLoader is not null)
+        {
+            MetricGrid.MetricRow(
+                App.Loc("trust.metric_trust_packs"), // 剧本包索引
+                string.Create(CultureInfo.InvariantCulture, $"{_packLoader.IndexedPackCount} / {_packLoader.IndexedEncounterCount} / {_packLoader.IndexedFlowCount}"));
+        }
+
+        if (_encounterHost is not null)
+        {
+            var encounterSummary = _encounterHost.IsModuleActive
+                ? string.Create(CultureInfo.InvariantCulture, $"{_encounterHost.ActiveModuleKey} ({_encounterHost.ActivePhaseId ?? "-"})")
+                : (_encounterHost.IsTripped
+                    ? App.Loc("trust.encounter_tripped") // 已熔断回退
+                    : App.Loc("trust.encounter_inactive")); // 未激活
+            MetricGrid.MetricRow(
+                App.Loc("trust.metric_active_encounter"), // 机制模块
+                encounterSummary);
+        }
     }
 
     private void DrawSolverParamsContent()

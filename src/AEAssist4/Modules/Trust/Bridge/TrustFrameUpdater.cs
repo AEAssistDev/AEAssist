@@ -1,5 +1,6 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
+using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
 using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
@@ -33,6 +34,8 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
     private readonly IClock _clock;
     private readonly IObjectTable _objectTable;
     private readonly ICombatRoutineService? _combatRoutine;
+    private readonly TrustPackLoader? _packLoader;
+    private readonly TrustEncounterHost? _encounterHost;
 
     private bool _wasTrustEnabled;
     private bool _disposed;
@@ -54,7 +57,9 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
         IMemApiNavigation navigation,
         IClock clock,
         IObjectTable objectTable,
-        ICombatRoutineService? combatRoutine = null)
+        ICombatRoutineService? combatRoutine = null,
+        TrustPackLoader? packLoader = null,
+        TrustEncounterHost? encounterHost = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
@@ -69,6 +74,8 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _objectTable = objectTable ?? throw new ArgumentNullException(nameof(objectTable));
         _combatRoutine = combatRoutine;
+        _packLoader = packLoader;
+        _encounterHost = encounterHost;
         _coordinator.BindCombatRoutineService(combatRoutine);
     }
 
@@ -177,6 +184,8 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
         }
 
         var playerPos = player.Position;
+        var territoryId = _duty.GetCurrentTerritoryId();
+        var playerRole = ResolvePlayerRole(player.ClassJob.RowId);
         var flowContext = new DungeonFlowFrameContext
         {
             PlayerPosition = playerPos,
@@ -188,19 +197,30 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
             InBossBattle = _duty.InBossBattle() == true,
             HasNearbyHostiles = _coordinator.LastHasNearbyHostiles,
             MaxPartySpreadYalms = _coordinator.LastMaxPartySpreadYalms,
-            Consumables = _coordinator.LastConsumables
+            Consumables = _coordinator.LastConsumables,
+            TerritoryId = territoryId,
+            PlayerRole = playerRole,
+            PlayerEntityId = player.GameObjectId,
+            PlayerFacingRad = player.Rotation
         };
 
         var cycleContext = new DutyCycleFrameContext
         {
             PlayerLevel = player.Level,
-            FlowContext = flowContext
+            FlowContext = flowContext,
+            PlayerRole = playerRole
         };
 
-        // 6. 推进外层刷本循环与单局副本流程引擎，并将活跃场地边界/副本清单同步给战内协调器。
+        // 6. 推进外层刷本循环与单局副本流程引擎，并将活跃场地边界、副本清单与 v3 Boss 节点元数据同步给战内协调器。
         _lastCycleOutput = _dutyCycle.Update(in cycleContext);
         var activeArena = _lastCycleOutput.FlowOutput.ActiveArenaBounds;
-        _coordinator.SetActiveFlowContext(in activeArena, _flowEngine.ActiveManifest);
+        _coordinator.SetActiveFlowContext(
+            in activeArena,
+            _flowEngine.ActiveManifest,
+            _flowEngine.CurrentNodeId,
+            _flowEngine.ActiveBossModuleKey,
+            _flowEngine.ActiveBossPrimaryDataId,
+            _flowEngine.ActiveFollowNpcOracleWeight);
 
         // 7. 限流更新走廊局部可行走位图（无 Navex 时自动切入足迹/凸包/受阻软障碍降级模式）。
         var stuck = _lastCycleOutput.FlowOutput.StuckDecision;
@@ -266,11 +286,23 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
         _movementArbiter.Reset();
         _combatRoutine?.CancelScheduledSprint("trust-v2-planner");
         _coordinator.InvalidateAsyncEpoch();
+        _encounterHost?.UnloadCurrent(unloadPack: false);
         var unbounded = ArenaBounds.CreateUnbounded();
         _coordinator.SetActiveFlowContext(in unbounded, activeManifest: null);
         _lastCycleOutput = default;
         _lastArbiterDecision = default;
     }
+
+    private static JobRole ResolvePlayerRole(uint jobId) =>
+        PartyPositionDefaults.For((JobId)jobId) switch
+        {
+            PartyPosition.MT or PartyPosition.ST => JobRole.Tank,
+            PartyPosition.H1 or PartyPosition.H2 => JobRole.Healer,
+            PartyPosition.D1 or PartyPosition.D2 => JobRole.MeleeDps,
+            PartyPosition.D3 => JobRole.RangedDps,
+            PartyPosition.D4 => JobRole.MagicDps,
+            _ => JobRole.None
+        };
 
     private static RadarPositionalSector MapDesiredPositional(byte positional) => positional switch
     {

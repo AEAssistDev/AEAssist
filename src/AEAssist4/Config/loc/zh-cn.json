@@ -1197,5 +1197,9 @@
   "trust.metric_latency_lag": "延迟与护栏状态",
   "trust.metric_sprint_state": "冲刺状态",
   "trust.metric_strategy_profile": "当前攻略流派",
-  "trust.radar_telemetry_section": "实时引擎遥测"
+  "trust.radar_telemetry_section": "实时引擎遥测",
+  "trust.metric_trust_packs": "剧本包索引",
+  "trust.metric_active_encounter": "机制模块",
+  "trust.encounter_inactive": "未激活",
+  "trust.encounter_tripped": "已熔断回退"
 }

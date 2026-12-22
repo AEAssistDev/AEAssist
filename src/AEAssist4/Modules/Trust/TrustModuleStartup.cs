@@ -1,5 +1,6 @@
 using AEAssist4.CombatRoutine;
 using AEAssist4.Config;
+using AEAssist4.Framework;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Services;
@@ -65,6 +66,25 @@ internal sealed class TrustModuleStartup : IModuleStartup
         services.TryAddSingleton<CombinatorialSlotSolver>();
         services.TryAddSingleton(static sp => new TrustTimelineScriptBridge(sp.GetService<IComputeClock>()));
 
+        // v3 剧本包按需加载器与机制模块宿主运行期（均无 ICombatRoutineService 环）。
+        services.TryAddSingleton(static sp =>
+        {
+            var layout = sp.GetService<RuntimePathLayout>();
+            var pluginInterface = sp.GetService<IDalamudPluginInterface>();
+            var packsDir = ResolveTrustPacksDirectory(layout);
+            var configDir = pluginInterface?.GetPluginConfigDirectory();
+            var userScriptsDir = !string.IsNullOrWhiteSpace(configDir)
+                ? Path.Combine(configDir, "Trust", "Scripts")
+                : null;
+            var cacheDir = !string.IsNullOrWhiteSpace(userScriptsDir)
+                ? Path.Combine(userScriptsDir, ".cache")
+                : null;
+            return new TrustPackLoader(packsDir, userScriptsDir, cacheDir, layout?.CoreDirectory);
+        });
+        services.TryAddSingleton(static sp => new TrustEncounterHost(
+            sp.GetRequiredService<TrustPackLoader>(),
+            sp.GetService<IComputeClock>()));
+
         // v2 双轨异步战术求解内核、单后台线程执行器（随容器逆序释放非阻塞 Dispose）与主线程同步实时护栏。
         services.TryAddSingleton(static sp => new TacticalPipelineKernel(sp.GetService<IComputeClock>()));
         services.TryAddSingleton<ITacticalSolveKernel>(static sp => sp.GetRequiredService<TacticalPipelineKernel>());
@@ -100,11 +120,33 @@ internal sealed class TrustModuleStartup : IModuleStartup
             sp.GetRequiredService<StuckWatchdog>(),
             sp.GetRequiredService<IClock>(),
             sp.GetService<ICombatRoutineService>(),
-            sp.GetService<ICombatFrameTargetSelector>()));
+            sp.GetService<ICombatFrameTargetSelector>(),
+            confirmSelectYesNo: null,
+            sp.GetService<IComputeClock>()));
         services.TryAddSingleton<DutyCycleOrchestrator>();
 
         // 主窗口「亲信战友」浮岛管理页。
         services.TryAddSingleton<TrustModule>();
         services.AddSingleton<IModule>(static sp => sp.GetRequiredService<TrustModule>());
+    }
+
+    private static string? ResolveTrustPacksDirectory(RuntimePathLayout? layout)
+    {
+        if (layout is null || string.IsNullOrWhiteSpace(layout.RuntimeRoot))
+            return null;
+
+        var direct = Path.Combine(layout.RuntimeRoot, "TrustPacks");
+        if (Directory.Exists(direct))
+            return direct;
+
+        var parent = Directory.GetParent(layout.RuntimeRoot);
+        if (parent is not null
+            && (string.Equals(parent.Name, "Debug", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(parent.Name, "Release", StringComparison.OrdinalIgnoreCase)))
+        {
+            return Path.Combine(parent.FullName, "TrustPacks");
+        }
+
+        return direct;
     }
 }

@@ -1197,5 +1197,9 @@
   "trust.metric_latency_lag": "Lag & Guard State",
   "trust.metric_sprint_state": "Sprint Status",
   "trust.metric_strategy_profile": "Active Strategy",
-  "trust.radar_telemetry_section": "Live Engine Telemetry"
+  "trust.radar_telemetry_section": "Live Engine Telemetry",
+  "trust.metric_trust_packs": "Trust Pack Index",
+  "trust.metric_active_encounter": "Encounter Module",
+  "trust.encounter_inactive": "Inactive",
+  "trust.encounter_tripped": "Tripped (Fallback)"
 }
