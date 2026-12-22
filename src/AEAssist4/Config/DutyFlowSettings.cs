@@ -98,9 +98,6 @@ public sealed class DutyRunPlan
     /// <summary>Automatic food item ID (0 disables).</summary>
     public uint FoodItemId { get; set; }
 
-    /// <summary>Whether to prefer HQ food.</summary>
-    public bool FoodHighQuality { get; set; } = true;
-
     /// <summary>Refresh food when remaining duration falls below this many seconds.</summary>
     public int FoodRefreshRemainingSec { get; set; } = 300;
 

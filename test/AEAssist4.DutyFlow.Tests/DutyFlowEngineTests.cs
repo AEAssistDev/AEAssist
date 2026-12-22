@@ -22,7 +22,8 @@ public sealed class DutyFlowEngineTests
         }
         public DutyFlowPortResult TryConfirmSelectYesNo(bool accept) =>
             OnYesNo?.Invoke(accept) ?? DutyFlowPortResult.Failed("YesNo handler unavailable");
-        public DutyFlowPortResult TryUseReturn() => DutyFlowPortResult.Succeeded;
+        public Func<DutyFlowPortResult>? OnReturn { get; set; }
+        public DutyFlowPortResult TryUseReturn() => OnReturn?.Invoke() ?? DutyFlowPortResult.Succeeded;
         public DutyFlowPortResult TryConfirmRevive() => DutyFlowPortResult.Succeeded;
         public void SetCombatActive(bool active, bool suspendAutoTarget) { }
         public DutyFlowPortResult TryLeaveDuty(bool forced) => DutyFlowPortResult.Succeeded;
@@ -326,5 +327,114 @@ public sealed class DutyFlowEngineTests
             Assert.Equal(new Vector3(60f, 1f, 0f), Tick(engine, At(1f)).MoveRequest.TargetPosition);
         else
             Assert.Contains(started.Issues, i => i.Code == "DF_CAPABILITY_RETURN");
+    }
+
+    private static readonly DutyFlowNode DoorNode = new()
+    {
+        Id = "door", Kind = DutyFlowNodeKind.Interactable, InteractableKind = DutyInteractableKind.Door, DataId = 5u,
+        Position = new DutyFlowVector3(1f, 1f, 0f), MaxInteractDistanceYalms = 4f, InteractTimeoutSec = 15f
+    };
+
+    private static DutyFlowActor Door(bool closed = true) => new()
+    {
+        GameObjectId = 50UL, DataId = 5u, Kind = DutyFlowActorKind.Interactable, Position = new Vector3(1f, 1f, 0f), IsInteractable = closed
+    };
+
+    private static DutyFlowContext With(DutyFlowContext c, bool busy = false, bool dialog = false, bool inCombat = false, Vector3? position = null) => new()
+    {
+        NowSec = c.NowSec, TerritoryId = c.TerritoryId, InDuty = true, IsDutyStarted = true, InCombat = inCombat,
+        IsPlayerBusy = busy, IsYesNoOpen = dialog, PlayerPosition = position ?? c.PlayerPosition, NearbyActors = c.NearbyActors
+    };
+
+    [Fact]
+    public void ADialogTheFlowDidNotDeclareIsAnsweredWhileWaitingForTheDoor()
+    {
+        var answers = 0;
+        var port = new FakeDutyFlowPort { OnYesNo = _ => { answers++; return DutyFlowPortResult.Waiting(); } };
+        var engine = Started(port, DoorNode, NextNode);
+
+        Tick(engine, At(1f, Door()));
+        Assert.Equal(0, answers);
+        Tick(engine, With(At(1.5f, Door()), busy: true, dialog: true));
+        Assert.Equal(1, answers);
+        Assert.Equal("door", engine.CurrentNodeId);
+        Tick(engine, At(3f, Door(closed: false)));
+        Assert.Equal("next", engine.CurrentNodeId);
+    }
+
+    [Fact]
+    public void ADialogThatNeverClosesTimesOutInsteadOfWaitingForever()
+    {
+        var port = new FakeDutyFlowPort { OnYesNo = _ => DutyFlowPortResult.Waiting() };
+        var engine = Started(port, DoorNode, NextNode);
+        Tick(engine, At(1f, Door()));
+        for (var now = 1.5f; now < 20f && engine.State != DutyFlowState.Failed; now += 0.5f)
+            Tick(engine, With(At(now, Door()), busy: true, dialog: true));
+        Assert.Equal(DutyFlowFailureReason.InteractTimeout, engine.FailureReason);
+    }
+
+    [Fact]
+    public void AMissingDeclaredDialogIsRequestedAgain()
+    {
+        var port = new FakeDutyFlowPort { OnYesNo = _ => DutyFlowPortResult.Waiting() };
+        var node = new DutyFlowNode
+        {
+            Id = "door", Kind = DutyFlowNodeKind.Interactable, InteractableKind = DutyInteractableKind.Door, DataId = 5u, RequiresYesNo = true,
+            Position = new DutyFlowVector3(1f, 1f, 0f), MaxInteractDistanceYalms = 4f, InteractTimeoutSec = 15f
+        };
+        var engine = Started(port, node, NextNode);
+        Tick(engine, At(1f, Door()));
+        Tick(engine, At(3f, Door()));
+        Assert.Single(port.InteractedObjectIds);
+        Tick(engine, At(4.5f, Door()));
+        Assert.Equal(2, port.InteractedObjectIds.Count);
+        port.OnYesNo = _ => DutyFlowPortResult.Succeeded;
+        Tick(engine, At(5f, Door()));
+        Assert.Equal("next", engine.CurrentNodeId);
+    }
+
+    private static DutyFlowNode ReturnNode(DutyFlowVector3? destination) => new()
+    {
+        Id = "return", Kind = DutyFlowNodeKind.Transition, UseReturnSpell = true, Position = new DutyFlowVector3(0f, 1f, 0f),
+        ExpectedDestination = destination, TransitionTimeoutSec = 20f
+    };
+
+    [Fact]
+    public void ReturnWaitsOutCombatRetriesAnInterruptedCastAndAdvancesAfterLanding()
+    {
+        var uses = 0;
+        var port = new FakeDutyFlowPort { OnReturn = () => { uses++; return DutyFlowPortResult.Succeeded; } };
+        var engine = Started(port, ReturnNode(null), NextNode);
+
+        Assert.Equal(DutyFlowState.CombatHold, Tick(engine, With(At(1f), inCombat: true)).State);
+        Assert.Equal(0, uses);
+        Tick(engine, At(2f));
+        Tick(engine, With(At(4f), busy: true));
+        Tick(engine, At(6f));
+        Assert.Equal(1, uses);
+        // 读条结束 3 秒后人还在原地：被打断，重新使用。
+        Tick(engine, At(7.5f));
+        Assert.Equal(2, uses);
+        Tick(engine, With(At(12f), busy: true));
+        Tick(engine, With(At(13f), position: new Vector3(-80f, 1f, 0f)));
+        Assert.Equal("next", engine.CurrentNodeId);
+        Assert.Equal(2, uses);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReturnThatStaysUnavailableWalksToTheKnownLandingOrStops(bool hasDestination)
+    {
+        var port = new FakeDutyFlowPort { OnReturn = () => DutyFlowPortResult.Waiting("cooldown") };
+        var engine = Started(port, ReturnNode(hasDestination ? new DutyFlowVector3(60f, 1f, 0f) : null), NextNode);
+        DutyFlowStepResult step = default;
+        for (var now = 1f; now < 25f; now += 0.5f)
+            step = Tick(engine, At(now));
+
+        if (hasDestination)
+            Assert.Equal(new Vector3(60f, 1f, 0f), step.MoveRequest.TargetPosition);
+        else
+            Assert.Equal(DutyFlowFailureReason.TransitionTimeout, engine.FailureReason);
     }
 }

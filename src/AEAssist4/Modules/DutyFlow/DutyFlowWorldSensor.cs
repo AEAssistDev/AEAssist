@@ -12,6 +12,8 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
 {
     private const int MaxParty = 8;
     private const int MaxEnemies = 128;
+    // Status 表“进食”的行号。
+    private const uint WellFedStatusId = 48;
 
     private readonly Configuration _configuration;
     private readonly DutyFlowActor[] _party = new DutyFlowActor[MaxParty];
@@ -65,7 +67,8 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
             PlayerId: frame.Player.ObjectId,
             PlayerLevel: frame.Player.Level ?? 0,
             PlayerRole: ToRole(frame.Player.Role),
-            PlayerPosition: playerPosition);
+            PlayerPosition: playerPosition,
+            FoodRemainingSec: ReadFoodRemainingSec(in frame));
 
         CopyParty(in frame);
         CopyEnemies(in frame);
@@ -78,6 +81,18 @@ public sealed class DutyFlowWorldSensor : ICombatFrameConsumer
         _hasUnreadFrame = false;
         _partyCount = 0;
         _enemyCount = 0;
+    }
+
+    private static float? ReadFoodRemainingSec(in CombatFrame frame)
+    {
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            // 读不到剩余时间时按足够长处理，不重复进食。
+            if (status.StatusId == WellFedStatusId && status.TargetObjectId == frame.Player.ObjectId)
+                return status.RemainingMs is { } remaining ? remaining / 1000f : float.MaxValue;
+        }
+
+        return null;
     }
 
     private void CopyParty(in CombatFrame frame)

@@ -100,6 +100,19 @@ public enum DutyPrepFailureReason : byte
     NpcRepairNotClosed = 6
 }
 
+/// <summary>没有吃上食物的原因；不影响继续排本。</summary>
+public enum DutyFoodIssue : byte
+{
+    /// <summary>不需要进食或已吃上。</summary>
+    None = 0,
+
+    /// <summary>背包里没有所选食物。</summary>
+    NotOwned = 1,
+
+    /// <summary>限时内没有出现进食增益。</summary>
+    NotConfirmed = 2
+}
+
 /// <summary>战备维护配置选项。</summary>
 public sealed class DutyPrepOptions
 {
@@ -132,9 +145,6 @@ public sealed class DutyPrepOptions
 
     /// <summary>食物基础物品 ID（0 表示关闭）。</summary>
     public uint FoodItemId { get; set; }
-
-    /// <summary>食物是否优先使用 HQ 版本。</summary>
-    public bool FoodHighQuality { get; set; } = true;
 
     /// <summary>食物剩余时间低于该秒数时补吃。</summary>
     public float FoodRefreshRemainingSec { get; set; } = 180f;
@@ -201,8 +211,11 @@ public interface IDutyPrepPort
     /// <summary>查询最近一次魔晶石精炼是否已获得真实完成确认。</summary>
     bool IsMateriaExtractionConfirmed();
 
-    /// <summary>尝试使用指定消耗品。</summary>
-    DutyFlowPortResult TryUseConsumable(uint itemId, bool preferHighQuality);
+    /// <summary>
+    /// 对自己使用指定消耗品（同时持有时优先 HQ）。背包没有时返回 <see cref="DutyFlowPortStatus.Failed"/>；
+    /// 成功只代表已提交，是否生效以增益状态为准。
+    /// </summary>
+    DutyFlowPortResult TryUseConsumable(uint itemId, ulong playerGameObjectId);
 }
 
 /// <summary>
@@ -213,6 +226,7 @@ public sealed class PrepAndRecoveryPlanner
 {
     // 每步都要等原生窗口出现或消失，逐帧重复点击没有意义。
     private const float NpcWindowStepIntervalSec = 0.5f;
+    private const float FoodTimeoutSec = 30f;
 
     private readonly IDutyPrepPort _port;
 
@@ -235,6 +249,10 @@ public sealed class PrepAndRecoveryPlanner
 
     private float _nextActionAllowedSec;
     private float _lastFoodAttemptSec = float.NegativeInfinity;
+    private float _foodStartSec = float.NegativeInfinity;
+    private bool _foodSubmitted;
+    private bool _foodHandled;
+    private DutyConsumableSnapshot _buffsBeforeFood;
     private float _lastSpiritbondAttemptSec = float.NegativeInfinity;
     private float _lastExpScrollAttemptSec = float.NegativeInfinity;
     private uint _jitterSeed = 0x9E37_79B9u;
@@ -252,6 +270,9 @@ public sealed class PrepAndRecoveryPlanner
     public bool IsNpcRepairWindowInUse =>
         _state is DutyPrepState.RepairingAtNpc or DutyPrepState.ClosingNpcRepair
         || (_state == DutyPrepState.WaitingRepairConfirmation && _usedNpcRepair);
+
+    /// <summary>本轮战备没有吃上食物的原因。</summary>
+    public DutyFoodIssue FoodIssue { get; private set; }
 
     /// <summary>是否已真实确认装备修理完成。</summary>
     public bool RepairConfirmed => _repairConfirmed;
@@ -288,6 +309,11 @@ public sealed class PrepAndRecoveryPlanner
         _waitStartSec = float.NegativeInfinity;
         _nextActionAllowedSec = 0f;
         _lastFoodAttemptSec = float.NegativeInfinity;
+        _foodStartSec = float.NegativeInfinity;
+        _foodSubmitted = false;
+        _foodHandled = false;
+        _buffsBeforeFood = default;
+        FoodIssue = DutyFoodIssue.None;
         _lastSpiritbondAttemptSec = float.NegativeInfinity;
         _lastExpScrollAttemptSec = float.NegativeInfinity;
     }
@@ -544,7 +570,10 @@ public sealed class PrepAndRecoveryPlanner
 
             case DutyPrepState.MaintainingConsumables:
             {
-                var used = TryMaintainConsumables(options, in consumables, ctx.NowSec, canUseItemsNow: !ctx.InCombat && !ctx.IsBetweenAreas);
+                if (!TryFinishFood(in ctx, options, in consumables, out var food))
+                    return BuildStatus(food, DutyFlowMoveRequest.None);
+
+                var used = TryMaintainConsumables(options, in consumables, in ctx);
                 _state = DutyPrepState.Completed;
                 return BuildStatus(used, DutyFlowMoveRequest.None);
             }
@@ -554,39 +583,78 @@ public sealed class PrepAndRecoveryPlanner
         }
     }
 
-    /// <summary>尝试按节流窗口维护食物/精炼药/经验卷轴（返回本次使用的物品 ID，未使用返回 0）。</summary>
-    public uint TryMaintainConsumables(
-        DutyPrepOptions options,
-        in DutyConsumableSnapshot buffs,
-        float nowSec,
-        bool canUseItemsNow)
+    /// <summary>
+    /// 需要时进食并等增益真正出现，返回 true 表示这一步已结束。食物只是增益，
+    /// 背包没有或始终吃不上时记下原因后照常排本，不中断循环。
+    /// </summary>
+    private bool TryFinishFood(in DutyFlowContext ctx, DutyPrepOptions options, in DutyConsumableSnapshot buffs, out uint usedItemId)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        if (!canUseItemsNow || !float.IsFinite(nowSec) || nowSec < _nextActionAllowedSec)
-            return 0u;
+        usedItemId = 0u;
+        if (_foodHandled || options.FoodItemId == 0u)
+            return true;
 
-        var cooldown = float.IsFinite(options.ConsumableRetryCooldownSec) && options.ConsumableRetryCooldownSec > 0f
+        var eaten = _foodSubmitted
+            ? buffs.HasFoodBuff && (!_buffsBeforeFood.HasFoodBuff || buffs.FoodRemainingSec > _buffsBeforeFood.FoodRemainingSec)
+            : buffs.HasFoodBuff && buffs.FoodRemainingSec >= options.FoodRefreshRemainingSec;
+        if (eaten)
+        {
+            _foodHandled = true;
+            return true;
+        }
+
+        if (float.IsNegativeInfinity(_foodStartSec))
+            _foodStartSec = ctx.NowSec;
+        if ((ctx.NowSec - _foodStartSec) >= FoodTimeoutSec)
+            return SkipFood(DutyFoodIssue.NotConfirmed);
+
+        if (ctx.InCombat || ctx.IsBetweenAreas || ctx.IsPlayerBusy
+            || ctx.NowSec < _nextActionAllowedSec
+            || !IsCooldownReady(ctx.NowSec, _lastFoodAttemptSec, ConsumableCooldownSec(options)))
+        {
+            return false;
+        }
+
+        var result = _port.TryUseConsumable(options.FoodItemId, ctx.PlayerGameObjectId);
+        ScheduleJitter(ctx.NowSec, options);
+        if (result.IsFailed)
+            return SkipFood(DutyFoodIssue.NotOwned);
+        if (!result.IsSucceeded)
+            return false;
+
+        if (!_foodSubmitted)
+            _buffsBeforeFood = buffs;
+        _foodSubmitted = true;
+        _lastFoodAttemptSec = ctx.NowSec;
+        usedItemId = options.FoodItemId;
+        return false;
+    }
+
+    private bool SkipFood(DutyFoodIssue issue)
+    {
+        FoodIssue = issue;
+        _foodHandled = true;
+        return true;
+    }
+
+    private static float ConsumableCooldownSec(DutyPrepOptions options) =>
+        float.IsFinite(options.ConsumableRetryCooldownSec) && options.ConsumableRetryCooldownSec > 0f
             ? options.ConsumableRetryCooldownSec
             : 10f;
 
-        if (options.FoodItemId != 0u
-            && (!buffs.HasFoodBuff || buffs.FoodRemainingSec < options.FoodRefreshRemainingSec)
-            && IsCooldownReady(nowSec, _lastFoodAttemptSec, cooldown))
-        {
-            var res = _port.TryUseConsumable(options.FoodItemId, options.FoodHighQuality);
-            ScheduleJitter(nowSec, options);
-            if (res.IsSucceeded)
-            {
-                _lastFoodAttemptSec = nowSec;
-                return options.FoodItemId;
-            }
-        }
+    /// <summary>尝试按节流窗口维护精炼药/经验卷轴（返回本次使用的物品 ID，未使用返回 0）。</summary>
+    private uint TryMaintainConsumables(DutyPrepOptions options, in DutyConsumableSnapshot buffs, in DutyFlowContext ctx)
+    {
+        var nowSec = ctx.NowSec;
+        if (ctx.InCombat || ctx.IsBetweenAreas || !float.IsFinite(nowSec) || nowSec < _nextActionAllowedSec)
+            return 0u;
+
+        var cooldown = ConsumableCooldownSec(options);
 
         if (options.SpiritbondPotionItemId != 0u
             && !buffs.HasSpiritbondBuff
             && IsCooldownReady(nowSec, _lastSpiritbondAttemptSec, cooldown))
         {
-            var res = _port.TryUseConsumable(options.SpiritbondPotionItemId, preferHighQuality: false);
+            var res = _port.TryUseConsumable(options.SpiritbondPotionItemId, ctx.PlayerGameObjectId);
             ScheduleJitter(nowSec, options);
             if (res.IsSucceeded)
             {
@@ -599,7 +667,7 @@ public sealed class PrepAndRecoveryPlanner
             && !buffs.HasCompanyExpBuff
             && IsCooldownReady(nowSec, _lastExpScrollAttemptSec, cooldown))
         {
-            var res = _port.TryUseConsumable(options.CompanyExpScrollItemId, preferHighQuality: false);
+            var res = _port.TryUseConsumable(options.CompanyExpScrollItemId, ctx.PlayerGameObjectId);
             ScheduleJitter(nowSec, options);
             if (res.IsSucceeded)
             {

@@ -14,4 +14,6 @@ public readonly record struct DutyFlowWorldState(
     ulong PlayerId,
     byte PlayerLevel,
     DutyFlowRoleCategory PlayerRole,
-    Vector3 PlayerPosition);
+    Vector3 PlayerPosition,
+    // 进食增益剩余秒数；没有该增益时为 null。
+    float? FoodRemainingSec);

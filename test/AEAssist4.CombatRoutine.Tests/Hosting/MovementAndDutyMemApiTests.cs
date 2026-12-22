@@ -28,6 +28,8 @@ public sealed class MovementAndDutyMemApiTests
             typeof(IMemApiWorldInteraction),
             typeof(IMemApiDutyControl),
             typeof(IMemApiNpcRepair),
+            typeof(IMemApiEventDialog),
+            typeof(IMemApiReturn),
             typeof(IMemApiNavigation)
         };
 

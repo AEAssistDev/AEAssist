@@ -16,6 +16,9 @@ internal sealed class MemApiData : IMemApiData
     //   ItemAction.Data[2] ∈ {15, 30} 是用药场景
     private const uint ConsumableActionType = 49;
     private const int FoodRowIndex = 1;
+    // Data[0] 为 48（进食）的还有葡萄、矿泉水等食材，因此食物另按“食品”分类筛选。
+    private const uint FoodStatusId = 48;
+    private const uint MealUiCategoryId = 46;
 
     private readonly IDataManager _dataManager;
     private readonly Dictionary<uint, bool> _omnidirectionalByBaseId = new(64);
@@ -23,6 +26,7 @@ internal sealed class MemApiData : IMemApiData
     private readonly Dictionary<uint, ActionTargetInfo?> _actionTargetInfoCache = new();
     private readonly Dictionary<uint, ActionGeometryInfo?> _actionGeometryCache = new();
     private IReadOnlyList<PotionItemInfo>? _potionItems;
+    private IReadOnlyList<FoodItemInfo>? _foodItems;
     private IReadOnlyList<StatusTextInfo>? _statusTexts;
     private HashSet<(uint BaseId, uint NameId)>? _huntMarks;
     private bool _huntMarksLoaded;
@@ -181,6 +185,25 @@ internal sealed class MemApiData : IMemApiData
             items.Add(new PotionItemInfo(item.RowId, item.Name.ToString(), (PotionStat)statId, item.LevelItem.RowId));
         }
         // 品级降序：当前版本的药排在最前，过气版本沉底，用户一眼就能选到该用的那瓶。
+        items.Sort((left, right) => right.ItemLevel.CompareTo(left.ItemLevel));
+        return items;
+    }
+
+    public IReadOnlyList<FoodItemInfo> GetFoodItems() => _foodItems ??= CollectFoodItems();
+
+    private List<FoodItemInfo> CollectFoodItems()
+    {
+        var items = new List<FoodItemInfo>();
+        foreach (var item in _dataManager.GetExcelSheet<Item>())
+        {
+            if (item.ItemUICategory.RowId == MealUiCategoryId
+                && item.ItemAction.TryGetValue(out var itemAction)
+                && itemAction.Data[0] == FoodStatusId)
+            {
+                items.Add(new FoodItemInfo(item.RowId, item.Name.ToString(), item.LevelItem.RowId));
+            }
+        }
+
         items.Sort((left, right) => right.ItemLevel.CompareTo(left.ItemLevel));
         return items;
     }

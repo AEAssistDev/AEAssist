@@ -1232,5 +1232,10 @@
   "dutyflow.enabled": "Enable Automated Duty Flow",
   "dutyflow.status_line": "State: {0} | Node: {1}/{2} | Move: {3}",
   "dutyflow.run_count": "Runs (0 = keep running)",
+  "dutyflow.food": "Eat food before queueing",
+  "dutyflow.food_off": "None",
+  "dutyflow.food_hint": "Eats the selected food before queueing when less than 5 minutes of the food buff remain. Lists food in your inventory; HQ first.",
+  "dutyflow.food_not_owned": "Selected food not in inventory; none eaten this run",
+  "dutyflow.food_not_confirmed": "Selected food could not be eaten this run",
   "dutyflow.stopped_reason": "Stopped: {0}"
 }

@@ -48,6 +48,9 @@ public interface IMemApiData
     /// 判定依据是物品表自己的字段（FilterGroup / ItemAction / ItemFood），不是硬编码 id 清单。</summary>
     IReadOnlyList<PotionItemInfo> GetPotionItems();
 
+    /// <summary>列出全部食物，按物品品级降序；来源未提供时返回空表。</summary>
+    IReadOnlyList<FoodItemInfo> GetFoodItems() => [];
+
     /// <summary>列出指定职业在 PvE 中可用的玩家技能（含职业技能与对应职能技能）。</summary>
     IReadOnlyList<JobActionInfo> GetJobActions(JobId job) => [];
 

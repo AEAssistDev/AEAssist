@@ -18,6 +18,9 @@ public sealed class MockMemApiWorldInteraction(SimulatedCombatWorld world) : IMe
     /// <summary>对宝箱执行交互后是否自动将其标为不可选中/不可交互（模拟已开启）。</summary>
     public bool AutoConsumeTreasure { get; set; } = true;
 
+    /// <summary>交互成功后的结果，供测试模拟弹出确认框或打开机关。</summary>
+    public Action<ulong>? OnInteracted { get; set; }
+
     /// <summary>累计成功交互的实体 ID 历史记录。</summary>
     public IReadOnlyList<ulong> InteractedEntityIds => _interactedEntityIds;
 
@@ -98,6 +101,7 @@ public sealed class MockMemApiWorldInteraction(SimulatedCombatWorld world) : IMe
             });
         }
 
+        OnInteracted?.Invoke(entityId);
         return true;
     }
 

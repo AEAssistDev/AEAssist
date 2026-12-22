@@ -19,8 +19,6 @@ internal sealed unsafe class MemApiNpcRepair(
     // 所有修理 NPC 共用的 CustomTalk 事件（0x000B0013）。
     private const uint RepairEventId = 720_915;
     private const int RepairAllCallback = 0;
-    private const int YesCallback = 0;
-    private const int NoCallback = 1;
     private const int CancelCallback = -1;
 
     private readonly Dictionary<uint, bool> _repairNpcs = [];
@@ -60,8 +58,8 @@ internal sealed unsafe class MemApiNpcRepair(
             {
                 // 自修窗口的确认框消耗的是暗物质而不是金币，不能当成向 NPC 付费。
                 if (!agent->UseSelfRepair)
-                    return dialog->FireCallbackInt(YesCallback);
-                dialog->FireCallbackInt(NoCallback);
+                    return dialog->FireCallbackInt(NativeConfirmDialog.YesCallback);
+                dialog->FireCallbackInt(NativeConfirmDialog.NoCallback);
                 return false;
             }
 
@@ -99,7 +97,7 @@ internal sealed unsafe class MemApiNpcRepair(
 
             if (TryGetCostDialog(agent, out var dialog))
             {
-                dialog->FireCallbackInt(NoCallback);
+                dialog->FireCallbackInt(NativeConfirmDialog.NoCallback);
                 return false;
             }
 
@@ -155,18 +153,7 @@ internal sealed unsafe class MemApiNpcRepair(
     /// <summary>只认修理窗口自己打开的确认框，避免误点组队邀请等其他确认框。</summary>
     private static bool TryGetCostDialog(AgentRepair* agent, out AtkUnitBase* dialog)
     {
-        dialog = null;
-        var manager = RaptureAtkUnitManager.Instance();
-        if (manager == null || agent->DialogAddonId is 0 or > ushort.MaxValue)
-            return false;
-
-        // 按编号查找：同时打开多个确认框时，按名称只能取到第一个。
-        var candidate = manager->GetAddonById((ushort)agent->DialogAddonId);
-        if (candidate == null || !candidate->IsVisible || !candidate->IsReady || candidate->NameString != "SelectYesno")
-            return false;
-
-        dialog = candidate;
-        return true;
+        return NativeConfirmDialog.TryGet((uint)agent->DialogAddonId, out dialog);
     }
 
     private static AgentRepair* GetRepairAgent()

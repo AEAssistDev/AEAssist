@@ -7,6 +7,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Lifecycle;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
+using AEAssist4.Jobs;
 using AEAssist4.Movement;
 using AEAssist4.Simulation;
 using AEAssist4.Simulator.Mocks;
@@ -283,6 +284,80 @@ public sealed class DutyFlowHostTests : IDisposable
 
         var sensor = _provider.GetRequiredService<DutyFlowWorldSensor>();
         Assert.Contains(sensor.Party.ToArray(), actor => actor.GameObjectId == 51UL && actor.IsNpcBuddy);
+    }
+
+    [Fact]
+    public void ADoorDialogIsConfirmedWithoutTouchingAnUnrelatedDialog()
+    {
+        WriteFlow("""
+            { "id": "door", "kind": "Interactable", "interactableKind": "Door", "dataId": 5, "requiresYesNo": true,
+              "position": { "x": 6, "y": 1, "z": 0 } },
+            { "id": "after", "kind": "PullAnchor", "position": { "x": 40, "y": 1, "z": 0 } }
+            """);
+        var dialog = (MockMemApiEventDialog)_provider.GetRequiredService<IMemApiEventDialog>();
+        var interaction = (MockMemApiWorldInteraction)_provider.GetRequiredService<IMemApiWorldInteraction>();
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        _world.AddInteractable(500UL, 5u, SimObjectKind.EventObj, new Vector3(6f, 1f, 0f), "Door");
+
+        // 交互前就开着的确认框（例如组队邀请）与流程无关。
+        dialog.Show();
+        RunUntil(() => interaction.InteractedEntityIds.Count > 0, "interact");
+        RunSeconds(1f);
+        Assert.Equal(0, dialog.AnswerCount);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+
+        dialog.Show();
+        RunUntilNode(1);
+        Assert.Equal(1, dialog.AnswerCount);
+        Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);
+    }
+
+    [Fact]
+    public void AReturnNodeConfirmsTheReturnAndContinuesFromTheEntrance()
+    {
+        WriteFlow("""
+            { "id": "far", "kind": "PullAnchor", "position": { "x": 30, "y": 1, "z": 0 } },
+            { "id": "return", "kind": "Transition", "useReturnSpell": true, "position": { "x": 30, "y": 1, "z": 0 } },
+            { "id": "after", "kind": "PullAnchor", "position": { "x": -30, "y": 1, "z": 0 } }
+            """);
+        var returning = (MockMemApiReturn)_provider.GetRequiredService<IMemApiReturn>();
+        returning.OnConfirmed = () => _world.SetPlayer(_world.Player with { PositionYalms = new Vector3(0f, 1f, 0f) });
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+        Inside(started: true);
+        RunUntilNode(2);
+
+        Assert.Equal(1, returning.ConfirmedCount);
+        Assert.InRange(_world.Player.PositionYalms.X, -5f, 5f);
+    }
+
+    [Fact]
+    public void TheChosenFoodIsEatenOnceBeforeQueueing()
+    {
+        const uint Food = 49248u;
+        _world.Declare(SimulatedActionSpec.Item(Food, recastMs: 5_000f, animationLockMs: 600f) with
+        {
+            AppliedStatuses = [new SimulatedAppliedStatus(48u, 1_800_000L, Side: SimulatedStatusSide.Self)]
+        });
+        _configuration.DutyFlow.GetActiveRunPlan().FoodItemId = Food;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+
+        Assert.Equal(DutyFoodIssue.None, _duty.FoodIssue);
+        Assert.Equal(Food, _world.LastActionId);
+        Assert.Contains(_routine.Snapshot.LastFrame.Statuses.ToArray(), status => status.StatusId == 48u);
+    }
+
+    [Fact]
+    public void MissingFoodIsReportedButDoesNotStopTheRun()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().FoodItemId = 49247u;
+        _duty.StartCycle();
+        RunUntil(DutyCycleState.EnteringDuty);
+
+        Assert.Equal(DutyFoodIssue.NotOwned, _duty.FoodIssue);
     }
 
     public void Dispose()

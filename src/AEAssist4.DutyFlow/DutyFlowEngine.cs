@@ -13,6 +13,7 @@ public sealed class DutyFlowEngine
     private const float DeathReturnArrivalYalms = 2.5f;
     private const float DefaultInteractRetryIntervalSec = 0.5f;
     private const float SubmittedInteractRetryIntervalSec = 3f;
+    private const float DialogStepIntervalSec = 0.3f;
     private const float BossGoneConfirmSec = 3f;
     private const float BossEngageTimeoutSec = 120f;
     private const float DefaultArenaRadiusYalms = 20f;
@@ -47,10 +48,12 @@ public sealed class DutyFlowEngine
     private ulong _activeInteractGameObjectId;
     private bool _interactSubmitted;
     private bool _awaitingYesNoConfirm;
+    private float _nextDialogStepSec = float.NegativeInfinity;
     private float _interactStartSec = float.NegativeInfinity;
     private float _lastInteractAttemptSec = float.NegativeInfinity;
 
     private bool _transitionSubmitted;
+    private bool _walkInsteadOfReturn;
     private float _transitionStartSec = float.NegativeInfinity;
     private uint _transitionStartTerritoryId;
     private Vector3 _transitionStartPos;
@@ -448,6 +451,15 @@ public sealed class DutyFlowEngine
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
         if (float.IsNegativeInfinity(_interactStartSec))
             _interactStartSec = ctx.NowSec;
+        // 确认框打开时角色也算占用，但关不掉就必须计入超时。
+        if (AnswerOpenDialog(in ctx))
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+            return (ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec
+                ? Fail(DutyFlowFailureReason.InteractTimeout, "SelectYesno dialog did not close before timeout.", abortDuty: false)
+                : BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
         if (ctx.IsPlayerBusy)
         {
             // 读条或剧情占用期间不重复提交，也不计入超时。
@@ -484,7 +496,14 @@ public sealed class DutyFlowEngine
             _interactStartSec = ctx.NowSec;
 
         SetState(DutyFlowState.Interacting);
-        var confirmRes = _port.TryConfirmSelectYesNo(accept: true);
+        // 点击后确认框要过几帧才消失，逐帧重复点击没有意义。
+        var confirmRes = DutyFlowPortResult.Waiting();
+        if (ctx.NowSec >= _nextDialogStepSec)
+        {
+            _nextDialogStepSec = ctx.NowSec + DialogStepIntervalSec;
+            confirmRes = _port.TryConfirmSelectYesNo(accept: true);
+        }
+
         if (confirmRes.IsSucceeded)
         {
             _awaitingYesNoConfirm = false;
@@ -510,7 +529,35 @@ public sealed class DutyFlowEngine
         if ((ctx.NowSec - _interactStartSec) >= node.InteractTimeoutSec)
             return Fail(DutyFlowFailureReason.InteractTimeout, "Timed out waiting for SelectYesno confirmation.", abortDuty: false);
 
+        // 视线受阻或读条被打断时确认框不会出现，隔一段时间重新交互。
+        if (ctx.IsPlayerBusy || ctx.IsYesNoOpen)
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+        }
+        else if ((ctx.NowSec - _lastInteractAttemptSec) >= SubmittedInteractRetryIntervalSec
+            && TryFindActor(in ctx, _activeInteractGameObjectId, out var actor)
+            && actor.IsInteractable)
+        {
+            _lastInteractAttemptSec = ctx.NowSec;
+            _port.TryInteract(actor.GameObjectId, actor.DataId, beginTransitionOnConfirm ? DutyInteractableKind.Shortcut : node.InteractableKind);
+        }
+
         return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+    }
+
+    /// <summary>流程没有写明会弹确认框时，仍要回答由本次交互弹出的确认框，否则角色会一直停在占用状态。</summary>
+    private bool AnswerOpenDialog(in DutyFlowContext ctx)
+    {
+        if (!ctx.IsYesNoOpen)
+            return false;
+
+        if (ctx.NowSec >= _nextDialogStepSec)
+        {
+            _nextDialogStepSec = ctx.NowSec + DialogStepIntervalSec;
+            _port.TryConfirmSelectYesNo(accept: true);
+        }
+
+        return true;
     }
 
     private DutyFlowStepResult ExecuteBossArena(in DutyFlowContext ctx, DutyFlowNode node)
@@ -615,6 +662,7 @@ public sealed class DutyFlowEngine
     {
         if (_transitionSubmitted)
         {
+            AnswerOpenDialog(in ctx);
             RetryShortcutInteract(in ctx, node);
             return PollTransitionCompletion(in ctx, node);
         }
@@ -656,6 +704,7 @@ public sealed class DutyFlowEngine
             if (node.RequiresYesNo || ctx.IsYesNoOpen)
             {
                 _awaitingYesNoConfirm = true;
+                _lastInteractAttemptSec = ctx.NowSec;
                 return PollYesNoConfirmation(in ctx, node, beginTransitionOnConfirm: true);
             }
         }
@@ -687,24 +736,12 @@ public sealed class DutyFlowEngine
 
     private DutyFlowStepResult ExecuteTransition(in DutyFlowContext ctx, DutyFlowNode node)
     {
-        if (_transitionSubmitted)
-            return PollTransitionCompletion(in ctx, node);
-
         if (node.UseReturnSpell)
+            return ExecuteReturn(in ctx, node);
+
+        if (_transitionSubmitted)
         {
-            ApplyCombatState(active: false, suspendAutoTarget: true);
-
-            // 宿主不能使用返回时步行前往同一落点；启动前的能力检查已保证此时落点存在。
-            if (!_port.Capabilities.HasFlag(DutyFlowCapabilities.UseReturn) && node.ExpectedDestination is { } walkTarget)
-                return WalkToTransitionDestination(in ctx, node, walkTarget.ToVector3());
-
-            var returnRes = _port.TryUseReturn();
-            if (returnRes.IsWaiting)
-                return WaitForTransitionStart(in ctx, node, returnRes.Reason);
-            if (returnRes.IsFailed)
-                return Fail(DutyFlowFailureReason.TransitionTimeout, returnRes.Reason, abortDuty: false);
-
-            BeginTransitionWait(in ctx);
+            AnswerOpenDialog(in ctx);
             return PollTransitionCompletion(in ctx, node);
         }
 
@@ -727,6 +764,66 @@ public sealed class DutyFlowEngine
             if (res.IsFailed)
                 return Fail(DutyFlowFailureReason.TransitionTimeout, res.Reason, abortDuty: false);
         }
+
+        BeginTransitionWait(in ctx);
+        return PollTransitionCompletion(in ctx, node);
+    }
+
+    /// <summary>使用返回并等待落地；战斗中先清怪，读条被打断会重试，始终用不了且写明落点时改为步行。</summary>
+    private DutyFlowStepResult ExecuteReturn(in DutyFlowContext ctx, DutyFlowNode node)
+    {
+        var destination = node.ExpectedDestination?.ToVector3();
+        if (destination is { } walkTarget
+            && (_walkInsteadOfReturn || !_port.Capabilities.HasFlag(DutyFlowCapabilities.UseReturn)))
+        {
+            ApplyCombatState(active: false, suspendAutoTarget: true);
+            return WalkToTransitionDestination(in ctx, node, walkTarget);
+        }
+
+        if (_transitionSubmitted
+            && (ctx.IsPlayerBusy
+                || ctx.IsBetweenAreas
+                || (ctx.NowSec - _lastInteractAttemptSec) < SubmittedInteractRetryIntervalSec
+                || HasTransitioned(in ctx, node)))
+        {
+            // 读条期间不计入重试间隔，读条结束后仍未移动才说明被打断。
+            if (ctx.IsPlayerBusy)
+                _lastInteractAttemptSec = ctx.NowSec;
+            return PollTransitionCompletion(in ctx, node);
+        }
+
+        _transitionSubmitted = false;
+        if (ctx.InCombat)
+        {
+            _approachStartSec = float.NegativeInfinity;
+            return HoldForCombat(in ctx);
+        }
+
+        ApplyCombatState(active: false, suspendAutoTarget: true);
+        if (destination is { } landing && IsWithin(ctx.PlayerPosition, landing, MathF.Max(node.ToleranceYalms, 4f)))
+        {
+            _lastReachedAnchorPos = ctx.PlayerPosition;
+            AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        if (float.IsNegativeInfinity(_approachStartSec))
+            _approachStartSec = ctx.NowSec;
+        if (destination is not null && (ctx.NowSec - _approachStartSec) >= node.TransitionTimeoutSec)
+        {
+            _walkInsteadOfReturn = true;
+            return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+        }
+
+        if ((ctx.NowSec - _lastInteractAttemptSec) < DefaultInteractRetryIntervalSec)
+            return WaitForTransitionStart(in ctx, node, "return is not ready");
+
+        _lastInteractAttemptSec = ctx.NowSec;
+        var result = _port.TryUseReturn();
+        if (result.IsWaiting)
+            return WaitForTransitionStart(in ctx, node, result.Reason);
+        if (result.IsFailed)
+            return Fail(DutyFlowFailureReason.TransitionTimeout, result.Reason, abortDuty: false);
 
         BeginTransitionWait(in ctx);
         return PollTransitionCompletion(in ctx, node);
@@ -766,13 +863,7 @@ public sealed class DutyFlowEngine
         SetState(DutyFlowState.WaitingTransition);
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
 
-        var territoryChanged = ctx.TerritoryId != 0u && _transitionStartTerritoryId != 0u && ctx.TerritoryId != _transitionStartTerritoryId;
-        var reachedDest = node.ExpectedDestination is { } dest
-            && IsWithin(ctx.PlayerPosition, dest.ToVector3(), MathF.Max(node.ToleranceYalms, 4f));
-        var displaced = Vector3.DistanceSquared(ctx.PlayerPosition, _transitionStartPos)
-            >= node.TransitionMinDisplacementYalms * node.TransitionMinDisplacementYalms;
-
-        if (!ctx.IsBetweenAreas && (territoryChanged || reachedDest || displaced))
+        if (!ctx.IsBetweenAreas && HasTransitioned(in ctx, node))
         {
             _lastReachedAnchorPos = ctx.PlayerPosition;
             AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
@@ -783,6 +874,16 @@ public sealed class DutyFlowEngine
             return Fail(DutyFlowFailureReason.TransitionTimeout, $"Transition node '{node.Id}' timed out.", abortDuty: false);
 
         return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
+    }
+
+    private bool HasTransitioned(in DutyFlowContext ctx, DutyFlowNode node)
+    {
+        var territoryChanged = ctx.TerritoryId != 0u && _transitionStartTerritoryId != 0u && ctx.TerritoryId != _transitionStartTerritoryId;
+        var reachedDest = node.ExpectedDestination is { } dest
+            && IsWithin(ctx.PlayerPosition, dest.ToVector3(), MathF.Max(node.ToleranceYalms, 4f));
+        var displaced = Vector3.DistanceSquared(ctx.PlayerPosition, _transitionStartPos)
+            >= node.TransitionMinDisplacementYalms * node.TransitionMinDisplacementYalms;
+        return territoryChanged || reachedDest || displaced;
     }
 
     private DutyFlowStepResult ExecuteWait(in DutyFlowContext ctx, DutyFlowNode node)
@@ -990,9 +1091,11 @@ public sealed class DutyFlowEngine
         _activeInteractGameObjectId = 0UL;
         _interactSubmitted = false;
         _awaitingYesNoConfirm = false;
+        _nextDialogStepSec = float.NegativeInfinity;
         _interactStartSec = float.NegativeInfinity;
         _lastInteractAttemptSec = float.NegativeInfinity;
         _transitionSubmitted = false;
+        _walkInsteadOfReturn = false;
         _transitionStartSec = float.NegativeInfinity;
         _transitionStartTerritoryId = 0u;
         _transitionStartPos = Vector3.Zero;

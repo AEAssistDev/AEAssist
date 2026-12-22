@@ -329,6 +329,9 @@ public sealed class DutyCycleOrchestrator
     /// <summary>已完成刷本次数。</summary>
     public int CompletedRuns => _completedRuns;
 
+    /// <summary>本轮排本前没有吃上食物的原因。</summary>
+    public DutyFoodIssue FoodIssue => _prepPlanner.FoodIssue;
+
     /// <summary>NPC 修理窗口是否可能仍打开。</summary>
     public bool IsNpcRepairWindowInUse => _prepPlanner.IsNpcRepairWindowInUse;
 

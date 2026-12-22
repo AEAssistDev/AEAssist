@@ -38,12 +38,14 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
     private readonly IMemApiAura _auras;
     private readonly IMemApiWorldInteraction _worldInteraction;
     private readonly IMemApiNpcRepair _npcRepair;
+    private readonly IMemApiEventDialog _dialog;
     private readonly IClock _clock;
 
     private readonly DutyFlowActor[] _nearbyBuffer = new DutyFlowActor[MaxNearbyBuffer];
     private readonly WorldInteractableSnapshot[] _interactScratch = new WorldInteractableSnapshot[MaxInteractables];
 
     private bool _running;
+    private DutyFoodIssue _loggedFoodIssue;
     private bool _skipCutscenes;
     private float _nextCutsceneSkipSec;
     private float _repairCloseDeadlineSec = float.NegativeInfinity;
@@ -63,6 +65,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         IMemApiAura auras,
         IMemApiWorldInteraction worldInteraction,
         IMemApiNpcRepair npcRepair,
+        IMemApiEventDialog dialog,
         IClock clock,
         RuntimePathLayout? pathLayout = null)
     {
@@ -77,6 +80,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _auras = auras;
         _worldInteraction = worldInteraction;
         _npcRepair = npcRepair;
+        _dialog = dialog;
         _clock = clock;
         _pathLayout = pathLayout;
 
@@ -95,6 +99,9 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
 
     /// <summary>最近一次错误详情，无错误时为空串。</summary>
     public string ErrorDetail => _cycle.ErrorDetail;
+
+    /// <summary>本轮排本前没有吃上食物的原因。</summary>
+    public DutyFoodIssue FoodIssue => _cycle.FoodIssue;
 
     /// <summary>本次启动后已完成的次数。</summary>
     public int CompletedRuns => _cycle.CompletedRuns;
@@ -176,6 +183,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
             IsDutyStarted = world.IsDutyStarted,
             IsDutyOver = world.IsDutyOver,
             IsPlayerBusy = world.IsCasting || _auras.IsPlayerOccupied(),
+            IsYesNoOpen = world.InDuty && _dialog.IsOpen(),
             IsRevivePromptOpen = _dutyControl.IsRevivePromptOpen(),
             PlayerRole = world.PlayerRole,
             PlayerGameObjectId = world.PlayerId,
@@ -188,8 +196,20 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         {
             PlayerLevel = world.PlayerLevel,
             FlowContext = flowCtx,
+            Consumables = new DutyConsumableSnapshot(
+                HasFoodBuff: world.FoodRemainingSec is not null,
+                FoodRemainingSec: world.FoodRemainingSec ?? 0f,
+                HasSpiritbondBuff: false,
+                HasCompanyExpBuff: false),
             IsDutyPanelOpen = true
         });
+
+        if (_cycle.FoodIssue != _loggedFoodIssue)
+        {
+            _loggedFoodIssue = _cycle.FoodIssue;
+            if (_loggedFoodIssue != DutyFoodIssue.None)
+                CoreLogger.Warning($"DutyFlow continues without food: {_loggedFoodIssue}");
+        }
 
         if (step.State is DutyCycleState.Finished or DutyCycleState.Error)
         {
@@ -329,7 +349,6 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
                 RepairNpcSearchRangeYalms = runPlan.NpcRepairSearchRangeYalms,
                 AutoExtractMateria = runPlan.AutoExtractMateria,
                 FoodItemId = runPlan.FoodItemId,
-                FoodHighQuality = runPlan.FoodHighQuality,
                 FoodRefreshRemainingSec = runPlan.FoodRefreshRemainingSec
             }
         };

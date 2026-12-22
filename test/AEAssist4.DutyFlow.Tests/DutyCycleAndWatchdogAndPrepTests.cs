@@ -29,7 +29,7 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
         public bool HasExtractableMateria() => false;
         public DutyFlowPortResult RequestExtractMateria() => DutyFlowPortResult.Succeeded;
         public bool IsMateriaExtractionConfirmed() => true;
-        public DutyFlowPortResult TryUseConsumable(uint itemId, bool preferHighQuality) => DutyFlowPortResult.Succeeded;
+        public DutyFlowPortResult TryUseConsumable(uint itemId, ulong playerGameObjectId) => DutyFlowPortResult.Succeeded;
     }
 
     private sealed class FakeCyclePort : IDutyCyclePort

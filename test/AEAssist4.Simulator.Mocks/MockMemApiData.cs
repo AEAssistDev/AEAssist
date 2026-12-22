@@ -182,4 +182,6 @@ public sealed class MockMemApiData : IMemApiData
         _actionGeometries.TryGetValue(actionId, out info);
 
     public IReadOnlyList<PotionItemInfo> GetPotionItems() => Potions;
+
+    public IReadOnlyList<FoodItemInfo> GetFoodItems() => [new(49248, "Clam Chowder (mock)", 770)];
 }
