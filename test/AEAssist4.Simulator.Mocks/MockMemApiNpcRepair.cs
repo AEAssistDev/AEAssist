@@ -11,6 +11,9 @@ public sealed class MockMemApiNpcRepair(SimulatedCombatWorld world) : IMemApiNpc
 
     private bool _costDialogOpen;
 
+    /// <summary>费用确认框当前是否打开。</summary>
+    public bool IsCostDialogOpen => _costDialogOpen;
+
     /// <summary>提供修理服务的事件 NPC 编号。</summary>
     public HashSet<uint> RepairNpcDataIds { get; } = [];
 
@@ -52,11 +55,17 @@ public sealed class MockMemApiNpcRepair(SimulatedCombatWorld world) : IMemApiNpc
 
     public bool TryClose()
     {
+        // 与游戏一致：确认框和修理窗口要分两步关闭。
+        if (_costDialogOpen)
+        {
+            _costDialogOpen = false;
+            return false;
+        }
+
         if (!IsWindowOpen)
             return true;
 
         IsWindowOpen = false;
-        _costDialogOpen = false;
         return false;
     }
 }

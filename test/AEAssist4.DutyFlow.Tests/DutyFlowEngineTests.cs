@@ -226,6 +226,64 @@ public sealed class DutyFlowEngineTests
         Assert.Equal(DutyFlowFailureReason.InteractTimeout, engine.FailureReason);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnInteractionInterruptedByCombatIsResumedAfterwards(bool pickedUpDuringCombat)
+    {
+        var key = new DutyFlowNode { Id = "key", Kind = DutyFlowNodeKind.Interactable, DataId = 2000302u, Position = new DutyFlowVector3(1f, 1f, 0f) };
+        var port = new FakeDutyFlowPort();
+        var engine = Started(port, key, NextNode);
+        var item = new DutyFlowActor { GameObjectId = 5UL, DataId = 2000302u, Kind = DutyFlowActorKind.Interactable, IsInteractable = true, Position = new Vector3(1f, 1f, 0f) };
+
+        Tick(engine, At(1f, item));
+        // 战斗比交互超时更久，期间被拉离物件。
+        for (var now = 2f; now < 60f; now++)
+            Tick(engine, InCombat(At(now, item)));
+
+        if (pickedUpDuringCombat)
+        {
+            Assert.Equal("next", Tick(engine, At(60f)).NodeId);
+            return;
+        }
+
+        var away = new DutyFlowContext
+        {
+            NowSec = 60f, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true,
+            PlayerPosition = new Vector3(20f, 1f, 0f), NearbyActors = new[] { item }
+        };
+        Assert.True(Tick(engine, away).MoveRequest.IsActive);
+        Tick(engine, At(63f, item));
+        Assert.Equal(2, port.InteractedObjectIds.Count);
+        Assert.Equal("next", Tick(engine, At(64f)).NodeId);
+    }
+
+    [Theory]
+    [InlineData(BossId)]
+    [InlineData(0u)]
+    public void ABossPulledByTeammatesIsStillWalkedToAndItsKillCounts(uint bossDataId)
+    {
+        var node = new DutyFlowNode
+        {
+            Id = "boss", Kind = DutyFlowNodeKind.BossArena, PrimaryBossDataId = bossDataId,
+            Position = new DutyFlowVector3(0f, 1f, 0f), WaitForParty = false,
+            ArenaBounds = new DutyFlowArenaBounds { Shape = DutyArenaShape.Circle, Center = new DutyFlowVector3(0f, 1f, 0f), Radius = 15f }
+        };
+        var engine = Started(new FakeDutyFlowPort(), node, NextNode);
+
+        DutyFlowContext Fighting(float now, float x) => new()
+        {
+            NowSec = now, TerritoryId = 1040u, InDuty = true, IsDutyStarted = true, InCombat = true,
+            PlayerPosition = new Vector3(x, 1f, 0f), NearbyActors = new[] { Boss() }
+        };
+
+        if (bossDataId != 0u)
+            Assert.True(Tick(engine, Fighting(1f, 30f)).MoveRequest.IsActive);
+        Assert.False(Tick(engine, Fighting(2f, 10f)).MoveRequest.IsActive);
+        Tick(engine, At(3f, Boss(dead: true)));
+        Assert.Equal("next", Tick(engine, At(7f, Boss(dead: true))).NodeId);
+    }
+
     [Fact]
     public void ApproachingAPullIsNotBlockedByDistantEnemiesAndClearsThemOnArrival()
     {

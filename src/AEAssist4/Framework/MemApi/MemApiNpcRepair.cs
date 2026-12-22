@@ -57,7 +57,13 @@ internal sealed unsafe class MemApiNpcRepair(
                 return false;
 
             if (TryGetCostDialog(agent, out var dialog))
-                return dialog->FireCallbackInt(YesCallback);
+            {
+                // 自修窗口的确认框消耗的是暗物质而不是金币，不能当成向 NPC 付费。
+                if (!agent->UseSelfRepair)
+                    return dialog->FireCallbackInt(YesCallback);
+                dialog->FireCallbackInt(NoCallback);
+                return false;
+            }
 
             if (TryGetReadyAddon("Repair", out var repair))
             {
@@ -147,10 +153,21 @@ internal sealed unsafe class MemApiNpcRepair(
     }
 
     /// <summary>只认修理窗口自己打开的确认框，避免误点组队邀请等其他确认框。</summary>
-    private static bool TryGetCostDialog(AgentRepair* agent, out AtkUnitBase* dialog) =>
-        TryGetReadyAddon("SelectYesno", out dialog)
-        && agent->DialogAddonId != 0
-        && dialog->Id == agent->DialogAddonId;
+    private static bool TryGetCostDialog(AgentRepair* agent, out AtkUnitBase* dialog)
+    {
+        dialog = null;
+        var manager = RaptureAtkUnitManager.Instance();
+        if (manager == null || agent->DialogAddonId is 0 or > ushort.MaxValue)
+            return false;
+
+        // 按编号查找：同时打开多个确认框时，按名称只能取到第一个。
+        var candidate = manager->GetAddonById((ushort)agent->DialogAddonId);
+        if (candidate == null || !candidate->IsVisible || !candidate->IsReady || candidate->NameString != "SelectYesno")
+            return false;
+
+        dialog = candidate;
+        return true;
+    }
 
     private static AgentRepair* GetRepairAgent()
     {

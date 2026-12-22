@@ -23,6 +23,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
     private const int MaxInteractables = 128;
     private const float InteractableScanRangeYalms = 60f;
     private const float CutsceneSkipIntervalSec = 1f;
+    private const float RepairCloseTimeoutSec = 5f;
+    private const float RepairCloseIntervalSec = 0.5f;
 
     private readonly Configuration _configuration;
     private readonly RuntimePathLayout? _pathLayout;
@@ -44,6 +46,8 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
     private bool _running;
     private bool _skipCutscenes;
     private float _nextCutsceneSkipSec;
+    private float _repairCloseDeadlineSec = float.NegativeInfinity;
+    private float _nextRepairCloseSec;
     private bool _disposed;
 
     /// <summary>构造副本流程宿主服务。</summary>
@@ -109,6 +113,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         var runPlan = _configuration.DutyFlow.GetActiveRunPlan();
         _skipCutscenes = runPlan.AutoSkipCutscene;
         _watchdog.Config = StuckWatchdogConfig.Default with { AbortAfterSec = runPlan.StuckAbortTimeoutSec };
+        _repairCloseDeadlineSec = float.NegativeInfinity;
         _cycle.Start(BuildCyclePlan(runPlan), _clock.ElapsedMs / 1000f);
         _running = true;
     }
@@ -119,6 +124,13 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _configuration.DutyFlow.Enabled = false;
         _running = false;
         LatestMacroRequest = MacroMovementRequest.None;
+        // 修理窗口要逐层关闭，停止后再用几帧关完，否则角色会一直停在占用状态。
+        if (_cycle.IsNpcRepairWindowInUse)
+        {
+            _repairCloseDeadlineSec = _clock.ElapsedMs / 1000f + RepairCloseTimeoutSec;
+            _nextRepairCloseSec = 0f;
+        }
+
         _cycle.Stop();
         _catalog.Clear();
     }
@@ -134,6 +146,7 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         {
             if (_running)
                 StopCycle();
+            CloseRepairWindowAfterStop();
             return;
         }
 
@@ -196,6 +209,20 @@ public sealed class DutyFlowService : IFrameworkUpdate, IMacroMovementSource, ID
         _disposed = true;
         if (_running)
             StopCycle();
+    }
+
+    private void CloseRepairWindowAfterStop()
+    {
+        if (float.IsNegativeInfinity(_repairCloseDeadlineSec))
+            return;
+
+        var nowSec = _clock.ElapsedMs / 1000f;
+        if (nowSec < _nextRepairCloseSec)
+            return;
+
+        _nextRepairCloseSec = nowSec + RepairCloseIntervalSec;
+        if (_npcRepair.TryClose() || nowSec >= _repairCloseDeadlineSec)
+            _repairCloseDeadlineSec = float.NegativeInfinity;
     }
 
     /// <summary>循环自行结束时关闭开关但保留最终状态与错误，供界面说明停止原因。</summary>

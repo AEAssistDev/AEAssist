@@ -222,6 +222,35 @@ public sealed class DutyFlowHostTests : IDisposable
     }
 
     [Fact]
+    public void StoppingDuringNpcRepairClosesEveryRepairWindow()
+    {
+        _configuration.DutyFlow.GetActiveRunPlan().RepairMode = DutyRepairMode.NpcRepair;
+        _control.Durability = new EquipmentDurabilitySummary(12, 5, 12, false);
+        _repair.RepairNpcDataIds.Add(2u);
+        _world.AddInteractable(78UL, 2u, SimObjectKind.EventNpc, new Vector3(3f, 1f, 0f), "Mender");
+        _duty.StartCycle();
+        RunUntil(() => _repair.IsCostDialogOpen, "cost dialog");
+
+        _duty.StopCycle();
+        RunSeconds(3f);
+
+        Assert.False(_repair.IsCostDialogOpen);
+        Assert.False(_repair.IsWindowOpen);
+        Assert.Equal(DutyCycleState.Stopped, _duty.CycleState);
+    }
+
+    [Fact]
+    public void ADutyThatNeverQueuesStopsWithAReason()
+    {
+        _control.QueueSucceeds = false;
+        _duty.StartCycle();
+        RunSeconds(90f);
+
+        Assert.Equal(DutyCycleState.Error, _duty.CycleState);
+        Assert.Contains("unlocked", _duty.ErrorDetail);
+    }
+
+    [Fact]
     public void NavexReceivesOnePlanPerDestination()
     {
         _navigation.IsAvailable = true;

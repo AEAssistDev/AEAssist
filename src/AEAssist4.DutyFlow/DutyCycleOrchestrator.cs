@@ -285,6 +285,8 @@ public sealed class DutyCycleOrchestrator
     private const float LootTimeoutSec = 30f;
     private const float LeaveDutyTimeoutSec = 60f;
     private const int MaxConsecutiveAbortedRuns = 3;
+    // 按默认 5 秒重试间隔约一分钟。
+    private const int MaxQueueAttemptsWithoutQueue = 12;
 
     private readonly DutyFlowCatalog _catalog;
     private readonly IDutyCyclePort _port;
@@ -305,6 +307,7 @@ public sealed class DutyCycleOrchestrator
     private string _errorDetail = string.Empty;
     private float _stateEnteredSec;
     private float _lastQueueAttemptSec = float.NegativeInfinity;
+    private int _queueAttemptsWithoutQueue;
     private DutyPrepStatus _lastPrepStatus;
 
     /// <summary>构造外层进退本编排器。</summary>
@@ -326,6 +329,9 @@ public sealed class DutyCycleOrchestrator
     /// <summary>已完成刷本次数。</summary>
     public int CompletedRuns => _completedRuns;
 
+    /// <summary>NPC 修理窗口是否可能仍打开。</summary>
+    public bool IsNpcRepairWindowInUse => _prepPlanner.IsNpcRepairWindowInUse;
+
     /// <summary>当前选中的流程文档。</summary>
     public DutyFlowDocument? SelectedDocument => _selectedDocument;
 
@@ -343,6 +349,7 @@ public sealed class DutyCycleOrchestrator
         _abortedCurrentRun = false;
         _errorDetail = string.Empty;
         _lastQueueAttemptSec = float.NegativeInfinity;
+        _queueAttemptsWithoutQueue = 0;
         _lastPrepStatus = default;
         _prepPlanner.Reset();
         _flowEngine.Stop();
@@ -564,6 +571,8 @@ public sealed class DutyCycleOrchestrator
                 }
 
                 var qState = _port.GetQueueState();
+                if (qState != DutyQueueState.Idle)
+                    _queueAttemptsWithoutQueue = 0;
                 if (qState == DutyQueueState.ConfirmOpen)
                 {
                     var confirm = _port.ConfirmDutyEntry();
@@ -574,6 +583,11 @@ public sealed class DutyCycleOrchestrator
 
                 if ((nowSec - _lastQueueAttemptSec) >= MathF.Max(1f, _plan.QueueRetryIntervalSec))
                 {
+                    // 未解锁、职业不符或队伍不满足要求时，游戏不会给出可读取的原因，只表现为一直排不进去。
+                    if (_queueAttemptsWithoutQueue >= MaxQueueAttemptsWithoutQueue)
+                        return EnterError($"Could not queue for duty {_selectedConditionId}; check that it is unlocked and available to the current job and party.");
+
+                    _queueAttemptsWithoutQueue++;
                     _lastQueueAttemptSec = nowSec;
                     var rosterCount = _plan.EntryMode == DutyEntryMode.Trust
                         ? ResolveTrustRoster(_plan, ctx.TrustCandidates.Span, _rosterScratch)
@@ -603,6 +617,8 @@ public sealed class DutyCycleOrchestrator
                 }
 
                 var qState = _port.GetQueueState();
+                if (qState != DutyQueueState.Idle)
+                    _queueAttemptsWithoutQueue = 0;
                 if (qState == DutyQueueState.ConfirmOpen)
                 {
                     var confirm = _port.ConfirmDutyEntry();
@@ -793,6 +809,7 @@ public sealed class DutyCycleOrchestrator
         }
 
         _flowCompletedSec = float.NegativeInfinity;
+        _queueAttemptsWithoutQueue = 0;
 
         TransitionTo(DutyCycleState.RunningDuty, flowCtx.NowSec);
     }

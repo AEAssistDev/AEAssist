@@ -138,7 +138,7 @@ public sealed class DutyRunPlan
         TargetRunCount = Math.Max(0, TargetRunCount);
         RepairThresholdPercent = Math.Clamp(RepairThresholdPercent, 1, 99);
         NpcRepairSearchRangeYalms = float.IsFinite(NpcRepairSearchRangeYalms)
-            ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 100f)
+            ? Math.Clamp(NpcRepairSearchRangeYalms, 5f, 60f)
             : 50f;
         FoodRefreshRemainingSec = Math.Clamp(FoodRefreshRemainingSec, 30, 1800);
         ExitDutyDelaySec = float.IsFinite(ExitDutyDelaySec)

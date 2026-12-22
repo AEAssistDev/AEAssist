@@ -15,6 +15,7 @@ public sealed class DutyFlowEngine
     private const float SubmittedInteractRetryIntervalSec = 3f;
     private const float BossGoneConfirmSec = 3f;
     private const float BossEngageTimeoutSec = 120f;
+    private const float DefaultArenaRadiusYalms = 20f;
     private const float PullEngageTimeoutSec = 30f;
     private const float HealerWaitTimeoutSec = 30f;
     // 停止距离略小于判定半径，避免恰好停在边界外而永远不算到达。
@@ -346,6 +347,10 @@ public sealed class DutyFlowEngine
     {
         if (!node.AllowInCombat && ctx.InCombat)
         {
+            // 战斗会打断读条与确认框，战斗时长也不能计入交互超时。
+            _awaitingYesNoConfirm = false;
+            _interactStartSec = float.NegativeInfinity;
+            _lastInteractAttemptSec = float.NegativeInfinity;
             ApplyCombatState(active: true, suspendAutoTarget: false);
             _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
             SetState(DutyFlowState.CombatHold);
@@ -359,7 +364,19 @@ public sealed class DutyFlowEngine
             return PollYesNoConfirmation(in ctx, node);
 
         if (_interactSubmitted)
-            return PollInteractCompletion(in ctx, node);
+        {
+            // 清怪后可能已离开物件：物件仍在且够不着时重新走过去，其余情况继续等待上次交互的结果。
+            if (ctx.IsPlayerBusy
+                || !TryFindActor(in ctx, _activeInteractGameObjectId, out var pending)
+                || !pending.IsInteractable
+                || IsWithin(ctx.PlayerPosition, pending.Position, MathF.Max(1.0f, node.MaxInteractDistanceYalms)))
+            {
+                return PollInteractCompletion(in ctx, node);
+            }
+
+            _interactSubmitted = false;
+            _interactStartSec = float.NegativeInfinity;
+        }
 
         // 查找真实 64 位 GameObjectId 目标。
         var anchorPos = node.Position.ToVector3();
@@ -429,6 +446,8 @@ public sealed class DutyFlowEngine
     {
         SetState(DutyFlowState.Interacting);
         _watchdog.Reset(ctx.PlayerPosition, ctx.NowSec);
+        if (float.IsNegativeInfinity(_interactStartSec))
+            _interactStartSec = ctx.NowSec;
         if (ctx.IsPlayerBusy)
         {
             // 读条或剧情占用期间不重复提交，也不计入超时。
@@ -499,14 +518,26 @@ public sealed class DutyFlowEngine
         var engagePos = node.Position.ToVector3();
         var bossAlive = IsBossAlive(in ctx, node.PrimaryBossDataId, out var bossInCombat);
 
-        // 途中进战也算开打：站位交给避险与循环，不再强行走向开怪点。
-        if (ctx.InCombat && (node.PrimaryBossDataId == 0u ? _arrivedAtNode : bossAlive && (bossInCombat || _arrivedAtNode)))
+        // 队友可能先开打：玩家进场后站位才交给避险与循环，仍在场外时继续走进去，否则会站在射程外直到战斗结束。
+        var inArena = _arrivedAtNode || IsInsideBossArena(node, ctx.PlayerPosition);
+        if (ctx.InCombat && (node.PrimaryBossDataId == 0u ? inArena : bossAlive && (bossInCombat || inArena)))
         {
-            _arrivedAtNode = true;
+            _arrivedAtNode = inArena;
             _bossEngaged = true;
             _bossGoneSinceSec = float.NegativeInfinity;
             _engageWaitStartSec = float.NegativeInfinity;
-            return HoldForCombat(in ctx);
+            var hold = HoldForCombat(in ctx);
+            return inArena
+                ? hold
+                : BuildResult(
+                    DutyFlowMoveRequest.None with
+                    {
+                        IsActive = true,
+                        TargetPosition = engagePos,
+                        StopDistanceYalms = node.ToleranceYalms * StopDistanceFactor
+                    },
+                    default,
+                    shouldAbort: false);
         }
 
         if (!_arrivedAtNode)
@@ -1122,6 +1153,18 @@ public sealed class DutyFlowEngine
     private static bool IsWithin(Vector3 position, Vector3 target, float rangeYalms) =>
         HorizontalDistanceSquared(position, target) <= rangeYalms * rangeYalms
         && MathF.Abs(position.Y - target.Y) <= MaxArrivalHeightDeltaYalms;
+
+    /// <summary>以场地内切圆近似判断是否已进场；没有场地数据时取开怪点周围的常见射程。</summary>
+    private static bool IsInsideBossArena(DutyFlowNode node, Vector3 position)
+    {
+        var bounds = node.ArenaBounds;
+        return bounds?.Shape switch
+        {
+            DutyArenaShape.Circle => IsWithin(position, bounds.Center.ToVector3(), bounds.Radius),
+            DutyArenaShape.Rect => IsWithin(position, bounds.Center.ToVector3(), MathF.Min(bounds.HalfWidth, bounds.HalfDepth)),
+            _ => IsWithin(position, node.Position.ToVector3(), DefaultArenaRadiusYalms)
+        };
+    }
 
     private static bool TryGetHealer(in DutyFlowContext ctx, out DutyFlowActor healer)
     {

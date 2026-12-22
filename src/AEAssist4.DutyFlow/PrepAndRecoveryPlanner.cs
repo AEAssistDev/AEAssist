@@ -71,7 +71,7 @@ public enum DutyPrepState : byte
     /// <summary>正在修理 NPC 的窗口中依次选择修理并确认费用。</summary>
     RepairingAtNpc = 11,
 
-    /// <summary>NPC 修理已确认，正在关闭窗口；窗口不关闭会占用角色，无法排本。</summary>
+    /// <summary>NPC 修理已结束（成功或失败），正在关闭窗口；窗口不关闭会占用角色，无法排本。</summary>
     ClosingNpcRepair = 12
 }
 
@@ -219,6 +219,9 @@ public sealed class PrepAndRecoveryPlanner
     private DutyPrepState _state = DutyPrepState.Idle;
     private DutyPrepFailureReason _failureReason;
     private string _failureDetail = string.Empty;
+    // NPC 修理失败后先关窗口再报告，期间暂存失败原因。
+    private DutyPrepFailureReason _pendingFailureReason;
+    private string _pendingFailureDetail = string.Empty;
 
     private DutyDurabilitySnapshot _durabilityBeforeRepair;
     private DutyDurabilitySnapshot _latestDurability;
@@ -245,6 +248,11 @@ public sealed class PrepAndRecoveryPlanner
     /// <summary>当前战备状态。</summary>
     public DutyPrepState State => _state;
 
+    /// <summary>NPC 修理窗口是否可能仍打开；此时停止须由宿主负责关闭窗口。</summary>
+    public bool IsNpcRepairWindowInUse =>
+        _state is DutyPrepState.RepairingAtNpc or DutyPrepState.ClosingNpcRepair
+        || (_state == DutyPrepState.WaitingRepairConfirmation && _usedNpcRepair);
+
     /// <summary>是否已真实确认装备修理完成。</summary>
     public bool RepairConfirmed => _repairConfirmed;
 
@@ -267,6 +275,8 @@ public sealed class PrepAndRecoveryPlanner
         _state = DutyPrepState.Idle;
         _failureReason = DutyPrepFailureReason.None;
         _failureDetail = string.Empty;
+        _pendingFailureReason = DutyPrepFailureReason.None;
+        _pendingFailureDetail = string.Empty;
         _durabilityBeforeRepair = default;
         _latestDurability = default;
         _equippedGear = false;
@@ -410,7 +420,7 @@ public sealed class PrepAndRecoveryPlanner
                     _nextNpcWindowStepSec = ctx.NowSec + NpcWindowStepIntervalSec;
                     var res = _port.AdvanceNpcRepair(_targetRepairNpcId);
                     if (res.IsFailed)
-                        return FailAtNpc(DutyPrepFailureReason.RepairNotConfirmed, res.Reason);
+                        return FailAtNpc(ctx.NowSec, DutyPrepFailureReason.RepairNotConfirmed, res.Reason);
 
                     if (res.IsSucceeded)
                     {
@@ -423,7 +433,7 @@ public sealed class PrepAndRecoveryPlanner
                 }
 
                 if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
-                    return FailAtNpc(DutyPrepFailureReason.RepairNotConfirmed, "Timed out using the repair NPC window.");
+                    return FailAtNpc(ctx.NowSec, DutyPrepFailureReason.RepairNotConfirmed, "Timed out using the repair NPC window.");
 
                 return BuildStatus(0u, DutyFlowMoveRequest.None);
             }
@@ -452,7 +462,7 @@ public sealed class PrepAndRecoveryPlanner
                 if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
                 {
                     if (_usedNpcRepair)
-                        return FailAtNpc(DutyPrepFailureReason.RepairNotConfirmed, "Paid the repair NPC but durability did not recover; check your gil.");
+                        return FailAtNpc(ctx.NowSec, DutyPrepFailureReason.RepairNotConfirmed, "Paid the repair NPC but durability did not recover; check your gil.");
                     if (options.RepairMode == DutyRepairMode.SelfThenNpc)
                         return FallBackToNpc();
                     return Fail(DutyPrepFailureReason.RepairNotConfirmed, "Self repair request completed without confirmed durability recovery.");
@@ -469,13 +479,17 @@ public sealed class PrepAndRecoveryPlanner
                     if (_port.CloseNpcRepair().IsSucceeded)
                     {
                         _targetRepairNpcId = 0UL;
+                        if (_pendingFailureReason != DutyPrepFailureReason.None)
+                            return Fail(_pendingFailureReason, _pendingFailureDetail);
                         _state = StateAfterRepair(options);
                         return BuildStatus(0u, DutyFlowMoveRequest.None);
                     }
                 }
 
                 if ((ctx.NowSec - _waitStartSec) >= RepairTimeoutSec(options))
-                    return Fail(DutyPrepFailureReason.NpcRepairNotClosed, "Gear was repaired but the repair NPC window did not close.");
+                    return _pendingFailureReason != DutyPrepFailureReason.None
+                        ? Fail(_pendingFailureReason, _pendingFailureDetail)
+                        : Fail(DutyPrepFailureReason.NpcRepairNotClosed, "Gear was repaired but the repair NPC window did not close.");
 
                 return BuildStatus(0u, DutyFlowMoveRequest.None);
             }
@@ -622,11 +636,14 @@ public sealed class PrepAndRecoveryPlanner
         return BuildStatus(0u, DutyFlowMoveRequest.None);
     }
 
-    /// <summary>失败时尽力关闭已打开的 NPC 窗口，不让角色停在占用状态。</summary>
-    private DutyPrepStatus FailAtNpc(DutyPrepFailureReason reason, string detail)
+    /// <summary>窗口要逐层关闭，先转入关闭阶段，全部关闭后再报告失败，不让角色停在占用状态。</summary>
+    private DutyPrepStatus FailAtNpc(float nowSec, DutyPrepFailureReason reason, string detail)
     {
-        _port.CloseNpcRepair();
-        return Fail(reason, detail);
+        _pendingFailureReason = reason;
+        _pendingFailureDetail = detail;
+        _waitStartSec = nowSec;
+        _state = DutyPrepState.ClosingNpcRepair;
+        return BuildStatus(0u, DutyFlowMoveRequest.None);
     }
 
     private DutyPrepStatus Fail(DutyPrepFailureReason reason, string detail)
