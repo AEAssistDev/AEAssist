@@ -39,6 +39,7 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
 
     private bool _wasTrustEnabled;
     private bool _disposed;
+    private uint _lastPrewarmTerritoryId;
     private DutyCycleTickOutput _lastCycleOutput;
     private MovementArbiterDecision _lastArbiterDecision;
     private RollingPatchSampleStats _lastPatchStats;
@@ -185,6 +186,12 @@ public sealed class TrustFrameUpdater : IFrameworkUpdate, IDisposable
 
         var playerPos = player.Position;
         var territoryId = _duty.GetCurrentTerritoryId();
+        if (territoryId != 0u && territoryId != _lastPrewarmTerritoryId)
+        {
+            _lastPrewarmTerritoryId = territoryId;
+            if (_packLoader is { IsSourceModeActive: true })
+                _ = _packLoader.EnsureDutyCompiledAsync(territoryId);
+        }
         var playerRole = ResolvePlayerRole(player.ClassJob.RowId);
         var flowContext = new DungeonFlowFrameContext
         {

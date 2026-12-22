@@ -1,7 +1,9 @@
+using System.Globalization;
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.Config;
+using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.OnlineData;
@@ -66,6 +68,8 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
     private readonly ITacticalComputeExecutor? _computeExecutor;
     private readonly SyncRealtimeGuard? _realtimeGuard;
     private readonly TrustEncounterHost? _encounterHost;
+    private readonly RunBlackboardService? _runBlackboardService;
+    private readonly PartyPositionResolver _partyPositionResolver;
 
     // 预分配零 GC 热路径工作区与 scratch 缓冲。
     private readonly SolverWorkspace _workspace = new();
@@ -151,6 +155,18 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
     private float _lastEffectiveLatencyMs = LatencyBudgetModel.DefaultNetworkRttMs;
     private float _lastSprintCooldownSec;
     private float _lastSprintBuffRemainingSec;
+    private PartyRosterSnapshot _lastPartyRoster;
+    private int _lastEncounterStrategyRevision;
+    private uint _lastLoggedSlotRuleId;
+    private int _lastLoggedPlayerSlot = -1;
+    private bool _lastLoggedMoveActive;
+    private Vector2 _lastLoggedMoveTargetXZ;
+    private SolveTier _lastLoggedMoveTier;
+    private bool _lastLoggedGuardFallback;
+    private bool _lastLoggedSprintScheduled;
+    private SprintSchedulePriority _lastLoggedSprintPriority;
+    private ulong _lastUnplannedHitSequence;
+    private uint _lastUnplannedHitActionId;
 
     /// <summary>构造战内双轨协调器。</summary>
     public TrustCombatCoordinator(
@@ -176,7 +192,9 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         TrustTimelineScriptBridge? scriptBridge = null,
         ITacticalComputeExecutor? computeExecutor = null,
         SyncRealtimeGuard? realtimeGuard = null,
-        TrustEncounterHost? encounterHost = null)
+        TrustEncounterHost? encounterHost = null,
+        RunBlackboardService? runBlackboardService = null,
+        PartyPositionResolver? partyPositionResolver = null)
     {
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         _hintsChannel = hintsChannel ?? throw new ArgumentNullException(nameof(hintsChannel));
@@ -201,6 +219,12 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         _computeExecutor = computeExecutor;
         _realtimeGuard = realtimeGuard;
         _encounterHost = encounterHost;
+        _runBlackboardService = runBlackboardService;
+        _partyPositionResolver = partyPositionResolver ?? new PartyPositionResolver();
+
+        _encounterHost?.BindRunBlackboardService(runBlackboardService);
+        _encounterHost?.BindConfiguration(_configuration);
+        _lastEncounterStrategyRevision = _encounterHost?.StrategyAppliedRevision ?? 0;
 
         _positionSafeProbe = EvaluatePositionSafeProbe;
         _dashSafeProbe = EvaluateDashSafeProbe;
@@ -491,6 +515,16 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
             && _encounterHost.UpdateFrame(in frame, _activeFlowBossModuleKey, _activeFlowBossPrimaryDataId);
         _lastEncounterHostActive = encounterHostActive;
 
+        if (_encounterHost is not null && _encounterHost.StrategyAppliedRevision != _lastEncounterStrategyRevision)
+        {
+            _lastEncounterStrategyRevision = _encounterHost.StrategyAppliedRevision;
+            InvalidateAsyncEpoch();
+        }
+
+        _lastPartyRoster = encounterHostActive && _encounterHost!.LastPartyRoster.Count > 0
+            ? _encounterHost.LastPartyRoster
+            : _partyPositionResolver.Resolve(in frame);
+
         if (encounterHostActive)
         {
             var encSink = _encounterHost!.Sink;
@@ -554,6 +588,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
             out var frameForbiddenArcCount,
             out var hasReturnAnchor,
             out var returnAnchorXZ);
+        EmitSlotAssignmentEdgeLogs(frame.Player.ObjectId);
 
         var goal = BuildGoalSpec(in profile, in solverConfig, npcOraclePos, encounterHostActive, frame.Player.ObjectId);
 
@@ -637,6 +672,9 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
 
         _lastSolverResult = result;
         _processedFrameCount++;
+
+        EmitGuardAndMovePlanEdgeLogs(playerXZ, in result, in guardDecision);
+        CaptureUnplannedHits(in frame, playerXZ, guardHazardCount, in result, activePhaseId);
 
         // 10. Trust 主通道激活时推送 WorldHintsChannel（完整接入 v2 四项特殊机制护栏）、微观移动请求与非阻塞冲刺预约。
         if (trustEnabled)
@@ -987,7 +1025,9 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         slot.HasObservedAntiKnockbackImmunity = solverPlayer.HasObservedAntiKnockbackImmunity;
         slot.AntiKnockbackImmunityRemainingSec = solverPlayer.AntiKnockbackImmunityRemainingSec;
         slot.SprintReservedByTimeline = reservation.IsReservedForUpcomingMechanic;
-        slot.SelfPartyPosition = _boundCombatRoutine?.PartyPosition ?? PartyPosition.None;
+        slot.SelfPartyPosition = _lastPartyRoster.SelfPosition != PartyPosition.None
+            ? _lastPartyRoster.SelfPosition
+            : (_boundCombatRoutine?.PartyPosition ?? PartyPosition.None);
         slot.Goal = goal;
         slot.LatencyBudget = latencyBudget;
         slot.SolverConfig = solverConfig;
@@ -1059,6 +1099,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         {
             _hasPendingScheduledSprint = false;
             _pendingSprintRequest = false;
+            _lastLoggedSprintScheduled = false;
             return;
         }
 
@@ -1068,6 +1109,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         {
             _hasPendingScheduledSprint = false;
             _pendingSprintRequest = false;
+            _lastLoggedSprintScheduled = false;
             return;
         }
 
@@ -1096,6 +1138,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         }
         else
         {
+            _lastLoggedSprintScheduled = false;
             return;
         }
 
@@ -1103,11 +1146,27 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         if (trust.SprintReservationEnabled
             && !TimelineSprintReservationAdvisor.AllowsSprintRequest(sprintReq.Priority, in reservation))
         {
+            _lastLoggedSprintScheduled = false;
             return;
         }
 
         if (sprintReq.Priority == SprintSchedulePriority.MandatoryHard && reservation.IsReservedForUpcomingMechanic)
             _sprintReservationAdvisor?.NotifyMandatoryHardSprintConsumed(sampledAtMs, reservation.NextMandatoryWindowTag);
+
+        if (CombatLog.IsActive && (!_lastLoggedSprintScheduled || _lastLoggedSprintPriority != sprintReq.Priority))
+        {
+            _lastLoggedSprintScheduled = true;
+            _lastLoggedSprintPriority = sprintReq.Priority;
+            var ttiSec = float.IsFinite(result.TimeUntilMandatoryMoveSec) ? (double)result.TimeUntilMandatoryMoveSec : 0.0;
+            var dist = Vector2.Distance(_prevPlayerXZ, result.TargetPoint);
+            CombatLog.TrustSprintPlan(
+                decision: sprintReq.Priority == SprintSchedulePriority.MandatoryHard ? "mandatory_hard" : "schedule",
+                distanceYalms: dist,
+                timeToImpactSec: ttiSec,
+                hasSprintReady: sprintCdRemSec <= 0.05f,
+                reason: sprintReq.Source,
+                src: nameof(TrustCombatCoordinator));
+        }
 
         _pendingSprintRequest = true;
         _pendingScheduledSprint = sprintReq;
@@ -1685,7 +1744,9 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
             var vel = _kinematicsTracker.TryGetKinematics(ally.EntityId, out var kin)
                 ? kin.Velocity
                 : Vector2.Zero;
-            var partyPos = ResolvePartyPositionForEntity(party, ally.EntityId, ally.Role, i);
+            var partyPos = _lastPartyRoster.GetPosition(ally.EntityId);
+            if (partyPos == PartyPosition.None)
+                partyPos = ResolvePartyPositionForEntity(party, ally.EntityId, ally.Role, i);
 
             _allyPosesScratch[i] = new TacticalAllyPose
             {
@@ -1713,7 +1774,7 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
         int allyPoseCount)
     {
         var count = 0;
-        var selfPartyPos = _boundCombatRoutine?.PartyPosition ?? PartyPosition.None;
+        var selfPartyPos = ResolveSelfPartyPosition(in frame);
         _slotMembersScratch[count++] = new SlotMemberState
         {
             EntityId = frame.Player.ObjectId,
@@ -2146,5 +2207,232 @@ public sealed class TrustCombatCoordinator : ITrustCombatFrameConsumer, ITrustRa
 
         var mid = (from + to) * 0.5f;
         return EvaluatePositionSafeProbe(mid);
+    }
+
+    private PartyPosition ResolveSelfPartyPosition(in CombatFrame frame)
+    {
+        if (_lastPartyRoster.SelfPosition != PartyPosition.None)
+            return _lastPartyRoster.SelfPosition;
+        if (frame.Player.PartyPosition != PartyPosition.None)
+            return frame.Player.PartyPosition;
+        return _boundCombatRoutine?.PartyPosition ?? PartyPosition.None;
+    }
+
+    private void EmitSlotAssignmentEdgeLogs(ulong selfEntityId)
+    {
+        if (!CombatLog.IsActive)
+            return;
+
+        if (_lastSlotAssignmentCount <= 0 || selfEntityId == 0UL || _choreographyGraph.SlotRuleCount <= 0)
+        {
+            _lastLoggedSlotRuleId = 0u;
+            _lastLoggedPlayerSlot = -1;
+            return;
+        }
+
+        var ruleId = _choreographyGraph.SlotRules[0].RuleId;
+        var assignedSlot = -1;
+        var assignedPos = PartyPosition.None;
+        ulong partyMaskBits = 0UL;
+
+        for (var i = 0; i < _lastSlotAssignmentCount; i++)
+        {
+            ref readonly var a = ref _latestSlotAssignments[i];
+            var slotIdx = (int)a.AssignedSlot;
+            if (slotIdx > 0 && slotIdx < 64)
+                partyMaskBits |= 1UL << (slotIdx - 1);
+            if (a.EntityId == selfEntityId)
+            {
+                assignedSlot = slotIdx;
+                assignedPos = a.AssignedSlot;
+            }
+        }
+
+        if (assignedSlot < 0)
+            return;
+
+        if (_lastLoggedSlotRuleId != ruleId || _lastLoggedPlayerSlot < 0)
+        {
+            _lastLoggedSlotRuleId = ruleId;
+            _lastLoggedPlayerSlot = assignedSlot;
+            CombatLog.TrustSlotAssign(
+                mechanicKey: string.Create(CultureInfo.InvariantCulture, $"rule_{ruleId}"),
+                playerSlot: assignedSlot,
+                roleOrSpot: assignedPos != PartyPosition.None ? assignedPos.ToString() : null,
+                partyMaskBits: partyMaskBits,
+                reason: "csp_assign",
+                src: nameof(TrustCombatCoordinator));
+        }
+        else if (_lastLoggedPlayerSlot != assignedSlot)
+        {
+            var oldSlot = _lastLoggedPlayerSlot;
+            _lastLoggedPlayerSlot = assignedSlot;
+            CombatLog.TrustSlotRebind(
+                mechanicKey: string.Create(CultureInfo.InvariantCulture, $"rule_{ruleId}"),
+                oldSlot: oldSlot,
+                newSlot: assignedSlot,
+                reason: "dynamic_rebind",
+                roleOrSpot: assignedPos != PartyPosition.None ? assignedPos.ToString() : null,
+                src: nameof(TrustCombatCoordinator));
+        }
+    }
+
+    private void EmitGuardAndMovePlanEdgeLogs(
+        Vector2 playerXZ,
+        in SolverResult result,
+        in RealtimeGuardDecision guardDecision)
+    {
+        if (!CombatLog.IsActive)
+            return;
+
+        if (guardDecision.GuardFallbackActive && !_lastLoggedGuardFallback)
+        {
+            _lastLoggedGuardFallback = true;
+            CombatLog.TrustGuardFallback(
+                reason: guardDecision.Reason.ToString(),
+                elapsedMs: guardDecision.ElapsedMicroseconds * 0.001,
+                budgetMs: 0.15,
+                consecutiveBreaches: 1,
+                fallbackLevel: "L0",
+                src: nameof(SyncRealtimeGuard));
+        }
+        else if (!guardDecision.GuardFallbackActive)
+        {
+            _lastLoggedGuardFallback = false;
+        }
+
+        if (result.NeedsMove)
+        {
+            var movedSignificantly = !_lastLoggedMoveActive
+                || _lastLoggedMoveTier != result.Tier
+                || Vector2.DistanceSquared(result.TargetPoint, _lastLoggedMoveTargetXZ) > 1.0f;
+            if (movedSignificantly)
+            {
+                _lastLoggedMoveActive = true;
+                _lastLoggedMoveTargetXZ = result.TargetPoint;
+                _lastLoggedMoveTier = result.Tier;
+                var dist = Vector2.Distance(playerXZ, result.TargetPoint);
+                var urgency = float.IsFinite(result.TimeUntilMandatoryMoveSec) && result.TimeUntilMandatoryMoveSec > 0.05f
+                    ? Math.Clamp(1.0 / result.TimeUntilMandatoryMoveSec, 0.0, 10.0)
+                    : (result.MustInterruptCast ? 10.0 : 1.0);
+                CombatLog.TrustMovePlan(
+                    planKind: result.Tier.ToString(),
+                    targetX: result.TargetPoint.X,
+                    targetZ: result.TargetPoint.Y,
+                    distanceYalms: dist,
+                    urgency: urgency,
+                    reason: _encounterHost?.ActiveModuleKey,
+                    src: nameof(TrustCombatCoordinator));
+            }
+        }
+        else
+        {
+            _lastLoggedMoveActive = false;
+        }
+    }
+
+    private void CaptureUnplannedHits(
+        in CombatFrame frame,
+        Vector2 playerXZ,
+        int activeHazardCount,
+        in SolverResult result,
+        string? timelinePhaseId)
+    {
+        // 非活跃战斗日志或当前已处于无解保底态（Unavoidable）时严格 0 B 堆分配短路。
+        if (!CombatLog.IsActive || result.Tier == SolveTier.Unavoidable)
+            return;
+
+        var events = frame.Events.Events.Span;
+        if (events.Length == 0)
+            return;
+
+        var selfId = frame.Player.ObjectId;
+        var entities = frame.Entities.Span;
+        var party = frame.Party.Span;
+
+        for (var i = 0; i < events.Length; i++)
+        {
+            ref readonly var ev = ref events[i];
+            if (ev.Kind != CombatEventKind.ActionEffect
+                || !ev.TargetsLocalPlayer
+                || ev.ActionId == 0u
+                || IsStandardAutoAttack(ev.ActionId))
+            {
+                continue;
+            }
+
+            if (ev.ActorObjectId == 0UL || ev.ActorObjectId == selfId)
+                continue;
+
+            if (ev.SourceSequence != 0UL
+                && ev.SourceSequence == _lastUnplannedHitSequence
+                && ev.ActionId == _lastUnplannedHitActionId)
+            {
+                continue;
+            }
+
+            if (!TryResolveHostileCaster(ev.ActorObjectId, entities, party, out var casterDataId))
+                continue;
+
+            _lastUnplannedHitSequence = ev.SourceSequence;
+            _lastUnplannedHitActionId = ev.ActionId;
+
+            var activePhase = !string.IsNullOrEmpty(_encounterHost?.ActivePhaseId)
+                ? _encounterHost.ActivePhaseId
+                : (!string.IsNullOrEmpty(timelinePhaseId) ? timelinePhaseId : "none");
+            var mechanicHint = string.Create(
+                CultureInfo.InvariantCulture,
+                $"hazards={activeHazardCount},tier={result.Tier},phase={activePhase}");
+
+            CombatLog.TrustHitUnplanned(
+                actionId: ev.ActionId,
+                actionName: null,
+                sourceEntityId: ev.ActorObjectId,
+                sourceDataId: casterDataId,
+                damage: ev.AuxiliaryValue,
+                mechanicHint: mechanicHint,
+                playerX: playerXZ.X,
+                playerZ: playerXZ.Y,
+                src: nameof(TrustCombatCoordinator));
+        }
+    }
+
+    private static bool IsStandardAutoAttack(uint actionId) =>
+        actionId is 7u or 8u or 870u or 871u or 872u;
+
+    private static bool TryResolveHostileCaster(
+        ulong casterObjectId,
+        ReadOnlySpan<EntitySnapshot> entities,
+        ReadOnlySpan<PartyMemberSnapshot> party,
+        out uint casterDataId)
+    {
+        for (var i = 0; i < entities.Length; i++)
+        {
+            ref readonly var e = ref entities[i];
+            if (e.ObjectId != casterObjectId)
+                continue;
+
+            if (e.Category != CombatEntityCategory.Hostile || e.IsHostile == false)
+            {
+                casterDataId = 0u;
+                return false;
+            }
+
+            casterDataId = e.DataId;
+            return true;
+        }
+
+        for (var i = 0; i < party.Length; i++)
+        {
+            if (party[i].ObjectId == casterObjectId)
+            {
+                casterDataId = 0u;
+                return false;
+            }
+        }
+
+        // 未出现在可见 Entities 且非队友的敌方辅助实体（如环境/Boss Helper）仍允许抓拍。
+        casterDataId = 0u;
+        return true;
     }
 }

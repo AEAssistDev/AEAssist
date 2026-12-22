@@ -42,10 +42,11 @@ internal sealed class TrustModuleStartup : IModuleStartup
             return new BuiltInDungeonCatalog(customDir, migrator);
         });
 
-        // 战内感知、协同三态与混合求解器单例（均无 ICombatRoutineService 依赖，保证无 DI 环）。
+        // 战内感知、协同三态、8 人确定性站位与混合求解器单例（均无 ICombatRoutineService 依赖，保证无 DI 环）。
         services.TryAddSingleton<AutoHazardSensor>();
         services.TryAddSingleton(static _ => new AllyKinematicsTracker());
         services.TryAddSingleton<CooperativeHazardResolver>();
+        services.TryAddSingleton<PartyPositionResolver>();
         services.TryAddSingleton<HybridAvoidanceSolver>();
         services.TryAddSingleton<RadarSnapshotDoubleBuffer>();
 
@@ -66,24 +67,39 @@ internal sealed class TrustModuleStartup : IModuleStartup
         services.TryAddSingleton<CombinatorialSlotSolver>();
         services.TryAddSingleton(static sp => new TrustTimelineScriptBridge(sp.GetService<IComputeClock>()));
 
-        // v3 剧本包按需加载器与机制模块宿主运行期（均无 ICombatRoutineService 环）。
+        // v4 源码优先 + 进本单副本按需编译加载器与机制模块宿主运行期（自动注入 RunBlackboardService 与 PartyPositionResolver）。
         services.TryAddSingleton(static sp =>
         {
             var layout = sp.GetService<RuntimePathLayout>();
             var pluginInterface = sp.GetService<IDalamudPluginInterface>();
-            var packsDir = ResolveTrustPacksDirectory(layout);
+            var packsDir = ResolveSiblingRuntimeDirectory(layout, "TrustPacks");
+            var scriptsDir = ResolveSiblingRuntimeDirectory(layout, "TrustScripts");
             var configDir = pluginInterface?.GetPluginConfigDirectory();
             var userScriptsDir = !string.IsNullOrWhiteSpace(configDir)
                 ? Path.Combine(configDir, "Trust", "Scripts")
                 : null;
-            var cacheDir = !string.IsNullOrWhiteSpace(userScriptsDir)
-                ? Path.Combine(userScriptsDir, ".cache")
+            var overridesDir = !string.IsNullOrWhiteSpace(configDir)
+                ? Path.Combine(configDir, "Trust", "Overrides")
                 : null;
-            return new TrustPackLoader(packsDir, userScriptsDir, cacheDir, layout?.CoreDirectory);
+            var cacheDir = !string.IsNullOrWhiteSpace(scriptsDir)
+                ? Path.Combine(scriptsDir, ".cache")
+                : (!string.IsNullOrWhiteSpace(userScriptsDir) ? Path.Combine(userScriptsDir, ".cache") : null);
+            return new TrustPackLoader(
+                packsDir,
+                userScriptsDir,
+                cacheDir,
+                layout?.CoreDirectory,
+                scriptsDirectory: scriptsDir,
+                overridesDirectory: overridesDir,
+                computeClock: sp.GetService<IComputeClock>());
         });
         services.TryAddSingleton(static sp => new TrustEncounterHost(
             sp.GetRequiredService<TrustPackLoader>(),
-            sp.GetService<IComputeClock>()));
+            sp.GetService<IComputeClock>(),
+            logWarning: null,
+            runBlackboardService: sp.GetService<RunBlackboardService>(),
+            partyPositionResolver: sp.GetService<PartyPositionResolver>(),
+            configuration: sp.GetService<Configuration>()));
 
         // v2 双轨异步战术求解内核、单后台线程执行器（随容器逆序释放非阻塞 Dispose）与主线程同步实时护栏。
         services.TryAddSingleton(static sp => new TacticalPipelineKernel(sp.GetService<IComputeClock>()));
@@ -130,12 +146,12 @@ internal sealed class TrustModuleStartup : IModuleStartup
         services.AddSingleton<IModule>(static sp => sp.GetRequiredService<TrustModule>());
     }
 
-    private static string? ResolveTrustPacksDirectory(RuntimePathLayout? layout)
+    private static string? ResolveSiblingRuntimeDirectory(RuntimePathLayout? layout, string folderName)
     {
         if (layout is null || string.IsNullOrWhiteSpace(layout.RuntimeRoot))
             return null;
 
-        var direct = Path.Combine(layout.RuntimeRoot, "TrustPacks");
+        var direct = Path.Combine(layout.RuntimeRoot, folderName);
         if (Directory.Exists(direct))
             return direct;
 
@@ -144,7 +160,7 @@ internal sealed class TrustModuleStartup : IModuleStartup
             && (string.Equals(parent.Name, "Debug", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(parent.Name, "Release", StringComparison.OrdinalIgnoreCase)))
         {
-            return Path.Combine(parent.FullName, "TrustPacks");
+            return Path.Combine(parent.FullName, folderName);
         }
 
         return direct;

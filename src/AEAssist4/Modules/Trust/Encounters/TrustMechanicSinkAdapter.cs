@@ -251,7 +251,8 @@ public sealed class TrustMechanicSinkAdapter : ITrustMechanicSink
                 PairGroupId = src.PairGroupId,
                 PreferredPosition = src.PreferredPosition,
                 AllowedPositions = src.AllowedPositions,
-                IsVitalSlot = src.IsVitalSlot
+                IsVitalSlot = src.IsVitalSlot,
+                UptimeAffinity = src.UptimeAffinity
             };
         }
 

@@ -32,7 +32,9 @@ public sealed class EncounterWorldTracker
     private readonly EncounterActor[] _partyScratch = new EncounterActor[MaxPartyMembers];
     private readonly EncounterStatus[] _statusesScratch = new EncounterStatus[MaxStatuses];
     private readonly EncounterBlackboard _fallbackBlackboard = new();
+    private readonly PartyPositionResolver _partyPositionResolver;
 
+    private PartyRosterSnapshot _lastPartyRoster;
     private int _trackedCount;
     private int _lastActorCount;
     private int _lastPartyCount;
@@ -40,6 +42,15 @@ public sealed class EncounterWorldTracker
     private uint _generation;
     private float _lastFrameSec;
     private bool _hasLastFrame;
+
+    /// <summary>构造预分配零分配实体追踪器（可注入 <see cref="PartyPositionResolver"/>）。</summary>
+    public EncounterWorldTracker(PartyPositionResolver? partyPositionResolver = null)
+    {
+        _partyPositionResolver = partyPositionResolver ?? new PartyPositionResolver();
+    }
+
+    /// <summary>最近一帧通过 <see cref="PartyPositionResolver"/> 确定的 8 人无碰撞小队站位快照。</summary>
+    public PartyRosterSnapshot LastPartyRoster => _lastPartyRoster;
 
     /// <summary>当前正在追踪的实体槽位数。</summary>
     public int TrackedCount => _trackedCount;
@@ -61,6 +72,7 @@ public sealed class EncounterWorldTracker
         _generation = 0u;
         _lastFrameSec = 0f;
         _hasLastFrame = false;
+        _lastPartyRoster = default;
         _fallbackBlackboard.ResetRun();
     }
 
@@ -71,7 +83,8 @@ public sealed class EncounterWorldTracker
     public EncounterWorldView ProcessFrame(
         in CombatFrame frame,
         EncounterModule? activeModule,
-        uint primaryBossDataId = 0u)
+        uint primaryBossDataId = 0u,
+        PartyPositionOverrideTable? partyOverrides = null)
     {
         var nowSec = frame.Header.SampledAtMs * 0.001f;
         var deltaSec = _hasLastFrame ? Math.Clamp(nowSec - _lastFrameSec, 0f, 1.0f) : 0f;
@@ -81,11 +94,17 @@ public sealed class EncounterWorldTracker
         if (_generation == 0u)
             _generation = 1u;
 
-        // 1. 组装本地玩家与小队成员切片（含亲信 NPC 标志与队内槽位）。
+        // 1. 解析全队 8 人无碰撞确定性站位名册（MT..D4，0 B 分配）并组装本地玩家与小队切片。
+        var roster = _partyPositionResolver.Resolve(in frame, partyOverrides);
+        _lastPartyRoster = roster;
+
         var playerSnap = frame.Player;
         var selfId = playerSnap.ObjectId;
         var playerActor = EncounterActor.FromPlayer(in playerSnap, partySlot: 0);
-        var partyCount = BuildPartySlice(in frame, in playerActor, selfId, out var playerSlot);
+        if (roster.SelfPosition != PartyPosition.None && playerActor.PartyPosition != roster.SelfPosition)
+            playerActor = playerActor with { PartyPosition = roster.SelfPosition };
+
+        var partyCount = BuildPartySlice(in frame, in playerActor, in roster, selfId, out var playerSlot);
         _lastPartyCount = partyCount;
 
         // 2. 组装状态快照切片（读取原生 StatusSnapshot.ExtraParam）。
@@ -173,6 +192,7 @@ public sealed class EncounterWorldTracker
     private int BuildPartySlice(
         in CombatFrame frame,
         in EncounterActor playerActor,
+        in PartyRosterSnapshot roster,
         ulong selfId,
         out int playerSlot)
     {
@@ -222,8 +242,14 @@ public sealed class EncounterWorldTracker
                 continue;
             }
 
-            var role = member.Role ?? JobRole.None;
-            var pos = InferPartyPosition(role, ref tankSeen, ref healerSeen, ref meleeSeen);
+            var pos = roster.GetPosition(member.ObjectId);
+            if (pos == PartyPosition.None)
+            {
+                var role = member.Role ?? JobRole.None;
+                pos = member.ResolvedPartyPosition != PartyPosition.None
+                    ? member.ResolvedPartyPosition
+                    : InferPartyPosition(role, ref tankSeen, ref healerSeen, ref meleeSeen);
+            }
             _partyScratch[count] = EncounterActor.FromPartyMember(in member, count, pos);
             count++;
         }

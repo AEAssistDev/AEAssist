@@ -8,8 +8,8 @@ using AEAssist4.TrustScriptGen.Models;
 namespace AEAssist4.TrustScriptGen;
 
 /// <summary>
-/// Trust v3 离线 Roslyn 转译工厂与 14 分区剧本包自动验收 CLI。
-/// 支持子命令：<c>extract</c>、<c>compile-all</c>、<c>audit</c>。
+/// Trust v3/v4 离线 Roslyn 转译工厂、纯源码导出器与 14 分区剧本包自动验收 CLI。
+/// 支持子命令：<c>extract</c>、<c>compile-all</c>、<c>audit</c>、<c>export-sources</c>。
 /// </summary>
 public static class Program
 {
@@ -39,6 +39,7 @@ public static class Program
                 "extract" => RunExtract(options, irDir, catalogPath),
                 "compile-all" => RunCompileAll(options, catalogPath, packsDir, repoRoot),
                 "audit" => RunAudit(options, catalogPath, packsDir, repoRoot),
+                "export-sources" => RunExportSources(options, packsDir, repoRoot),
                 _ => InvalidCommand(command)
             };
         }
@@ -166,6 +167,31 @@ public static class Program
         return report.Passed ? 0 : 1;
     }
 
+    private static int RunExportSources(Dictionary<string, string> options, string packsDir, string repoRoot)
+    {
+        List<string>? explicitOutDirs = null;
+        if (options.TryGetValue("out", out var outOpt) && !string.IsNullOrWhiteSpace(outOpt))
+        {
+            explicitOutDirs = outOpt
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(Path.GetFullPath)
+                .ToList();
+        }
+
+        var exporter = new SourceExporter();
+        var summary = exporter.ExportSources(packsDir, repoRoot, explicitOutDirs);
+
+        Console.WriteLine($"[export-sources] Scanned .cs files  : {summary.ScannedSourceFiles}");
+        Console.WriteLine($"[export-sources] Indexed duties     : {summary.DutyCount}");
+        Console.WriteLine($"[export-sources] 4-man DungeonFlows : {summary.FlowCount}");
+        Console.WriteLine($"[export-sources] Boss Encounters    : {summary.EncounterCount}");
+        Console.WriteLine($"[export-sources] Exported .cs files : {summary.ExportedSourceFiles}");
+        Console.WriteLine($"[export-sources] Source index       : {Path.Combine(packsDir, "trust-index.json")}");
+        foreach (var dir in summary.OutputDirectories)
+            Console.WriteLine($"[export-sources] Exported to        : {dir}");
+        return 0;
+    }
+
     private static int InvalidCommand(string command)
     {
         Console.Error.WriteLine($"Unknown command '{command}'.");
@@ -175,10 +201,11 @@ public static class Program
 
     private static void PrintUsage()
     {
-        Console.WriteLine("Usage: AEAssist4.TrustScriptGen <extract|compile-all|audit> [options]");
-        Console.WriteLine("  extract     [--bossmod <dir>] [--trustconfig <dir>] [--out <ir-dir>]");
-        Console.WriteLine("  compile-all [--ir <ir-dir>] [--out-packs <trust-packs-dir>] [--skip-pack <PackName[,PackName...]>]");
-        Console.WriteLine("  audit       [--ir <ir-dir>] [--packs <trust-packs-dir>] [--matrix-out <md-path>]");
+        Console.WriteLine("Usage: AEAssist4.TrustScriptGen <extract|compile-all|audit|export-sources> [options]");
+        Console.WriteLine("  extract        [--bossmod <dir>] [--trustconfig <dir>] [--out <ir-dir>]");
+        Console.WriteLine("  compile-all    [--ir <ir-dir>] [--out-packs <trust-packs-dir>] [--skip-pack <PackName[,PackName...]>]");
+        Console.WriteLine("  audit          [--ir <ir-dir>] [--packs <trust-packs-dir>] [--matrix-out <md-path>]");
+        Console.WriteLine("  export-sources [--packs <trust-packs-dir>] [--out <dir[,dir...]>]");
     }
 
     private static HashSet<string> ParseSkipPacks(string? raw)

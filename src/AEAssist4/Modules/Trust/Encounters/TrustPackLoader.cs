@@ -1,37 +1,26 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Security.Cryptography;
 using System.Text;
-using AEAssist4.Timeline.Scripting;
+using AEAssist4.Framework.Log;
+using AEAssist4.Framework.Services;
 using AEAssist4.Trust.EncounterSdk;
 using AEAssist4.Trust.EncounterSdk.Flow;
 using AEAssist4.Trust.EncounterSdk.Packs;
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 namespace AEAssist4.Trust;
 
 /// <summary>
-/// Trust 剧本包按需加载器与用户热覆写编译器：
-/// 1. 启动期仅解析 <c>TrustPacks/pack-index.json</c>（找不到目录或索引时优雅退化为空索引，绝不加载任何 Pack DLL）；
-/// 2. 进本时按 <c>TerritoryId</c> / <c>ContentFinderConditionId</c> / <c>PrimaryDataId</c> / <c>ModuleKey</c>
-///    仅将命中的单个 Pack DLL 以 <see cref="File.ReadAllBytes(string)"/> → <see cref="MemoryStream"/> 装入可回收
-///    <see cref="TrustPackLoadContext"/>（永不锁磁盘文件，切本/释放可卸载回收）；
-/// 3. 支持用户热覆写目录（<c>Config/Trust/Scripts/*.cs</c>）经 Roslyn + SHA-256 磁盘缓存编译并优先覆盖内置 Pack；
-/// 4. 支持内存直接注册 <see cref="EncounterModule"/> 与 <see cref="DungeonFlowModule"/> 工厂供单测与离线仿真零磁盘运行。
+/// Trust v4 双模按需加载器（源码优先 + 进本单副本 Roslyn 编译与磁盘缓存 + 优雅回退 v3 DLL 剧本包）：
+/// 1. 优先解析 <c>TrustScripts/trust-index.json</c>（并支持 <c>Config/Trust/Overrides/&lt;DutyKey&gt;/*.cs</c> 覆盖同副本源码）；
+/// 2. 进本按 <c>TerritoryId</c> / <c>ContentFinderConditionId</c> 仅针对当前副本所需的 1~N 个 <c>.cs</c> 执行按需编译或磁盘缓存命中，
+///    支持同步 <see cref="CompileDutyOnDemand"/>、非阻塞后台预热 <see cref="EnsureDutyCompiledAsync"/> 与热重载 <see cref="HotReloadDuty"/>；
+/// 3. 完整兼容既有 <c>TrustPacks/pack-index.json</c> 预编译 DLL 流式加载模式、<c>Config/Trust/Scripts/*.cs</c> 用户覆写与内存工厂注册。
 /// </summary>
 public sealed class TrustPackLoader : IDisposable
 {
-    private const string IndexFileName = "pack-index.json";
-
-    private static readonly CSharpParseOptions ScriptParseOptions =
-        CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
-
-    private static readonly CSharpCompilationOptions ScriptCompilationOptions =
-        new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
-            .WithOptimizationLevel(OptimizationLevel.Release)
-            .WithAllowUnsafe(false)
-            .WithWarningLevel(4);
+    private const string PackIndexFileName = "pack-index.json";
+    private const string SourceIndexFileName = "trust-index.json";
 
     private sealed record MemoryEncounterRegistration(
         string ModuleKey,
@@ -74,30 +63,172 @@ public sealed class TrustPackLoader : IDisposable
         }
     }
 
+    private sealed class PrewarmedDutyPackage : IDisposable
+    {
+        public string DutyKey { get; }
+        public LoadedAssemblySlot? Slot { get; private set; }
+        public TrustScriptCompileResult Result { get; }
+
+        public PrewarmedDutyPackage(string dutyKey, LoadedAssemblySlot? slot, TrustScriptCompileResult result)
+        {
+            DutyKey = dutyKey;
+            Slot = slot;
+            Result = result;
+        }
+
+        public LoadedAssemblySlot? DetachSlot()
+        {
+            var slot = Slot;
+            Slot = null;
+            return slot;
+        }
+
+        public void Dispose()
+        {
+            var slot = Slot;
+            Slot = null;
+            slot?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 隔离后台按需编译预热的极薄合规接缝（仅此处豁免 AEAS0010；后台任务自带顶层异常兜底，不触碰 Dalamud/MemApi/ImGui，
+    /// 通过 <see cref="Interlocked.Exchange{T}(ref T, T)"/> 原子交接结果，框架线程绝不阻塞等待）。
+    /// </summary>
+    [SuppressMessage(
+        "AEAssist4",
+        "AEAS0010",
+        Justification = "Isolated single background pre-warm seam for on-demand Roslyn compilation of a single duty's .cs sources; never touches Dalamud/MemApi/ImGui/Configuration and commits results atomically without blocking framework thread.")]
+    private sealed class DutyBackgroundPrewarmer
+    {
+        private PrewarmedDutyPackage? _pending;
+        private string? _inFlightDutyKey;
+        private int _disposed;
+
+        public Task<TrustScriptCompileResult?> StartPrewarm(
+            string dutyKey,
+            TrustScriptSource[] sources,
+            string cacheDirectory,
+            string? coreAssemblyDirectory,
+            IComputeClock? computeClock)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+                return Task.FromResult<TrustScriptCompileResult?>(null);
+
+            Volatile.Write(ref _inFlightDutyKey, dutyKey);
+
+            return Task.Run(() =>
+            {
+                try
+                {
+                    if (Volatile.Read(ref _disposed) != 0)
+                        return null;
+
+                    var result = TrustScriptCompiler.CompileOrLoadFromCache(
+                        sources,
+                        cacheDirectory,
+                        coreAssemblyDirectory,
+                        bypassCache: false,
+                        computeClock: computeClock,
+                        contextNamePrefix: $"TrustDuty-{dutyKey}");
+
+                    if (Volatile.Read(ref _disposed) != 0)
+                    {
+                        result.LoadContext?.Unload();
+                        return null;
+                    }
+
+                    LoadedAssemblySlot? slot = null;
+                    if (result.Success && result.LoadContext is not null && result.Assembly is not null)
+                        slot = new LoadedAssemblySlot(dutyKey, result.LoadContext, result.Assembly, result.ContentHash);
+
+                    var pkg = new PrewarmedDutyPackage(dutyKey, slot, result);
+                    var previous = Interlocked.Exchange(ref _pending, pkg);
+                    previous?.Dispose();
+
+                    // 若在发布瞬间发生释放，立即回收避免 ALC 泄漏。
+                    if (Volatile.Read(ref _disposed) != 0)
+                    {
+                        var stale = Interlocked.Exchange(ref _pending, null);
+                        stale?.Dispose();
+                    }
+
+                    return result;
+                }
+                catch (Exception ex)
+                {
+                    CoreLogger.Warning($"[TrustPackLoader] Background prewarm failed for duty '{dutyKey}': {ex.GetType().Name}: {ex.Message}");
+                    return null;
+                }
+                finally
+                {
+                    Interlocked.CompareExchange(ref _inFlightDutyKey, null, dutyKey);
+                }
+            });
+        }
+
+        public bool IsPrewarming(string dutyKey) =>
+            string.Equals(Volatile.Read(ref _inFlightDutyKey), dutyKey, StringComparison.OrdinalIgnoreCase);
+
+        public PrewarmedDutyPackage? TryTakePending(string expectedDutyKey)
+        {
+            var current = Volatile.Read(ref _pending);
+            if (current is null || !string.Equals(current.DutyKey, expectedDutyKey, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            var taken = Interlocked.CompareExchange(ref _pending, null, current);
+            return ReferenceEquals(taken, current) ? taken : null;
+        }
+
+        public void ClearPending()
+        {
+            var prev = Interlocked.Exchange(ref _pending, null);
+            prev?.Dispose();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            ClearPending();
+        }
+    }
+
     private readonly string? _packsDirectory;
     private readonly string? _userScriptsDirectory;
     private readonly string? _scriptCacheDirectory;
     private readonly string? _coreAssemblyDirectory;
+    private readonly string? _scriptsDirectory;
+    private readonly string? _overridesDirectory;
+    private readonly IComputeClock? _computeClock;
     private readonly Action<string>? _logInfo;
     private readonly Action<string>? _logWarning;
+    private readonly DutyBackgroundPrewarmer _prewarmer = new();
 
     private readonly List<MemoryEncounterRegistration> _memoryEncounters = [];
     private readonly List<MemoryFlowRegistration> _memoryFlows = [];
 
     private TrustPackIndex _index = new();
+    private TrustSourceIndex _sourceIndex = new();
     private LoadedAssemblySlot? _activePackSlot;
+    private LoadedAssemblySlot? _activeDutySlot;
     private LoadedAssemblySlot? _userScriptsSlot;
+    private TrustScriptCompileResult? _lastCompileResult;
     private string _userScriptsSignature = string.Empty;
     private bool _disposed;
 
-    /// <summary>构造 Trust 剧本包按需加载器并立即解析轻量索引（不加载任何 Pack DLL）。</summary>
+    /// <summary>构造 Trust 双模按需加载器并立即解析轻量索引（不加载任何 Pack DLL，也不预编无关副本）。</summary>
     public TrustPackLoader(
         string? packsDirectory = null,
         string? userScriptsDirectory = null,
         string? scriptCacheDirectory = null,
         string? coreAssemblyDirectory = null,
         Action<string>? logInfo = null,
-        Action<string>? logWarning = null)
+        Action<string>? logWarning = null,
+        string? scriptsDirectory = null,
+        string? overridesDirectory = null,
+        IComputeClock? computeClock = null)
     {
         _packsDirectory = packsDirectory;
         _userScriptsDirectory = userScriptsDirectory;
@@ -105,74 +236,88 @@ public sealed class TrustPackLoader : IDisposable
         _coreAssemblyDirectory = coreAssemblyDirectory;
         _logInfo = logInfo;
         _logWarning = logWarning;
+        _scriptsDirectory = scriptsDirectory;
+        _overridesDirectory = overridesDirectory;
+        _computeClock = computeClock;
 
         ReloadIndex();
     }
 
-    /// <summary>当前已解析的轻量剧本包索引。</summary>
+    /// <summary>当前已解析的轻量 v3 DLL 剧本包索引。</summary>
     public TrustPackIndex Index => _index;
 
-    /// <summary>当前索引中的剧本包数量。</summary>
+    /// <summary>当前已解析的 v4 源码优先索引。</summary>
+    public TrustSourceIndex SourceIndex => _sourceIndex;
+
+    /// <summary>当前是否启用了源码优先模式（已解析到有效 <c>trust-index.json</c>）。</summary>
+    public bool IsSourceModeActive => _sourceIndex.Duties.Length > 0;
+
+    /// <summary>当前源码索引中的副本总数。</summary>
+    public int IndexedSourceDutyCount => _sourceIndex.Duties.Length;
+
+    /// <summary>当前索引中的 v3 剧本包数量。</summary>
     public int IndexedPackCount => _index.Packs.Length;
 
-    /// <summary>当前索引中的 Boss 机制模块条目总数（含内存注册工厂）。</summary>
+    /// <summary>当前索引中的 Boss 机制模块条目总数（源码模式优先统计源码索引，否则统计 v3 包索引，叠加内存工厂）。</summary>
     public int IndexedEncounterCount
     {
         get
         {
             var total = _memoryEncounters.Count;
+            if (_sourceIndex.Duties.Length > 0)
+            {
+                for (var i = 0; i < _sourceIndex.Duties.Length; i++)
+                    total += _sourceIndex.Duties[i].EncounterEntries.Length;
+                return total;
+            }
+
             for (var i = 0; i < _index.Packs.Length; i++)
                 total += _index.Packs[i].Encounters.Length;
             return total;
         }
     }
 
-    /// <summary>当前索引中的流式 C# NPC 副本流程条目总数（含内存注册工厂）。</summary>
+    /// <summary>当前索引中的流式 C# NPC 副本流程条目总数（源码模式优先统计源码索引，否则统计 v3 包索引，叠加内存工厂）。</summary>
     public int IndexedFlowCount
     {
         get
         {
             var total = _memoryFlows.Count;
+            if (_sourceIndex.Duties.Length > 0)
+            {
+                for (var i = 0; i < _sourceIndex.Duties.Length; i++)
+                {
+                    if (!string.IsNullOrEmpty(_sourceIndex.Duties[i].FlowTypeName))
+                        total++;
+                }
+                return total;
+            }
+
             for (var i = 0; i < _index.Packs.Length; i++)
                 total += _index.Packs[i].Flows.Length;
             return total;
         }
     }
 
-    /// <summary>当前驻留于可回收 ALC 中的活跃剧本包 ID（未加载时为 null）。</summary>
+    /// <summary>当前驻留于可回收 ALC 中的活跃 v3 剧本包 ID（未加载时为 null）。</summary>
     public string? LoadedPackId => _activePackSlot?.SlotId;
+
+    /// <summary>当前驻留于可回收 ALC 中的活跃 v4 按需编译副本键名（未加载时为 null）。</summary>
+    public string? LoadedDutyKey => _activeDutySlot?.SlotId;
+
+    /// <summary>最近一次单副本源码编译或缓存装载结果诊断快照。</summary>
+    public TrustScriptCompileResult? LastCompileResult => _lastCompileResult;
 
     /// <summary>当前是否已装载用户热覆写脚本程序集。</summary>
     public bool HasLoadedUserScripts => _userScriptsSlot?.Assembly is not null;
 
-    /// <summary>重新解析 <c>pack-index.json</c> 索引（目录或文件缺失时优雅置空索引，不抛异常）。</summary>
+    /// <summary>重新解析 <c>trust-index.json</c> 与 <c>pack-index.json</c> 轻量索引（目录或文件缺失时优雅置空，不抛异常）。</summary>
     public void ReloadIndex()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        if (string.IsNullOrWhiteSpace(_packsDirectory))
-        {
-            _index = new TrustPackIndex();
-            return;
-        }
-
-        var indexPath = Path.Combine(_packsDirectory, IndexFileName);
-        if (!File.Exists(indexPath))
-        {
-            _index = new TrustPackIndex();
-            return;
-        }
-
-        try
-        {
-            var json = File.ReadAllText(indexPath, Encoding.UTF8);
-            _index = TrustPackIndex.FromJson(json) ?? new TrustPackIndex();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
-        {
-            _logWarning?.Invoke($"TrustPackLoader: failed to parse '{indexPath}': {ex.Message}");
-            _index = new TrustPackIndex();
-        }
+        _sourceIndex = LoadSourceIndex(_scriptsDirectory);
+        _index = LoadPackIndex(_packsDirectory);
     }
 
     /// <summary>直接注册内存级 Boss 机制模块工厂（供单元测试与离线仿真零磁盘运行）。</summary>
@@ -231,7 +376,7 @@ public sealed class TrustPackLoader : IDisposable
         _memoryFlows.Clear();
     }
 
-    /// <summary>判断给定区域是否存在可用的 Boss 机制模块（内存、用户覆写或索引包）。</summary>
+    /// <summary>判断给定区域是否存在可用的 Boss 机制模块（内存、源码索引、用户覆写或 v3 索引包）。</summary>
     public bool HasEncounterForTerritory(uint territoryId)
     {
         if (territoryId == 0u)
@@ -240,6 +385,13 @@ public sealed class TrustPackLoader : IDisposable
         for (var i = 0; i < _memoryEncounters.Count; i++)
         {
             if (_memoryEncounters[i].TerritoryId == territoryId)
+                return true;
+        }
+
+        for (var i = 0; i < _sourceIndex.Duties.Length; i++)
+        {
+            var duty = _sourceIndex.Duties[i];
+            if (duty.TerritoryId == territoryId && duty.EncounterEntries.Length > 0)
                 return true;
         }
 
@@ -270,6 +422,16 @@ public sealed class TrustPackLoader : IDisposable
                 return true;
         }
 
+        for (var i = 0; i < _sourceIndex.Duties.Length; i++)
+        {
+            var duty = _sourceIndex.Duties[i];
+            if (string.IsNullOrEmpty(duty.FlowTypeName))
+                continue;
+            if ((territoryId != 0u && duty.TerritoryId == territoryId)
+                || (contentFinderConditionId != 0u && duty.ContentFinderConditionId == contentFinderConditionId))
+                return true;
+        }
+
         for (var i = 0; i < _index.Packs.Length; i++)
         {
             var flows = _index.Packs[i].Flows;
@@ -286,8 +448,86 @@ public sealed class TrustPackLoader : IDisposable
     }
 
     /// <summary>
+    /// 同步按需编译或从磁盘缓存装载单个副本的源码（仅编译该副本所需的 1~N 个 <c>.cs</c> 文件）。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public TrustScriptCompileResult? CompileDutyOnDemand(
+        uint territoryId,
+        uint contentFinderConditionId = 0u,
+        string? explicitDutyKey = null,
+        string? explicitModuleKey = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (!TryFindSourceDutyEntry(territoryId, contentFinderConditionId, explicitDutyKey, explicitModuleKey, out var duty))
+            return null;
+
+        _ = EnsureDutyAssemblyLoaded(duty, forceRecompile: false, out var compileResult);
+        return compileResult;
+    }
+
+    /// <summary>
+    /// 非阻塞后台预热单个副本的源码编译与磁盘缓存；完成后原子发布待提交槽，下次进战/实例化零阻塞直接接管。
+    /// </summary>
+    public Task<TrustScriptCompileResult?> EnsureDutyCompiledAsync(
+        uint territoryId,
+        uint contentFinderConditionId = 0u,
+        string? explicitDutyKey = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (!TryFindSourceDutyEntry(territoryId, contentFinderConditionId, explicitDutyKey, explicitModuleKey: null, out var duty))
+            return Task.FromResult<TrustScriptCompileResult?>(null);
+
+        if (_activeDutySlot is not null
+            && string.Equals(_activeDutySlot.SlotId, duty.DutyKey, StringComparison.OrdinalIgnoreCase)
+            && _activeDutySlot.Assembly is not null)
+        {
+            return Task.FromResult(_lastCompileResult);
+        }
+
+        if (_prewarmer.IsPrewarming(duty.DutyKey))
+            return Task.FromResult<TrustScriptCompileResult?>(null);
+
+        var sources = ReadDutySources(duty);
+        if (sources.Length == 0)
+            return Task.FromResult<TrustScriptCompileResult?>(null);
+
+        return _prewarmer.StartPrewarm(
+            duty.DutyKey,
+            sources,
+            ResolveDutyCacheDirectory(),
+            _coreAssemblyDirectory,
+            _computeClock);
+    }
+
+    /// <summary>
+    /// 热重载指定副本：立即卸载该副本的内存缓存与可回收 ALC，重新读取磁盘 <c>.cs</c>（含用户覆写目录）；
+    /// 源码改动时因哈希变化自动重编，未改动时毫秒级命中磁盘缓存。
+    /// </summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public TrustScriptCompileResult? HotReloadDuty(
+        uint territoryId,
+        uint contentFinderConditionId = 0u,
+        string? explicitDutyKey = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        _prewarmer.ClearPending();
+        UnloadActiveDuty();
+
+        if (!TryFindSourceDutyEntry(territoryId, contentFinderConditionId, explicitDutyKey, explicitModuleKey: null, out var duty))
+            return null;
+
+        _ = EnsureDutyAssemblyLoaded(duty, forceRecompile: true, out var compileResult);
+        return compileResult;
+    }
+
+    /// <summary>
     /// 按需解析并实例化匹配的 <see cref="EncounterModule"/>：
-    /// 优先级：用户热覆写 <c>.cs</c> &gt; 内存注册工厂 &gt; 索引剧本包 DLL（按需单包加载进可回收 ALC）。
+    /// 优先级：用户热覆写 <c>Config/Trust/Scripts/*.cs</c> &gt; 内存注册工厂 &gt;
+    /// v4 源码优先（<c>TrustScripts/trust-index.json</c> + <c>Overrides/&lt;DutyKey&gt;/*.cs</c>） &gt;
+    /// v3 预编译剧本包 DLL（<c>TrustPacks/pack-index.json</c>）。
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public bool TryCreateEncounter(
@@ -299,7 +539,7 @@ public sealed class TrustPackLoader : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        // 1. 优先尝试用户热覆写目录（Config/Trust/Scripts/*.cs）。
+        // 1. 优先尝试既有用户热覆写目录（Config/Trust/Scripts/*.cs）。
         if (TryCreateEncounterFromUserScripts(territoryId, primaryDataId, explicitModuleKey, out module, out resolvedModuleKey))
             return true;
 
@@ -307,7 +547,42 @@ public sealed class TrustPackLoader : IDisposable
         if (TryCreateEncounterFromMemory(territoryId, primaryDataId, explicitModuleKey, out module, out resolvedModuleKey))
             return true;
 
-        // 3. 最后从 pack-index.json 定位对应单个剧本包 DLL 并按需加载。
+        // 3. 优先走 v4 源码模式（TrustScripts/trust-index.json + Overrides/<DutyKey>/*.cs）。
+        if (TryFindSourceEncounterEntry(territoryId, primaryDataId, explicitModuleKey, out var sourceDuty, out var sourceEnc))
+        {
+            var assembly = EnsureDutyAssemblyLoaded(sourceDuty, forceRecompile: false, out var compileResult);
+            if (assembly is not null)
+            {
+                if (TryInstantiateEncounterFromSourceAssembly(
+                        assembly,
+                        sourceEnc,
+                        territoryId,
+                        primaryDataId,
+                        explicitModuleKey,
+                        out module,
+                        out resolvedModuleKey))
+                {
+                    CombatLog.TrustLoad(
+                        resolvedModuleKey ?? sourceEnc.ModuleKey,
+                        territoryId != 0u ? territoryId : sourceDuty.TerritoryId,
+                        ok: true,
+                        elapsedMs: compileResult?.ElapsedMs ?? 0.0,
+                        kind: compileResult?.FromCache == true ? "source-cache" : "source-compile",
+                        src: nameof(TrustPackLoader));
+                    return true;
+                }
+            }
+
+            // 源码明确编译失败（如安全扫描拦截或语法错）时，记录诊断并直接返回，不悄悄绕过安全门禁。
+            if (compileResult is { Success: false })
+            {
+                module = null;
+                resolvedModuleKey = null;
+                return false;
+            }
+        }
+
+        // 4. 优雅回退至既有 v3 pack-index.json DLL 加载模式。
         if (TryFindEncounterIndexEntry(territoryId, primaryDataId, explicitModuleKey, out var packEntry, out var encEntry))
         {
             var assembly = EnsurePackLoaded(packEntry);
@@ -325,7 +600,7 @@ public sealed class TrustPackLoader : IDisposable
 
     /// <summary>
     /// 按需解析并实例化匹配的流式 C# <see cref="DungeonFlowModule"/>：
-    /// 优先级：用户热覆写 <c>.cs</c> &gt; 内存注册工厂 &gt; 索引剧本包 DLL。
+    /// 优先级：用户热覆写 <c>.cs</c> &gt; 内存注册工厂 &gt; v4 源码优先 &gt; v3 索引剧本包 DLL。
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public bool TryCreateFlow(
@@ -345,7 +620,39 @@ public sealed class TrustPackLoader : IDisposable
         if (TryCreateFlowFromMemory(territoryId, contentFinderConditionId, explicitDutyKey, out flowModule, out resolvedDutyKey))
             return true;
 
-        // 3. 最后按需从 pack-index.json 加载对应单个剧本包 DLL。
+        // 3. 优先走 v4 源码模式。
+        if (TryFindSourceFlowDutyEntry(territoryId, contentFinderConditionId, explicitDutyKey, out var sourceDuty))
+        {
+            var assembly = EnsureDutyAssemblyLoaded(sourceDuty, forceRecompile: false, out var compileResult);
+            if (assembly is not null
+                && TryInstantiateFlowFromSourceAssembly(
+                    assembly,
+                    sourceDuty,
+                    territoryId,
+                    contentFinderConditionId,
+                    explicitDutyKey,
+                    out flowModule,
+                    out resolvedDutyKey))
+            {
+                CombatLog.TrustLoad(
+                    resolvedDutyKey ?? sourceDuty.DutyKey,
+                    territoryId != 0u ? territoryId : sourceDuty.TerritoryId,
+                    ok: true,
+                    elapsedMs: compileResult?.ElapsedMs ?? 0.0,
+                    kind: compileResult?.FromCache == true ? "flow-source-cache" : "flow-source-compile",
+                    src: nameof(TrustPackLoader));
+                return true;
+            }
+
+            if (compileResult is { Success: false })
+            {
+                flowModule = null;
+                resolvedDutyKey = null;
+                return false;
+            }
+        }
+
+        // 4. 优雅回退至既有 v3 pack-index.json DLL 加载模式。
         if (TryFindFlowIndexEntry(territoryId, contentFinderConditionId, explicitDutyKey, out var packEntry, out var flowEntry))
         {
             var assembly = EnsurePackLoaded(packEntry);
@@ -361,18 +668,32 @@ public sealed class TrustPackLoader : IDisposable
         return false;
     }
 
-    /// <summary>创建指向当前已装载剧本包 <see cref="TrustPackLoadContext"/> 的弱引用（供卸载回收验证）。</summary>
+    /// <summary>创建指向当前已装载 v3 剧本包 <see cref="TrustPackLoadContext"/> 的弱引用（供卸载回收验证）。</summary>
     public WeakReference? CreateActivePackWeakReference() => _activePackSlot?.CreateWeakReference();
+
+    /// <summary>创建指向当前已装载 v4 单副本编译 <see cref="TrustPackLoadContext"/> 的弱引用（供卸载回收验证）。</summary>
+    public WeakReference? CreateActiveDutyWeakReference() => _activeDutySlot?.CreateWeakReference();
 
     /// <summary>创建指向当前用户热覆写脚本 <see cref="TrustPackLoadContext"/> 的弱引用（供卸载回收验证）。</summary>
     public WeakReference? CreateUserScriptsWeakReference() => _userScriptsSlot?.CreateWeakReference();
 
-    /// <summary>卸载当前活跃剧本包的可回收 ALC。</summary>
+    /// <summary>卸载当前活跃 v3 剧本包与 v4 单副本的可回收 ALC。</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     public void UnloadActivePack()
     {
         _activePackSlot?.Dispose();
         _activePackSlot = null;
+        UnloadActiveDuty();
+    }
+
+    /// <summary>卸载当前活跃 v4 单副本编译的可回收 ALC 并清理待接管预热槽。</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public void UnloadActiveDuty()
+    {
+        _prewarmer.ClearPending();
+        _activeDutySlot?.Dispose();
+        _activeDutySlot = null;
+        _lastCompileResult = null;
     }
 
     /// <summary>卸载当前用户热覆写脚本的可回收 ALC。</summary>
@@ -390,10 +711,515 @@ public sealed class TrustPackLoader : IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _prewarmer.Dispose();
         UnloadActivePack();
         UnloadUserScripts();
         _memoryEncounters.Clear();
         _memoryFlows.Clear();
+    }
+
+    private TrustSourceIndex LoadSourceIndex(string? scriptsDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(scriptsDirectory))
+            return new TrustSourceIndex();
+
+        var indexPath = Path.Combine(scriptsDirectory, SourceIndexFileName);
+        if (!File.Exists(indexPath))
+            return new TrustSourceIndex();
+
+        try
+        {
+            var json = File.ReadAllText(indexPath, Encoding.UTF8);
+            return TrustSourceIndex.FromJson(json) ?? new TrustSourceIndex();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _logWarning?.Invoke($"TrustPackLoader: failed to parse '{indexPath}': {ex.Message}");
+            return new TrustSourceIndex();
+        }
+    }
+
+    private TrustPackIndex LoadPackIndex(string? packsDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(packsDirectory))
+            return new TrustPackIndex();
+
+        var indexPath = Path.Combine(packsDirectory, PackIndexFileName);
+        if (!File.Exists(indexPath))
+            return new TrustPackIndex();
+
+        try
+        {
+            var json = File.ReadAllText(indexPath, Encoding.UTF8);
+            return TrustPackIndex.FromJson(json) ?? new TrustPackIndex();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            _logWarning?.Invoke($"TrustPackLoader: failed to parse '{indexPath}': {ex.Message}");
+            return new TrustPackIndex();
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Assembly? EnsureDutyAssemblyLoaded(
+        TrustSourceDutyEntry duty,
+        bool forceRecompile,
+        out TrustScriptCompileResult? compileResult)
+    {
+        // 1. 若非强制热重载，优先接管后台已完成预热的原子槽。
+        if (!forceRecompile && _prewarmer.TryTakePending(duty.DutyKey) is { } prewarmed)
+        {
+            try
+            {
+                compileResult = prewarmed.Result;
+                _lastCompileResult = compileResult;
+                if (compileResult.Success && prewarmed.DetachSlot() is { } slot && slot.Assembly is not null)
+                {
+                    _activeDutySlot?.Dispose();
+                    _activeDutySlot = slot;
+                    LogCompileOutcome(duty, compileResult);
+                    return slot.Assembly;
+                }
+
+                LogCompileOutcome(duty, compileResult);
+                return null;
+            }
+            finally
+            {
+                prewarmed.Dispose();
+            }
+        }
+
+        // 2. 若当前内存活跃槽已是同副本，直接复用（零磁盘 IO、零重编）。
+        if (!forceRecompile
+            && _activeDutySlot is not null
+            && string.Equals(_activeDutySlot.SlotId, duty.DutyKey, StringComparison.OrdinalIgnoreCase)
+            && _activeDutySlot.Assembly is not null)
+        {
+            compileResult = _lastCompileResult;
+            return _activeDutySlot.Assembly;
+        }
+
+        // 3. 收集仅该副本所需的 1~N 个 .cs 源码文件（含用户覆盖目录 Config/Trust/Overrides/<DutyKey>/*.cs）。
+        var sources = ReadDutySources(duty);
+        if (sources.Length == 0)
+        {
+            compileResult = null;
+            return null;
+        }
+
+        var result = TrustScriptCompiler.CompileOrLoadFromCache(
+            sources,
+            ResolveDutyCacheDirectory(),
+            _coreAssemblyDirectory,
+            bypassCache: false,
+            computeClock: _computeClock,
+            contextNamePrefix: $"TrustDuty-{duty.DutyKey}");
+
+        compileResult = result;
+        _lastCompileResult = result;
+        LogCompileOutcome(duty, result);
+
+        if (!result.Success || result.LoadContext is null || result.Assembly is null)
+            return null;
+
+        _activeDutySlot?.Dispose();
+        _activeDutySlot = new LoadedAssemblySlot(duty.DutyKey, result.LoadContext, result.Assembly, result.ContentHash);
+        return result.Assembly;
+    }
+
+    private void LogCompileOutcome(TrustSourceDutyEntry duty, TrustScriptCompileResult result)
+    {
+        CombatLog.TrustCompile(
+            duty.DutyKey,
+            result.Success,
+            result.ElapsedMs,
+            result.Diagnostics.Count,
+            result.ErrorSummary,
+            nameof(TrustPackLoader));
+
+        if (result.Success)
+        {
+            var mode = result.FromCache ? "cache" : "roslyn";
+            _logInfo?.Invoke($"TrustPackLoader: duty '{duty.DutyKey}' ready via {mode} ({result.SourceFileCount} files, {result.ElapsedMs:F1}ms).");
+        }
+        else
+        {
+            _logWarning?.Invoke($"TrustPackLoader: duty '{duty.DutyKey}' compile rejected/failed: {result.ErrorSummary}");
+        }
+    }
+
+    private TrustScriptSource[] ReadDutySources(TrustSourceDutyEntry duty)
+    {
+        if (string.IsNullOrWhiteSpace(_scriptsDirectory))
+            return [];
+
+        var relPaths = new List<string>(duty.EncounterEntries.Length + 2);
+        var seenRel = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (!string.IsNullOrWhiteSpace(duty.FlowSourcePath))
+        {
+            var normFlow = duty.FlowSourcePath.Replace('\\', '/');
+            if (seenRel.Add(normFlow))
+                relPaths.Add(normFlow);
+        }
+
+        for (var i = 0; i < duty.EncounterEntries.Length; i++)
+        {
+            var paths = duty.EncounterEntries[i].SourcePaths;
+            for (var j = 0; j < paths.Length; j++)
+            {
+                if (string.IsNullOrWhiteSpace(paths[j]))
+                    continue;
+                var norm = paths[j].Replace('\\', '/');
+                if (seenRel.Add(norm))
+                    relPaths.Add(norm);
+            }
+        }
+
+        // 收集用户覆盖目录 Config/Trust/Overrides/<DutyKey>/*.cs（按文件名优先覆写内置源码，并允许追加辅助文件）。
+        var overrideByFileName = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (!string.IsNullOrWhiteSpace(_overridesDirectory) && !string.IsNullOrWhiteSpace(duty.DutyKey))
+        {
+            var dutyOverrideDir = Path.Combine(_overridesDirectory, duty.DutyKey);
+            if (Directory.Exists(dutyOverrideDir))
+            {
+                try
+                {
+                    var overrideFiles = Directory.GetFiles(dutyOverrideDir, "*.cs", SearchOption.TopDirectoryOnly);
+                    Array.Sort(overrideFiles, StringComparer.OrdinalIgnoreCase);
+                    for (var i = 0; i < overrideFiles.Length; i++)
+                        overrideByFileName[Path.GetFileName(overrideFiles[i])] = overrideFiles[i];
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    _logWarning?.Invoke($"TrustPackLoader: failed to enumerate overrides in '{dutyOverrideDir}': {ex.Message}");
+                }
+            }
+        }
+
+        var sources = new List<TrustScriptSource>(relPaths.Count + overrideByFileName.Count);
+        var consumedOverrides = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        for (var i = 0; i < relPaths.Count; i++)
+        {
+            var rel = relPaths[i];
+            var fileName = Path.GetFileName(rel);
+            string fullPath;
+            string effectiveRel;
+
+            if (!string.IsNullOrEmpty(fileName) && overrideByFileName.TryGetValue(fileName, out var overrideFullPath))
+            {
+                consumedOverrides.Add(fileName);
+                fullPath = overrideFullPath;
+                effectiveRel = $"overrides/{duty.DutyKey}/{fileName}";
+            }
+            else
+            {
+                fullPath = Path.Combine(_scriptsDirectory, rel.Replace('/', Path.DirectorySeparatorChar));
+                effectiveRel = rel;
+            }
+
+            if (!File.Exists(fullPath))
+            {
+                _logWarning?.Invoke($"TrustPackLoader: source file missing for duty '{duty.DutyKey}': '{fullPath}'.");
+                continue;
+            }
+
+            try
+            {
+                sources.Add(new TrustScriptSource(effectiveRel, fullPath, File.ReadAllText(fullPath, Encoding.UTF8)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logWarning?.Invoke($"TrustPackLoader: failed to read '{fullPath}': {ex.Message}");
+            }
+        }
+
+        // 附加用户覆盖目录中新增的额外 .cs 文件（未命中内置同名的文件）。
+        foreach (var kv in overrideByFileName)
+        {
+            if (consumedOverrides.Contains(kv.Key))
+                continue;
+
+            try
+            {
+                sources.Add(new TrustScriptSource(
+                    $"overrides/{duty.DutyKey}/{kv.Key}",
+                    kv.Value,
+                    File.ReadAllText(kv.Value, Encoding.UTF8)));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logWarning?.Invoke($"TrustPackLoader: failed to read override '{kv.Value}': {ex.Message}");
+            }
+        }
+
+        return sources.ToArray();
+    }
+
+    private string ResolveDutyCacheDirectory()
+    {
+        if (!string.IsNullOrWhiteSpace(_scriptCacheDirectory))
+            return _scriptCacheDirectory;
+        if (!string.IsNullOrWhiteSpace(_scriptsDirectory))
+            return Path.Combine(_scriptsDirectory, ".cache");
+        if (!string.IsNullOrWhiteSpace(_userScriptsDirectory))
+            return Path.Combine(_userScriptsDirectory, ".cache");
+        return Path.Combine(Path.GetTempPath(), "AEAssist4", "TrustScriptsCache");
+    }
+
+    private bool TryFindSourceDutyEntry(
+        uint territoryId,
+        uint contentFinderConditionId,
+        string? explicitDutyKey,
+        string? explicitModuleKey,
+        out TrustSourceDutyEntry matchedDuty)
+    {
+        var duties = _sourceIndex.Duties;
+        for (var i = 0; i < duties.Length; i++)
+        {
+            var duty = duties[i];
+            if (!string.IsNullOrEmpty(explicitDutyKey)
+                && string.Equals(duty.DutyKey, explicitDutyKey, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedDuty = duty;
+                return true;
+            }
+
+            if (!string.IsNullOrEmpty(explicitModuleKey))
+            {
+                for (var j = 0; j < duty.EncounterEntries.Length; j++)
+                {
+                    if (string.Equals(duty.EncounterEntries[j].ModuleKey, explicitModuleKey, StringComparison.Ordinal))
+                    {
+                        matchedDuty = duty;
+                        return true;
+                    }
+                }
+            }
+        }
+
+        for (var i = 0; i < duties.Length; i++)
+        {
+            var duty = duties[i];
+            if ((territoryId != 0u && duty.TerritoryId == territoryId)
+                || (contentFinderConditionId != 0u && duty.ContentFinderConditionId == contentFinderConditionId))
+            {
+                matchedDuty = duty;
+                return true;
+            }
+        }
+
+        matchedDuty = null!;
+        return false;
+    }
+
+    private bool TryFindSourceEncounterEntry(
+        uint territoryId,
+        uint primaryDataId,
+        string? explicitModuleKey,
+        out TrustSourceDutyEntry matchedDuty,
+        out TrustSourceEncounterEntry matchedEntry)
+    {
+        TrustSourceDutyEntry? fallbackDuty = null;
+        TrustSourceEncounterEntry? fallbackEntry = null;
+
+        var duties = _sourceIndex.Duties;
+        for (var i = 0; i < duties.Length; i++)
+        {
+            var duty = duties[i];
+            for (var j = 0; j < duty.EncounterEntries.Length; j++)
+            {
+                var enc = duty.EncounterEntries[j];
+                if (!string.IsNullOrEmpty(explicitModuleKey)
+                    && string.Equals(enc.ModuleKey, explicitModuleKey, StringComparison.Ordinal))
+                {
+                    matchedDuty = duty;
+                    matchedEntry = enc;
+                    return true;
+                }
+
+                if (territoryId != 0u && duty.TerritoryId == territoryId)
+                {
+                    if (primaryDataId != 0u && enc.PrimaryDataId == primaryDataId)
+                    {
+                        matchedDuty = duty;
+                        matchedEntry = enc;
+                        return true;
+                    }
+
+                    if (fallbackEntry is null)
+                    {
+                        fallbackDuty = duty;
+                        fallbackEntry = enc;
+                    }
+                }
+            }
+        }
+
+        if (fallbackDuty is not null && fallbackEntry is not null && (primaryDataId == 0u || fallbackEntry.PrimaryDataId == 0u))
+        {
+            matchedDuty = fallbackDuty;
+            matchedEntry = fallbackEntry;
+            return true;
+        }
+
+        matchedDuty = null!;
+        matchedEntry = null!;
+        return false;
+    }
+
+    private bool TryFindSourceFlowDutyEntry(
+        uint territoryId,
+        uint contentFinderConditionId,
+        string? explicitDutyKey,
+        out TrustSourceDutyEntry matchedDuty)
+    {
+        var duties = _sourceIndex.Duties;
+        for (var i = 0; i < duties.Length; i++)
+        {
+            var duty = duties[i];
+            if (string.IsNullOrEmpty(duty.FlowTypeName))
+                continue;
+
+            if (!string.IsNullOrEmpty(explicitDutyKey)
+                && string.Equals(duty.DutyKey, explicitDutyKey, StringComparison.OrdinalIgnoreCase))
+            {
+                matchedDuty = duty;
+                return true;
+            }
+
+            if ((territoryId != 0u && duty.TerritoryId == territoryId)
+                || (contentFinderConditionId != 0u && duty.ContentFinderConditionId == contentFinderConditionId))
+            {
+                matchedDuty = duty;
+                return true;
+            }
+        }
+
+        matchedDuty = null!;
+        return false;
+    }
+
+    private static bool TryInstantiateEncounterFromSourceAssembly(
+        Assembly assembly,
+        TrustSourceEncounterEntry indexedEntry,
+        uint territoryId,
+        uint primaryDataId,
+        string? explicitModuleKey,
+        out EncounterModule? module,
+        out string? resolvedModuleKey)
+    {
+        if (TryInstantiateFromAssembly<EncounterModule>(assembly, indexedEntry.TypeName, out module))
+        {
+            resolvedModuleKey = indexedEntry.ModuleKey;
+            return true;
+        }
+
+        // 若用户覆盖文件更改了类名但保留了 [EncounterModule] 特性，按特性回退匹配。
+        var types = assembly.GetExportedTypes();
+        Type? fallbackType = null;
+        string? fallbackKey = null;
+
+        for (var i = 0; i < types.Length; i++)
+        {
+            var t = types[i];
+            if (t.IsAbstract || !typeof(EncounterModule).IsAssignableFrom(t))
+                continue;
+
+            var attr = t.GetCustomAttribute<EncounterModuleAttribute>();
+            if (attr is null)
+                continue;
+
+            if (!string.IsNullOrEmpty(explicitModuleKey)
+                && string.Equals(attr.ModuleKey, explicitModuleKey, StringComparison.Ordinal))
+            {
+                if (TryCreateInstance<EncounterModule>(t, out module))
+                {
+                    resolvedModuleKey = attr.ModuleKey;
+                    return true;
+                }
+            }
+
+            if (string.Equals(attr.ModuleKey, indexedEntry.ModuleKey, StringComparison.Ordinal))
+            {
+                if (TryCreateInstance<EncounterModule>(t, out module))
+                {
+                    resolvedModuleKey = attr.ModuleKey;
+                    return true;
+                }
+            }
+
+            if (territoryId != 0u && attr.TerritoryId == territoryId)
+            {
+                if (primaryDataId != 0u && attr.PrimaryDataId == primaryDataId
+                    && TryCreateInstance<EncounterModule>(t, out module))
+                {
+                    resolvedModuleKey = attr.ModuleKey;
+                    return true;
+                }
+
+                if (fallbackType is null)
+                {
+                    fallbackType = t;
+                    fallbackKey = attr.ModuleKey;
+                }
+            }
+        }
+
+        if (fallbackType is not null && TryCreateInstance<EncounterModule>(fallbackType, out module))
+        {
+            resolvedModuleKey = fallbackKey;
+            return true;
+        }
+
+        module = null;
+        resolvedModuleKey = null;
+        return false;
+    }
+
+    private static bool TryInstantiateFlowFromSourceAssembly(
+        Assembly assembly,
+        TrustSourceDutyEntry duty,
+        uint territoryId,
+        uint contentFinderConditionId,
+        string? explicitDutyKey,
+        out DungeonFlowModule? flowModule,
+        out string? resolvedDutyKey)
+    {
+        if (TryInstantiateFromAssembly<DungeonFlowModule>(assembly, duty.FlowTypeName, out flowModule))
+        {
+            resolvedDutyKey = duty.DutyKey;
+            return true;
+        }
+
+        var types = assembly.GetExportedTypes();
+        for (var i = 0; i < types.Length; i++)
+        {
+            var t = types[i];
+            if (t.IsAbstract || !typeof(DungeonFlowModule).IsAssignableFrom(t))
+                continue;
+
+            var attr = t.GetCustomAttribute<DungeonFlowAttribute>();
+            if (attr is null)
+                continue;
+
+            var matches = (!string.IsNullOrEmpty(explicitDutyKey) && string.Equals(attr.DutyKey, explicitDutyKey, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(attr.DutyKey, duty.DutyKey, StringComparison.OrdinalIgnoreCase)
+                || (territoryId != 0u && attr.TerritoryId == territoryId)
+                || (contentFinderConditionId != 0u && attr.ContentFinderConditionId == contentFinderConditionId);
+
+            if (matches && TryCreateInstance<DungeonFlowModule>(t, out flowModule))
+            {
+                resolvedDutyKey = attr.DutyKey;
+                return true;
+            }
+        }
+
+        flowModule = null;
+        resolvedDutyKey = null;
+        return false;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -413,10 +1239,13 @@ public sealed class TrustPackLoader : IDisposable
         if (!File.Exists(dllPath))
         {
             _logWarning?.Invoke($"TrustPackLoader: pack DLL not found: '{dllPath}'.");
+            CombatLog.TrustLoad(packEntry.PackId, 0u, ok: false, kind: "pack-dll", error: "dll_not_found", src: nameof(TrustPackLoader));
             return null;
         }
 
-        UnloadActivePack();
+        var startUs = _computeClock?.ElapsedMicroseconds ?? 0L;
+        _activePackSlot?.Dispose();
+        _activePackSlot = null;
 
         try
         {
@@ -441,6 +1270,8 @@ public sealed class TrustPackLoader : IDisposable
                 }
 
                 _activePackSlot = new LoadedAssemblySlot(packEntry.PackId, alc, loaded, packEntry.Sha256);
+                var elapsedMs = _computeClock is not null ? Math.Max(0L, _computeClock.ElapsedMicroseconds - startUs) * 0.001 : 0.0;
+                CombatLog.TrustLoad(packEntry.PackId, 0u, ok: true, elapsedMs: elapsedMs, kind: "pack-dll", src: nameof(TrustPackLoader));
                 _logInfo?.Invoke($"TrustPackLoader: loaded pack '{packEntry.PackId}' ({packEntry.AssemblyName}).");
                 return loaded;
             }
@@ -452,6 +1283,7 @@ public sealed class TrustPackLoader : IDisposable
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or FileLoadException)
         {
+            CombatLog.TrustLoad(packEntry.PackId, 0u, ok: false, kind: "pack-dll", error: ex.Message, src: nameof(TrustPackLoader));
             _logWarning?.Invoke($"TrustPackLoader: failed to load pack '{packEntry.PackId}': {ex.Message}");
             return null;
         }
@@ -659,21 +1491,17 @@ public sealed class TrustPackLoader : IDisposable
 
         Array.Sort(files, StringComparer.OrdinalIgnoreCase);
 
-        var sources = new TimelineScriptSource[files.Length];
+        var sources = new TrustScriptSource[files.Length];
         for (var i = 0; i < files.Length; i++)
         {
             var fullPath = files[i];
             var relPath = Path.GetFileName(fullPath);
-            sources[i] = new TimelineScriptSource(relPath, fullPath, File.ReadAllText(fullPath, Encoding.UTF8));
+            sources[i] = new TrustScriptSource(relPath, fullPath, File.ReadAllText(fullPath, Encoding.UTF8));
         }
 
-        // 复用 TimelineScriptCompiler 的确定性内容指纹计算（叠加 EncounterSdk MVID）。
-        var baseHash = TimelineScriptCompiler.ComputeSourceHash(sources, TimelineScriptKind.Encounter);
-        var sdkMvid = typeof(EncounterModule).Assembly.ManifestModule.ModuleVersionId.ToString("N");
-        var combinedHash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(baseHash + ":" + sdkMvid)));
-
+        var contentHash = TrustScriptCompiler.ComputeSourceHash(sources);
         if (_userScriptsSlot is not null
-            && string.Equals(_userScriptsSignature, combinedHash, StringComparison.Ordinal)
+            && string.Equals(_userScriptsSignature, contentHash, StringComparison.Ordinal)
             && _userScriptsSlot.Assembly is not null)
         {
             return _userScriptsSlot.Assembly;
@@ -684,87 +1512,32 @@ public sealed class TrustPackLoader : IDisposable
         var cacheDir = !string.IsNullOrWhiteSpace(_scriptCacheDirectory)
             ? _scriptCacheDirectory
             : Path.Combine(_userScriptsDirectory, ".cache");
-        var cacheDllPath = Path.Combine(cacheDir, combinedHash + ".dll");
-        var cacheShaPath = cacheDllPath + ".sha256";
 
-        byte[]? dllBytes = TryReadCachedDll(cacheDllPath, cacheShaPath);
-        if (dllBytes is null)
-        {
-            dllBytes = CompileUserScriptsToBytes(sources, combinedHash);
-            if (dllBytes is null)
-                return null;
+        var result = TrustScriptCompiler.CompileOrLoadFromCache(
+            sources,
+            cacheDir,
+            _coreAssemblyDirectory,
+            bypassCache: false,
+            computeClock: _computeClock,
+            contextNamePrefix: "TrustUserScripts");
 
-            TryWriteCachedDll(cacheDir, cacheDllPath, cacheShaPath, dllBytes);
-        }
+        CombatLog.TrustCompile(
+            "user-overrides",
+            result.Success,
+            result.ElapsedMs,
+            result.Diagnostics.Count,
+            result.ErrorSummary,
+            nameof(TrustPackLoader));
 
-        var alc = new TrustPackLoadContext($"TrustUserScripts-{combinedHash[..12]}");
-        try
+        if (!result.Success || result.LoadContext is null || result.Assembly is null)
         {
-            using var stream = new MemoryStream(dllBytes, writable: false);
-            var assembly = alc.LoadFromStream(stream);
-            _userScriptsSlot = new LoadedAssemblySlot("user-overrides", alc, assembly, combinedHash);
-            _userScriptsSignature = combinedHash;
-            return assembly;
-        }
-        catch (Exception ex) when (ex is IOException or BadImageFormatException or FileLoadException)
-        {
-            alc.Unload();
-            _logWarning?.Invoke($"TrustPackLoader: failed to load compiled user override scripts: {ex.Message}");
+            _logWarning?.Invoke($"TrustPackLoader: user script compile rejected/failed: {result.ErrorSummary}");
             return null;
         }
-    }
 
-    private byte[]? CompileUserScriptsToBytes(TimelineScriptSource[] sources, string hash)
-    {
-        try
-        {
-            var baseRefs = TimelineScriptMetadataReferences.Resolve(_coreAssemblyDirectory);
-            var references = new List<MetadataReference>(baseRefs.Count + 1);
-            for (var i = 0; i < baseRefs.Count; i++)
-                references.Add(baseRefs[i]);
-
-            var sdkLoc = typeof(EncounterModule).Assembly.Location;
-            if (!string.IsNullOrEmpty(sdkLoc) && File.Exists(sdkLoc))
-                references.Add(MetadataReference.CreateFromFile(sdkLoc));
-
-            var trees = new SyntaxTree[sources.Length];
-            for (var i = 0; i < sources.Length; i++)
-            {
-                trees[i] = CSharpSyntaxTree.ParseText(
-                    sources[i].SourceText,
-                    ScriptParseOptions,
-                    sources[i].FullPath,
-                    Encoding.UTF8);
-            }
-
-            var compilation = CSharpCompilation.Create(
-                "TrustUserScripts_" + hash[..16],
-                trees,
-                references,
-                ScriptCompilationOptions);
-
-            using var peStream = new MemoryStream();
-            var emit = compilation.Emit(peStream);
-            if (!emit.Success)
-            {
-                for (var i = 0; i < emit.Diagnostics.Length; i++)
-                {
-                    if (emit.Diagnostics[i].Severity == DiagnosticSeverity.Error)
-                    {
-                        _logWarning?.Invoke($"TrustPackLoader: user script compile error: {emit.Diagnostics[i]}");
-                        break;
-                    }
-                }
-                return null;
-            }
-
-            return peStream.ToArray();
-        }
-        catch (Exception ex)
-        {
-            _logWarning?.Invoke($"TrustPackLoader: user script compilation exception: {ex.Message}");
-            return null;
-        }
+        _userScriptsSlot = new LoadedAssemblySlot("user-overrides", result.LoadContext, result.Assembly, result.ContentHash);
+        _userScriptsSignature = result.ContentHash;
+        return result.Assembly;
     }
 
     private bool TryCreateEncounterFromUserScripts(
@@ -904,38 +1677,6 @@ public sealed class TrustPackLoader : IDisposable
         {
             instance = null;
             return false;
-        }
-    }
-
-    private static byte[]? TryReadCachedDll(string cacheDllPath, string cacheShaPath)
-    {
-        try
-        {
-            if (!File.Exists(cacheDllPath) || !File.Exists(cacheShaPath))
-                return null;
-
-            var expected = File.ReadAllText(cacheShaPath, Encoding.UTF8).Trim();
-            var bytes = File.ReadAllBytes(cacheDllPath);
-            var actual = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            return string.Equals(expected, actual, StringComparison.OrdinalIgnoreCase) ? bytes : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    private static void TryWriteCachedDll(string cacheDir, string cacheDllPath, string cacheShaPath, byte[] bytes)
-    {
-        try
-        {
-            Directory.CreateDirectory(cacheDir);
-            var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
-            File.WriteAllBytes(cacheDllPath, bytes);
-            File.WriteAllText(cacheShaPath, sha, Encoding.UTF8);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
         }
     }
 }

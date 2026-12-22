@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.CombatRoutine;
 using AEAssist4.CombatRoutine.Contracts;
+using AEAssist4.Framework.Log;
 using AEAssist4.Framework.MemApi;
 using AEAssist4.Framework.Modules;
 using AEAssist4.Framework.Services;
@@ -368,6 +369,12 @@ public sealed class DungeonFlowEngine
         _state = manifest.Checkpoints.Count == 0
             ? DungeonFlowState.Completed
             : DungeonFlowState.WaitingForDutyStart;
+
+        if (manifest.Checkpoints.Count > 0)
+        {
+            var first = manifest.Checkpoints[0];
+            CombatLog.TrustFlowNode(first.Id, first.Kind.ToString(), "started", src: nameof(DungeonFlowEngine));
+        }
     }
 
     /// <summary>装载一份强类型流式 C# <see cref="DungeonFlowModule"/> 与用户刷本方案，启动 v3 单局副本流程。</summary>
@@ -393,6 +400,12 @@ public sealed class DungeonFlowEngine
         _state = _flowGraph.NodeCount == 0
             ? DungeonFlowState.Completed
             : DungeonFlowState.WaitingForDutyStart;
+
+        if (_flowGraph.NodeCount > 0)
+        {
+            var first = _flowGraph.Nodes[0];
+            CombatLog.TrustFlowNode(first.NodeId, first.Kind.ToString(), "started", src: nameof(DungeonFlowEngine));
+        }
     }
 
     private void ResetInternalRunState(Vector3 initialPlayerPos, DutyRunPlan plan)
@@ -452,6 +465,7 @@ public sealed class DungeonFlowEngine
         _transitionStartSec = float.NegativeInfinity;
         _arrivedAtCurrentCheckpoint = false;
         _state = DungeonFlowState.AdvancingCheckpoint;
+        CombatLog.TrustFlowNode(CurrentNodeId, ResolveCurrentNodeKindName(), "jumped", reason: "navigate_to_step", src: nameof(DungeonFlowEngine));
         return true;
     }
 
@@ -888,6 +902,8 @@ public sealed class DungeonFlowEngine
 
     private void AdvanceToNextStep(Vector3 playerPos, float nowSec)
     {
+        var prevNodeId = CurrentNodeId;
+        var prevNodeKind = ResolveCurrentNodeKindName();
         _currentStepIndex++;
         _arrivedAtCurrentCheckpoint = false;
         _awaitingYesNoConfirm = false;
@@ -897,9 +913,19 @@ public sealed class DungeonFlowEngine
         _watchdog.Reset(playerPos, nowSec);
 
         if (_manifest is null || _currentStepIndex >= _manifest.Checkpoints.Count)
+        {
             _state = DungeonFlowState.Completed;
+            if (!string.IsNullOrEmpty(prevNodeId))
+                CombatLog.TrustFlowNode(prevNodeId, prevNodeKind, "completed", src: nameof(DungeonFlowEngine));
+        }
         else
+        {
             _state = DungeonFlowState.AdvancingCheckpoint;
+            var nextCp = _manifest.Checkpoints[_currentStepIndex];
+            if (!string.IsNullOrEmpty(prevNodeId))
+                CombatLog.TrustFlowNode(prevNodeId, prevNodeKind, "completed", nextNodeId: nextCp.Id, src: nameof(DungeonFlowEngine));
+            CombatLog.TrustFlowNode(nextCp.Id, nextCp.Kind.ToString(), "entered", src: nameof(DungeonFlowEngine));
+        }
     }
 
     // ─────────────────────────── v3 强类型流式 C# 副本流程执行 ───────────────────────────
@@ -1137,6 +1163,13 @@ public sealed class DungeonFlowEngine
             _flowScriptTripped = true;
             _flowScriptTripReason = $"DungeonFlowModule.OnFrame threw {ex.GetType().Name}: {ex.Message}";
             _flowCommandSink.Clear();
+            CombatLog.TrustGuardFallback(
+                _flowScriptTripReason,
+                elapsedMs: 0.0,
+                budgetMs: FlowScriptSlowBudgetUs * 0.001,
+                consecutiveBreaches: 1,
+                fallbackLevel: "FlowGraphDefault",
+                src: nameof(DungeonFlowEngine));
             return;
         }
 
@@ -1151,6 +1184,13 @@ public sealed class DungeonFlowEngine
                     _flowScriptTripped = true;
                     _flowScriptTripReason = $"DungeonFlowModule.OnFrame exceeded 1.0ms budget for {_flowScriptSlowFrames} consecutive frames ({elapsedUs}us).";
                     _flowCommandSink.Clear();
+                    CombatLog.TrustGuardFallback(
+                        _flowScriptTripReason,
+                        elapsedMs: elapsedUs * 0.001,
+                        budgetMs: FlowScriptSlowBudgetUs * 0.001,
+                        consecutiveBreaches: _flowScriptSlowFrames,
+                        fallbackLevel: "FlowGraphDefault",
+                        src: nameof(DungeonFlowEngine));
                 }
             }
             else
@@ -1555,6 +1595,8 @@ public sealed class DungeonFlowEngine
 
     private void AdvanceFlowToNodeId(string nextNodeId, Vector3 playerPos, float nowSec)
     {
+        var prevNodeId = CurrentNodeId;
+        var prevNodeKind = ResolveCurrentNodeKindName();
         _arrivedAtCurrentCheckpoint = false;
         _currentPullWaypointIndex = 0;
         _awaitingYesNoConfirm = false;
@@ -1569,6 +1611,8 @@ public sealed class DungeonFlowEngine
         {
             _currentStepIndex = _flowGraph?.NodeCount ?? 0;
             _state = DungeonFlowState.Completed;
+            if (!string.IsNullOrEmpty(prevNodeId))
+                CombatLog.TrustFlowNode(prevNodeId, prevNodeKind, "completed", src: nameof(DungeonFlowEngine));
             return;
         }
 
@@ -1577,11 +1621,26 @@ public sealed class DungeonFlowEngine
         {
             _currentStepIndex = _flowGraph.NodeCount;
             _state = DungeonFlowState.Completed;
+            if (!string.IsNullOrEmpty(prevNodeId))
+                CombatLog.TrustFlowNode(prevNodeId, prevNodeKind, "completed", src: nameof(DungeonFlowEngine));
             return;
         }
 
         _currentStepIndex = nextIdx;
         _state = DungeonFlowState.AdvancingCheckpoint;
+        var nextNode = _flowGraph.Nodes[nextIdx];
+        if (!string.IsNullOrEmpty(prevNodeId))
+            CombatLog.TrustFlowNode(prevNodeId, prevNodeKind, "completed", nextNodeId: nextNode.NodeId, src: nameof(DungeonFlowEngine));
+        CombatLog.TrustFlowNode(nextNode.NodeId, nextNode.Kind.ToString(), "entered", src: nameof(DungeonFlowEngine));
+    }
+
+    private string ResolveCurrentNodeKindName()
+    {
+        if (_flowGraph is not null && (uint)_currentStepIndex < (uint)_flowGraph.NodeCount)
+            return _flowGraph.Nodes[_currentStepIndex].Kind.ToString();
+        if (_manifest is not null && (uint)_currentStepIndex < (uint)_manifest.Checkpoints.Count)
+            return _manifest.Checkpoints[_currentStepIndex].Kind.ToString();
+        return "Unknown";
     }
 
     private bool TryFindInteractTarget(
