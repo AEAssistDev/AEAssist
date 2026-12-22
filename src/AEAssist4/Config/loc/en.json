@@ -49,6 +49,7 @@
   "automation.occult_crescent.followups": "Requires at least one follow-up enabled. Unresolved predictions can deal damage.",
   "automation.occult_crescent.consumable": "Automatic use consumes the corresponding phantom item.",
   "automation.occult_crescent.starfall": "Starfall costs 90% of your maximum HP.",
+  "automation.occult_crescent.raise_help": "Follows Common Actions > Auto Raise and its target scope.",
   "automation.variant_dungeon": "V&C Dungeons",
   "automation.variant_dungeon.enabled": "Use variant actions automatically",
   "automation.variant_dungeon.enable_action": "Enable",

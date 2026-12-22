@@ -49,6 +49,7 @@
   "automation.occult_crescent.followups": "需至少勾选一项后续技能才会自动释放；预言存在落空风险。",
   "automation.occult_crescent.consumable": "自动使用会消耗对应的辅助道具。",
   "automation.occult_crescent.starfall": "陨石会消耗自身最大体力的 90%。",
+  "automation.occult_crescent.raise_help": "受「共通技能 → 自动复活」开关与复活范围控制。",
   "automation.variant_dungeon": "特殊迷宫探索",
   "automation.variant_dungeon.enabled": "自动使用多变技能",
   "automation.variant_dungeon.enable_action": "启用",

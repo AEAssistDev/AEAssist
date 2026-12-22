@@ -1512,6 +1512,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             }
         }
         ids.UnionWith(VariantActionCatalog.RaiseActionIds);
+        ids.UnionWith(OccultCrescentCatalog.RaiseActionIds);
         return ids.ToFrozenSet();
     }
 
