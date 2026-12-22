@@ -5,6 +5,56 @@ using AEAssist4.Timeline.Scripting;
 
 namespace AEAssist4.Trust;
 
+/// <summary>
+/// 极窄零分配绝本剧本原语写入契约（供外部预编译 <c>.cs</c> 副本脚本直接提交 8 类正交原语）。
+/// 副本脚本仅允许执行 <c>ActionId / StatusId / Headmarker / MapEffect → 8 类原语</c> 的薄映射，
+/// 严禁在脚本内手写寻路、几何避险或疾跑调度逻辑。
+/// </summary>
+public interface ITrustChoreographySink
+{
+    /// <summary>清空当前帧原语缓冲计数（不释放预分配数组，0 B 分配）。</summary>
+    void Clear();
+
+    /// <summary>提交原语 1：8 人槽位分配 / 符号配对 / 拓扑防交叉规则。</summary>
+    bool SubmitSlotAssignment(in SlotAssignmentRule rule);
+
+    /// <summary>提交原语 2：<c>Player ↔ Clone</c> 实体映射与分身演出延迟回放规则。</summary>
+    bool SubmitCloneProjection(in CloneProjectionRule rule);
+
+    /// <summary>提交原语 3：短 / 中 / 长倒计时 Debuff 与多轮传染状态机展开规则。</summary>
+    bool SubmitDebuffWave(in DebuffWaveExpander rule);
+
+    /// <summary>提交原语 4：双边连线距离带、极值引导或友方水晶 Minkowski 禁区约束。</summary>
+    bool SubmitCoupledBand(in CoupledBandConstraint constraint);
+
+    /// <summary>提交原语 5：回返时空锚点与定身前朝向锁定约束。</summary>
+    bool SubmitTemporalAnchor(in TemporalAnchorConstraint constraint);
+
+    /// <summary>提交原语 6：多波步进穿尾与实测 <c>ActionEffect</c> 即时解封规约。</summary>
+    bool SubmitTrailingWave(in TrailingWaveSpec spec);
+
+    /// <summary>提交原语 7：静止 / 移动 / 凝视 / 击退+强制移动复合运动学覆写。</summary>
+    bool SubmitKinematicsOverride(in KinematicsOverrideSpec spec);
+
+    /// <summary>提交原语 8：强制或软疾跑时间窗声明。</summary>
+    bool SubmitSprintWindow(in SprintWindowDeclaration declaration);
+
+    /// <summary>更新未揭晓或已揭晓的条件分支状态（<c>resolvedBranchId == 0</c> 表示未揭晓保持多分支）。</summary>
+    void SetBranchState(byte activeBranchMask, byte resolvedBranchId = 0);
+
+    /// <summary>上报指定穿尾规则的某波次已收到实测 <c>ActionEffect</c>，立即按实测时刻解封。</summary>
+    bool ConfirmTrailingWaveActionEffect(uint ruleId, byte waveIndex, float confirmedAtSec);
+}
+
+/// <summary>
+/// 外部预编译副本脚本可选实现的剧本原语发射契约（受 <see cref="TrustTimelineScriptBridge"/> 1.0ms 熔断保护）。
+/// </summary>
+public interface ITrustChoreographyScript
+{
+    /// <summary>单帧根据最新战斗快照向 <paramref name="sink"/> 发射 8 类正交原语（要求热路径零堆分配）。</summary>
+    void EmitChoreography(in CombatFrame frame, string activePhaseId, ITrustChoreographySink sink);
+}
+
 /// <summary>独立副本脚本预编译与加载结果摘要。</summary>
 public readonly record struct TrustScriptPrecompileResult(
     bool Succeeded,
@@ -31,10 +81,13 @@ public sealed class TrustTimelineScriptBridge : IDisposable
     private readonly IComputeClock? _computeClock;
     private readonly Action<string>? _logInfo;
     private readonly Action<string>? _logWarning;
+    private readonly ChoreographySubmissionBuffer _defaultChoreographyBuffer = new();
 
     private CompiledTimelineScript? _compiled;
     private TimelineCompiledEncounterPlan? _plan;
     private EncounterSensorHost? _sensorHost;
+    private ITrustChoreographyScript? _choreographyScript;
+    private ITrustChoreographySink? _externalChoreographySink;
     private string? _loadedScriptPath;
     private int _consecutiveSlowFrames;
     private bool _bridgeTripped;
@@ -52,8 +105,14 @@ public sealed class TrustTimelineScriptBridge : IDisposable
         _logWarning = logWarning;
     }
 
-    /// <summary>当前是否已装载并激活扩展脚本。</summary>
-    public bool IsScriptActive => !_disposed && !_bridgeTripped && _sensorHost is { IsActive: true };
+    /// <summary>内置预分配的 8 类剧本原语提交缓冲（热路径 0 B 分配）。</summary>
+    public ChoreographySubmissionBuffer ChoreographyBuffer => _defaultChoreographyBuffer;
+
+    /// <summary>当前生效的零分配剧本原语写入入口（外部未绑定时默认使用 <see cref="ChoreographyBuffer"/>）。</summary>
+    public ITrustChoreographySink ChoreographySink => _externalChoreographySink ?? _defaultChoreographyBuffer;
+
+    /// <summary>当前是否已装载并激活扩展脚本（感知脚本或绝本原语发射脚本）。</summary>
+    public bool IsScriptActive => !_disposed && !_bridgeTripped && (_sensorHost is { IsActive: true } || _choreographyScript is not null);
 
     /// <summary>当前脚本或桥接器是否已触发熔断。</summary>
     public bool IsTripped => _bridgeTripped || (_sensorHost?.IsTripped ?? false);
@@ -153,6 +212,7 @@ public sealed class TrustTimelineScriptBridge : IDisposable
         _compiled = compileResult.Compiled;
         _plan = extraction.Plan;
         _sensorHost = new EncounterSensorHost(_compiled, _plan, schedule: null, _logInfo, _logWarning);
+        _choreographyScript = DiscoverChoreographyScript(_compiled);
         _loadedScriptPath = manifest.ScriptPath;
         _consecutiveSlowFrames = 0;
         _bridgeTripped = false;
@@ -183,37 +243,71 @@ public sealed class TrustTimelineScriptBridge : IDisposable
         _bridgeTripReason = null;
     }
 
-    /// <summary>按单次副本 Run 代次复位全部脚本变量/标志/整数回默认值。</summary>
-    public void SyncRun(long runGeneration) => _sensorHost?.SyncRun(runGeneration);
+    /// <summary>绑定自定义外部 <see cref="ITrustChoreographySink"/>（传 null 恢复默认预分配缓冲）。</summary>
+    public void BindChoreographySink(ITrustChoreographySink? sink)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _externalChoreographySink = sink;
+    }
+
+    /// <summary>直接绑定内存中的绝本剧本原语发射器（供薄脚本扩展或无头单测使用，仍受 1.0ms 熔断保护）。</summary>
+    public void BindChoreographyScript(ITrustChoreographyScript? script, string? scriptLabel = null)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _choreographyScript = script;
+        if (!string.IsNullOrWhiteSpace(scriptLabel))
+            _loadedScriptPath = scriptLabel;
+        _consecutiveSlowFrames = 0;
+        _bridgeTripped = false;
+        _bridgeTripReason = null;
+    }
+
+    /// <summary>按单次副本 Run 代次复位全部脚本变量/标志/整数与剧本原语缓冲回默认值。</summary>
+    public void SyncRun(long runGeneration)
+    {
+        _sensorHost?.SyncRun(runGeneration);
+        ChoreographySink.Clear();
+    }
 
     /// <summary>
-    /// 单帧执行全部匹配的扩展感知回调，并用 <see cref="IComputeClock"/> 执行 1.0ms 连续超时熔断守卫。
+    /// 单帧执行全部匹配的扩展感知回调与绝本原语发射器，并用 <see cref="IComputeClock"/> 执行 1.0ms 连续超时熔断守卫。
     /// </summary>
     public void UpdateFrame(in CombatFrame frame, string activePhaseId = "global")
     {
-        if (!IsScriptActive || _sensorHost is null || _plan is null)
+        if (!IsScriptActive)
             return;
 
         var startUs = _computeClock?.ElapsedMicroseconds ?? 0L;
-        var phaseState = new TimelinePhaseState(activePhaseId, frame.Encounter.CombatElapsedMs ?? 0L, 1);
-        _sensorHost.BeginFrame(in frame, phaseState);
 
-        try
+        if (_sensorHost is { IsActive: true } && _plan is not null)
         {
-            var sensors = _plan.Sensors;
-            for (var i = 0; i < sensors.Count && _sensorHost.IsActive; i++)
-            {
-                var sensor = sensors[i];
-                if (sensor.PhaseId != "*" && !string.Equals(sensor.PhaseId, activePhaseId, StringComparison.Ordinal))
-                    continue;
+            var phaseState = new TimelinePhaseState(activePhaseId, frame.Encounter.CombatElapsedMs ?? 0L, 1);
+            _sensorHost.BeginFrame(in frame, phaseState);
 
-                if (sensor.ActionKind == TimelineEncounterSensorActionKind.Observe && sensor.ObserveCallback is not null)
-                    _sensorHost.InvokeObserve(sensor.ObserveCallback, in frame);
+            try
+            {
+                var sensors = _plan.Sensors;
+                for (var i = 0; i < sensors.Count && _sensorHost.IsActive; i++)
+                {
+                    var sensor = sensors[i];
+                    if (sensor.PhaseId != "*" && !string.Equals(sensor.PhaseId, activePhaseId, StringComparison.Ordinal))
+                        continue;
+
+                    if (sensor.ActionKind == TimelineEncounterSensorActionKind.Observe && sensor.ObserveCallback is not null)
+                        _sensorHost.InvokeObserve(sensor.ObserveCallback, in frame);
+                }
+            }
+            finally
+            {
+                _sensorHost.EndFrame();
             }
         }
-        finally
+
+        if (_choreographyScript is not null && !_bridgeTripped)
         {
-            _sensorHost.EndFrame();
+            var sink = ChoreographySink;
+            sink.Clear();
+            _choreographyScript.EmitChoreography(in frame, activePhaseId, sink);
         }
 
         if (_computeClock is not null)
@@ -251,13 +345,27 @@ public sealed class TrustTimelineScriptBridge : IDisposable
     {
         _sensorHost?.Dispose();
         _sensorHost = null;
+        _choreographyScript = null;
         _compiled?.Dispose();
         _compiled = null;
         _plan = null;
         _loadedScriptPath = null;
+        _defaultChoreographyBuffer.Clear();
         _consecutiveSlowFrames = 0;
         _bridgeTripped = false;
         _bridgeTripReason = null;
+    }
+
+    private static ITrustChoreographyScript? DiscoverChoreographyScript(CompiledTimelineScript compiled)
+    {
+        var encounterScripts = compiled.EncounterScripts;
+        for (var i = 0; i < encounterScripts.Count; i++)
+        {
+            if (encounterScripts[i] is ITrustChoreographyScript choreographyScript)
+                return choreographyScript;
+        }
+
+        return null;
     }
 
     /// <inheritdoc />
