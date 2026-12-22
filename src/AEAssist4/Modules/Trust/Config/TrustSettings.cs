@@ -1,4 +1,5 @@
 using AEAssist4.Framework.MemApi;
+using AEAssist4.ImGuiEx.Controls;
 
 namespace AEAssist4.Trust;
 
@@ -58,16 +59,6 @@ public enum TrustRepairMode : byte
 
     /// <summary>优先暗物质自修，不可用时回退修理 NPC。</summary>
     SelfThenNpc = 3
-}
-
-/// <summary>2D 战术雷达朝向模式。</summary>
-public enum RadarOrientationMode : byte
-{
-    /// <summary>正北朝上。</summary>
-    NorthUp = 0,
-
-    /// <summary>跟随游戏镜头朝向。</summary>
-    CameraUp = 1
 }
 
 /// <summary>按等级段自动切换目标副本的规则项。</summary>
