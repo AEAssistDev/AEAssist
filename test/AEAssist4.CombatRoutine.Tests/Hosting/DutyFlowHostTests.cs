@@ -309,6 +309,11 @@ public sealed class DutyFlowHostTests : IDisposable
         Assert.Equal(0, _duty.CurrentNodeIndex);
 
         dialog.Show();
+        RunUntil(() => dialog.AnswerCount == 1, "dialog answered");
+        RunSeconds(1f);
+        Assert.Equal(0, _duty.CurrentNodeIndex);
+
+        _world.TryUpdateEntity(500UL, static e => e with { IsInteractable = false, Snapshot = e.Snapshot with { IsTargetable = false } });
         RunUntilNode(1);
         Assert.Equal(1, dialog.AnswerCount);
         Assert.Equal(DutyCycleState.RunningDuty, _duty.CycleState);

@@ -34,9 +34,18 @@ internal sealed unsafe class MemApiEventDialog(ICondition condition) : IMemApiEv
 
     public bool IsOpen() => TryFind(out _);
 
-    public bool TryAnswer(bool accept) =>
-        TryFind(out var dialog)
-        && dialog->FireCallbackInt(accept ? NativeConfirmDialog.YesCallback : NativeConfirmDialog.NoCallback);
+    public bool TryAnswer(bool accept)
+    {
+        if (!TryFind(out var dialog))
+            return false;
+
+        var yesNo = (AddonSelectYesno*)dialog;
+        var button = accept ? yesNo->YesButton : yesNo->NoButton;
+        if (button != null && !button->IsEnabled)
+            return false;
+
+        return dialog->FireCallbackInt(accept ? NativeConfirmDialog.YesCallback : NativeConfirmDialog.NoCallback);
+    }
 
     private bool TryFind(out AtkUnitBase* found)
     {
@@ -81,9 +90,15 @@ internal sealed unsafe class MemApiEventDialog(ICondition condition) : IMemApiEv
         var returnAgent = module->GetAgentByInternalId(AgentId.Return);
         var reviveAgent = module->GetAgentByInternalId(AgentId.Revive);
         var repairAgent = (AgentRepair*)module->GetAgentByInternalId(AgentId.Repair);
+        var contextAgent = (AgentContext*)module->GetAgentByInternalId(AgentId.Context);
+        var friendlistAgent = (AgentFriendlist*)module->GetAgentByInternalId(AgentId.Friendlist);
+        var blacklistAgent = (AgentBlacklist*)module->GetAgentByInternalId(AgentId.Blacklist);
         return (returnAgent != null && returnAgent->AddonId == addonId)
             || (reviveAgent != null && reviveAgent->AddonId == addonId)
-            || (repairAgent != null && repairAgent->DialogAddonId == addonId);
+            || (repairAgent != null && repairAgent->DialogAddonId == addonId)
+            || (contextAgent != null && contextAgent->YesNoAddon == addonId)
+            || (friendlistAgent != null && friendlistAgent->SelectYesNoAddonId == addonId)
+            || (blacklistAgent != null && blacklistAgent->SelectYesnoAddonId == addonId);
     }
 
     private bool IsOccupiedByEvent() =>

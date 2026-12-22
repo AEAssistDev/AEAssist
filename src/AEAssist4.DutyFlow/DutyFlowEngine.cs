@@ -513,8 +513,16 @@ public sealed class DutyFlowEngine
                 return PollTransitionCompletion(in ctx, node);
             }
 
-            _lastReachedAnchorPos = ctx.PlayerPosition;
-            AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
+            _interactStartSec = ctx.NowSec;
+            _lastInteractAttemptSec = ctx.NowSec;
+            if (node.InteractableKind == DutyInteractableKind.Npc
+                || !_interactSubmitted
+                || !TryFindActor(in ctx, _activeInteractGameObjectId, out var target)
+                || !target.IsInteractable)
+            {
+                _lastReachedAnchorPos = ctx.PlayerPosition;
+                AdvanceToNextNode(node, ctx.PlayerPosition, ctx.NowSec);
+            }
             return BuildResult(DutyFlowMoveRequest.None, default, shouldAbort: false);
         }
 

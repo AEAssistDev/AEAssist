@@ -234,4 +234,26 @@ public sealed class DutyCycleAndWatchdogAndPrepTests
                 Directory.Delete(tempDir, recursive: true);
         }
     }
+
+    [Fact]
+    public void StartingAlreadyInsideAnUnmappedDutyFailsImmediatelyWithoutRunningPrep()
+    {
+        var catalog = new DutyFlowCatalog();
+        var cyclePort = new FakeCyclePort();
+        var prepPlanner = new PrepAndRecoveryPlanner(new FakePrepPort());
+        var flowEngine = new DutyFlowEngine(new NullFlowPort());
+        var orchestrator = new DutyCycleOrchestrator(catalog, cyclePort, prepPlanner, flowEngine);
+
+        orchestrator.Start(new DutyCyclePlan(), nowSec: 0f);
+        var ctx = new DutyCycleContext
+        {
+            PlayerLevel = 100,
+            IsDutyPanelOpen = true,
+            FlowContext = new DutyFlowContext { NowSec = 1f, TerritoryId = 1193u, InDuty = true, IsDutyStarted = true }
+        };
+
+        var step = orchestrator.Tick(in ctx);
+        Assert.Equal(DutyCycleState.Error, step.State);
+        Assert.Contains("Entered territory 1193", orchestrator.ErrorDetail);
+    }
 }

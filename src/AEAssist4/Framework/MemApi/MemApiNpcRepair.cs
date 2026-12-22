@@ -113,6 +113,12 @@ internal sealed unsafe class MemApiNpcRepair(
                 return false;
             }
 
+            if (TryGetReadyAddon("SelectString", out var textMenu))
+            {
+                textMenu->FireCallbackInt(CancelCallback);
+                return false;
+            }
+
             return !IsOccupied();
         }
         catch (InvalidOperationException)
@@ -180,5 +186,6 @@ internal sealed unsafe class MemApiNpcRepair(
     private bool IsOccupied() =>
         condition[ConditionFlag.OccupiedInQuestEvent]
         || condition[ConditionFlag.OccupiedInEvent]
+        || condition[ConditionFlag.Occupied33]
         || condition[ConditionFlag.Occupied39];
 }

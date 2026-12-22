@@ -1,6 +1,7 @@
 using AEAssist4.Framework.Di;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.UI;
 using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 
 namespace AEAssist4.Framework.MemApi;
@@ -24,7 +25,16 @@ internal sealed unsafe class MemApiReturn(IObjectTable objectTable) : IMemApiRet
             if (agent == null)
                 return false;
             if (NativeConfirmDialog.TryGet(agent->AddonId, out var dialog))
+            {
+                var yesNo = (AddonSelectYesno*)dialog;
+                if (yesNo->YesButton != null && !yesNo->YesButton->IsEnabled)
+                    return false;
                 return dialog->FireCallbackInt(NativeConfirmDialog.YesCallback);
+            }
+
+            var map = (AgentMap*)module->GetAgentByInternalId(AgentId.Map);
+            if (map != null && map->IsPlayerMoving)
+                return false;
 
             var actions = ActionManager.Instance();
             if (actions != null && actions->GetActionStatus(ActionType.GeneralAction, ReturnGeneralActionId) == 0)

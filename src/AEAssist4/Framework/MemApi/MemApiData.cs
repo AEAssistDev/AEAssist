@@ -200,11 +200,18 @@ internal sealed class MemApiData : IMemApiData
                 && item.ItemAction.TryGetValue(out var itemAction)
                 && itemAction.Data[0] == FoodStatusId)
             {
-                items.Add(new FoodItemInfo(item.RowId, item.Name.ToString(), item.LevelItem.RowId));
+                var name = item.Name.ToString();
+                if (name.Length == 0)
+                    continue;
+                items.Add(new FoodItemInfo(item.RowId, name, item.LevelItem.RowId));
             }
         }
 
-        items.Sort((left, right) => right.ItemLevel.CompareTo(left.ItemLevel));
+        items.Sort((left, right) =>
+        {
+            var cmp = right.ItemLevel.CompareTo(left.ItemLevel);
+            return cmp != 0 ? cmp : right.ItemId.CompareTo(left.ItemId);
+        });
         return items;
     }
 

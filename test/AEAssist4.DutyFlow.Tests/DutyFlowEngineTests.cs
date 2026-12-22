@@ -390,6 +390,27 @@ public sealed class DutyFlowEngineTests
         Assert.Equal(2, port.InteractedObjectIds.Count);
         port.OnYesNo = _ => DutyFlowPortResult.Succeeded;
         Tick(engine, At(5f, Door()));
+        Assert.Equal("door", engine.CurrentNodeId);
+        Tick(engine, At(5.5f, Door(closed: false)));
+        Assert.Equal("next", engine.CurrentNodeId);
+    }
+
+    [Fact]
+    public void AnNpcNodeAdvancesImmediatelyAfterYesNoConfirmation()
+    {
+        var port = new FakeDutyFlowPort { OnYesNo = _ => DutyFlowPortResult.Succeeded };
+        var npcNode = new DutyFlowNode
+        {
+            Id = "npc", Kind = DutyFlowNodeKind.Interactable, InteractableKind = DutyInteractableKind.Npc, DataId = 9u, RequiresYesNo = true,
+            Position = new DutyFlowVector3(1f, 1f, 0f), MaxInteractDistanceYalms = 4f, InteractTimeoutSec = 15f
+        };
+        var npc = new DutyFlowActor
+        {
+            GameObjectId = 90UL, DataId = 9u, Kind = DutyFlowActorKind.Npc, Position = new Vector3(1f, 1f, 0f), IsInteractable = true
+        };
+        var engine = Started(port, npcNode, NextNode);
+
+        Tick(engine, At(1f, npc));
         Assert.Equal("next", engine.CurrentNodeId);
     }
 

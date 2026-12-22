@@ -494,11 +494,9 @@ public sealed class DutyCycleOrchestrator
                     return BuildResult(default);
                 }
 
-                if (inDuty && flowCtx.TerritoryId != 0u && _catalog.TryGetByTerritory(flowCtx.TerritoryId, out var activeDoc))
+                if (inDuty)
                 {
-                    _selectedDocument = activeDoc;
-                    _selectedConditionId = activeDoc.ContentFinderConditionId;
-                    StartRunningDuty(activeDoc, in flowCtx);
+                    EnterRunningDuty(in flowCtx);
                     return BuildResult(default);
                 }
 
