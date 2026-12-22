@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Numerics;
 using AEAssist4.CombatRoutine.Contracts;
 using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
@@ -23,14 +24,29 @@ namespace AEAssist4.CombatRoutine;
 // 按职责拆分为四个 partial 文件：主文件（生命周期与每帧编排）、Telemetry（日志门控与心跳）、
 // Timeline（外部时间轴选择与派发门面）、Execution（请求冻结、实时校验与提交）。
 [Service]
-public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IDisposable
+public sealed partial class CombatRoutineService : ICombatRoutineService, ICombatRoutineHost, IActionExecutionHost, IManualActionExecutionHost, IFaceAwayControl, IDisposable
 {
     private const int SnapshotSchemaVersion = 7;
     private const long BossModCancelCastCooldownMs = 200;
     private const uint RaisePendingStatusId = 148;
     private const uint RaisePendingSpecialStatusId = 1140;
     private static readonly FrozenSet<uint> RaiseActionIds = CollectRaiseActionIds();
+    private readonly CombatActivityFeed _activity = new();
+    private readonly Action<CommittedActionNotice> _onActionCommitted;
+    private uint _cachedNoCastingNameStatusId;
+    private string? _cachedNoCastingStatusName;
+    private long? _lastWarnedKnockbackAtMs;
+    private readonly DsrSanctityKnockback _dsrSanctityKnockback = new();
+    private long? _lastWarnedRaidwideAtMs;
+    private long? _lastWarnedTankBusterAtMs;
+    private bool _lastTimelineHoldsBurst;
+    private bool _lastTimelineHoldsAoe;
+    private bool _lastTimelineHoldsInterrupt;
+    private int _previewActivityIndex;
     private readonly CombatScheduler _execution;
+    private TimelineFaceAwayController? _faceAway;
+    // 反射/未初始化实例（如契约握手测试）没有构造期注入；按需回退为无战斗能力的空实现。
+    private TimelineFaceAwayController FaceAwayController => _faceAway ??= new TimelineFaceAwayController(null);
     private readonly EnemyAoeRecorder? _aoeRecorder;
     private readonly DamageMarkerTracker? _damageMarkers;
     private readonly BossModRebornIpc _bossModReborn;
@@ -54,6 +70,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private readonly IMemApiClient _client;
     private readonly IMemApiDuty? _duty;
     private readonly IDutyState? _dutyState;
+    private readonly IPotionItemResolver _potions;
     private readonly Configuration _configuration;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly CombatFramePublisher _frames;
@@ -73,6 +90,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private TargetSelectionDiagnostics _targetSelectionDiagnostics;
     private LoadedRotation? _rotation;
     private CombatFrame? _activeTimelineFrame;
+    private TimelineInterpreter? _lastTimelineInterpreter;
+    private bool _inTimelineDispatch;
     private bool _updating;
     private bool _enabled;
     private bool _paused;
@@ -92,6 +111,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     private long _externalNoCastingUntilMs = long.MinValue;
     private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _burstScope;
     private bool _burstObservedInCombat;
+    private PartyPosition? _partyPositionOverride;
+    private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _partyPositionOverrideScope;
+    private (ulong RuntimeSessionId, uint TerritoryId, JobId? JobId)? _lastObservedPartyPositionScope;
+    private JobId? _lastObservedJobId;
+    private JobRole? _lastObservedJobRole;
     private uint? _noCastingStatusId;
     private bool _disposed;
     private const float MaxExternalNoCastingSeconds = 30f;
@@ -130,9 +154,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         IMemApiTarget? targets = null,
         IMemApiCombatEventCapture? eventCapture = null,
         IRotationUiService? rotationUi = null,
-        IMemApiWorldProjection? worldProjection = null)
+        IMemApiWorldProjection? worldProjection = null,
+        IToastGui? toastGui = null,
+        IMemApiCombat? combat = null)
     {
         _actions = actions;
+        _faceAway = new TimelineFaceAwayController(combat);
         _data = data;
         _targets = targets;
         _manualActions = manualActions;
@@ -143,12 +170,19 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _client = client;
         _duty = duty;
         _dutyState = dutyState;
+        _potions = new PotionItemResolver(configuration);
         if (_dutyState is not null)
             _dutyState.DutyWiped += OnDutyWiped;
         _configuration = configuration;
         _pluginInterface = pluginInterface;
         _bossModReborn = new(pluginInterface);
-        _ipcProvider = new(pluginInterface, () => IsAutorotationActive, TriggerExternalNoCasting, EndExternalNoCasting);
+        _ipcProvider = new(
+            pluginInterface,
+            () => IsAutorotationActive,
+            TriggerExternalNoCasting,
+            EndExternalNoCasting,
+            TriggerExternalFaceAway,
+            EndExternalFaceAway);
         _source = source;
         _nativeSource = source as MemApiCombatFrameSnapshotSource;
         _dutyActions = new(configuration, actions, data, _duty);
@@ -162,7 +196,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             timelineSnapshot,
             frameworkDispatcher,
             clock,
-            pathLayout);
+            pathLayout,
+            configuration,
+            targetSelector,
+            toastGui);
+        _onActionCommitted = OnActionCommitted;
         _execution = new(configuration.CombatRoutine, onlineData is null ? null : () => onlineData.AoeActions,
             frameworkActionDecision: new(configuration.CombatRoutine, actions, data, configuration.DutyActions, _duty),
             tankBusterActions: onlineData is null ? null : () => onlineData.TankDeathSentence, damageMarkers: _damageMarkers,
@@ -170,7 +208,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             timelineEvents: timelineSnapshot is null ? null : () => timelineSnapshot.Current?.Events,
             onLineOfSightBlocked: _observeLineOfSightBlocked,
             timelineContext: ReadTimelineMitigationContext,
-            isServerActionEffectAvailable: () => IsServerActionEffectAvailable);
+            isServerActionEffectAvailable: () => IsServerActionEffectAvailable,
+            onActionCommitted: _onActionCommitted)
+        {
+            ActionEffectTargetSource = _eventCapture as IActionEffectTargetSource
+        };
         _captureManualAction = press => CanCaptureManualActions && _execution.TryQueueManualAction(press);
         _runFrameHandler = RunFrameFromPublisher;
         _aoeRecorder = aoeRecorder;
@@ -178,7 +220,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _targetSelector = targetSelector;
         _targetOutlineController = targetOutlineController ?? new TargetOutlineController(targetOutline);
         _probe = probe;
-        _frames = new CombatFramePublisher(source, new TargetMemory(), rejections: _rejections);
+        _frames = new CombatFramePublisher(source, new TargetMemory(), rejections: _rejections, settings: configuration.CombatRoutine);
         _enabled = configuration.CombatRoutine.IsEnabled;
     }
 
@@ -222,6 +264,12 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     private bool BurstDisabledAt(long nowMs) =>
         !IsBurstEnabled || (_timelineCoordinator?.HoldsBurst == true) || nowMs < _burstSuppressedUntilMs;
+
+    private bool BurstHeldByTimelineOnlyAt(long nowMs) =>
+        IsBurstEnabled && ((_timelineCoordinator?.HoldsBurst == true) || nowMs < _burstSuppressedUntilMs);
+
+    private bool AoeDisabledAt() =>
+        !IsAoeEnabled || (_timelineCoordinator?.HoldsAoe == true);
 
     public bool IsAoeEnabled
     {
@@ -279,6 +327,106 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         }
     }
 
+    public PartyPosition PartyPosition
+        => ResolveEffectivePartyPosition(CurrentObservedJobId(), _lastObservedJobRole);
+
+    public PartyPosition? PartyPositionOverride
+    {
+        get => _partyPositionOverride;
+        set
+        {
+            var normalized = value is { } pos && Enum.IsDefined(pos) && pos != PartyPosition.None
+                ? pos
+                : (PartyPosition?)null;
+            if (_partyPositionOverride == normalized)
+                return;
+
+            var prevEffective = PartyPosition;
+            _partyPositionOverride = normalized;
+            _partyPositionOverrideScope = normalized.HasValue ? _lastObservedPartyPositionScope : null;
+            var nextEffective = PartyPosition;
+            var overrideText = normalized?.ToShortCode() ?? "none";
+            var effectiveText = nextEffective != PartyPosition.None ? nextEffective.ToShortCode() : "none";
+            CoreLogger.Info($"ACR state: partyPositionOverride={overrideText} effective={effectiveText}");
+            if (CombatLog.IsActive)
+            {
+                CombatLog.Info(
+                    CombatLogCategory.Acr,
+                    "acr.state.party_position",
+                    nameof(CombatRoutineService),
+                    null,
+                    CombatLog.Field("oldVal", prevEffective.ToShortCode()),
+                    CombatLog.Field("newVal", nextEffective.ToShortCode()),
+                    CombatLog.Field("isOverride", normalized.HasValue),
+                    CombatLog.Field("source", "override"));
+            }
+        }
+    }
+
+    public PartyPosition GetPreferredPartyPosition(JobId job)
+        => _configuration.CombatRoutine.TryGetPreferredPartyPosition(job, out var custom)
+            ? custom
+            : PartyPositionDefaults.For(job);
+
+    public bool HasCustomPreferredPartyPosition(JobId job)
+        => _configuration.CombatRoutine.TryGetPreferredPartyPosition(job, out _);
+
+    public void SetPreferredPartyPosition(JobId job, PartyPosition? position)
+    {
+        var map = _configuration.CombatRoutine.JobPartyPositions ??= new();
+        var prevEffective = PartyPosition;
+        var changed = false;
+        var normalized = position is { } pos && Enum.IsDefined(pos) && pos != PartyPosition.None
+            ? pos
+            : (PartyPosition?)null;
+
+        if (!normalized.HasValue)
+        {
+            changed = map.Remove(job);
+        }
+        else if (!map.TryGetValue(job, out var existing) || existing != normalized.Value)
+        {
+            map[job] = normalized.Value;
+            changed = true;
+        }
+
+        if (!changed)
+            return;
+
+        _configuration.Save(_pluginInterface);
+        var nextPref = GetPreferredPartyPosition(job);
+        CoreLogger.Info($"ACR state: preferredPartyPosition job={job} value={nextPref.ToShortCode()} custom={normalized.HasValue}");
+
+        if (CombatLog.IsActive && CurrentObservedJobId() == job && !_partyPositionOverride.HasValue)
+        {
+            CombatLog.Info(
+                CombatLogCategory.Acr,
+                "acr.state.party_position",
+                nameof(CombatRoutineService),
+                null,
+                CombatLog.Field("oldVal", prevEffective.ToShortCode()),
+                CombatLog.Field("newVal", PartyPosition.ToShortCode()),
+                CombatLog.Field("isOverride", false),
+                CombatLog.Field("source", "preference"));
+        }
+    }
+
+    private JobId? CurrentObservedJobId()
+        => _lastObservedJobId ?? _execution.LastFrame.Player.JobId ?? _client.CurrentJob;
+
+    private PartyPosition ResolveEffectivePartyPosition(JobId? jobId, JobRole? role)
+    {
+        if (_partyPositionOverride is { } overridden && overridden != PartyPosition.None)
+            return overridden;
+
+        if (jobId is { } job)
+            return _configuration.CombatRoutine.TryGetPreferredPartyPosition(job, out var custom)
+                ? custom
+                : PartyPositionDefaults.For(job, role);
+
+        return PartyPositionDefaults.For(null, role);
+    }
+
     private void SetEnabled(bool value)
     {
         if (_enabled == value)
@@ -294,6 +442,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ResetQueuedGcdTracking();
             _externalNoCastingUntilMs = long.MinValue;
             ClearDesiredPositional();
+            ClearActivityState();
+            FaceAwayController.Stop();
             _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
         }
         _configuration.CombatRoutine.IsEnabled = value;
@@ -344,6 +494,8 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 ResetQueuedGcdTracking();
                 _externalNoCastingUntilMs = long.MinValue;
                 ClearDesiredPositional();
+                ClearActivityState();
+                FaceAwayController.Stop();
                 _execution.Stop(_rotation?.Rotation, _execution.LastFrame);
             }
             else
@@ -385,6 +537,96 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     public BossModStatusSnapshot BossModStatus =>
         _bossModReborn.ReadStatusSnapshot(_configuration.CombatRoutine.BossModIntegrationEnabled, _source.MonotonicTimeMs);
+
+    public CombatActivitySnapshot ReadActivitySnapshot() => _activity.ReadSnapshot(_source.MonotonicTimeMs);
+
+    public void TriggerActivityPreview()
+    {
+        var nowMs = _source.MonotonicTimeMs;
+        switch (_previewActivityIndex % 3)
+        {
+            case 0:
+                _activity.Record(
+                    CombatActivitySource.Host,
+                    CombatActivityTone.Warning,
+                    CombatActivityKind.HostBmrSuppressActions,
+                    detail: null,
+                    nowMs,
+                    holdMs: CombatActivityFeed.DefaultHoldMs,
+                    countdownUntilMs: nowMs + 2_400);
+                break;
+            case 1:
+                _activity.Record(
+                    CombatActivitySource.Host,
+                    CombatActivityTone.Info,
+                    CombatActivityKind.HostTimelineHoldBurst,
+                    detail: null,
+                    nowMs,
+                    holdMs: CombatActivityFeed.DefaultHoldMs);
+                break;
+            default:
+                _activity.Record(
+                    CombatActivitySource.Acr,
+                    CombatActivityTone.Accent,
+                    CombatActivityKind.AcrMitigation,
+                    detail: null,
+                    nowMs,
+                    holdMs: CombatActivityFeed.DefaultHoldMs);
+                break;
+        }
+        _previewActivityIndex++;
+    }
+
+    private void OnActionCommitted(CommittedActionNotice notice)
+    {
+        var detail = notice.ActualActionId != 0
+            ? _data?.GetActionName(notice.ActualActionId)
+            : null;
+        if (string.IsNullOrWhiteSpace(detail))
+            detail = null;
+        _activity.Record(notice.Source, notice.Tone, notice.Kind, detail, notice.NowMs, countdownUntilMs: notice.CountdownUntilMs);
+    }
+
+    private string? ResolveNoCastingStatusName(uint statusId)
+    {
+        if (statusId == 0)
+            return null;
+        if (_cachedNoCastingNameStatusId == statusId)
+            return _cachedNoCastingStatusName;
+        _cachedNoCastingNameStatusId = statusId;
+        var name = _data?.GetStatusName(statusId);
+        _cachedNoCastingStatusName = string.IsNullOrWhiteSpace(name) ? null : name;
+        return _cachedNoCastingStatusName;
+    }
+
+    private void ClearActivityState()
+    {
+        _activity?.Clear();
+        _lastWarnedKnockbackAtMs = null;
+        _lastWarnedRaidwideAtMs = null;
+        _lastWarnedTankBusterAtMs = null;
+        _lastTimelineHoldsBurst = false;
+        _lastTimelineHoldsAoe = false;
+        _lastTimelineHoldsInterrupt = false;
+    }
+
+    private void ObserveWarningEdge(
+        long? impactAtMs,
+        ref long? lastWarnedAtMs,
+        CombatActivityKind kind,
+        CombatActivityTone tone,
+        long nowMs)
+    {
+        if (impactAtMs is not { } targetMs || targetMs <= nowMs)
+        {
+            lastWarnedAtMs = null;
+            return;
+        }
+        if (lastWarnedAtMs is { } previous && Math.Abs(targetMs - previous) <= 1_500L)
+            return;
+        lastWarnedAtMs = targetMs;
+        _activity.Record(CombatActivitySource.Host, tone, kind, detail: null, nowMs, countdownUntilMs: targetMs);
+    }
 
     internal MeleePositionalHint? PositionalHint { get; private set; }
     internal MeleePositionalGuides? PositionalGuides { get; private set; }
@@ -490,14 +732,36 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _burstScope = currentBurstScope;
         _burstObservedInCombat = inCombatNow;
 
+        if (_partyPositionOverride.HasValue)
+        {
+            if (_partyPositionOverrideScope is { } prevPosScope && prevPosScope != currentBurstScope)
+            {
+                _partyPositionOverride = null;
+                _partyPositionOverrideScope = null;
+                CoreLogger.Info($"ACR state: partyPositionOverride cleared on scope change (territory={publishedFrame.Header.TerritoryId}, job={publishedFrame.Player.JobId})");
+            }
+            else if (_partyPositionOverrideScope is null)
+            {
+                _partyPositionOverrideScope = currentBurstScope;
+            }
+        }
+        _lastObservedPartyPositionScope = currentBurstScope;
+        _lastObservedJobId = publishedFrame.Player.JobId;
+        _lastObservedJobRole = publishedFrame.Player.Role;
+
         var initialBurstDisabled = BurstDisabledAt(publishedFrame.Header.SampledAtMs);
-        var aoeDisabled = !IsAoeEnabled;
+        var aoeDisabled = AoeDisabledAt();
         var overriddenEncounter = ApplyDutyModeOverride(publishedFrame.Encounter, _configuration.CombatRoutine.EffectiveDutyMode);
+        var effectivePartyPosition = ResolveEffectivePartyPosition(publishedFrame.Player.JobId, publishedFrame.Player.Role);
+        var overriddenPlayer = publishedFrame.Player.PartyPosition == effectivePartyPosition
+            ? publishedFrame.Player
+            : publishedFrame.Player with { PartyPosition = effectivePartyPosition };
         var frame = publishedFrame.BurstDisabled == initialBurstDisabled
             && publishedFrame.AoeDisabled == aoeDisabled
             && overriddenEncounter == publishedFrame.Encounter
+            && overriddenPlayer == publishedFrame.Player
             ? publishedFrame
-            : publishedFrame with { BurstDisabled = initialBurstDisabled, AoeDisabled = aoeDisabled, Encounter = overriddenEncounter };
+            : publishedFrame with { BurstDisabled = initialBurstDisabled, AoeDisabled = aoeDisabled, Encounter = overriddenEncounter, Player = overriddenPlayer };
         ObserveCombatLogStartAndScope(in frame);
         EmitFrameEventsAndLoss(in frame);
         ObserveCountdownLog(in frame);
@@ -518,7 +782,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && selfEntity.IsTargetable != true;
         var executionEnabled = IsEnabled && !isDead && !betweenAreas && !occupied && !playerUntargetable;
         _damageMarkers?.Observe(frame, executionEnabled && !IsStopped && _onlineData?.HasDamageVfx == true
-            && (_configuration.CombatRoutine.AutoMitigation || _dutyActions.IsMitigationEnabled(frame)));
+            && (_configuration.CombatRoutine.IsAutoMitigationEffective(frame.Encounter.IsHighEndDuty) || _dutyActions.IsMitigationEnabled(frame)));
         BossModFrameHints bossMod = default;
         if (_configuration.CombatRoutine.BossModIntegrationEnabled && executionEnabled && !IsPaused && !IsStopped)
         {
@@ -546,6 +810,20 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             && (!bossMod.WorldHints.IsAvailable || effectiveMaxCastTimeMs != bossMod.WorldHints.MaxCastTimeMs)
             ? bossMod.WorldHints with { IsAvailable = true, MaxCastTimeMs = effectiveMaxCastTimeMs }
             : bossMod.WorldHints;
+        if (executionEnabled && !IsStopped
+            && effectiveWorldHints.ImminentSpecialMode == WorldSpecialMode.None
+            && HasHoldMovementStatus(in frame, noCastingRules))
+        {
+            // 状态驱动的移动保护：只禁 ACR 的突进/位移技能与排队位移，不锁玩家手动移动。
+            effectiveWorldHints = effectiveWorldHints with
+            {
+                IsAvailable = true,
+                ImminentSpecialMode = WorldSpecialMode.NoMovement,
+                IsDashSafe = false,
+                IsFixedDashSafe = false,
+                IsBackdashSafe = false
+            };
+        }
         if (frame.WorldHints != effectiveWorldHints)
             frame = frame with { WorldHints = effectiveWorldHints };
         var actionsSuppressed = _noCastingStatusId.HasValue || bossMod.SuppressActions || externalNoCasting;
@@ -592,8 +870,9 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             TankBusterPlayersMask = bossMod.TankBusterPlayersMask,
             SuppressTargetFacingActions = bossMod.SuppressTargetFacingActions
         };
+        var previousTargetId = frame.CurrentTarget.ObjectId;
         if (!isDead && !betweenAreas && !occupied && !playerUntargetable && !actionsSuppressed && _targetSelector is { } selector)
-            ApplyTargetSelection(selector, ref frame, state);
+            ApplyTargetSelection(selector, ref frame, state, previousTargetId);
         // 记录总闸六输入变化，区分无动作与被总闸拦截/抑制。
         var gateBits = (IsEnabled ? 1 : 0) | (isDead ? 2 : 0) | (betweenAreas ? 4 : 0) | (occupied ? 8 : 0) | (actionsSuppressed ? 16 : 0) | (playerUntargetable ? 32 : 0);
         if (_executionGate.ShouldLog(gateBits, frame.Header.SampledAtMs, 5_000, out var gateSuppressed))
@@ -619,20 +898,26 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             }
         }
         timeline.SetPaused(effectivePaused || IsStopped || !executionEnabled);
+        _lastTimelineInterpreter = timeline;
         if (_rotation is { } active && _timelineCoordinator is { } coordinator)
         {
             var timelineFrame = frame with { ExecutionHistory = _execution.TimelineHistory };
             _activeTimelineFrame = timelineFrame;
+            _inTimelineDispatch = true;
             try
             {
                 coordinator.Tick(in timelineFrame, active, timeline, dispatcher);
             }
             finally
             {
+                _inTimelineDispatch = false;
                 _activeTimelineFrame = null;
             }
+            if (timeline.PhaseTransitionedThisTick)
+                _execution.CancelPriorityRequestsBySource(InvocationKind.Timeline, frame.Header.SampledAtMs);
         }
         UpdateCombatLogTimelineAndPhase(in frame);
+        ObserveEncounterTelemetry(in frame);
 
         if (executionEnabled && !IsPaused && !IsStopped && state.KnockbackAtMs is null
             && ComputeTimelineKnockbackAtMs(in frame) is { } timelineKnockbackAtMs)
@@ -640,12 +925,115 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             state = state with { KnockbackAtMs = timelineKnockbackAtMs };
         }
 
+        var knockbackPhase = frame.Header.TerritoryId == DsrSanctityKnockback.TerritoryId
+            ? ReadTimelineMitigationContext().PhaseState
+            : default;
+        if (_dsrSanctityKnockback.Observe(in frame, knockbackPhase)
+            && state.KnockbackAtMs.HasValue)
+        {
+            var remaining = frame.GetDistantCastRemainingMs(
+                DsrSanctityKnockback.GrinnauxDataId, DsrSanctityKnockback.FaithUnmovingCastId, 4f);
+            state = state with { KnockbackAtMs = remaining is { } ms ? frame.Header.SampledAtMs + ms : null };
+        }
+
+        var activityNowMs = frame.Header.SampledAtMs;
+        var activeNoCasting = executionEnabled && !IsStopped && _noCastingStatusId.HasValue;
+        _activity.SetContinuous(
+            0,
+            activeNoCasting,
+            CombatActivitySource.Host,
+            CombatActivityTone.Warning,
+            CombatActivityKind.HostNoCastingHold,
+            activeNoCasting ? ResolveNoCastingStatusName(_noCastingStatusId!.Value) : null,
+            activityNowMs);
+        _activity.SetContinuous(
+            1,
+            executionEnabled && !IsStopped && bossMod.SuppressActions,
+            CombatActivitySource.Host,
+            CombatActivityTone.Warning,
+            CombatActivityKind.HostBmrSuppressActions,
+            detail: null,
+            activityNowMs);
+        _activity.SetContinuous(
+            2,
+            externalNoCasting,
+            CombatActivitySource.Host,
+            CombatActivityTone.Warning,
+            CombatActivityKind.HostExternalNoCasting,
+            detail: null,
+            activityNowMs,
+            countdownUntilMs: externalNoCasting ? _externalNoCastingUntilMs : null);
+        _activity.SetContinuous(
+            3,
+            executionEnabled && !IsStopped && bossMod.HoldCasts && !actionsSuppressed,
+            CombatActivitySource.Host,
+            CombatActivityTone.Warning,
+            CombatActivityKind.HostBmrHoldCasts,
+            detail: null,
+            activityNowMs);
+        _activity.SetContinuous(
+            4,
+            executionEnabled && !IsStopped && bossMod.SuppressTargetFacingActions && !actionsSuppressed,
+            CombatActivitySource.Host,
+            CombatActivityTone.Info,
+            CombatActivityKind.HostBmrSuppressFacing,
+            detail: null,
+            activityNowMs);
+        var dashUnsafe = executionEnabled && !IsStopped && bossMod.WorldHints.IsAvailable
+            && (bossMod.WorldHints.IsDashSafe == false
+                || bossMod.WorldHints.IsFixedDashSafe == false
+                || bossMod.WorldHints.IsBackdashSafe == false);
+        _activity.SetContinuous(
+            5,
+            dashUnsafe,
+            CombatActivitySource.Host,
+            CombatActivityTone.Warning,
+            CombatActivityKind.HostBmrDashUnsafe,
+            detail: null,
+            activityNowMs);
+
+        if (executionEnabled && !IsPaused && !IsStopped)
+        {
+            ObserveWarningEdge(state.KnockbackAtMs, ref _lastWarnedKnockbackAtMs, CombatActivityKind.HostBmrKnockbackWarn, CombatActivityTone.Warning, activityNowMs);
+            ObserveWarningEdge(state.RaidwideAtMs, ref _lastWarnedRaidwideAtMs, CombatActivityKind.HostBmrRaidwideWarn, CombatActivityTone.Info, activityNowMs);
+            ObserveWarningEdge(state.TankBusterAtMs, ref _lastWarnedTankBusterAtMs, CombatActivityKind.HostBmrTankBusterWarn, CombatActivityTone.Warning, activityNowMs);
+        }
+        else
+        {
+            _lastWarnedKnockbackAtMs = null;
+            _lastWarnedRaidwideAtMs = null;
+            _lastWarnedTankBusterAtMs = null;
+        }
+
+        if (_timelineCoordinator is { } activeCoord)
+        {
+            if (timeline.PhaseTransitionedThisTick)
+                _activity.Record(CombatActivitySource.Host, CombatActivityTone.Info, CombatActivityKind.HostTimelinePhase, activeCoord.CurrentPhaseState.PhaseId, activityNowMs);
+            var holdsBurstNow = activeCoord.HoldsBurst;
+            if (holdsBurstNow && !_lastTimelineHoldsBurst)
+                _activity.Record(CombatActivitySource.Host, CombatActivityTone.Info, CombatActivityKind.HostTimelineHoldBurst, detail: null, activityNowMs);
+            _lastTimelineHoldsBurst = holdsBurstNow;
+            var holdsAoeNow = activeCoord.HoldsAoe;
+            if (holdsAoeNow && !_lastTimelineHoldsAoe)
+                _activity.Record(CombatActivitySource.Host, CombatActivityTone.Info, CombatActivityKind.HostTimelineHoldAoe, detail: null, activityNowMs);
+            _lastTimelineHoldsAoe = holdsAoeNow;
+            var holdsInterruptNow = activeCoord.HoldsInterrupt;
+            if (holdsInterruptNow && !_lastTimelineHoldsInterrupt)
+                _activity.Record(CombatActivitySource.Host, CombatActivityTone.Info, CombatActivityKind.HostTimelineHoldInterrupt, detail: null, activityNowMs);
+            _lastTimelineHoldsInterrupt = holdsInterruptNow;
+        }
+
         var finalBurstDisabled = BurstDisabledAt(frame.Header.SampledAtMs);
-        if (finalBurstDisabled != frame.BurstDisabled)
-            frame = frame with { BurstDisabled = finalBurstDisabled };
-        if (_timelineCoordinator?.HoldsInterrupt == true)
-            state = state with { HoldInterrupt = true };
+        var finalAoeDisabled = AoeDisabledAt();
+        if (finalBurstDisabled != frame.BurstDisabled || finalAoeDisabled != frame.AoeDisabled)
+            frame = frame with { BurstDisabled = finalBurstDisabled, AoeDisabled = finalAoeDisabled };
+        var holdInterrupt = _timelineCoordinator?.HoldsInterrupt == true;
+        var burstHeldByTimelineOnly = BurstHeldByTimelineOnlyAt(frame.Header.SampledAtMs);
+        if (holdInterrupt || burstHeldByTimelineOnly)
+            state = state with { HoldInterrupt = holdInterrupt, BurstHeldByTimeline = burstHeldByTimelineOnly };
         _execution.ExecuteFrame(in frame, state, this, _rotation?.Rotation, executionEnabled, effectivePaused);
+        // 宿主动作「背对」在调度器提交动作之后写入朝向，避免同帧被自动面向覆盖；暂停/停手仍保持已有租约。
+        FaceAwayController.Tick(in frame, IsEnabled && _rotation is not null && !isDead && !betweenAreas && !IsStopped);
         if (!executionEnabled || effectivePaused || IsStopped)
             ResetQueuedGcdTracking();
         else
@@ -655,6 +1043,11 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             ? MeleePositionalAdvisor.Evaluate(in frame, _execution.LastGcdActionId, _rotation.Rotation.TryReadDesiredPositional())
             : MeleePositionalAdvisor.None;
         _ipcProvider?.PublishDesiredPositional(desiredPositional);
+        _bossModReborn.SyncPresetPositional(
+            desiredPositional,
+            executionEnabled && !effectivePaused && !IsStopped && _rotation is not null,
+            _configuration.CombatRoutine.BossModIntegrationEnabled && _configuration.CombatRoutine.BossModPresetPositionalBridge,
+            frame.Header.SampledAtMs);
         // 动作建议仍随循环暂停或停止而清空，辅助范围和判定点只依赖当前场景与各自的显示开关。
         if (_configuration.CombatRoutine.ShowMeleePositionalIndicator && !isDead && !betweenAreas && !occupied && !playerUntargetable)
         {
@@ -723,13 +1116,117 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
             var leadMs = (long)rule.EffectiveLeadMs;
             // RemainingMs 缺失或已落入结束前停手窗（含 0ms 结算临界帧）时立即停手。
             if (status.RemainingMs is not { } remainingMs || remainingMs <= leadMs)
+            {
+                // 条件规则：危险区形状已知且剩余时间可读时，只有会波及队友才停手。
+                if (status.RemainingMs is not null && rule.HasHazard && IsHazardSafe(in frame, rule))
+                    continue;
                 return new(status.StatusId, null);
+            }
 
             var allowedCastMs = remainingMs - leadMs;
             minMaxCastTimeMs = minMaxCastTimeMs is { } current ? Math.Min(current, allowedCastMs) : allowedCastMs;
         }
 
         return new(null, minMaxCastTimeMs);
+    }
+
+    internal static bool HasHoldMovementStatus(in CombatFrame frame, NoCastingStatusTable? rules)
+    {
+        if (rules is null)
+            return false;
+        var holdMovementStatusIds = rules.HoldMovementStatusIds;
+        foreach (ref readonly var status in frame.Statuses.Span)
+        {
+            if (status.TargetObjectId != frame.Player.ObjectId)
+                continue;
+            if (holdMovementStatusIds.Contains(status.StatusId))
+                return true;
+            if (rules.TryGetRule(status.StatusId, out var rule) && rule.HoldMovement)
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsMovementActionHeldByWorldHints(in CombatFrame frame, uint actionId)
+        => frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement
+            && MovementActionCatalog.TryGet(actionId, out _);
+
+    private static bool IsHazardSafe(in CombatFrame frame, NoCastingStatusRule rule)
+    {
+        if (frame.Player.PositionYalms is not { } origin || frame.Player.FacingRadians is not { } facing)
+            return false;
+
+        var targetFacing = TryResolveFacingTowardsTarget(in frame, origin, out var resolved) ? resolved : (float?)null;
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            if (member.ObjectId == frame.Player.ObjectId || member.IsDead == true || member.PositionYalms is not { } pos)
+                continue;
+            if (HazardHits(in rule, origin, facing, targetFacing, pos, member.HitboxRadiusYalms ?? 0f))
+                return false;
+        }
+
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (entity.ObjectId == frame.Player.ObjectId || entity.IsPlayerCharacter != true || entity.IsDead == true
+                || entity.PositionYalms is not { } pos)
+                continue;
+            if (HazardHits(in rule, origin, facing, targetFacing, pos, entity.HitboxRadiusYalms ?? 0f))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryResolveFacingTowardsTarget(in CombatFrame frame, Vector3 origin, out float facing)
+    {
+        facing = 0f;
+        if (frame.CurrentTarget.ObjectId is not { } targetId
+            || !FrameQuery.TryFindEntity(in frame, targetId, out var target)
+            || target.PositionYalms is not { } targetPos)
+            return false;
+        var dx = targetPos.X - origin.X;
+        var dz = targetPos.Z - origin.Z;
+        if (dx * dx + dz * dz <= 0.0001f)
+            return false;
+        facing = MathF.Atan2(dx, dz);
+        return true;
+    }
+
+    private static bool HazardHits(
+        in NoCastingStatusRule rule,
+        Vector3 origin,
+        float facing,
+        float? targetFacing,
+        Vector3 point,
+        float pointHitboxRadius)
+    {
+        if (!float.IsFinite(pointHitboxRadius) || pointHitboxRadius < 0f)
+            return true;
+        return rule.HazardKind switch
+        {
+            NoCastingHazardKind.SelfCircle =>
+                HazardShapeHits(new AoeCircle(origin, rule.HazardRange), point, pointHitboxRadius),
+            NoCastingHazardKind.FacingCone =>
+                HazardShapeHits(
+                    new AoeCone(origin, facing, rule.HazardRange, rule.HazardHalfAngleDegrees * (MathF.PI / 180f)),
+                    point,
+                    pointHitboxRadius)
+                || (targetFacing is { } tf && HazardShapeHits(
+                    new AoeCone(origin, tf, rule.HazardRange, rule.HazardHalfAngleDegrees * (MathF.PI / 180f)),
+                    point,
+                    pointHitboxRadius)),
+            _ => true
+        };
+    }
+
+    private static bool HazardShapeHits<TShape>(TShape shape, Vector3 point, float pointHitboxRadius)
+        where TShape : struct, IAoeShape
+    {
+        var distance = shape.Distance(point);
+        // 坐标非法/非有限时 Distance 为 NaN：判不了按命中处理，保守停手。
+        return !float.IsFinite(distance) || distance <= pointHitboxRadius;
     }
 
     private static long? MinNullable(long? first, long? second) => (first, second) switch
@@ -902,6 +1399,13 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                         _lastBossModCancelCastMs = nowMs;
                         _pendingHostCancelReason = reason;
                         _pendingHostCancelActionId = currentCast.ActionId;
+                        var cancelledName = _data?.GetActionName(currentCast.ActionId);
+                        _activity.Record(
+                            CombatActivitySource.Host,
+                            CombatActivityTone.Warning,
+                            CombatActivityKind.HostCastCancel,
+                            string.IsNullOrWhiteSpace(cancelledName) ? null : cancelledName,
+                            nowMs);
                         _execution.NotifyCastCancelled(reason, currentCast.ActionId, castTargetId, nowMs,
                             in frame, _rotation?.Rotation, deliver: true);
                     }
@@ -1001,7 +1505,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         return ids.ToFrozenSet();
     }
 
-    private void ApplyTargetSelection(ICombatFrameTargetSelector selector, ref CombatFrame frame, ExecutionHostState state)
+    private void ApplyTargetSelection(ICombatFrameTargetSelector selector, ref CombatFrame frame, ExecutionHostState state, ulong? previousTargetId)
     {
         try
         {
@@ -1034,6 +1538,15 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
                 Player = frame.Player with { CurrentTargetObjectId = confirmedTarget }
             };
             _source.OnProgrammaticTargetSelected(objectId);
+            if (objectId != 0 && objectId != previousTargetId && selector.LastSwitchTriggeredByDutyRule)
+            {
+                _activity.Record(
+                    CombatActivitySource.Host,
+                    CombatActivityTone.Info,
+                    CombatActivityKind.HostTargetSwitch,
+                    detail: selector.LastSwitchDutyRuleNameKey,
+                    frame.Header.SampledAtMs);
+            }
         }
         catch (Exception exception)
         {
@@ -1062,52 +1575,72 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         var maxLeadMs = BossModRebornIpc.KnockbackLeadMs + 1_000L;
         long? earliest = null;
 
-        if (phaseState.PhaseId is { } phaseId)
-        {
-            if (schedule.PhaseGraph is { } graph)
-            {
-                var phases = graph.Phases;
-                for (var p = 0; p < phases.Count; p++)
-                {
-                    if (!string.Equals(phases[p].Id, phaseId, StringComparison.Ordinal))
-                        continue;
-                    ConsiderKnockbackEvents(phases[p].Events, requirePhaseId: null, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
-                    break;
-                }
-            }
+        var phaseId = phaseState.PhaseId;
+        var hasGlobalCombatTime = frame.Encounter is { InCombat: true, CombatElapsedMs: { } };
+        var combatElapsedMs = hasGlobalCombatTime ? frame.Encounter.CombatElapsedMs!.Value : 0L;
 
-            ConsiderKnockbackEvents(schedule.Events, requirePhaseId: phaseId, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
+        if (phaseId is not null && schedule.PhaseGraph is { } graph)
+        {
+            var phases = graph.Phases;
+            for (var p = 0; p < phases.Count; p++)
+            {
+                if (!string.Equals(phases[p].Id, phaseId, StringComparison.Ordinal))
+                    continue;
+                ConsiderKnockbackEvents(phases[p].Events, phaseState.PhaseElapsedMs, now, maxLeadMs, ref earliest);
+                break;
+            }
         }
 
-        if (frame.Encounter is { InCombat: true, CombatElapsedMs: { } combatElapsedMs })
-            ConsiderKnockbackEvents(schedule.Events, requirePhaseId: null, combatElapsedMs, now, maxLeadMs, ref earliest, onlyGlobal: true);
+        if (phaseId is not null || hasGlobalCombatTime)
+        {
+            var events = schedule.Events;
+            for (var index = 0; index < events.Count; index++)
+            {
+                var ev = events[index];
+                if (ev.Kind != TimelineEncounterEventKind.Knockback)
+                    continue;
+
+                long elapsedMs;
+                if (ev.PhaseId is null)
+                {
+                    if (!hasGlobalCombatTime)
+                        continue;
+                    elapsedMs = combatElapsedMs;
+                }
+                else if (phaseId is not null && string.Equals(ev.PhaseId, phaseId, StringComparison.Ordinal))
+                {
+                    elapsedMs = phaseState.PhaseElapsedMs;
+                }
+                else
+                {
+                    continue;
+                }
+
+                var remaining = ev.ImpactAtMs - elapsedMs;
+                if (remaining <= 0 || remaining > maxLeadMs)
+                    continue;
+
+                var candidate = now + remaining;
+                if (earliest is null || candidate < earliest.Value)
+                    earliest = candidate;
+            }
+        }
 
         return earliest;
     }
 
     private static void ConsiderKnockbackEvents(
         IReadOnlyList<TimelineEncounterEvent> events,
-        string? requirePhaseId,
         long elapsedMs,
         long now,
         long maxLeadMs,
-        ref long? earliest,
-        bool onlyGlobal = false)
+        ref long? earliest)
     {
         for (var index = 0; index < events.Count; index++)
         {
             var ev = events[index];
             if (ev.Kind != TimelineEncounterEventKind.Knockback)
                 continue;
-            if (onlyGlobal)
-            {
-                if (ev.PhaseId is not null)
-                    continue;
-            }
-            else if (requirePhaseId is not null && !string.Equals(ev.PhaseId, requirePhaseId, StringComparison.Ordinal))
-            {
-                continue;
-            }
 
             var remaining = ev.ImpactAtMs - elapsedMs;
             if (remaining <= 0 || remaining > maxLeadMs)
@@ -1133,6 +1666,17 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
 
     private void EndExternalNoCasting() => _externalNoCastingUntilMs = long.MinValue;
 
+    private void TriggerExternalFaceAway(float durationSeconds)
+    {
+        if (!float.IsFinite(durationSeconds) || durationSeconds <= 0f || IsStopped)
+            return;
+        var ms = (long)MathF.Ceiling(
+            Math.Clamp(durationSeconds, 0f, FrameworkHostCommands.FaceAwayMaxDurationMs / 1000f) * 1000f);
+        ArmFaceAway(ms);
+    }
+
+    private void EndExternalFaceAway() => FaceAwayController.Stop();
+
     public void Dispose()
     {
         if (_disposed)
@@ -1140,6 +1684,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _disposed = true;
         PositionalHint = null;
         PositionalGuides = null;
+        FaceAwayController.Stop();
         EndActiveFight(CombatEndReason.Shutdown);
         if (_dutyState is not null)
             _dutyState.DutyWiped -= OnDutyWiped;
@@ -1154,6 +1699,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
     {
         if (ReferenceEquals(_rotation, rotation))
             return;
+        FaceAwayController.Stop();
 
         if (CombatLog.IsActive)
         {
@@ -1174,6 +1720,7 @@ public sealed partial class CombatRoutineService : ICombatRoutineService, IComba
         _hotbarPresses.Reset();
         ResetQueuedGcdTracking();
         ClearDesiredPositional();
+        ClearActivityState();
         _execution.MarkEntered(false);
         _rotation = rotation;
         if (rotation?.Rotation is PackageRotationProxy proxy)

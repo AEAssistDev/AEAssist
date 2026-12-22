@@ -138,6 +138,7 @@ internal static class DancerGcdRules
     private static ResolverResult ImprovisedFinishIdleRule(in DancerGcdContext ctx) =>
         !ctx.IsPull
         && ctx.Frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false }
+        && ctx.Frame.AutoMitigationEnabled
         && ctx.ImprovisationLeft > 0
         && (ctx.HasTarget || ctx.ImprovisationLeft <= ImprovisedFinishBeforeExpireMs)
         && PickImprovisedFinish(ctx.Frame) is { } improvisedFinish
@@ -158,6 +159,7 @@ internal static class DancerGcdRules
         && ctx.Level >= ClosedPositionLevel
         && !ctx.Gauge.IsDancing
         && !HasStatus(ctx.Frame, ClosedPositionStatus)
+        && !PendingEffectQuery.IsActionOnDebounce(ctx.Frame, ClosedPosition.Key, TransitionGraceMs)
         && (ctx.Frame.ExecutionWindow.CanSubmitOgcd || ctx.Frame.ExecutionWindow.CanSubmitIdleOgcd)
         && Ready(ctx.Frame, ClosedPosition)
         && BestPartner(ctx.Frame) is { } partnerId
@@ -184,7 +186,6 @@ internal static class DancerGcdRules
     private static ResolverResult PullStandardStepRule(in DancerGcdContext ctx) =>
         ctx.AutoPreDance
         && !ctx.Gauge.IsDancing
-        && !ctx.Frame.AoeDisabled
         && ctx.Level >= StandardStepLevel
         && Remaining(ctx.Frame, StandardFinishStatus) <= 15_000
         && ctx.Frame.ExecutionWindow.CanSubmitGcd
@@ -289,11 +290,12 @@ internal static class DancerGcdRules
                 : resolved == entry.CanonicalId);
     }
 
-    // 大舞后仅在后续确实有机会重新获得落幕舞时，才提前消耗旧预备。
+    // 大舞后仅在后续确实有机会重新获得落幕舞时，才提前消耗旧预备；若灵光 >= 80 且拂晓舞就绪，先打拂晓舞泄 50 灵光避免落幕舞产灵光溢出。
     private static ResolverResult PostTechnicalLastDance(in DancerGcdContext ctx)
     {
         var nextGcd = ctx.GcdRemainingMs;
         return ctx.LastDanceLeft > nextGcd && Remaining(ctx.Frame, TechnicalFinishStatus) > nextGcd
+            && !(ctx.Level >= DanceOfTheDawnLevel && ctx.DawnLeft > nextGcd && ctx.Gauge.Esprit >= 80)
             && TrySharedRecast(in ctx, nextGcd + ctx.WeaponskillGcdMs * 14 / 10, out var cooldown, out var resolved)
             && CanSpendLastDanceFirst(in ctx, resolved, cooldown)
             ? Hit(LastDance)
@@ -332,7 +334,7 @@ internal static class DancerGcdRules
     {
         matchedRuleId = null;
         var nextGcd = ctx.GcdRemainingMs;
-        if (ctx.Frame.Encounter.InCombat != true || ctx.Frame.AoeDisabled || ctx.LastDanceLeft > nextGcd
+        if (ctx.Frame.Encounter.InCombat != true || ctx.LastDanceLeft > nextGcd
             || !TrySharedRecast(in ctx, ctx.SharedDanceDeadlineMs, out var cooldown, out var resolved))
             return ResolverResult.NoDecision;
 
@@ -429,7 +431,7 @@ internal static class DancerGcdRules
 
     private static bool CanPlanFinishingMove(in DancerGcdContext ctx, long start)
     {
-        if (ctx.Frame.AoeDisabled || ctx.FinishingMoveLeft <= start)
+        if (ctx.FinishingMoveLeft <= start)
             return false;
 
         var mini = DancerMicroRollout.FromContext(in ctx, start);

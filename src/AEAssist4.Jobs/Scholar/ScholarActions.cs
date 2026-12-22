@@ -27,6 +27,7 @@ public static class ScholarActions
     public static readonly ActionCatalogEntry Excogitation = Ogcd("excogitation", 7434, Friendly);
     public static readonly ActionCatalogEntry ChainStratagem = Ogcd("chain-stratagem", 7436, Hostile) with { StartsBurst = true };
     public static readonly ActionCatalogEntry Aetherpact = Ogcd("aetherpact", 7437, Friendly);
+    public static readonly ActionCatalogEntry DissolveUnion = Ogcd("dissolve-union", ScholarJobFacts.DissolveUnionId, Self);
     public static readonly ActionCatalogEntry WhisperingDawn = Ogcd("whispering-dawn", 16537, Self, replace: true);
     public static readonly ActionCatalogEntry FeyIllumination = Ogcd("fey-illumination", 16538, Self, replace: true);
     public static readonly ActionCatalogEntry Recitation = Ogcd("recitation", 16542, Self);
@@ -35,7 +36,7 @@ public static class ScholarActions
     public static readonly ActionCatalogEntry Consolation = Ogcd("consolation", 16546, Self);
     public static readonly ActionCatalogEntry Protraction = Ogcd("protraction", 25867, Friendly);
     public static readonly ActionCatalogEntry Expedient = Ogcd("expedient", 25868, Self);
-    public static readonly ActionCatalogEntry BanefulImpaction = Ogcd("baneful-impaction", 37012, Hostile) with { IsOffensiveAoe = true };
+    public static readonly ActionCatalogEntry BanefulImpaction = Ogcd("baneful-impaction", 37012, Hostile) with { DealsAreaDamage = true };
     public static readonly ActionCatalogEntry Seraphism = Ogcd("seraphism", 37014, Self);
     public static readonly ActionCatalogEntry Surecast = Ogcd("surecast", 7559, Self);
     public static readonly ActionCatalogEntry Rescue = Ogcd("rescue", 7571, Friendly);
@@ -44,7 +45,7 @@ public static class ScholarActions
     public static readonly ActionCatalog Catalog = new([
         Filler, Dot, RuinII, ArtOfWar, Physick, Adloquium, Succor, SummonEos, Esuna,
         Aetherflow, EnergyDrain, Lustrate, SacredSoil, Indomitability, DeploymentTactics, EmergencyTactics,
-        Dissipation, Excogitation, ChainStratagem, Aetherpact, WhisperingDawn, FeyIllumination, Recitation,
+        Dissipation, Excogitation, ChainStratagem, Aetherpact, DissolveUnion, WhisperingDawn, FeyIllumination, Recitation,
         FeyBlessing, SummonSeraph, Consolation, Protraction, Expedient, BanefulImpaction, Seraphism,
         Surecast, Rescue, Potion
     ]);

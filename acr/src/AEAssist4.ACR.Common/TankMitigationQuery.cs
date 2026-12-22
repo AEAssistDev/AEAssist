@@ -12,6 +12,12 @@ public static class TankMitigationQuery
     private const uint DarkKnightUndeadRebirthStatus = 3255;
     private const uint GunbreakerSuperbolideStatus = 1836;
 
+    /// <summary>自动减伤中「无敌是否参与」的通用设置键。</summary>
+    public const string AutoInvulnSettingKey = "auto-invuln";
+
+    /// <summary>自动减伤默认允许自动使用无敌；强制 1 血机制由 <see cref="TankHpToOneTracker"/> 单独暂缓。</summary>
+    public const bool AutoInvulnDefault = true;
+
     /// <summary>默认坦克死刑前瞻窗口（毫秒）。</summary>
     public const long DefaultBossBusterLeadMs = 4_500;
 
@@ -21,13 +27,21 @@ public static class TankMitigationQuery
     /// <summary>默认近身雪仇范围半径（雅尔姆）。</summary>
     public const float ReprisalRadiusYalms = 5f;
 
+    /// <summary>读取自动减伤是否允许自动使用坦克无敌；设置缺失或类型不符时按默认开启处理。</summary>
+    public static bool AutoInvulnEnabled(ICallbackContext? context) =>
+        SettingQuery.ReadBoolOrDefault(context, AutoInvulnSettingKey, AutoInvulnDefault);
+
+    /// <summary>时间轴存在有效事实时，坦克无敌由时间轴脚本调度，自动减伤不再把它当作大减伤使用。</summary>
+    public static bool TimelineControlsInvulnerability(AcrTimelineView? timeline) =>
+        timeline?.HasFacts == true;
+
     /// <summary>判断状态是否持续覆盖到预计命中时刻之后。</summary>
     public static bool CoversImpact(StatusSnapshot? status, long untilImpactMs) =>
         status is { } active && (active.RemainingMs is null || active.RemainingMs > untilImpactMs);
 
     /// <summary>检查目标身上是否存在指定状态并覆盖到预计命中时刻之后。</summary>
     public static bool HasStatusCoveringImpact(ICombatFrame frame, ulong targetObjectId, uint statusId, long untilImpactMs) =>
-        targetObjectId != 0 && CoversImpact(FrameQuery.Status(frame, targetObjectId, statusId), untilImpactMs);
+        targetObjectId != 0 && StatusQuery.HasActiveStatus(frame, targetObjectId, statusId, untilImpactMs);
 
     /// <summary>检查目标身上是否存在任意一个指定状态并覆盖到预计命中时刻之后。</summary>
     public static bool HasAnyStatusCoveringImpact(
@@ -41,7 +55,7 @@ public static class TankMitigationQuery
 
         for (var i = 0; i < statusIds.Length; i++)
         {
-            if (CoversImpact(FrameQuery.Status(frame, targetObjectId, statusIds[i]), untilImpactMs))
+            if (StatusQuery.HasActiveStatus(frame, targetObjectId, statusIds[i], untilImpactMs))
                 return true;
         }
 

@@ -598,7 +598,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
     {
         if (Ready(frame, FinishingMove, forecast: forecast))
             return FinishingMove;
-        return !frame.AoeDisabled && FrameQuery.Action(frame, StandardStep.Key)?.ResolvedId == FinishingMoveId
+        return FrameQuery.Action(frame, StandardStep.Key)?.ResolvedId == FinishingMoveId
             && Ready(frame, StandardStep, forecast: forecast)
             ? StandardStep
             : null;
@@ -822,8 +822,7 @@ internal sealed class DancerPolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;
 
     internal static bool HasActivePartyTechnicalFinish(ICombatFrame frame, long minRemainingMs = 2_000) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, TechnicalFinishStatus) is { } status
-        && (status.RemainingMs is null || status.RemainingMs > minRemainingMs);
+        StatusQuery.HasActiveStatus(frame, frame.Player.ObjectId, TechnicalFinishStatus, minRemainingMs);
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
         FrameQuery.HasOwnedPlayerStatus(in frame, statusId);

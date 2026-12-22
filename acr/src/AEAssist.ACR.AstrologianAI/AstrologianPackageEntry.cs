@@ -28,10 +28,12 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
         var debugPanel = new AstrologianDebugPanel(monitor);
         var motion = new MotionStateTracker();
         var motionObserved = false;
+        var targeting = new AstrologianTargeting(policy, () => motionObserved ? motion : null);
         return Rotation.Create()
             .ActionCatalog(AstrologianActions.Catalog)
             .Ui(AstrologianSettings.Ui)
             .StandalonePanels(debugPanel)
+            .AoeTargeting(targeting.Select)
             .Command("mit.party.collective_unconscious", AstrologianCommands.MitPartyCollectiveUnconscious, AstrologianCommands.SpecCollectiveUnconscious)
             .Command("mit.party.neutral_sect", AstrologianCommands.MitPartyNeutralSect, AstrologianCommands.SpecNeutralSect)
             .Command("mit.party.macrocosmos", AstrologianCommands.MitPartyMacrocosmos, AstrologianCommands.SpecMacrocosmos)
@@ -55,6 +57,12 @@ public sealed class AstrologianPackageEntry : IRoutinePackage, ICombatRoutinePac
                 monitor.Observe(frame, SampleMetrics);
                 motion.Observe(frame, TargetQuery.TryAttackTarget(frame, out _, out _));
                 motionObserved = true;
+            })
+            .Resolver(ResolverLane.Pull, "astrologian-pull", (frame, context) =>
+            {
+                var result = policy.Pull(frame, context, out var ruleId);
+                monitor.Record(frame.Header.SampledAtMs, ResolverLane.Pull, ruleId ?? "ast-pull", in result);
+                return result;
             })
             .Resolver(ResolverLane.Always, "astrologian-countdown", policy.Countdown)
             .Resolver(ResolverLane.Gcd, "astrologian-gcd", (frame, context) =>

@@ -19,23 +19,26 @@
 - **拉怪与小怪减伤（`TankDungeonEnmity` + `TankMitigationPlanner`）**：`auto-pull` 由 `TankDungeonEnmity` 驱动，在迷宫非 Boss/训练假人/禁打阶段用超压斧/秘银暴风拉近怪、飞斧拉远怪、挑衅补漏怪（倒计时暂停）。开启「自动减伤」后，4 人本非 Boss 战停稳（连续静止 `>= 1000ms`）且 5 码内 ≥ 4 只血量 ≥ 40% 小怪时，按「复仇/戮罪 → 铁壁 → 亲疏自行 → 战栗 → 雪仇」互斥轮转（含无敌与 1500ms 延迟锁）；附近小怪不足时半血仍保留铁壁；进 Boss 战退回 Boss 逻辑。
 - **打断、残血留爆发与防误突进**：默认开启 `auto-interrupt`（`InterruptQuery`）在 oGCD 窗口自动「插言」并暴露 `util.interrupt`；默认开启 `dungeon-save-burst`（`DungeonTrashQuery.IsDyingPack()`）在 4 人本残血收尾保留「原初的解放 / 狂暴」及非临期溢出「战嚎」「猛攻」（Boss、训练假人与高难正常放行）；私有开关 `hold-onslaught-moving`（默认开启）在移动时暂缓自动「猛攻」与非临期「蛮荒崩裂」，并接入宿主 `frame.WorldHints` 位移安全门控（`IsDashSafe != false` 且 `ImminentSpecialMode != WorldSpecialMode.NoMovement`）。
 - **自动减伤与守护**：**自动盾姿（守护）由宿主统一管理**。开启「自动减伤」后，`WarriorDefense` 接入 `TankMitigationQuery` / `TankMitigationPlanner`：常规自保覆盖死斗/泰然/血气·直觉/战栗/铁壁/复仇·戮罪，且对「亲疏自行」（`ArmsLengthStatus` 及 1500ms 内施放）保持互斥；普通本死刑默认在 `<= 2.4s` 窗单交血气/直觉（短减不可用时兜底长减），高难本、高危/多段死刑或血量 ≤ 75% 才提前开长减（`IsPreparation`，含 1500ms 落地防抖）并在 `<= 2.4s` 补血气/直觉，危急兜底死斗；常规兜底在 Boss 死刑读条期暂留血气与长减（HP ≤ 40% 仍救急）。AoE 优先雪仇再叠摆脱，存在生效自身减伤或 Boss 定向死刑即将来袭时跳过摆脱防误解除。≥ 76 级在队友死刑点名或自身安全后对 ≤ 50% 队友自动「原初的勇猛」。
+- **强制 1 血保护（`auto-invuln` + `TankHpToOneTracker`）**：自身 HP 恰为 1 或已知强制 1 血技能（佐迪亚克「悲痛」等）命中后，暂缓 `Personal` 的自动无敌（死斗），其余个人自保仍可使用，血量回到 12% 以上解除；`auto-invuln` 默认开启，所有预设不强制关闭；死刑无减伤兜底仍可自动交无敌。
 - **标准命令（附 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.shake_it_off`、`mit.self.rampart`、`mit.self.vengeance`、`mit.self.bloodwhetting`、`mit.self.thrill`、`mit.self.holmgang`、`mit.ally.nascent_flash`、`util.anti_kb`、`util.interrupt`。
 - **面板控件与预设（`WarriorSettings`）**：公开开关 `auto-pull`（关）、`countdown-pull`（关，倒计时 ≤ 500ms 对 Boss/训练假人飞斧）、`potion`（关，经 `BurstPotionGuard` 统一门控 `>= 800ms` 织入窗、`Medicated` 49 与 2s 防重交及 `> 15s` 终战/停手保护）、`auto-interrupt`（开）、`dungeon-save-burst`（开）；私有开关 `hold-onslaught-moving`（开）；双预设 `preset.high_end`（`auto-pull=false, dungeon-save-burst=false, auto-interrupt=true, hold-onslaught-moving=true`）与 `preset.dungeon`（`auto-pull=true, dungeon-save-burst=true, auto-interrupt=true, potion=false`）；热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`）。
 
-## 多轴基准快照（`eval-acr --job war --seeds 1,2,3`）
+## 多轴基准快照（Release x64，`eval-acr --job war --seeds 1,2,3` + `stress` + `audit-acr --grid`）
 
-| 指标 | 当前基线 |
-|---|---:|
-| Mean rPPS | `372.74` |
-| Mean Contribution | `165629.3` |
-| Support Window Share | `27.24%` |
-| `IcInSuppPct` | `60.83%` |
-| `OnslaughtInSuppPct` | `65.37%` |
-| `RendWrathInSuppPct` | `49.44%` |
-| `SurgeUptimePct` | `99.61%` |
-| Failed Actions | `0` |
+- **7.58 安全加固与爆发能力技调度迭代**：
+  - **P0 位移安全硬门控**：将 `IsRendDashUnsafe`（`WorldHints.IsDashSafe == false || ImminentSpecialMode == NoMovement`）从移动偏好拆出并下沉至 `RendReady`，彻底堵住临期与终战倾泻分支绕过危险位移门控的隐患。
+  - **停手防空开与能力技排序**：为 `OgcdInnerRelease` 补齐 `!DowntimeSoon` 保护；开启 `AllowNullBossInHighEndDuty: true`；支持在 `Maim` 后或解放前 1 GCD 预喝爆发药；将 30s `Upheaval / Orogeny`（420p）置于 `OgcdOnslaughtCap`（150p）之前并补齐猛攻 `800ms` 动画锁织入余量检查；停手前对临近溢出的战嚎（`<= 20s`）提前释放防充能停转（`InfuriateOvercapMs` 由 `9,183.33ms` 降至 `2,400.00ms`，降幅 `-73.9%`）。
 
-- **Phase 4 栈上微前瞻与 Route A 接缝（`WarriorMiniState` 60 B + `WarriorMicroRollout` + `WarriorResidualOverride` 34/34 特征）**：新增战姿/远距命中边界区分以改善双目标近战范围覆写与猛攻防溢出，优先在团辅内对齐蛮荒崩裂与尽毁并打断战嚎满层死锁，新增 `<= 6*GcdMs` 终战倾泻与飞斧拉远兜底（完整保留坦克减伤/死斗/仇恨防线，`0.00 B/frame`）。`eval-acr` 6 场景均值 **`372.74 -> 373.23 rPPS`**（`OnslaughtOvercapMs` `53,883.33ms -> 24,383.33ms`）、`--suite stress` **`369.07 -> 369.46 rPPS`**（`RendWrathInSuppPct` `46.43% -> 51.78%`）、`audit-acr --grid --grid-suite all` **`23/23 PASS`**。
+| 指标 | 优化前基线 | 当前实测（Release x64） | 变化 |
+|---|---:|---:|---:|
+| `eval-acr` 默认 6 场景均值 `rPPS` | `388.19` | `388.49` | `+0.30` (`+0.08%`) |
+| `eval-acr` 默认 6 场景均值 `Contrib` | `172534.6` | `172752.7` | `+218.1` (`+0.13%`) |
+| `InfuriateOvercapMs` / `OnslaughtInSuppPct` | `9183.33ms` / `65.51%` | `2400.00ms` / `71.85%` | `-6783.33ms` / `+6.34pp` |
+| `RendWrathInSuppPct` / `SurgeUptimePct` | `49.90%` / `99.52%` | `50.73%` / `99.67%` | `+0.83pp` / `+0.15pp` |
+| `eval-acr --suite stress` 4 场景均值 `rPPS` | `384.26` | `384.26` | `0.00` (`0.00%`) |
+| `audit-acr` (`free-390`, 150s, potion) `rPPS` / Gap | `434.29` (`-5.42%`) | `434.45` (`-5.47%`) | `+0.16` |
+| `audit-acr --grid` 20 格五维证伪 | `20/20 PASS` | `20/20 PASS` | `0 failed` |
+| `WarriorCombatRunTests` + `WarriorStrategyBenchmarkTests` | — | `128 + 4 PASS` | `0 failed` |
 
 ## 验证
 

@@ -235,7 +235,10 @@ public sealed class RedMageCombatRunTests
 
         var gcds = attempts.Where(x => x.ActionKind == ActionKind.Gcd).Select(x => x.ActualId).ToArray();
         Assert.NotEmpty(gcds);
-        Assert.Contains(gcds, id => id is JoltIIIId or VeraeroIIIId or VerthunderIIIId);
+        Assert.Contains(gcds, id => id is VerflareId or VerholyId);
+        Assert.Contains(gcds, id => id == ScorchId);
+        Assert.Contains(gcds, id => id == ResolutionId);
+        Assert.DoesNotContain(gcds, id => id is ScatterId or ImpactId or VerthunderIIId or EnchantedMoulinetId || id == RedMageActions.VeraeroII.CanonicalId);
     }
 
     [Fact]
@@ -515,6 +518,10 @@ public sealed class RedMageCombatRunTests
         Assert.Contains("manaStacks", gaugeFields);
         Assert.NotNull(frozen.Ui);
         Assert.NotEmpty(frozen.Ui.Changelog);
+        Assert.Equal(
+            ["mit.party.addle", "mit.party.magick_barrier", "util.anti_kb"],
+            frozen.Ui.Hotkeys.Select(h => h.Key).ToArray());
+        Assert.Single(frozen.Ui.Panes, p => p.Kind == OverlayPaneKind.Hotkeys);
         Assert.Contains(frozen.StandalonePanels, p => p is PriorityDebugPanelBase);
 
         var frame = BuildCommandFrame(frozen.ActionCatalog);
@@ -837,6 +844,73 @@ public sealed class RedMageCombatRunTests
         frozen.Update?.Invoke(stationaryMeleeFrame, lifecycleCtx);
         var stationaryOgcd = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](stationaryMeleeFrame, resolverCtx);
         AssertNotAction(stationaryOgcd, "swiftcast");
+    }
+
+    [Fact]
+    public void BuffTailPrioritizesPrefulgenceOverFleche()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, moving: false, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: new StatusSnapshot[]
+            {
+                new(1, EmboldenSelfStatus, 1, 1_800, 1),
+                new(1, PrefulgenceReadyStatus, 1, 12_000, 1),
+            },
+            actionOverride: s => s.ActionKey.Value is "fleche" or "prefulgence"
+                ? s
+                : s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("prefulgence", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SwiftcastUpgradesJoltAt35sEmboldenCooldown()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gcdKeys = frozen.ActionCatalog.Entries
+            .Where(e => e.Kind == ActionKind.Gcd)
+            .Select(e => e.Key.Value)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, new RedMageGauge(20, 20, 0),
+            inCombat: true, moving: false, canSubmitGcd: false, canSubmitOgcd: true,
+            actionOverride: s =>
+            {
+                if (gcdKeys.Contains(s.ActionKey.Value))
+                    return s with { CastTimeMs = s.ActionKey.Value == "jolt-iii" ? 2_000 : 0 };
+                if (s.ActionKey.Value == "swiftcast")
+                    return s;
+                if (s.ActionKey.Value == "embolden")
+                    return s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 35_000 };
+                return s with { IsOffCooldown = false, IsUsable = false, CooldownRemainingMs = 30_000 };
+            });
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:redmage-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("swiftcast", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void FightEndLiquidatesLeftoverManaWithEnchantedRepriseWhenMeleeUnreachable()
+    {
+        var timeline = new TimelineSchedule(7_000, [], [], [], []);
+        var attempts = Run(100, enemyCount: 1, duration: 7_000, timeline: timeline, prepare: world =>
+        {
+            world.SetGauge(new(JobGaugeKind.RedMage, 1, null) { RedMage = new(30, 30, 0) });
+        });
+
+        var firstGcd = attempts.First(x => x.ActionKind == ActionKind.Gcd);
+        Assert.Equal(RedMageActions.EnchantedReprise.CanonicalId, firstGcd.ActualId);
     }
 
     [Fact]
@@ -1256,7 +1330,7 @@ public sealed class RedMageCombatRunTests
         bool dutyTargeting = false,
         Action<SimulatedCombatWorld>? prepare = null,
         Action<SimulatedCombatWorld>? inspect = null, float distance = 2.5f, bool expectCompletedOpener = false,
-        Action<IRotationUiSession>? configure = null, int frameMs = FrameMs)
+        Action<IRotationUiSession>? configure = null, int frameMs = FrameMs, TimelineSchedule? timeline = null)
     {
         var redMagePack = JobCatalog.For(JobId.RedMage)!;
         var world = new SimulatedCombatWorld();
@@ -1313,6 +1387,15 @@ public sealed class RedMageCombatRunTests
         {
             SimulatorEnvironment.Apply(overrides, world);
             overrides.AddSingleton<ICombatHotkeyInput>(new HeadlessHotkeyInput());
+            if (timeline is not null)
+            {
+                for (var i = overrides.Count - 1; i >= 0; i--)
+                {
+                    if (overrides[i].ServiceType == typeof(ICombatTimeline))
+                        overrides.RemoveAt(i);
+                }
+                overrides.AddSingleton<ICombatTimeline>(new StaticCombatTimeline(timeline));
+            }
         });
 
         try
@@ -1343,6 +1426,8 @@ public sealed class RedMageCombatRunTests
             for (var elapsed = 0; elapsed < duration; elapsed += frameMs)
             {
                 world.Advance(frameMs);
+                if (timeline is not null && world.Encounter.InCombat == true)
+                    world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
                 if (countdownMs is { } countdown && elapsed < countdown && elapsed + frameMs >= countdown)
                     world.SetEncounter(world.Encounter with { InCombat = true, CombatElapsedMs = 0, CountdownRemainingMs = null });
 
@@ -1469,5 +1554,11 @@ public sealed class RedMageCombatRunTests
         private static readonly HashSet<int> NoKeys = [];
         public HostInputState Capture(bool isPaused, bool inCombat) =>
             new(true, false, isPaused, inCombat, NoKeys, false, false, false);
+    }
+
+    private sealed class StaticCombatTimeline(TimelineSchedule? current) : ICombatTimeline
+    {
+        public TimelineSchedule? Current => current;
+        public TimelinePhaseState PhaseState => default;
     }
 }

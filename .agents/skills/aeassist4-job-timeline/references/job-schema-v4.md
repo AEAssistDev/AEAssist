@@ -9,7 +9,8 @@ In schema v4, a `.job.json` document is a minimal manifest that binds an `acrId`
 | `schemaVersion` | Yes | Must be `4` |
 | `kind` | Recommended | `"job"` |
 | `id` | Recommended | Document identifier (e.g. `"ai.bard-uwu"`) |
-| `title` | Optional | Display title |
+| `title` | Optional | Display title (canonical fallback) |
+| `titleI18n` | Optional | Localized title map `{ "zh-CN": "...", "en": "..." }` (non-empty string keys/values) |
 | `territoryId` | Optional | Duty territory ID (`uint`) used for repository layout & fallback pairing |
 | `acrId` | Yes | Target rotation ID (e.g. `"ai.bard"`, `"ai.mch"`, `"ai.pct"`, `"ai.war"`, `"ai.whm"`) |
 | `encounterId` | Recommended | Paired `.encounter.json` ID |
@@ -29,9 +30,13 @@ In schema v4, a `.job.json` document is a minimal manifest that binds an `acrId`
   "acrId": "ai.bard",
   "id": "ai.bard-uwu",
   "title": "Bard 究极神兵绝境战",
+  "titleI18n": {
+    "zh-CN": "究极神兵绝境战 · 吟游诗人 (ai.bard)",
+    "en": "The Weapon's Refrain (Ultimate) · Bard (ai.bard)"
+  },
   "territoryId": 777,
   "encounterId": "uwu",
-  "encounterHash": "f1b00b5d159c3f2b",
+  "encounterHash": "8b3e3fb3fcc1aa86",
   "scripts": [
     "scripts/P01_P1.cs",
     "scripts/P02_P2.cs"
@@ -55,13 +60,22 @@ public class P01_P1Script : ITimelineJobScript
         plan.Phases("p1");
         plan.AllowBurstWindow("p1", 5_000, 25_000);
         plan.OnMechanic("p1", 11074, occurrence: 1, TimelineAnchor.Impact, leadMs: 3000, windowMs: 2000)
-            .Note("寒风之歌 (Raidwide/Lethal)")
+            .Note("寒风之歌 (Raidwide/Lethal)", "P1 Mistral Song (Magical Raidwide / Lethal) - Troubadour")
             .UseCommand("mit.party.troubadour");
     }
 }
 ```
 
-At load/validation time, `TimelineScriptCompiler` compiles the scripts into a collectible `AssemblyLoadContext`, and `TimelineScriptPlanExtractor` deterministically extracts a `TimelineCompiledJobPlan` (`DeclaredPhases`, `Flags`, `Ints`, `PhaseBurstWindows`, `Watches`, `StaticMetadata`).
+At load/validation time, `TimelineScriptCompiler` compiles the scripts into a collectible `AssemblyLoadContext`, and `TimelineScriptPlanExtractor` deterministically extracts a `TimelineCompiledJobPlan` (`DeclaredPhases`, `Flags`, `Ints`, `Options`, `PhaseBurstWindows`, `Watches`, `StaticMetadata`). Both `ITimelineWatchBuilder` and `ITimelineEncounterSensorBuilder` support single-string `.Note(text)` as well as bilingual `.Note(zhCn, en)` (which populates `NoteI18n` for multi-language Studio/HTML display without affecting runtime behavior).
+
+### `ITimelineJobPlan` & `ITimelineJobContext` Additions (Schema v4 / `shape-v4`)
+
+- **Options**: `plan.DeclareOption(key, label, defaultValue, params allowedValues)` / `DeclareOption(key, label, description, defaultValue, allowedValues)` (up to 32 options, 16 values each; validated by `TLPL015`, read via `ctx.GetOption(key)` / `ctx.GetOptionEquals(key, value)` validated by `TLPL016`).
+- **Pre-pull & Status Removal Watches**: `plan.OnCountdown(remainingMs, windowMs = 500)`, `plan.OnPullInit()`, `plan.OnStatusRemoved(statusId, scope = Player)` / `plan.OnStatusRemoved(phaseId, statusId, scope = Player)` (validated by `TLPL013`).
+- **Command Retry**: `.UseCommand(...).RetryUntilWindowEnd()` retries throttled dispatches if initially rejected (e.g. cooldown about to finish) until accepted or the watch window ends (at most once).
+- **Framework Mutations & Host Commands**: `"burst.on"` / `"burst.off"`, `"interrupt.on"` / `"interrupt.off"`, `"aoe.on"` / `"aoe.off"`, and `"host.sprint"` are built-in to the L3/L4/runtime whitelist.
+- **TargetSelector & Native Notify (`ITimelineJobContext`)**: `SuspendAutoTarget(phaseBound = true)`, `ResumeAutoTarget()`, `SetTargetSelectorPriority(TimelineTargetPriority, phaseBound = true)`, `RequestTarget(entityObjectId, ttlMs = 1500)`, and `Notify(message, TimelineNotifyKind.Toast | Warning)`.
+- **Frame Query Helpers (`TimelineFrameQuery`)**: `GetPlayerStatusRemainingMs(statusId)`, `GetEntityStatusRemainingMs(objectId, statusId)`, `TryFindEnemyByDataId(dataId, out EntitySnapshot)`, and `GetEnemyHpPercent(objectId)` (in addition to `HasPlayerStatus`, `HasPartyStatus`, `HasBossStatus`, `HasTargetableEnemy`, `IsPartyPosition`, `IsPartyPositionIn`, `CountInjuredParty`).
 
 ## `JobPlanProjection` Schema (`parse-job` Output)
 
@@ -72,8 +86,9 @@ At load/validation time, `TimelineScriptCompiler` compiles the scripts into a co
 - `projection.scripts[]`: `{ relativePath, scriptClassName, declaredPhases[] }`
 - `projection.flags[]`: `{ name, defaultValue, sourceSpan }`
 - `projection.ints[]`: `{ name, defaultValue, sourceSpan }`
+- `projection.options[]`: `{ key, label, defaultValue, allowedValues[], sourceSpan, description? }`
 - `projection.burstWindows[]`: `{ phaseId, startMs, endMs, nominalStartMs, nominalEndMs, mode, sourceSpan }`
-- `projection.mechanicWatches[]`: `{ index, phaseId, eventId, eventName, actionId, kind, damageType, severity, skippable, anchor, leadMs, eventOffsetMs, eventImpactMs, triggerOffsetMs, windowMs, nominalPlotMs, note, actionKind, isConditional, directCommand, directCommandArgs, confirmActionKey, confirmTimeoutMs, confirmPhaseBound, mutationKey, hotkeyKey, holdBurstMaxDurationMs, holdBurstPhaseBound, handlerMethodName, extractedCommands, extractedMutations, extractedHotkeys, cooldownMs, displayName, sourceSpan, handlerMethodSpan }`
-- `projection.reactiveWatches[]`: `{ index, kind, phaseId, offsetMs, windowMs, triggerSummary, note, actionKind, isConditional, directCommand, handlerMethodName, extractedCommands, extractedMutations, extractedHotkeys, cooldownMs, sourceSpan, handlerMethodSpan }`
+- `projection.mechanicWatches[]`: `{ index, phaseId, eventId, eventName, actionId, kind, damageType, severity, skippable, anchor, leadMs, eventOffsetMs, eventImpactMs, triggerOffsetMs, windowMs, nominalPlotMs, note, actionKind, isConditional, directCommand, directCommandArgs, confirmActionKey, confirmTimeoutMs, confirmPhaseBound, mutationKey, hotkeyKey, holdBurstMaxDurationMs, holdBurstPhaseBound, handlerMethodName, extractedCommands, extractedMutations, extractedHotkeys, cooldownMs, displayName, sourceSpan, handlerMethodSpan, retryUntilWindowEnd? }`
+- `projection.reactiveWatches[]`: `{ index, kind, phaseId, offsetMs, windowMs, triggerSummary, note, actionKind, isConditional, directCommand, handlerMethodName, extractedCommands, extractedMutations, extractedHotkeys, cooldownMs, sourceSpan, handlerMethodSpan, triggerParams?, retryUntilWindowEnd? }` (covers `PhaseEnter`, `PhaseTime`, `Countdown`, `PullInit`, `StatusApplied`, `StatusRemoved`, `BossCast`, `CombatEvent`, `PhaseFrame`)
 - `projection.uncoveredEvents[]`: `{ eventId, phaseId, name, offsetMs, impactAtMs, kind, severity, damageType }`
 - `diagnostics[]`: `{ level, severity, code, message, location }` (where `location` preserves `"scripts/Foo.cs:15"`).

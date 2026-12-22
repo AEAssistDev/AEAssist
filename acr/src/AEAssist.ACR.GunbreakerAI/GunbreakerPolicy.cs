@@ -14,7 +14,8 @@ internal sealed class GunbreakerPolicy
 
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 5_000,
-        CarryHorizonMs: 15_000);
+        CarryHorizonMs: 15_000,
+        AllowNullBossInHighEndDuty: true);
 
     internal static readonly TankEnmitySpec EnmitySpec = new(
         JobId.Gunbreaker,
@@ -37,6 +38,8 @@ internal sealed class GunbreakerPolicy
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private SelfBurstCadenceTracker _burstCadence;
+    // 绝枪自身超火流星阈值是 15%，抑制解除线与其对齐。
+    private readonly TankHpToOneTracker _hpToOne = new(15);
     private long _combatStartSampledAtMs = long.MinValue;
 
     internal SelfBurstCadenceSnapshot BurstCadence => _burstCadence.Snapshot;
@@ -48,23 +51,28 @@ internal sealed class GunbreakerPolicy
         _packMemo.Reset();
         _raidMemo.Reset();
         _burstCadence.Reset();
+        _hpToOne.Reset();
         _combatStartSampledAtMs = long.MinValue;
     }
 
-    /// <summary>在每帧更新时观测战斗起止与自身核心爆发节拍（76 级起锚定血壤，低等级锚定无情奇偶轮）。</summary>
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血抑制窗口，或时间轴接管无敌调度）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame, AcrTimelineView? timeline = null) =>
+        _hpToOne.IsSuppressed(frame) || TankMitigationQuery.TimelineControlsInvulnerability(timeline);
+
+    /// <summary>在每帧更新时观测战斗起止与自身 60 秒无情爆发节拍（7.58 血壤同样为 60s CD，统一锚定无情奇偶轮）。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
         _ = timeline;
+        _hpToOne.Observe(frame);
         var inCombat = frame.Encounter.InCombat == true;
         if (inCombat && _combatStartSampledAtMs == long.MinValue)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;
         else if (!inCombat)
             _combatStartSampledAtMs = long.MinValue;
 
-        var ownBurstActive = inCombat && (TryLevel(frame, out var level) && level >= BloodfestLevel
-            ? IsBloodfestActive(frame)
-            : HasStatus(frame, NoMercyStatus)
-                || FrameQuery.RecentlyUsedAction(frame, NoMercy.Key, 20_000));
+        var ownBurstActive = inCombat
+            && (HasStatus(frame, NoMercyStatus)
+                || FrameQuery.RecentlyUsedAction(frame, NoMercy.Key, 15_000));
         _burstCadence.ObserveOwnBurst(frame, ownBurstActive);
     }
 
@@ -89,6 +97,17 @@ internal sealed class GunbreakerPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(GunbreakerPolicy policy, ICallbackContext? context, AcrTimelineView? timeline)
+    {
+        public readonly GunbreakerPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, out ruleId, candidate);
+
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
@@ -97,6 +116,28 @@ internal sealed class GunbreakerPolicy
         MotionStateTracker? motion = null)
     {
         _ = motion;
+        var state = new AdviceEvalState(this, context, timeline);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                MeleeRange,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, timeline, out matchedRuleId, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
@@ -109,7 +150,7 @@ internal sealed class GunbreakerPolicy
             this,
             timeline,
             level,
-            ResolveTarget(frame, context));
+            aimedAt ?? ResolveTarget(frame, context));
 
         return GunbreakerGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
@@ -147,7 +188,7 @@ internal sealed class GunbreakerPolicy
         return GunbreakerOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
-    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, IResolverContext context) =>
+    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, ICallbackContext? context) =>
         AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
 
     internal static ResolverResult? TryPickContinuation(
@@ -259,7 +300,7 @@ internal sealed class GunbreakerPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
     internal static long CooldownRemaining(ICombatFrame frame, in ActionCatalogEntry action) =>
         FrameQuery.Action(frame, action.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms } ? Math.Max(0L, ms) : long.MaxValue;
@@ -296,32 +337,14 @@ internal sealed class GunbreakerPolicy
     {
         var cachedRaidRemainingMs = FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, target?.ObjectId);
         var cadence = _burstCadence.Snapshot;
-        if (TryLevel(frame, out var level) && level >= BloodfestLevel)
-        {
-            var bloodfestActive = IsBloodfestActive(frame);
-            var bfCd = FrameQuery.Action(frame, Bloodfest.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var cd }
-                ? cd
-                : (long?)null;
-            return BurstWindowSnapshot.Read(
-                frame,
-                target,
-                timeline,
-                timelineNowMs,
-                in cadence,
-                bloodfestActive,
-                bfCd,
-                in BurstOptions,
-                cachedRaidRemainingMs: cachedRaidRemainingMs,
-                ownCycleMs: RaidBuffQuery.CycleMs,
-                isCurrentOwnBurstMajor: true);
-        }
-
         var isCurrentMajor = cadence.IsCurrentBurstMajorFor60sJob;
         var nmCd = FrameQuery.Action(frame, NoMercy.Key) is { IsUnlocked: true, CooldownRemainingMs: > 0 and var nmRem }
             ? nmRem
             : (long?)null;
-        var untilNextMajor = cadence.UntilNextMajorBurstMsFor60sJob(nmCd, inOwnBurst);
-        var inMajorOwnBurst = inOwnBurst && isCurrentMajor;
+        var inMajorOwnBurst = inOwnBurst
+            && isCurrentMajor
+            && !PendingEffectQuery.IsTransitionPending(frame, NoMercy.Key, 1_500);
+        var untilNextMajor = cadence.UntilNextMajorBurstMsFor60sJob(nmCd, inMajorOwnBurst);
         return BurstWindowSnapshot.Read(
             frame,
             target,
@@ -357,5 +380,20 @@ internal sealed class GunbreakerPolicy
         }
 
         return hits;
+    }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
     }
 }

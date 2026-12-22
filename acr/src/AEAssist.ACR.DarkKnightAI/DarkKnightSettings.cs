@@ -12,13 +12,21 @@ internal static class DarkKnightSettings
     public const string Potion = "potion";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string EmergencyAllyTbn = "emergency-ally-tbn";
+    public const string AutoInvuln = "auto-invuln";
     private const string ShirkOtherTank = "shirk-other-tank";
+    private const string HotkeyReprisal = "mit.party.reprisal";
+    private const string HotkeyDarkMissionary = "mit.party.dark_missionary";
+    private const string HotkeyRampart = "mit.self.rampart";
+    private const string HotkeyArmsLength = "util.anti_kb";
+    private const string HotkeyLivingDead = "mit.self.living_dead";
 
     public const string MutAutoPullOn = "mut.auto_pull.on";
     public const string MutAutoPullOff = "mut.auto_pull.off";
     public const string MutEmergencyAllyTbnOff = "mut.emergency_ally_tbn.off";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutAutoInvulnOn = "mut.auto_invuln.on";
+    public const string MutAutoInvulnOff = "mut.auto_invuln.off";
     public const string MutPotionOff = "mut.potion.off";
 
     public const string PresetHighEnd = "preset.high_end";
@@ -65,6 +73,14 @@ internal static class DarkKnightSettings
                 sectionKey: "ai.drk.section.combat", // 战斗控制
                 descriptionKey: "ai.drk.dungeon_save_burst_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                AutoInvuln,
+                "ai.drk.auto_invuln", // 无敌参与自动减伤
+                "ai.drk.short.auto_invuln", // 自动无敌
+                defaultValue: TankMitigationQuery.AutoInvulnDefault,
+                sectionKey: "ai.drk.section.combat", // 战斗控制
+                descriptionKey: "ai.drk.auto_invuln_hint",
+                includeInOverlay: true)
             .AddToggleSetting(
                 EmergencyAllyTbn,
                 "ai.drk.emergency_ally_tbn", // 紧急破低保队友至黑之夜
@@ -77,6 +93,31 @@ internal static class DarkKnightSettings
                 new HotkeyChord(VirtualKeys.VK_T, Control: true, Alt: true),
                 DarkKnightActions.Shirk.CanonicalId,
                 nameof(DarkKnightCommands.ShirkOtherTank))
+            .AddOverlayHotkey(
+                HotkeyReprisal,
+                "ai.drk.hotkey.reprisal", // 雪仇
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                DarkKnightActions.Reprisal.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyDarkMissionary,
+                "ai.drk.hotkey.dark_missionary", // 暗黑布道
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                DarkKnightActions.DarkMissionary.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyRampart,
+                "ai.drk.hotkey.rampart", // 铁壁
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                DarkKnightActions.Rampart.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyArmsLength,
+                "ai.drk.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
+                DarkKnightActions.ArmsLength.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyLivingDead,
+                "ai.drk.hotkey.living_dead", // 行尸走肉
+                new HotkeyChord(VirtualKeys.VK_5, Control: true, Alt: true),
+                DarkKnightActions.LivingDead.CanonicalId)
             .AddBoolMutations(
                 MutAutoPullOn,
                 MutAutoPullOff,
@@ -90,17 +131,30 @@ internal static class DarkKnightSettings
                 DungeonSaveBurst,
                 "Save burst on dying dungeon packs",
                 "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutAutoInvulnOn,
+                MutAutoInvulnOff,
+                AutoInvuln,
+                "Allow Living Dead in auto-mitigation",
+                "Keep Living Dead manual (disable auto-invulnerability)")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(
                 PresetHighEnd,
                 MutAutoPullOff,
                 MutEmergencyAllyTbnOff,
-                MutDungeonSaveBurstOff)
+                MutDungeonSaveBurstOff,
+                MutAutoInvulnOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPullOn,
                 MutDungeonSaveBurstOn,
-                MutPotionOff)
+                MutPotionOff,
+                MutAutoInvulnOn)
+            .AddChangelog(
+                "4.2.0",
+                "2026-12-18",
+                "ai.drk.changelog.4_2_0.title",
+                "ai.drk.changelog.4_2_0.invuln")
             .AddChangelog(
                 "4.1.0",
                 "2026-12-15",

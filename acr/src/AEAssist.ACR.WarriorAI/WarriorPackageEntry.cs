@@ -43,6 +43,7 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
         var monitor = new AcrDebugMonitor<WarriorDebugMetrics>();
         var debugPanel = new WarriorDebugPanel(monitor);
         var policy = new WarriorPolicy();
+        var targeting = new WarriorTargeting(policy, _timeline);
         var motion = new MotionStateTracker();
         var motionObserved = false;
 
@@ -50,6 +51,7 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .ActionCatalog(WarriorActions.Catalog)
             .Ui(WarriorSettings.Ui)
             .StandalonePanels(debugPanel)
+            .AoeTargeting(targeting.Select)
             .Command(WarriorCommands.ShirkOtherTank, WarriorCommands.SpecShirkOtherTank)
             .Command("mit.party.reprisal", WarriorCommands.MitPartyReprisal, WarriorCommands.SpecMitPartyReprisal)
             .Command("mit.party.shake_it_off", WarriorCommands.MitPartyShakeItOff, WarriorCommands.SpecMitPartyShakeItOff)
@@ -62,7 +64,9 @@ public sealed class WarriorPackageEntry : IRoutinePackage, ICombatRoutinePackage
             .Command("util.anti_kb", WarriorCommands.UtilAntiKb, WarriorCommands.SpecUtilAntiKb)
             .Command("util.interrupt", WarriorCommands.UtilInterrupt, WarriorCommands.SpecUtilInterrupt)
             .Mitigation(WarriorDefense.Mitigation)
-            .TankBusterMitigation(WarriorDefense.TankBusterMitigation, includePartyTargets: true)
+            .TankBusterMitigation(
+                (frame, context, request) => WarriorDefense.TankBusterMitigation(frame, context, request, _timeline),
+                includePartyTargets: true)
             .OnEnter(_ =>
             {
                 _timeline.Refresh(_timelineSource);

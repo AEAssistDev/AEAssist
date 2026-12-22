@@ -4,9 +4,13 @@
   "acrId": "ai.war",
   "id": "warrior-ex74",
   "title": "格莱杨拉波尔歼殛战 · 战士 (ai.war)",
+  "titleI18n": {
+    "zh-CN": "格莱杨拉波尔歼殛战 · 战士 (ai.war)",
+    "en": "Hell on Rails (Extreme) · Warrior (ai.war)"
+  },
   "territoryId": 1308,
   "encounterId": "ex74",
-  "encounterHash": "61540b5123ccbf2b",
+  "encounterHash": "cf9e0e8007a4c815",
   "scripts": [
     "scripts/ex74/P01_P1.cs",
     "scripts/ex74/P02_P2.cs",
@@ -37,7 +41,7 @@
     },
     {
       "kind": "action-confirmation",
-      "claim": "对全部单发直接减伤/防击退命令绑定经 acr-capabilities.ai.war.json 核验的 Confirm actionKey（dead-immunity 类 mit.self.holmgang 除外）。",
+      "claim": "对全部单发直接减伤/防击退命令绑定经 acr-capabilities.ai.war.json 核验的 Confirm actionKey。",
       "sources": [
         "Output/Release/ACR/WarriorAI/timeline-api.md",
         "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.war.json"

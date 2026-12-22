@@ -209,9 +209,74 @@ public sealed class MonkCombatRunTests
         });
 
         Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId
-            or FourPointFuryId or RockbreakerId or EnlightenmentId
-            or ElixirBurstId or RisingPhoenixId or PhantomRushId or FiresReplyId or WindsReplyId);
+            or FourPointFuryId or RockbreakerId or EnlightenmentId);
         Assert.Contains(attempts, a => a.ActualId is DragonKickId or LeapingOpoId);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void DisablingFrameworkAoeExecutesAllBlitzesAndRepliesWithoutStalling(int enemies)
+    {
+        const uint HowlingFistId = 25763;
+        var attempts = RunWithFrames(World(100, enemies), 85_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        var elixirIndex = Array.FindIndex(attempts, a => a.ActualId == ElixirBurstId);
+        var phoenixIndex = Array.FindIndex(attempts, a => a.ActualId == RisingPhoenixId);
+        var phantomIndex = Array.FindIndex(attempts, a => a.ActualId == PhantomRushId);
+
+        Assert.True(elixirIndex >= 0, "Expected Elixir Burst to execute while AoE is disabled.");
+        Assert.True(phoenixIndex > elixirIndex, "Expected Rising Phoenix after Elixir Burst while AoE is disabled.");
+        Assert.True(phantomIndex > phoenixIndex, "Expected Phantom Rush after Rising Phoenix while AoE is disabled.");
+        Assert.Contains(attempts, a => a.ActualId == FiresReplyId);
+        Assert.Contains(attempts, a => a.ActualId == WindsReplyId);
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId
+            or FourPointFuryId or RockbreakerId or EnlightenmentId or HowlingFistId);
+
+        var gcds = attempts.Where(a => a.ActionKind == ActionKind.Gcd).ToArray();
+        var maxGapMs = 0L;
+        for (var i = 1; i < gcds.Length; i++)
+            maxGapMs = Math.Max(maxGapMs, gcds[i].SubmittedAtMs - gcds[i - 1].SubmittedAtMs);
+        Assert.True(maxGapMs < 3_000, $"Expected no GCD dead zone >= 3000ms, got {maxGapMs}ms.");
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeStillFiresSelfBlitzAtFiveYalmsWithoutAreaComboFallback()
+    {
+        var world = World(100, enemies: 1, distance: 4f);
+        world.SetGauge(new(JobGaugeKind.Monk, 1, null)
+        {
+            Monk = new(0, MonkBeastChakra.OpoOpo, MonkBeastChakra.OpoOpo, MonkBeastChakra.OpoOpo, MonkNadi.None, 0, 0, 0, 15_000)
+        });
+
+        var attempts = RunWithFrames(world, 3_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == ElixirBurstId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId);
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeAtFiveYalmsStillFiresCoreBurstOgcds()
+    {
+        var attempts = RunWithFrames(World(100, enemies: 1, distance: 4.5f), 9_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.Contains(attempts, a => a.ActualId == BrotherhoodId);
+        Assert.Contains(attempts, a => a.ActualId == RiddleOfFireId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is ArmOfTheDestroyerId or ShadowOfTheDestroyerId
+            or FourPointFuryId or RockbreakerId or EnlightenmentId);
     }
 
     [Theory]
@@ -884,10 +949,7 @@ public sealed class MonkCombatRunTests
         frozen.Update?.Invoke(chakraDebounceFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, ogcd(chakraDebounceFrame, resolverCtx).Outcome);
 
-        var trueNorthCtx = new ResolverContext(1, default, new Dictionary<string, SettingValue>(StringComparer.Ordinal)
-        {
-            ["auto-true-north"] = SettingValue.FromBool(true)
-        });
+        var trueNorthCtx = new ResolverContext(1, default);
         var trueNorthDebounceFrame = BuildResolverFrame(frozen.ActionCatalog, baseGauge,
             inCombat: true, nowMs: 11_000, combatElapsedMs: 11_000, canSubmitGcd: false, canSubmitOgcd: true,
             statuses: new StatusSnapshot[] { new(1, CoeurlFormStatus, 1, 20_000, 1) },
@@ -907,6 +969,57 @@ public sealed class MonkCombatRunTests
         };
         frozen.Update?.Invoke(trueNorthDebounceFrame, lifecycleCtx);
         Assert.Equal(ResolverOutcome.NoDecision, ogcd(trueNorthDebounceFrame, trueNorthCtx).Outcome);
+    }
+
+    [Fact]
+    public void AutoTrueNorthChecksPlayerSectorAndLateWeaveWindow()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:monk-ogcd"];
+        var trueNorthCtx = new ResolverContext(1, default);
+        // CoeurlFury == 0 时猛豹身形下一发为破碎拳（背面身位）。
+        var rearGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+
+        CombatFrame BuildSectorFrame(float enemyFacingRadians, long gcdRemainingMs)
+        {
+            var frame = BuildResolverFrame(frozen.ActionCatalog, rearGauge, inCombat: true,
+                nowMs: 10_000, combatElapsedMs: 10_000, canSubmitGcd: false, canSubmitOgcd: true,
+                statuses: [new StatusSnapshot(1, CoeurlFormStatus, 1, 20_000, 1)],
+                entities:
+                [
+                    new EntitySnapshot(
+                        7, 7, CombatEntityCategory.Hostile, new Vector3(2f, 0f, 0f), 0.5f, enemyFacingRadians,
+                        false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)
+                ],
+                actionOverride: s => s.ActionKey.Value switch
+                {
+                    "brotherhood" or "riddle-of-fire" or "riddle-of-wind" or "perfect-balance"
+                        => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 30_000 },
+                    "true-north" => s with { CurrentCharges = 1, MaximumCharges = 2, IsUsable = true, IsOffCooldown = true },
+                    _ => s
+                });
+            return frame with { ExecutionWindow = frame.ExecutionWindow with { GcdRemainingMs = gcdRemainingMs } };
+        }
+
+        // 玩家位于 (0,0,0)，目标位于 (+2,0,0)：pi/2 -> 背面；-pi/2 -> 正面。
+        var rearCorrect = BuildSectorFrame(MathF.PI * 0.5f, 700);
+        frozen.Update?.Invoke(rearCorrect, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(rearCorrect, trueNorthCtx).Outcome);
+
+        var frontEarly = BuildSectorFrame(-MathF.PI * 0.5f, 1_500);
+        frozen.Update?.Invoke(frontEarly, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(frontEarly, trueNorthCtx).Outcome);
+
+        var frontLate = BuildSectorFrame(-MathF.PI * 0.5f, 700);
+        frozen.Update?.Invoke(frontLate, lifecycleCtx);
+        var tn = ogcd(frontLate, trueNorthCtx);
+        Assert.Equal(ResolverOutcome.Execute, tn.Outcome);
+        Assert.Equal("true-north", tn.Intent.ActionKey.Value);
+
+        var hostDisabled = frontLate with { AutoTrueNorthEnabled = false };
+        frozen.Update?.Invoke(hostDisabled, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(hostDisabled, trueNorthCtx).Outcome);
     }
 
     [Fact]
@@ -2104,6 +2217,117 @@ public sealed class MonkCombatRunTests
         Assert.Equal(ResolverOutcome.NoDecision, frozen.ResolverHandlers["Ogcd:monk-ogcd"](preDowntimeFrame, resolverCtx).Outcome);
     }
 
+    [Fact]
+    public void ResidualOgcdPreBurstStillAppliesWhenAoeDisabledInPack()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var emptyGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+        frozen.Enter?.Invoke(lifecycleCtx);
+
+        var frame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: true,
+            nowMs: 56_000, canSubmitGcd: false, canSubmitOgcd: true,
+            entities: BuildHostilePack(4, true),
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "perfect-balance" => s with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 20_000, IsUnlocked = true, IsUsable = true, IsOffCooldown = true },
+                "riddle-of-fire" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 3_500 },
+                "brotherhood" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 64_000 },
+                "riddle-of-wind" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 34_000 },
+                _ => s
+            }) with { AoeDisabled = true };
+        frozen.Update?.Invoke(frame, lifecycleCtx);
+
+        var decision = frozen.ResolverHandlers["Ogcd:monk-ogcd"](frame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, decision.Outcome);
+        Assert.Equal("perfect-balance", decision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void SolarPerfectBalanceOrdersGeneratorsPreRofAndHighFurySpendersInRof()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var gcd = frozen.ResolverHandlers["Gcd:monk-gcd"];
+
+        // 持有太阴命轮 + 魔猿功力=1 + 盗龙功力=0 + 猛豹功力=1，准备太阳震脚（3 异形）。
+        var solarGauge = new MonkGauge(
+            0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None,
+            MonkNadi.Lunar, OpoOpoFury: 1, RaptorFury: 0, CoeurlFury: 1, BlitzRemainingMs: 0);
+
+        // 1. 红莲前（预开震脚）：优先消耗无功力低威铺垫技（双掌打 420），将必暴猿舞连击（640.55）留进红莲。
+        var preRofFrame = BuildResolverFrame(frozen.ActionCatalog, solarGauge, inCombat: true,
+            nowMs: 56_000, combatElapsedMs: 56_000, canSubmitGcd: true, canSubmitOgcd: false,
+            statuses: [new(1, PerfectBalanceStatus, 3, 20_000, 1)]);
+        frozen.Update?.Invoke(preRofFrame, lifecycleCtx);
+        var preRofDecision = gcd(preRofFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, preRofDecision.Outcome);
+        Assert.Equal("twin-snakes", preRofDecision.Intent.ActionKey.Value);
+
+        // 2. 红莲极意生效中：优先前置最高威魔猿功力技（连击/猿舞连击）。
+        var inRofFrame = BuildResolverFrame(frozen.ActionCatalog, solarGauge, inCombat: true,
+            nowMs: 60_000, combatElapsedMs: 60_000, canSubmitGcd: true, canSubmitOgcd: false,
+            statuses: [new(1, PerfectBalanceStatus, 3, 20_000, 1), new(1, RiddleOfFireStatus, 1, 18_000, 1)]);
+        frozen.Update?.Invoke(inRofFrame, lifecycleCtx);
+        var inRofDecision = gcd(inRofFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, inRofDecision.Outcome);
+        Assert.Equal("bootshine", inRofDecision.Intent.ActionKey.Value);
+    }
+
+    [Fact]
+    public void BrotherhoodHighChakraPreemptsPerfectBalanceAndWorldHintsDowntimeBlocksTwoTargetPb()
+    {
+        var frozen = LoadFrozenRotation();
+        var lifecycleCtx = new LifecycleContext(1, default);
+        var resolverCtx = new ResolverContext(1, default);
+        var ogcd = frozen.ResolverHandlers["Ogcd:monk-ogcd"];
+
+        // 1. 义结金兰期间斗气 >= 8 时，防溢出斗气技优先于震脚释放，防止 10 斗气溢出。
+        var highChakraGauge = new MonkGauge(
+            8, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None,
+            MonkNadi.None, 0, 0, 0, 0);
+        var highChakraFrame = BuildResolverFrame(frozen.ActionCatalog, highChakraGauge, inCombat: true,
+            nowMs: 125_000, combatElapsedMs: 125_000, canSubmitGcd: false, canSubmitOgcd: true,
+            statuses: [new(1, RiddleOfFireStatus, 1, 15_000, 1), new(1, AEAssist4.Jobs.Monk.MonkJobFacts.BrotherhoodStatus, 1, 15_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "perfect-balance" => s with { CurrentCharges = 2, MaximumCharges = 2, IsUnlocked = true, IsUsable = true, IsOffCooldown = true },
+                "riddle-of-fire" or "brotherhood" or "riddle-of-wind" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 },
+                _ => s
+            });
+        frozen.Update?.Invoke(highChakraFrame, lifecycleCtx);
+        var chakraDecision = ogcd(highChakraFrame, resolverCtx);
+        Assert.Equal(ResolverOutcome.Execute, chakraDecision.Outcome);
+        Assert.Equal("steel-peak", chakraDecision.Intent.ActionKey.Value);
+
+        // 2. 双目标无时间轴场景收到 WorldHints 停手预告（<= 4 GCD）时，原生震脚守卫阻止误开震脚。
+        var twoTargets = new[]
+        {
+            new EntitySnapshot(10, 10, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 2f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null),
+            new EntitySnapshot(11, 11, CombatEntityCategory.Hostile, new Vector3(1f, 0f, 2f), 0.5f, 0f,
+                false, false, null, null, true, true, false, true, 100_000, 100_000, 0, 0, null)
+        };
+        var emptyGauge = new MonkGauge(0, MonkBeastChakra.None, MonkBeastChakra.None, MonkBeastChakra.None, MonkNadi.None, 0, 0, 0, 0);
+        var worldHintDtFrame = BuildResolverFrame(frozen.ActionCatalog, emptyGauge, inCombat: true,
+            nowMs: 63_000, combatElapsedMs: 63_000, canSubmitGcd: false, canSubmitOgcd: true,
+            entities: twoTargets,
+            statuses: [new(1, RiddleOfFireStatus, 1, 15_000, 1)],
+            actionOverride: s => s.ActionKey.Value switch
+            {
+                "perfect-balance" => s with { CurrentCharges = 1, MaximumCharges = 2, NextChargeRemainingMs = 5_000, IsUnlocked = true, IsUsable = true, IsOffCooldown = true },
+                "riddle-of-fire" or "brotherhood" or "riddle-of-wind" => s with { IsUsable = false, IsOffCooldown = false, CooldownRemainingMs = 40_000 },
+                _ => s
+            }) with
+        {
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 5_000 }
+        };
+        frozen.Update?.Invoke(worldHintDtFrame, lifecycleCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, ogcd(worldHintDtFrame, resolverCtx).Outcome);
+    }
+
     private static DecisionTraceEntry[] CaptureTraces(FrozenRotation frozen)
     {
         var panel = Assert.IsAssignableFrom<PriorityDebugPanelBase>(
@@ -2257,6 +2481,7 @@ public sealed class MonkCombatRunTests
 
         return captured with
         {
+            AutoTrueNorthEnabled = true,
             ExecutionWindow = new ExecutionWindow(
                 GcdCycle: 1,
                 GcdDurationMs: 1_940,
@@ -2304,6 +2529,7 @@ public sealed class MonkCombatRunTests
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
         public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
         public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;

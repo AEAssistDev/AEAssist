@@ -23,13 +23,16 @@ internal static class BlueMageHealing
         if (FrameQuery.HasDispellableDebuff(frame, frame.Player.ObjectId))
             return IntentBuild.Gcd(Exuviation.Key, ActionTarget.Self);
 
+        if (frame.Player.PositionYalms is not { } origin)
+            return null;
+        var circle = new AoeCircle(origin, ExuviationRadius);
         foreach (ref readonly var member in frame.Party.Span)
         {
             if (member.ObjectId != 0
                 && member.ObjectId != frame.Player.ObjectId
                 && member.IsDead != true
                 && member.IsTargetable == true
-                && FrameQuery.HitboxDistanceYalms(frame.Player, member) is <= ExuviationRadius
+                && circle.Contains(member)
                 && FrameQuery.HasDispellableDebuff(frame, member.ObjectId))
             {
                 return IntentBuild.Gcd(Exuviation.Key, ActionTarget.Self);
@@ -94,21 +97,6 @@ internal static class BlueMageHealing
         return null;
     }
 
-    public static ResolverResult? SelectRaiseGcd(ICombatFrame frame)
-    {
-        if (!Ready(frame, AngelWhisper) || !FindRaiseTarget(frame, out var targetId))
-            return null;
-
-        var inCombat = frame.Encounter.InCombat == true;
-        if (inCombat && !HasStatus(frame, SwiftcastStatus))
-            return null;
-
-        if (FrameQuery.CannotHardcast(frame) && !HasStatus(frame, SwiftcastStatus))
-            return null;
-
-        return IntentBuild.Gcd(AngelWhisper.Key, ActionTarget.ForObjectId(targetId));
-    }
-
     public static bool NeedsSwiftcastForRaise(ICombatFrame frame) =>
         !HasStatus(frame, SwiftcastStatus)
         && Ready(frame, Swiftcast)
@@ -130,7 +118,7 @@ internal static class BlueMageHealing
                 || PartyQuery.IsBlocked(frame, member.ObjectId)
                 || !TargetQuery.CanReach(frame, AngelWhisper.Key, member.ObjectId,
                     FrameQuery.HitboxDistanceYalms(frame.Player, member) is <= AngelWhisperRange)
-                || FrameQuery.Status(frame, member.ObjectId, RaisePendingStatus) is not null)
+                || StatusQuery.HasActiveStatus(frame, member.ObjectId, RaisePendingStatus))
             {
                 continue;
             }

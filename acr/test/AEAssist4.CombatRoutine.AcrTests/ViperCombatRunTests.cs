@@ -5,6 +5,7 @@ using AEAssist4.CombatRoutine.Ui;
 using AEAssist4.Config;
 using AEAssist4.Jobs;
 using AEAssist4.Simulation;
+using AEAssist4.Simulation.Melee;
 using AEAssist4.Simulator.Mocks;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -390,20 +391,23 @@ public sealed class ViperCombatRunTests
     }
 
     [Fact]
-    public void FullGaugesWithAoeDisabledDoNotLockOutSingleTargetVicewinder()
+    public void FullGaugesWithAoeDisabledSpendSingleTargetSplashWithoutPureAoe()
     {
         var world = World();
         world.SetGauge(new(JobGaugeKind.Viper, 1, null)
         {
             Viper = new(3, 100, 0, ViperDreadCombo.None, ViperSerpentCombo.None)
         });
-        var attempts = RunWithFrames(world, 1_500, (_, elapsed) =>
+        var attempts = RunWithFrames(world, 16_000, (_, elapsed) =>
         {
             if (elapsed == 100)
                 App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
         });
 
-        Assert.Equal(VicewinderId, attempts.First(a => a.ActionKind == ActionKind.Gcd).ActualId);
+        Assert.Contains(attempts, a => a.ActualId is ReawakenId or UncoiledFuryId);
+        Assert.DoesNotContain(attempts, a => a.ActualId is SteelMawId or ReavingMawId or HuntersBiteId or SwiftskinsBiteId
+            or JaggedMawId or BloodiedMawId or VicepitId or HuntersDenId or SwiftskinsDenId
+            or LastLashId or TwinfangThreshId or TwinbloodThreshId);
     }
 
     [Fact]
@@ -417,12 +421,35 @@ public sealed class ViperCombatRunTests
 
         Assert.DoesNotContain(attempts, a => a.ActualId is SteelMawId or ReavingMawId or HuntersBiteId or SwiftskinsBiteId
             or JaggedMawId or BloodiedMawId or VicepitId or HuntersDenId or SwiftskinsDenId
-            or LastLashId or TwinfangThreshId or TwinbloodThreshId
-            or ReawakenId or FirstGenerationId or SecondGenerationId or ThirdGenerationId or FourthGenerationId or OuroborosId
-            or FirstLegacyId or SecondLegacyId or ThirdLegacyId or FourthLegacyId
-            or UncoiledFuryId or UncoiledTwinfangId or UncoiledTwinbloodId);
+            or LastLashId or TwinfangThreshId or TwinbloodThreshId);
+        Assert.Contains(attempts, a => a.ActualId == ReawakenId);
         Assert.Contains(attempts, a => a.ActualId == VicewinderId && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == TwinfangBiteId && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void OgcdDoesNotEmitBloodbathBecauseHostManagesIt()
+    {
+        var frozen = FreezeViperRotation();
+        var ogcd = frozen.ResolverHandlers["Ogcd:viper-ogcd"];
+        var emptyCtx = new ResolverContext(1, default);
+        var bloodbathEntry = frozen.ActionCatalog.Entries.Single(e => e.CanonicalId == 7542u);
+        var baseFrame = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(0, 0, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            distance: 4f,
+            actionOverride: DisableViperProcs);
+        var frame = baseFrame with
+        {
+            AoeDisabled = true,
+            AutoMitigationEnabled = true,
+            Player = baseFrame.Player with { CurrentHp = 30_000, MaxHp = 100_000 },
+            ActionStates = new[] { ReadyState(bloodbathEntry) },
+            ActionIndex = default
+        };
+
+        var result = ogcd(frame, emptyCtx);
+        Assert.Equal(ResolverOutcome.NoDecision, result.Outcome);
     }
 
     [Theory]
@@ -955,6 +982,7 @@ public sealed class ViperCombatRunTests
         public ReadOnlyMemory<BlockedTarget> BlockedTargets => inner.BlockedTargets;
         public AoeTargetingDecision AoeTargeting => inner.AoeTargeting;
         public bool AutoMitigationEnabled => inner.AutoMitigationEnabled;
+        public bool AutoTrueNorthEnabled => inner.AutoTrueNorthEnabled;
         public bool BurstDisabled => inner.BurstDisabled;
         public bool AoeDisabled => inner.AoeDisabled;
         public bool IsProactiveAttack => ((ICombatFrame)inner).IsProactiveAttack;
@@ -1058,7 +1086,7 @@ public sealed class ViperCombatRunTests
                 new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
                 new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
             },
-            actionOverride: state => state.CanonicalId is FirstLegacyId or UncoiledTwinfangId or TwinfangBiteId or SerpentsIreId or 7542u
+            actionOverride: state => state.CanonicalId is FirstLegacyId or UncoiledTwinfangId or TwinfangBiteId or SerpentsIreId
                 ? state with { IsUsable = true, IsOffCooldown = true }
                 : DisableViperProcs(state));
 
@@ -1071,7 +1099,7 @@ public sealed class ViperCombatRunTests
         Assert.Equal(ResolverOutcome.Execute, legacyResult.Outcome);
         Assert.Equal("first-legacy", legacyResult.Intent.ActionKey.Value);
 
-        // 祖灵连 1–4 期间即使 SerpentCombo 尚未回包或已消费，也不允许无关能力技（双牙/飞蛇双牙/蛇灵气/浴血）插队。
+        // 祖灵连 1–4 期间即使 SerpentCombo 尚未回包或已消费，也不允许无关能力技（双牙/飞蛇双牙/蛇灵气）插队。
         var midReawakenFrame = legacyPriorityFrame with
         {
             JobGauge = new JobGaugePayload(JobGaugeKind.Viper, 1, null)
@@ -1456,6 +1484,155 @@ public sealed class ViperCombatRunTests
             Assert.Equal(potionEntry.Key, twoMinResult.Intent.ActionKey);
             return true;
         }, timeline: longSchedule);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ForcedFrontPositionalWindowUsesHostAutoTrueNorthFallbackWhenEnabled(bool autoTrueNorth)
+    {
+        var world = World(level: 100);
+        world.EnforcePositionals = true;
+        world.EffectLandDelayMs = 150;
+        var boss = new SimEntity(
+            new EntitySnapshot(
+                Enemy, (uint)Enemy, CombatEntityCategory.Hostile, new Vector3(0f, 0f, 5f), 2.0f, 0f,
+                false, false, null, null, true, true, false, true,
+                10_000_000, 10_000_000, 0, 0, 1, IsDummy: false)
+            {
+                IsBoss = true,
+                IsOmnidirectional = false,
+            },
+            "Boss");
+        world.SetEntities([
+            new SimEntity(new(world.Player.ObjectId, (uint)world.Player.ObjectId, CombatEntityCategory.Friendly, Vector3.Zero, 0.5f, 0f,
+                null, false, null, null, true, false, false, true, 100_000, 100_000, 10_000, 10_000, null), "Self"),
+            boss
+        ]);
+
+        var scenario = new MeleeEncounterScenario("vpr-forced-front")
+        {
+            ChaseBoss = true,
+            FollowDesiredPositional = true,
+            ForcedSectors = [new ForcedSectorWindow(0, 45_000, JobActionPositional.Front)],
+            Imperfection = MovementImperfectionProfile.Ideal,
+            MovementSeed = 11,
+        };
+
+        var report = InRotation(world, (host, _) =>
+        {
+            App.Resolve<Configuration>().CombatRoutine.AutoTrueNorth = autoTrueNorth;
+            var combat = App.Resolve<ICombatRoutineService>();
+            combat.IsAoeEnabled = true;
+            combat.IsBurstEnabled = true;
+            combat.IsEnabled = true;
+            var driver = new MeleeEncounterDriver(world, scenario);
+            var service = Assert.IsType<CombatRoutineService>(combat);
+
+            for (var elapsed = 0; elapsed < 45_000; elapsed += 100)
+            {
+                world.Advance(100);
+                world.SetEncounter(world.Encounter with { CombatElapsedMs = world.CombatElapsedMs });
+                driver.StepWithService(service, 100);
+                host.MockFramework.TriggerFrame();
+                Assert.Equal(0u, world.LastFailureActionId);
+            }
+
+            return driver.BuildReport();
+        });
+
+        Assert.True(report.PositionalAttempts >= 2);
+        if (autoTrueNorth)
+        {
+            Assert.True(report.TrueNorthCasts >= 1);
+            Assert.True(report.PositionalTrueNorthSaves >= 1);
+            Assert.Equal(0, report.TrueNorthWastedCasts);
+        }
+        else
+        {
+            Assert.Equal(0, report.TrueNorthCasts);
+        }
+    }
+
+    [Fact]
+    public void ReawakenOpeningSlotWeavesSerpentsIreAndWorldHintsDowntimeHoldsReawakenAndLastGcdPrefersUncoiledFury()
+    {
+        var frozen = FreezeViperRotation();
+        var gcd = frozen.ResolverHandlers["Gcd:viper-gcd"];
+        var ogcd = frozen.ResolverHandlers["Ogcd:viper-ogcd"];
+        var ctx = new ResolverContext(1, default);
+
+        // 1. 祖灵降临首拍后（AnguineTribute == MaxTribute=5 且无传承追击）允许织入蛇灵气，避免 11.2s 冷却漂移。
+        var reawakenOpenBase = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(1, 10, 5, ViperDreadCombo.None, ViperSerpentCombo.None),
+            statuses:
+            [
+                new StatusSnapshot(1, ReawakenedStatus, 1, 29_000, 1),
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            ],
+            actionOverride: s => s.CanonicalId == SerpentsIreId
+                ? s with { IsUsable = true, IsOffCooldown = true }
+                : DisableViperProcs(s));
+        var reawakenOpenFrame = reawakenOpenBase with
+        {
+            Header = reawakenOpenBase.Header with { SampledAtMs = 120_700 },
+            Encounter = reawakenOpenBase.Encounter with { CombatElapsedMs = 120_700 }
+        };
+        var ireResult = ogcd(reawakenOpenFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, ireResult.Outcome);
+        Assert.Equal("serpents-ire", ireResult.Intent.ActionKey.Value);
+
+        // 2. WorldHints 指示 3s 后停手且无临期预备时，暂缓消耗 50 灵力开祖灵降临。
+        var downtimeReawakenBase = BuildViperFrame(
+            frozen.ActionCatalog,
+            new ViperGauge(1, 60, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+            statuses:
+            [
+                new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+            ],
+            actionOverride: DisableViperProcs);
+        var downtimeReawakenFrame = downtimeReawakenBase with
+        {
+            Header = downtimeReawakenBase.Header with { SampledAtMs = 60_000 },
+            Encounter = downtimeReawakenBase.Encounter with { CombatElapsedMs = 60_000 },
+            WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 3_000 }
+        };
+        var downtimeGcd = gcd(downtimeReawakenFrame, ctx);
+        Assert.Equal(ResolverOutcome.Execute, downtimeGcd.Outcome);
+        Assert.NotEqual("reawaken", downtimeGcd.Intent.ActionKey.Value);
+
+        // 3. 终战最后 1 GCD（FightRemainingMs < BaseGcdMs）时，1020p 飞蛇之尾优于 750p 祖灵降临首拍。
+        var shortTimeline = new TimelineSchedule(
+            lengthMs: 61_500,
+            segments: [],
+            dotBlacklist: [],
+            targets: [],
+            burstWindows: []);
+        InRotation(World(), (_, loaded) =>
+        {
+            var gcdKey = loaded.Rotation.ResolverRegistrations.Single(r => r.Lane == ResolverLane.Gcd).Key;
+            var lastGcdBase = BuildViperFrame(
+                loaded.Rotation.ActionCatalog,
+                new ViperGauge(1, 60, 0, ViperDreadCombo.None, ViperSerpentCombo.None),
+                statuses:
+                [
+                    new StatusSnapshot(1, HuntersInstinctStatus, 1, 30_000, 1),
+                    new StatusSnapshot(1, SwiftscaledStatus, 1, 30_000, 1)
+                ],
+                actionOverride: DisableViperProcs);
+            var lastGcdFrame = lastGcdBase with
+            {
+                Header = lastGcdBase.Header with { SampledAtMs = 60_000 },
+                Encounter = lastGcdBase.Encounter with { CombatElapsedMs = 60_000 }
+            };
+            var lastGcdResult = loaded.Rotation.Resolve(lastGcdFrame, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, lastGcdResult.Outcome);
+            Assert.Equal("uncoiled-fury", lastGcdResult.Intent.ActionKey.Value);
+            return true;
+        }, timeline: shortTimeline);
     }
 
     private static uint ResolveCommandActionId(LoadedRotation loaded, CombatFrame frame, string commandName)

@@ -15,10 +15,13 @@ internal readonly ref struct ScholarContext
         AcrTimelineView timeline,
         ScholarTrackerSnapshot tracker,
         bool heal,
-        bool esuna,
         bool autoFairy,
         bool dungeonSaveBurst,
-        bool potion = false)
+        ScholarAetherflowReserveMode aetherflowReserveMode,
+        ScholarRuntimeCounters? counters,
+        bool potion = false,
+        EntitySnapshot? aimedAt = null,
+        bool countdownPull = true)
     {
         Frame = frame;
         Level = level;
@@ -27,10 +30,13 @@ internal readonly ref struct ScholarContext
         Timeline = timeline;
         Tracker = tracker;
         Heal = heal;
-        Esuna = esuna;
         AutoFairy = autoFairy;
         DungeonSaveBurst = dungeonSaveBurst;
+        AetherflowReserveMode = aetherflowReserveMode;
+        Counters = counters;
         Potion = potion;
+        AimedAt = aimedAt;
+        CountdownPull = countdownPull;
     }
 
     public ICombatFrame Frame { get; }
@@ -42,8 +48,11 @@ internal readonly ref struct ScholarContext
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public bool IsSoilSettled => Tracker.IsSoilSettled;
     public bool Heal { get; }
-    public bool Esuna { get; }
     public bool AutoFairy { get; }
     public bool DungeonSaveBurst { get; }
+    public ScholarAetherflowReserveMode AetherflowReserveMode { get; }
+    public ScholarRuntimeCounters? Counters { get; }
     public bool Potion { get; }
+    public EntitySnapshot? AimedAt { get; }
+    public bool CountdownPull { get; }
 }

@@ -11,7 +11,7 @@ Dalamud 服务器信息栏（DTR Bar）的 `AEAssist4` 条目同时显示战斗�
 - `/ae target`（或 `/ae target toggle`）：切换「自动选择敌人」总开关；`/ae target on` / `/ae target off` 显式开启或关闭。
 - `/ae target priority`（或 `/ae target priority next` / `prev`）：按枚举顺序循环切换「固定选敌优先级」；`/ae target priority <nearest|highest_max_hp|lowest_max_hp|highest_current_hp|lowest_current_hp>` 显式指定模式。
 
-主窗口左侧「目标选择器」提供以下配置项（默认按场景自动选敌，无单独的智能开关）：
+主窗口左侧「目标选择器」采用浮岛三页签结构（「常规配置」/「副本特殊规则」/「场景规则」）。「副本特殊规则」会自动列出所有提供 `Info` 元数据的内置 `IDutyTargetRule` 规则（支持按名称、类型、适用范围与关键词检索），并在玩家身处对应副本时高亮置顶显示。「常规配置」提供以下配置项（默认按场景自动选敌，无单独的智能开关）：
 
 | 设置项 | 属性名 | 默认值 | 说明 |
 |---|---|---|---|
@@ -49,6 +49,7 @@ Dalamud 服务器信息栏（DTR Bar）的 `AEAssist4` 条目同时显示战斗�
 2. `GetPriority` 只读当前帧，返回 `null` 排除、`0` 无偏好、正数提高优先级、负数降低优先级；同地图多条规则的优先级相加，任一返回 `null` 即排除。
 3. `GetExclusiveTarget` 可返回当前机制要求唯一考虑的目标 ID（目标暂时不可选时等待）。
 4. `IsMechanicTarget` 可显式确认特殊机制单位的选敌资格。战斗帧使用客户端对热分裂弹（动作 7411）的目标兼容性判断敌对，训练假人保留单独识别。写入机制目标时经 `IMemApiTarget.TrySetMechanicTarget` 复核战斗 NPC 类型与身份。
+5. 实现 `Info`（`DutyTargetRuleInfo`）并提供对应的中英文词条（名称、类型、适用范围、核心规则与可选补充说明），目标选择器界面会自动将其列入「副本特殊规则」页签。
 
 规则按 `TerritoryId` 预分组，单帧线性遍历复用工作表，通用排序无堆分配。
 
@@ -61,7 +62,7 @@ Dalamud 服务器信息栏（DTR Bar）的 `AEAssist4` 条目同时显示战斗�
 - 硬目标仍按副本与用户策略排序，AoE 建议独立下发给同帧 ACR 供对应技能使用；
 - 候选与覆盖缓冲固定为 256 槽，超容回退通用排序；评估受 150 ms 节流控制。
 
-ACR 通过 `.AoeTargeting((frame, context, targets) => decision)` 结合 `AEAssist4.ACR.Common` 的 `AoeTargetingHelper` 与 `AoeTargetingQuery.Score`/`IsBetter`，按即将施放的 AoE 几何形状（圆形、扇形、直线）评估 `targets.Candidates` 与 `targets.Enemies` 的总威力及 DoT 续时收益，同时避开 `targets.ExcludedEnemies`。目前已接入该回调的 ACR 包括黑魔法师、青魔法师、舞者、龙骑士、机工士、绘灵法师、钐镰客、赤魔法师与召唤师：
+ACR 通过 `.AoeTargeting((frame, context, targets) => decision)` 结合 `AEAssist4.ACR.Common` 的 `AoeTargetingHelper`（含 `TryResolveAdvice` 与目标侧 DoT 增量评分）、`GcdForecastFrame`（GCD 滚动期零分配前瞻帧）与 `AoeTargetingQuery.Score`/`IsBetter`，按即将施放的 AoE 几何形状（圆形、扇形、直线）评估 `targets.Candidates` 与 `targets.Enemies` 的总威力及 DoT 续时收益，同时避开 `targets.ExcludedEnemies`。目前全仓 23 个生产 ACR（坦克 4、治疗 4、输出与限定职业 15）均已接入该回调与 `TryResolveAdvice` 消费路径：
 
 - **机工士**：按散射/霰弹枪/自动弩/毒菌冲击扇形、回转飞锯直线及掘地飞轮/全金属爆发目标圆形预估下一发 GCD 总威力（含命中圈、次要目标衰减与毒菌增益时长）。
 - **绘灵法师**：按即将施放的魔法或能力技评估总威力，肖像与彩虹点滴取玩家朝主目标的直线，其余范围输出取目标圆形（见[绘灵法师 PvE ACR](../acr/docs/ai-acr/pictomancer-baseline.md)）。
@@ -75,3 +76,14 @@ ACR 通过 `.AoeTargeting((frame, context, targets) => decision)` 结合 `AEAssi
 | `WindurstAlexanderTargetRule` | 温达斯第三巡行（区域 1368，内容 1117） | 戈耳狄系统（`DataId` 19805）带绝对防御状态 5377 时排除，无盾时优先级 +1；亚历山大（`DataId` 19804）带状态 5376 时排除。读取帧内状态（含剩余时间 0），移除后立即恢复。 |
 | `PilgrimsTraverseTargetRule` | 朝圣交错路 91–100 层（1290/1041）、卓异的悲寂歼灭战（1333/1065）与深想战（1311/1063） | 卓异的悲寂（`DataId` 18666/18670）要求玩家带光之回音（4560），被侵蚀的食罪灵（18667/18671）要求暗之回音（4559）；不满足或目标停在 1 HP 时排除。 |
 | `MesoTerminalTargetRule` | 永久幽界中央终端老二（区域 1292，内容 1028） | 玩家带「罪犯被捕」α/β/γ/δ（4542–4545）期间仅攻击对应处刑人（`DataId` 18576–18579），若其 12 雅尔姆内出现非敌对标记的焦热刑具（`DataId` 18642）则优先击破刑具；获得「破狱」（4550）后恢复攻击所有处刑人；开场未分配且处刑人带「捉拿罪犯」（4546–4549）时暂排。 |
+
+## 状态说明驱动的伤害限制
+
+没有专属 `IDutyTargetRule` 的地图中，选择器会读取客户端状态表的名称与说明文本，自动排除玩家当前无法造成伤害的目标；带专属规则的地图仍由专属规则处理（规则内部可以保留「破狱」这类例外）。
+
+- **目标带要求状态**：说明为「未被赋予某状态的对象无法对自身造成伤害」（英文 `…have not been dubbed X is nullified`）的目标，只有玩家持有说明中点名的状态时才可选中。状态按名称解析，同名状态用图标相邻消歧（例如不同版本的同名「强制死斗」）。覆盖应战/求战 α/β/γ（朱诺：第一巡行、妖星乱舞绝境战）、强制死斗/死斗（恩欧讨伐战）等同类机制。
+- **目标按玩家状态免伤**：说明为「某状态的玩家无法造成伤害」（英文 `players under a … are ineffective`）的目标，在玩家持有该状态时排除。
+- **玩家只能伤害指定目标**：说明为「无法对某之外的敌人造成伤害」（英文 `fight only X`）的玩家状态，只保留名称匹配的目标（例如伊甸零式希望乐园 共鸣之章2 的风神/火神的诅咒）。
+- **玩家无法伤害指定目标**：说明为「对某的攻击无效」（英文 `ineffective against targets X`、`dealing of damage to X`）的玩家状态，按目标名或目标状态名排除对应目标（例如愤怒/悲叹、防护程序M/F）。
+
+解析只使用状态表的文本（客户端当前语言，已适配简中与英文）；读不到文本、语言不匹配或未命中任何说明句式时不会排除目标。限制随帧内状态实时变化，目标恢复可伤害后立即回到候选。

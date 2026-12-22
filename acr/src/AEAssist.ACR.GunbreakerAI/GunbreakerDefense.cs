@@ -18,12 +18,16 @@ internal static class GunbreakerDefense
     private static readonly uint[] InvulnStatuses = [SuperbolideStatus];
     private static readonly uint[] PartyShieldStatuses = [HeartOfLightStatus];
 
-    public static ResolverResult? EmergencyInvuln(ICombatFrame frame)
+    public static ResolverResult? EmergencyInvuln(
+        ICombatFrame frame,
+        ICallbackContext? context = null,
+        bool suppressAutoInvuln = false)
     {
-        if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
+        if (!frame.AutoMitigationEnabled || suppressAutoInvuln || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
 
         return hp <= 15
+            && TankMitigationQuery.AutoInvulnEnabled(context)
             && !HasStatus(frame, SuperbolideStatus)
             && !PendingEffectQuery.IsActionOnDebounce(frame, Superbolide.Key, DefensiveDedupWindowMs)
             && Ready(frame, Superbolide)
@@ -31,12 +35,15 @@ internal static class GunbreakerDefense
             : null;
     }
 
-    public static ResolverResult? Personal(ICombatFrame frame)
+    public static ResolverResult? Personal(
+        ICombatFrame frame,
+        ICallbackContext? context = null,
+        bool suppressAutoInvuln = false)
     {
         if (!frame.AutoMitigationEnabled || FrameQuery.HpPercent(frame.Player) is not { } hp)
             return null;
 
-        if (EmergencyInvuln(frame) is { } invuln)
+        if (EmergencyInvuln(frame, context, suppressAutoInvuln) is { } invuln)
             return invuln;
 
         var hasEnemyInReach = TankMitigationQuery.HasEnemyInReach(frame, CircleRadius);
@@ -53,6 +60,7 @@ internal static class GunbreakerDefense
             && (hp <= 40 || !TankMitigationQuery.ShouldHoldShortCooldownForBuster(frame))
             && !HasStatus(frame, HeartOfStoneStatus)
             && !HasStatus(frame, HeartOfCorundumStatus)
+            && !PendingEffectQuery.IsActionOnDebounce(frame, HeartOfStone.Key, DefensiveDedupWindowMs, frame.Player.ObjectId)
             && hasEnemyInReach
             && Ready(frame, HeartOfStone))
         {
@@ -162,7 +170,11 @@ internal static class GunbreakerDefense
             CircleRadius);
     }
 
-    public static MitigationAction? TankBusterMitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)
+    public static MitigationAction? TankBusterMitigation(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MitigationRequest request,
+        AcrTimelineView? timeline = null)
     {
         if (!TryLevel(frame, out var level))
             return null;
@@ -204,7 +216,9 @@ internal static class GunbreakerDefense
                 SecondaryAction = Camouflage,
                 SecondaryStatus = CamouflageStatus,
                 InvulnAction = Superbolide,
-                InvulnStatuses = InvulnStatuses
+                InvulnStatuses = InvulnStatuses,
+                AllowInvuln = TankMitigationQuery.AutoInvulnEnabled(context)
+                    && !TankMitigationQuery.TimelineControlsInvulnerability(timeline)
             });
     }
 
@@ -213,7 +227,8 @@ internal static class GunbreakerDefense
 
     private static bool CanProtectAllyWithCorundum(ICombatFrame frame, in PartyMemberSnapshot member, long untilImpact) =>
         !TankMitigationQuery.HasAnyStatusCoveringImpact(frame, member.ObjectId, ShortStatuses, untilImpact)
-        && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact);
+        && !TankMitigationQuery.HasAnyTankInvulnCovering(frame, member.ObjectId, untilImpact)
+        && !PendingEffectQuery.IsActionOnDebounce(frame, HeartOfStone.Key, AllyProtectLockMs, member.ObjectId);
 
     private static bool HasAllyEmergencyProtection(ICombatFrame frame, ulong allyObjectId) =>
         TankMitigationQuery.HasAnyTankInvulnCovering(frame, allyObjectId, 0)

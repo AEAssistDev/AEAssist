@@ -11,8 +11,10 @@ internal sealed class PaladinPolicy
 {
     internal const long ProcMarginMs = 250;
 
+    internal const long TimelineBurstHoldLimitMs = 5_000;
+
     internal static readonly BurstWindowOptions BurstOptions = new(
-        OpenerDelayMs: 9_000,
+        OpenerDelayMs: 6_000,
         CarryHorizonMs: 15_000,
         AllowNullBossInHighEndDuty: true);
 
@@ -39,6 +41,7 @@ internal sealed class PaladinPolicy
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private SelfBurstCadenceTracker _burstCadence;
+    private readonly TankHpToOneTracker _hpToOne = new();
     private long _combatStartSampledAtMs = long.MinValue;
 
     internal SelfBurstCadenceSnapshot BurstCadence => _burstCadence.Snapshot;
@@ -49,13 +52,19 @@ internal sealed class PaladinPolicy
         _packMemo.Reset();
         _raidMemo.Reset();
         _burstCadence.Reset();
+        _hpToOne.Reset();
         _combatStartSampledAtMs = long.MinValue;
     }
+
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血抑制窗口，或时间轴接管无敌调度）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame, AcrTimelineView? timeline = null) =>
+        _hpToOne.IsSuppressed(frame) || TankMitigationQuery.TimelineControlsInvulnerability(timeline);
 
     /// <summary>在每帧更新时观测战斗起止与自身战逃反应节拍（60 秒奇偶轮）。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
         _ = timeline;
+        _hpToOne.Observe(frame);
         var inCombat = frame.Encounter.InCombat == true;
         if (inCombat && _combatStartSampledAtMs == long.MinValue)
             _combatStartSampledAtMs = frame.Header.SampledAtMs;
@@ -84,6 +93,29 @@ internal sealed class PaladinPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(
+        PaladinPolicy policy,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        MotionStateTracker? motion)
+    {
+        public readonly PaladinPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+        public readonly MotionStateTracker? Motion = motion;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateOgcdCore(frame, state.Context, state.Timeline, out ruleId, state.Motion, candidate);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => PaladinTargeting.CanAim(frame, in candidate, key);
+
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
@@ -92,13 +124,36 @@ internal sealed class PaladinPolicy
         MotionStateTracker? motion = null)
     {
         _ = motion;
+        var state = new AdviceEvalState(this, context, timeline, motion: null);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                SpellRange,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, timeline, out matchedRuleId, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
+        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var ctx = new PaladinGcdContext(
             this,
             frame,
@@ -125,13 +180,37 @@ internal sealed class PaladinPolicy
         out string? matchedRuleId,
         MotionStateTracker? motion = null)
     {
+        var state = new AdviceEvalState(this, context, timeline, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                SpellRange,
+                in state,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateOgcdCore(frame, context, timeline, out matchedRuleId, motion, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        MotionStateTracker? motion = null,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
+        var target = aimedAt ?? AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
         var ctx = new PaladinOgcdContext(
             this,
             frame,
@@ -202,7 +281,10 @@ internal sealed class PaladinPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
+
+    internal static long CooldownRemaining(ICombatFrame frame, in ActionCatalogEntry action) =>
+        FrameQuery.Action(frame, action.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms } ? Math.Max(0L, ms) : long.MaxValue;
 
     internal static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
@@ -277,5 +359,20 @@ internal sealed class PaladinPolicy
         }
 
         return hits;
+    }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
     }
 }

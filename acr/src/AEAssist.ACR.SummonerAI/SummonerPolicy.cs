@@ -76,6 +76,9 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         _tracker.Observe(frame, _timeline);
     }
 
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> CanAimGcdAdvice =
+        static (frame, candidate, key) => SummonerTargeting.CanAim(frame, in candidate, key, key == CrimsonStrike.Key ? MeleeRange : AttackRange);
+
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext? context, out string? matchedRuleId)
     {
         var state = new AdviceEvalState(this, context);
@@ -85,7 +88,8 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
                 in state,
                 GcdAdviceEvaluator,
                 out var suggested,
-                out matchedRuleId))
+                out matchedRuleId,
+                CanAimGcdAdvice))
         {
             return suggested;
         }
@@ -358,8 +362,7 @@ internal sealed class SummonerPolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, status) ?? 0;
 
     internal static bool HasStatus(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, status);
 
     internal static ResolverResult SelfGcd(in ActionCatalogEntry action) => IntentBuild.Gcd(action.Key, ActionTarget.Self);
     internal static ResolverResult Hit(in ActionCatalogEntry action) => IntentBuild.Gcd(action.Key);

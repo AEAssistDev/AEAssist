@@ -24,7 +24,7 @@
 - **THEN** 提取得到的注册源码范围与处理函数副作用元数据与冷编译结果完全一致
 
 ### Requirement: 职业脚本动作与白名单静态校验
-职业脚本触发的动作 SHALL 仅为命名命令（`UseCommand` / `InvokeCommand`，支持无参、单参数与多命名参数，且支持紧随 `UseCommand` 后的 `.Confirm(actionKey, timeoutMs, phaseBound)`）、设置变更（`ApplyMutation`）、热键（`UseHotkey` / `InvokeHotkey`）、爆发控制（`HoldBurst` / `ReleaseBurst`）以及受控运行期标志/整数写入（`SetFlag` / `SetInt`）。NamedCommand SHALL 通过当前 rotation 会话的统一 named-flow dispatcher；HotkeyInvocation SHALL 通过当前 rotation 会话的统一 `BindingDispatcher` 强制派发且不检查热键自身的 enabled/Conditions，运行期查不到对应 hotkey key 时 SHALL 安全跳过而不抛异常。
+职业脚本触发的动作 SHALL 仅为命名命令（`UseCommand` / `InvokeCommand`，支持无参、单参数与多命名参数，且支持紧随 `UseCommand` 后的 `.Confirm(actionKey, timeoutMs, phaseBound)`）、设置变更（`ApplyMutation`）、热键（`UseHotkey` / `InvokeHotkey`）、爆发控制（`HoldBurst` / `ReleaseBurst`）、宿主选敌与背对控制（`SuspendAutoTarget` / `ResumeAutoTarget` / `SetTargetSelectorPriority` / `RequestTarget` / `FaceAway` / `StopFaceAway`）以及受控运行期标志/整数写入（`SetFlag` / `SetInt`）。NamedCommand SHALL 通过当前 rotation 会话的统一 named-flow dispatcher；`FrameworkHostCommands` 注册的宿主命令（如 `host.sprint`、`host.potion`、`host.face.away`）经同一派发路径由宿主直接消费，参数规格随能力清单进入加载期与 L3 校验；其中 `host.face.away` 只写朝向不提交动作，不得使用 `.Confirm`。宿主背对 SHALL 同时提供 `IFaceAwayControl` 直接接口与 `AEAssist4.TriggerFaceAway` / `AEAssist4.EndFaceAway` IPC 端点；换轴、重载时间轴、调试跳转或团灭时 SHALL 结束已有背对租约。手动背对租约 SHALL NOT 抑制面向目标的动作提交；需要保持背对时，调用方应避免同时提交面向目标的动作或另行约束动作。HotkeyInvocation SHALL 通过当前 rotation 会话的统一 `BindingDispatcher` 强制派发且不检查热键自身的 enabled/Conditions，运行期查不到对应 hotkey key 时 SHALL 安全跳过而不抛异常。
 
 从脚本注册及处理函数传递提取的全部静态引用（命令与常量参数名、设置变更键、热键键、命名事实名）SHALL 在加载期对照当前 rotation 声明的白名单校验，标志与整数读写 SHALL 对照本脚本 `DeclareFlag`/`DeclareInt` 校验；未命中 SHALL 在加载期拒绝该脚本，SHALL NOT 让 rotation 候选加载失败。
 
@@ -75,7 +75,7 @@ run SHALL 在"战斗相关"（`InCombat` 为真，或倒计时进行中）时激
 ### Requirement: 阶段状态机与受控 C# 脚本边界
 当 `schedule.phaseGraph` 存在时，`EncounterPhaseTracker` SHALL 随每帧同步推进阶段状态机，在同优先级下按声明顺序竞争转移边（FirstWins），并在同步点窗口内校准阶段时钟；`ITimelineJobContext.PhaseState` 读取 `TimelinePhaseState`。状态机 SHALL 支持按当前帧已发布的 `CombatEvent` 批与实体快照求值阶段转移与校准点，包括：`AbilityCast` 的开始（`CastStarted` / 实体正在读条）与完成（`CastFinished`）时机、`VoiceLine` 的 `YellId`（`NpcYell`）匹配、`StatusChanged`（`StatusApplied` / `StatusRemoved` 与可选最低层数 `AuxiliaryValue`）、`ActorDespawn`（单个退场或 `AllCleared` 全部清除）、`Headmarker`、`Tether`（`Tether` / `TetherBroken`）、`MapEffect`、`DirectorUpdate` 与 `ActionTimeline`（`PlayActionTimeline`）。对全部计数型触发器，`Occurrence` SHALL 在当前阶段内每帧至多观测累加一次，离开或重入阶段时清零；稳态推进 SHALL 保持零托管分配。若阶段声明了 `ExpectedDurationMs` 且当前阶段已流逝时间超过该预期时长，状态机与验证/复盘诊断 SHALL 如实记录滞留或超时迹象，同时保持仅由真实转移边驱动阶段切换。
 
-当文档声明了 `scripts[]` 时，宿主 SHALL 经完整 `MetadataReference`、`TimelineScriptSecurityAnalyzer`（入口发现，无 API/语言沙箱限制）与 `TimelineScriptShapeAnalyzer` 在加载期编译并校验 `.cs` 脚本，将其装入可回收 `TimelineScriptLoadContext`；每次回调包裹异常计数（初始化 1 次或运行期连续 3 次异常跳闸）与单帧耗时检查（连续 5 帧 > 1.0ms 跳闸），熔断后仅停用脚本执行，声明式副本时间轴与 ACR 照常运行；所有脚本输出经 `ITimelineJobContext` 缓冲并在宿主按白名单校验后派发。
+当文档声明了 `scripts[]` 时，宿主 SHALL 经完整 `MetadataReference`、`TimelineScriptEntryAnalyzer`（入口发现，无 API/语言沙箱限制）与 `TimelineScriptShapeAnalyzer` 在加载期编译并校验 `.cs` 脚本，将其装入可回收 `TimelineScriptLoadContext`；每次回调包裹异常计数（初始化 1 次或运行期连续 3 次异常跳闸）与单帧耗时检查（连续 5 帧 > 1.0ms 跳闸），熔断后仅停用脚本执行，声明式副本时间轴与 ACR 照常运行；所有脚本输出经 `ITimelineJobContext` 缓冲并在宿主按白名单校验后派发。
 
 #### Scenario: 读条完成触发器区分开始与完成时机
 - **WHEN** 阶段转移边使用 `AbilityCast` 且 `CastStage == TimelineCastStage.Finish`
@@ -94,7 +94,7 @@ run SHALL 在"战斗相关"（`InCombat` 为真，或倒计时进行中）时激
 - **THEN** 宿主记录告警并跳闸停用脚本执行，声明式副本时间轴与 ACR 循环继续正常执行
 
 ### Requirement: 副本感知脚本编译提取与帧内求值顺序
-当 `.encounter.json` 声明 `scripts[]` 时，编译器与静态分析器 SHALL 按 `TimelineScriptKind.Encounter` 模式执行：`TimelineScriptCompiler.ComputeSourceHash` 仅在 `Encounter` 模式下追加 `"kind:encounter"` 区分缓存哈希（保持既有 `Job` 源码哈希与 `.meta.json` 不变）；`TimelineScriptSecurityAnalyzer`（`unrestricted-v1`）校验至少存在一个带公共无参构造函数的公共非抽象非泛型类实现 `ITimelineEncounterScript`；`TimelineScriptShapeAnalyzer`（`shape-v2`）校验 `Configure(ITimelineEncounterPlan)` 平坦流式形状（`TLSC001`）、每条监听链以 `.SetVariable` 或 `.Observe` 收尾（`TLSC002`）、`.Observe` 仅接受同程序集内方法组（`TLSC003`），以及阶段、`DeclareVariable`（含 `defaultValue` 与全部 `allowedValues`）、`DeclareFlag`/`DeclareInt`、`.SetVariable` 与 `ITimelineEncounterContext` 读写标识均为编译期非空常量字符串（`TLSC004`）。
+当 `.encounter.json` 声明 `scripts[]` 时，编译器与静态分析器 SHALL 按 `TimelineScriptKind.Encounter` 模式执行：`TimelineScriptCompiler.ComputeSourceHash` 仅在 `Encounter` 模式下追加 `"kind:encounter"` 区分缓存哈希（保持既有 `Job` 源码哈希与 `.meta.json` 不变）；`TimelineScriptEntryAnalyzer`（`"entry-v1"`）校验至少存在一个带公共无参构造函数的公共非抽象非泛型类实现 `ITimelineEncounterScript`；`TimelineScriptShapeAnalyzer`（`shape-v2`）校验 `Configure(ITimelineEncounterPlan)` 平坦流式形状（`TLSC001`）、每条监听链以 `.SetVariable` 或 `.Observe` 收尾（`TLSC002`）、`.Observe` 仅接受同程序集内方法组（`TLSC003`），以及阶段、`DeclareVariable`（含 `defaultValue` 与全部 `allowedValues`）、`DeclareFlag`/`DeclareInt`、`.SetVariable` 与 `ITimelineEncounterContext` 读写标识均为编译期非空常量字符串（`TLSC004`）。
 
 `TimelineEncounterPlanExtractor` SHALL 干跑 `Configure` 并校验 `TLEN001`–`TLEN008`：
 - `TLEN001`：脚本非 `TimelineScriptKind.Encounter`、无实例或 `Configure` 抛出异常；

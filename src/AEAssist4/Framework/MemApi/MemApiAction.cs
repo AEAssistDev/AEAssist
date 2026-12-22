@@ -20,11 +20,23 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 {
     public const byte GcdCooldownGroup = 58;
 
+    private const int StandardHotbarCount = 10;
+    private const int StandardHotbarSlotCount = 12;
+    internal const uint CrossHotbarStartId = 10;
+    internal const uint CrossHotbarEndExclusive = 18;
+    private const int CrossHotbarSlotCount = 16;
+    private const int ExpandedHoldSlotStart = 4;
+    private const int ExpandedHoldSlotEndExclusive = 12;
+    private const int DoubleCrossHotbarSlotCount = 8;
+    private const string CrossHotbarAddon = "_ActionCross";
+
     private static readonly string[] StandardHotbarAddons =
     [
         "_ActionBar", "_ActionBar01", "_ActionBar02", "_ActionBar03", "_ActionBar04",
         "_ActionBar05", "_ActionBar06", "_ActionBar07", "_ActionBar08", "_ActionBar09"
     ];
+
+    private static readonly string[] DoubleCrossHotbarAddons = ["_ActionDoubleCrossL", "_ActionDoubleCrossR"];
 
     private readonly IDataManager _dataManager;
     private readonly IObjectTable _objectTable;
@@ -59,10 +71,12 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     int IFrameworkUpdate.Priority => UpdatePriorities.MemApiActionTracking;
 
     private long _removeAt;
-    private uint _accelerationOwner;
-    public void SchedulePrepullAccelerationRemoval(long delayMs)
+    private uint _pendingStatusOwner;
+    private uint _pendingStatusRemovalId;
+    public void ScheduleOwnedStatusRemoval(uint statusId, long delayMs)
     {
-        _accelerationOwner = _objectTable.LocalPlayer?.EntityId ?? 0;
+        _pendingStatusOwner = _objectTable.LocalPlayer?.EntityId ?? 0;
+        _pendingStatusRemovalId = statusId;
         _removeAt = _clock.ElapsedMs + delayMs;
     }
 
@@ -71,11 +85,13 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         if (_removeAt != 0 && _clock.ElapsedMs >= _removeAt)
         {
             var due = _removeAt;
+            var statusId = _pendingStatusRemovalId;
             _removeAt = 0;
-            if (_clock.ElapsedMs - due < 1000 && _objectTable.LocalPlayer is { } player
-                && player.EntityId == _accelerationOwner && player.Address != 0)
+            _pendingStatusRemovalId = 0;
+            if (statusId != 0 && _clock.ElapsedMs - due < 1000 && _objectTable.LocalPlayer is { } player
+                && player.EntityId == _pendingStatusOwner && player.Address != 0)
             {
-                StatusManager.ExecuteStatusOff(AEAssist4.Jobs.RedMage.RedMageJobFacts.AccelerationStatus, player.EntityId);
+                StatusManager.ExecuteStatusOff(statusId, player.EntityId);
             }
         }
         var am = ReadableInstance();
@@ -291,8 +307,9 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             }
         }
 
+        var meta = ReadActionMeta(resolved);
         var actionStatus = am != null ? am->GetActionStatus(ActionType.Action, resolved) : uint.MaxValue;
-        unlocked = am != null && actionStatus != 559 && IsLevelEnoughForLevel(resolved, effectiveLevel);
+        unlocked = am != null && actionStatus != 559 && meta.Found && effectiveLevel >= meta.ClassJobLevel;
         var ready = am != null && actionStatus == 0;
         var usable = unlocked && (ready
             || (entry.Kind == (byte)CombatRoutine.Contracts.ActionKind.Gcd
@@ -319,7 +336,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             castTimeMs,
             animationLockMs,
             recastGroup,
-            GetActionRange(resolved),
+            GetActionRange(resolved, meta),
             (ActionTargetCompatibility)entry.TargetCompatibility,
             IsOffCooldown: offCooldown,
             IsResourceSufficient: resourceSufficient);
@@ -350,6 +367,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         var am = ReadableInstance();
         if (am == null) return 0f;
+        var detail = GcdDetail(am);
+        if (detail == null || !detail->IsActive) return 0f;
         // 走 GetRecastTimeForGroup 以获取等级同步后的实际层数复唱（直读 RecastDetail.Total 会得到未同步值）；
         // 读不到时报 0 仅用于 SecondHalfOpen 相位提示，不直接开关任何 lane。
         return am->GetRecastTimeForGroup(GcdRecastGroup) * 1000f;
@@ -367,6 +386,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         if (am == null) return GcdUnreadableRemainingMs;
         var detail = GcdDetail(am);
         if (detail == null) return GcdUnreadableRemainingMs;
+        if (!detail->IsActive) return 0f;
         return MathF.Max(0f, am->GetRecastTimeForGroup(GcdRecastGroup) - detail->Elapsed) * 1000f;
     }
 
@@ -495,6 +515,7 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     {
         var detail = Detail(am, group);
         if (detail == null) return CooldownUnknownMs;
+        if (!detail->IsActive) return 0f;
         return MathF.Max(0f, am->GetRecastTimeForGroup(group) - detail->Elapsed);
     }
 
@@ -568,9 +589,10 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
     private const uint OutOfRangeCode = 566;
     private const uint LineOfSightBlockedCode = 562;
 
-    public float GetActionRange(uint spellId)
+    public float GetActionRange(uint spellId) => GetActionRange(spellId, ReadActionMeta(spellId));
+
+    private float GetActionRange(uint spellId, ActionMeta meta)
     {
-        var meta = ReadActionMeta(spellId);
         if (meta.ActionRange is { } range)
             return range;
         if (ActionManager.Addresses.GetActionRange.Value == 0)
@@ -690,12 +712,30 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             return default;
 
         var inventory = InventoryManager.Instance();
+        var baseItemId = ItemIdResolver.BaseItemId(itemId);
         // 只看背包: 装备栏/军械库对消耗品没有意义, 显式关掉避免把同名装备算成"持有"。
-        var owned = inventory != null && inventory->GetInventoryItemCount(itemId, false, false, false, 0) > 0;
+        // HQ 是独立计数，只查 NQ 会把只有 HQ 的药误判为未持有。
+        var owned = inventory != null
+            && (inventory->GetInventoryItemCount(baseItemId, false, false, false, 0) > 0
+                || inventory->GetInventoryItemCount(baseItemId, true, false, false, 0) > 0);
         var active = am->IsRecastTimerActive(ActionType.Item, itemId);
         return new ItemStateRead(owned, active,
             am->GetRecastTime(ActionType.Item, itemId) * 1000f,
             am->GetRecastTimeElapsed(ActionType.Item, itemId) * 1000f);
+    }
+
+    public unsafe uint ResolveUsableItemId(uint itemId)
+    {
+        if (itemId == 0)
+            return 0;
+        var inventory = InventoryManager.Instance();
+        if (inventory == null)
+            return itemId;
+        var baseItemId = ItemIdResolver.BaseItemId(itemId);
+        return ItemIdResolver.Resolve(
+            itemId,
+            inventory->GetInventoryItemCount(baseItemId, false, false, false, 0),
+            inventory->GetInventoryItemCount(baseItemId, true, false, false, 0));
     }
 
     // 复唱组数量：对应 ActionManager 的定长 _cooldowns 数组，用来整表比对"哪个组刚被触发"。
@@ -751,7 +791,15 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
 
         try
         {
-            PulseStandardHotbars(manager, actionId);
+            var units = RaptureAtkUnitManager.Instance();
+            var hotbars = RaptureHotbarModule.Instance();
+            if (units == null || hotbars == null)
+                return;
+
+            var adjusted = manager->GetAdjustedActionId(actionId);
+            PulseStandardHotbars(units, hotbars, manager, adjusted);
+            PulseCrossHotbar(units, hotbars, manager, adjusted);
+            PulseDoubleCrossHotbars(units, hotbars, manager, adjusted);
         }
         catch (InvalidOperationException)
         {
@@ -759,14 +807,82 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
         }
     }
 
-    private static unsafe void PulseStandardHotbars(ActionManager* manager, uint actionId)
-    {
-        var units = RaptureAtkUnitManager.Instance();
-        var hotbars = RaptureHotbarModule.Instance();
-        if (units == null || hotbars == null)
-            return;
+    internal static bool IsCrossHotbarId(uint hotbarId)
+        => hotbarId is >= CrossHotbarStartId and < CrossHotbarEndExclusive;
 
-        var adjusted = manager->GetAdjustedActionId(actionId);
+    internal static bool TryResolveExpandedHoldTargetFallback(uint currentHotbarId, uint mapValue, out uint hotbarId, out bool useLeftSide)
+    {
+        if (mapValue is < 1 or > 20 || !IsCrossHotbarId(currentHotbarId))
+        {
+            hotbarId = 0;
+            useLeftSide = false;
+            return false;
+        }
+
+        useLeftSide = (mapValue & 1) != 0;
+        var rawTarget = CrossHotbarStartId + ((mapValue - 1) >> 1);
+        var adjusted = rawTarget == 19 ? currentHotbarId - 1 : rawTarget == 18 ? currentHotbarId + 1 : rawTarget;
+        hotbarId = adjusted >= CrossHotbarEndExclusive
+            ? CrossHotbarStartId
+            : adjusted < CrossHotbarStartId
+                ? CrossHotbarEndExclusive - 1
+                : adjusted;
+        return true;
+    }
+
+    internal static bool TryMapCrossHotbarSlot(int uiIndex, bool isExpandedHold, bool expandedUseLeftSide, out uint raptureSlotIndex)
+    {
+        if (!isExpandedHold)
+        {
+            if (uiIndex is >= 0 and < CrossHotbarSlotCount)
+            {
+                raptureSlotIndex = (uint)uiIndex;
+                return true;
+            }
+
+            raptureSlotIndex = 0;
+            return false;
+        }
+
+        if (uiIndex is >= ExpandedHoldSlotStart and < ExpandedHoldSlotEndExclusive)
+        {
+            raptureSlotIndex = (uint)(uiIndex - ExpandedHoldSlotStart + (expandedUseLeftSide ? 0 : 8));
+            return true;
+        }
+
+        raptureSlotIndex = 0;
+        return false;
+    }
+
+    internal static bool TryMapDoubleCrossHotbarSlot(int uiIndex, bool useLeftSide, bool showLeftGroup, bool showRightGroup, out uint raptureSlotIndex)
+    {
+        if (uiIndex is < 0 or >= DoubleCrossHotbarSlotCount
+            || (uiIndex < 4 && !showLeftGroup)
+            || (uiIndex >= 4 && !showRightGroup))
+        {
+            raptureSlotIndex = 0;
+            return false;
+        }
+
+        raptureSlotIndex = (useLeftSide ? 0u : 8u) + (uint)uiIndex;
+        return true;
+    }
+
+    private static unsafe bool MatchesHotbarAction(ActionManager* manager, RaptureHotbarModule.HotbarSlot* slot, uint adjustedActionId)
+        => slot != null
+            && slot->CommandType == RaptureHotbarModule.HotbarSlotType.Action
+            && slot->CommandId != 0
+            && ((slot->ApparentSlotType == RaptureHotbarModule.HotbarSlotType.Action && slot->ApparentActionId == adjustedActionId)
+                || manager->GetAdjustedActionId(slot->CommandId) == adjustedActionId);
+
+    private static unsafe bool CanPulseSlot(AddonActionBarBase* bar, int index)
+        => index >= 0
+            && index < bar->ActionBarSlotVector.Count
+            && bar->ActionBarSlotVector.First != null
+            && bar->ActionBarSlotVector.First[index].ComponentDragDrop != null;
+
+    private static unsafe void PulseStandardHotbars(RaptureAtkUnitManager* units, RaptureHotbarModule* hotbars, ActionManager* manager, uint adjusted)
+    {
         foreach (var name in StandardHotbarAddons)
         {
             var unit = units->GetAddonByName(name);
@@ -774,18 +890,113 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
                 continue;
 
             var bar = (AddonActionBarBase*)unit;
-            if (bar->RaptureHotbarId >= StandardHotbarAddons.Length || bar->DisplayPetBar || bar->DragDropInProgress)
+            if (bar->RaptureHotbarId >= StandardHotbarCount || bar->DisplayPetBar || bar->DragDropInProgress)
                 continue;
 
-            var count = Math.Min(Math.Min((int)bar->SlotCount, 12), bar->ActionBarSlotVector.Count);
+            var count = Math.Min(Math.Min((int)bar->SlotCount, StandardHotbarSlotCount), bar->ActionBarSlotVector.Count);
             for (var index = 0; index < count; index++)
             {
-                var slot = hotbars->GetSlotById(bar->RaptureHotbarId, (uint)index);
-                if (slot == null || slot->CommandType != RaptureHotbarModule.HotbarSlotType.Action || slot->CommandId == 0)
-                    continue;
-                if ((slot->ApparentSlotType == RaptureHotbarModule.HotbarSlotType.Action && slot->ApparentActionId == adjusted)
-                    || manager->GetAdjustedActionId(slot->CommandId) == adjusted)
+                if (CanPulseSlot(bar, index) && MatchesHotbarAction(manager, hotbars->GetSlotById(bar->RaptureHotbarId, (uint)index), adjusted))
                     bar->PulseActionBarSlot(index);
+            }
+        }
+    }
+
+    private static unsafe void PulseCrossHotbar(RaptureAtkUnitManager* units, RaptureHotbarModule* hotbars, ActionManager* manager, uint adjusted)
+    {
+        var unit = units->GetAddonByName(CrossHotbarAddon);
+        if (unit == null || !unit->IsVisible || !unit->IsReady || (unit->RootNode != null && !unit->RootNode->IsVisible()))
+            return;
+
+        var cross = (AddonActionCross*)unit;
+        var bar = (AddonActionBarBase*)unit;
+        if (cross->DisplayPetBar || cross->DisplayPetBarCross || cross->DragDropInProgress || cross->InEditMode || cross->DisplayChangeSet
+            || (cross->ContainerNode != null && !cross->ContainerNode->IsVisible()))
+            return;
+
+        var isExpandedHold = cross->Selected is ActionCrossSelect.LR or ActionCrossSelect.RL;
+        uint hotbarId;
+        bool expandedUseLeftSide;
+        if (isExpandedHold)
+        {
+            if (!TryResolveExpandedHoldTarget(cross, out hotbarId, out expandedUseLeftSide))
+                return;
+        }
+        else
+        {
+            hotbarId = cross->RaptureHotbarId;
+            expandedUseLeftSide = false;
+        }
+
+        if (!IsCrossHotbarId(hotbarId))
+            return;
+
+        var startIndex = isExpandedHold ? ExpandedHoldSlotStart : 0;
+        var maxSlots = isExpandedHold ? ExpandedHoldSlotEndExclusive : CrossHotbarSlotCount;
+        var count = Math.Min(Math.Min((int)cross->SlotCount, maxSlots), cross->ActionBarSlotVector.Count);
+        var slotGroups = cross->SlotGroups;
+        for (var uiIndex = startIndex; uiIndex < count; uiIndex++)
+        {
+            var groupIndex = uiIndex / 4;
+            if (groupIndex < slotGroups.Length && slotGroups[groupIndex].SlotContainer != null && !slotGroups[groupIndex].SlotContainer->AtkResNode.IsVisible())
+                continue;
+            if (!TryMapCrossHotbarSlot(uiIndex, isExpandedHold, expandedUseLeftSide, out var raptureSlotIndex))
+                continue;
+            if (CanPulseSlot(bar, uiIndex) && MatchesHotbarAction(manager, hotbars->GetSlotById(hotbarId, raptureSlotIndex), adjusted))
+                cross->PulseActionBarSlot(uiIndex);
+        }
+    }
+
+    private static unsafe bool TryResolveExpandedHoldTarget(AddonActionCross* cross, out uint hotbarId, out bool useLeftSide)
+    {
+        try
+        {
+            var left = false;
+            hotbarId = cross->GetExpandedHoldBarTarget(&left);
+            useLeftSide = left;
+        }
+        catch (InvalidOperationException)
+        {
+            return TryResolveExpandedHoldTargetFallback(cross->RaptureHotbarId, cross->ExpandedHoldMapValue, out hotbarId, out useLeftSide);
+        }
+
+        return IsCrossHotbarId(hotbarId);
+    }
+
+    private static unsafe void PulseDoubleCrossHotbars(RaptureAtkUnitManager* units, RaptureHotbarModule* hotbars, ActionManager* manager, uint adjusted)
+    {
+        foreach (var name in DoubleCrossHotbarAddons)
+        {
+            var unit = units->GetAddonByName(name);
+            if (unit == null || !unit->IsVisible || !unit->IsReady || (unit->RootNode != null && !unit->RootNode->IsVisible()))
+                continue;
+
+            var doubleCross = (AddonActionDoubleCrossBase*)unit;
+            var bar = (AddonActionBarBase*)unit;
+            if (doubleCross->DisplayPetBar || doubleCross->DragDropInProgress
+                || (doubleCross->ContainerNode != null && !doubleCross->ContainerNode->IsVisible()))
+                continue;
+
+            var hotbarId = (uint)doubleCross->BarTarget;
+            if (!IsCrossHotbarId(hotbarId))
+                continue;
+
+            var showLeftGroup = doubleCross->ShowDPadSlots != 0
+                && doubleCross->SlotContainerL != null
+                && doubleCross->SlotContainerL->AtkResNode.IsVisible();
+            var showRightGroup = doubleCross->SlotContainerR != null
+                && doubleCross->SlotContainerR->AtkResNode.IsVisible();
+            if (!showLeftGroup && !showRightGroup)
+                continue;
+
+            var useLeftSide = doubleCross->UseLeftSide != 0;
+            var count = Math.Min(Math.Min((int)doubleCross->SlotCount, DoubleCrossHotbarSlotCount), doubleCross->ActionBarSlotVector.Count);
+            for (var uiIndex = 0; uiIndex < count; uiIndex++)
+            {
+                if (!TryMapDoubleCrossHotbarSlot(uiIndex, useLeftSide, showLeftGroup, showRightGroup, out var raptureSlotIndex))
+                    continue;
+                if (CanPulseSlot(bar, uiIndex) && MatchesHotbarAction(manager, hotbars->GetSlotById(hotbarId, raptureSlotIndex), adjusted))
+                    doubleCross->PulseActionBarSlot(uiIndex);
             }
         }
     }
@@ -806,7 +1017,8 @@ public sealed class MemApiAction : IMemApiAction, IFrameworkUpdate
             return ActionUseResult.Fail(ActionUseFailureKind.ActionManagerUnavailable, "ActionManager unavailable");
 
         var actionType = actionKind is NativeActionKind.Item or NativeActionKind.Potion ? ActionType.Item : ActionType.Action;
-        var adjusted = actionType == ActionType.Action ? am->GetAdjustedActionId(actionId) : actionId;
+        // 统一在提交入口解析 HQ/NQ，host.potion、自动喝药与 bard.potion 都受益；HQ 优先。
+        var adjusted = actionType == ActionType.Action ? am->GetAdjustedActionId(actionId) : ResolveUsableItemId(actionId);
 
         // 地面指向动作：坐标直接交给游戏的 UseActionLocation，它会自行夹取射程并校验视线。
         if (target.Kind == ResolvedActionTargetKind.Location)

@@ -12,6 +12,7 @@ internal sealed class DarkKnightPolicy
     internal const long ProcMarginMs = 250;
     internal const long DarksideRefreshThresholdMs = 5_000;
     internal const uint MpCapReserveThreshold = 8_800;
+    internal const long TimelineBurstHoldLimitMs = 15_000;
 
     internal static readonly BurstWindowOptions BurstOptions = new(
         OpenerDelayMs: 5_000,
@@ -39,6 +40,7 @@ internal sealed class DarkKnightPolicy
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _packMemo;
     private FrameSliceMemo<StatusSnapshot, long> _raidMemo;
     private SelfBurstCadenceTracker _burstCadence;
+    private readonly TankHpToOneTracker _hpToOne = new();
     private long _lastOutOfMeleeObservedAtMs = -1;
     private long _outOfMeleeDurationMs;
 
@@ -52,14 +54,20 @@ internal sealed class DarkKnightPolicy
         _packMemo.Reset();
         _raidMemo.Reset();
         _burstCadence.Reset();
+        _hpToOne.Reset();
         _lastOutOfMeleeObservedAtMs = -1;
         _outOfMeleeDurationMs = 0;
     }
+
+    /// <summary>当前是否应暂缓自动无敌（强制 1 血抑制窗口，或时间轴接管无敌调度）。</summary>
+    internal bool SuppressAutoInvuln(ICombatFrame frame, AcrTimelineView? timeline = null) =>
+        _hpToOne.IsSuppressed(frame) || TankMitigationQuery.TimelineControlsInvulnerability(timeline);
 
     /// <summary>在每帧更新时观测战斗起止、脱战/近战距离时长与自身核心爆发节拍。</summary>
     public void Observe(ICombatFrame frame, AcrTimelineView? timeline = null)
     {
         _ = timeline;
+        _hpToOne.Observe(frame);
         if (frame.Encounter.InCombat != true)
         {
             _lastOutOfMeleeObservedAtMs = -1;
@@ -102,6 +110,36 @@ internal sealed class DarkKnightPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(
+        DarkKnightPolicy policy,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        MotionStateTracker? motion)
+    {
+        public readonly DarkKnightPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+        public readonly MotionStateTracker? Motion = motion;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateOgcdCore(
+                frame,
+                state.Context,
+                state.Timeline,
+                out ruleId,
+                state.Motion,
+                candidate,
+                DarkKnightTargeting.CountLineHits(frame, in candidate));
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => DarkKnightTargeting.CanAim(frame, in candidate, key);
+
     public ResolverResult Gcd(
         ICombatFrame frame,
         IResolverContext context,
@@ -110,6 +148,29 @@ internal sealed class DarkKnightPolicy
         MotionStateTracker? motion = null)
     {
         _ = motion;
+        var state = new AdviceEvalState(this, context, timeline, motion: null);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedReach,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, timeline, out matchedRuleId, aimedAt: null);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
+    {
         if (!TryLevel(frame, out var level))
         {
             matchedRuleId = null;
@@ -122,7 +183,7 @@ internal sealed class DarkKnightPolicy
             this,
             timeline,
             level,
-            ResolveTarget(frame, context));
+            aimedAt ?? ResolveTarget(frame, context));
 
         return DarkKnightGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
@@ -141,6 +202,31 @@ internal sealed class DarkKnightPolicy
         out string? matchedRuleId,
         MotionStateTracker? motion = null)
     {
+        var state = new AdviceEvalState(this, context, timeline, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                RangedReach,
+                in state,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateOgcdCore(frame, context, timeline, out matchedRuleId, motion, aimedAt: null, lineHits: null);
+    }
+
+    internal ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        out string? matchedRuleId,
+        MotionStateTracker? motion = null,
+        EntitySnapshot? aimedAt = null,
+        int? lineHits = null)
+    {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
         {
             matchedRuleId = null;
@@ -154,13 +240,14 @@ internal sealed class DarkKnightPolicy
             this,
             timeline,
             level,
-            ResolveTarget(frame, context),
-            isSettled);
+            aimedAt ?? ResolveTarget(frame, context),
+            isSettled,
+            lineHits);
 
         return DarkKnightOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
-    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, IResolverContext context) =>
+    internal static EntitySnapshot? ResolveTarget(ICombatFrame frame, ICallbackContext? context) =>
         AttackTarget(frame) ?? TankDungeonEnmity.OwnedTarget(frame, context, in EnmitySpec);
 
     internal static long TimelineNowMs(ICombatFrame frame) =>
@@ -237,14 +324,19 @@ internal sealed class DarkKnightPolicy
         return edgeReady ? EdgeOfDarkness : null;
     }
 
-    internal static bool NeedsBloodRoomBeforeDelirium(ICombatFrame frame, byte level, byte blood, long gcdMs) =>
+    internal static bool NeedsBloodRoomBeforeDelirium(
+        ICombatFrame frame,
+        byte level,
+        byte blood,
+        long gcdMs,
+        bool raidBuffExpectedSoon = false) =>
         !frame.BurstDisabled
         && level >= BloodspillerLevel
-        && blood > BloodCap - 3 * BloodWeaponBloodGain
+        && blood > (raidBuffExpectedSoon ? BloodCap - 2 * BloodWeaponBloodGain : BloodCap - 3 * BloodWeaponBloodGain)
         && !HasStatus(frame, Delirium3836Status)
         && !HasStatus(frame, Delirium1972Status)
         && !HasStatus(frame, BloodWeaponStatus)
-        && FrameQuery.ActionReadySoon(frame, BloodWeapon.Key, gcdMs);
+        && FrameQuery.ActionReadySoon(frame, BloodWeapon.Key, raidBuffExpectedSoon ? gcdMs : 2 * gcdMs);
 
     internal static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
         action is { CurrentCharges: { } charges, MaximumCharges: > 1 and { } max }
@@ -294,7 +386,7 @@ internal sealed class DarkKnightPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
     private static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
@@ -407,5 +499,20 @@ internal sealed class DarkKnightPolicy
         }
 
         return (hits, includesBoss && hits >= 3);
+    }
+
+    internal static bool HasHostileInCircle(ICombatFrame frame)
+    {
+        if (frame.Player.PositionYalms is not { } position)
+            return false;
+
+        var circle = new AoeCircle(position, CircleRadius);
+        foreach (ref readonly var entity in frame.Entities.Span)
+        {
+            if (TargetQuery.CanBeHitByAoe(entity) && circle.Contains(entity))
+                return true;
+        }
+
+        return false;
     }
 }

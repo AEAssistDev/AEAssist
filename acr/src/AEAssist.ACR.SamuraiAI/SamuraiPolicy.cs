@@ -15,6 +15,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
     internal const long KenkiGuardMs = 1_500;
     private const long HiganbanaRefreshMs = 5_000;
     private const long HiganbanaBurstRefreshMs = 8_000;
+    private const long HiganbanaMedicatedBurstRefreshMs = 10_000;
     internal const long HiganbanaMinHorizonMs = 24_000;
 
     internal static readonly uint[] MeikyoFinisherIds =
@@ -35,19 +36,28 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
     private static readonly GcdForecastEvaluator<ForecastEvalState> ForecastEvaluator = EvaluateGcdForecast;
 
     private static readonly BurstWindowOptions BurstOptions = new(
-        OpenerDelayMs: 9_000,
+        OpenerDelayMs: 5_000,
         AllowNullBossInHighEndDuty: true,
         CarryHorizonMs: 15_000,
         TimelineSettleDelayMs: 4_000,
-        MinSettledWindowMs: 15_000);
+        MinSettledWindowMs: 15_000,
+        OwnBurstLeadDelayMs: 4_300);
 
     private static readonly BurstWindowOptions ReburstOptions = new(
-        OpenerDelayMs: 9_000,
+        OpenerDelayMs: 5_000,
         AllowNullBossInHighEndDuty: true,
         CarryHorizonMs: 15_000,
         TimelineSettleDelayMs: 2_000,
-        MinSettledWindowMs: 15_000);
+        MinSettledWindowMs: 15_000,
+        OwnBurstLeadDelayMs: 4_300);
 
+    private static readonly BurstWindowOptions ShiftedReburstOptions = new(
+        OpenerDelayMs: 5_000,
+        AllowNullBossInHighEndDuty: true,
+        CarryHorizonMs: 15_000,
+        TimelineSettleDelayMs: 2_000,
+        MinSettledWindowMs: 15_000,
+        OwnBurstLeadDelayMs: 0);
     private readonly AcrTimelineView _timeline = new();
     private readonly SamuraiTracker _tracker = new();
     private FrameSliceMemo<EntitySnapshot, DungeonPackMetrics> _trashMemo;
@@ -89,10 +99,43 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
         return MeleePositionalQuery.FromPredictedGcd(frame, TrueNorthStatus, in predicted);
     }
 
+    private readonly ref struct AdviceEvalState(SamuraiPolicy policy, ICallbackContext? context)
+    {
+        public readonly SamuraiPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, GcdEvalMode.Execute, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.PickOgcd(frame, state.Context, candidate, out ruleId);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => SamuraiTargeting.CanAim(frame, in candidate, key);
+
     /// <summary>求值武士 GCD 动作并返回命中规则标识。</summary>
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
     {
         Observe(frame);
+        if (ChannelGuard.HoldIfChannelingOrStarting(frame, ChannelGuard.SamuraiMeditateStatus, Meditate.Key) is null)
+        {
+            var state = new AdviceEvalState(this, context);
+            if (AoeTargetingHelper.TryResolveAdvice(
+                    frame,
+                    LineLength,
+                    in state,
+                    GcdAdviceEvaluator,
+                    out var suggested,
+                    out matchedRuleId,
+                    AdviceCanAim))
+            {
+                return suggested;
+            }
+        }
+
         return EvaluateGcdCore(frame, context, GcdEvalMode.Execute, out matchedRuleId);
     }
 
@@ -100,13 +143,46 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext? context, out string? matchedRuleId)
     {
         _timeline.Refresh(timelineSource);
+        if (ChannelGuard.HoldIfChannelingOrStarting(frame, ChannelGuard.SamuraiMeditateStatus, Meditate.Key) is null)
+        {
+            var state = new AdviceEvalState(this, context);
+            if (AoeTargetingHelper.TryResolveAdvice(
+                    frame,
+                    LineLength,
+                    in state,
+                    OgcdAdviceEvaluator,
+                    out var suggested,
+                    out matchedRuleId,
+                    AdviceCanAim))
+            {
+                return suggested;
+            }
+        }
+
+        return PickOgcd(frame, context, aimedAt: null, out matchedRuleId);
+    }
+
+    internal ResolverResult PickGcd(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        GcdEvalMode mode,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId) =>
+        EvaluateGcdCore(frame, context, mode, out matchedRuleId, aimedAt);
+
+    internal ResolverResult PickOgcd(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId)
+    {
         if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
         }
 
-        var ctx = CreateContext(frame, context, level, GcdEvalMode.Execute, isOgcd: true);
+        var ctx = CreateContext(frame, context, level, GcdEvalMode.Execute, isOgcd: true, aimedAt);
         return SamuraiOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
@@ -143,7 +219,8 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
         ICombatFrame frame,
         ICallbackContext? context,
         GcdEvalMode mode,
-        out string? matchedRuleId)
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
     {
         if (!TryLevel(frame, out var level))
         {
@@ -151,7 +228,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
             return ResolverResult.NoDecision;
         }
 
-        var ctx = CreateContext(frame, context, level, mode, isOgcd: false);
+        var ctx = CreateContext(frame, context, level, mode, isOgcd: false, aimedAt);
         return SamuraiGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
@@ -160,9 +237,20 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
         ICallbackContext? context,
         byte level,
         GcdEvalMode mode,
-        bool isOgcd)
+        bool isOgcd,
+        EntitySnapshot? aimedAt = null)
     {
-        var hasTarget = TargetQuery.TryAttackTarget(frame, out var target, out _);
+        bool hasTarget;
+        EntitySnapshot target;
+        if (aimedAt is { } explicitTarget)
+        {
+            hasTarget = true;
+            target = explicitTarget;
+        }
+        else
+        {
+            hasTarget = TargetQuery.TryAttackTarget(frame, out target, out _);
+        }
         var gauge = frame.JobGauge?.Samurai ?? default;
         return new SamuraiContext(
             frame,
@@ -187,13 +275,20 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
         bool inOwnBurst,
         long? ownMajorCdRemainingMs)
     {
-        ref readonly var options = ref (timelineNowMs < 25_000 ? ref BurstOptions : ref ReburstOptions);
+        var trackerSnap = _tracker.Snapshot;
+        var fightRemainingMs = _timeline.FightRemainingMs(timelineNowMs);
+        var sinceLastOwn = trackerSnap.BurstCadence.SinceLastOwnBurstMs(frame);
+        var shiftedOrEnding = trackerSnap.LastOwnBurstIntervalMs > 124_000
+            || sinceLastOwn is > 124_000
+            || fightRemainingMs <= 25_000;
+        ref readonly var reburstOpts = ref (shiftedOrEnding ? ref ShiftedReburstOptions : ref ReburstOptions);
+        ref readonly var options = ref (timelineNowMs < 25_000 ? ref BurstOptions : ref reburstOpts);
         return BurstWindowSnapshot.Read(
             frame,
             target,
             _timeline,
             timelineNowMs,
-            _tracker.Snapshot.BurstCadence,
+            trackerSnap.BurstCadence,
             inOwnBurst,
             ownMajorCdRemainingMs,
             in options,
@@ -227,8 +322,38 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
             return false;
 
         var dotRemaining = FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, HiganbanaStatus) ?? 0;
-        var threshold = raidRemainingMs > 0 && raidRemainingMs <= gcdMs + 500 ? HiganbanaBurstRefreshMs : HiganbanaRefreshMs;
+        var threshold = raidRemainingMs > 0 && raidRemainingMs <= gcdMs + 500
+            ? (HasStatus(frame, BurstPotionGuard.MedicatedStatusId) ? HiganbanaMedicatedBurstRefreshMs : HiganbanaBurstRefreshMs)
+            : HiganbanaRefreshMs;
         return dotRemaining <= threshold;
+    }
+
+    internal static bool NeedsHiganbanaPrep(
+        ICombatFrame frame,
+        EntitySnapshot target,
+        byte level,
+        AcrTimelineView? timeline,
+        long timelineNowMs,
+        long fightRemainingMs,
+        long downtimeInMs,
+        long gcdMs,
+        long raidRemainingMs,
+        bool useAoeIaijutsu)
+    {
+        if (level < HiganbanaLevel || useAoeIaijutsu)
+            return false;
+        if (timeline is not null && target.DataId != 0 && timeline.IsDotBlacklisted(target.DataId))
+            return false;
+
+        var despawnMs = timeline is not null && target.DataId != 0 ? timeline.TargetDespawnMs(target.DataId) : null;
+        var targetRemainingMs = despawnMs is { } despawn ? Math.Max(0, despawn - timelineNowMs) : long.MaxValue;
+        var horizonMs = Math.Min(fightRemainingMs, Math.Min(downtimeInMs, targetRemainingMs));
+        if (horizonMs < HiganbanaMinHorizonMs)
+            return false;
+
+        var dotRemaining = FrameQuery.OwnedStatusRemaining(frame, target.ObjectId, HiganbanaStatus) ?? 0;
+        var prepThreshold = Math.Max(2L * gcdMs + 1_000L, raidRemainingMs > 0 && raidRemainingMs <= 2L * gcdMs + 500L ? HiganbanaBurstRefreshMs : HiganbanaRefreshMs);
+        return dotRemaining <= prepThreshold;
     }
 
     internal static bool NearChargeCap(ActionStateSnapshot? action, long horizon) =>
@@ -330,7 +455,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
     // 红莲与五剑的覆盖范围不同，按当前目标方向检查是否能顺劈第二个敌人。
     internal static bool GurenHitsAnotherEnemy(ICombatFrame frame, EntitySnapshot target)
@@ -354,7 +479,7 @@ internal sealed class SamuraiPolicy(ICombatTimeline? timelineSource = null)
 
     internal (int CircleHits, int GokenHits) NearbyTargets(ICombatFrame frame)
     {
-        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
+        if (frame.Player.PositionYalms is not { } position)
             return default;
 
         var key1 = ((ulong)BitConverter.SingleToUInt32Bits(position.X) << 32) | BitConverter.SingleToUInt32Bits(position.Z);

@@ -50,6 +50,34 @@ internal sealed class AstrologianPolicy
         return AstrologianCommands.MitPartyEarthlyStar(frame, context, waitOnTrash: false);
     }
 
+    public ResolverResult Pull(ICombatFrame frame, ICallbackContext context, out string? ruleId)
+    {
+        _ = context;
+        ObserveFrame(frame);
+        ruleId = null;
+        if (!TryLevel(frame, out _)
+            || frame.Encounter.InCombat == true
+            || frame.Player.IsDead == true
+            || frame.Encounter.DutyState == DutyState.Complete
+            || frame.ExecutionWindow.PrePullOpenMs is > 0 and <= 2_500
+            || frame.Encounter.CountdownRemainingMs is > 0 and <= 2_500
+            || ChannelGuard.HoldIfChannelingOrStarting(frame, ChannelGuard.AstrologianCollectiveUnconsciousStatus, CollectiveUnconscious.Key) is not null)
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (Ready(frame, AstralDraw)
+            && !Ready(frame, PlayI)
+            && frame.JobGauge?.Astrologian is not { CrownCard: AstrologianCard.Lord })
+        {
+            ruleId = "ast.pull.astral-draw";
+            var intent = IntentBuild.Ogcd(AstralDraw.Key, target: ActionTarget.Self);
+            return ResolverResult.Execute(intent.Intent with { AllowIdleOgcd = true });
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
     public ResolverResult Countdown(ICombatFrame frame, IResolverContext context)
     {
         var countdown = frame.Encounter.CountdownRemainingMs ?? frame.ExecutionWindow.PrePullOpenMs ?? 0;
@@ -80,9 +108,52 @@ internal sealed class AstrologianPolicy
         _tracker.Observe(frame, _timeline);
     }
 
+    private readonly ref struct AdviceEvalState(
+        AstrologianPolicy policy,
+        ICallbackContext context,
+        MotionStateTracker? motion)
+    {
+        public readonly AstrologianPolicy Policy = policy;
+        public readonly ICallbackContext Context = context;
+        public readonly MotionStateTracker? Motion = motion;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Motion, observe: false, candidate, out ruleId);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateOgcdCore(frame, state.Context, state.Motion, observe: false, candidate, out ruleId);
+
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, MotionStateTracker? motion, out string? ruleId)
     {
         ObserveFrame(frame);
+        var state = new AdviceEvalState(this, context, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                AttackRange,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out ruleId))
+        {
+            return suggested;
+        }
+
+        return EvaluateGcdCore(frame, context, motion, observe: false, aimedAt: null, out ruleId);
+    }
+
+    internal ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MotionStateTracker? motion,
+        bool observe,
+        EntitySnapshot? aimedAt,
+        out string? ruleId)
+    {
+        if (observe)
+            ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
         {
             ruleId = null;
@@ -93,7 +164,6 @@ internal sealed class AstrologianPolicy
         var tracker = _tracker.CaptureSnapshot();
         var star = Star(frame, context, motion, in tracker);
         var heal = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Heal, true);
-        var esuna = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Esuna, true);
         var saveDungeonBurst = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.DungeonSaveBurst, true);
         var potion = SettingQuery.ReadBoolOrDefault(context, AstrologianSettings.Potion, false);
         var holdDungeonBurst = IsDyingDungeonPack(frame, saveDungeonBurst);
@@ -106,10 +176,10 @@ internal sealed class AstrologianPolicy
             _timeline,
             tracker,
             heal,
-            esuna,
             saveDungeonBurst,
             holdDungeonBurst,
-            potion);
+            potion,
+            aimedAt);
 
         return AstrologianGcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -117,6 +187,31 @@ internal sealed class AstrologianPolicy
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, MotionStateTracker? motion, out string? ruleId)
     {
         ObserveFrame(frame);
+        var state = new AdviceEvalState(this, context, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                AttackRange,
+                in state,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out ruleId))
+        {
+            return suggested;
+        }
+
+        return EvaluateOgcdCore(frame, context, motion, observe: false, aimedAt: null, out ruleId);
+    }
+
+    internal ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext context,
+        MotionStateTracker? motion,
+        bool observe,
+        EntitySnapshot? aimedAt,
+        out string? ruleId)
+    {
+        if (observe)
+            ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
         {
             ruleId = null;
@@ -139,10 +234,10 @@ internal sealed class AstrologianPolicy
             _timeline,
             tracker,
             heal,
-            esuna: false,
             saveDungeonBurst,
             holdDungeonBurst,
-            potion);
+            potion,
+            aimedAt);
 
         return AstrologianOgcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -161,7 +256,7 @@ internal sealed class AstrologianPolicy
         && PendingEffectQuery.IsTransitionPending(frame, Divination.Key, 1_500);
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
-        FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);
+        StatusQuery.HasActiveStatus(frame, target, id, afterMs);
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry) =>
         ActionReadyQuery.IsReady(frame, entry);

@@ -25,20 +25,28 @@
 - **四人本残血留爆发（`DungeonTrashQuery`）**：开启 `dungeon-save-burst`（默认开启）时，四人本非 Boss 小怪进入残血收尾阶段（`IsDyingPack()`）自动保留「无情」与「血壤」（Boss、训练假人与高难副本自动放行）。
 - **队友刚玉与极光防同窗连交（`GunbreakerDefense.AllyEmergency`）**：对血量 `<= 50%` 的可达队友优先施放「刚玉之心/石之心」，无刚玉时兜底「极光」；同一队友在 1500ms 最近施放锁内或已有刚玉/极光/坦克无敌覆盖时禁止同窗连交，等刚玉结束下一轮再补极光（Boss 死刑点名搭档坦克仍正常给刚玉）。
 - **自动减伤与王室亲卫**：接入 `TankMitigationQuery` + `TankMitigationPlanner` 统一 Boss 读条感知分层减伤体系。开启宿主「自动减伤」后，普通本自身死刑默认在 `<= 2.4s` 窗单交 `Heart of Stone / Heart of Corundum`（短减不可用时兜底长减），高难本、高危/多段死刑或血量 ≤ 75% 支持提前先开 `Rampart` / `Nebula / Great Nebula` / `Camouflage`（`IsPreparation`，含 1500ms 落地防抖）并在临近命中（`<= 2.4s`）叠加 `Heart of Stone / Heart of Corundum`，危机血量兜底 `Superbolide`；常规血量兜底感知到 Boss 定向死刑读条时暂留短减与长减，极危阈值（`Superbolide ≤ 15%`、`Aurora ≤ 70%`、`Heart of Corundum ≤ 40%`）仍立即触发，并在队友 `≤ 50% HP` 或队友死刑时提供 `Heart of Stone / Heart of Corundum`（避开全部坦克无敌状态）；团队减伤优先近身 `Reprisal`（雪仇）其次 `Heart of Light`（光之心），高威胁或多段分摊允许先雪仇（`IsPreparation`）再叠光之心。**`Royal Guard`（王室亲卫）由宿主自动盾姿统一开关管理。**
+- **强制 1 血保护（`auto-invuln` + `TankHpToOneTracker`）**：自身 HP 恰为 1 或已知强制 1 血技能（佐迪亚克「悲痛」等）命中后，暂缓 `Personal` / `EmergencyInvuln` 的自动无敌（超火流星），其余个人自保仍可使用，血量回到 15% 以上解除；`auto-invuln` 默认开启，所有预设不强制关闭；死刑无减伤兜底仍可自动交无敌。
 - **标准化控制面命令（均含 `CommandSpec`）**：`ShirkOtherTank`、`mit.party.reprisal`、`mit.party.heart_of_light`、`mit.self.rampart`、`mit.self.nebula`、`mit.self.camouflage`、`mit.self.heart_of_corundum`、`mit.self.aurora`、`mit.self.superbolide`、`mit.ally.heart_of_corundum`、`mit.ally.aurora`、`util.anti_kb`、`util.interrupt`。
 - **面板控件、双预设与热键（`GunbreakerSettings`）**：
   - `auto-pull`（迷宫自动拉怪与挑衅补仇恨，默认关闭；不受宿主「主动攻击」开关影响）、`countdown-pull`（倒计时闪雷弹开怪，默认关闭）、`potion`（偶数分钟无情窗口饮用力量药，默认关闭；经 `BurstPotionGuard` 统一门控 `>= 800ms` 织入窗、`Medicated` 49 与 2s 防重交及 `> 15s` 终战/停手保护）、`auto-interrupt`（自动打断可打断读条，默认开启）、`dungeon-save-burst`（四人本残血波次保留爆发，默认开启）。
   - 双预设：`preset.high_end`（`auto-pull=false, dungeon-save-burst=false, auto-interrupt=true`）与 `preset.dungeon`（`auto-pull=true, dungeon-save-burst=true, auto-interrupt=true, potion=false`）。
   - 热键 `shirk-other-tank`（默认 `Ctrl+Alt+T`，`hotkeys` 浮层仅此 1 项）及独立调试面板 `GunbreakerDebugPanel`（`gnb.debug`）。
 
-## 无头基准快照（`GunbreakerStrategyBenchmarkTests`，seed=1）
+## 无头基准快照（Release x64，`eval-acr` 6 场景 + `stress` 4 场景 + `audit-acr --grid`）
 
-| 场景 | 模式 | rPPS | 团辅窗占比 | 丢失续剑 | 失败动作 |
-|---|---|---:|---:|---:|---:|
-| `free-390` | reactive | `394.18` | `23.89%` | `0` | `0` |
-| `lindwurm` | timeline | `404.30` | `27.56%` | `0` | `0` |
-| `m1s` | timeline | `396.14` | `23.92%` | `0` | `0` |
-| `m2s` (双目标) | timeline | `237.46` | `14.07%` | `0` | `0` |
+- **7.58 策略迭代（60s 血壤奇偶轮修正 + `InOwnBurst` 误触发修复 + `GunbreakerMicroRollout` 40 B）**：
+  - 统一全等级以 60s `NoMercy` 驱动 `SelfBurstCadenceTracker` 奇偶轮并开启 `AllowNullBossInHighEndDuty: true`；从 `InOwnBurst` 移除 `ReadyToReign`/`AmmoStep`，修复起手第 1 GCD 血壤误触发自身爆发导致无情与倍攻在团辅前抢跑的问题。
+  - 支持无情前 1 GCD 预喝爆发药以保持无情后半插；将终战无情拦截线由 `<= 8_000ms` 放宽至 `<= 1_000ms`；单体无情期将 30s `BlastingZone`（800p）置于 60s `BowShock`（450p）之前，2+ 目标切回 `BowShock`（900p+）优先；为 `SonicBreak` 补齐 `Timeline.IsDotBlacklisted` 与精确跳数阈值（`>= 15s / 12s / 9s / 6s`）；新增 `GunbreakerMicroRollout`（40 B ≤ 64 B，`0.00 B/frame`）实现 `<= 6 * GcdMs` 终战资源倾泻。
+
+| 指标 | 优化前基线 | 当前实测（Release x64） | 变化 |
+|---|---:|---:|---:|
+| `eval-acr` 默认 6 场景均值 `rPPS` | `410.36` | `412.11` | `+1.75` (`+0.43%`) |
+| `eval-acr` 默认 6 场景均值 `Contrib` | `177946.3` | `178305.3` | `+359.0` (`+0.20%`) |
+| `eval-acr` 默认 6 场景 `SuppShare` | `24.00%` | `25.96%` | `+1.96pp` |
+| `eval-acr --suite stress` 4 场景均值 `rPPS` | `390.12` | `392.21` | `+2.09` (`+0.54%`, `+4.23pp supp`) |
+| `audit-acr` (`free-390`, 150s, potion) `rPPS` / Gap | `423.76` (`+1.13%`) | `428.08` (`+0.12%`) | `+4.32` (收敛 `89.4%` Oracle 缺口) |
+| `audit-acr --grid` 20 格五维证伪 | `20/20 PASS` | `20/20 PASS` | `0 failed` |
+| `GunbreakerCombatRunTests` + `GunbreakerStrategyBenchmarkTests` | — | `69 + 4 PASS` | `0 failed` |
 
 ## 验证
 

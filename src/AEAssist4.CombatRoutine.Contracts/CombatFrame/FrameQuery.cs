@@ -284,10 +284,7 @@ public static class FrameQuery
         }
 
         var entities = frame.Entities.Span;
-        // CombatFrame 是只读结构，通过接口读取索引时避免整帧防御性复制。
-        var index = typeof(TFrame) == typeof(CombatFrame)
-            ? System.Runtime.CompilerServices.Unsafe.AsRef(in frame).EntityIndex
-            : frame.EntityIndex;
+        var index = frame.EntityIndex;
         var slot = index.IndexOf(entities, objectId);
         if (slot >= 0)
         {
@@ -334,7 +331,7 @@ public static class FrameQuery
     public static int CountNearTarget<TFrame>(in TFrame frame, float radiusYalms) where TFrame : ICombatFrame
     {
         if (!TryCurrentEntity(frame, out var center)) return 0;
-        if (center.PositionYalms is not { } position || center.HitboxRadiusYalms is not { } centerRadius) return 0;
+        if (center.PositionYalms is not { } position) return 0;
         var count = 0;
         foreach (ref readonly var entity in frame.Entities.Span)
         {
@@ -342,7 +339,7 @@ public static class FrameQuery
             if (entity.PositionYalms is not { } other || entity.HitboxRadiusYalms is not { } radius) continue;
             var dx = position.X - other.X;
             var dz = position.Z - other.Z;
-            var reach = radiusYalms + centerRadius + radius;
+            var reach = radiusYalms + radius;
             if ((dx * dx) + (dz * dz) <= reach * reach) count++;
         }
         return count;

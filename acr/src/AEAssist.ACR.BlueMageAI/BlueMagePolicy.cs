@@ -118,10 +118,13 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context) =>
         Gcd(frame, context, out _);
 
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> CanAimAdvice =
+        static (frame, candidate, key) => BlueMageTargeting.CanAim(frame, in candidate, key);
+
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, out string? matchedRuleId)
     {
         var state = new AdviceState(this, context);
-        return AoeTargetingHelper.TryResolveAdvice(frame, AttackRange, in state, GcdAdviceEvaluator, out var suggested, out matchedRuleId)
+        return AoeTargetingHelper.TryResolveAdvice(frame, AttackRange, in state, GcdAdviceEvaluator, out var suggested, out matchedRuleId, CanAimAdvice)
             ? suggested
             : PickGcd(frame, aimedAt: null, circleHits: null, GcdEvalMode.Execute, context, out matchedRuleId);
     }
@@ -132,7 +135,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Ogcd(ICombatFrame frame, ICallbackContext context, out string? matchedRuleId)
     {
         var state = new AdviceState(this, context);
-        return AoeTargetingHelper.TryResolveAdvice(frame, AttackRange, in state, OgcdAdviceEvaluator, out var suggested, out matchedRuleId)
+        return AoeTargetingHelper.TryResolveAdvice(frame, AttackRange, in state, OgcdAdviceEvaluator, out var suggested, out matchedRuleId, CanAimAdvice)
             ? suggested
             : PickOgcd(frame, aimedAt: null, circleHits: null, context, out matchedRuleId);
     }
@@ -213,7 +216,6 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
             {
                 return PickPrecombatGcd(
                     frame,
-                    ReadBoolSetting(context, BlueMageSettings.Heal),
                     ReadBoolSetting(context, BlueMageSettings.Cleanse),
                     out matchedRuleId);
             }
@@ -435,12 +437,11 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
         return PickPrecombatGcd(
             frame,
-            ReadBoolSetting(context, BlueMageSettings.Heal),
             ReadBoolSetting(context, BlueMageSettings.Cleanse),
             out _);
     }
 
-    private static ResolverResult PickPrecombatGcd(ICombatFrame frame, bool healEnabled, bool cleanseEnabled, out string? matchedRuleId)
+    private static ResolverResult PickPrecombatGcd(ICombatFrame frame, bool cleanseEnabled, out string? matchedRuleId)
     {
         matchedRuleId = null;
         if (TargetSelection.PhaseOf(frame) == TargetSelectionPhase.Countdown
@@ -455,12 +456,6 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
         {
             matchedRuleId = "blu.gcd.cleanse";
             return cleanse;
-        }
-
-        if (healEnabled && BlueMageHealing.SelectRaiseGcd(frame) is { } raise)
-        {
-            matchedRuleId = "blu.gcd.raise";
-            return raise;
         }
 
         // 脱战时若尚未模仿进攻职能且队友中有可模仿目标，自动复制进攻以太。
@@ -535,13 +530,16 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
 
     internal static bool HasAnyDeepFreeze(ICombatFrame frame)
     {
+        if (frame.Player.PositionYalms is not { } origin)
+            return false;
+        var circle = new AoeCircle(origin, UltravibrationRadius);
         foreach (ref readonly var entity in frame.Entities.Span)
         {
             if (entity.IsHostile != true || entity.IsDead == true || entity.IsTargetable != true || entity.IsDummy == true)
                 continue;
-            if (FrameQuery.HitboxDistanceYalms(frame.Player, entity) is not <= UltravibrationRadius)
+            if (!circle.Contains(entity))
                 continue;
-            if (FrameQuery.Status(frame, entity.ObjectId, DeepFreezeStatus) is not null)
+            if (StatusQuery.HasActiveStatus(frame, entity.ObjectId, DeepFreezeStatus))
                 return true;
         }
 
@@ -689,8 +687,7 @@ internal sealed class BlueMagePolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal static bool HasStatus(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
         FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, statusId) ?? 0;

@@ -9,7 +9,7 @@ namespace AEAssist.ACR.BardAI;
 
 /// <summary>
 /// 诗人循环组合入口：挂载动作目录、纯优先级 GCD/oGCD 解析器、参数化控制命令、
-/// 五项实时命名事实、独立调试面板与宿主时间轴引用刷新。
+/// 六项实时命名事实、独立调试面板与宿主时间轴引用刷新。
 /// </summary>
 public sealed class BardAiRotationEntry
 {
@@ -30,6 +30,9 @@ public sealed class BardAiRotationEntry
 
     /// <summary>命名事实：当前是否处于爆发增伤窗内。</summary>
     public const string FactInBurst = "bard.in_burst";
+
+    /// <summary>命名事实：当前战歌尾音数（0-3）。</summary>
+    public const string FactCodaCount = "bard.coda_count";
 
     private const string SongNone = "none";
     private const string SongWm = "wm";
@@ -63,12 +66,14 @@ public sealed class BardAiRotationEntry
         _timeline.Refresh(_timelineSource);
         LogInitialTimelineState();
 
-        var commands = new BardAiCommands(control, host);
+        var commands = new BardAiCommands(control, host, _timeline, _runtime);
         var debugPanel = new BardDebugPanel(_runtime, control);
+        var targeting = new BardTargeting(this, control);
 
         return Rotation.Create()
             .ActionCatalog(BardActions.Catalog)
             .Mitigation(BardAiCommands.SelectMitigation)
+            .AoeTargeting(targeting.Select)
             .OnUpdate((frame, context) => PrepareFrame(frame, context, control))
             .Resolver(ResolverLane.Gcd, "priority", (frame, context) => ResolveGcd(frame, context, control))
             .Resolver(ResolverLane.Ogcd, "priority", (frame, context) => ResolveOgcd(frame, context, control))
@@ -87,6 +92,15 @@ public sealed class BardAiRotationEntry
             .Command(BardAiCommands.CommandArmsLength, commands.ArmsLength, BardAiCommands.SpecArmsLength)
             .Command(BardAiCommands.CommandInterrupt, commands.Interrupt, BardAiCommands.SpecInterrupt)
             .Command(BardAiCommands.CommandCutSong, commands.CutSong, BardAiCommands.SpecCutSong)
+            .Command(BardAiCommands.CommandSetSongMode, commands.SetSongMode, BardAiCommands.SpecSetSongMode)
+            .Command(BardAiCommands.CommandSetSongDurations, commands.SetSongDurations, BardAiCommands.SpecSetSongDurations)
+            .Command(BardAiCommands.CommandHoldAction, commands.HoldAction, BardAiCommands.SpecHoldAction)
+            .Command(BardAiCommands.CommandUseBuff, commands.UseBuff, BardAiCommands.SpecUseBuff)
+            .Command(BardAiCommands.CommandSetBurstMode, commands.SetBurstMode, BardAiCommands.SpecSetBurstMode)
+            .Command(BardAiCommands.CommandForceIronJaws, commands.ForceIronJaws, BardAiCommands.SpecForceIronJaws)
+            .Command(BardAiCommands.CommandDumpApex, commands.DumpApex, BardAiCommands.SpecDumpApex)
+            .Command(BardAiCommands.CommandPoolHeartbreak, commands.PoolHeartbreak, BardAiCommands.SpecPoolHeartbreak)
+            .Command(BardAiCommands.CommandSetOpener, commands.SetOpener, BardAiCommands.SpecSetOpener)
             .Command(BardAiCommands.CommandSetDotMode, commands.SetDotMode, BardAiCommands.SpecSetDotMode)
             .Command(BardAiCommands.CommandHoldApex, commands.HoldApex, BardAiCommands.SpecHoldApex)
             .Command(BardAiCommands.CommandEmergencyCeasefire, commands.EmergencyCeasefire, BardAiCommands.SpecEmergencyCeasefire)
@@ -112,6 +126,10 @@ public sealed class BardAiRotationEntry
                 new RotationFactDeclaration(FactInBurst, RotationFactKind.Bool)
                 {
                     Summary = "Whether Raging Strikes, Battle Voice, or Radiant Finale is active.",
+                },
+                new RotationFactDeclaration(FactCodaCount, RotationFactKind.Int64)
+                {
+                    Summary = "Current Coda count (0-3).",
                 })
             .Ui(BardAiSettings.Ui)
             .StandalonePanels(debugPanel)
@@ -135,6 +153,24 @@ public sealed class BardAiRotationEntry
         _cachedTargets = default;
     }
 
+    private readonly ref struct AdviceEvalState(BardAiRotationEntry entry, ICallbackContext? context, BardControl control)
+    {
+        public readonly BardAiRotationEntry Entry = entry;
+        public readonly ICallbackContext? Context = context;
+        public readonly BardControl Control = control;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Entry.EvaluateGcdForTarget(frame, state.Context, state.Control, in candidate, forecast: false, out ruleId);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Entry.EvaluateOgcdForTarget(frame, state.Context, state.Control, in candidate, forecast: false, out ruleId);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => BardTargeting.CanAim(frame, in candidate, key);
+
     internal ResolverResult ResolveGcd(ICombatFrame frame, IResolverContext? context, BardControl control)
     {
         if (frame.Player.JobId == JobId.Bard)
@@ -142,6 +178,20 @@ public sealed class BardAiRotationEntry
 
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 100, 100, out _))
             return ResolverResult.NoDecision;
+
+        var adviceState = new AdviceEvalState(this, context, control);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                BardTargetAnalyzer.WeaponRangeYalms,
+                in adviceState,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out var adviceRuleId,
+                AdviceCanAim))
+        {
+            _runtime.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Gcd, adviceRuleId, in suggested);
+            return suggested;
+        }
 
         var ctx = BuildContext(frame, context, control);
         var result = BardGcdRules.Evaluate(in ctx, out var ruleId);
@@ -157,10 +207,56 @@ public sealed class BardAiRotationEntry
         if (!RoutineGuard.TryActiveLevel(frame, JobId.Bard, 100, 100, out _))
             return ResolverResult.NoDecision;
 
+        var adviceState = new AdviceEvalState(this, context, control);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                BardTargetAnalyzer.WeaponRangeYalms,
+                in adviceState,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out var adviceRuleId,
+                AdviceCanAim))
+        {
+            _runtime.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, adviceRuleId, in suggested);
+            return suggested;
+        }
+
         var ctx = BuildContext(frame, context, control);
         var result = BardOgcdRules.Evaluate(in ctx, out var ruleId);
         _runtime.RecordDecision(frame.Header.SampledAtMs, ResolverLane.Ogcd, ruleId, in result);
         return result.Outcome == ResolverOutcome.Execute ? result : ResolverResult.NoDecision;
+    }
+
+    internal ResolverResult PreviewGcd(ICombatFrame frame, ICallbackContext? context, BardControl control, in EntitySnapshot candidate) =>
+        EvaluateGcdForTarget(frame, context, control, in candidate, forecast: true, out _);
+
+    internal ResolverResult PreviewOgcd(ICombatFrame frame, ICallbackContext? context, BardControl control, in EntitySnapshot candidate) =>
+        EvaluateOgcdForTarget(frame, context, control, in candidate, forecast: true, out _);
+
+    private ResolverResult EvaluateGcdForTarget(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        BardControl control,
+        in EntitySnapshot candidate,
+        bool forecast,
+        out string? ruleId)
+    {
+        var targets = BardTargetAnalyzer.AnalyzeForTarget(frame, in candidate, _timeline, _runtime.GetTimelineNowMs(frame));
+        var ctx = new BardContext(frame, context, control, _timeline, _runtime, targets, _settings, forecast);
+        return BardGcdRules.Evaluate(in ctx, out ruleId);
+    }
+
+    private ResolverResult EvaluateOgcdForTarget(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        BardControl control,
+        in EntitySnapshot candidate,
+        bool forecast,
+        out string? ruleId)
+    {
+        var targets = BardTargetAnalyzer.AnalyzeForTarget(frame, in candidate, _timeline, _runtime.GetTimelineNowMs(frame));
+        var ctx = new BardContext(frame, context, control, _timeline, _runtime, targets, _settings, forecast);
+        return BardOgcdRules.Evaluate(in ctx, out ruleId);
     }
 
     private void PrepareFrame(ICombatFrame frame, ICallbackContext? context, BardControl control)
@@ -191,6 +287,8 @@ public sealed class BardAiRotationEntry
         if (_runtime.ObserveFrame(frame, context?.ExecutionEpoch ?? 1, _timeline))
             control.ResetPull();
         control.ClearSongCutIfSatisfied(_runtime.ActiveSong);
+        control.ClearForceIronJawsIfSubmitted(_runtime.LastIronJawsSubmittedAtMs);
+        control.ClearApexDumpIfSubmitted(_runtime.LastApexSubmittedAtMs);
         if (_runtime.IsPotionOnHold(sampledAtMs)
             || (FrameQuery.OwnedStatusRemaining(frame, frame.Player.ObjectId, BardJobStatusIds.Potion) ?? 0) > 0)
         {
@@ -217,6 +315,7 @@ public sealed class BardAiRotationEntry
         context.SetFact(FactSoulVoice, SettingValue.FromInt64(_runtime.SoulVoice));
         context.SetFact(FactRepertoire, SettingValue.FromInt64(_runtime.Repertoire));
         context.SetFact(FactInBurst, SettingValue.FromBool(_runtime.InBurst));
+        context.SetFact(FactCodaCount, SettingValue.FromInt64(_runtime.CodaCount));
     }
 
     private BardContext BuildContext(ICombatFrame frame, IResolverContext? context, BardControl control) =>

@@ -155,7 +155,10 @@ internal readonly ref struct MachinistContext
     public bool SaveBurst => SettingQuery.ReadBoolOrDefault(CallbackContext, MachinistSettings.DungeonSaveBurst, true);
     public bool WildfireBossOnly => SettingQuery.ReadBoolOrDefault(CallbackContext, MachinistSettings.WildfireBossOnly, false);
 
-    public long NormalGcdMs => Math.Max(MachinistJobFacts.BaseGcdMs, Frame.ExecutionWindow.GcdDurationMs ?? 0);
+    public long NormalGcdMs =>
+        Frame.ExecutionWindow.GcdDurationMs is > MachinistJobFacts.BlazingGcdMs and var duration
+            ? duration
+            : (Tracker.LastNormalGcdMs ?? MachinistJobFacts.BaseGcdMs);
     public long NextGcdMs => Math.Max(0L, ForecastMs ?? Frame.ExecutionWindow.GcdRemainingMs ?? 0);
     public long OgcdNextGcdMs => Frame.ExecutionWindow.GcdRemainingMs ?? MachinistJobFacts.BaseGcdMs;
     public long TimingMarginMs => (Frame.ExecutionWindow.EstimatedLatencyMs ?? 0) + (Frame.ExecutionWindow.SafetyMarginMs ?? 0);
@@ -360,7 +363,7 @@ internal readonly ref struct MachinistContext
 
     public bool FreeHeat => FreeHeatRemainingMs > 0;
 
-    public bool OgcdFullMetal => !Frame.AoeDisabled && HasSelfStatus(Frame, MachinistJobFacts.FullMetalMachinist);
+    public bool OgcdFullMetal => HasSelfStatus(Frame, MachinistJobFacts.FullMetalMachinist);
 
     public bool ProtectReassemble =>
         ReassembleRemainingMs > Math.Max(0L, Frame.ExecutionWindow.GcdRemainingMs ?? 0)
@@ -460,8 +463,26 @@ internal readonly ref struct MachinistContext
         WildfireSoon && !IsOverheated && !WildfireUp && !FreeHeat && !OgcdFullMetal
         && UptimeRemainingMs > DowntimeAbilityDumpMs;
 
+    public bool HoldWildfireForSupport
+    {
+        get
+        {
+            var support = SupportWindow;
+            var waitMs = support.TimeToNextSupportMs;
+            var maxWaitMs = (long)Math.Round(MachinistTuning.Active.BuffDriftWaitMaxMs);
+            return support.HasPartyCoordination
+                && (Timeline.HasBurstWindows || BurstClock.HasOpenedBurst)
+                && !support.InSupportWindow
+                && waitMs > 0
+                && waitMs <= maxWaitMs
+                && waitMs + DowntimeWildfireMinMs < TargetRemainingMs
+                && (!FreeHeat || FreeHeatRemainingMs > waitMs + NormalGcdMs)
+                && Timeline.IsBurstAllowed(TimelineNowMs + waitMs);
+        }
+    }
+
     // 钻头前瞻与野火共用配对条件。仅实际插入时要求当前有可用插槽。
-    public bool CanPrepareWildfire => CanHeat && !OgcdFullMetal && WildfireReady && !WildfireUp;
+    public bool CanPrepareWildfire => CanHeat && !OgcdFullMetal && WildfireReady && !WildfireUp && !HoldWildfireForSupport;
 
     public bool PairWithWildfire =>
         CanPrepareWildfire && Frame.ExecutionWindow.GcdRemainingMs is > 0
@@ -656,8 +677,13 @@ internal readonly ref struct MachinistContext
     public bool NeedsChargeDrain =>
         CanStandaloneHeatNow
         && PickOverheatGcd(in this, OgcdNextGcdMs) == MachinistActions.HeatShot
+        && (RawFirstReady || RawSecondReady)
         && ((RawFirstReady && ShouldDrainBeforeOverheat(FirstCharge))
-            || (RawSecondReady && ShouldDrainBeforeOverheat(SecondCharge)));
+            || (RawSecondReady && ShouldDrainBeforeOverheat(SecondCharge))
+            || ShouldPrepareChargeShots(
+                ChargeShotForSimulation(FirstCharge, MachinistActions.Gauss),
+                ChargeShotForSimulation(SecondCharge, MachinistActions.Ricochet),
+                OgcdNextGcdMs + TimingMarginMs));
 
     public bool WillStandaloneHeat
     {
@@ -779,20 +805,34 @@ internal readonly ref struct MachinistContext
         ICallbackContext? callbackContext,
         MachinistPolicy policy,
         MachinistTracker tracker,
-        AcrTimelineView timeline)
+        AcrTimelineView timeline,
+        EntitySnapshot? aimedAt = null,
+        bool isPreview = false)
     {
         var hasLevel = TryReadLevel(frame, out var level);
         EntitySnapshot target = default;
         ulong? nativeTarget = null;
-        var hasAttack = hasLevel
-            && TargetQuery.TryAttackTarget(frame, out target, out nativeTarget, MachinistJobFacts.WeaponRangeYalms);
+        var hasAttack = false;
+        if (hasLevel)
+        {
+            if (aimedAt is { } explicitTarget)
+            {
+                target = explicitTarget;
+                nativeTarget = explicitTarget.IsHostile == true ? null : (ulong?)explicitTarget.ObjectId;
+                hasAttack = true;
+            }
+            else if (TargetQuery.TryAttackTarget(frame, out target, out nativeTarget, MachinistJobFacts.WeaponRangeYalms))
+            {
+                hasAttack = true;
+            }
+        }
         var attack = hasAttack ? new MachinistAttackContext(target, level, nativeTarget) : default;
 
         var gauge = frame.JobGauge?.Machinist ?? default;
         var hasGauge = frame.JobGauge?.Machinist is not null;
         return new MachinistContext(
             frame, callbackContext, policy, tracker, timeline,
-            GcdEvalMode.Execute, forecastMs: null, strategyLeadMs: 0L, isPreview: false,
+            GcdEvalMode.Execute, forecastMs: null, strategyLeadMs: 0L, isPreview,
             level, hasAttack, attack, hasGauge, gauge);
     }
 }

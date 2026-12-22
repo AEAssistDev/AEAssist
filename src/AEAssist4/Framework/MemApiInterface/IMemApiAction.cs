@@ -5,7 +5,7 @@ namespace AEAssist4.Framework.MemApi;
 // 动作执行 MemApi 接口及伴生纯值类型（动作类别、失败类别、道具状态、动作序号、使用结果）。
 public interface IMemApiAction
 {
-    void SchedulePrepullAccelerationRemoval(long delayMs) { }
+    void ScheduleOwnedStatusRemoval(uint statusId, long delayMs) { }
     // ── 技能释放追踪 ────────────────────────────────────────────────
 
     /// <summary>当前动画锁剩余时间 (ms)</summary>
@@ -115,6 +115,9 @@ public interface IMemApiAction
     /// 物品不进动作采样表, 也不产生动作事件, 所以这两个事实是它唯一的来源。</summary>
     ItemStateRead ReadItemState(uint itemId);
 
+    /// <summary>按背包实际持有解析可提交的物品 ID：HQ 优先，只有 NQ 时回退基础 ID。</summary>
+    uint ResolveUsableItemId(uint itemId) => itemId;
+
     /// <summary>读取玩家动作序号, 并在序号推进时给出这一次动作的实际 id。
     /// 这是"动作真的发出去了"的唯一真实来源: 序号由游戏自己维护, 不是宿主推断出来的。</summary>
     ActionSequenceRead ReadActionSequence();
@@ -122,7 +125,7 @@ public interface IMemApiAction
     /// <summary>读取游戏技能队列和当前动作序号；空队列的技能 ID 为 0，读不到为 null。</summary>
     ActionQueueRead? ReadActionQueue() => null;
 
-    /// <summary>对显示此技能的可见普通热栏槽触发原生按压动画；热栏不可用时跳过。</summary>
+    /// <summary>对显示此技能的可见热栏槽（普通热栏、十字热键栏与 W 十字热键栏）触发原生按压动画；热栏不可用时跳过。</summary>
     void PulseHotbarAction(uint actionId) { }
 
     // ── 执行 ───────────────────────────────────────────────────────────
@@ -219,4 +222,22 @@ public sealed record ActionUseResult(
 
     /// <summary>按失败类别与原因构造失败结果。</summary>
     public static ActionUseResult Fail(ActionUseFailureKind failureKind, string failureReason) => new(false, failureKind, failureReason);
+}
+
+/// <summary>HQ/NQ 物品 ID 的纯解析规则，供原生背包读取与单测共用。</summary>
+public static class ItemIdResolver
+{
+    public const uint HqOffset = 1_000_000;
+
+    public static uint BaseItemId(uint itemId) => itemId >= HqOffset ? itemId - HqOffset : itemId;
+
+    public static uint Resolve(uint itemId, int nqCount, int hqCount)
+    {
+        if (itemId == 0)
+            return 0;
+        var baseItemId = BaseItemId(itemId);
+        if (hqCount > 0)
+            return baseItemId + HqOffset;
+        return baseItemId;
+    }
 }

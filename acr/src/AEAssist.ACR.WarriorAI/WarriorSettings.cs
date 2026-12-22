@@ -12,12 +12,20 @@ internal static class WarriorSettings
     public const string Potion = "potion";
     public const string DungeonSaveBurst = "dungeon-save-burst";
     public const string HoldOnslaughtWhileMoving = "hold-onslaught-moving";
+    public const string AutoInvuln = "auto-invuln";
     private const string ShirkOtherTank = "shirk-other-tank";
+    private const string HotkeyReprisal = "mit.party.reprisal";
+    private const string HotkeyShakeItOff = "mit.party.shake_it_off";
+    private const string HotkeyRampart = "mit.self.rampart";
+    private const string HotkeyArmsLength = "util.anti_kb";
+    private const string HotkeyHolmgang = "mit.self.holmgang";
 
     public const string MutAutoPullOn = "mut.auto_pull.on";
     public const string MutAutoPullOff = "mut.auto_pull.off";
     public const string MutDungeonSaveBurstOn = "mut.dungeon_save_burst.on";
     public const string MutDungeonSaveBurstOff = "mut.dungeon_save_burst.off";
+    public const string MutAutoInvulnOn = "mut.auto_invuln.on";
+    public const string MutAutoInvulnOff = "mut.auto_invuln.off";
     public const string MutHoldOnslaughtMovingOn = "mut.hold_onslaught_moving.on";
     public const string MutPotionOff = "mut.potion.off";
 
@@ -65,6 +73,14 @@ internal static class WarriorSettings
                 sectionKey: "ai.war.section.combat", // 战斗控制
                 descriptionKey: "ai.war.dungeon_save_burst_hint",
                 includeInOverlay: true)
+            .AddToggle(
+                AutoInvuln,
+                "ai.war.auto_invuln", // 无敌参与自动减伤
+                "ai.war.short.auto_invuln", // 自动无敌
+                defaultValue: TankMitigationQuery.AutoInvulnDefault,
+                sectionKey: "ai.war.section.combat", // 战斗控制
+                descriptionKey: "ai.war.auto_invuln_hint",
+                includeInOverlay: true)
             .AddToggleSetting(
                 HoldOnslaughtWhileMoving,
                 "ai.war.hold_onslaught_moving", // 移动时暂缓猛攻突进
@@ -77,6 +93,31 @@ internal static class WarriorSettings
                 new HotkeyChord(VirtualKeys.VK_T, Control: true, Alt: true),
                 WarriorActions.Shirk.CanonicalId,
                 nameof(WarriorCommands.ShirkOtherTank))
+            .AddOverlayHotkey(
+                HotkeyReprisal,
+                "ai.war.hotkey.reprisal", // 雪仇
+                new HotkeyChord(VirtualKeys.VK_1, Control: true, Alt: true),
+                WarriorActions.Reprisal.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyShakeItOff,
+                "ai.war.hotkey.shake_it_off", // 摆脱
+                new HotkeyChord(VirtualKeys.VK_2, Control: true, Alt: true),
+                WarriorActions.Shake.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyRampart,
+                "ai.war.hotkey.rampart", // 铁壁
+                new HotkeyChord(VirtualKeys.VK_3, Control: true, Alt: true),
+                WarriorActions.Rampart.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyArmsLength,
+                "ai.war.hotkey.arms_length", // 亲疏自行
+                new HotkeyChord(VirtualKeys.VK_4, Control: true, Alt: true),
+                WarriorActions.ArmsLength.CanonicalId)
+            .AddOverlayHotkey(
+                HotkeyHolmgang,
+                "ai.war.hotkey.holmgang", // 死斗
+                new HotkeyChord(VirtualKeys.VK_5, Control: true, Alt: true),
+                WarriorActions.Holmgang.CanonicalId)
             .AddBoolMutations(
                 MutAutoPullOn,
                 MutAutoPullOff,
@@ -89,18 +130,31 @@ internal static class WarriorSettings
                 DungeonSaveBurst,
                 "Save burst on dying dungeon packs",
                 "Spend burst normally without dungeon trash hold")
+            .AddBoolMutations(
+                MutAutoInvulnOn,
+                MutAutoInvulnOff,
+                AutoInvuln,
+                "Allow Holmgang in auto-mitigation",
+                "Keep Holmgang manual (disable auto-invulnerability)")
             .AddMutation(MutHoldOnslaughtMovingOn, HoldOnslaughtWhileMoving, SettingValue.FromBool(true), "Hold Onslaught and non-expiring Primal Rend while moving")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddPreset(
                 PresetHighEnd,
                 MutAutoPullOff,
                 MutDungeonSaveBurstOff,
-                MutHoldOnslaughtMovingOn)
+                MutHoldOnslaughtMovingOn,
+                MutAutoInvulnOn)
             .AddPreset(
                 PresetDungeon,
                 MutAutoPullOn,
                 MutDungeonSaveBurstOn,
-                MutPotionOff)
+                MutPotionOff,
+                MutAutoInvulnOn)
+            .AddChangelog(
+                "4.2.1",
+                "2026-12-18",
+                "ai.war.changelog.4_2_1.title",
+                "ai.war.changelog.4_2_1.invuln")
             .AddChangelog(
                 "4.2.0",
                 "2026-12-15",

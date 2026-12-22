@@ -152,7 +152,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
     public ResolverResult IdleOgcd(ICombatFrame frame, ICallbackContext? context, MotionStateTracker? motion, out string? matchedRuleId)
     {
-        var result = PickOgcd(frame, out var rawRuleId, context: context, motion: motion);
+        var result = PickOgcd(frame, out var rawRuleId, context: context, motion: motion, idleOnly: true);
         return AcrResolverRouter.FilterIdleOgcd(in result, rawRuleId, out matchedRuleId);
     }
 
@@ -197,7 +197,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
     }
 
     internal ResolverResult PickOgcd(ICombatFrame frame, out string? matchedRuleId, EntitySnapshot? aimedAt = null,
-        int? circleHits = null, ICallbackContext? context = null, MotionStateTracker? motion = null)
+        int? circleHits = null, ICallbackContext? context = null, MotionStateTracker? motion = null, bool idleOnly = false)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true
             || !TryAttackTarget(frame, aimedAt, out var target, out var native))
@@ -208,7 +208,9 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
         var ctx = PictomancerContext.ForOgcd(
             frame, this, motion, level, gauge, target, native, circleHits, context);
-        return PictomancerOgcdRules.Evaluate(in ctx, out matchedRuleId);
+        return idleOnly
+            ? PictomancerOgcdRules.EvaluateIdle(in ctx, out matchedRuleId)
+            : PictomancerOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
     internal void RefreshTimeline() => _timeline.Refresh(timelineSource);
@@ -242,6 +244,34 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
         if (!IsTimelineBurstHeld(nowMs, fightRemainingMs))
             return rawStarryCd;
         return Math.Max(rawStarryCd, _timeline.NextAllowedBurstInMs(nowMs));
+    }
+
+    internal long NextDowntimeDurationMs(long nowMs)
+    {
+        var schedule = _timeline.HasFacts ? timelineSource?.Current : null;
+        if (schedule is null)
+            return 0L;
+
+        var segments = schedule.Segments;
+        long nearestStart = long.MaxValue;
+        long nearestDuration = 0L;
+        for (var i = 0; i < segments.Count; i++)
+        {
+            var seg = segments[i];
+            if ((seg.Window & (TimelineWindowFlags.Untargetable | TimelineWindowFlags.Invulnerable
+                    | TimelineWindowFlags.ActionLocked)) == 0)
+            {
+                continue;
+            }
+
+            if (seg.StartMs >= nowMs && seg.StartMs < nearestStart)
+            {
+                nearestStart = seg.StartMs;
+                nearestDuration = Math.Max(0L, seg.EndMs - seg.StartMs);
+            }
+        }
+
+        return nearestDuration;
     }
 
     internal DungeonPackMetrics MeasurePack(ICombatFrame frame, in EntitySnapshot target)
@@ -400,8 +430,7 @@ internal sealed class PictomancerPolicy(ICombatTimeline? timelineSource = null)
 
     // 国服减色混合与色调反转是无倒计时的状态，存在时剩余时间可以为 0。
     internal static bool HasStatus(ICombatFrame frame, uint status) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, status) is { SourceObjectId: var source }
-        && source == frame.Player.ObjectId;
+        FrameQuery.HasOwnedPlayerStatus(in frame, status);
 
     internal static long StarryCooldown(ICombatFrame frame) =>
         FrameQuery.Action(frame, StarryMuse.Key) is { IsUnlocked: true, CooldownRemainingMs: { } ms }

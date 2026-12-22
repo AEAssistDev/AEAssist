@@ -196,7 +196,7 @@ internal static class ViperMicroRollout
     /// <summary>推演强碎灵蛇/强碎灵蝰是否将在即将开启的祖灵降临连段期间充能溢出。</summary>
     public static bool WillViceCapInReawaken(in ViperMiniState state)
     {
-        if (state.Level < VicewinderLevel || state.ViceCharges == 0 || state.AoeDisabled)
+        if (state.Level < VicewinderLevel || state.ViceCharges == 0)
             return false;
 
         var reawakenDur = EstimateReawakenWindowMs(in state);
@@ -218,7 +218,6 @@ internal static class ViperMicroRollout
         if (!viceAvailable
             || isSerpentsIrePending
             || !state.HasBurstTarget
-            || state.AoeDisabled
             || state.SerpentOffering > SerpentOfferingCap - 10
             || state.RattlingCoilStacks >= state.CoilCap
             || (saveTrashBurst && state.ViceCharges < 2))
@@ -241,6 +240,8 @@ internal static class ViperMicroRollout
         var comboDur = (state.BaseGcdMs * 34L) / 10L;
         if (state.RaidRemainingMs > 0)
             return state.RaidRemainingMs >= reawakenDur + comboDur;
+        if (state.RaidExpectedInMs <= comboDur + 2_000)
+            return false;
 
         return true;
     }
@@ -259,7 +260,7 @@ internal static class ViperMicroRollout
         if (!viceAvailable || isSerpentsIrePending)
             return false;
 
-        if (!state.AoeDisabled && (state.RattlingCoilStacks >= state.CoilCap || state.SerpentOffering > SerpentOfferingCap - 10))
+        if (state.RattlingCoilStacks >= state.CoilCap || state.SerpentOffering > SerpentOfferingCap - 10)
             return false;
 
         if (saveTrashBurst && state.ViceCharges < 2)
@@ -330,10 +331,7 @@ internal static class ViperMicroRollout
             && minBuffMs >= 10_000
             && !comboNearFinish
             && !ireReadyWithoutOvercap
-            && (state.RattlingCoilStacks >= 2
-                || state.ReawakenedMs > 0
-                || state.ReadyToReawakenMs > 0
-                || state.SerpentsIreCdMs >= 100_000))
+            && state.RattlingCoilStacks >= 2)
         {
             return true;
         }
@@ -358,10 +356,10 @@ internal static class ViperMicroRollout
         if (saveTrashBurst && !viceNearCap)
             return false;
 
-        if (!state.AoeDisabled && state.RattlingCoilStacks >= state.CoilCap)
+        if (state.RattlingCoilStacks >= state.CoilCap)
             return false;
 
-        if (!state.AoeDisabled && state.SerpentOffering > SerpentOfferingCap - 10)
+        if (state.SerpentOffering > SerpentOfferingCap - 10)
             return false;
 
         if (comboNearFinish && !needBuffs)

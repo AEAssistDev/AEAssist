@@ -29,6 +29,7 @@ namespace AEAssist4.CombatRoutine.Tests;
 public sealed class AuditRemediationHostRegressionTests
 {
     private const uint SecondWindId = 7541;
+    private const uint BloodbathId = 7542;
     private const uint LucidDreamingId = 7562;
     private const uint HeadGrazeId = 7551;
     private const uint InterjectId = 7538;
@@ -80,6 +81,41 @@ public sealed class AuditRemediationHostRegressionTests
         var attempt = Assert.Single(scheduler.Attempts);
         Assert.Equal(11u, attempt.ActualId);
         Assert.Equal(ActionAttemptState.Submitted, attempt.State);
+    }
+
+    [Fact]
+    public void HoldCastsIsPreservedInSettleExecutionEventCallback()
+    {
+        var instant = Intent(11, ActionLane.Gcd);
+        var scheduler = new CombatScheduler();
+        var host = new Host();
+        var rotation = new HoldCastsSettleRotation(instant);
+        ActionStateSnapshot[] spells = [ItemState(instant.ActionKey, 0) with { CastTimeMs = 0, ResolvedId = 11 }];
+
+        ulong actorId = 0;
+        WithFrame(frame =>
+        {
+            actorId = frame.Player.ObjectId;
+            scheduler.ExecuteFrame(
+                frame with { ActionStates = spells },
+                State(100, gcd: 0) with { HoldCasts = false },
+                host,
+                rotation,
+                true,
+                false);
+        }, nowMs: 100);
+        Assert.Equal(ActionAttemptState.Submitted, Assert.Single(scheduler.Attempts).State);
+
+        var confirmEvent = new CombatEvent(CombatEventKind.ActionEffect, actorId, 11, 180, 2, 1);
+        WithFrame(frame => scheduler.ExecuteFrame(
+            frame with { ActionStates = spells },
+            State(200, gcd: 2_400, cycle: 2) with { HoldCasts = true },
+            host,
+            rotation,
+            true,
+            false), [confirmEvent], 200);
+
+        Assert.Equal([true], rotation.ExecutionEventHoldCasts);
     }
 
     [Fact]
@@ -233,6 +269,7 @@ public sealed class AuditRemediationHostRegressionTests
     [Theory]
     [InlineData(JobId.WhiteMage, JobRole.Healer, 1_000u, 1_000u, 8_000u, 10_000u, LucidDreamingId)]
     [InlineData(JobId.Samurai, JobRole.MeleeDps, 300u, 1_000u, 0u, 0u, SecondWindId)]
+    [InlineData(JobId.Samurai, JobRole.MeleeDps, 500u, 1_000u, 0u, 0u, BloodbathId)]
     public void NonUrgentFrameworkUtilitiesYieldOgcdSlotWhenActivePlanHasPendingAction(
         JobId job, JobRole role, uint hp, uint maxHp, uint mp, uint maxMp, uint utilityActionId)
     {
@@ -265,8 +302,11 @@ public sealed class AuditRemediationHostRegressionTests
         ]);
         Assert.Equal(PlanRequestResult.Accepted, scheduler.RequestPlan(new("ogcd-priority-plan", "test")));
 
+        EntitySnapshot[] entities = utilityActionId == BloodbathId
+            ? [new(50UL, 500u, CombatEntityCategory.Hostile, new Vector3(3, 0, 0), 1f, 0f, null, false, null, null, true, true, false, true, 100_000, 100_000, null, null, null)]
+            : [];
         ActionStateSnapshot[] actionStates = [ItemState(planIntent.ActionKey, 0) with { ResolvedId = 10 }];
-        var frame = BuildFrame(100, world.ReadPlayer()!.Value, world.Encounter, [], [], [], actionStates);
+        var frame = BuildFrame(100, world.ReadPlayer()!.Value, world.Encounter, entities, [], [], actionStates);
         scheduler.ExecuteFrame(in frame, State(100, gcd: 1_500), host, rotation, true, false);
 
         var attempt = Assert.Single(scheduler.Attempts);
@@ -315,6 +355,7 @@ public sealed class AuditRemediationHostRegressionTests
         {
             IsEnabled = true,
             AutoInterrupt = true,
+            DisableAutoInterruptInHighEndDuty = false,
             AutoCleanse = true,
             AutoRaise = false
         };
@@ -725,6 +766,31 @@ public sealed class AuditRemediationHostRegressionTests
         public void Dispose() { }
     }
 
+    private sealed class HoldCastsSettleRotation(ActionIntent instant) : IRotationCallbackHost
+    {
+        private bool _submitted;
+        public string Name => "hold-casts-settle-observer";
+        public string Author => "test";
+        public IReadOnlyList<ResolverRegistration> ResolverRegistrations { get; } = [new("instant", ResolverLane.Gcd)];
+        public List<bool> ExecutionEventHoldCasts { get; } = [];
+
+        public ResolverResult Resolve(ICombatFrame frame, string resolverKey, long epoch)
+        {
+            if (_submitted)
+                return ResolverResult.NoDecision;
+            _submitted = true;
+            return ResolverResult.Execute(instant);
+        }
+
+        public void OnExecutionEvent(ExecutionEvent executionEvent, ICombatFrame frame)
+        {
+            if (executionEvent.AttemptState == ActionAttemptState.Confirmed)
+                ExecutionEventHoldCasts.Add(frame.HoldCasts);
+        }
+
+        public void Dispose() { }
+    }
+
     private sealed class PreemptableMitigationPlanRotation(
         ActionIntent planIntent,
         ActionCatalogKey mitigationKey,
@@ -829,7 +895,7 @@ public sealed class AuditRemediationHostRegressionTests
         public void SuppressAutoAttack(ulong expectedPlayerId) => inner.SuppressAutoAttack(expectedPlayerId);
         public bool TryCancelCast(ulong expectedPlayerId) => inner.TryCancelCast(expectedPlayerId);
         public void PulseHotbarAction(uint actionId) => inner.PulseHotbarAction(actionId);
-        public void SchedulePrepullAccelerationRemoval(long delayMs) => inner.SchedulePrepullAccelerationRemoval(delayMs);
+        public void ScheduleOwnedStatusRemoval(uint statusId, long delayMs) => inner.ScheduleOwnedStatusRemoval(statusId, delayMs);
         public ActionUseResult TryUseAction(uint actionId, NativeActionKind actionKind, ResolvedActionTarget target)
             => inner.TryUseAction(actionId, actionKind, target);
 

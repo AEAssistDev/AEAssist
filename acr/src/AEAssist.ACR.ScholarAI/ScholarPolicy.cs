@@ -13,6 +13,9 @@ internal sealed class ScholarPolicy
     private readonly AcrTimelineView _timeline = new();
     private readonly HealerPartySnapshot _party = new(HealRange);
     private readonly ScholarTracker _tracker = new();
+    private readonly ScholarRuntimeCounters _counters = new();
+    private ScholarAetherflowReserveDecision _debugReserve;
+    private ScholarAetherflowReserveMode _debugReserveMode = ScholarAetherflowReserveMode.Auto;
 
     public ScholarPolicy(ICombatTimeline? timelineSource = null)
     {
@@ -26,13 +29,43 @@ internal sealed class ScholarPolicy
         _timeline.Reset();
         _timeline.Refresh(_timelineSource);
         _tracker.Reset();
+        _counters.Reset();
+        _debugReserve = default;
+        _debugReserveMode = ScholarAetherflowReserveMode.Auto;
     }
 
-    public void ObserveUpdate(ICombatFrame frame)
+    public void ObserveUpdate(ICombatFrame frame, ICallbackContext? context = null)
     {
         _timeline.Refresh(_timelineSource);
         _tracker.ObserveUpdate(frame, _timeline);
+        if (context is null)
+            return;
+
+        _party.Refresh(frame);
+        var mode = ScholarSettings.ReadAetherflowReserveMode(context);
+        _debugReserveMode = mode;
+        var now = _tracker.Snapshot(frame).TimelineNowMs(frame);
+        _debugReserve = ScholarAetherflowReserve.Evaluate(
+            frame,
+            _party,
+            mode,
+            _timeline,
+            now,
+            ScholarAetherflowReserve.CooldownMs(frame),
+            _timeline.FightRemainingMs(now),
+            _timeline.NextDowntimeInMs(now));
     }
+
+    public ScholarDebugMetrics SampleDebugMetrics(ICombatFrame frame) =>
+        ScholarDebugPanel.Sample(frame) with
+        {
+            ReserveStacks = _debugReserve.Stacks,
+            ReserveReason = _debugReserve.Reason,
+            ReserveMode = _debugReserveMode,
+            ReserveBlockedEpisodes = _counters.ReserveBlockedEpisodes,
+            EnergyDrainDecisions = _counters.EnergyDrainDecisions,
+            AetherflowHealDecisions = _counters.AetherflowHealDecisions,
+        };
 
     public void ObserveFrame(ICombatFrame frame)
     {
@@ -40,9 +73,75 @@ internal sealed class ScholarPolicy
         _tracker.ObserveFrame(frame, _timeline);
     }
 
+    private readonly ref struct AdviceEvalState(ScholarPolicy policy, ICallbackContext context)
+    {
+        public readonly ScholarPolicy Policy = policy;
+        public readonly ICallbackContext Context = context;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> IdleOgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, observe: false, candidate, out ruleId);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateOgcdCore(frame, state.Context, observe: false, recordCounters: false, candidate, out ruleId);
+
+    public ResolverResult Pull(ICombatFrame frame, ICallbackContext context, out string? ruleId)
+    {
+        ObserveFrame(frame);
+        ruleId = null;
+        if (!TryLevel(frame, out var level)
+            || frame.Encounter.InCombat == true
+            || frame.Player.IsDead == true
+            || frame.Encounter.DutyState == DutyState.Complete
+            || frame.ExecutionWindow.PrePullOpenMs is > 0 and <= 3_500
+            || frame.Encounter.CountdownRemainingMs is > 0 and <= 3_500
+            || FrameQuery.CannotHardcast(frame)
+            || !SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true))
+        {
+            return ResolverResult.NoDecision;
+        }
+
+        if (IsFairyMissing(frame, level, frame.JobGauge?.Scholar) && CanCast(frame, SummonEos))
+        {
+            ruleId = "sch.pull.summon-eos";
+            return IntentBuild.Gcd(SummonEos.Key, ActionTarget.Self);
+        }
+
+        return ResolverResult.NoDecision;
+    }
+
     public ResolverResult Gcd(ICombatFrame frame, ICallbackContext context, out string? ruleId)
     {
         ObserveFrame(frame);
+        if (frame.ExecutionWindow is { CanSubmitIdleOgcd: true, CanSubmitOgcd: false })
+        {
+            var state = new AdviceEvalState(this, context);
+            if (AoeTargetingHelper.TryResolveAdvice(
+                    frame,
+                    AttackRange,
+                    in state,
+                    IdleOgcdAdviceEvaluator,
+                    out var suggested,
+                    out ruleId))
+            {
+                return suggested;
+            }
+        }
+
+        return EvaluateGcdCore(frame, context, observe: false, aimedAt: null, out ruleId);
+    }
+
+    private ResolverResult EvaluateGcdCore(
+        ICombatFrame frame,
+        ICallbackContext context,
+        bool observe,
+        EntitySnapshot? aimedAt,
+        out string? ruleId)
+    {
+        if (observe)
+            ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
         {
             ruleId = null;
@@ -51,10 +150,11 @@ internal sealed class ScholarPolicy
 
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
-        var esuna = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Esuna, true);
         var autoFairy = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.AutoFairy, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
         var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
+        var countdownPull = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.CountdownPull, true);
         var gauge = frame.JobGauge?.Scholar;
 
         var ctx = new ScholarContext(
@@ -65,10 +165,13 @@ internal sealed class ScholarPolicy
             _timeline,
             _tracker.Snapshot(frame),
             heal,
-            esuna,
             autoFairy,
             dungeonSaveBurst,
-            potion);
+            reserveMode,
+            aimedAt.HasValue ? null : _counters,
+            potion,
+            aimedAt,
+            countdownPull);
 
         return ScholarGcdRules.Evaluate(in ctx, out ruleId);
     }
@@ -76,6 +179,31 @@ internal sealed class ScholarPolicy
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, out string? ruleId)
     {
         ObserveFrame(frame);
+        var state = new AdviceEvalState(this, context);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                AttackRange,
+                in state,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out ruleId))
+        {
+            return suggested;
+        }
+
+        return EvaluateOgcdCore(frame, context, observe: false, recordCounters: true, aimedAt: null, out ruleId);
+    }
+
+    internal ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext context,
+        bool observe,
+        bool recordCounters,
+        EntitySnapshot? aimedAt,
+        out string? ruleId)
+    {
+        if (observe)
+            ObserveFrame(frame);
         if (!TryLevel(frame, out var level))
         {
             ruleId = null;
@@ -85,6 +213,7 @@ internal sealed class ScholarPolicy
         _party.Refresh(frame);
         var heal = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Heal, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.DungeonSaveBurst, true);
+        var reserveMode = ScholarSettings.ReadAetherflowReserveMode(context);
         var potion = SettingQuery.ReadBoolOrDefault(context, ScholarSettings.Potion, false);
         var gauge = frame.JobGauge?.Scholar;
 
@@ -96,12 +225,25 @@ internal sealed class ScholarPolicy
             _timeline,
             _tracker.Snapshot(frame),
             heal,
-            esuna: false,
             autoFairy: false,
             dungeonSaveBurst,
-            potion);
+            reserveMode,
+            recordCounters ? _counters : null,
+            potion,
+            aimedAt);
 
-        return ScholarOgcdRules.Evaluate(in ctx, out ruleId);
+        var result = ScholarOgcdRules.Evaluate(in ctx, out ruleId);
+        if (recordCounters && result.Outcome == ResolverOutcome.Execute)
+        {
+            var actionKey = result.Intent.ActionKey;
+            if (actionKey == EnergyDrain.Key)
+                _counters.CountEnergyDrain();
+            else if (actionKey == Lustrate.Key || actionKey == SacredSoil.Key
+                || actionKey == Indomitability.Key || actionKey == Excogitation.Key)
+                _counters.CountAetherflowHeal();
+        }
+
+        return result;
     }
 
     private static readonly uint[] RecitationFollowUpIds =
@@ -230,7 +372,9 @@ internal sealed class ScholarPolicy
     }
 
     internal static bool HasStatus(ICombatFrame frame, ulong target, uint id, long afterMs = 0) =>
-        FrameQuery.Status(frame, target, id) is { } status && (status.RemainingMs is null || status.RemainingMs > afterMs);
+        afterMs <= 0
+            ? StatusQuery.HasAnyStatus(frame, target, id)
+            : StatusQuery.HasActiveStatus(frame, target, id, afterMs);
 
     internal static bool Ready(ICombatFrame frame, ActionCatalogEntry entry) =>
         ActionReadyQuery.IsReady(frame, entry);

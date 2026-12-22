@@ -1,6 +1,7 @@
 using System.Numerics;
 using AEAssist4.ImGuiEx.Controls;
 using AEAssist4.ImGuiEx.Layout;
+using AEAssist4.ImGuiEx.Primitives;
 using AEAssist4.ImGuiEx.Safety;
 using Xunit;
 
@@ -199,24 +200,22 @@ public sealed class ImGuiExTests
     }
 
     [Fact]
-    public void UiColorsDetectsLightVsDarkThemesSafelyWithoutImGuiContextAndExposesDesignTokens()
+    public void UiColorsExposesDarkThemePaletteAndDesignTokensWithoutImGuiContext()
     {
         Assert.False(UiColors.HasActiveContext());
-        Assert.False(UiColors.IsLightTheme());
 
-        Assert.False(UiColors.IsLightColor(new Vector4(0.06f, 0.06f, 0.08f, 1f)));
-        Assert.True(UiColors.IsLightColor(new Vector4(0.95f, 0.96f, 0.98f, 1f)));
-        Assert.InRange(UiColors.ComputeLuminance(new Vector4(1f, 1f, 1f, 1f)), 0.99f, 1.01f);
-        Assert.Equal(0f, UiColors.ComputeLuminance(new Vector4(0f, 0f, 0f, 1f)));
+        Assert.Equal(UiColors.TextPrimary, UiColors.TextDefault());
+        Assert.Equal(UiColors.IslandGrip, UiColors.TextMuted());
+        Assert.Equal(UiColors.TextPrimary, UiColors.KeyCapInk());
+        Assert.Equal(UiColors.ProgressTrack, UiColors.SurfaceSubtle());
+        Assert.Equal(UiColors.ProgressBorder, UiColors.BorderSubtle());
+        Assert.Equal(UiColors.ProgressBorder, UiColors.KeyCapEdge());
+        Assert.Equal(UiColors.MutedPillActive, UiColors.KeyCapFace());
 
-        Assert.NotEqual(UiColors.SurfaceCard(isLight: false), UiColors.SurfaceCard(isLight: true));
-        Assert.NotEqual(UiColors.TextDefault(isLight: false), UiColors.TextDefault(isLight: true));
-        Assert.NotEqual(UiColors.TextMuted(isLight: false), UiColors.TextMuted(isLight: true));
-        Assert.NotEqual(UiColors.BorderSubtle(isLight: false), UiColors.BorderSubtle(isLight: true));
-        Assert.NotEqual(UiColors.KeyCapFace(isLight: false), UiColors.KeyCapFace(isLight: true));
-
-        Assert.Equal(UiColors.TextOnAccent, UiColors.TextOnColor(new Vector4(0.16f, 0.44f, 0.84f, 1f)));
-        Assert.Equal(UiColors.TextDark, UiColors.TextOnColor(new Vector4(0.95f, 0.90f, 0.40f, 1f)));
+        Assert.InRange(UiColors.RelativeLuminance(new Vector4(1f, 1f, 1f, 1f)), 0.99f, 1.01f);
+        Assert.Equal(0f, UiColors.RelativeLuminance(new Vector4(0f, 0f, 0f, 1f)));
+        Assert.Equal(UiColors.TextOnAccent, UiColors.ReadableTextOn(new Vector4(0.10f, 0.16f, 0.45f, 1f)));
+        Assert.Equal(UiColors.TextDark, UiColors.ReadableTextOn(new Vector4(0.95f, 0.90f, 0.40f, 1f)));
 
         Assert.True(UiColors.SpaceXs < UiColors.SpaceSm);
         Assert.True(UiColors.SpaceSm < UiColors.SpaceMd);
@@ -312,5 +311,39 @@ public sealed class ImGuiExTests
         Assert.Equal(0f, CollapsibleCard.ComputeChevronAngle(-0.5f));
         Assert.Equal(MathF.PI * 0.25f, CollapsibleCard.ComputeChevronAngle(0.5f), precision: 5);
         Assert.Equal(MathF.PI * 0.5f, CollapsibleCard.ComputeChevronAngle(1.5f), precision: 5);
+    }
+
+    [Fact]
+    public void UiWindowClampToViewportKeepsWindowsInsideBoundsAndHandlesEdgeCases()
+    {
+        var viewportPos = new Vector2(0f, 0f);
+        var viewportSize = new Vector2(1920f, 1080f);
+        var windowSize = new Vector2(400f, 300f);
+
+        // 视口内坐标保持不变。
+        Assert.Equal(new Vector2(200f, 150f), UiWindow.ClampToViewport(new Vector2(200f, 150f), windowSize, viewportPos, viewportSize));
+
+        // 越出四条边时贴边收回。
+        Assert.Equal(new Vector2(0f, 0f), UiWindow.ClampToViewport(new Vector2(-50f, -20f), windowSize, viewportPos, viewportSize));
+        Assert.Equal(new Vector2(1520f, 780f), UiWindow.ClampToViewport(new Vector2(2000f, 1200f), windowSize, viewportPos, viewportSize));
+
+        // 非零视口原点（例如副屏坐标）。
+        var secondOrigin = new Vector2(1920f, 0f);
+        Assert.Equal(new Vector2(1920f, 0f), UiWindow.ClampToViewport(new Vector2(1500f, -10f), windowSize, secondOrigin, viewportSize));
+        Assert.Equal(new Vector2(3440f, 780f), UiWindow.ClampToViewport(new Vector2(4000f, 1000f), windowSize, secondOrigin, viewportSize));
+
+        // 窗口宽或高于视口时对齐视口左上角，确保标题栏仍可操作。
+        Assert.Equal(new Vector2(1920f, 0f), UiWindow.ClampToViewport(new Vector2(2100f, -40f), new Vector2(2400f, 1400f), secondOrigin, viewportSize));
+
+        // 无效视口尺寸或非有限坐标时原样返回。
+        var raw = new Vector2(500f, 300f);
+        Assert.Equal(raw, UiWindow.ClampToViewport(raw, windowSize, viewportPos, Vector2.Zero));
+        Assert.Equal(raw, UiWindow.ClampToViewport(raw, windowSize, viewportPos, new Vector2(-100f, 1080f)));
+        var nanPos = new Vector2(float.NaN, 10f);
+        var clampedNan = UiWindow.ClampToViewport(nanPos, windowSize, viewportPos, viewportSize);
+        Assert.True(float.IsNaN(clampedNan.X));
+        Assert.Equal(10f, clampedNan.Y);
+        var infPos = new Vector2(10f, float.PositiveInfinity);
+        Assert.Equal(infPos, UiWindow.ClampToViewport(infPos, windowSize, viewportPos, viewportSize));
     }
 }

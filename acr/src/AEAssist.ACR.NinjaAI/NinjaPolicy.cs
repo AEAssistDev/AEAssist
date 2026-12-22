@@ -130,6 +130,29 @@ internal sealed class NinjaPolicy
         MotionStateTracker? motion = null) =>
         Gcd(frame, context, timeline, out _, motion);
 
+    private readonly ref struct AdviceEvalState(
+        NinjaPolicy policy,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        MotionStateTracker? motion)
+    {
+        public readonly NinjaPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+        public readonly AcrTimelineView? Timeline = timeline;
+        public readonly MotionStateTracker? Motion = motion;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, state.Motion, GcdEvalMode.Execute, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateOgcdCore(frame, state.Context, state.Timeline, state.Motion, candidate, out ruleId);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => NinjaTargeting.CanAim(frame, in candidate, key);
+
     /// <summary>求值当前帧 GCD 动作并输出命中规则标识，同时在规则求值外部提交结印意图。</summary>
     public ResolverResult Gcd(
         ICombatFrame frame,
@@ -143,6 +166,20 @@ internal sealed class NinjaPolicy
         {
             matchedRuleId = null;
             return ResolverResult.NoDecision;
+        }
+
+        var adviceState = new AdviceEvalState(this, context, timeline, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                25f,
+                in adviceState,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            _tracker.CommitGcdDecision(frame, in suggested, MudraGoal.None);
+            return suggested;
         }
 
         var target = AttackTarget(frame);
@@ -179,12 +216,6 @@ internal sealed class NinjaPolicy
         out string? matchedRuleId,
         MotionStateTracker? motion = null)
     {
-        if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true)
-        {
-            matchedRuleId = null;
-            return ResolverResult.NoDecision;
-        }
-
         // 结印或天地人（含本地派发/落地过渡期）期间严禁插入任何能力技，否则会立刻打断忍术或结印失败（变兔子）。
         if (IsMudraOrTcjLocked(frame))
         {
@@ -192,7 +223,37 @@ internal sealed class NinjaPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame);
+        var adviceState = new AdviceEvalState(this, context, timeline, motion);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                25f,
+                in adviceState,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return EvaluateOgcdCore(frame, context, timeline, motion, aimedAt: null, out matchedRuleId);
+    }
+
+    internal ResolverResult EvaluateOgcdCore(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        AcrTimelineView? timeline,
+        MotionStateTracker? motion,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId)
+    {
+        if (!TryLevel(frame, out var level) || frame.Encounter.InCombat != true || IsMudraOrTcjLocked(frame))
+        {
+            matchedRuleId = null;
+            return ResolverResult.NoDecision;
+        }
+
+        var target = aimedAt ?? AttackTarget(frame);
         var snapshot = _tracker.CaptureSnapshot();
         var ctx = new NinjaOgcdContext(
             this,
@@ -243,13 +304,14 @@ internal sealed class NinjaPolicy
         out string? matchedRuleId) =>
         state.Policy.EvaluateGcdCore(frame, state.Context, state.Timeline, state.Motion, mode, out matchedRuleId);
 
-    private ResolverResult EvaluateGcdCore(
+    internal ResolverResult EvaluateGcdCore(
         ICombatFrame frame,
         ICallbackContext? context,
         AcrTimelineView? timeline,
         MotionStateTracker? motion,
         GcdEvalMode mode,
-        out string? matchedRuleId)
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
     {
         if (!TryLevel(frame, out var level))
         {
@@ -257,7 +319,7 @@ internal sealed class NinjaPolicy
             return ResolverResult.NoDecision;
         }
 
-        var target = AttackTarget(frame);
+        var target = aimedAt ?? AttackTarget(frame);
         var snapshot = _tracker.CaptureSnapshot();
         var ctx = new NinjaGcdContext(
             this,
@@ -278,9 +340,13 @@ internal sealed class NinjaPolicy
     internal long ReadRaidBuffRemainingCached(ICombatFrame frame, ulong? targetObjectId) =>
         FrameMemo.GetRaidBuffRemainingMs(ref _raidMemo, frame, targetObjectId, excludePlayerSource: true);
 
-    internal int GetSelfHitsCached(ICombatFrame frame)
+    internal int GetSelfHitsCached(ICombatFrame frame) =>
+        frame.AoeDisabled ? 0 : GetNearbyHostilesCached(frame);
+
+    // 自身中心真实近敌数，不受 AoeDisabled 影响；与 GetSelfHitsCached 共用帧缓存。
+    internal int GetNearbyHostilesCached(ICombatFrame frame)
     {
-        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
+        if (frame.Player.PositionYalms is not { } position)
             return 0;
 
         var key1 = PackPositionXZ(position);
@@ -372,6 +438,15 @@ internal sealed class NinjaPolicy
             cachedRaidRemainingMs: ReadRaidBuffRemainingCached(frame, target?.ObjectId));
     }
 
+    internal static long EffectiveDowntimeInMs(ICombatFrame frame, AcrTimelineView? timeline, long timelineNowMs)
+    {
+        var timelineDowntime = timeline?.NextDowntimeInMs(timelineNowMs) ?? long.MaxValue;
+        var hintDowntime = frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
+            ? hintMs
+            : long.MaxValue;
+        return Math.Min(timelineDowntime, hintDowntime);
+    }
+
     internal static long TimelineNowMs(ICombatFrame frame) =>
         frame.Encounter.InCombat == true && frame.Encounter.CombatElapsedMs is { } elapsed
             ? Math.Max(0L, elapsed)
@@ -421,19 +496,16 @@ internal sealed class NinjaPolicy
         FrameQuery.HasPlayerStatus(in frame, statusId);
 
     internal static long Remaining(ICombatFrame frame, uint statusId) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, statusId)?.RemainingMs ?? 0;
+        StatusQuery.RemainingMs(frame, statusId);
 
-    internal static (byte Stacks, long RemainingMs) ReadRaiju(ICombatFrame frame)
-    {
-        var raiju = FrameQuery.Status(frame, frame.Player.ObjectId, RaijuReadyStatus);
-        var stacks = raiju is { RemainingMs: null or > 0 } ? raiju.Value.Stacks ?? 1 : (byte)0;
-        var remaining = raiju?.RemainingMs ?? 0;
-        return (stacks, remaining);
-    }
+    internal static (byte Stacks, long RemainingMs) ReadRaiju(ICombatFrame frame) =>
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, RaijuReadyStatus, out var stacks, out var remaining)
+            ? ((byte)Math.Clamp(stacks, 0, byte.MaxValue), remaining == long.MaxValue ? 0 : remaining)
+            : ((byte)0, 0L);
 
     internal static byte MudraStacks(ICombatFrame frame) =>
-        FrameQuery.Status(frame, frame.Player.ObjectId, MudraStatus) is { RemainingMs: null or > 0 } mudra
-            ? mudra.Stacks ?? 0
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, MudraStatus, out var stacks, out _, defaultStacks: 0)
+            ? (byte)Math.Clamp(stacks, 0, byte.MaxValue)
             : (byte)0;
 
     internal static bool HasPendingMudra(ICombatFrame frame)

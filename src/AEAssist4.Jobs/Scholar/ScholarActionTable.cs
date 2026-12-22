@@ -1,4 +1,3 @@
-using System.Threading;
 using AEAssist4.CombatRoutine.Contracts;
 using static AEAssist4.Jobs.Scholar.ScholarActions;
 using static AEAssist4.Jobs.Scholar.ScholarJobFacts;
@@ -124,9 +123,8 @@ public static class ScholarActionTable
         {
             AppliedStatuses = [new(FeyUnionTargetStatus, 12_000), SelfStatus(FeyUnionCasterStatus, 12_000)]
         },
-        Ogcd(DissolveUnionId, recastMs: 1_000, rangeYalms: 0) with
+        Ability(DissolveUnion, FairyGaugeLevel, 1_000) with
         {
-            Level = FairyGaugeLevel,
             Preconditions = [OwnsStatus(FeyUnionCasterStatus)],
             ConsumedStatuses = [FeyUnionCasterStatus]
         },
@@ -161,17 +159,9 @@ public static class ScholarActionTable
         }
     ];
 
-    private static readonly IReadOnlyList<SimulatedActionSpec>?[] ByLevelCache = new IReadOnlyList<SimulatedActionSpec>?[MaxLevel + 1];
+    private static readonly SimulatedActionTable LevelCache = new(MaxLevel, static level => SimulatedActionTable.FilterForLevel(Rows, level, ApplyTraits));
 
-    public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level)
-    {
-        var clamped = Math.Min((int)level, MaxLevel);
-        if (Volatile.Read(ref ByLevelCache[clamped]) is { } cached)
-            return cached;
-
-        var built = BuildForLevel(clamped);
-        return Interlocked.CompareExchange(ref ByLevelCache[clamped], built, null) ?? built;
-    }
+    public static IReadOnlyList<SimulatedActionSpec> ForLevel(byte level) => LevelCache.ForLevel(level);
 
     /// <summary>沿等级替换链解析规范动作目录条目对应的模拟规格。</summary>
     public static SimulatedActionSpec? Resolve(ActionCatalogEntry action, byte level)
@@ -189,26 +179,6 @@ public static class ScholarActionTable
         }
 
         return null;
-    }
-
-    private static IReadOnlyList<SimulatedActionSpec> BuildForLevel(int level)
-    {
-        var count = 0;
-        for (var index = 0; index < Rows.Length; index++)
-        {
-            if (Rows[index].Level <= level)
-                count++;
-        }
-
-        var result = new SimulatedActionSpec[count];
-        var cursor = 0;
-        for (var index = 0; index < Rows.Length; index++)
-        {
-            if (Rows[index].Level <= level)
-                result[cursor++] = ApplyTraits(Rows[index], level);
-        }
-
-        return Array.AsReadOnly(result);
     }
 
     private static SimulatedActionSpec ApplyTraits(SimulatedActionSpec row, int level)

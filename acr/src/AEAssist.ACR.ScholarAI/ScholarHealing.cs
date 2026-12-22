@@ -12,12 +12,13 @@ internal static class ScholarHealing
 {
     private const int EmergencyGcdHp = 35;
     private const int CriticalGroupHp = 45;
-    private const int LustrateEmergencyHp = 45;
-    private const int SingleGcdHp = 55;
-    private const int TankSustainHp = 65;
-    private const int GroupGcdHp = 68;
-    private const int GroupAbilityHp = 82;
-    private const int GroupSize = 3;
+    internal const int LustrateEmergencyHp = 45;
+    internal const int SingleGcdHp = 55;
+    internal const int TankSustainHp = 65;
+    internal const int GroupGcdHp = 68;
+    internal const int GroupAbilityHp = 82;
+    internal const int GroupSize = 3;
+    internal const int FeyUnionDissolveHp = 95;
 
     public static ResolverResult? Gcd(
         ICombatFrame frame,
@@ -95,21 +96,27 @@ internal static class ScholarHealing
         if (heal && party.WalkingDead is { } walkingDead)
         {
             var wdTarget = walkingDead.Target(frame);
+            var excogPending = PendingEffectQuery.IsActionOnDebounce(frame, Excogitation.Key, 1_500, walkingDead.Id);
             if (!HasStatus(frame, walkingDead.Id, ExcogitationStatus))
             {
                 if (!recitationPending && canUseRecitationFreeFlow
+                    && !excogPending
                     && !PendingEffectQuery.IsActionOnDebounce(frame, Excogitation.Key, 1_500)
                     && Ready(frame, Excogitation))
                     return IntentBuild.Ogcd(Excogitation.Key, target: wdTarget);
-                if (CanPairRecitation(frame, self, Excogitation))
+                if (!excogPending && CanPairRecitation(frame, self, Excogitation))
                     return IntentBuild.Ogcd(Recitation.Key, target: ActionTarget.Self);
             }
-            if (hasAetherflow && Ready(frame, Lustrate))
+            if (!recitationPending && !excogPending && hasAetherflow && Ready(frame, Lustrate)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, Lustrate.Key, 1_500, walkingDead.Id))
                 return IntentBuild.Ogcd(Lustrate.Key, target: wdTarget);
-            if (mitigate && Ready(frame, Protraction) && !HasStatus(frame, walkingDead.Id, ProtractionStatus))
+            if (mitigate && Ready(frame, Protraction)
+                && !HasStatus(frame, walkingDead.Id, ProtractionStatus)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, Protraction.Key, 1_500, walkingDead.Id))
                 return IntentBuild.Ogcd(Protraction.Key, target: wdTarget);
             if (!seraphOrSeraphismActive && gauge is { FairyGauge: >= 20 } && Ready(frame, Aetherpact)
                 && !PendingEffectQuery.IsActionOnDebounce(frame, Aetherpact.Key, 1_500)
+                && !HasStatus(frame, self, FeyUnionCasterStatus)
                 && !HasStatus(frame, walkingDead.Id, FeyUnionTargetStatus))
                 return IntentBuild.Ogcd(Aetherpact.Key, target: wdTarget);
         }
@@ -117,16 +124,19 @@ internal static class ScholarHealing
         var lowest = party.LowestWithoutLivingDead;
         if (heal && lowest is { Hp: <= EmergencyGcdHp } emergency)
         {
+            var excogPending = PendingEffectQuery.IsActionOnDebounce(frame, Excogitation.Key, 1_500, emergency.Id);
             if (!HasStatus(frame, emergency.Id, ExcogitationStatus))
             {
                 if (!recitationPending && canUseRecitationFreeFlow
+                    && !excogPending
                     && !PendingEffectQuery.IsActionOnDebounce(frame, Excogitation.Key, 1_500)
                     && Ready(frame, Excogitation))
                     return IntentBuild.Ogcd(Excogitation.Key, target: emergency.Target(frame));
-                if (CanPairRecitation(frame, self, Excogitation))
+                if (!excogPending && CanPairRecitation(frame, self, Excogitation))
                     return IntentBuild.Ogcd(Recitation.Key, target: ActionTarget.Self);
             }
-            if (hasAetherflow && Ready(frame, Lustrate))
+            if (!recitationPending && !excogPending && hasAetherflow && Ready(frame, Lustrate)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, Lustrate.Key, 1_500, emergency.Id))
                 return IntentBuild.Ogcd(Lustrate.Key, target: emergency.Target(frame));
         }
 
@@ -202,7 +212,9 @@ internal static class ScholarHealing
                 if (CanPairRecitation(frame, self, Excogitation))
                     return IntentBuild.Ogcd(Recitation.Key, target: ActionTarget.Self);
             }
-            if (mitigate && Ready(frame, Protraction) && !HasStatus(frame, tbTankId, ProtractionStatus))
+            if (mitigate && Ready(frame, Protraction)
+                && !HasStatus(frame, tbTankId, ProtractionStatus)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, Protraction.Key, 1_500, tbTankId))
                 return IntentBuild.Ogcd(Protraction.Key, target: tbTarget);
         }
 
@@ -217,7 +229,9 @@ internal static class ScholarHealing
                 if (CanPairRecitation(frame, self, Excogitation))
                     return IntentBuild.Ogcd(Recitation.Key, target: ActionTarget.Self);
             }
-            if (mitigate && tank.Hp <= SingleGcdHp && Ready(frame, Protraction) && !HasStatus(frame, tank.Id, ProtractionStatus))
+            if (mitigate && tank.Hp <= SingleGcdHp && Ready(frame, Protraction)
+                && !HasStatus(frame, tank.Id, ProtractionStatus)
+                && !PendingEffectQuery.IsActionOnDebounce(frame, Protraction.Key, 1_500, tank.Id))
                 return IntentBuild.Ogcd(Protraction.Key, target: tank.Target(frame));
             if (heal && !seraphOrSeraphismActive && gauge is { FairyGauge: >= 20 } && Ready(frame, Aetherpact)
                 && !PendingEffectQuery.IsActionOnDebounce(frame, Aetherpact.Key, 1_500)
@@ -226,10 +240,144 @@ internal static class ScholarHealing
                 return IntentBuild.Ogcd(Aetherpact.Key, target: tank.Target(frame));
         }
 
-        if (heal && lowest is { Hp: <= LustrateEmergencyHp } injured && hasAetherflow && Ready(frame, Lustrate))
+        if (heal && lowest is { Hp: <= LustrateEmergencyHp } injured
+            && !recitationPending
+            && hasAetherflow && Ready(frame, Lustrate)
+            && !PendingEffectQuery.IsActionOnDebounce(frame, Excogitation.Key, 1_500, injured.Id)
+            && !PendingEffectQuery.IsActionOnDebounce(frame, Lustrate.Key, 1_500, injured.Id))
             return IntentBuild.Ogcd(Lustrate.Key, target: injured.Target(frame));
 
         return null;
+    }
+
+    /// <summary>当小仙女连线目标已恢复满血（或已阵亡）且无死刑/死而不僵风险时，自动释放融光解除。</summary>
+    public static ResolverResult? TryDissolveFeyUnion(
+        ICombatFrame frame,
+        bool heal,
+        AcrTimelineView? timeline = null,
+        long timelineNowMs = 0)
+    {
+        if (!heal)
+            return null;
+
+        var self = frame.Player.ObjectId;
+        if (self == 0 || !HasStatus(frame, self, FeyUnionCasterStatus))
+            return null;
+
+        if (PendingEffectQuery.IsActionOnDebounce(frame, Aetherpact.Key, 1_500)
+            || PendingEffectQuery.IsActionOnDebounce(frame, DissolveUnion.Key, 1_500)
+            || !Ready(frame, DissolveUnion))
+        {
+            return null;
+        }
+
+        return ShouldDissolveFeyUnionTarget(frame, self, timeline, timelineNowMs)
+            ? IntentBuild.Ogcd(DissolveUnion.Key, target: ActionTarget.Self)
+            : null;
+    }
+
+    private static bool ShouldDissolveFeyUnionTarget(
+        ICombatFrame frame,
+        ulong self,
+        AcrTimelineView? timeline,
+        long timelineNowMs)
+    {
+        var hasIncomingTb = HealerThreatQuery.TryFindIncomingTankBuster(
+            frame,
+            timeline,
+            timelineNowMs,
+            5_000,
+            HealRange,
+            out var tbTankId,
+            out _,
+            out _);
+
+        var foundOwned = false;
+        var allOwnedHealthy = true;
+        var foundAny = false;
+        var allAnyHealthy = true;
+
+        if (TryHasFeyUnionTargetStatus(frame, self, self, out var selfOwned))
+        {
+            var canDissolve = CanDissolveTarget(frame, self, frame.Player.IsDead, FrameQuery.HpPercent(frame.Player), hasIncomingTb, tbTankId);
+            foundAny = true;
+            allAnyHealthy &= canDissolve;
+            if (selfOwned)
+            {
+                foundOwned = true;
+                allOwnedHealthy &= canDissolve;
+            }
+        }
+
+        foreach (ref readonly var member in frame.Party.Span)
+        {
+            var memberId = member.ObjectId;
+            if (memberId == 0 || memberId == self)
+                continue;
+            if (!TryHasFeyUnionTargetStatus(frame, memberId, self, out var ownedBySelf))
+                continue;
+
+            var canDissolve = CanDissolveTarget(frame, memberId, member.IsDead, FrameQuery.HpPercent(member), hasIncomingTb, tbTankId);
+            foundAny = true;
+            allAnyHealthy &= canDissolve;
+            if (ownedBySelf)
+            {
+                foundOwned = true;
+                allOwnedHealthy &= canDissolve;
+            }
+        }
+
+        return foundOwned ? allOwnedHealthy : (foundAny && allAnyHealthy);
+    }
+
+    private static bool CanDissolveTarget(
+        ICombatFrame frame,
+        ulong targetId,
+        bool? isDead,
+        int? hpPercent,
+        bool hasIncomingTb,
+        ulong tbTankId) =>
+        isDead == true
+        || (!HealerStatusQuery.HasWalkingDead(frame, targetId, out _)
+            && !(hasIncomingTb && targetId == tbTankId)
+            && hpPercent is >= FeyUnionDissolveHp);
+
+    private static bool TryHasFeyUnionTargetStatus(ICombatFrame frame, ulong targetId, ulong selfId, out bool ownedBySelf)
+    {
+        ownedBySelf = false;
+        var found = false;
+        var statuses = frame.Statuses.Span;
+        var slot = frame.StatusIndex.First(statuses, targetId, FeyUnionTargetStatus);
+        if (slot >= 0)
+        {
+            for (var current = slot; current >= 0; current = frame.StatusIndex.Next(current))
+            {
+                if ((uint)current >= (uint)statuses.Length)
+                    break;
+                ref readonly var s = ref statuses[current];
+                if (!FrameQuery.IsStatusActive(in s))
+                    continue;
+                found = true;
+                if (s.SourceObjectId == selfId)
+                    ownedBySelf = true;
+            }
+
+            return found;
+        }
+
+        if (!frame.StatusIndex.IsEmpty)
+            return false;
+
+        foreach (ref readonly var s in statuses)
+        {
+            if (s.TargetObjectId != targetId || s.StatusId != FeyUnionTargetStatus || !FrameQuery.IsStatusActive(in s))
+                continue;
+            found = true;
+            if (s.SourceObjectId == selfId)
+                ownedBySelf = true;
+        }
+
+        return found;
     }
 
     public static MitigationAction? Mitigation(ICombatFrame frame, ICallbackContext context, MitigationRequest request)

@@ -14,10 +14,10 @@ internal readonly ref struct AstrologianContext
         AcrTimelineView timeline,
         AstrologianTrackerSnapshot tracker,
         bool heal,
-        bool esuna,
         bool saveDungeonBurst,
         bool holdDungeonBurst,
-        bool potion = false)
+        bool potion = false,
+        EntitySnapshot? aimedAt = null)
     {
         Frame = frame;
         Level = level;
@@ -26,10 +26,10 @@ internal readonly ref struct AstrologianContext
         Timeline = timeline;
         Tracker = tracker;
         Heal = heal;
-        Esuna = esuna;
         SaveDungeonBurst = saveDungeonBurst;
         HoldDungeonBurst = holdDungeonBurst;
         Potion = potion;
+        AimedAt = aimedAt;
     }
 
     public ICombatFrame Frame { get; }
@@ -40,8 +40,8 @@ internal readonly ref struct AstrologianContext
     public AstrologianTrackerSnapshot Tracker { get; }
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public bool Heal { get; }
-    public bool Esuna { get; }
     public bool SaveDungeonBurst { get; }
     public bool HoldDungeonBurst { get; }
     public bool Potion { get; }
+    public EntitySnapshot? AimedAt { get; }
 }

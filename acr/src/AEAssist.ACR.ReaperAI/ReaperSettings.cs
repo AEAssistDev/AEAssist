@@ -11,7 +11,6 @@ internal static class ReaperSettings
     public const string AutoSoulsow = "auto-soulsow";
     public const string Potion = "potion";
     public const string AutoEnshroud = "auto-enshroud";
-    public const string AutoTrueNorth = "auto-true-north";
     public const string DungeonSaveBurst = "dungeon-save-burst";
 
     public const string BurstMode = "burst-mode";
@@ -38,6 +37,7 @@ internal static class ReaperSettings
     public const string HarvestMoonSmart = "smart";
     public const string HarvestMoonRangedAndCleave = "ranged-cleave";
     public const string HarvestMoonRangedOnly = "ranged";
+    public const string HarvestMoonBurstGap = "burst-gap";
 
     public const string DeathsDesignRefreshMs = "deaths-design-refresh-ms";
 
@@ -51,7 +51,6 @@ internal static class ReaperSettings
     public const string MutAutoSoulsowOn = "mut.auto_soulsow.on";
     public const string MutAutoEnshroudOn = "mut.auto_enshroud.on";
     public const string MutAutoEnshroudOff = "mut.auto_enshroud.off";
-    public const string MutAutoTrueNorthOn = "mut.auto_true_north.on";
     public const string MutPotionOff = "mut.potion.off";
     public const string MutBurstAuto = "mut.burst_mode.auto";
     public const string MutBurstDouble = "mut.burst_mode.double";
@@ -105,14 +104,6 @@ internal static class ReaperSettings
                 defaultValue: true,
                 sectionKey: "ai.rpr.section.combat", // 战斗控制
                 descriptionKey: "ai.rpr.auto_enshroud_hint",
-                includeInOverlay: true)
-            .AddToggle(
-                AutoTrueNorth,
-                "ai.rpr.auto_true_north", // 自动使用真北补身位
-                "ai.rpr.short.auto_true_north", // 自动真北
-                defaultValue: true,
-                sectionKey: "ai.rpr.section.combat", // 战斗控制
-                descriptionKey: "ai.rpr.auto_true_north_hint",
                 includeInOverlay: true)
             .AddToggle(
                 DungeonSaveBurst,
@@ -175,9 +166,10 @@ internal static class ReaperSettings
                 "ai.rpr.harvest_moon_mode", // 收获月施放策略
                 HarvestMoonSmart,
                 [
-                    new(HarvestMoonSmart, "ai.rpr.harvest_moon_mode.smart"), // 智能（安全爆发空档/顺劈/远离/终战）
+                    new(HarvestMoonSmart, "ai.rpr.harvest_moon_mode.smart"), // 智能（顺劈/远离/停手/终战，不提前消耗）
                     new(HarvestMoonRangedAndCleave, "ai.rpr.harvest_moon_mode.ranged_cleave"), // 远离与多目标优先
                     new(HarvestMoonRangedOnly, "ai.rpr.harvest_moon_mode.ranged"), // 仅远离/停手/终战
+                    new(HarvestMoonBurstGap, "ai.rpr.harvest_moon_mode.burst_gap"), // 爆发空档（附体后/爆发后提前消耗）
                 ],
                 sectionKey: "ai.rpr.section.combat", // 战斗控制
                 descriptionKey: "ai.rpr.harvest_moon_mode_hint",
@@ -225,7 +217,6 @@ internal static class ReaperSettings
                 AutoEnshroud,
                 "Enable automatic Enshroud entry",
                 "Hold Enshroud for phase pushes or manual control")
-            .AddMutation(MutAutoTrueNorthOn, AutoTrueNorth, SettingValue.FromBool(true), "Enable facing-aware automatic True North positional guard")
             .AddMutation(MutPotionOff, Potion, SettingValue.FromBool(false), "Disable burst strength potion")
             .AddMutation(MutBurstAuto, BurstMode, SettingValue.FromOptionKey(BurstModeAuto), "Auto double Enshroud (0-6) and triple Enshroud on 2-8 potion windows")
             .AddMutation(MutBurstDouble, BurstMode, SettingValue.FromOptionKey(BurstModeDouble), "Always hold 50 Shroud for double Enshroud")
@@ -244,7 +235,6 @@ internal static class ReaperSettings
                 MutCountdownPullOn,
                 MutAutoSoulsowOn,
                 MutAutoEnshroudOn,
-                MutAutoTrueNorthOn,
                 MutBurstAuto,
                 MutDungeonSaveBurstOff)
             .AddPreset(
@@ -252,7 +242,6 @@ internal static class ReaperSettings
                 MutCountdownPullOff,
                 MutAutoSoulsowOn,
                 MutAutoEnshroudOn,
-                MutAutoTrueNorthOn,
                 MutBurstAuto,
                 MutDungeonSaveBurstOn,
                 MutPotionOff)

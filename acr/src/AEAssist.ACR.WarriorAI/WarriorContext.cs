@@ -18,7 +18,7 @@ internal readonly ref struct WarriorGcdContext
     public WarriorGcdContext(
         WarriorPolicy policy,
         ICombatFrame frame,
-        IResolverContext context,
+        ICallbackContext? context,
         AcrTimelineView? timeline,
         byte level,
         byte? beast,
@@ -37,7 +37,7 @@ internal readonly ref struct WarriorGcdContext
 
     public WarriorPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public byte? Beast { get; }
@@ -47,7 +47,8 @@ internal readonly ref struct WarriorGcdContext
     public ActionTarget Hostile => HasTarget ? ActionTarget.ForObjectId(_target.ObjectId) : default;
     public float? Distance => HasTarget ? FrameQuery.HitboxDistanceYalms(Frame.Player, _target) : null;
     public bool WithinMeleeRange => Distance is <= MeleeRange;
-    public bool WithinCombatReach => WithinMeleeRange || (Hits > 0 && Distance is <= CircleRadius);
+    public bool WithinCombatReach => WithinMeleeRange
+        || (Distance is <= CircleRadius && (Hits > 0 || (Frame.AoeDisabled && HasHostileInCircle(Frame))));
     public bool WithinRangedReach => Distance is <= RangedReach;
 
     public (int Hits, bool PreferAreaSpenders) NearbyTargets => Policy.GetNearbyTargets(Frame);
@@ -63,9 +64,14 @@ internal readonly ref struct WarriorGcdContext
     public bool DumpBeforeFightEnd => FightRemainingMs <= 3 * GcdMs;
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
-    private StatusSnapshot? ReleaseStatusSnapshot => FrameQuery.Status(Frame, Frame.Player.ObjectId, ReleaseStatus);
-    public long? ReleaseRemainingMs => ReleaseStatusSnapshot?.RemainingMs;
-    public int ReleaseStacks => ReleaseStatusSnapshot is { RemainingMs: null or > 0 } rel ? rel.Stacks ?? 1 : 0;
+    public long? ReleaseRemainingMs =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, ReleaseStatus, out _, out var rem)
+            ? (rem == long.MaxValue ? null : rem)
+            : null;
+    public int ReleaseStacks =>
+        StatusQuery.TryGetActive(Frame, Frame.Player.ObjectId, ReleaseStatus, out var stacks, out _)
+            ? stacks
+            : 0;
 
     public bool InOwnBurst => ReleaseStacks > 0
         || HasStatus(Frame, RendReadyStatus)
@@ -130,11 +136,13 @@ internal readonly ref struct WarriorGcdContext
     public bool HoldBurstForDyingTrash =>
         SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.DungeonSaveBurst, true) && Pack.IsDyingPack();
 
-    public bool HoldNonExpiringRend =>
-        (Frame.Player.IsMoving == true
-            && SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.HoldOnslaughtWhileMoving, true))
-        || Frame.WorldHints.IsDashSafe == false
+    public bool IsRendDashUnsafe =>
+        Frame.WorldHints.IsDashSafe == false
         || Frame.WorldHints.ImminentSpecialMode == WorldSpecialMode.NoMovement;
+
+    public bool HoldNonExpiringRend =>
+        Frame.Player.IsMoving == true
+        && SettingQuery.ReadBoolOrDefault(Context, WarriorSettings.HoldOnslaughtWhileMoving, true);
 
     public bool InfuriateNeedsRoom => NeedsInfuriateRoom(Frame, Beast, InfuriateCapHorizon(Level, GcdMs));
     public bool RoomBeforeRelease => !HoldBurstForDyingTrash && NeedsRoomBeforeRelease(Frame, Level, Beast, GcdMs);
@@ -171,7 +179,9 @@ internal readonly ref struct WarriorGcdContext
         && ReadyOnTarget(Frame, Ruination, Target, WithinMeleeRange);
 
     public bool RendReady =>
-        !Frame.IsProactiveAttack && HasStatus(Frame, RendReadyStatus)
+        !Frame.IsProactiveAttack
+        && !IsRendDashUnsafe
+        && HasStatus(Frame, RendReadyStatus)
         && WithinCombatReach
         && CanReach(Frame, Rend, Target, WithinCombatReach)
         && ReadyOnTarget(Frame, Rend, Target, WithinCombatReach);
@@ -228,7 +238,7 @@ internal readonly ref struct WarriorOgcdContext
 
     public WarriorPolicy Policy { get; }
     public ICombatFrame Frame { get; }
-    public IResolverContext Context { get; }
+    public ICallbackContext? Context { get; }
     public AcrTimelineView? Timeline { get; }
     public byte Level { get; }
     public byte? Beast { get; }
@@ -239,11 +249,13 @@ internal readonly ref struct WarriorOgcdContext
     public ActionTarget Hostile => HasTarget ? ActionTarget.ForObjectId(_target.ObjectId) : default;
     public float? Distance => HasTarget ? FrameQuery.HitboxDistanceYalms(Frame.Player, _target) : null;
     public bool WithinMeleeRange => Distance is <= MeleeRange;
-    public bool WithinCombatReach => WithinMeleeRange || (Hits > 0 && Distance is <= CircleRadius);
+    public bool WithinCombatReach => WithinMeleeRange
+        || (Distance is <= CircleRadius && (Hits > 0 || (Frame.AoeDisabled && HasHostileInCircle(Frame))));
     public bool WithinRangedReach => Distance is <= RangedReach;
     public bool Melee => CanReach(Frame, HeavySwing, Target, WithinMeleeRange);
     public int Hits => Policy.GetNearbyTargets(Frame).Hits;
-    public bool HasUptime => Melee || Hits > 0;
+    public bool HasUptime => Melee || Hits > 0 || (Frame.AoeDisabled && HasHostileInCircle(Frame));
+    public bool HasSplashTarget => Hits > 0 || Melee || (Frame.AoeDisabled && HasHostileInCircle(Frame));
     public bool HasTempest => HasStatus(Frame, TempestStatus);
     public bool CanApplyTempest => Level >= (Frame.AoeDisabled ? TempestSingleLevel : TempestAoeLevel);
 
@@ -255,9 +267,7 @@ internal readonly ref struct WarriorOgcdContext
     public bool DowntimeSoon => DowntimeInMs <= 2 * GcdMs;
 
     public bool Releasing =>
-        (FrameQuery.Status(Frame, Frame.Player.ObjectId, ReleaseStatus) is { RemainingMs: null or > 0 } rel
-            ? rel.Stacks ?? 1
-            : 0) > 0;
+        StatusQuery.HasActiveStatus(Frame, Frame.Player.ObjectId, ReleaseStatus);
 
     public bool InOwnBurst => Releasing
         || HasStatus(Frame, RendReadyStatus)
@@ -268,6 +278,12 @@ internal readonly ref struct WarriorOgcdContext
     public BurstWindowSnapshot BurstClock => Policy.ReadBurstWindow(Frame, Target, Timeline, TimelineNowMs, InOwnBurst);
     public bool ExpectedSoon => !DumpBeforeFightEnd && BurstClock.ExpectedSoon(GcdMs);
     public bool IsSettled => Motion?.IsSettled(Frame, 1_000) ?? (Frame.Player.IsMoving != true);
+
+    public bool TimelineBurstHold => Timeline is { HasBurstWindows: true }
+        && !Timeline.IsBurstAllowed(TimelineNowMs)
+        && Timeline.NextAllowedBurstInMs(TimelineNowMs) <= TimelineBurstHoldLimitMs
+        && (FightRemainingMs == long.MaxValue
+            || FightRemainingMs > Timeline.NextAllowedBurstInMs(TimelineNowMs) + TimelineBurstHoldLimitMs);
 
     public DungeonPackMetrics Pack
     {

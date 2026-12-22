@@ -28,6 +28,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         OpenerDelayMs: 5_000,
         ExcludePlayerSource: true,
         CarryHorizonMs: 15_000,
+        AllowNullBossInHighEndDuty: true,
         TimelineSettleDelayMs: 4_000,
         MinSettledWindowMs: 15_000);
 
@@ -110,10 +111,37 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext context) =>
         Gcd(frame, context, out _);
 
+    private readonly ref struct AdviceEvalState(MonkPolicy policy, ICallbackContext? context)
+    {
+        public readonly MonkPolicy Policy = policy;
+        public readonly ICallbackContext? Context = context;
+    }
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> GcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.EvaluateGcdCore(frame, state.Context, GcdEvalMode.Execute, out ruleId, candidate);
+
+    private static readonly CandidateTargetEvaluator<AdviceEvalState> OgcdAdviceEvaluator =
+        static (ICombatFrame frame, in EntitySnapshot candidate, in AdviceEvalState state, out string? ruleId) =>
+            state.Policy.PickOgcd(frame, state.Context, candidate, out ruleId);
+
+    private static readonly Func<ICombatFrame, EntitySnapshot, ActionCatalogKey, bool> AdviceCanAim =
+        static (frame, candidate, key) => MonkTargeting.CanAim(frame, in candidate, key);
+
     /// <summary>评估当前帧 GCD 动作并输出命中的稳定规则标识。</summary>
     public ResolverResult Gcd(ICombatFrame frame, IResolverContext context, out string? matchedRuleId)
     {
-        var result = EvaluateGcdCore(frame, context, GcdEvalMode.Execute, out matchedRuleId);
+        var state = new AdviceEvalState(this, context);
+        var result = AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                20f,
+                in state,
+                GcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim)
+            ? suggested
+            : EvaluateGcdCore(frame, context, GcdEvalMode.Execute, out matchedRuleId);
         _tracker.TrackGcdSubmission(frame, in result);
         return result;
     }
@@ -124,6 +152,36 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
     /// <summary>评估当前帧 oGCD 动作并输出命中的稳定规则标识。</summary>
     public ResolverResult Ogcd(ICombatFrame frame, IResolverContext context, out string? matchedRuleId)
+    {
+        var state = new AdviceEvalState(this, context);
+        if (AoeTargetingHelper.TryResolveAdvice(
+                frame,
+                20f,
+                in state,
+                OgcdAdviceEvaluator,
+                out var suggested,
+                out matchedRuleId,
+                AdviceCanAim))
+        {
+            return suggested;
+        }
+
+        return PickOgcd(frame, context, aimedAt: null, out matchedRuleId);
+    }
+
+    internal ResolverResult PickGcd(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        GcdEvalMode mode,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId) =>
+        EvaluateGcdCore(frame, context, mode, out matchedRuleId, aimedAt);
+
+    internal ResolverResult PickOgcd(
+        ICombatFrame frame,
+        ICallbackContext? context,
+        EntitySnapshot? aimedAt,
+        out string? matchedRuleId)
     {
         if (!TryState(frame, out var level, out var gauge) || frame.Encounter.InCombat != true)
         {
@@ -138,7 +196,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             _timeline,
             level,
             gauge,
-            _tracker.Snapshot);
+            _tracker.Snapshot,
+            aimedAt);
         return MonkOgcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
@@ -187,7 +246,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
         ICombatFrame frame,
         ICallbackContext? context,
         GcdEvalMode mode,
-        out string? matchedRuleId)
+        out string? matchedRuleId,
+        EntitySnapshot? aimedAt = null)
     {
         if (!TryState(frame, out var level, out var gauge))
         {
@@ -203,7 +263,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
             level,
             gauge,
             _tracker.Snapshot,
-            mode);
+            mode,
+            aimedAt);
         return MonkGcdRules.Evaluate(in ctx, out matchedRuleId);
     }
 
@@ -286,7 +347,7 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
     internal int ReadNearbyTargetsCached(ICombatFrame frame)
     {
-        if (frame.AoeDisabled || frame.Player.PositionYalms is not { } position)
+        if (frame.Player.PositionYalms is not { } position)
             return 0;
 
         var key1 = ((ulong)BitConverter.SingleToUInt32Bits(position.X) << 32)
@@ -406,7 +467,8 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
                 && member.IsDead != true
                 && FrameQuery.HpPercent(member) is { } hp
                 && hp <= threshold
-                && FrameQuery.HitboxDistanceYalms(frame.Player, member) is <= CircleRadius)
+                && frame.Player.PositionYalms is { } origin
+                && new AoeCircle(origin, CircleRadius).Contains(member))
             {
                 return true;
             }
@@ -417,6 +479,15 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
 
     internal static EntitySnapshot? AttackTarget(ICombatFrame frame) =>
         TargetQuery.TryAttackTarget(frame, out var target, out _) ? target : null;
+
+    internal static long EffectiveDowntimeInMs(ICombatFrame frame, AcrTimelineView timeline, long timelineNowMs)
+    {
+        var timelineDowntime = timeline.NextDowntimeInMs(timelineNowMs);
+        var hintDowntime = frame.WorldHints is { IsAvailable: true, NextDowntimeInMs: >= 0 and var hintMs }
+            ? hintMs
+            : long.MaxValue;
+        return Math.Min(timelineDowntime, hintDowntime);
+    }
 
     internal static long QueueLeadMs(ICombatFrame frame, ActionKind kind)
     {
@@ -429,11 +500,10 @@ internal sealed class MonkPolicy(ICombatTimeline? timelineSource = null)
     internal static long GcdDuration(ICombatFrame frame) =>
         frame.ExecutionWindow.GcdDurationMs is > 0 and { } ms ? ms : 2_000;
 
-    internal static byte ReadPerfectBalanceStacks(ICombatFrame frame)
-    {
-        var pb = FrameQuery.Status(frame, frame.Player.ObjectId, PerfectBalanceStatus);
-        return pb is { RemainingMs: null or > 0 } ? (pb.Value.Stacks ?? (byte)1) : (byte)0;
-    }
+    internal static byte ReadPerfectBalanceStacks(ICombatFrame frame) =>
+        StatusQuery.TryGetActive(frame, frame.Player.ObjectId, PerfectBalanceStatus, out var stacks, out _)
+            ? (byte)Math.Clamp(stacks, 0, byte.MaxValue)
+            : (byte)0;
 
     internal static bool IsPerfectBalanceRecentlyUsed(ICombatFrame frame) =>
         FrameQuery.RecentlyUsedAction(frame, PerfectBalance.Key, PerfectBalanceProtectGraceMs)

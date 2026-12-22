@@ -4,9 +4,13 @@
   "acrId": "ai.war",
   "id": "warrior-ex75",
   "title": "恩欧歼殛战 · 战士 (ai.war)",
+  "titleI18n": {
+    "zh-CN": "恩欧歼殛战 · 战士 (ai.war)",
+    "en": "The Unmaking (Extreme) · Warrior (ai.war)"
+  },
   "territoryId": 1362,
   "encounterId": "ex75",
-  "encounterHash": "472a098cea8f5a28",
+  "encounterHash": "f54d7fc3d4796f26",
   "scripts": [
     "scripts/ex75/P01_P1.cs",
     "scripts/ex75/P02_P2.cs",
@@ -36,7 +40,7 @@
     },
     {
       "kind": "action-confirmation",
-      "claim": "对全部单发直接减伤命令绑定经 acr-capabilities.ai.war.json 核验的 Confirm actionKey（dead-immunity 类 mit.self.holmgang 除外）。",
+      "claim": "对全部单发直接减伤命令绑定经 acr-capabilities.ai.war.json 核验的 Confirm actionKey。",
       "sources": [
         "Output/Release/ACR/WarriorAI/timeline-api.md",
         "Output/Release/TimelineSkills/capabilities/acr-capabilities.ai.war.json"

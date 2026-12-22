@@ -53,12 +53,14 @@ internal enum ReaperFirstPositional : byte
 /// <summary>收获月施放策略。</summary>
 internal enum ReaperHarvestMoonMode : byte
 {
-    /// <summary>智能模式：爆发期非双/三附体核心锁窗、双目标顺劈、脱离近战、停手或终战时施放，绝不挤占附体核心窗。</summary>
+    /// <summary>智能模式：双目标顺劈、脱离近战、停手或终战时施放；不在爆发空档或爆发结束后提前消耗，保留给后续机制止损。</summary>
     Smart = 0,
     /// <summary>远离/双目标优先模式：单体近战期保留至脱离近战、停手或终战。</summary>
     RangedAndCleave = 1,
     /// <summary>仅远离/停手/终战模式：严格保留给远离近战、停手前或终战收尾。</summary>
     RangedOnly = 2,
+    /// <summary>爆发空档模式：在夜游魂附体核心窗口结束后或爆发结束后提前消耗收获月，适合追求木桩峰值。</summary>
+    BurstGap = 3,
 }
 
 /// <summary>单帧解析后的钐镰客策略配置与魂衣数学预算结果（栈上值类型，零堆分配）。</summary>
@@ -70,7 +72,6 @@ internal readonly record struct ReaperBudgetPlan(
     ReaperHarvestMoonMode HarvestMoonMode,
     bool PotionEnabled,
     bool AutoEnshroud,
-    bool AutoTrueNorth,
     bool DungeonSaveBurst,
     int DeathsDesignRefreshMs,
     long TimeToNextBurstMs,
@@ -131,7 +132,6 @@ internal static class ReaperBudget
         var harvestMoonMode = ParseHarvestMoonMode(SettingQuery.ReadOptionOrDefault(context, ReaperSettings.HarvestMoonMode, ReaperSettings.HarvestMoonSmart));
         var potionEnabled = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.Potion, false);
         var autoEnshroud = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoEnshroud, true);
-        var autoTrueNorth = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.AutoTrueNorth, true);
         var dungeonSaveBurst = SettingQuery.ReadBoolOrDefault(context, ReaperSettings.DungeonSaveBurst, true);
         var ddRefreshMs = Math.Clamp(SettingQuery.ReadIntOrDefault(context, ReaperSettings.DeathsDesignRefreshMs, 4_500), 2_000, 8_000);
 
@@ -200,18 +200,19 @@ internal static class ReaperBudget
             burstMode,
             fightEnding);
 
-        // 暴食让位判断：仅在即将预进双/三附体且当前魂衣已足够（不依赖暴食 +20 魂衣凑门槛）时暂缓暴食
+        // 暴食让位判断：仅在即将预进双/三附体且当前魂衣已足够（不依赖暴食 +20 魂衣凑门槛）时暂缓暴食，
+        // 阈值收紧至 2.0s 以避免提前 4.5s 锁死 60s 暴食造成 20s 级漂移。
         var needGluttonyForShroud = gauge.Shroud < targetShroud && gauge.Shroud + 20 >= targetShroud;
         var shouldHoldGluttonyForBurst = !frame.BurstDisabled
             && !inBurst
             && !fightEnding
             && !needGluttonyForShroud
             && burstMode != ReaperBurstMode.StandardGluttony
-            && timeToNextBurst <= 4_500
+            && timeToNextBurst <= 3_000
             && gauge.Shroud >= ShroudCost
             && gauge.Soul < SoulCap;
 
-        // 双/三附体提前进第一附体窗口（允许在时间轴允许窗开启前 3.5–4.0s 提前进入第一附体，使团契/大丰收/二附体/完人全落团辅窗）
+        // 双/三附体提前进第一附体窗口（允许在神秘环/时间轴允许窗开启前 2.0–2.5s 或错峰停手后 AC 已转好时先开一附体，使神秘环落首格并覆盖祭牲/双附体/完人）
         var burstWaitMs = timelineBurstHold && nextAllowedBurst < long.MaxValue
             ? Math.Max(arcaneCircleCd, nextAllowedBurst)
             : arcaneCircleCd;
@@ -229,7 +230,7 @@ internal static class ReaperBudget
             && !hasIdealHost
             && !hasPerfectio
             && gauge.Shroud >= ShroudCost
-            && burstWaitMs is > 0 and <= PreBurstTripleLeadMs
+            && burstWaitMs is >= 0 and <= PreBurstTripleLeadMs
             && burstWaitMs <= preLeadMs
             && ddRemaining >= minDdForPreEnshroud;
 
@@ -261,7 +262,6 @@ internal static class ReaperBudget
             harvestMoonMode,
             potionEnabled,
             autoEnshroud,
-            autoTrueNorth,
             dungeonSaveBurst,
             ddRefreshMs,
             timeToNextBurst,
@@ -306,7 +306,7 @@ internal static class ReaperBudget
         {
             if (targetShroud >= 100)
             {
-                if (gauge.Shroud >= 90 && (gauge.Soul >= 80 || (level >= GluttonyLevel && !frame.AoeDisabled && gluttonyCd <= 5_000)))
+                if (gauge.Shroud >= 90 && (gauge.Soul >= 80 || (level >= GluttonyLevel && gluttonyCd <= 5_000)))
                     return true;
             }
             else if (nearDoubleBurst)
@@ -325,17 +325,17 @@ internal static class ReaperBudget
         {
             if (timeToNextBurst <= 10_000)
                 return false;
-            if (level >= GluttonyLevel && !frame.AoeDisabled && gluttonyCd <= EnshroudDurationMs)
+            if (level >= GluttonyLevel && gluttonyCd <= EnshroudDurationMs)
                 return false;
             return true;
         }
 
         // 目标 0 魂衣（禁用爆发、尚未解锁神秘环或战斗剩余不足以进入下波爆发）：避开即将就绪的暴食后直接打
         if (targetShroud == 0 || timeToNextBurst < 0 || timeToNextBurst >= MaxBoundedBurstHorizonMs)
-            return !(level >= GluttonyLevel && !frame.AoeDisabled && gluttonyCd <= 6_000);
+            return !(level >= GluttonyLevel && gluttonyCd <= 6_000);
 
         // 目标 50/100 魂衣（双/三附体）：先保护即将转好的奇数分钟暴食不被 8.5s 附体拖歪
-        if (level >= GluttonyLevel && !frame.AoeDisabled && gluttonyCd <= EnshroudDurationMs)
+        if (level >= GluttonyLevel && gluttonyCd <= EnshroudDurationMs)
             return false;
 
         // 50 魂衣双附体目标下，距下波爆发超过 46s 且其间无已知停手时，常规连击 + 灵魂切割 + 下轮暴食足以重建 50 魂衣，直接打出奇数分钟填充附体；
@@ -371,7 +371,7 @@ internal static class ReaperBudget
 
         var futureGluttonies = 0;
         var gluttonyHorizon = targetShroud >= 100 ? timeToNextBurst - 8_000 : timeToNextBurst - 3_500;
-        if (level >= GluttonyLevel && !frame.AoeDisabled && gluttonyCd >= 0 && gluttonyCd < gluttonyHorizon)
+        if (level >= GluttonyLevel && gluttonyCd >= 0 && gluttonyCd < gluttonyHorizon)
         {
             var rawGluttonies = 1L + (gluttonyHorizon - gluttonyCd) / GluttonyRecastMs;
             futureGluttonies = (int)Math.Min(rawGluttonies, soulSpends);
@@ -482,6 +482,7 @@ internal static class ReaperBudget
     {
         ReaperSettings.HarvestMoonRangedAndCleave => ReaperHarvestMoonMode.RangedAndCleave,
         ReaperSettings.HarvestMoonRangedOnly => ReaperHarvestMoonMode.RangedOnly,
+        ReaperSettings.HarvestMoonBurstGap => ReaperHarvestMoonMode.BurstGap,
         _ => ReaperHarvestMoonMode.Smart,
     };
 }

@@ -16,9 +16,10 @@ internal readonly ref struct SageContext
         SageTrackerSnapshot tracker,
         bool heal,
         bool autoKardia,
-        bool esuna,
         bool dungeonSaveBurst,
-        bool potion = false)
+        bool potion = false,
+        EntitySnapshot? aimedAt = null,
+        bool countdownPull = true)
     {
         Frame = frame;
         Level = level;
@@ -28,9 +29,10 @@ internal readonly ref struct SageContext
         Tracker = tracker;
         Heal = heal;
         AutoKardia = autoKardia;
-        Esuna = esuna;
         DungeonSaveBurst = dungeonSaveBurst;
         Potion = potion;
+        AimedAt = aimedAt;
+        CountdownPull = countdownPull;
     }
 
     public ICombatFrame Frame { get; }
@@ -42,7 +44,8 @@ internal readonly ref struct SageContext
     public long TimelineNowMs => Tracker.TimelineNowMs(Frame);
     public bool Heal { get; }
     public bool AutoKardia { get; }
-    public bool Esuna { get; }
     public bool DungeonSaveBurst { get; }
     public bool Potion { get; }
+    public EntitySnapshot? AimedAt { get; }
+    public bool CountdownPull { get; }
 }

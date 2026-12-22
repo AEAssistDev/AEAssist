@@ -25,6 +25,8 @@ namespace AEAssist4.Simulator;
 public class SimulatorWindow : GameWindow
 {
     private const long DefaultAdvanceMs = 100;
+    // 画布用中灰底，便于看清半透明浮层。
+    private const float BackdropGray = 0.5f;
 
     private ImGuiRenderer _imGuiRenderer = null!;
     private IDisposable? _coreEntry;
@@ -33,6 +35,7 @@ public class SimulatorWindow : GameWindow
     private SimulatedCombatWorld _world = null!;
     private MockKeyboardPanel _keyboardPanel = null!;
     private readonly HashSet<Keys> _pressedKeys = new();
+    private readonly bool[] _mouseDown = new bool[5];
     private float _pendingWheelX;
     private float _pendingWheelY;
     private int _frameCount;
@@ -138,7 +141,7 @@ public class SimulatorWindow : GameWindow
 
             CoreLogger.Info("SimulatorWindow: CoreEntry initialized");
 
-            GL.ClearColor(0.1f, 0.1f, 0.15f, 1.0f);
+            GL.ClearColor(BackdropGray, BackdropGray, BackdropGray, 1f);
             CoreLogger.Info("SimulatorWindow: OnLoad complete");
         }
         catch (Exception ex)
@@ -249,9 +252,8 @@ public class SimulatorWindow : GameWindow
         try
         {
             var mousePos = MousePosition;
-            var mouseDown = new bool[5];
             for (var i = 0; i < 5; i++)
-                mouseDown[i] = MouseState.IsButtonDown((MouseButton)i);
+                _mouseDown[i] = MouseState.IsButtonDown((MouseButton)i);
 
             var wheelX = _pendingWheelX;
             var wheelY = _pendingWheelY;
@@ -260,7 +262,7 @@ public class SimulatorWindow : GameWindow
             var deltaSeconds = args.Time > 0d ? (float)args.Time : 1f / 60f;
 
             _imGuiRenderer.UpdateInput(
-                ClientSize, FramebufferSize, mousePos, mouseDown, wheelY,
+                ClientSize, FramebufferSize, mousePos, _mouseDown, wheelY,
                 _pressedKeys.Contains(Keys.LeftControl) || _pressedKeys.Contains(Keys.RightControl),
                 _pressedKeys.Contains(Keys.LeftShift) || _pressedKeys.Contains(Keys.RightShift),
                 _pressedKeys.Contains(Keys.LeftAlt) || _pressedKeys.Contains(Keys.RightAlt),
@@ -278,7 +280,7 @@ public class SimulatorWindow : GameWindow
 
             ImGui.Render();
 
-            GL.ClearColor(0.1f, 0.1f, 0.15f, 1.0f);
+            GL.ClearColor(BackdropGray, BackdropGray, BackdropGray, 1f);
             GL.Clear(ClearBufferMask.ColorBufferBit);
             _imGuiRenderer.Render(FramebufferSize.X, FramebufferSize.Y);
             SwapBuffers();

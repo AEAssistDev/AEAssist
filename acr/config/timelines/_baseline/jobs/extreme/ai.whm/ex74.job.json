@@ -4,9 +4,13 @@
   "acrId": "ai.whm",
   "id": "whitemage-ex74",
   "title": "格莱杨拉波尔歼殛战 · 白魔法师 (ai.whm)",
+  "titleI18n": {
+    "zh-CN": "格莱杨拉波尔歼殛战 · 白魔法师 (ai.whm)",
+    "en": "Hell on Rails (Extreme) · White Mage (ai.whm)"
+  },
   "territoryId": 1308,
   "encounterId": "ex74",
-  "encounterHash": "61540b5123ccbf2b",
+  "encounterHash": "cf9e0e8007a4c815",
   "scripts": [
     "scripts/ex74/P01_P1.cs",
     "scripts/ex74/P02_P2.cs",

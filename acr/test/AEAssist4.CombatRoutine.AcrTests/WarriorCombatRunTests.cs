@@ -821,6 +821,78 @@ public sealed class WarriorCombatRunTests
             Assert.Equal("heavy-swing", rendBlocked.Intent.ActionKey.Value);
             var rendAllowed = rotation.Resolve(baseFrame, gcdKey, 5);
             Assert.Equal("primal-rend", rendAllowed.Intent.ActionKey.Value);
+
+            // 临期蛮荒崩裂（<= 1 GCD）与停手前倾泻同样必须严格遵守 IsDashSafe == false / NoMovement 硬门控。
+            var expiringRendFrame = baseFrame with
+            {
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 20_000, 1),
+                    new StatusSnapshot(1, WarriorJobFacts.RendReadyStatus, 1, 1_000, 1),
+                    new StatusSnapshot(Enemy, 141, 2, 15_000, 1)
+                }
+            };
+            var expiringBlockedDash = rotation.Resolve(
+                expiringRendFrame with { WorldHints = new WorldHints { IsAvailable = true, IsDashSafe = false, NextDowntimeInMs = 2_000 } },
+                gcdKey,
+                6);
+            Assert.Equal("heavy-swing", expiringBlockedDash.Intent.ActionKey.Value);
+
+            var expiringBlockedNoMove = rotation.Resolve(
+                expiringRendFrame with { WorldHints = new WorldHints { IsAvailable = true, ImminentSpecialMode = WorldSpecialMode.NoMovement, NextDowntimeInMs = 2_000 } },
+                gcdKey,
+                7);
+            Assert.Equal("heavy-swing", expiringBlockedNoMove.Intent.ActionKey.Value);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void UpheavalPrioritizedOverOnslaughtCapAndInnerReleaseHoldsForDowntime()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+
+            var boss = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot with
+            {
+                IsBoss = true,
+                IsDummy = false
+            };
+
+            // 即将停手（<= 2 GCD）时暂缓原初的解放，且群山隆起（420p/30s）优先于满层猛攻（150p）。
+            var ogcdFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, inBossBattle: true, enemies: [boss]) with
+            {
+                CurrentTarget = new(Enemy),
+                Statuses = new[] { new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 20_000, 1) },
+                WorldHints = new WorldHints { IsAvailable = true, NextDowntimeInMs = 3_000 },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == WarriorActions.Burst.CanonicalId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : ((byte)1, (byte)1, 30_000L, false))
+            };
+            Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(ogcdFrame, ogcdKey, 1).Outcome);
+
+            var upheavalVsOnslaught = ogcdFrame with
+            {
+                WorldHints = default,
+                Statuses = new[]
+                {
+                    new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 20_000, 1),
+                    new StatusSnapshot(1, 141, 2, 15_000, 1)
+                },
+                ActionStates = BuildActionStates(catalog, entry =>
+                    entry.CanonicalId == WarriorActions.Upheaval.CanonicalId
+                        ? ((byte)1, (byte)1, 0L, true)
+                        : entry.CanonicalId == WarriorActions.Onslaught.CanonicalId
+                            ? ((byte)3, (byte)3, 0L, true)
+                            : ((byte)1, (byte)1, 30_000L, false))
+            };
+            var ogcdChoice = rotation.Resolve(upheavalVsOnslaught, ogcdKey, 2);
+            Assert.Equal(ResolverOutcome.Execute, ogcdChoice.Outcome);
+            Assert.Equal("upheaval", ogcdChoice.Intent.ActionKey.Value);
             return true;
         });
     }
@@ -921,10 +993,70 @@ public sealed class WarriorCombatRunTests
                 App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
         });
 
-        Assert.DoesNotContain(attempts, a => a.ActualId is 41 or 16462 or 51 or 3550 or 16463 or 25753 or 36925 or 36924 or 25752);
+        Assert.DoesNotContain(attempts, a => a.ActualId is 41 or 16462 or 51 or 3550 or 16463 or 25752);
+        Assert.Contains(attempts, a => a.ActualId == 36924);
+        Assert.Contains(attempts, a => a.ActualId == 25753 && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 45 && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 3549 && a.TargetObjectId == Enemy);
         Assert.Contains(attempts, a => a.ActualId == 7387 && a.TargetObjectId == Enemy);
+    }
+
+    [Fact]
+    public void DisablingFrameworkAoeStillExecutesPrimalWrathOnSingleTarget()
+    {
+        var attempts = RunWithFrames(World(enemies: 1), 24_000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+                App.Resolve<ICombatRoutineService>().IsAoeEnabled = false;
+        });
+
+        Assert.DoesNotContain(attempts, a => a.ActualId is 41 or 16462 or 51 or 3550 or 16463 or 25752);
+        Assert.Contains(attempts, a => a.ActualId == 36924);
+    }
+
+    [Fact]
+    public void AoeDisabledStillUsesRendAndInnerReleaseAtFiveYalms()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var gcdKey = rotation.ResolverRegistrations.Last(r => r.Lane == ResolverLane.Gcd).Key;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(4f, 0, 0), 100_000).Snapshot with
+            {
+                InCombat = true
+            };
+
+            var rend = WarriorActions.Rend;
+            var rendFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AoeDisabled = true,
+                CurrentTarget = new(Enemy),
+                Statuses = new[] { new StatusSnapshot(1, WarriorJobFacts.RendReadyStatus, 1, 15_000, 1) },
+                ActionStates = BuildActionStates(catalog, entry => entry.CanonicalId == rend.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false))
+            };
+            var rendResult = rotation.Resolve(rendFrame, gcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, rendResult.Outcome);
+            Assert.Equal(rend.Key, rendResult.Intent.ActionKey);
+
+            var burst = WarriorActions.Burst;
+            var burstFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AoeDisabled = true,
+                CurrentTarget = new(Enemy),
+                Statuses = new[] { new StatusSnapshot(1, WarriorJobFacts.TempestStatus, 1, 20_000, 1) },
+                ActionStates = BuildActionStates(catalog, entry => entry.CanonicalId == burst.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 30_000L, false))
+            };
+            var burstResult = rotation.Resolve(burstFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, burstResult.Outcome);
+            Assert.Equal(burst.Key, burstResult.Intent.ActionKey);
+            return true;
+        });
     }
 
     [Fact]
@@ -1004,12 +1136,43 @@ public sealed class WarriorCombatRunTests
         var enabled = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = true;
-        });
+            {
+                var settings = App.Resolve<Configuration>().CombatRoutine;
+                settings.AutoMitigation = true;
+                settings.DisableAutoMitigationInHighEndDuty = false;
+            }
+        }, ("auto-invuln", true));
         Assert.Single(enabled, a => a.ActualId == 43 && a.TargetObjectId == world.Player.ObjectId);
         Assert.Contains(enabled, a => a.ActualId == 3552);
         Assert.Contains(enabled, a => a.ActualId == 25751);
         Assert.DoesNotContain(enabled, a => a.ActualId == 48);
+
+        // 自动减伤开启但无敌开关关闭：仍交泰然自若/血气，但不交死斗。
+        var mitigationNoInvuln = RunWithFrames(World(hp: 10), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+            {
+                var settings = App.Resolve<Configuration>().CombatRoutine;
+                settings.AutoMitigation = true;
+                settings.DisableAutoMitigationInHighEndDuty = false;
+            }
+        }, ("auto-invuln", false));
+        Assert.DoesNotContain(mitigationNoInvuln, a => a.ActualId == 43);
+        Assert.Contains(mitigationNoInvuln, a => a.ActualId == 3552);
+        Assert.Contains(mitigationNoInvuln, a => a.ActualId == 25751);
+
+        // 无敌开关开启，但血量被机制压到恰好 1：不自动交死斗。
+        var oneHpWithAutoInvuln = RunWithFrames(World(hp: 1), 5000, (_, elapsed) =>
+        {
+            if (elapsed == 100)
+            {
+                var settings = App.Resolve<Configuration>().CombatRoutine;
+                settings.AutoMitigation = true;
+                settings.DisableAutoMitigationInHighEndDuty = false;
+            }
+        }, ("auto-invuln", true));
+        Assert.DoesNotContain(oneHpWithAutoInvuln, a => a.ActualId == 43);
+        Assert.Contains(oneHpWithAutoInvuln, a => a.ActualId == 3552);
     }
 
     [Theory]
@@ -1039,7 +1202,11 @@ public sealed class WarriorCombatRunTests
         var attempts = RunWithFrames(world, 5000, (_, elapsed) =>
         {
             if (elapsed == 100)
-                App.Resolve<Configuration>().CombatRoutine.AutoMitigation = mitigate;
+            {
+                var settings = App.Resolve<Configuration>().CombatRoutine;
+                settings.AutoMitigation = mitigate;
+                settings.DisableAutoMitigationInHighEndDuty = false;
+            }
         });
 
         var flashes = attempts.Where(a => a.ActualId == WarriorActions.NascentFlash.CanonicalId);
@@ -1091,6 +1258,75 @@ public sealed class WarriorCombatRunTests
                 Assert.Equal(new MitigationAction(WarriorActions.NascentFlash.Key, ActionTarget.ForObjectId(ally.ObjectId)), action);
             else
                 Assert.Null(action);
+            return true;
+        });
+    }
+
+    [Fact]
+    public void PendingNascentFlashBlocksAllyProtectionForSameTarget()
+    {
+        InRotation(World(), (_, loaded) =>
+        {
+            var rotation = loaded.Rotation;
+            var catalog = rotation.ActionCatalog;
+            var ogcdKey = rotation.ResolverRegistrations.First(r => r.Lane == ResolverLane.Ogcd).Key;
+            var ally = PartyAlly(2, 20, 40, 5);
+            var enemy = Entity(Enemy, CombatEntityCategory.Hostile, new Vector3(2.5f, 0, 0), 100_000).Snapshot;
+            var states = BuildActionStates(catalog, entry =>
+                entry.CanonicalId == WarriorActions.NascentFlash.CanonicalId
+                    ? ((byte)1, (byte)1, 0L, true)
+                    : ((byte)1, (byte)1, 15_000L, false));
+            var baseFrame = BuildFrame(catalog, hp: 100, mp: 10_000, inCombat: true, enemies: [enemy]) with
+            {
+                AutoMitigationEnabled = true,
+                CurrentTarget = new(Enemy),
+                Party = new[] { ally },
+                ActionStates = states
+            };
+            var request = new MitigationRequest(Enemy, 1_000, 4_000) { TargetObjectId = ally.ObjectId };
+            var first = Assert.IsType<MitigationAction>(rotation.ResolveTankBusterMitigation(baseFrame, request, 1));
+            Assert.Equal(WarriorActions.NascentFlash.Key, first.ActionKey);
+            var laneFirst = rotation.Resolve(baseFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, laneFirst.Outcome);
+            Assert.Equal(WarriorActions.NascentFlash.Key, laneFirst.Intent.ActionKey);
+
+            foreach (var state in new[] { ExecutionHistoryState.Submitted, ExecutionHistoryState.Confirmed })
+            {
+                var pending = default(ExecutionHistoryEntry) with
+                {
+                    Sequence = 1,
+                    ActorObjectId = 1,
+                    TargetObjectId = ally.ObjectId,
+                    ActionKey = WarriorActions.NascentFlash.Key,
+                    ActualId = WarriorActions.NascentFlash.CanonicalId,
+                    OccurredAtMs = 1_000,
+                    State = state
+                };
+                var pendingFrame = baseFrame with
+                {
+                    ExecutionHistory = new ExecutionHistory(new[] { pending })
+                };
+                Assert.Null(rotation.ResolveTankBusterMitigation(pendingFrame, request, 1));
+                Assert.Equal(ResolverOutcome.NoDecision, rotation.Resolve(pendingFrame, ogcdKey, 1).Outcome);
+            }
+
+            var rejected = default(ExecutionHistoryEntry) with
+            {
+                Sequence = 2,
+                ActorObjectId = 1,
+                TargetObjectId = ally.ObjectId,
+                ActionKey = WarriorActions.NascentFlash.Key,
+                ActualId = WarriorActions.NascentFlash.CanonicalId,
+                OccurredAtMs = 1_000,
+                State = ExecutionHistoryState.Rejected
+            };
+            var retryFrame = baseFrame with
+            {
+                ExecutionHistory = new ExecutionHistory(new[] { rejected })
+            };
+            var retry = rotation.Resolve(retryFrame, ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, retry.Outcome);
+            Assert.Equal(WarriorActions.NascentFlash.Key, retry.Intent.ActionKey);
             return true;
         });
     }
@@ -1515,6 +1751,18 @@ public sealed class WarriorCombatRunTests
             var held = rotation.Resolve(FrameWith(60, true, true, true), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.NoDecision, held.Outcome);
 
+            // 关闭自动无敌：低血量先用泰然自若/血气，不自动交死斗。
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+            var withoutAutoInvuln = rotation.Resolve(FrameWith(10, true, true, true), ogcdKey, 1);
+            Assert.NotEqual(WarriorActions.Holmgang.Key, withoutAutoInvuln.Intent.ActionKey);
+
+            // 默认开启：普通低血量恢复死斗兜底。
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(true)));
+            loaded.Ui.PublishFrame();
+            rotation.SettingsValues = loaded.Ui.ContractSettings;
+
             var holmgang = rotation.Resolve(FrameWith(10, true, true, true), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, holmgang.Outcome);
             Assert.Equal(WarriorActions.Holmgang.Key, holmgang.Intent.ActionKey);
@@ -1527,6 +1775,12 @@ public sealed class WarriorCombatRunTests
             var bloodwhetting = rotation.Resolve(FrameWith(10, false, false, true, holmgangActive), ogcdKey, 1);
             Assert.Equal(ResolverOutcome.Execute, bloodwhetting.Outcome);
             Assert.Equal(WarriorActions.Intuition.Key, bloodwhetting.Intent.ActionKey);
+
+            // 机制把血压到恰好 1：自动无敌被暂缓，但泰然自若等非无敌自保仍可使用。
+            var oneHp = rotation.Resolve(FrameWith(1, true, true, true), ogcdKey, 1);
+            Assert.Equal(ResolverOutcome.Execute, oneHp.Outcome);
+            Assert.Equal(WarriorActions.Equilibrium.Key, oneHp.Intent.ActionKey);
+            Assert.NotEqual(WarriorActions.Holmgang.Key, oneHp.Intent.ActionKey);
             Assert.False(rotation.Faulted);
             return true;
         });
@@ -1709,16 +1963,24 @@ public sealed class WarriorCombatRunTests
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.high_end");
             Assert.Contains(loaded.Ui.Definition.Presets, p => p.Key == "preset.dungeon");
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.high_end"));
             loaded.Ui.PublishFrame();
             Assert.False(loaded.Ui.ContractSettings["auto-pull"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
             Assert.True(loaded.Ui.ContractSettings["hold-onslaught-moving"].Bool);
 
+            Assert.True(loaded.Ui.SetControl("auto-invuln", SettingValue.FromBool(false)));
+            loaded.Ui.PublishFrame();
+            Assert.False(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.True(loaded.Ui.ApplyPreset("preset.dungeon"));
             loaded.Ui.PublishFrame();
             Assert.True(loaded.Ui.ContractSettings["auto-pull"].Bool);
             Assert.True(loaded.Ui.ContractSettings["dungeon-save-burst"].Bool);
+            Assert.True(loaded.Ui.ContractSettings["auto-invuln"].Bool);
             Assert.False(loaded.Ui.ContractSettings["potion"].Bool);
 
             return (controlsPane.ItemKeys.ToArray(), hotkeysPane.ItemKeys.ToArray());
@@ -1729,11 +1991,18 @@ public sealed class WarriorCombatRunTests
         Assert.Contains("potion", result.Item1);
         Assert.DoesNotContain("auto-interrupt", result.Item1);
         Assert.Contains("dungeon-save-burst", result.Item1);
+        Assert.Contains("auto-invuln", result.Item1);
         Assert.Contains("host.combat.auto-mitigation", result.Item1);
         Assert.Contains("host.combat.burst", result.Item1);
         Assert.Contains("host.combat.aoe", result.Item1);
         Assert.Contains("host.combat.auto-interrupt", result.Item1);
-        Assert.Single(result.Item2);
+        Assert.Equal(6, result.Item2.Length);
+        Assert.Contains("shirk-other-tank", result.Item2);
+        Assert.Contains("mit.party.reprisal", result.Item2);
+        Assert.Contains("mit.party.shake_it_off", result.Item2);
+        Assert.Contains("mit.self.rampart", result.Item2);
+        Assert.Contains("util.anti_kb", result.Item2);
+        Assert.Contains("mit.self.holmgang", result.Item2);
     }
 
     [Fact]
