@@ -1,4 +1,5 @@
 using AEAssist4.Framework.Windows;
+using AEAssist4.Trust;
 using Dalamud.Configuration;
 using Dalamud.Plugin;
 
@@ -80,6 +81,9 @@ public class Configuration : IPluginConfiguration
     // 标点侧信道队友发现设置（纯游戏内零外服，默认关闭查询与自动应答）。
     public WaymarkPeerDiscoverySettings WaymarkPeerDiscovery { get; set; } = new();
 
+    // 亲信战友、副本自动导航、混合避险求解与 2D 战术雷达设置（默认关闭）。
+    public TrustSettings Trust { get; set; } = new();
+
     // 当前是否处于「禁用 PVP」生效范围：选项开启且处于 PVP 区域。
     public bool ShouldDisableInPvp(bool isInPvpArea) => DisableInPvp && isInPvpArea;
 
@@ -108,6 +112,8 @@ public class Configuration : IPluginConfiguration
         DebugRpc ??= new();
         Probe ??= new();
         WaymarkPeerDiscovery ??= new();
+        Trust ??= new TrustSettings();
+        Trust.Normalize();
         return this;
     }
 

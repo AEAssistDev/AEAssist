@@ -224,8 +224,8 @@ public sealed class DutyRunPlan
 [Serializable]
 public sealed class RadarUiSettings
 {
-    /// <summary>是否启用 2D 战术雷达浮窗。</summary>
-    public bool Enabled { get; set; } = true;
+    /// <summary>是否启用 2D 战术雷达浮窗（默认关闭，遵守宿主浮窗默认关闭约定）。</summary>
+    public bool Enabled { get; set; }
 
     /// <summary>雷达朝向模式（正北朝上 / 镜头朝上）。</summary>
     public RadarOrientationMode Orientation { get; set; } = RadarOrientationMode.NorthUp;

@@ -17,4 +17,6 @@ public static class UpdatePriorities
     public const int OverlayLayoutFlush = 7;
     public const int DtrBar = 8;
     public const int WaymarkPeerDiscovery = 9;
+    // 亲信战友与副本自动化宏观帧驱动：在脱战或 ACR 暂停态持续运行，严禁复用历史空槽 2/4。
+    public const int TrustFrameUpdate = 10;
 }

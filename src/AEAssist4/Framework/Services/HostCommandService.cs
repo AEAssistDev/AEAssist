@@ -7,6 +7,7 @@ using AEAssist4.Framework.Di;
 using AEAssist4.Framework.Localization;
 using AEAssist4.Framework.Log;
 using AEAssist4.Framework.Windows;
+using AEAssist4.Trust;
 using Dalamud.Game.Command;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
@@ -35,6 +36,11 @@ internal sealed class HostCommandService : IDisposable
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly CombatLogToolsLauncher _logTools;
     private readonly RuntimePathLayout? _pathLayout;
+    private readonly TrustFrameUpdater? _trustFrameUpdater;
+    private readonly TrustCombatCoordinator? _trustCoordinator;
+    private readonly DutyCycleOrchestrator? _dutyCycle;
+    private readonly DungeonFlowEngine? _flowEngine;
+    private readonly MovementArbiter? _movementArbiter;
     private bool _registered;
     private bool _disposed;
 
@@ -48,7 +54,12 @@ internal sealed class HostCommandService : IDisposable
         Configuration configuration,
         IDalamudPluginInterface pluginInterface,
         CombatLogToolsLauncher logTools,
-        RuntimePathLayout? pathLayout = null)
+        RuntimePathLayout? pathLayout = null,
+        TrustFrameUpdater? trustFrameUpdater = null,
+        TrustCombatCoordinator? trustCoordinator = null,
+        DutyCycleOrchestrator? dutyCycle = null,
+        DungeonFlowEngine? flowEngine = null,
+        MovementArbiter? movementArbiter = null)
     {
         _commandManager = commandManager;
         _chatGui = chatGui;
@@ -60,6 +71,11 @@ internal sealed class HostCommandService : IDisposable
         _pluginInterface = pluginInterface;
         _logTools = logTools;
         _pathLayout = pathLayout;
+        _trustFrameUpdater = trustFrameUpdater;
+        _trustCoordinator = trustCoordinator;
+        _dutyCycle = dutyCycle;
+        _flowEngine = flowEngine;
+        _movementArbiter = movementArbiter;
     }
 
     /// <summary>向 Dalamud 命令管理器注册宿主命令。</summary>
@@ -163,6 +179,12 @@ internal sealed class HostCommandService : IDisposable
             return;
         }
 
+        if (string.Equals(subcommand, "trust", StringComparison.OrdinalIgnoreCase))
+        {
+            HandleTrustCommand(tokens.AsSpan(1));
+            return;
+        }
+
         HostChatFormatter.Print(_chatGui, _localization.Translate("command.ae_usage")); // 命令行用法提示
     }
 
@@ -207,6 +229,130 @@ internal sealed class HostCommandService : IDisposable
 
     private void PrintLogUsage() =>
         HostChatFormatter.Print(_chatGui, _localization.Translate("command.log_usage")); // 战斗日志打包命令用法提示
+
+    private void HandleTrustCommand(ReadOnlySpan<string> args)
+    {
+        var settings = _configuration.Trust ??= new TrustSettings();
+        settings.Normalize();
+
+        if (args.Length == 0 || (args.Length == 1 && string.Equals(args[0], "status", StringComparison.OrdinalIgnoreCase)))
+        {
+            PrintTrustStatus(settings);
+            return;
+        }
+
+        var action = args[0];
+        if (args.Length == 1 && (string.Equals(action, "on", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(action, "start", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(action, "1", StringComparison.Ordinal)))
+        {
+            if (_trustFrameUpdater is not null)
+            {
+                _trustFrameUpdater.StartCycle();
+            }
+            else
+            {
+                settings.Enabled = true;
+                _dutyCycle?.Start(settings.GetActiveRunPlan());
+                _trustCoordinator?.SyncActiveSamplingSuppression();
+            }
+            _configuration.Save(_pluginInterface);
+            HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_enabled")); // 亲信战友与自动避险：已开启
+            return;
+        }
+
+        if (args.Length == 1 && (string.Equals(action, "off", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(action, "stop", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(action, "0", StringComparison.Ordinal)))
+        {
+            if (_trustFrameUpdater is not null)
+            {
+                _trustFrameUpdater.StopCycle();
+            }
+            else
+            {
+                settings.Enabled = false;
+                _dutyCycle?.Stop();
+                _flowEngine?.Stop();
+                _movementArbiter?.Reset();
+                _trustCoordinator?.SyncActiveSamplingSuppression();
+            }
+            _configuration.Save(_pluginInterface);
+            HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_disabled")); // 亲信战友与自动避险：已关闭
+            return;
+        }
+
+        if (string.Equals(action, "radar", StringComparison.OrdinalIgnoreCase))
+        {
+            bool nextRadar;
+            if (args.Length == 1 || (args.Length == 2 && string.Equals(args[1], "toggle", StringComparison.OrdinalIgnoreCase)))
+            {
+                nextRadar = !settings.Radar.Enabled;
+            }
+            else if (args.Length == 2 && (string.Equals(args[1], "on", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(args[1], "1", StringComparison.Ordinal)))
+            {
+                nextRadar = true;
+            }
+            else if (args.Length == 2 && (string.Equals(args[1], "off", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(args[1], "0", StringComparison.Ordinal)))
+            {
+                nextRadar = false;
+            }
+            else
+            {
+                PrintTrustUsage();
+                return;
+            }
+
+            settings.Radar.Enabled = nextRadar;
+            _trustCoordinator?.SyncActiveSamplingSuppression();
+            _configuration.Save(_pluginInterface);
+            HostChatFormatter.Print(
+                _chatGui,
+                _localization.Translate(nextRadar ? "command.trust_radar_enabled" : "command.trust_radar_disabled")); // 2D 战术雷达开关提示
+            return;
+        }
+
+        if (args.Length == 2 && string.Equals(action, "step", StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var stepIndex))
+        {
+            if (_flowEngine is not null && _flowEngine.NavigateToStep(stepIndex))
+            {
+                HostChatFormatter.Print(
+                    _chatGui,
+                    _localization.Translate("command.trust_step_jumped", stepIndex, _flowEngine.TotalSteps)); // 已跳转至副本检查点
+            }
+            else
+            {
+                var total = _flowEngine?.TotalSteps ?? 0;
+                HostChatFormatter.PrintError(
+                    _chatGui,
+                    _localization.Translate("command.trust_step_failed", stepIndex, total)); // 无法跳转至目标检查点
+            }
+            return;
+        }
+
+        PrintTrustUsage();
+    }
+
+    private void PrintTrustStatus(TrustSettings settings)
+    {
+        var enabledText = settings.Enabled ? "ON" : "OFF";
+        var radarText = settings.Radar.Enabled ? "ON" : "OFF";
+        var cycleState = _dutyCycle?.State.ToString() ?? "Stopped";
+        var owner = _movementArbiter?.Owner.ToString() ?? "None";
+        var mode = _trustCoordinator?.LastPartyMode.ToString() ?? nameof(PartyPlayMode.HumanPartyMode);
+        var stepText = _flowEngine is { TotalSteps: > 0 }
+            ? string.Create(CultureInfo.InvariantCulture, $"{_flowEngine.CurrentStepIndex}/{_flowEngine.TotalSteps}")
+            : "0/0";
+        HostChatFormatter.Print(
+            _chatGui,
+            _localization.Translate("command.trust_status", enabledText, radarText, mode, cycleState, stepText, owner)); // 亲信战友运行状态摘要
+    }
+
+    private void PrintTrustUsage() =>
+        HostChatFormatter.Print(_chatGui, _localization.Translate("command.trust_usage")); // 亲信战友命令用法提示
 
     private void HandlePartyPositionCommand(ReadOnlySpan<string> args)
     {

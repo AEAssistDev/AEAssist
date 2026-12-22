@@ -1,0 +1,84 @@
+using AEAssist4.CombatRoutine;
+using AEAssist4.Config;
+using AEAssist4.Framework.MemApi;
+using AEAssist4.Framework.Modules;
+using AEAssist4.Framework.Services;
+using Dalamud.Plugin;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+
+namespace AEAssist4.Trust;
+
+/// <summary>
+/// 亲信战友与副本导航模块的 DI 启动装配入口：
+/// 统一注册模块内部单例服务，并将 <see cref="TrustCombatCoordinator"/> 转发为
+/// <see cref="ITrustCombatFrameConsumer"/> 与 <see cref="ITrustRadarStateSource"/> 同一单例实例，
+/// 同时注册 <see cref="TrustModule"/> 作为宿主 <see cref="IModule"/> 页面（避免与 <c>[Service]</c> 重复注册）。
+/// </summary>
+[Module]
+internal sealed class TrustModuleStartup : IModuleStartup
+{
+    /// <inheritdoc />
+    public void ConfigureServices(IServiceCollection services)
+    {
+        // 纯几何、配置迁移与目录服务（无 ICombatRoutineService 依赖）。
+        services.TryAddSingleton<RollingWalkablePatch>();
+        services.TryAddSingleton<DungeonManifestMigrator>();
+        services.TryAddSingleton<LegacyTrustConfigMigrator>();
+        services.TryAddSingleton(static sp =>
+        {
+            var config = sp.GetRequiredService<Configuration>();
+            var migrator = sp.GetRequiredService<DungeonManifestMigrator>();
+            var customDir = config.Trust.CustomManifestDirectory;
+            if (string.IsNullOrWhiteSpace(customDir))
+            {
+                var pluginInterface = sp.GetService<IDalamudPluginInterface>();
+                var configDir = pluginInterface?.GetPluginConfigDirectory();
+                if (!string.IsNullOrWhiteSpace(configDir))
+                    customDir = Path.Combine(configDir, "Trust", "Manifests");
+            }
+
+            return new BuiltInDungeonCatalog(customDir, migrator);
+        });
+
+        // 战内感知、协同三态与混合求解器单例（均无 ICombatRoutineService 依赖，保证无 DI 环）。
+        services.TryAddSingleton<AutoHazardSensor>();
+        services.TryAddSingleton(static _ => new AllyKinematicsTracker());
+        services.TryAddSingleton<CooperativeHazardResolver>();
+        services.TryAddSingleton<HybridAvoidanceSolver>();
+        services.TryAddSingleton<RadarSnapshotDoubleBuffer>();
+
+        // 战内双轨帧协调器：严格单实例转发给 ITrustCombatFrameConsumer 与 ITrustRadarStateSource。
+        services.TryAddSingleton<TrustCombatCoordinator>();
+        services.TryAddSingleton<ITrustCombatFrameConsumer>(static sp => sp.GetRequiredService<TrustCombatCoordinator>());
+        services.TryAddSingleton<ITrustRadarStateSource>(static sp => sp.GetRequiredService<TrustCombatCoordinator>());
+
+        // 脱战/宏观导航、防卡死、战备恢复、单局步骤机与外层刷本循环。
+        services.TryAddSingleton<MacroNavexController>();
+        services.TryAddSingleton(static sp => new RollingPatchSampler(
+            sp.GetRequiredService<IMemApiNavigation>(),
+            sp.GetRequiredService<RollingWalkablePatch>()));
+        services.TryAddSingleton<MovementArbiter>();
+        services.TryAddSingleton(static _ => new StuckWatchdog());
+        services.TryAddSingleton(static sp => new PrepAndRecoveryService(
+            sp.GetRequiredService<IMemApiDutyControl>(),
+            sp.GetRequiredService<IMemApiWorldInteraction>(),
+            sp.GetRequiredService<IMemApiAction>(),
+            sp.GetRequiredService<IClock>()));
+        services.TryAddSingleton(static sp => new DungeonFlowEngine(
+            sp.GetRequiredService<MacroNavexController>(),
+            sp.GetRequiredService<IMemApiWorldInteraction>(),
+            sp.GetRequiredService<IMemApiDutyControl>(),
+            sp.GetRequiredService<IMemApiMovement>(),
+            sp.GetRequiredService<PrepAndRecoveryService>(),
+            sp.GetRequiredService<StuckWatchdog>(),
+            sp.GetRequiredService<IClock>(),
+            sp.GetService<ICombatRoutineService>(),
+            sp.GetService<ICombatFrameTargetSelector>()));
+        services.TryAddSingleton<DutyCycleOrchestrator>();
+
+        // 主窗口「亲信战友」浮岛管理页。
+        services.TryAddSingleton<TrustModule>();
+        services.AddSingleton<IModule>(static sp => sp.GetRequiredService<TrustModule>());
+    }
+}
